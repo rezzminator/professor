@@ -69,9 +69,15 @@ func workbenchInput(t *testing.T) Input {
 func TestWorkbenchFamilyOrder(t *testing.T) {
 	input := workbenchInput(t)
 	output := Compose(input)
-	want := []string{"zeta", "acme", "acme › lab", "acme › Scribe"}
+	// The chatless directory the picker was opened in leads, and its new chat
+	// launches there, never in the busiest project.
+	want := []string{"elsewhere", "zeta", "acme", "acme › lab", "acme › Scribe"}
 	if !reflect.DeepEqual(output.ProjectOrder, want) {
 		t.Fatalf("ProjectOrder = %v, want %v", output.ProjectOrder, want)
+	}
+	if top := output.Rows[0]; top.Kind != NewClaude || top.Project != "elsewhere" ||
+		top.CWD != testjail.Place("/elsewhere") {
+		t.Fatalf("top row = %#v, want a new Claude chat in %s", top, testjail.Place("/elsewhere"))
 	}
 	var rows []string
 	for _, row := range output.Rows {
@@ -269,7 +275,7 @@ func TestWorkbenchNestedManagedRootJoinsRepositoryFamily(t *testing.T) {
 		transcript("A", testjail.Place("/accounts/2/projects/A.jsonl"), repo, "A", 10, 1, 900),
 	}
 	output := Compose(input)
-	wantOrder := []string{"acme", "acme › Scribe"}
+	wantOrder := []string{"elsewhere", "acme", "acme › Scribe"}
 	if !reflect.DeepEqual(output.ProjectOrder, wantOrder) {
 		t.Fatalf("ProjectOrder = %v, want %v", output.ProjectOrder, wantOrder)
 	}

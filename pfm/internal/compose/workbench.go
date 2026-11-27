@@ -73,15 +73,14 @@ func withWorkbenches(output Output, input Input) Output {
 			order = append(order, families[project][i].Key)
 		}
 	}
+	// Every project in the order is kept, rows or not: the one the picker was
+	// opened in leads chatless, and the new-chat rows launch where it points.
 	for _, project := range output.ProjectOrder {
 		family := project
 		if bench, found := owners[project]; found {
 			family = bench.Project
 		}
-		_, knownFamily := families[family]
-		if knownFamily || len(rowsByProject[project]) != 0 {
-			emitFamily(family)
-		}
+		emitFamily(family)
 	}
 	var remaining []string
 	for project := range families {

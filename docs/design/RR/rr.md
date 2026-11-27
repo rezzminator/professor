@@ -194,6 +194,8 @@ One vocabulary across the digger's return, the lead's messages and the document,
 | `SEARCH FAILED — {error}` | lead | The opening search errored |
 | `NOTHING FOUND — {queries tried}` | lead, digger, collector | The searches ran and answered nothing |
 | `DIG FAILED — {error}` | digger | The sub-query's search errored or every fetch failed |
+| `NO SUB-QUERIES — {the brief's first line}` | digger | The brief carried no numbered sub-query; no call was made, the return is this line alone |
+| `NOT READ` | digger | The return's list of every source neither tool returned page text for, with both errors, and every sub-query left `NOTHING FOUND` or `DIG FAILED`, each with its next step; `NOT READ: none` when nothing is left |
 | `CLONE FAILED — {error}` | repository digger | The repository could not be cloned; the return is this line alone |
 | `clone-only` | repository digger, lead | A code fact on a host with no commit-pinned link form, cited by its absolute path in the result file |
 | `FETCH FAILED — {error}` | collector | An order's source could not be read |
@@ -206,7 +208,7 @@ One vocabulary across the digger's return, the lead's messages and the document,
 | `confirmed`, `NOT ON PAGE`, `UNCHECKED — {error}` | lead | The verification verdicts; `NOT ON PAGE` is also the collector's mark for a source read that does not carry the item |
 | `NOT SAVED — {reason}` | lead, digger | The synthesis (lead) or the report (digger) was not written; its content travels inline |
 
-An error and an absence never share a mark: `SEARCH FAILED` against `NOTHING FOUND`, `DIG FAILED`, `CLONE FAILED` and `FETCH FAILED` against `NOTHING FOUND`, `UNCHECKED`, `UNREAD` and `PARTIAL READ` against `NOT ON PAGE`.
+An error and an absence never share a mark: `SEARCH FAILED` against `NOTHING FOUND`, `DIG FAILED`, `CLONE FAILED` and `FETCH FAILED` against `NOTHING FOUND`, `UNCHECKED`, `UNREAD` and `PARTIAL READ` against `NOT ON PAGE`. `NOT READ` is a list, never a mark on its items, so it breaks none of these pairs: a source on it carries both of its errors, the first fetch's and the retry's, and a sub-query on it keeps `NOTHING FOUND` or `DIG FAILED` at the head of its own finding.
 
 ## Not part of the design
 

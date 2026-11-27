@@ -90,7 +90,7 @@ Unproven: the user's account is that both agents were grown from a greenfield br
 
 - `description:` carries `Pass …` and `Returns …`: tracer's and collector's descriptions name the brief's fields and the return kind; `/law:description` requires the Returns clause of an agent.
 - Model on the bench's pick: `flights:tracer` `sonnet` `high`, `flights:sub-tracer` `haiku` `low` (a `medium` node cost about $0.04, mostly thinking, `low` $0.01–0.02), sub-rr and collector `haiku` `medium`.
-- A tool omission can be the guard: rr holds no `Read`, so a Write over a taken run directory is refused and the lead takes `-2` instead of erasing the first run; rr-pro-max adds `Read` and gives the guard up, a recorded ruling (`rr.md` § The document, `rr-pro-max.md` § Read, and the name guard it gives up).
+- A tool omission can be the guard: sub-rr holds no `Read`, so the harness refuses its Write over an existing report and the digger returns `NOT SAVED` instead of overwriting it; an agent that holds `Read` is not refused, so rr's lead, which holds it, checks a taken run directory itself by a Read of `plan.md` (`docs/design/RR/sub-rr.md`, `docs/design/RR/rr.md` § The document).
 - A stale tool name fails silently: sub-rr's harvester calls rose from 0–2 to 10–22 a run once `tools:` named the live tools (`docs/design/RR/sub-rr.md` § What the runs measured).
 - `visibility.visible-to` with the class token: sub-rr, `flights:sub-tracer` and the lander's diff-checkers are reachable only from their callers.
 - `skills:` and `hooks:` load only for a registered `subagent_type`: the caller manual reaches clone-distiller through `skills: [flights:trace-guide]` with no Skill tool (26ecad5e).

@@ -69,7 +69,7 @@ The harvester tools cover what WebFetch cannot: a PDF WebFetch returns as an enc
 
 ## The report
 
-The return carries what the lead steers from; the report carries everything the digger knows, for the caller who investigates past the synthesis. The lead never reads it. It holds:
+The return carries what the lead steers from; the report carries everything the digger knows, for the lead, which Reads it as the digger lands, and for the caller who investigates past the synthesis. It holds:
 
 - the `Goal:` line and the numbered sub-queries;
 - under each sub-query's number, everything found: each fact, figure, date, table, command or code excerpt with its verbatim quote and URL, as long as the material needs, not bound to 2-4 sentences, both sides with their quotes where sources disagree;
@@ -80,7 +80,7 @@ The quote and source rules of the return bind the report too: a figure sits in a
 
 ## Why it writes its own report
 
-Up to eight diggers run at once. Each writes one file no other agent holds, so nothing races; the Write is its last call, so the report holds the whole dig; it costs the lead no call and no tokens. The digger holds no `Read`, so the harness refuses its Write over an existing file, and a taken path turns into `NOT SAVED` with the report inline instead of a silent overwrite. `rr.md` in this directory, § Why each digger writes its own report, weighs the alternatives.
+Up to eight diggers run at once. Each writes one file no other agent holds, so nothing races; the Write is its last call, so the report holds the whole dig; the lead Reads each report as its digger lands (`rr.md` § The lead reads every report). The digger holds no `Read`, so the harness refuses its Write over an existing file, and a taken path turns into `NOT SAVED` with the report inline instead of a silent overwrite. `rr.md` in this directory, § Why each digger writes its own report, weighs the alternatives.
 
 ## What the runs measured
 

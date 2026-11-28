@@ -5,8 +5,11 @@
 // never change its settings.
 //
 // memory.go: the test-process memory mode — ServeTestMemory (testjail.Run's
-// switch), AllowDatabaseFiles, ReleaseTestMemory and AttachName: in a test
+// switch), AllowDatabaseFiles, and AttachName: in a test
 // process every path is served from a memory database its marker file names.
+//
+// memory_release.go: ReleaseTestMemory and the sweep that stops serving a
+// database whose marker's directory is gone.
 //
 // restore.go: RestoreFrom, a database overwritten from another through SQLite's online backup.
 package sqlitedb

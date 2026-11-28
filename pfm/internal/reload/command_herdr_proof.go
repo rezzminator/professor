@@ -49,7 +49,7 @@ func (n *nativeReload) seat(ctx context.Context) (fleetdb.Seat, error) {
 	if err != nil {
 		return seat, fmt.Errorf("native reload proof paths: %w", err)
 	}
-	proved, owned, err := gather.ResolveHerdrSeat(ctx, values, seat)
+	proved, owned, err := gather.ProveHerdrSeat(ctx, n.db, gather.NewProcFS(values.ProcRoot), seat)
 	if err != nil {
 		return seat, fmt.Errorf("prove native reload supervisor: %w", err)
 	}
@@ -103,7 +103,8 @@ func (n *nativeReload) seat(ctx context.Context) (fleetdb.Seat, error) {
 	return seat, nil
 }
 
-// refreshTarget validates the original supervisor, not a new occupant at its address.
+// refreshTarget validates the original supervisor, not a new occupant at its
+// address, proved over the shared state store the reload holds open.
 func (n *nativeReload) refreshTarget(ctx context.Context) error {
 	current, found, err := n.db.Seat(ctx, n.owner.SeatID)
 	if err != nil {
@@ -123,7 +124,7 @@ func (n *nativeReload) refreshTarget(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("native reload proof paths: %w", err)
 	}
-	proved, owned, err := gather.ResolveHerdrSeat(ctx, values, current)
+	proved, owned, err := gather.ProveHerdrSeat(ctx, n.db, gather.NewProcFS(values.ProcRoot), current)
 	if err != nil {
 		return fmt.Errorf("reprove native reload target: %w", err)
 	}

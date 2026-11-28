@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -110,38 +109,6 @@ func openForeign(
 		}
 	})
 	return database
-}
-
-// markerLine is the one line the memory mode leaves at a database's path.
-var markerLine = regexp.MustCompile(`^pfm memory database (file:/pfm-memory-\d+\?vfs=memdb)\n$`)
-
-// openStore opens path through the door and closes the handle when the test ends.
-func openStore(t *testing.T, path string) *sql.DB {
-	t.Helper()
-	database, err := sqlitedb.OpenStore(context.Background(), path)
-	if err != nil {
-		t.Fatalf("OpenStore(%s): %v", path, err)
-	}
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close %s: %v", path, err)
-		}
-	})
-	return database
-}
-
-// readMarker returns the memory database name the marker at path holds.
-func readMarker(t *testing.T, path string) string {
-	t.Helper()
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read marker %s: %v", path, err)
-	}
-	match := markerLine.FindStringSubmatch(string(content))
-	if match == nil {
-		t.Fatalf("%s holds %q, want the line %s", path, content, markerLine)
-	}
-	return match[1]
 }
 
 // TestOpenStoreServesAPathFromMemoryInATestProcess pins the test-process

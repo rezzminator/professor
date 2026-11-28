@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -60,29 +59,6 @@ func AllowDatabaseFiles(dir string) (release func()) {
 			delete(testMemory.files, key)
 		}
 	})
-}
-
-// ReleaseTestMemory closes the anchor of every served database whose marker
-// was first written under root, so each ends once its last handle closes; a
-// marker left behind then names a database this process no longer holds.
-func ReleaseTestMemory(root string) error {
-	prefix := absolute(root) + string(filepath.Separator)
-	testMemory.mu.Lock()
-	var anchors []*sql.DB
-	for name, hold := range testMemory.held {
-		if strings.HasPrefix(hold.path, prefix) {
-			anchors = append(anchors, hold.anchor)
-			delete(testMemory.held, name)
-		}
-	}
-	testMemory.mu.Unlock()
-	var errs []error
-	for _, anchor := range anchors {
-		if err := anchor.Close(); err != nil {
-			errs = append(errs, fmt.Errorf("release memory database under %s: %w", root, err))
-		}
-	}
-	return errors.Join(errs...)
 }
 
 // AttachName is the name `ATTACH DATABASE ?` takes for path: the path (an
@@ -168,6 +144,9 @@ func memoryName(ctx context.Context, path string, create bool) (name string, fou
 	name, found, err = readMarker(path)
 	if err != nil || found || !create {
 		return name, found, err
+	}
+	if err := releaseRemovedHomes(); err != nil {
+		return "", false, err
 	}
 	name = fmt.Sprintf("file:/pfm-memory-%d?vfs=memdb", memoryNumber.Add(1))
 	anchor, err := sql.Open(driverName, name)

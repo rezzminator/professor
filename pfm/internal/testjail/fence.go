@@ -16,7 +16,7 @@ import (
 // a GitHub-hosted CI runner. On a real machine such a test reaches that machine's tmux, git and pfm
 // state: a host run on 2026-10-31 overwrote the operator's live pfm.db. Started anywhere else, it
 // re-runs its package in the fence and never runs a test where it was started. A unit binary, built
-// without those tags, runs anywhere once the unit net is armed (unitnet.go), and like one until then.
+// without those tags, runs anywhere, inside the unit net (unitnet.go).
 const (
 	fenceMarker   = "/.dockerenv" // exists only inside a container: an exported variable alone never passes
 	fenceLauncher = ".claude/scripts/dev.sh"
@@ -32,10 +32,10 @@ func admitted(env paths.Env, marker string) bool {
 	return inFence || onHostedRunner
 }
 
-// runsHere is the guard's one decision: an armed unit binary runs on any host; every other binary
-// runs only where admitted holds, and Run re-runs it in the fence elsewhere.
-func runsHere(unit, netArmed bool, env paths.Env, marker string) bool {
-	return (unit && netArmed) || admitted(env, marker)
+// runsHere is the guard's one decision: a unit binary runs on any host; every other binary runs only
+// where admitted holds, and Run re-runs it in the fence elsewhere.
+func runsHere(unit bool, env paths.Env, marker string) bool {
+	return unit || admitted(env, marker)
 }
 
 // Disposable reports whether this process runs on a machine a suite may treat as throwaway, by

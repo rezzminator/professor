@@ -9,13 +9,13 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// TestMachineBinaryRefusesAHostEvenArmed: a binary built with the jail tag never runs on a host, the
-// unit net armed or not: Run re-runs it in the fence.
-func TestMachineBinaryRefusesAHostEvenArmed(t *testing.T) {
+// TestMachineBinaryRefusesAHost: a binary built with the jail tag never runs on a host: Run re-runs
+// it in the fence.
+func TestMachineBinaryRefusesAHost(t *testing.T) {
 	host := &paths.MapEnv{Values: map[string]string{}}
 	absent := filepath.Join(t.TempDir(), "dockerenv")
-	if got := runsHere(unitBinary, true, host, absent); got {
-		t.Fatalf("runsHere(unitBinary=%v, armed, host, %s) = true, want false", unitBinary, absent)
+	if got := runsHere(unitBinary, host, absent); got {
+		t.Fatalf("runsHere(unitBinary=%v, host, %s) = true, want false", unitBinary, absent)
 	}
 }
 

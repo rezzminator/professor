@@ -354,11 +354,11 @@ func (painter *indicatorPainter) paintTabs(ctx context.Context, observations []T
 			return wrote, err
 		case errors.Is(err, errTabOwnership) || errors.Is(err, errTabLabelForeign):
 			if !painter.reported[key] {
-				painter.reported[key] = true
-				painter.logf("herdr tab status: socket %s: %v (left untouched)", painter.socket, err)
+				painter.reported[key] = !transientProof(err)
+				painter.reportf(ctx, err, "herdr tab status: socket %s: %v (left untouched)", painter.socket, err)
 			}
 		case err != nil:
-			painter.logf("herdr tab status: socket %s: %v (painting the other tabs)", painter.socket, err)
+			painter.reportf(ctx, err, "herdr tab status: socket %s: %v (painting the other tabs)", painter.socket, err)
 			failures = append(failures, err)
 		default:
 			delete(painter.reported, key)
@@ -472,12 +472,11 @@ func (painter *indicatorPainter) report(
 		}
 		if err != nil {
 			if last, named := painter.unproved[target.id]; !named || last.Status != target.status {
-				painter.logf(
-					"herdr indicators: socket %s: pane %s ownership unproved: %v",
-					painter.socket,
-					target.id,
-					err,
-				)
+				painter.reportf(ctx, err, "herdr indicators: socket %s: pane %s ownership unproved: %v",
+					painter.socket, target.id, err)
+			}
+			if transientProof(err) || ctx.Err() != nil { // proved afresh at the next paint, never remembered
+				return false, fmt.Errorf("%w: pane %s: %w", errIndicatorOwnership, target.id, err)
 			}
 			if painter.unproved == nil {
 				painter.unproved = map[string]unprovedPane{}

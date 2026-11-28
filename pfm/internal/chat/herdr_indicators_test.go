@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -172,6 +173,19 @@ func TestHerdrTabProviderReadFailureIsVisible(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].State != "unknown" ||
 		warnings.String() != "Herdr tab status of s1: transcript denied\n" {
 		t.Fatalf("tabs=%+v err=%v warnings=%s", got, err, warnings)
+	}
+	// Herdr stalling past its deadline is read afresh at the next tick: the tick writer's lifecycle side names it.
+	info := &bytes.Buffer{}
+	ticking := provider
+	ticking.warn = &tickWarnings{out: warnings, info: info}
+	ticking.inspect = func(context.Context, headless.Chat, time.Time) (headless.Status, error) {
+		return headless.Status{}, fmt.Errorf("read Herdr endpoint: %w",
+			&net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded})
+	}
+	if got, err := ticking.tabs(context.Background(), "endpoint", true); err != nil || len(got) != 1 ||
+		warnings.String() != "Herdr tab status of s1: transcript denied\n" ||
+		info.String() != "Herdr tab status of s1: read Herdr endpoint: read unix: i/o timeout\n" {
+		t.Fatalf("stalled read: tabs=%+v err=%v warnings=%q info=%q", got, err, warnings, info)
 	}
 	provider.scan = func(context.Context) (FleetScan, error) { return FleetScan{}, fmt.Errorf("fleet denied") }
 	if _, err := provider.tabs(
@@ -415,6 +429,7 @@ func TestHerdrTabNativeOwnershipProof(t *testing.T) {
 		Session:   []byte(`{"source":"pfm","agent":"claude","kind":"id","value":"s1"}`),
 	}
 	target := headless.Chat{ID: "s1", SeatID: "seat1", Backend: "herdr", Socket: "endpoint", Pane: "w1:p1", Live: true}
+	stall := &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded}
 	for _, tc := range []struct {
 		name          string
 		owned, engine bool
@@ -442,6 +457,20 @@ func TestHerdrTabNativeOwnershipProof(t *testing.T) {
 		{
 			"restored launch not started", false, true, nil, fmt.Errorf("seat seat1 %w", herdr.ErrSeatUnbound), 0, "",
 			"Herdr tab of s1 left untouched: seat seat1 ownership unproved: seat seat1 supervisor ownership unproved",
+		},
+		// Herdr stalling past its deadline, or the seat's row changing under the proof: read afresh at the
+		// next tick, no fault.
+		{
+			"Herdr stalled", false, true, nil, fmt.Errorf("seat seat1 prove pane.list: %w", stall), 0, "",
+			"Herdr tab of s1 left untouched: seat seat1 ownership unproved: seat seat1 prove pane.list: read unix: i/o timeout",
+		},
+		{
+			"seat changed under its proof", false, true, nil, fmt.Errorf("persist proved seat seat1: %w", herdr.ErrOwnershipStale), 0, "",
+			"Herdr tab of s1 left untouched: seat seat1 ownership unproved: persist proved seat seat1: seat changed during its proof",
+		},
+		{
+			"proved owner, foreground stalled", true, false, fmt.Errorf("read Herdr foreground processes: %w", stall), nil, 1, "unknown",
+			"Herdr tab engine of s1 unknown: read Herdr foreground processes: read unix: i/o timeout",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -478,6 +507,16 @@ func TestHerdrTabNativeOwnershipProof(t *testing.T) {
 			if got[0].State != tc.state || got[0].Identity != "seat1:s1" ||
 				(tc.engineErr == nil && warnings.Len() != 0) {
 				t.Fatalf("decoration=%+v warnings=%q", got[0], warnings)
+			}
+			if tc.lifecycle != "" {
+				path := filepath.Join(dir, "tab-status"+herdr.ErrorLogSuffix)
+				logged, readErr := os.ReadFile(path)
+				if _, row, _ := strings.Cut(string(logged), "\t"); warnings.Len() != 0 || readErr != nil ||
+					row != "INFO\t"+tc.lifecycle+"\n" {
+					t.Fatalf("lifecycle diagnostic: warnings=%q %s row=%q (%v), want %q",
+						warnings, path, row, readErr, "INFO\t"+tc.lifecycle+"\n")
+				}
+				return
 			}
 			if tc.engineErr != nil {
 				if !strings.Contains(warnings.String(), tc.engineErr.Error()) {

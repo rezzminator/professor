@@ -152,16 +152,19 @@ func currentHerdrSeat(ctx context.Context, db *fleetdb.Store, seat fleetdb.Seat)
 
 // herdrProofWriteRefused judges a refused write of a proved seat by its row after
 // the refusal: a row deleted since is ErrHerdrSeatGone, the seat ended during
-// the proof; a row that still stands, or a re-read that fails, keeps the
+// the proof; a row a concurrent writer changed since joins herdr.ErrOwnershipStale,
+// the proof stale; an unchanged row, or a re-read that fails, keeps the
 // persistence failure with its context.
 func herdrProofWriteRefused(ctx context.Context, db *fleetdb.Store, seat fleetdb.Seat, refused error) error {
 	failure := fmt.Errorf("persist proved seat %s: %w", seat.SeatID, errors.Join(ErrHerdrProofPersistence, refused))
-	_, found, err := db.Seat(ctx, seat.SeatID)
+	current, found, err := db.Seat(ctx, seat.SeatID)
 	switch {
 	case err != nil:
 		return errors.Join(failure, fmt.Errorf("re-read seat %s: %w", seat.SeatID, err))
 	case !found:
 		return fmt.Errorf("seat %s %w", seat.SeatID, ErrHerdrSeatGone)
+	case current != seat:
+		return fmt.Errorf("%w: %w", failure, herdr.ErrOwnershipStale)
 	}
 	return failure
 }

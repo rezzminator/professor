@@ -86,7 +86,11 @@ func (painter *indicatorPainter) blink(ctx context.Context) (stopped bool, err e
 			if ctx.Err() != nil {
 				return false, nil
 			}
-			if painter.failed(err) == nil {
+			if Stalled(err) && failures+1 < maxPaintFailures {
+				// Herdr did not answer in time: the next tick repaints, and only a stall
+				// lasting maxPaintFailures ticks is a reporter error.
+				painter.infof("%v (Herdr stalled; repainted at the next tick)", err)
+			} else if painter.failed(err) == nil {
 				return true, nil
 			}
 			if errors.Is(err, syscall.ECONNREFUSED) {
@@ -163,8 +167,9 @@ func (painter *indicatorPainter) tabsChangedSinceScan(ctx context.Context) bool 
 		return false // the next sleep ends the blinker
 	}
 	if !painter.cadence.probeFailed {
-		painter.cadence.probeFailed = true
-		painter.logf("herdr indicators: probe the tabs of socket %s: %v (re-reading them)", painter.socket, err)
+		painter.cadence.probeFailed = !Stalled(err) // a stall is named at each tick it lasts, as INFO
+		painter.reportf(ctx, err, "herdr indicators: probe the tabs of socket %s: %v (re-reading them)",
+			painter.socket, err)
 	}
 	return true
 }

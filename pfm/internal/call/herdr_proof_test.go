@@ -175,7 +175,7 @@ func TestHerdrPaneOwnerAwaitingRestoredLaunch(t *testing.T) {
 		},
 		{
 			name: "restored pane past the birth window", serverStarted: 3 * time.Minute,
-			want: "herdr seat native-fixture ownership unproved: supervisor retired or unbound pane absent",
+			want: "herdr seat native-fixture ownership unproved: supervisor retired or unbound pane absent: no durable owner",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

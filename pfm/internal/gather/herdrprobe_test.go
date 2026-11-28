@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
@@ -509,6 +510,10 @@ func TestProveHerdrSeatReadOnlyUnchangedOwnership(t *testing.T) {
 				return
 			}
 			if scenario.pending {
+				// A refused write over a row an end intent changed is a stale proof, never a fault.
+				if stale := errors.Is(err, herdr.ErrOwnershipStale); stale != scenario.write {
+					t.Fatalf("concurrent end: stale=%t, want %t: %v", stale, scenario.write, err)
+				}
 				if err == nil || owned {
 					t.Fatalf(
 						"concurrent end intent accepted as proved owner: owned=%t seat=%+v err=%v",
@@ -537,7 +542,8 @@ func TestProveHerdrSeatReadOnlyUnchangedOwnership(t *testing.T) {
 					err,
 				)
 			}
-			if scenario.moved && !scenario.write && (!errors.Is(err, ErrHerdrProofPersistence) || owned) {
+			if scenario.moved && !scenario.write && (!errors.Is(err, ErrHerdrProofPersistence) ||
+				errors.Is(err, herdr.ErrOwnershipStale) || owned) {
 				t.Fatalf("unpersisted move accepted through read-only state: owned=%t seat=%+v err=%v", owned, got, err)
 			}
 		})

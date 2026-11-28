@@ -23,6 +23,27 @@ import (
 // the sidebar and tabs as it finds them.
 var errThemeOff = errors.New("herdr indicators: pfm's Herdr theme was turned off")
 
+// transientProof says whether a pane proof's err is Herdr stalling past its
+// deadline or the seat's row changing under the proof: the next paint proves
+// the pane afresh, so err is named as INFO and never remembered.
+func transientProof(err error) bool {
+	return Stalled(err) || errors.Is(err, ErrOwnershipStale)
+}
+
+// reportf names a failure the next paint or tick retries: one met while ctx is
+// done (the painter shutting down mid-call) on stderr alone, a transient one
+// (transientProof) as INFO, any other as a reporter error.
+func (painter *indicatorPainter) reportf(ctx context.Context, err error, format string, args ...any) {
+	switch {
+	case ctx.Err() != nil:
+		_, _ = fmt.Fprintln(painter.stderr, fmt.Sprintf(format, args...))
+	case transientProof(err):
+		painter.infof(format, args...)
+	default:
+		painter.logf(format, args...)
+	}
+}
+
 // failed handles a paint's err: its Herdr server shutting down (ServerStopping)
 // or already gone, the socket file there at the painter's start removed
 // (SocketFileGone), takes every pane the painter would paint, so the painter

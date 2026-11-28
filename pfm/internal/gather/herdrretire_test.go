@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -648,6 +649,65 @@ func TestSettleHerdrProofJudgesAFailedProofByTheRowAfterIt(t *testing.T) {
 					test.want,
 					test.proved,
 				)
+			}
+		})
+	}
+}
+
+func TestHerdrProofWriteRefusedJudgesTheRowAfterTheRefusal(t *testing.T) {
+	ctx := context.Background()
+	db := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")})
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	seat := fleetdb.Seat{
+		SeatID: "s", SessionID: "s", Engine: "cx", Backend: "herdr", State: "live",
+		HerdrSocket: "/jail/herdr.sock", HerdrPane: "w1:p1", HerdrWorkspace: "w1", HerdrTerminalID: "t1",
+	}
+	ending := seat
+	ending.EndPending = true
+	refused := errors.New(`update seat "s": seat no longer exists or Herdr pane is already owned`)
+	const failure = "persist proved seat s: persist native ownership proof\n" +
+		`update seat "s": seat no longer exists or Herdr pane is already owned`
+	for _, test := range []struct {
+		name   string
+		stored *fleetdb.Seat // the row after the refusal; nil: deleted
+		want   string
+		stale  bool
+	}{
+		// The pane another live seat owns refused a write over an unchanged row: a fault, never stale.
+		{name: "an unchanged row keeps the persistence failure", stored: &seat, want: failure},
+		{
+			name: "a row an end intent changed is a stale proof", stored: &ending,
+			want: failure + ": seat changed during its proof", stale: true,
+		},
+		{name: "a deleted row is the seat gone", want: "seat s ownership changed or disappeared"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := errors.Join(db.DeleteSeat(ctx, seat.SeatID), db.PutSeat(ctx, seat)); err != nil {
+				t.Fatal(err)
+			}
+			read, found, err := db.Seat(ctx, seat.SeatID)
+			if err != nil || !found {
+				t.Fatalf("read back seat %s: found=%t %v", seat.SeatID, found, err)
+			}
+			switch {
+			case test.stored == nil:
+				err = db.DeleteSeat(ctx, seat.SeatID)
+			case *test.stored != seat:
+				err = db.PutSeat(ctx, *test.stored)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := herdrProofWriteRefused(ctx, db, read, refused)
+			stale := errors.Is(got, herdr.ErrOwnershipStale)
+			persisted := errors.Is(got, ErrHerdrProofPersistence)
+			if got.Error() != test.want || stale != test.stale || persisted != (test.stored != nil) {
+				t.Fatalf("refused write judged %q stale=%t persistence=%t, want %q stale=%t persistence=%t",
+					got, stale, persisted, test.want, test.stale, test.stored != nil)
 			}
 		})
 	}

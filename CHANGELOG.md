@@ -16,6 +16,7 @@ Each `releases/vX.Y.Z.md` is written for the adopter updating onto it. Its secti
 
 ## Releases
 
+- [v0.92.0](releases/v0.92.0.md) — Herdr space and chat-state fixes, the Waiting line, sub-agent model labels in the statusline, the leak gate's author check, the fence's extra CA bundle, an always-on unit net, OpenCode 2.x session stores, /dude renamed /fuck, and four plugin releases pinned
 - [v0.91.1](releases/v0.91.1.md) — agents find every tool on the login shell's PATH
 - [v0.91.0](releases/v0.91.0.md) — pfm restart brings back every Herdr chat and no longer loses one, typed /pfm:space and /pfm:reload run with no model turn, a /pfm:reload --then message is no longer lost, flights ships its own rules, the buddy plugin is retired, and no pfm test waits on wall-clock time
 - [v0.90.0](releases/v0.90.0.md) — the update chat asks which projects to update; Herdr and Claude defaults ship with pfm install; the empty-space picker no longer opens for a chat started in a new space

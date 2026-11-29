@@ -8,7 +8,7 @@
 // enginesync.go, enginesync_runner.go: the engine-sync fakes, run and in process.
 // fence.go: runsHere, the guard Run asks first; ChildOutput, a re-exec's output; tier_unit.go and
 // tier_machine.go, the build-tag pair telling a unit binary from a jail (or e2e, journey) one.
-// unitnet.go: the unit net an armed unit binary runs inside, and its one switch; realwait.go: its real-wait tripwire.
+// unitnet.go: the unit net an armed unit binary runs inside; realwait.go: its real-wait tripwire.
 // source_repo.go: the run's empty source repository and StageSourceRepoMarker, the installed clone.
 // jail_dir.go: RunInJail, Run starting a package's tests in the jail directory.
 // seed_config.go: seedConfig, every jail home's pfm.config.json, and its variants.
@@ -56,7 +56,7 @@ const jailMarkerEnv = "PFM_TESTJAIL"
 // include t.TempDir's test name, so macOS's long TMPDIR can exceed its 104-byte
 // limit. Resolving /tmp once also collapses macOS's /private alias.
 func Run(m *testing.M) int {
-	if !runsHere(unitBinary, unitNetArmed, paths.OSEnv{}, fenceMarker) {
+	if !runsHere(unitBinary, paths.OSEnv{}, fenceMarker) {
 		return runInFence() // fence.go: no machine-tier test ever runs on the machine that started it
 	}
 	armed := UnitNetArmed()

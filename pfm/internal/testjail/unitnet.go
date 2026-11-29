@@ -16,16 +16,12 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// unitNetArmed is the unit net's one switch. On, a unit binary (tier_unit.go) runs on any host,
-// inside the net Run lays before its first test: umask 022, the allowlisted environment, TZ=UTC, the
-// net directories, and deps' refusal of every process start and host-tool lookup. Off, it would
-// re-run in the fence as a jail binary does (fence.go).
-const unitNetArmed = true
-
 // UnitNetArmed reports whether this binary runs inside the armed unit net: a unit binary
-// (tier_unit.go) with the switch on. A TestMain that would start a process before Run (a shared
-// binary build) asks it first: an armed unit binary starts none.
-func UnitNetArmed() bool { return unitBinary && unitNetArmed }
+// (tier_unit.go), which runs on any host inside the net Run lays before its first test: umask 022,
+// the allowlisted environment, TZ=UTC, the net directories, and deps' refusal of every process start
+// and host-tool lookup. A TestMain that would start a process before Run (a shared binary build)
+// asks it first: an armed unit binary starts none.
+func UnitNetArmed() bool { return unitBinary }
 
 // NotOnPath is the error text a lookup of the bare name prints when it walks a PATH that holds no
 // such program: the unit net's refusal in an armed unit binary (deps refuseUnitNetLookup), exec's
@@ -183,7 +179,7 @@ func unitNetTMPDIR(root, dir string, socketPathBytes int) string {
 // It returns the root the rest of Run builds under and the net's removal; any other binary keeps root
 // and removes nothing.
 func unitNet(root string) (string, func(), error) {
-	if !unitBinary || !unitNetArmed {
+	if !unitBinary {
 		return root, func() {}, nil
 	}
 	dir, err := os.MkdirTemp(root, "u")

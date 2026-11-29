@@ -281,8 +281,8 @@ um=""; for c in $cases; do awk '/^func printUsage/,/^}/' cmd/pfm/main.go | grep 
 [ -z "$um" ] && say C14-usage-parity PASS "$(echo $cases | wc -w | tr -d ' ') commands, all in usage" || say C14-usage-parity FAIL "dispatched but not in usage:$um"
 
 # C15 internal verbs: every dispatched verb appears in the `pfm internal` usage line
-iv=$(awk '/^func runInternal\(/,/^}/' cmd/pfm/main.go | grep -oE 'args\[0\] (==|!=) "[a-z-]+"' | grep -oE '"[a-z-]+"' | tr -d '"' | sort -u)
-[ -n "$iv" ] || say C15-internal-usage ERROR "no verbs parsed from cmd/pfm/main.go runInternal()"
+iv=$(awk '/^func runInternalEntry\(/,/^}/' cmd/pfm/main.go | grep -oE 'args\[0\] (==|!=) "[a-z-]+"' | grep -oE '"[a-z-]+"' | tr -d '"' | sort -u)
+[ -n "$iv" ] || say C15-internal-usage ERROR "no entries parsed from cmd/pfm/main.go runInternalEntry()"
 line=$(grep -oE 'usage: pfm internal [a-z-]+(\|[a-z-]+)+' cmd/pfm/main.go | head -1)
 [ -n "$line" ] || say C15-internal-usage ERROR "no multi-verb 'usage: pfm internal a|b' line found in cmd/pfm/main.go"
 im=""; for v in $iv; do echo "$line" | grep -qE "(^|[ |])$v([|]|$)" || im="$im $v"; done
@@ -345,7 +345,7 @@ The picker half of `pipeline.go` stays in `cmd/pfm` until step 6's loop half.
 8. **Renames, one mechanical commit each.** `shared` → `fleetdb` (plus the field and env); the index DB file `fleet.db` → `index.db` (an installer step that moves the file and never deletes it: an older binary still finds its hides in the fleet DB and re-indexes the rest); `matchutil` → `engine.MatchCommand`; `stats/limits.go` + `usage_source.go` → `internal/limits`, which **must land before pfmd Phase 2** so the daemon's poller and its clients import one package; and `store` → `indexdb` if ruled. *Moves:* C8, C11, glossary divergence.
 9. **Installer.** Split `installer.go` by surface (Codex agents, global links, units, overlays), and move every `retire*` and `migrate*` step into `internal/installer/migrations/` with a `Since` version and a sunset. *Moves:* C1 (the largest file), plus a standing trim of one-time code.
 
-**What dies:** `mcpserv.Dispatch` and its argv adapters; `runChatSatellite`; the `run()` switch, `printUsage` and `diagnosticCommand` as three hand lists; the `runInternal` if-chain and its usage string; `reloadCommandTmux` and 7 more tmux runners; resolve's procfs; 5 atomic-write helpers; 2 pragma sets; `engine/matchutil`; the package name `shared`; the duplicate `fleet.db`; the package table and subcommand list in `pfm/CLAUDE.md`; and migration steps past their sunset.
+**What dies:** `mcpserv.Dispatch` and its argv adapters; `runChatSatellite`; the `run()` switch, `printUsage` and `diagnosticCommand` as three hand lists; the `runInternalEntry` if-chain and its usage string; `reloadCommandTmux` and 7 more tmux runners; resolve's procfs; 5 atomic-write helpers; 2 pragma sets; `engine/matchutil`; the package name `shared`; the duplicate `fleet.db`; the package table and subcommand list in `pfm/CLAUDE.md`; and migration steps past their sunset.
 
 ## 9. Brief template
 

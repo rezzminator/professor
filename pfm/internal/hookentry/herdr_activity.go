@@ -40,6 +40,7 @@ type herdrActivityTarget struct {
 	Owner    string `json:"owner,omitempty"`
 	Seq      uint64 `json:"seq"`
 	Native   bool   `json:"native,omitempty"`
+	Held     bool   `json:"held,omitempty"` // a pane Herdr detects Claude on, reported only while herdrHeld
 	// Source is the Herdr source the target's state was reported under: pfm's
 	// own, or herdr:claude from an older build (retireNativeTargets releases it).
 	Source string `json:"source,omitempty"`
@@ -290,6 +291,7 @@ func (reporter *herdrReporter) rememberActivityTarget(target herdrTarget, seq ui
 		Owner:    owner.Client,
 		Seq:      seq,
 		Native:   reporter.nativeSeatReport,
+		Held:     reporter.nativeHeld,
 		Source:   herdr.Source,
 	}
 	for i, old := range reporter.activity.Targets {
@@ -389,7 +391,7 @@ func (reporter *herdrReporter) expireAgents(session string, generation ...int64)
 		return true, err
 	}
 	defer bridge()
-	resent := reporter.resendActivity(ctx, state)
+	resent := reporter.resendActivity(ctx, &state)
 	if err := reporter.writeActivity(session, state); err != nil {
 		// The agents stay recorded: the next attempt expires them again.
 		return true, errors.Join(resent, err)
@@ -401,10 +403,13 @@ func (reporter *herdrReporter) expireAgents(session string, generation ...int64)
 
 // resendActivity re-sends the activity's stored state to every pane it last
 // reached that no other owner or newer report has taken; the caller holds the
-// bridge.
-func (reporter *herdrReporter) resendActivity(ctx context.Context, state herdrActivity) error {
-	var errs []error
+// bridge and writes the record. An ended working hold is released instead (releaseEndedHolds).
+func (reporter *herdrReporter) resendActivity(ctx context.Context, state *herdrActivity) error {
+	errs := []error{reporter.releaseEndedHolds(ctx, state)}
 	for _, saved := range state.Targets {
+		if saved.Held && !herdrHeld(state.Stored) {
+			continue // its release failed, undelivered: the settle process retries it
+		}
 		target := herdrTarget{socket: saved.Socket, pane: saved.Pane, terminal: saved.Terminal}
 		owner, err := reporter.paneOwner(target)
 		if err != nil {
@@ -430,7 +435,7 @@ func (reporter *herdrReporter) resendActivity(ctx context.Context, state herdrAc
 		// The old event sequence is intentional: even an unowned direct pane cannot
 		// replace a more recent reporter's state after this watch was scheduled.
 		reporter.seq = saved.Seq
-		reporter.nativeSeatReport = saved.Native
+		reporter.nativeSeatReport, reporter.nativeHeld = saved.Native, saved.Held
 		errs = append(errs, undelivered(reporter.send(ctx, target, &herdrAction{stored: state.Stored}, saved.Seq+1)))
 	}
 	return errors.Join(errs...)

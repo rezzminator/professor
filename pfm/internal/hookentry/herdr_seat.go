@@ -122,7 +122,8 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 	action := reporter.plan(payload)
 	// Herdr detects a native Claude from the pane's foreground and owns it: its
 	// screen detection reads the state and its own Claude integration reports the
-	// session, so pfm sends nothing. Where the foreground Herdr lists holds no
+	// session, so pfm sends nothing but the working hold of a turn that ended with
+	// background work in flight (herdrHeld). Where the foreground Herdr lists holds no
 	// Claude, or cannot be read, Herdr sees no agent, so pfm reports there under
 	// its own source. An event that changes nothing skips the read; a start still needs it.
 	detected := false
@@ -186,7 +187,7 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 		return true, err
 	}
 	payload.SessionID = seat.SessionID
-	if detected {
+	if detected && !herdrHeld(action.stored) {
 		if err := reporter.releaseSeenPane(ctx, seat); err != nil {
 			return true, err
 		}
@@ -197,7 +198,7 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 		unlockBridge()
 		return true, reporter.syncNativeEngineName(ctx, seat, payload)
 	}
-	reporter.nativeSeatReport = true
+	reporter.nativeSeatReport, reporter.nativeHeld = true, detected
 	action.stored.SessionID = seat.SessionID
 	target := herdrTarget{socket: seat.HerdrSocket, pane: seat.HerdrPane, terminal: seat.HerdrTerminalID}
 	if err := reporter.send(ctx, target, action, seq); err != nil {

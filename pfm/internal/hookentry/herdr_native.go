@@ -161,9 +161,10 @@ func (reporter *herdrReporter) releaseNativeTarget(
 
 // releaseSeenPane releases each report pfm left under its own source on the
 // seat's pane while Herdr did not see Claude there (left by a build that found
-// another process in front of Claude): Herdr sees Claude now, and a
-// reported state outranks its screen detection until released. A release that
-// fails keeps its target for the next hook, never for the settle process.
+// another process in front of Claude), or while a stopped turn's background work
+// held it working: Herdr sees Claude now, and a reported state outranks its
+// screen detection until released. A release that fails keeps its target for
+// the next hook, never for the settle process.
 func (reporter *herdrReporter) releaseSeenPane(ctx context.Context, seat fleetdb.Seat) error {
 	if reporter.activity == nil {
 		return nil
@@ -193,6 +194,29 @@ func (reporter *herdrReporter) releaseSeenPane(ctx context.Context, seat fleetdb
 		}
 	}
 	reporter.activity.Targets = kept
+	return errors.Join(errs...)
+}
+
+// releaseEndedHolds releases pfm's working hold on each pane Herdr detects
+// Claude on whose background work ended (an expired lease, or an ending event
+// the settle process recorded), so Herdr's screen detection reads the pane
+// again. A release that fails is undelivered: its target stays for the settle process.
+func (reporter *herdrReporter) releaseEndedHolds(ctx context.Context, state *herdrActivity) error {
+	if herdrHeld(state.Stored) {
+		return nil
+	}
+	var kept []herdrActivityTarget
+	var errs []error
+	for _, saved := range state.Targets {
+		if !saved.Held {
+			kept = append(kept, saved)
+		} else if err := reporter.releaseNativeTarget(ctx, saved, ""); err != nil {
+			kept = append(kept, saved)
+			errs = append(errs, undelivered(fmt.Errorf("release pfm's working hold on pane %s of %s, "+
+				"whose background work ended: %w", saved.Pane, saved.Socket, err)))
+		}
+	}
+	state.Targets = kept
 	return errors.Join(errs...)
 }
 

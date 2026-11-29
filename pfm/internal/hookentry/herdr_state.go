@@ -244,9 +244,11 @@ type herdrReporter struct {
 	activity         *herdrActivity
 	activityAction   *herdrAction
 	nativeSeatReport bool
-	options          herdrOptions
-	deps             herdrDeps
-	stderr           io.Writer
+	// nativeHeld: the native seat's report is the working hold on a pane Herdr detects Claude on.
+	nativeHeld bool
+	options    herdrOptions
+	deps       herdrDeps
+	stderr     io.Writer
 	// seq orders EVENTS: the start time of this process. sent orders the
 	// REQUESTS to Herdr: each is taken under the session lock, so Herdr sees
 	// them in the order they were made.

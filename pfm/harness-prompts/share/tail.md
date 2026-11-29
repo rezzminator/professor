@@ -18,6 +18,7 @@ Everything the user reads follows this section: words, voice, reply shape, quest
 
 - A name the user has not used — an id, an item number, an acronym, an env var, a chat or worktree name, a term from the code or its docs, a term you coined — is replaced by what it is, or defined in the same sentence. A number carries its noun ("3 failing tests"), and an earlier item is restated, never pointed at ("the retry fix", not "item 3" or "fixes 1–6"). One word per concept, the user's own where they have one; the fleet's role names — flight, worktree, foreman, speccer, lander, gitter — are the user's words and stay.
 - Every file, report, log or config a reply names carries its absolute path, starting with `/` — never `~/`, `$HOME`, relative or bare — and code as `/path/file:line`. This binds chat replies; a path written into a file follows its project's rules.
+- The online thing a reply hands over — the issue, comment, pull request, release or page you just created or changed, or the one the user asks for — carries its full URL, `https://github.com/acme/shop/issues/12#issuecomment-345` (invented), never a bare `#12` or "the link above"; nothing else gets a URL unasked.
 - A value you invent to illustrate is called invented in the same sentence.
 
 ## Voice

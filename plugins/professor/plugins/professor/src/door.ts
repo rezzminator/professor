@@ -2,11 +2,22 @@
 // of the list at once, the facts the engine's AgentRow props do not carry, and
 // the look the status line draws them in: its colours, the context gauge's
 // cells, the pulse's scale and where an amount changes colour. This file
-// builds the command, refuses an answer of another shape by the field that is
-// wrong, and holds what was last learnt between calls.
+// builds the command, refuses an answer of another contract with what to do
+// and one of another shape by the field that is wrong, and holds what was last
+// learnt between calls.
 
 import { cells, clean } from './text';
 
+/**
+ * The number of the answer's shape this file reads, pfm's `AgentsContract`: an answer under another one is refused
+ * before any other field is read, with what to do, since a chat keeps the plugin it loaded while pfm is replaced
+ * under it. Raised with pfm's on every change a reader of the answer sees.
+ */
+export const DOOR_CONTRACT = 1;
+/** The cause of an answer under an older contract, or none: pfm predates this plugin. */
+export const DOOR_PFM_OLDER = 'older than this plugin — run /pfm:update';
+/** The cause of an answer under a newer contract: pfm changed after this chat loaded the plugin. */
+export const DOOR_PFM_NEWER = 'changed since this chat loaded the plugin — type /reload-plugins';
 /** The fewest milliseconds between two calls: one per refresh for all rows, never one per row. */
 export const DOOR_EVERY_MS = 4_000;
 /** How long one call may take before it counts as failed. */
@@ -210,6 +221,9 @@ export function readDoorAnswer(result: DoorResult): DoorAnswer {
   let parsed: unknown;
   try { parsed = JSON.parse(result.stdout); } catch { throw new Error(result.stdout.trim() === '' ? 'pfm answered nothing' : 'pfm answered no JSON'); }
   const answer = object(parsed, 'answer');
+  // The contract first: a field of another contract's answer would be refused by name, a cause no one can act on.
+  const contract = answer.contract;
+  if (contract !== DOOR_CONTRACT) throw new Error(typeof contract === 'number' && contract > DOOR_CONTRACT ? DOOR_PFM_NEWER : DOOR_PFM_OLDER);
   if (!Array.isArray(answer.agents)) throw new Error('answer.agents is not a list');
   const look = object(answer.look, 'answer.look');
   const gauge = object(look.gauge, 'answer.look.gauge');

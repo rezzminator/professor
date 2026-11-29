@@ -378,7 +378,8 @@ func TestStatuslinePacedWorkerFlagIsExclusiveAndRefusesABadKey(t *testing.T) {
 	}
 }
 
-// `pfm statusline --agents` prints one JSON line for the whole session, an
+// `pfm statusline --agents` prints one JSON line for the whole session, under
+// the wire contract the professor plugin checks first (its first word), an
 // empty list when no agent runs, or the agents named after the path, an id
 // with no transcript, or one that names no file, answered absent; a path it
 // cannot read exits 1 with nothing on stdout, so a failure never reads as a
@@ -394,12 +395,12 @@ func TestStatuslineAgentsPrintsOneJSONLineOrFails(t *testing.T) {
 	}{
 		{
 			name: "a session with no agent running", path: filepath.Join(root, "s1.jsonl"),
-			wantStdout: `s1 []`, wantCode: 0,
+			wantStdout: `1 s1 []`, wantCode: 0,
 		},
 		{
 			name: "a named agent with no transcript on disk wears the model its engine names", path: filepath.Join(root, "s1.jsonl"),
 			ids: []string{"a1=claude-opus-5-5"},
-			wantStdout: `s1 [{"id":"a1","model":"claude-opus-5-5","effort":"","tools":0,"toolErrors":0,"compactions":0,"cacheHit":-1,` +
+			wantStdout: `1 s1 [{"id":"a1","model":"claude-opus-5-5","effort":"","tools":0,"toolErrors":0,"compactions":0,"cacheHit":-1,` +
 				`"cacheLifetime":true,"context":0,"contextWindow":0,"lastActivity":0,` +
 				`"nested":{"total":0,"working":0,"unknown":0,"error":"list {root}/s1/subagents: open {root}/s1/subagents: no such file or directory"},` +
 				`"spend":null,"text":{"glyph":"◆","label":"Opus 5.5","effortBar":"","context":"0","in":"","out":"","usd":""},` +
@@ -409,7 +410,7 @@ func TestStatuslineAgentsPrintsOneJSONLineOrFails(t *testing.T) {
 		},
 		{
 			name: "a teammate's address names no file", path: filepath.Join(root, "s1.jsonl"), ids: []string{"lead@crew"},
-			wantStdout: `s1 [{"id":"lead@crew","model":"","effort":"","tools":0,"toolErrors":0,"compactions":0,"cacheHit":-1,` +
+			wantStdout: `1 s1 [{"id":"lead@crew","model":"","effort":"","tools":0,"toolErrors":0,"compactions":0,"cacheHit":-1,` +
 				`"cacheLifetime":true,"context":0,"contextWindow":0,"lastActivity":0,` +
 				`"nested":{"total":0,"working":0,"unknown":0},` +
 				`"spend":null,"text":{"glyph":"","label":"","effortBar":"","context":"0","in":"","out":"","usd":""},` +
@@ -435,13 +436,15 @@ func TestStatuslineAgentsPrintsOneJSONLineOrFails(t *testing.T) {
 			got := stdout.String()
 			if got != "" {
 				var report struct {
+					Contract  json.RawMessage `json:"contract"`
 					SessionID string          `json:"sessionId"`
 					Agents    json.RawMessage `json:"agents"`
 				}
 				if err := json.Unmarshal(stdout.Bytes(), &report); err != nil || strings.Count(got, "\n") != 1 {
 					t.Fatalf("stdout %q is no one JSON line: %v", got, err)
 				}
-				got = strings.ReplaceAll(report.SessionID+" "+string(report.Agents), root, "{root}")
+				got = strings.ReplaceAll(
+					string(report.Contract)+" "+report.SessionID+" "+string(report.Agents), root, "{root}")
 			}
 			gotStderr := strings.ReplaceAll(stderr.String(), root, "{root}")
 			if code != tc.wantCode || got != tc.wantStdout || gotStderr != tc.wantStderr {

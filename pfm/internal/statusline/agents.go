@@ -8,12 +8,21 @@ import (
 	"strings"
 )
 
+// AgentsContract numbers the shape of the AgentsReport wire: the professor
+// plugin's door holds the number it was built for (DOOR_CONTRACT, door.ts) and
+// reads no other field of an answer under another one, so a chat whose loaded
+// plugin is older or newer than this binary shows a notice, never a field
+// error. Raise it, and DOOR_CONTRACT with it, on every change a reader of the
+// answer sees: a field renamed, removed or retyped.
+const AgentsContract = 1
+
 // AgentsReport is what Agents answers for one Claude Code session: the facts
 // of every sub-agent that runs in it, at any depth, oldest first, or of
 // exactly the agents a caller names, in its order, running or not — the facts
 // Claude Code's own AgentInfo does not hand the professor plugin's AgentRow
 // mod. No agent running is an empty Agents, never an error.
 type AgentsReport struct {
+	Contract  int          `json:"contract"` // AgentsContract
 	SessionID string       `json:"sessionId"`
 	At        int64        `json:"at"` // Unix milliseconds the report was read at
 	Agents    []AgentFacts `json:"agents"`
@@ -107,6 +116,7 @@ func Agents(sessionTranscript string, ids []string, runtime Runtime) (AgentsRepo
 		return AgentsReport{}, fmt.Errorf("session transcript %q is no .jsonl path", sessionTranscript)
 	}
 	report := AgentsReport{
+		Contract:  AgentsContract,
 		SessionID: strings.TrimSuffix(filepath.Base(sessionTranscript), ".jsonl"),
 		At:        now.UnixMilli(),
 		Agents:    []AgentFacts{},

@@ -132,7 +132,7 @@ Every row is exact. "Symbol" rows name the identifier rewrite the executor perfo
 | 49–60 | `cmd/pfm/{chat_server_command,claude_version_command,clear_kill_jail,codex_launch_compat,compact_nudge_command,epic_inject_command,exit_intercept_command,launch_command,reload_intercept_command}_test.go` | `cmd/pfm/internal_{chat_server,claude_version,clear_kill_jail,codex_launch,compact_nudge,epic_inject,exit_intercept,launch,reload_intercept}_test.go` | tests follow #32–#45 |
 | 61 | `cmd/pfm/update_notice_command_test.go` | `cmd/pfm/internal_update_check_test.go` | follows #47 |
 
-`kill-exit`, `primary-get`, `primary-set`, `stale` are dispatched inline in `main.go:runInternal` and `reload-run` is the reload verb's worker in the reload file — they have no file of their own and get none (no stubs).
+`kill-exit`, `primary-get`, `primary-set`, `stale` are dispatched inline in `main.go:runInternalEntry` and `reload-run` is the reload verb's worker in the reload file — they have no file of their own and get none (no stubs).
 
 **`cmd/pfm` unit prefixes — picker and chat**
 

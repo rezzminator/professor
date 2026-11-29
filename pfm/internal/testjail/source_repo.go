@@ -18,8 +18,8 @@ const sourceRepoEnv = "PFM_SOURCE_REPO"
 
 // runSourceRepo is the empty directory Run's jail pins sourceRepoEnv and every
 // jail's source-repository marker at: no test discovers the checkout it runs
-// from, so none reads that checkout's untracked or git-ignored files (its
-// pfm.config.json, generated fleet prompts, dev binary). A test whose subject
+// from, so none reads that checkout's host-written files (its git-ignored
+// pfm.config.json and dev binary, the fleet prompts install rewrites). A test whose subject
 // is an installed pfm's clone says so through StageSourceRepoMarker.
 var runSourceRepo string
 

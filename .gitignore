@@ -10,6 +10,9 @@ node_modules/
 .env
 .env.*
 !.env.example
+# Claude Code's per-user project settings: one machine's, and the install snapshot the journey
+# clones copies every untracked file no rule here ignores.
+**/.claude/settings.local.json
 /tmp/
 /plugins/tmp/
 .worktrees/
@@ -68,8 +71,6 @@ scripts/placeholder-map.tsv
 # published, so it is never tracked/public. See scripts/leak-check.sh header.
 scripts/leak-terms.txt
 
-# Fleet prompts are assembled from embedded source parts by pfm install.
-/pfm/harness-prompts/generated/
 # agents private to one machine: kept local, never tracked
 templates/global/agents/bk-*.md
 templates/generated/agents/bk-*.md

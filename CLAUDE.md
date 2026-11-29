@@ -17,7 +17,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - public face: the files a visitor or adopter reads first · `README.md`, `INSTALL.md`, `CHANGELOG.md`, `VERSION`, `releases/v{X.Y.Z}.md`
 - leak gate: the identifying-content scan, run `pre-push` · `scripts/leak-check.sh`, `.githooks/pre-push`
 - pfm: the fleet engine, Go · `pfm/cmd/pfm/`, `pfm/internal/` · child `pfm/CLAUDE.md`
-- fleet prompt: the main chat's system layer per engine, gitignored at `pfm/harness-prompts/generated/{engine}.md`; sub-agents never receive it, so the dispatch law lives under § Rules here · generated from `pfm/harness-prompts/` by `pfm install`
+- fleet prompt: the main chat's system layer per engine, tracked at `pfm/harness-prompts/generated/{engine}.md`; sub-agents never receive it, so the dispatch law lives under § Rules here · generated from `pfm/harness-prompts/` by `pfm install`
 - host assets: the files `pfm install` stages onto the host, owned here alone · `pfm/internal/installer/assets/`
 - harvester: the standalone web and document harvester, over a pinned Python conversion sidecar · `plugins/harvester/`
 - flights: the foreman tiers and the lander that build and land work, the tracer with its tracetree kit and caller manual, the reviewers, `/flights:doctor`, their meter, its coding, testing and life-cycle rules, linked as `~/.claude/rules/flights-{x}.md`, shipped by the flights plugin · `plugins/flights/plugins/flights/{agents,commands,skills,rules,rule_links}/` · design `docs/design/flights/`

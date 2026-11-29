@@ -13,10 +13,12 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// assembledHarnessPrompt composes one engine's prompt from repo's harness
+// HarnessPrompt composes one engine's prompt from repo's harness
 // prompt tree, else the embedded one; Codex's goes through codexprompt, which
-// applies the mappings role seats and doctor read.
-func assembledHarnessPrompt(repo string, id pfmengine.ID) ([]byte, error) {
+// applies the mappings role seats and doctor read. It is the one door to the
+// bytes install writes: the fence gate's composer (cmd/harness-prompts-compose)
+// calls it to hold the tracked pfm/harness-prompts/generated equal to them.
+func HarnessPrompt(repo string, id pfmengine.ID) ([]byte, error) {
 	if id == pfmengine.Codex {
 		prompt, err := codexprompt.FleetPrompt(repo)
 		return []byte(prompt), err
@@ -25,9 +27,10 @@ func assembledHarnessPrompt(repo string, id pfmengine.ID) ([]byte, error) {
 }
 
 // generateHarnessPrompts runs before any install consumer. It composes from the
-// clone's parts, so an edited part lands with no rebuild, and a fresh clone
-// builds without generated files. A dry run plans the same bytes without
-// writing, and unchanged files keep their timestamps.
+// clone's parts, so an edited part lands with no rebuild; the files it writes
+// are tracked, and the fence gate holds them equal to a fresh composition. A
+// dry run plans the same bytes without writing, and unchanged files keep their
+// timestamps.
 func (installer *engine) generateHarnessPrompts() error {
 	repo, err := installer.globalSourceRepoRoot()
 	if err != nil {
@@ -48,7 +51,7 @@ func (installer *engine) generateHarnessPrompts() error {
 }
 
 func (installer *engine) generateHarnessPrompt(repo string, id pfmengine.ID) error {
-	content, err := assembledHarnessPrompt(repo, id)
+	content, err := HarnessPrompt(repo, id)
 	if err != nil {
 		return fmt.Errorf("assemble %s harness prompt: %w", id, err)
 	}
@@ -94,7 +97,7 @@ func (installer *engine) generatedHarnessPrompt(id pfmengine.ID) ([]byte, error)
 		return nil, fmt.Errorf("resolve generated harness prompt: %w", err)
 	}
 	if !installer.apply {
-		return assembledHarnessPrompt(repo, id)
+		return HarnessPrompt(repo, id)
 	}
 	target := paths.GeneratedHarnessPromptIn(repo, id)
 	content, err := os.ReadFile(target)

@@ -103,7 +103,7 @@ func TestInstallGeneratesClonePrompts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := assembledHarnessPrompt(clone, id)
+		want, err := HarnessPrompt(clone, id)
 		if err != nil {
 			t.Fatal(err)
 		}

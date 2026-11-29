@@ -58,7 +58,8 @@ type Lists struct {
 	StateDirs []StateDir `json:"stateDirs"`
 	// HookCommands are subcommands an older pfm registered as hooks: install
 	// strips them, doctor reports them, and a retired `pfm internal {name}`
-	// exits 0 silently for a session still holding the hook.
+	// exits 0 silently for a session still holding the hook, or runs its
+	// RenamedInternalHooks successor.
 	HookCommands []HookCommand `json:"hookCommands"`
 	// HookBinaries are former names of the pfm binary a hook command may start with.
 	HookBinaries []string `json:"hookBinaries"`
@@ -129,6 +130,12 @@ type HookCommand struct {
 	Name       string `json:"name"`
 	Subcommand string `json:"subcommand"`
 }
+
+// RenamedInternalHooks maps each retired `pfm internal` hook a rename retired
+// to the subcommand that took its job, which a session still holding the old
+// name runs. It lives in Go, never in the retired lists: every released pfm
+// decodes those strictly and would refuse the whole file over a new key.
+var RenamedInternalHooks = map[string]string{"reload-intercept": "command-intercept"}
 
 // HookShimHint is one shell-script hook substring and the name it is reported under.
 type HookShimHint struct {

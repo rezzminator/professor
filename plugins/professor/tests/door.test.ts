@@ -93,6 +93,15 @@ describe('door answer', () => {
     ['the tones are missing', ok(withValue(['look', 'tones'], undefined)), 'answer.look.tones is not an object'],
     ['a tone is text', ok(withValue(['look', 'tones', 'share', 'bad'], '80')), 'answer.look.tones.share.bad is not a number'],
     ['the cache-hit tone is missing', ok(withValue(['look', 'tones', 'cacheHit'], undefined)), 'answer.look.tones.cacheHit is not an object'],
+    // The wire contract is read before any other field: pfm of another contract is a notice to act on, never a field error.
+    ['the contract is missing', ok(withValue(['contract'], undefined)), 'older than this plugin — run /pfm:update'],
+    ['the contract is older', ok(withValue(['contract'], 0)), 'older than this plugin — run /pfm:update'],
+    ['the contract is a word', ok(withValue(['contract'], '1')), 'older than this plugin — run /pfm:update'],
+    ['the contract is newer', ok(withValue(['contract'], 2)), 'changed since this chat loaded the plugin — type /reload-plugins'],
+    ['the contract is newer and the agents are of another shape', ok({ ...(withValue(['contract'], 2) as object), agents: [{ text: { family: 'Opus' } }] }),
+      'changed since this chat loaded the plugin — type /reload-plugins'],
+    ['the contract is missing and the agents are of another shape', ok({ ...(withValue(['contract'], undefined) as object), agents: {} }),
+      'older than this plugin — run /pfm:update'],
   ])('refuses an answer when %s', (_name, result, cause) => {
     expect(() => readDoorAnswer(result)).toThrow(new Error(cause));
   });

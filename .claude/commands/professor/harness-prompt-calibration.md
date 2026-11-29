@@ -10,7 +10,7 @@ Every rule about how a reply reads survives only when evidence rows or a hard co
 
 ## Constants
 
-- REPO: this checkout's absolute root.
+- REPO: the absolute root of the recorded clone, which `pfm generate` writes into.
 - SECTION: `pfm/harness-prompts/share/tail.md` from `# Talking to the user` to the end of the file.
 - WINDOW: the days given ($ARGUMENTS), 60 when none, read in full; older history is sampled only when WINDOW is over 7 days.
 - RUN: `/tmp/{project}/harness-prompt-calibration/{YYYYMMDD}/`, `{project}` per root `CLAUDE.md` § Local, scratch that quotes the user verbatim, so nothing in it is ever tracked.
@@ -23,7 +23,7 @@ Every rule about how a reply reads survives only when evidence rows or a hard co
 4. Apply: replace SECTION with `RUN/talking.md`; when its `##` subsection names changed, update the tail's description in `pfm/harness-prompts/README.md` to match.
 5. Check: `.claude/scripts/test.sh pfm/harness-prompts/harnessprompts.go pfm/internal/codexprompt/fleetprompt.go pfm/harness-prompts/share/tail.md pfm/harness-prompts/README.md` ends `VERDICT PASS`, the leak check included.
 6. Deploy: `pfm generate`, then confirm each of `pfm/harness-prompts/generated/{claude,codex,opencode}.md` holds the new section's first `##` heading.
-7. Commit: `gitter` COMMIT of `pfm/harness-prompts/share/tail.md` and `pfm/harness-prompts/README.md` alone, no push, naming step 5's run as the verification; a refused commit is reported verbatim; the message names each added, changed and cut rule in a clause, and its last line is `Calibration: {N} reactions, {R}% of prompts, {WINDOW} days`.
+7. Commit: `gitter` COMMIT of `pfm/harness-prompts/share/tail.md`, `pfm/harness-prompts/README.md` and step 6's `pfm/harness-prompts/generated/{claude,codex,opencode}.md` alone, no push, naming step 5's run as the verification; a refused commit is reported verbatim; the message names each added, changed and cut rule in a clause, and its last line is `Calibration: {N} reactions, {R}% of prompts, {WINDOW} days`.
 8. Report: the correction rate against the baseline; the reaction count per pattern; each rule added, changed or cut with the row count behind it; the live rules cut for lack of evidence, any of which the user may restore; coverage holes; the commit; and that open chats keep the old prompt until reloaded.
 
 ## Coordinator brief

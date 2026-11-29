@@ -1134,7 +1134,7 @@ func printUsage() {
 }
 
 // usage: pfm internal a|b
-func runInternal(args []string) {
+func runInternalEntry(args []string) {
     if args[0] == "a" || args[0] != "b" {
         return
     }

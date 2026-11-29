@@ -234,7 +234,7 @@ A hook can also be wired only for one agent type instead of every agent — it i
 | Codex appendix | Codex `SessionStart` | `codexappendix.Command(home)` | `pfm/internal/installer/codex_hooks.go:194-195` |
 | unknown pfm subcommand | Claude, Codex | pfm's own shape naming a subcommand this binary does not implement | `unknownPFMHookCommand`, `pfm/internal/installer/settings.go:180-217` |
 
-Each name matches from the `pfm` or `cc-fleet` binary, at any path (`retiredHookCommandName`, `pfm/internal/installer/settings.go:89-108`). In a Codex `hooks.json` the installer removes them and doctor reports them STALE. In a Claude account `settings.json` they exist only where an older install wrote them; the `pfm-settings` check blocks and names the leftovers for the operator to remove.
+Each name matches from the `pfm` or `cc-fleet` binary, at any path (`retiredHookCommandName`, `pfm/internal/installer/settings.go:89-108`). In a Codex `hooks.json` the installer removes them and doctor reports them STALE. In a Claude account `settings.json` they exist only where an older install wrote them; the `pfm-settings` check blocks and names the leftovers for the operator to remove. A launch line of a chat started before the upgrade still runs: `answerUnknownInternal` (`pfm/cmd/pfm/retired_command.go`) runs the successor of a renamed hook from `retired.RenamedInternalHooks` (`pfm/internal/retired/retired.go`; `reload-intercept` runs `command-intercept`), exits 0 silently for any other retired hook, and exits 1 without blocking for an unknown name.
 
 ## The ownership rule
 

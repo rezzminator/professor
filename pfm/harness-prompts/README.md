@@ -10,7 +10,9 @@ an engine middle (the mechanics only that harness has), and a shared tail (orche
 recorded clone's `pfm/harness-prompts/` and write one file per engine, so what an engine reads is
 one file on disk, not an assembly the launcher has to get right. A host with no such tree (a
 binary-only install, whose tree holds only `generated/`) joins the copy embedded in the binary;
-a tree missing a part is an error naming it, never a fallback. Nothing is assembled at build time and no output is tracked.
+a tree missing a part is an error naming it, never a fallback. Nothing is assembled at build time; the output is tracked,
+so a reader sees the whole prompt each engine reads, and the fence gate's `templates.harness-prompts` step holds
+it equal to a fresh composition of the parts.
 
 | part | file |
 | --- | --- |
@@ -27,7 +29,10 @@ assembly and mapping from the same source parts.
 ## The three generated files
 
 `pfm install` and `pfm generate` write the files below under `{clone}/pfm/harness-prompts/generated/` before any
-consumer runs; the directory is gitignored and never embedded. The assembly tests compare each
+consumer runs; the directory is tracked, never embedded, and the gate fails when a file differs from a fresh
+composition, is missing or is an orphan. The fix recomposes the files in the checkout the gate ran on, from its root,
+`go -C pfm run ./cmd/harness-prompts-compose "$PWD" "$PWD"`, then commits `pfm/harness-prompts/generated`;
+`pfm generate` writes only the recorded clone, so it fixes no worktree. The assembly tests compare each
 output with the expected join of the source parts, and the install lifecycle tests prove the files
 exist after install.
 

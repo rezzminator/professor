@@ -51,7 +51,7 @@ const SPEND = { usd: 3.41, usdKnown: true, in: 2_000_000, out: 24_300, tools: 57
 
 /** pfm's answer as it prints it for the four ids; UNSTARTED is absent: it has no transcript yet. */
 export const ANSWER = {
-  sessionId: '5b1e7c2a-0000-4000-8000-00000000abcd', at: NOW,
+  contract: 1, sessionId: '5b1e7c2a-0000-4000-8000-00000000abcd', at: NOW,
   agents: [
     {
       id: 'a1', model: 'claude-opus-9', effort: 'medium', tools: 40, toolErrors: 2, compactions: 1, cacheHit: 94, cacheLifetime: true, context: 170_000, contextWindow: 0,

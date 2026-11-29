@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -78,6 +79,11 @@ func TestNativeClaudeDetectedPaneIsHerdrs(t *testing.T) {
 		// Herdr sees Claude again: pfm releases that report, which would
 		// outrank Herdr's screen detection.
 		{"blocked", `{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Bash"}`, "s1", false},
+		// The turn ends with a background agent and two shells still running.
+		// Herdr drops any report but its own Claude integration's on a session
+		// that integration owns, so the hold, too, is Herdr's screen to show.
+		{"idle", `{"session_id":"s1","hook_event_name":"Stop","background_tasks":` +
+			`[{"type":"subagent"},{"type":"shell"},{"type":"shell"}]}`, "s1", false},
 		{"idle", `{"session_id":"s1"}`, "s1", false},
 		{"start", `{"session_id":"s2","source":"clear"}`, "s2", false},
 		{"start", `{"session_id":"s3","source":"compact"}`, "s3", false},
@@ -108,6 +114,18 @@ func TestNativeClaudeDetectedPaneIsHerdrs(t *testing.T) {
 			if err != nil || len(state.Targets) != 0 || len(state.RetiredTargets) != 0 {
 				t.Fatalf("record %s = %+v (err %v), want the released pane gone from it",
 					reporter.activityPath("s1"), state, err)
+			}
+		}
+		if strings.Contains(hook.payload, "background_tasks") {
+			// The hook ran: the record holds the turn working on its background
+			// work. It reached no pane, so no target exists for a lease watchdog
+			// or settle process to start for (finishActivity's settles).
+			state, err := reporter.readActivity("s1")
+			wantBackground := map[string]int{"shell": 2, "subagent": 1}
+			if err != nil || state.Stored.State != "working" || state.Stored.MainStoppedAt == 0 ||
+				!maps.Equal(state.Stored.Background, wantBackground) || len(state.Targets) != 0 {
+				t.Fatalf("record %s = %+v (err %v), want the stopped turn held working on %v, reaching no pane",
+					reporter.activityPath("s1"), state, err, wantBackground)
 			}
 		}
 	}

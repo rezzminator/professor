@@ -462,7 +462,7 @@ func switchCaseStringLiterals(body *ast.BlockStmt) map[string]bool {
 }
 
 // findFuncDecl parses main.go once and returns the *ast.FuncDecl body for
-// name — "run" or "runInternal", the two functions topLevelSubcommands and
+// name — "run" or "runInternalEntry", the two functions topLevelSubcommands and
 // internalSubcommands must stay in lockstep with.
 func findFuncDecl(t *testing.T, name string) *ast.BlockStmt {
 	t.Helper()
@@ -498,12 +498,12 @@ func TestTopLevelSubcommandsReachTheirHandler(t *testing.T) {
 
 // Advertised internal subcommands must reach their dispatcher handlers.
 func TestInternalSubcommandsReachTheirHandler(t *testing.T) {
-	body := findFuncDecl(t, "runInternal")
+	body := findFuncDecl(t, "runInternalEntry")
 	comparisons := argsZeroStringLiterals(body)
 	for _, name := range internalSubcommands {
 		if !comparisons[name] {
 			t.Fatalf(
-				"internalSubcommands names %q, but runInternal's if-chain never compares args[0] against it — it falls through to \"pfm internal: unknown subcommand\"",
+				"internalSubcommands names %q, but runInternalEntry's if-chain never compares args[0] against it — it falls through to \"pfm internal: unknown subcommand\"",
 				name,
 			)
 		}

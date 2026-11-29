@@ -443,6 +443,11 @@ func runUnkill(args []string, stdout, stderr io.Writer, runtimes ...commandRunti
 func runInternal(args []string, stdout, stderr io.Writer, runtime commandRuntime) (exitCode int) {
 	stdout, stderr, finishHook := obs.Hook(context.Background(), obs.Verb(args), stdout, stderr)
 	defer func() { finishHook(exitCode) }()
+	return runInternalEntry(args, stdout, stderr, runtime)
+}
+
+// runInternalEntry dispatches one `pfm internal` subcommand inside runInternal's obs record.
+func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRuntime) (exitCode int) {
 	if len(args) != 0 && (args[0] == "clear-kill" || args[0] == "clear-name" || args[0] == "resume-unkill") {
 		return hookentry.ClearHook(args, os.Stdin, stdout, stderr, runtime)
 	}
@@ -582,28 +587,7 @@ func runInternal(args []string, stdout, stderr io.Writer, runtime commandRuntime
 		return 2
 	}
 	if args[0] != "kill-exit" {
-		// Hooks and units are the only callers of an internal name, and exit 2
-		// is Claude Code's BLOCKING hook code: a hook a different pfm version
-		// registered (a rollback, a stale binary on PATH) would erase every
-		// prompt or deny every tool call. An unknown name is a non-blocking
-		// error that says what happened and how to converge.
-		retiredHook, listsErr := installer.RetiredInternalHook(runtime.Paths.Home, args[0])
-		if retiredHook {
-			// Install strips it from account settings; a session's start-time hook
-			// snapshot still runs it, and no install can clear that. Silent
-			// success: hook stdout becomes prompt context, stderr a warning.
-			return 0
-		}
-		fmt.Fprintf(
-			stderr,
-			"pfm internal: unknown subcommand %q — registered by a different pfm version than this binary (%s); run `pfm install --yes` with the binary you intend to keep\n",
-			args[0],
-			config.DisplayVersion(version),
-		)
-		if listsErr != nil {
-			fmt.Fprintf(stderr, "pfm internal: retired hooks unread: %v\n", listsErr)
-		}
-		return 1
+		return answerUnknownInternal(args, stdout, stderr, runtime)
 	}
 	flags := cli.NewFlagSet(
 		"internal kill-exit",

@@ -499,6 +499,82 @@ checks_templates_generated_agents() {
 
 }
 
+# checks_harness_prompts_composer_build <out>: the fleet-prompt composer, built from the tree under test.
+checks_harness_prompts_composer_build() {
+  GOTOOLCHAIN=local go -C "$REPO_ROOT/pfm" build -o "$1" ./cmd/harness-prompts-compose
+}
+
+# checks_harness_prompts_names <dir>: the entry names directly under <dir>, dot files included, sorted.
+checks_harness_prompts_names() {
+  [[ -d "$1" ]] || return 0
+  find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort
+}
+
+checks_templates_harness_prompts() {
+  local tracked="$REPO_ROOT/pfm/harness-prompts/generated" jail fresh rc=0 composed name
+  local stale="" missing="" orphan="" names=""
+  head_ "templates — fleet prompts composed"
+  # Each engine's fleet prompt is composed at install from the parts under
+  # pfm/harness-prompts and tracked under pfm/harness-prompts/generated, so a
+  # reader sees the prompt an engine reads. This step builds the composer from
+  # the tree under test (pfm/cmd/harness-prompts-compose, which calls the
+  # installer's own door for every registered engine), composes into scratch
+  # and compares: a tracked file that differs (stale), one never tracked
+  # (missing) and one no engine composes (orphan) are one red line naming each.
+  # Its own broken state is a red line of its own: no go toolchain, a composer
+  # that does not build or fails, or one that composed no engine at all.
+  if ! need_tool go templates; then
+    fail_step "fleet prompts NOT COMPOSED — the go toolchain is missing"
+    return
+  fi
+  if ! mkdir -p "$TMP_BASE/harness-prompts" || ! jail="$(mktemp -d "$TMP_BASE/harness-prompts/compose.XXXXXX")"; then
+    fail_step "fleet prompts NOT COMPOSED — no scratch directory could be created under $TMP_BASE/harness-prompts"
+    return
+  fi
+  if ! checks_harness_prompts_composer_build "$jail/compose"; then
+    fail_step "fleet prompts NOT COMPOSED — the composer could not be built from pfm/cmd/harness-prompts-compose (see above)"
+    rm -rf "$jail"
+    return
+  fi
+  "$jail/compose" "$REPO_ROOT" "$jail/out" >"$jail/compose.out" 2>&1 || rc=$?
+  if (( rc != 0 )); then
+    cat "$jail/compose.out"
+    fail_step "fleet prompts NOT COMPOSED — the composer failed (exit $rc, see above)"
+    rm -rf "$jail"
+    return
+  fi
+  composed=$(grep -c '^composed ' "$jail/compose.out" || true)
+  if (( composed == 0 )); then
+    cat "$jail/compose.out"
+    fail_step "fleet prompts NOT COMPOSED — the composer composed no engine's prompt, so nothing was compared"
+    rm -rf "$jail"
+    return
+  fi
+  fresh="$jail/out/pfm/harness-prompts/generated"
+  while IFS= read -r name; do
+    names="${names:+$names, }$name"
+    if [[ ! -e "$tracked/$name" ]]; then
+      missing="${missing:+$missing, }$name"
+    elif ! cmp -s "$tracked/$name" "$fresh/$name"; then
+      stale="${stale:+$stale, }$name"
+      diff -u --label "pfm/harness-prompts/generated/$name" --label "fresh composition" "$tracked/$name" "$fresh/$name" | head -n 40
+    fi
+  done < <(checks_harness_prompts_names "$fresh")
+  while IFS= read -r name; do
+    [[ -e "$fresh/$name" ]] || orphan="${orphan:+$orphan, }$name"
+  done < <(checks_harness_prompts_names "$tracked")
+  if [[ -n "$stale$missing$orphan" ]]; then
+    local found=""
+    [[ -z "$stale" ]] || found="stale: $stale"
+    [[ -z "$missing" ]] || found="${found:+$found; }missing: $missing"
+    [[ -z "$orphan" ]] || found="${found:+$found; }orphan: $orphan"
+    fail_step "fleet prompts: pfm/harness-prompts/generated differs from a fresh composition ($found) — recompose from the checkout root (go -C pfm run ./cmd/harness-prompts-compose \"\$PWD\" \"\$PWD\"), then commit pfm/harness-prompts/generated"
+  else
+    ok "fleet prompts: all $composed tracked file(s) under pfm/harness-prompts/generated equal a fresh composition ($names)"
+  fi
+  rm -rf "$jail"
+}
+
 checks_templates_mirrors_marker() {
   head_ "templates — codex generated-marker claim"
   # engine-sync never touches a file it does not recognize as generated, so a
@@ -790,7 +866,7 @@ checks_named_template_steps() { # <callback> <name>...: register the matching ch
 checks_templates_steps() { # <callback>: callback <step name> <command> [args...]
   local add="$1" name
   checks_named_template_steps "$add" mirrors clone leak plugin-logs plugin-lab placeholders scratch-paths descriptions \
-    generated-agents release-check refresh-scope plugin-workflows worktree-script dev-report \
+    generated-agents harness-prompts release-check refresh-scope plugin-workflows worktree-script dev-report \
     format-md theme-glyphs shtest-clock || return 1
   for name in test unit-path; do
     "$add" "templates.$name-tests" checks_templates_unit_script "$name" || return 1

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tracked-view.sh — runs one command with the checkout shown as a CI checkout holds it: every path git
-# ignores (pfm.config.json, the generated fleet prompts, tmp/, the engine mirrors) and every untracked
+# ignores (pfm.config.json, tmp/, the engine mirrors) and every untracked
 # directory holding no file is absent, under a read-only overlay in a mount namespace of the command's
 # own. The gate's go-test steps (pfm.unit, pfm.e2e, pfm.race, infra/fence/checks.sh) run through it, so
 # a jail test that reads a host-only file sees exactly what CI sees; an untracked file stays (the

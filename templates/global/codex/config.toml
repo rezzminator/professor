@@ -1,5 +1,5 @@
 # Professor global Codex defaults. Existing settings win on pfm install.
-# Runtime instructions: pfm install writes the clone's gitignored
+# Runtime instructions: pfm install writes the clone's
 # pfm/harness-prompts/generated/codex.md into each Codex home's config.toml
 # developer_instructions, inside an installer-owned fence; Codex rebuilds it
 # verbatim after compaction.

@@ -187,7 +187,7 @@ graph_order() {
 }
 static_names() { { grep -Ev '^(pfm\.(unit-proof|e2e|unit|race)|pfm\.self\..*|templates\.fence\..*|fixture\..*)$' "$T/registered" || true; } | sort | paste -sd, -; }
 pfm_static='pfm.lint-new,pfm.fmt-check,pfm.vet,pfm.vet-darwin,pfm.arch'
-templates_static='templates.clone,templates.leak,templates.plugin-logs,templates.plugin-lab,templates.placeholders,templates.scratch-paths,templates.descriptions,templates.mirrors,templates.generated-agents,templates.release-check,templates.refresh-scope,templates.plugin-workflows,templates.worktree-script,templates.dev-report,templates.format-md,templates.theme-glyphs,templates.shtest-clock,templates.test-tests,templates.unit-path-tests,templates.engine-sync-action-tests,templates.install-ping-tests,templates.skill-tests'
+templates_static='templates.clone,templates.leak,templates.plugin-logs,templates.plugin-lab,templates.placeholders,templates.scratch-paths,templates.descriptions,templates.mirrors,templates.generated-agents,templates.harness-prompts,templates.release-check,templates.refresh-scope,templates.plugin-workflows,templates.worktree-script,templates.dev-report,templates.format-md,templates.theme-glyphs,templates.shtest-clock,templates.test-tests,templates.unit-path-tests,templates.engine-sync-action-tests,templates.install-ping-tests,templates.skill-tests'
 heavy_names='pfm.e2e,pfm.fmt-check,pfm.lint-new,pfm.race,pfm.unit,pfm.unit-proof,pfm.vet,pfm.vet-darwin'
 if gate_run all >"$T/all.out" &&
   [ "$(grep -c '^templates\.leak$' "$T/registered")" -eq 1 ] &&
@@ -1342,6 +1342,81 @@ if [ ! -s "$MIRROR_CALLS" ] && grep -Fq 'FAILSTEP generated agents NOT RENDERED 
   ok 'generated agents: a failed git listing of ignored files is NOT RENDERED, red, with engine-sync never run'
 else bad 'generated agents, git listing failure' "$(cat "$MIRROR_CALLS")" "$(cat "$T/es.out")"; fi
 rm -rf "$REPO_ROOT/templates/generated" "$REPO_ROOT/.git" && rm -f "$REPO_ROOT/.gitignore" "$REPO_ROOT/templates/global/agents/local-pro.md"
+# checks_templates_harness_prompts: the fleet prompts the tree under test composes equal the tracked
+# pfm/harness-prompts/generated; a stale, missing or orphan file is one red line naming each, and a
+# composer that cannot be built or run, or composes no engine, is a red line of its own.
+hp_tracked="$REPO_ROOT/pfm/harness-prompts/generated"
+[ ! -e "$hp_tracked" ] || mv "$hp_tracked" "$T/hp-saved" # the tree's own files come back at the end
+cat > "$T/hp-composer" <<'SH'
+#!/usr/bin/env bash
+# The fixture composer: per engine STUB_HP_ENGINES names, a file "{engine} prompt" and its "composed" line.
+printf 'compose %s\n' "$*" >> "$HP_CALLS"
+[ "${STUB_HP_RC:-0}" -eq 0 ] || { echo 'harness-prompts-compose: read share/head.md: fixture' >&2; exit "$STUB_HP_RC"; }
+mkdir -p "$2/pfm/harness-prompts/generated" || exit 1
+for e in ${STUB_HP_ENGINES-claude codex opencode}; do
+  printf '%s prompt\n' "$e" > "$2/pfm/harness-prompts/generated/$e.md" && echo "composed $2/pfm/harness-prompts/generated/$e.md"
+done
+SH
+chmod +x "$T/hp-composer"
+export HP_CALLS="$T/hp.calls"
+hp_case() { # hp_case <function> [VAR=value…]: run it with the composer build stubbed; output in $T/hp.out
+  local fn="$1"; shift
+  : > "$HP_CALLS"; FAILURES=0
+  (
+    [ $# -eq 0 ] || export "$@"
+    ok() { printf 'OK %s\n' "$*"; } # the step's green line, kept apart from this suite's own count
+    checks_harness_prompts_composer_build() {
+      [ "${STUB_HP_BUILD_RC:-0}" -eq 0 ] || { echo 'cmd/harness-prompts-compose: fixture compile error' >&2; return 1; }
+      cp "$T/hp-composer" "$1"
+    }
+    "$fn"
+    echo "FAILURES=$FAILURES"
+  ) >"$T/hp.out" 2>&1
+}
+hp_jailed() { [ -z "$(ls -A "$TMP_BASE/harness-prompts" 2>/dev/null)" ]; } # no scratch left under $TMP_BASE
+hp_plant() { rm -rf "$hp_tracked" && mkdir -p "$hp_tracked" && for e in claude codex opencode; do printf '%s prompt\n' "$e" > "$hp_tracked/$e.md"; done; }
+hp_fix='— recompose from the checkout root (go -C pfm run ./cmd/harness-prompts-compose "$PWD" "$PWD"), then commit pfm/harness-prompts/generated'
+hp_plant
+hp_case checks_templates_harness_prompts
+if [[ "$(cat "$HP_CALLS")" == "compose $REPO_ROOT $TMP_BASE/harness-prompts/compose."*"/out" ]] &&
+  grep -Fxq 'OK fleet prompts: all 3 tracked file(s) under pfm/harness-prompts/generated equal a fresh composition (claude.md, codex.md, opencode.md)' "$T/hp.out" &&
+  grep -Fxq 'FAILURES=0' "$T/hp.out" && hp_jailed; then
+  ok 'fleet prompts: tracked files equal to a fresh composition of the tree under test are green, each named, the scratch removed'
+else bad 'fleet prompts, current' "$(cat "$HP_CALLS")" "$(cat "$T/hp.out")"; fi
+for hp_row in \
+  'stale|printf "edited by hand\n" > "$hp_tracked/codex.md"|(stale: codex.md)' \
+  'missing|rm -f "$hp_tracked/opencode.md"|(missing: opencode.md)' \
+  'orphan|printf "x\n" > "$hp_tracked/gemini.md"|(orphan: gemini.md)' \
+  'every kind|printf "edited\n" > "$hp_tracked/claude.md"; rm -f "$hp_tracked/codex.md"; printf "x\n" > "$hp_tracked/.retired.md"|(stale: claude.md; missing: codex.md; orphan: .retired.md)' \
+  'no directory|rm -rf "$hp_tracked"|(missing: claude.md, codex.md, opencode.md)'; do
+  IFS='|' read -r hp_state hp_setup hp_want <<<"$hp_row"
+  hp_plant && eval "$hp_setup"
+  hp_case checks_templates_harness_prompts
+  if grep -Fxq "FAILSTEP fleet prompts: pfm/harness-prompts/generated differs from a fresh composition $hp_want $hp_fix" "$T/hp.out" &&
+    grep -Fxq 'FAILURES=1' "$T/hp.out" && hp_jailed; then
+    ok "fleet prompts ($hp_state): one red line naming each file, with the fix"
+  else bad "fleet prompts, $hp_state" "expected: FAILSTEP … $hp_want $hp_fix" "$(cat "$T/hp.out")"; fi
+done
+hp_plant && printf 'edited by hand\n' > "$hp_tracked/codex.md"
+hp_case checks_templates_harness_prompts
+if grep -Fxq -- '-edited by hand' "$T/hp.out" && grep -Fxq -- '+codex prompt' "$T/hp.out"; then
+  ok 'fleet prompts: a stale file prints its diff against the fresh composition'
+else bad 'fleet prompts, stale diff' "$(cat "$T/hp.out")"; fi
+hp_plant
+hp_without_go() { need_tool() { [ "$1" != go ]; }; checks_templates_harness_prompts; }
+for hp_row in \
+  "build|checks_templates_harness_prompts|STUB_HP_BUILD_RC=1|FAILSTEP fleet prompts NOT COMPOSED — the composer could not be built from pfm/cmd/harness-prompts-compose (see above)" \
+  "run|checks_templates_harness_prompts|STUB_HP_RC=3|FAILSTEP fleet prompts NOT COMPOSED — the composer failed (exit 3, see above)" \
+  "zero engines|checks_templates_harness_prompts|STUB_HP_ENGINES=|FAILSTEP fleet prompts NOT COMPOSED — the composer composed no engine's prompt, so nothing was compared" \
+  "no go|hp_without_go|STUB_HP_UNUSED=1|FAILSTEP fleet prompts NOT COMPOSED — the go toolchain is missing"; do
+  IFS='|' read -r hp_state hp_fn hp_env hp_want <<<"$hp_row"
+  hp_case "$hp_fn" "$hp_env"
+  if grep -Fxq "$hp_want" "$T/hp.out" && grep -Fxq 'FAILURES=1' "$T/hp.out" && ! grep -Fq 'OK fleet prompts' "$T/hp.out" && hp_jailed; then
+    ok "fleet prompts ($hp_state): the step's broken state is its own red line, never clean"
+  else bad "fleet prompts, broken $hp_state" "expected: $hp_want" "$(cat "$T/hp.out")"; fi
+done
+rm -rf "$hp_tracked"
+[ ! -e "$T/hp-saved" ] || mv "$T/hp-saved" "$hp_tracked"
 
 # skill_unittest_sharded: the skill suites run in parallel shards; any red shard, a skip or no test stays visible.
 mkdir -p "$T/shard/pkg"

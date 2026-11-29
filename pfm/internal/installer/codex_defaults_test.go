@@ -128,7 +128,7 @@ func TestCodexDefaultsFreshHomes(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	prompt, err := assembledHarnessPrompt(t.TempDir(), pfmengine.Codex)
+	prompt, err := HarnessPrompt(t.TempDir(), pfmengine.Codex)
 	if err != nil {
 		t.Fatal(err)
 	}

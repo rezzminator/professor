@@ -12,6 +12,7 @@ suites:
   unit:
     wall_s: 100
     packages:
+      github.com/rezzminator/professor/pfm/cmd/harness-prompts-compose: 2
       github.com/rezzminator/professor/pfm/cmd/mock-engine: 4
       github.com/rezzminator/professor/pfm/cmd/pfm: 66
       github.com/rezzminator/professor/pfm/e2e: 2

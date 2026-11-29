@@ -311,12 +311,7 @@ func (reporter *herdrReporter) settleActivity(session string, seq uint64) (bool,
 		return reporter.settled(err)
 	}
 	defer bridge()
-	targets := len(state.Targets)
-	resent := reporter.resendActivity(ctx, &state)
-	if len(state.Targets) != targets {
-		resent = errors.Join(resent, reporter.writeActivity(session, state)) // a released hold leaves the record
-	}
-	return reporter.settled(resent)
+	return reporter.settled(reporter.resendActivity(ctx, state))
 }
 
 // settleTmux replays the undelivered event at its own seq: the stored state

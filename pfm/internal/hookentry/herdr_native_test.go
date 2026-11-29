@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -21,9 +22,7 @@ import (
 
 // A native Claude pane Herdr detects is Herdr's own: its screen detection reads
 // the state and its own Claude integration reports the session, so pfm sends it
-// nothing, while the seat still binds each session the pane runs. One state
-// alone goes out: a turn that ended with background work in flight, which
-// Claude's screen shows as its idle prompt, reads working until that work ends.
+// nothing, while the seat still binds each session the pane runs.
 func TestNativeClaudeDetectedPaneIsHerdrs(t *testing.T) {
 	server := newNativeReporterHerdr(t, "native-seat", "w6:p3", "native-terminal")
 	values := paths.Values{StateDB: t.TempDir() + "/state.db"}
@@ -71,31 +70,25 @@ func TestNativeClaudeDetectedPaneIsHerdrs(t *testing.T) {
 	reporter := &herdrReporter{deps: deps}
 	for _, hook := range []struct {
 		event, payload, session string
-		unread, released        bool
+		unread                  bool
 	}{
-		{
-			"start", `{"session_id":"s1","source":"startup","transcript_path":"/fixture/session.jsonl"}`,
-			"s1", false, false,
-		},
+		{"start", `{"session_id":"s1","source":"startup","transcript_path":"/fixture/session.jsonl"}`, "s1", false},
 		// The foreground read after the seat's proof fails: Herdr may not see
 		// Claude, so the state goes out under pfm's own source.
-		{"working", `{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"go"}`, "s1", true, false},
+		{"working", `{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"go"}`, "s1", true},
 		// Herdr sees Claude again: pfm releases that report, which would
 		// outrank Herdr's screen detection.
-		{"blocked", `{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Bash"}`, "s1", false, true},
-		// The turn ends with a background agent and two shells still running:
-		// pfm holds the pane working under its own source.
+		{"blocked", `{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Bash"}`, "s1", false},
+		// The turn ends with a background agent and two shells still running.
+		// Herdr drops any report but its own Claude integration's on a session
+		// that integration owns, so the hold, too, is Herdr's screen to show.
 		{"idle", `{"session_id":"s1","hook_event_name":"Stop","background_tasks":` +
-			`[{"type":"subagent"},{"type":"shell"},{"type":"shell"}]}`, "s1", false, false},
-		// Their task notification opens the next turn: Herdr's detection has
-		// the pane again, so pfm releases its hold.
-		{"working", `{"session_id":"s1","hook_event_name":"UserPromptSubmit",` +
-			`"prompt":"<task-notification>shell done</task-notification>"}`, "s1", false, true},
-		{"idle", `{"session_id":"s1","hook_event_name":"Stop"}`, "s1", false, false},
-		{"start", `{"session_id":"s2","source":"clear"}`, "s2", false, false},
-		{"start", `{"session_id":"s3","source":"compact"}`, "s3", false, false},
-		{"start", `{"session_id":"s4","source":"fork"}`, "s4", false, false},
-		{"start", `{"session_id":"s4","source":"resume"}`, "s4", false, false},
+			`[{"type":"subagent"},{"type":"shell"},{"type":"shell"}]}`, "s1", false},
+		{"idle", `{"session_id":"s1"}`, "s1", false},
+		{"start", `{"session_id":"s2","source":"clear"}`, "s2", false},
+		{"start", `{"session_id":"s3","source":"compact"}`, "s3", false},
+		{"start", `{"session_id":"s4","source":"fork"}`, "s4", false},
+		{"start", `{"session_id":"s4","source":"resume"}`, "s4", false},
 	} {
 		wantWarning := ""
 		if hook.unread {
@@ -116,41 +109,25 @@ func TestNativeClaudeDetectedPaneIsHerdrs(t *testing.T) {
 		if got := bound(); got != hook.session {
 			t.Fatalf("%s %s: seat bound to %q, want %q", hook.event, hook.payload, got, hook.session)
 		}
-		if hook.released {
+		if hook.event == "blocked" {
 			state, err := reporter.readActivity("s1")
 			if err != nil || len(state.Targets) != 0 || len(state.RetiredTargets) != 0 {
 				t.Fatalf("record %s = %+v (err %v), want the released pane gone from it",
 					reporter.activityPath("s1"), state, err)
 			}
 		}
-	}
-	// A hold whose work never reports back ends with its lease: the watchdog
-	// hands the pane back to Herdr's detection. A Herdr too loaded to answer that
-	// release leaves it to the settle process, which never re-sends the hold.
-	hold := `{"session_id":"s4","hook_event_name":"Stop","background_tasks":[{"type":"monitor"}]}`
-	if warning := run("idle", hold); warning != "" {
-		t.Fatal(warning)
-	}
-	now += int64(herdrAgentLease)
-	server.mu.Lock()
-	server.unanswered = map[string]int{"pane.release_agent": 1}
-	server.mu.Unlock()
-	if done, err := reporter.expireAgents("s4"); !isUndelivered(err) || !done {
-		t.Fatalf("hold expired at its lease: done=%v err=%v, want done with the unanswered release undelivered",
-			done, err)
-	}
-	state, err := reporter.readActivity("s4")
-	if err != nil || len(state.Targets) != 1 || !state.Targets[0].Held || state.Stored.State != "idle" {
-		t.Fatalf("record %s = %+v (err %v), want it idle, keeping the held pane whose release went unanswered",
-			reporter.activityPath("s4"), state, err)
-	}
-	if done, err := reporter.settleActivity("s4", state.Stored.Seq); err != nil || !done {
-		t.Fatalf("settle of the expired hold: done=%v err=%v, want done", done, err)
-	}
-	state, err = reporter.readActivity("s4")
-	if err != nil || len(state.Targets) != 0 || state.Stored.State != "idle" {
-		t.Fatalf("record %s = %+v (err %v), want it idle with the released pane gone from it",
-			reporter.activityPath("s4"), state, err)
+		if strings.Contains(hook.payload, "background_tasks") {
+			// The hook ran: the record holds the turn working on its background
+			// work. It reached no pane, so no target exists for a lease watchdog
+			// or settle process to start for (finishActivity's settles).
+			state, err := reporter.readActivity("s1")
+			wantBackground := map[string]int{"shell": 2, "subagent": 1}
+			if err != nil || state.Stored.State != "working" || state.Stored.MainStoppedAt == 0 ||
+				!maps.Equal(state.Stored.Background, wantBackground) || len(state.Targets) != 0 {
+				t.Fatalf("record %s = %+v (err %v), want the stopped turn held working on %v, reaching no pane",
+					reporter.activityPath("s1"), state, err, wantBackground)
+			}
+		}
 	}
 	// A delayed old start must not rebind the durable session.
 	currentNow := now
@@ -169,24 +146,15 @@ func TestNativeClaudeDetectedPaneIsHerdrs(t *testing.T) {
 		`pane.report_agent {"agent":"claude","agent_session_id":"s1","pane_id":"w6:p3",` +
 			`"resume_argv":["` + herdr.ResumeCommand + `","chat","open","--restored","s1"],"source":"pfm","state":"working"}`,
 		`pane.release_agent {"agent":"claude","pane_id":"w6:p3","source":"pfm"}`,
-		`pane.report_agent {"agent":"claude","agent_session_id":"s1","message":"1 agent, 2 shells running",` +
-			`"pane_id":"w6:p3","resume_argv":["` + herdr.ResumeCommand + `","chat","open","--restored","s1"],` +
-			`"source":"pfm","state":"working"}`,
-		`pane.release_agent {"agent":"claude","pane_id":"w6:p3","source":"pfm"}`,
-		`pane.report_agent {"agent":"claude","agent_session_id":"s4","message":"1 monitor running",` +
-			`"pane_id":"w6:p3","resume_argv":["` + herdr.ResumeCommand + `","chat","open","--restored","s4"],` +
-			`"source":"pfm","state":"working"}`,
-		`pane.release_agent {"agent":"claude","pane_id":"w6:p3","source":"pfm"}`,
 		// The end leaves the agent to Herdr and takes pfm's title off the pane.
 		`pane.report_metadata {"clear_title":true,"pane_id":"w6:p3","source":"pfm"}`,
 	}
 	if calls := server.calls(); !slices.Equal(calls, want) {
 		t.Fatalf("Herdr received\n%s\nwant\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
-	if requests := herdrRequests(t, server); len(requests) != 7 ||
-		seqOf(t, requests[1]) <= seqOf(t, requests[0]) || seqOf(t, requests[3]) <= seqOf(t, requests[2]) ||
-		seqOf(t, requests[5]) <= seqOf(t, requests[4]) {
-		t.Fatalf("requests %q: want each release strictly newer than its report", requests)
+	if requests := herdrRequests(t, server); len(requests) != 3 ||
+		seqOf(t, requests[1]) <= seqOf(t, requests[0]) {
+		t.Fatalf("requests %q: want the release strictly newer than the report", requests)
 	}
 }
 

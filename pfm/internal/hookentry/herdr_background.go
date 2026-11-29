@@ -3,8 +3,6 @@ package hookentry
 import (
 	"fmt"
 	"strings"
-
-	"github.com/rezzminator/professor/pfm/internal/herdr"
 )
 
 // herdrBackgroundTask is one entry of the background_tasks a Claude Stop hook
@@ -56,13 +54,6 @@ func herdrBackgroundCounts(tasks []herdrBackgroundTask) map[string]int {
 // Stop listed.
 func herdrInFlight(stored herdrStored) bool {
 	return len(stored.Agents) > 0 || len(stored.Background) > 0
-}
-
-// herdrHeld reports whether a stored state is the working hold of a stopped
-// chat: its main turn ended, the work it names still runs. Claude's screen shows
-// its idle prompt meanwhile, so Herdr's detection alone would read the pane idle.
-func herdrHeld(stored herdrStored) bool {
-	return stored.MainStoppedAt != 0 && stored.State == string(herdr.StateWorking) && herdrInFlight(stored)
 }
 
 // herdrInFlightMessage names that work for the pane, "1 agent, 2 shells

@@ -195,7 +195,7 @@ func RunHerdr(
 		current.SessionID != seat.SessionID {
 		return Result{}, errors.New("native reload seat binding changed before publication")
 	}
-	current, owned, err := gather.ResolveHerdrSeat(ctx, values, current)
+	current, owned, err := gather.ProveHerdrSeat(ctx, db, gather.NewProcFS(values.ProcRoot), current)
 	if err != nil {
 		return Result{}, fmt.Errorf("reprove native reload before publication: %w", err)
 	}

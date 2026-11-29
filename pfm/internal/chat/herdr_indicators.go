@@ -141,7 +141,7 @@ func (provider *herdrTabProvider) tabs(ctx context.Context, socket string, fresh
 		if err != nil {
 			// One chat's unreadable views never stop the other chats' tabs.
 			if _, writeErr := fmt.Fprintf(
-				provider.warn,
+				tabDiagnostic(provider.warn, nil, err),
 				"Herdr tab status of %s: %v\n",
 				target.ID,
 				err,
@@ -222,7 +222,7 @@ func (provider *herdrTabProvider) tabs(ctx context.Context, socket string, fresh
 			}
 			if err != nil {
 				if _, writeErr := fmt.Fprintf(
-					provider.warn,
+					tabDiagnostic(provider.warn, nil, err),
 					"Herdr tab status of %s: %v\n",
 					target.ID,
 					err,
@@ -405,7 +405,7 @@ func (reader *tabViewReader) liveness(
 	alive, err := engine(ctx, canonical)
 	if err != nil {
 		if _, writeErr := fmt.Fprintf(
-			reader.warn,
+			tabDiagnostic(reader.warn, reader.lifecycle, err),
 			"Herdr tab engine of %s unknown: %v\n",
 			target.ID,
 			err,
@@ -426,7 +426,7 @@ func (reader *tabViewReader) liveness(
 // seat-host has not started inside its birth window a birth or a restore: both
 // lifecycle outcomes.
 func (reader *tabViewReader) unproved(target headless.Chat, proof error) error {
-	out := reader.warn
+	out := tabDiagnostic(reader.warn, reader.lifecycle, proof)
 	if reader.lifecycle != nil &&
 		(errors.Is(proof, gather.ErrHerdrPaneAbsent) || errors.Is(proof, herdr.ErrSeatUnbound)) {
 		out = reader.lifecycle

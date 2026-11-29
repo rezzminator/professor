@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -669,7 +670,7 @@ func TestAnUnprovedPaneIsNamedOncePerServerStart(t *testing.T) {
 	}
 }
 
-func TestUnboundSeatPaneIsSkippedUnnamedUntilItsProofFails(t *testing.T) {
+func TestPaneProofLifecycleOutcomesStayUnnamedUntilItsProofFails(t *testing.T) {
 	server := &fakeIndicatorHerdr{panes: []*fakeTarget{{ID: "w1:p1", Status: "working"}}}
 	painter, _, stderr := newTestPainter(t, server, phaseOn)
 	proofErr := fmt.Errorf("herdr seat seat-restored ownership unproved: %w", ErrSeatUnbound)
@@ -691,10 +692,65 @@ func TestUnboundSeatPaneIsSkippedUnnamedUntilItsProofFails(t *testing.T) {
 			server.writes,
 		)
 	}
+	// Herdr stalling past its deadline, or the seat's row changing under the proof, is proved afresh at
+	// the next paint: an INFO row, never a reporter error, never remembered.
+	stall := &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded}
+	for _, step := range []struct {
+		proof error
+		want  string
+	}{
+		{
+			fmt.Errorf("herdr seat seat-restored ownership unproved: prove seat seat-restored pane.list: %w", stall),
+			"herdr indicators: socket /fake/herdr.sock: pane w1:p1 ownership unproved: herdr seat seat-restored ownership unproved: prove seat seat-restored pane.list: read unix: i/o timeout\n",
+		},
+		{
+			fmt.Errorf("herdr seat seat-restored ownership unproved: persist proved seat seat-restored: %w", ErrOwnershipStale),
+			"herdr indicators: socket /fake/herdr.sock: pane w1:p1 ownership unproved: herdr seat seat-restored ownership unproved: persist proved seat seat-restored: seat changed during its proof\n",
+		},
+	} {
+		proofErr = step.proof
+		stderr.Reset()
+		paint()
+		if stderr.String() != step.want || len(painter.unproved) != 0 {
+			t.Fatalf("transient proof: stderr = %q memo=%v, want %q and nothing remembered",
+				stderr, painter.unproved, step.want)
+		}
+	}
+	path := filepath.Join(painter.lockDir, "indicators"+ErrorLogSuffix)
+	logged, err := os.ReadFile(path)
+	var rows []string
+	for _, line := range strings.SplitAfter(string(logged), "\n") {
+		if _, row, found := strings.Cut(line, "\t"); found {
+			rows = append(rows, row)
+		}
+	}
+	wantRows := []string{
+		"INFO\therdr indicators: socket /fake/herdr.sock: pane w1:p1 ownership unproved: herdr seat seat-restored ownership unproved: prove seat seat-restored pane.list: read unix: i/o timeout\n",
+		"INFO\therdr indicators: socket /fake/herdr.sock: pane w1:p1 ownership unproved: herdr seat seat-restored ownership unproved: persist proved seat seat-restored: seat changed during its proof\n",
+	}
+	if err != nil || !slices.Equal(rows, wantRows) {
+		t.Fatalf("%s rows = %q (%v), want %q", path, rows, err, wantRows)
+	}
+	// A proof cut short by the painter's shutdown is no fault: stderr alone, nothing logged or remembered.
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	proofErr = fmt.Errorf("herdr ownership unproved: read durable owners: %w", context.Canceled)
+	stderr.Reset()
+	_, _, _ = painter.paint(cancelled)
+	const stopping = "herdr indicators: socket /fake/herdr.sock: pane w1:p1 ownership unproved: herdr ownership unproved: read durable owners: context canceled\n"
+	if again, err := os.ReadFile(path); stderr.String() != stopping || err != nil || !bytes.Equal(again, logged) ||
+		len(painter.unproved) != 0 {
+		t.Fatalf("cancelled proof: stderr = %q memo=%v %s=%q (%v), want %q and the log unchanged",
+			stderr, painter.unproved, path, again, err, stopping)
+	}
+	if records, err := RecentErrors(painter.lockDir, time.Time{}); err != nil || len(records) != 0 {
+		t.Fatalf("reporter errors = %+v (%v), want none", records, err)
+	}
 	// Past its birth window the same pane's proof fails for real: it is named at once, its status unchanged.
 	proofErr = errors.New("herdr seat seat-restored ownership unproved: supervisor retired or unbound pane absent")
+	stderr.Reset()
 	paint()
-	if want := "herdr indicators: socket /fake/herdr.sock: pane w1:p1 ownership unproved: herdr seat seat-restored ownership unproved: supervisor retired or unbound pane absent\n"; proofs != 2 ||
+	if want := "herdr indicators: socket /fake/herdr.sock: pane w1:p1 ownership unproved: herdr seat seat-restored ownership unproved: supervisor retired or unbound pane absent\n"; proofs != 5 ||
 		stderr.String() != want {
 		t.Fatalf("proofs %d, stderr = %q, want %q", proofs, stderr, want)
 	}

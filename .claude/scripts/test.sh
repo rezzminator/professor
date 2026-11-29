@@ -349,7 +349,9 @@ fence_half() {
     case "$f" in *.md) has_md=1 ;; esac
     case "$f" in pfm/*.go) has_go=1 ;; esac
   done
-  S_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-sh.XXXXXX")"; S_FAILMARK="$S_SCRATCH/failmark"
+  S_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-sh.XXXXXX")" && [ -n "$S_SCRATCH" ] ||
+    { echo "test.sh: the scratch directory could not be created under ${TMPDIR:-/tmp}" >&2; exit 1; }
+  S_FAILMARK="$S_SCRATCH/failmark"
   missing_tools "$units" "$has_md" "$has_go" >"$S_SCRATCH/missing" # in this shell: it sets S_LINT
   while IFS= read -r tool; do [ -z "$tool" ] || missing+="${missing:+, }$tool"; done <"$S_SCRATCH/missing"
   case ",$units," in *,pfm,*)

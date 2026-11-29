@@ -104,9 +104,11 @@ func proveHerdrOwner(
 			owner.SeatID, herdr.ErrSeatUnbound)
 	}
 	if !owned {
+		// Proved, not failed: the seat no longer holds the pane, so it has no durable owner.
 		return target, fmt.Errorf(
-			"herdr seat %s ownership unproved: supervisor retired or unbound pane absent",
+			"herdr seat %s ownership unproved: supervisor retired or unbound pane absent: %w",
 			owner.SeatID,
+			errNoHerdrOwner,
 		)
 	}
 	target.ID = proved.SessionID

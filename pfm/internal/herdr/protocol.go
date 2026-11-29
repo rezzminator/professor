@@ -33,6 +33,14 @@ func ServerStopping(err error) bool {
 	return errors.As(err, &refusal) && refusal.Code == "server_unavailable"
 }
 
+// Stalled reports whether err is a Herdr call that ran past its deadline (a
+// dial or read timeout): the server lives but did not answer in time, so the
+// same call made later may succeed.
+func Stalled(err error) bool {
+	var timeout interface{ Timeout() bool }
+	return errors.As(err, &timeout) && timeout.Timeout()
+}
+
 // protocolVersionUnknown is the Version of a ping that names no release.
 const protocolVersionUnknown = "unknown"
 

@@ -23,6 +23,12 @@ const SupportedProtocol = 22
 // reporters skip the pane without naming it as an error.
 var ErrSeatUnbound = errors.New("supervisor ownership unproved")
 
+// ErrOwnershipStale is a seat proof whose write found the seat's row changed
+// by a concurrent writer (a birth stamping its supervisor, an end recording
+// its intent): the proof is stale, never a fault; the next one reads the row
+// as it stands.
+var ErrOwnershipStale = errors.New("seat changed during its proof")
+
 // InputNotSentError marks a failure before a request could write any bytes.
 // An ordinary transport error, especially a failed write/read, is not this proof.
 type InputNotSentError struct{ Cause error }

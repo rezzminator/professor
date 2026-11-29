@@ -1,13 +1,13 @@
 # rr-pro-max
 
-`rr-pro-max` is the `rr` lead with no round ceiling: 8 diggers a round, 16 verification pages, `opus` at effort `medium`, the repository lane `rr-pro` also carries, digging that ends only when the map converges, and the `Read` tool the other leads lack. Every other line of its prompt is `rr.md`'s, so the run, the document, the marks and the verification rules are the family's (`rr.md` in this directory). This file holds what is its own: the caps, the missing ceiling and what brakes a run without one, the `Read` it holds and the name guard that costs, the cost, how it is run, and what its runs measured.
+`rr-pro-max` is the `rr` lead with no round ceiling: 8 diggers a round, 16 verification pages, `opus` at effort `medium`, the repository lane `rr-pro` also carries, and digging that ends only when the map converges. Every other line of its prompt is `rr.md`'s, so the run, the document, the marks and the verification rules are the family's (`rr.md` in this directory). This file holds what is its own: the caps, the missing ceiling and what brakes a run without one, the name check it shares with the family, the cost, how it is run, and what its runs measured.
 
 ## Contents
 
 - [Identity](#identity)
 - [How the variant is built](#how-the-variant-is-built)
 - [No round ceiling](#no-round-ceiling)
-- [Read, and the name guard it gives up](#read-and-the-name-guard-it-gives-up)
+- [Name check](#name-check)
 - [Cost](#cost)
 - [Running it](#running-it)
 - [What the runs measured](#what-the-runs-measured)
@@ -19,16 +19,16 @@
 | --- | --- |
 | Kind | variant of `rr`, declared in `templates/global/agents/rr-pro-max.md` |
 | Model, effort | `opus`, `medium` |
-| Tools | `WebSearch, WebFetch, Read, Write, Agent, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_literature, mcp__plugin_harvester_harvester__search_web` — Claude Code names inherited from `rr.md` plus `Read`, added by `add.tools` |
+| Tools | `WebSearch, WebFetch, Read, Write, Agent, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_literature, mcp__plugin_harvester_harvester__search_web` — Claude Code names inherited from `rr.md`, `Read` included |
 | Spawns | `sub-rr`, and `clone-distiller` for a repository sub-area |
-| Writes | the run's plan and synthesis, `plan.md` and `{slug}.md` in its run directory under the `RR-DIR:` line (`rr.md` § The document); an existing plan or synthesis of the same name is overwritten (§ Read, and the name guard it gives up) |
+| Writes | the run's plan and synthesis, `plan.md` and `{slug}.md` in its run directory under the `RR-DIR:` line (`rr.md` § The document); a taken run-directory name is found by the lead's Read of `plan.md` first (§ Name check) |
 | Start hook | `rr-dir`, matcher `rr\|rr-pro\|rr-pro-max` |
 
 Description, verbatim: `rr tier 3 on opus medium`
 
 ## How the variant is built
 
-`pfm install` renders it from `rr.md` by the same mechanism as `rr-pro`: its frontmatter overrides `description` and pins `model: opus` and `effort: medium`, its `add` appends `Read` to `tools`, its body replaces § Budget, and `extends: [shared/repo-lane.md]` supplies § Spawning. Both sections carry their base-text hash in `pins:`:
+`pfm install` renders it from `rr.md` by the same mechanism as `rr-pro`: its frontmatter overrides `description` and pins `model: opus` and `effort: medium`, its body replaces § Budget, and `extends: [shared/repo-lane.md]` supplies § Spawning. Both sections carry their base-text hash in `pins:`:
 
 | `rr.md` section | `rr-pro-max` text |
 | --- | --- |
@@ -48,9 +48,9 @@ A heavy run digs until the map converges. Two stops remain, both from the family
 
 Nothing else ends a run. A lead that keeps adding sub-areas, or judges each round as having settled something, keeps digging; the brake is the lead's own status block, which names every sub-area's state and `Next: round {n}` or `Digging ended: {condition}` after each round, so a run that will not converge is visible in its transcript while it runs. The accepted risk is cost, not a wrong answer.
 
-## Read, and the name guard it gives up
+## Name check
 
-`rr-pro-max` holds `Read`; `rr` and `rr-pro` do not (`rr.md` § The document). The harness refuses a Write over an existing file the agent has not read, and lifts that refusal for an agent holding `Read`. An `rr-pro-max` run that derives a slug already taken on the same date therefore claims the earlier run's directory and overwrites its plan and synthesis silently, where the other leads would be refused; its diggers hold no `Read`, so a report path the earlier run left is refused and that digger returns `NOT SAVED` with its report inline. The user ruled this accepted: the lead gains local reads, and the ledger loses its overwrite guard for this lead alone. `Read` also lets the lead open an earlier RR or a digger's report; the prompt forbids reading a report and still admits only web URLs and document identifiers as sources, so a map built on a local file is a prompt violation, not a permitted path.
+All three leads hold `Read` (`rr.md` § The document). An agent that holds `Read` overwrites an unread existing file without a refusal, so the harness guards a taken run directory in no tier, and the lead checks the name itself: it Reads `{run dir}/plan.md`, takes `-2`, then `-3`, when a file comes back, and Writes `plan.md` only when the Read errors because no file exists. `rr-pro-max` therefore has the name guard the family has; its tools line is `rr.md`'s, with no `add`. Its diggers hold no `Read`, so a report path an earlier run left is refused and that digger returns `NOT SAVED` with its report inline. `rr-pro-max` itself was not run with the report reads and the check: it shares the `rr-pro` body except § Budget, whose `pins:` hash is unchanged.
 
 ## Cost
 

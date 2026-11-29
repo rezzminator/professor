@@ -194,7 +194,10 @@ func TestHerdrPaneProofDistinguishesNonFleet(t *testing.T) {
 		// seatProof, when set, is the durable seat proof's answer for a seat
 		// holding the pane: the ownership proof runs over that one seat.
 		seatProof error
-		notFleet  bool
+		// seatRetired: the seat proof proves the seat no longer holds the pane
+		// (its supervisor retired, or its unbound pane absent).
+		seatRetired bool
+		notFleet    bool
 	}{
 		{name: "shell", argv: []string{"-zsh"}, notFleet: true},
 		{name: "shell-helper", argv: []string{"id", "-Gn"}, notFleet: true},
@@ -217,6 +220,9 @@ func TestHerdrPaneProofDistinguishesNonFleet(t *testing.T) {
 		{name: "pane-closed-no-seat", foregroundErr: paneGone, notFleet: true},
 		{name: "pane-closed-seat-unproved", foregroundErr: paneGone, seatProof: errors.New("supervisor argv mismatch")},
 		{name: "pane-proof-refused", foregroundErr: serverStopping, seatProof: serverStopping},
+		{name: "seat-retired", argv: []string{"-zsh"}, seatRetired: true, notFleet: true},
+		{name: "seat-retired-bridge-refused", argv: []string{"tmux", "-L", "cc-1", "attach"}, seatRetired: true},
+		{name: "seat-retired-pane-closed", foregroundErr: paneGone, seatRetired: true, notFleet: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			socket := testjail.Place("/fixture/herdr.sock")
@@ -248,7 +254,7 @@ func TestHerdrPaneProofDistinguishesNonFleet(t *testing.T) {
 				},
 			}
 			var err error
-			if tc.seatProof == nil {
+			if tc.seatProof == nil && !tc.seatRetired {
 				err = proveHerdrPaneOrBridge(context.Background(), socket, pane, prover.prove)
 			} else {
 				seats := []fleetdb.Seat{

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -336,30 +337,95 @@ func TestLockIsReleasedAndTakenAgainWhenBlockedAppearsAfterTheUnlock(t *testing.
 }
 
 func TestBlinkerGivesUpAfterThreeConsecutiveSocketFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		failure error
+		err     string // run's returned error
+		// rows are the indicators log's rows, timestamps cut: a stall the next
+		// tick retries is an INFO row; only the bound reached is a reporter error.
+		rows []string
+	}{
+		{
+			name: "refused", failure: errors.New("connection refused"),
+			err: "herdr indicators: blinker on socket /fake/herdr.sock gave up after 3 failed repaints in a row: " +
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: connection refused",
+			rows: []string{
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: connection refused\n",
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: connection refused\n",
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: connection refused\n",
+				"herdr indicators: blinker on socket /fake/herdr.sock gave up after 3 failed repaints in a row\n",
+			},
+		},
+		{
+			name: "stalled", failure: &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded},
+			err: "herdr indicators: blinker on socket /fake/herdr.sock gave up after 3 failed repaints in a row: " +
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout",
+			rows: []string{
+				"INFO\therdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout (Herdr stalled; repainted at the next tick)\n",
+				"INFO\therdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout (Herdr stalled; repainted at the next tick)\n",
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout\n",
+				"herdr indicators: blinker on socket /fake/herdr.sock gave up after 3 failed repaints in a row\n",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			herdr := blockedHerdr()
+			herdr.failList = func(listNo int) error {
+				if listNo > 1 {
+					return tc.failure
+				}
+				return nil
+			}
+			painter, stepping, stderr := newTestPainter(t, herdr, phaseOn)
+			if err := painter.run(context.Background()); fmt.Sprint(err) != tc.err {
+				t.Fatalf("run = %v, want %q", err, tc.err)
+			}
+			if herdr.lists != 4 || len(stepping.sleeps) != 3 {
+				t.Fatalf(
+					"lists %d, sleeps %v, want the first paint and exactly three failed ticks",
+					herdr.lists,
+					stepping.sleeps,
+				)
+			}
+			// stderr names each row as it is logged, its level cut.
+			if want := strings.ReplaceAll(strings.Join(tc.rows, ""), "INFO\t", ""); stderr.String() != want {
+				t.Fatalf("stderr = %q, want %q", stderr, want)
+			}
+			path := filepath.Join(painter.lockDir, "indicators"+ErrorLogSuffix)
+			logged, err := os.ReadFile(path)
+			var rows []string
+			for _, line := range strings.SplitAfter(string(logged), "\n") {
+				if _, row, found := strings.Cut(line, "\t"); found {
+					rows = append(rows, row)
+				}
+			}
+			if err != nil || !slices.Equal(rows, tc.rows) {
+				t.Fatalf("%s rows = %q (%v), want %q", path, rows, err, tc.rows)
+			}
+		})
+	}
+}
+
+// TestOneShotPaintNamesAStallAsAReporterError pins the hook paint's stall,
+// which no later tick retries, as the reporter error the doctor row counts.
+func TestOneShotPaintNamesAStallAsAReporterError(t *testing.T) {
 	herdr := blockedHerdr()
-	herdr.failList = func(listNo int) error {
-		if listNo > 1 {
-			return errors.New("connection refused")
-		}
-		return nil
+	herdr.failList = func(int) error { return &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded} }
+	painter, stepping, _ := newTestPainter(t, herdr, phaseOn)
+	const want = "herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: " +
+		"read unix: i/o timeout"
+	if err := painter.run(context.Background()); fmt.Sprint(err) != want || herdr.lists != 1 ||
+		len(stepping.sleeps) != 0 {
+		t.Fatalf("run = %v after %d lists and %d sleeps, want %q after one list and no tick",
+			err, herdr.lists, len(stepping.sleeps), want)
 	}
-	painter, stepping, stderr := newTestPainter(t, herdr, phaseOn)
-	err := painter.run(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "connection refused") {
-		t.Fatalf("run = %v, want the socket error after three failed repaints", err)
+	records, err := RecentErrors(painter.lockDir, time.Time{})
+	var messages []string
+	for _, record := range records {
+		messages = append(messages, record.Message)
 	}
-	if herdr.lists != 4 || len(stepping.sleeps) != 3 {
-		t.Fatalf(
-			"lists %d, sleeps %v, want the first paint and exactly three failed ticks",
-			herdr.lists,
-			stepping.sleeps,
-		)
-	}
-	if got := strings.Count(stderr.String(), "connection refused"); got != 3 {
-		t.Fatalf("stderr names the failure %d times, want once per failure (3): %q", got, stderr)
-	}
-	if !strings.Contains(stderr.String(), "/fake/herdr.sock") {
-		t.Fatalf("stderr %q lacks the socket", stderr)
+	if err != nil || !slices.Equal(messages, []string{want}) {
+		t.Fatalf("reporter errors in %s = %q (%v), want %q", painter.lockDir, messages, err, []string{want})
 	}
 }
 

@@ -221,3 +221,17 @@ func (writer tabIndicatorWarnings) Write(body []byte) (int, error) {
 	}
 	return len(body), nil
 }
+
+// tabDiagnostic is the writer naming err: lifecycle (nil: the tick writer's
+// lifecycle side when warn is one) for Herdr stalling past its deadline or a
+// seat's row changing under its proof, both read afresh at the next tick;
+// warn for every other err, and when no lifecycle writer is there.
+func tabDiagnostic(warn, lifecycle io.Writer, err error) io.Writer {
+	if ticks, ok := warn.(*tickWarnings); ok && lifecycle == nil {
+		lifecycle = ticks.lifecycle()
+	}
+	if lifecycle == nil || !herdr.Stalled(err) && !errors.Is(err, herdr.ErrOwnershipStale) {
+		return warn
+	}
+	return lifecycle
+}

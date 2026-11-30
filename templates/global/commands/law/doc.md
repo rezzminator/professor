@@ -1,13 +1,17 @@
 ---
 name: law:doc
-description: MANDATORY — load before writing or restructuring any reference doc under docs/ (root or child project), and to certify one via the Approval gate (APPROVED/REJECTED); owns doc SHAPE — cluster + _index.md, ≤500-line topic files, table-vs-sections, grep-true headings, current-state only. Prose → /law:prompt; a `description:` → /law:description; markdown mechanics → /law:markdown.
+description: MANDATORY — load before writing or restructuring any reference doc under docs/ (root or child project), and to certify one via the Approval gate (APPROVED/REJECTED); owns what earns a doc and its shape — cluster + _index.md, ≤500-line topic files, current-state only. Prose → /law:prompt; a `description:` → /law:description; markdown mechanics → /law:markdown.
 ---
 
 # Doc Format
 
 Reference docs under `docs/` are read by LLM agents (whole-file `Read`, `grep`), not by humans in a rendered viewer. Shape them for that reader, at write-time.
 
-**When to load:** the main loop, or the `documenter` agent it dispatches, loads this before writing any permanent reference doc. Load it yourself before hand-editing or restructuring the docs hub (`docs/_index.md`, `docs/standards.md`) or a cluster it links, child `*/docs/*`, or any large reference doc.
+**When to load:** the main loop loads this before writing, hand-editing or restructuring any permanent reference doc — the docs hub (`docs/_index.md`, `docs/standards.md`), a cluster it links, child `*/docs/*`. The `documenter` agent carries its core baked in and does not load it.
+
+## What earns a doc
+
+A doc holds what code cannot say: a decision and its reason, how to run or operate something, a contract between systems or with users, user-visible behaviour, a plan's or epic's state. Restated code is no doc: no walkthrough of what a function does, no `file:line` reference, no inventory the code itself lists.
 
 ## The deciding principle
 
@@ -37,7 +41,7 @@ A change to one record touches only that record's lines — zero reflow of its n
 
 ## Current-state only — delete, don't annotate
 
-A reference doc describes what IS, now. When a record is removed, delete it — no `~~strikethrough~~`, no "Removed {date}" / "Deprecated" / "Added in flight-N" note, and no grouping of records by the build that added them. Stale annotations poison retrieval: the agent reads a dead endpoint as real and builds on it. Rationale prose ("Background", "Why we chose X in 2024") goes the same way — encode the current rule, drop the story. History lives in `git log` and epic manifests.
+A reference doc describes what IS, now. When a record is removed, delete it — no `~~strikethrough~~`, no "Removed {date}" / "Deprecated" / "Added in flight-N" note, and no grouping of records by the build that added them. Stale annotations poison retrieval: the agent reads a dead endpoint as real and builds on it. A decision keeps its reason as it stands today; the story of how it got there ("Background", "first we tried X in 2024") goes the same way. History lives in `git log` and epic manifests.
 
 Authorship follows the same law: no `> Author:` / `> Last updated:` / `> Flight:` byline. Git owns authorship and last-edited date; the path owns ownership (the docs hub `docs/_index.md`, its clusters and each project's `docs/` → the main loop or the `documenter` agent it dispatches; `docs/standards.md` → the `pcm` agent).
 
@@ -70,5 +74,6 @@ Every reference doc must pass this gate before it is considered done; run it ove
 - 7 Index: the cluster `_index.md` does not list exactly the files on disk.
 - 8 Byline: a `> Author:` / `> Last updated:` / `> Flight:` line is present.
 - 9 Mechanics: `/law:markdown check <path>` reports a dead relative link (MD057), a dead or stale anchor (MD051 — a ToC entry included), or a byline term (MD061). Run it; a check that was not run is not a pass.
+- 10 Restates code: `file:line` references or a walkthrough of what a function does are present.
 
 Emit the verdict per doc as `APPROVED: {path}` or `REJECTED: {path} — checks {n,…}`. A cluster is approved only when its `_index.md` and every topic file are approved.

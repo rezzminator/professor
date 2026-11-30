@@ -1,1 +1,1 @@
-- In every shell command you run (not code you write into files), `rm` gets a literal path, never a variable or substitution, and `rm -rf` an absolute one without a glob: `rm -f /tmp/gate/*.rc` or `rm -rf /tmp/myapp/build`, never `rm -f $L/*.rc`, `rm -rf "$DIR"` or `rm -rf ./build` — the harness holds the call for a person.
+- In a shell command you run (not code you write), `rm` takes a literal path, no variable or substitution, `rm -rf` an absolute one without a glob: `rm -f /tmp/a/*.rc`, `rm -rf /tmp/a/build`, not `rm -f $L/*.rc`, `rm -rf "$DIR"`, `rm -rf ./build`.

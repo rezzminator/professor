@@ -16,6 +16,7 @@ Professor v1.2.3 is available. This chat updates this machine to it, working onl
 - `RETIRED-NAME`: edit the line to its successor, or `pfm update accept <path> --reason "<why>"` for a mention that must stay.
 - `INCOMPLETE`: inspect the unscanned text, then `pfm update accept <path> --coverage --reason "<why>"` once reviewed.
 - `GONE-UPSTREAM`, `MOVED` and `LOCAL-DELETED`: the verbs printed on the row.
+- `DEPRECATED`: a project copy of a rule that now ships machine-global, so the project loads it twice: move any project-only lines into their own rule, delete the file, then `pfm update drop <local>` when the row names a pin; a pin whose file is already gone takes the drop alone.
 Run the verbs one at a time, never in parallel: each rewrites `.professor/baseline.json`. Then do the `per project` actions for that project, re-run the report and quote its last line.
 
 7. End with a short report in plain words: the version now installed, the exact result of each step, each updated project's last report line, and each project not picked with the command that updates it later, `pfm doctor --project-updates --root <path>`.

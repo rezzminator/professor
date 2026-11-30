@@ -50,6 +50,9 @@ func professorUpdatePrompt(row compose.Row) string {
 			"- `INCOMPLETE`: inspect the unscanned text, then `pfm update accept <path> --coverage --reason " +
 			"\"<why>\"` once reviewed.\n" +
 			"- `GONE-UPSTREAM`, `MOVED` and `LOCAL-DELETED`: the verbs printed on the row.\n" +
+			"- `DEPRECATED`: a project copy of a rule that now ships machine-global, so the project loads it " +
+			"twice: move any project-only lines into their own rule, delete the file, then `pfm update drop " +
+			"<local>` when the row names a pin; a pin whose file is already gone takes the drop alone.\n" +
 			"Run the verbs one at a time, never in parallel: each rewrites `.professor/baseline.json`. Then do " +
 			"the `per project` actions for that project, re-run the report and quote its last line.",
 		"7. End with a short report in plain words: the version now installed, the exact result of each step, " +

@@ -55,9 +55,13 @@ func indexChatIn(t *testing.T, cwds ...string) {
 // doctor's exit code.
 func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 	runtime := buildCleanDoctorHome(t)
-	t.Chdir(t.TempDir())
+	cwd := t.TempDir()
+	t.Chdir(cwd)
 	var before bytes.Buffer
 	beforeCode := runDoctor(nil, &before, &bytes.Buffer{}, runtime)
+	// A current directory under no baseline that holds a deprecated rule
+	// copy: a project_updates warning line, never a machine warning.
+	writeProjectUpdatesFixture(t, cwd, ".claude/rules/git-writes-through-gitter.md", "# a hand copy\n")
 
 	blueprint := newProjectUpdatesStore(t)
 	open := scaffoldAdopter(t, blueprint)
@@ -65,6 +69,10 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 	writeProjectUpdatesFixture(t, broken, ".professor/baseline.json", "{not json")
 	// closed was scaffolded from a blueprint that has moved nowhere since.
 	closed := scaffoldAdopter(t, newProjectUpdatesStore(t))
+	// DEPRECATED: a project copy of a rule that now ships machine-global gets
+	// a warning line of its own, naming the file and its successor.
+	deprecated := scaffoldAdopter(t, newProjectUpdatesStore(t))
+	writeProjectUpdatesFixture(t, deprecated, ".claude/rules/git-writes-through-gitter.md", "# a project copy\n")
 	// UPDATED: upstream moved a pinned template; NEW: upstream added one.
 	writeProjectUpdatesFixture(t, blueprint, "templates/project/settings.json", "{\"changed\": true}\n")
 	writeProjectUpdatesFixture(t, blueprint, "templates/project/commands/added.md", "# added upstream\n")
@@ -79,6 +87,7 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 		filepath.Join(open, "sub", "dir"),
 		filepath.Join(open, ".worktrees", "flight-x"),
 		closed,
+		deprecated,
 		broken,
 		filepath.Join(t.TempDir(), "no-project"),
 		filepath.Join(t.TempDir(), "deleted-since"),
@@ -101,8 +110,12 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 			rows++
 		}
 	}
-	if rows != 2 {
-		t.Fatalf("project_updates warning rows = %d, want 2 (the open project and the unreadable one):\n%s", rows, out)
+	if rows != 4 {
+		t.Fatalf(
+			"project_updates warning rows = %d, want 4 (the open, both deprecated and the unreadable ones):\n%s",
+			rows,
+			out,
+		)
 	}
 	for _, want := range []string{
 		"doctor: warning project_updates root=" + open + " unresolved=2 — ",
@@ -110,8 +123,13 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 		"NEW project/commands/added.md",
 		"pfm doctor --project-updates --root " + open,
 		"doctor: warning project_updates root=" + broken + " UNREADABLE: ",
-		"doctor: project_updates projects=3 unresolved=2 ",
-		"doctor: machine checks clean; project_updates warnings=2\n",
+		"doctor: warning project_updates root=" + deprecated + " DEPRECATED .claude/rules/git-writes-through-gitter.md" +
+			" — replaced by the machine-global rule ~/.claude/rules/git-writes-through-gitter.md, so the project loads" +
+			" the rule twice — move any project-only lines into their own rule, then delete" +
+			" .claude/rules/git-writes-through-gitter.md (it has no pin)\n",
+		"doctor: warning project_updates root=" + cwd + " DEPRECATED .claude/rules/git-writes-through-gitter.md — ",
+		"doctor: project_updates projects=5 unresolved=4 ",
+		"doctor: machine checks clean; project_updates warnings=4\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("doctor output lacks %q:\n%s", want, out)
@@ -321,7 +339,7 @@ func TestDoctorUpdateHealthSkipsOnlyTheHostLedger(t *testing.T) {
 		"%d %s",
 		code,
 		rooted(report.String(), project),
-	), "1 professor: {root}  blueprint self-hosted@unknown → self-hosted@unknown\n  current       3\n  ignored       0\n  UPDATED       0\n  NEW           0\n  GONE-UPSTREAM 0\n  MOVED         0\n  LOCAL-DELETED 0\n  RETIRED-NAME  1\n    notes.md:1   /wave — retired command, now the flights:foreman agent\n  every row ends in a verb; re-run this report until it ends `clean` — a row left open is not a decision:\n    · UPDATED         port the intent of each upstream commit, then pfm update pin <local>; keeping your version on purpose: pfm update pin <local> --keep \"<what you did not take, and why>\"\n    · NEW             adopt, then pfm update pin --template <template> <local>; not for this project: pfm update ignore <template>\n    · GONE-UPSTREAM   pfm update drop <local>\n    · LOCAL-DELETED   restore the file, or pfm update drop <local> then pfm update ignore <template> (a dropped pin's template reads NEW); MOVED: the verbs on the row\n    · RETIRED-NAME    edit the line to its successor; a mention that must stay: pfm update accept <path> --reason \"<why>\" [--name <name>]\n    · INCOMPLETE      inspect the unscanned text; accept reviewed coverage: pfm update accept <path> --coverage --reason \"<why>\"; read failures must be fixed\n  run the verbs one at a time: each rewrites .professor/baseline.json\nREVIEW REQUIRED — 1 items; nothing was written.\n"; got != want {
+	), "1 professor: {root}  blueprint self-hosted@unknown → self-hosted@unknown\n  current       3\n  ignored       0\n  UPDATED       0\n  NEW           0\n  GONE-UPSTREAM 0\n  MOVED         0\n  LOCAL-DELETED 0\n  DEPRECATED    0\n  RETIRED-NAME  1\n    notes.md:1   /wave — retired command, now the flights:foreman agent\n  every row ends in a verb; re-run this report until it ends `clean` — a row left open is not a decision:\n    · UPDATED         port the intent of each upstream commit, then pfm update pin <local>; keeping your version on purpose: pfm update pin <local> --keep \"<what you did not take, and why>\"\n    · NEW             adopt, then pfm update pin --template <template> <local>; not for this project: pfm update ignore <template>\n    · GONE-UPSTREAM   pfm update drop <local>\n    · LOCAL-DELETED   restore the file, or pfm update drop <local> then pfm update ignore <template> (a dropped pin's template reads NEW); MOVED and DEPRECATED: the verbs on the row\n    · RETIRED-NAME    edit the line to its successor; a mention that must stay: pfm update accept <path> --reason \"<why>\" [--name <name>]\n    · INCOMPLETE      inspect the unscanned text; accept reviewed coverage: pfm update accept <path> --coverage --reason \"<why>\"; read failures must be fixed\n  run the verbs one at a time: each rewrites .professor/baseline.json\nREVIEW REQUIRED — 1 items; nothing was written.\n"; got != want {
 		t.Errorf("explicit report = %q, want %q", got, want)
 	}
 }

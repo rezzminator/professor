@@ -42,6 +42,7 @@ var (
 		projectGoneUpstream,
 		projectMoved,
 		projectLocalDeleted,
+		projectDeprecated,
 	}
 	errBaselineNotFound = errors.New(missingBaselineMessage)
 )
@@ -77,7 +78,8 @@ type projectTerminalEnvelope struct {
 
 func (r projectReport) reviewRequired() int {
 	review := r.Counts[projectUpdated] + r.Counts[projectNew] +
-		r.Counts[projectGoneUpstream] + r.Counts[projectMoved] + r.Counts[projectLocalDeleted]
+		r.Counts[projectGoneUpstream] + r.Counts[projectMoved] + r.Counts[projectLocalDeleted] +
+		r.Counts[projectDeprecated]
 	if r.Retired != nil {
 		review += len(r.Retired.Hits)
 	}
@@ -164,6 +166,8 @@ func writeProjectHuman(stdout io.Writer, r projectReport) {
 				)
 			case projectMoved:
 				writeProjectMovedRow(stdout, item)
+			case projectDeprecated:
+				writeProjectDeprecatedRow(stdout, item)
 			case projectLocalDeleted:
 				fmt.Fprintf(
 					stdout,

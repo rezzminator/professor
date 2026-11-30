@@ -34,7 +34,8 @@ var openProjectDeadline = 60 * time.Second
 // a .professor/baseline.json that a chat on this host ran in (the cache
 // database's transcript and rollout cwds, plus the current directory) gets its
 // report built, and each one with a row no verb has closed prints one warning
-// row naming every such file. The rows are advisory and add nothing to the
+// row naming every such file; a current directory under no baseline prints a
+// row per deprecated rule copy it holds. The rows are advisory and add nothing to the
 // machine tally: an unresolved update never changes doctor's exit code.
 // The returned advisory count prevents the final line claiming all is clean. A project whose
 // report cannot be built — or a directory that cannot be inspected for any
@@ -54,9 +55,10 @@ func printOpenProjectsDoctor(
 		return 0
 	}
 	var cwds []string
-	if cwd, err := os.Getwd(); err != nil {
+	cwd, cwdErr := os.Getwd()
+	if cwdErr != nil {
 		warnings++
-		fmt.Fprintf(stdout, "doctor: warning project_updates current directory UNREADABLE: %v\n", err)
+		fmt.Fprintf(stdout, "doctor: warning project_updates current directory UNREADABLE: %v\n", cwdErr)
 	} else {
 		cwds = append(cwds, cwd)
 	}
@@ -84,19 +86,30 @@ func printOpenProjectsDoctor(
 	}
 	results := buildOpenProjectRows(roots, home)
 	open := len(unreadable)
+	warned := len(unreadable)
 	for _, row := range results {
 		if row != "" {
 			open++
+			warned += strings.Count(row, "\n") // a DEPRECATED row is a line of its own
 			fmt.Fprint(stdout, row)
+		}
+	}
+	projects := len(roots) + len(unreadable)
+	if cwdErr == nil {
+		// A current directory under no baseline: its deprecated rule copies.
+		if copies := professor.PrintDeprecatedDoctor(stdout, cwd, home); copies > 0 {
+			projects++
+			open++
+			warned += copies
 		}
 	}
 	fmt.Fprintf(
 		stdout,
 		"doctor: project_updates projects=%d unresolved=%d (every project a chat ran in; pfm doctor --project-updates --root DIR lists the rows)\n",
-		len(roots)+len(unreadable),
+		projects,
 		open,
 	)
-	return warnings + open
+	return warnings + warned
 }
 
 // buildOpenProjectRows builds each root's row on a bounded pool within
@@ -226,8 +239,9 @@ func openProjectRow(ctx context.Context, root, home string) string {
 	if err != nil {
 		return fmt.Sprintf("doctor: warning project_updates root=%s UNREADABLE: %v\n", root, err)
 	}
+	deprecated, rows := professor.SplitDeprecatedRows(root, rows)
 	if len(rows) == 0 {
-		return ""
+		return deprecated
 	}
 	var order []string
 	byStatus := map[string][]string{}
@@ -247,5 +261,5 @@ func openProjectRow(ctx context.Context, root, home string) string {
 		len(rows),
 		strings.Join(parts, " · "),
 		root,
-	)
+	) + deprecated
 }

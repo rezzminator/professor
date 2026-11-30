@@ -208,7 +208,7 @@ func writeSessionGuide(stdout io.Writer) {
 	fmt.Fprintln(stdout, "    · GONE-UPSTREAM   pfm update drop <local>")
 	fmt.Fprintln(
 		stdout,
-		"    · LOCAL-DELETED   restore the file, or pfm update drop <local> then pfm update ignore <template> (a dropped pin's template reads NEW); MOVED: the verbs on the row",
+		"    · LOCAL-DELETED   restore the file, or pfm update drop <local> then pfm update ignore <template> (a dropped pin's template reads NEW); MOVED and DEPRECATED: the verbs on the row",
 	)
 	fmt.Fprintln(stdout, "    · RETIRED-NAME    edit the line to its successor; a mention that must stay: "+
 		"pfm update accept <path> --reason \"<why>\" [--name <name>]")

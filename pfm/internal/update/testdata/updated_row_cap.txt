@@ -75,12 +75,13 @@ professor: {tmp}  blueprint {sha} → {sha}
   MOVED         0
   LOCAL-DELETED 1
     .claude/deleted.md   project/deleted.md — pfm update drop .claude/deleted.md to forget, or restore the file
+  DEPRECATED    0
   RETIRED-NAME  0
   every row ends in a verb; re-run this report until it ends `clean` — a row left open is not a decision:
     · UPDATED         port the intent of each upstream commit, then pfm update pin <local>; keeping your version on purpose: pfm update pin <local> --keep "<what you did not take, and why>"
     · NEW             adopt, then pfm update pin --template <template> <local>; not for this project: pfm update ignore <template>
     · GONE-UPSTREAM   pfm update drop <local>
-    · LOCAL-DELETED   restore the file, or pfm update drop <local> then pfm update ignore <template> (a dropped pin's template reads NEW); MOVED: the verbs on the row
+    · LOCAL-DELETED   restore the file, or pfm update drop <local> then pfm update ignore <template> (a dropped pin's template reads NEW); MOVED and DEPRECATED: the verbs on the row
     · RETIRED-NAME    edit the line to its successor; a mention that must stay: pfm update accept <path> --reason "<why>" [--name <name>]
     · INCOMPLETE      inspect the unscanned text; accept reviewed coverage: pfm update accept <path> --coverage --reason "<why>"; read failures must be fixed
   run the verbs one at a time: each rewrites .professor/baseline.json

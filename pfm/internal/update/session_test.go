@@ -91,6 +91,7 @@ func TestSessionClosesEveryRowWithRecordedDecisions(t *testing.T) {
 	// report parser (an adopter session takes NEW's rows that way).
 	statusWords := map[string]bool{
 		"UPDATED": true, "NEW": true, "GONE-UPSTREAM": true, "MOVED": true, "LOCAL-DELETED": true, "RETIRED-NAME": true,
+		"DEPRECATED": true,
 	}
 	for _, line := range strings.Split(report, "\n") {
 		fields := strings.Fields(line)

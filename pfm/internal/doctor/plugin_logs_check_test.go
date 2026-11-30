@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -37,7 +38,7 @@ func writePluginLogsFile(t *testing.T, path, content string) {
 
 func pluginLogSettings(t *testing.T, path, value string) {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{"env": map[string]string{installer.PluginLogDirEnv: value}})
+	raw, err := json.Marshal(map[string]any{"env": map[string]string{claudelaunch.PluginLogDirEnv: value}})
 	if err != nil {
 		t.Fatal(err)
 	}

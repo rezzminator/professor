@@ -168,9 +168,18 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 		want       []string
 		primary    string
 		wantStderr string
+		settings   string
+		wantEnv    []string
 	}{
-		{"resume", []string{"resume", "--last"}, []string{binary, "--no-daemon", "resume", "--last"}, "", ""},
-		{"the user's remote", []string{"--remote", "ws://h:1"}, []string{binary, "--remote", "ws://h:1"}, "", ""},
+		{"resume", []string{"resume", "--last"}, []string{binary, "--no-daemon", "resume", "--last"}, "", "", "", nil},
+		{
+			"the user's remote",
+			[]string{"--remote", "ws://h:1"},
+			[]string{binary, "--remote", "ws://h:1"},
+			"", "",
+			`{"env":{"PLUGIN_LOG_DIR":"/configured"}}`,
+			[]string{"PLUGIN_LOG_DIR=/configured"},
+		},
 		{
 			"an unreadable primary account launches on the implicit one",
 			[]string{"resume", "--last"},
@@ -178,6 +187,7 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 			"garbage",
 			"pfm: primary account unreadable (read primary account: parse primary account mirror: " +
 				`strconv.Atoi: parsing "garbage": invalid syntax); launching on account 1` + "\n",
+			"", nil,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -189,9 +199,31 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 			} else if err := os.WriteFile(mirror, []byte(test.primary), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			var gotArgv []string
-			LaunchExec = func(_ string, argv, _ []string) error {
+			t.Setenv("PLUGIN_LOG_DIR", "")
+			if err := os.Unsetenv("PLUGIN_LOG_DIR"); err != nil {
+				t.Fatal(err)
+			}
+			account := filepath.Join(t.TempDir(), "account")
+			if err := os.MkdirAll(account, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if test.settings != "" {
+				if err := os.WriteFile(
+					filepath.Join(account, "settings.json"),
+					[]byte(test.settings),
+					0o600,
+				); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var gotArgv, gotEnv []string
+			LaunchExec = func(_ string, argv, env []string) error {
 				gotArgv = append([]string(nil), argv...)
+				for _, entry := range env {
+					if strings.HasPrefix(entry, "PLUGIN_LOG_DIR=") {
+						gotEnv = append(gotEnv, entry)
+					}
+				}
 				return nil
 			}
 			runtime := config.Runtime{Paths: paths.Values{
@@ -199,7 +231,7 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 				StateDB: filepath.Join(root, "state", "pfm.db"),
 				SIDDir:  filepath.Join(root, "sid"),
 				TmuxDir: filepath.Join(root, "tmux"),
-			}}
+			}, Config: config.Config{Accounts: []config.Account{{ID: 1, ConfigDir: account}}}}
 			var stderr bytes.Buffer
 			if code := CodexLaunchWith(test.args, &stderr, runtime, codex); code != 0 {
 				t.Fatalf("CodexLaunch code=%d stderr=%q", code, stderr.String())
@@ -209,6 +241,9 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 			}
 			if stderr.String() != test.wantStderr {
 				t.Fatalf("CodexLaunch(%q) stderr = %q, want %q", test.args, stderr.String(), test.wantStderr)
+			}
+			if !slices.Equal(gotEnv, test.wantEnv) {
+				t.Fatalf("CodexLaunch(%q) PLUGIN_LOG_DIR = %q, want %q", test.args, gotEnv, test.wantEnv)
 			}
 		})
 	}

@@ -272,6 +272,17 @@ func TestPromptHookDeadlineNeverSplitsACommit(t *testing.T) {
 					}
 					if tc.spanEnds == "deadline" {
 						<-ctx.Done()
+						// The hook arms the grace only after it has closed the gate and
+						// counted this span open; ending the span on ctx.Done alone races
+						// that count, and a hook that saw no span would never wait.
+						hung := testwait.Context(t).Done()
+						for armed := time.Duration(0); armed != promptHookCommitGrace; {
+							select {
+							case armed = <-timeouts.armed:
+							case <-hung:
+								return 1
+							}
+						}
 					} else {
 						<-answered
 					}

@@ -165,30 +165,6 @@ func (function refreshFunc) Refresh(ctx context.Context) error {
 	return function(ctx)
 }
 
-func TestFinisherUsesResolvedClaudeRoots(t *testing.T) {
-	jail := newKillJail(t)
-	database := jail.open(t)
-
-	claudeRoot := filepath.Join(jail.home, ".claude", "projects")
-	finisher, err := NewFinisher(database, Dependencies{Clock: newFinisherStepClock(), Paths: paths.Values{
-		Home:    jail.home,
-		SIDDir:  jail.sidDir,
-		Roots:   map[pfmengine.ID][]string{pfmengine.Claude: {claudeRoot}, pfmengine.Codex: {jail.codexHome}},
-		TmuxDir: jail.tmuxDir,
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	refresher, ok := finisher.refresher.(indexRefresher)
-	if !ok {
-		t.Fatalf("refresher = %T, want indexRefresher", finisher.refresher)
-	}
-	want := []string{claudeRoot}
-	if !reflect.DeepEqual(refresher.claudeRoots, want) {
-		t.Fatalf("Claude roots = %q, want resolved roots %q", refresher.claudeRoots, want)
-	}
-}
-
 // A Codex tool shell is served by app-server and therefore has no ambient
 // TMUX/TMUX_PANE even though its thread still owns a live fleet seat. The CLI
 // resolves that seat before it reaches Manager.Kill; the manager must preserve

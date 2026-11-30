@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 )
 
 func TestClaudeEnvReportsPreservedPluginLogConflict(t *testing.T) {
@@ -15,7 +17,7 @@ func TestClaudeEnvReportsPreservedPluginLogConflict(t *testing.T) {
 			writeFixture(t, path, `{"env":{"PLUGIN_LOG_DIR":"operator"}}`)
 			var out bytes.Buffer
 			installer := &engine{options: Options{Stdout: &out}, apply: true}
-			want := map[string]string{PluginLogDirEnv: "configured"}
+			want := map[string]string{claudelaunch.PluginLogDirEnv: "configured"}
 			if other {
 				want["OTHER"] = "new"
 			}
@@ -27,10 +29,11 @@ func TestClaudeEnvReportsPreservedPluginLogConflict(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Contains(raw, []byte(`"operator"`)) || owned[PluginLogDirEnv] != "" {
+			if !bytes.Contains(raw, []byte(`"operator"`)) || owned[claudelaunch.PluginLogDirEnv] != "" {
 				t.Fatalf("operator value lost or adopted: %s, %v", raw, owned)
 			}
-			if !strings.Contains(out.String(), "skip") || !strings.Contains(out.String(), PluginLogDirEnv) ||
+			if !strings.Contains(out.String(), "skip") ||
+				!strings.Contains(out.String(), claudelaunch.PluginLogDirEnv) ||
 				!strings.Contains(out.String(), "hand-set") ||
 				strings.Contains(out.String(), "ok      claude.env:") {
 				t.Fatalf("preserved mismatch reported as health: %s", out.String())

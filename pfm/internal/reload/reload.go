@@ -552,7 +552,7 @@ func codexRun(request Request) (string, error) {
 	for _, name := range claudelaunch.Hygiene() {
 		parts = append(parts, "-u", name)
 	}
-	for _, assignment := range claudelaunch.WithEnvs(request.Envs, codexHomeEnv(request.CodexHome)) {
+	for _, assignment := range claudelaunch.WithEnvs(request.Envs, codexOwnEnv(request)) {
 		name, value, _ := strings.Cut(assignment, "=")
 		parts = append(parts, name+"="+cmdparse.Quote(value))
 	}

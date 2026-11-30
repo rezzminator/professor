@@ -33,6 +33,9 @@ jobs:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
 
+      - name: Patch the Go runtime with golang/go PR 83102
+        run: bash infra/fence/go-runtime-patch.sh "$(go env GOROOT)"
+
       - name: The tag is new
         shell: bash
         run: |

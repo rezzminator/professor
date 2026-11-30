@@ -7,6 +7,7 @@
 // native Claude panes an older build reported under herdr:claude back to Herdr (pfm install's cutover).
 // herdr_shell_resume.go answers the shim's auto-open whether Herdr resumes the pane's agent itself.
 // herdr_seat_bind.go writes a native seat's new binding, a new session keeping the space its seat's chat wore.
+// herdr_seat_nested.go judges a hook whose engine is not its native seat's: one nested in the seat's engine reports nothing.
 // herdr_settle_process.go is the detached settle process: the mode a hook hands it and its
 // bounded, backing-off retry of a Herdr state the host's load left undelivered.
 // herdr_state_clock.go gives a Herdr reporter its clock and the deadline context its hook runs under.

@@ -498,7 +498,7 @@ func TestBareHerdrDegradedSeatStoreRefusesUnprovedReport(t *testing.T) {
 }
 
 func TestNativeReporterProvesItsSupervisorAndCanonicalTarget(t *testing.T) {
-	for _, mode := range []string{"moved", "already-moved", "recycled", "unrelated", "dead", "unknown", "address-only", "reservation-error"} {
+	for _, mode := range []string{"moved", "already-moved", "recycled", "unrelated", "dead", "unknown", "address-only", "reservation-error", "nested", "foreign"} {
 		t.Run(mode, func(t *testing.T) {
 			pane, terminal := "w8:p7", "native-terminal"
 			if mode == "recycled" {
@@ -541,9 +541,14 @@ func TestNativeReporterProvesItsSupervisorAndCanonicalTarget(t *testing.T) {
 				HerdrPane:   "w6:p3",
 			}
 			stampNativeReporterSeat(t, &seat)
-			if mode == "already-moved" || mode == "reservation-error" {
+			nesting := mode == "nested" || mode == "foreign"
+			if mode == "already-moved" || mode == "reservation-error" || nesting {
 				seat.HerdrPane = pane
 				seat.HerdrWorkspace = "w8"
+			}
+			if nesting {
+				// A Claude seat whose hook a Codex reports: nested when the Codex runs under the seat's Claude.
+				seat.Engine = "cc"
 			}
 			if mode == "address-only" {
 				seat.HerdrTerminalID, seat.SeatHostPID, seat.SeatHostStart, seat.SeatHostBirth = "", 0, 0, 0
@@ -575,6 +580,29 @@ func TestNativeReporterProvesItsSupervisorAndCanonicalTarget(t *testing.T) {
 					0o600,
 				); err != nil {
 					t.Fatal(err)
+				}
+			}
+			if mode == "nested" {
+				// The hook runs under a Codex the fixture's Claude (900002) started from its Bash tool.
+				self := filepath.Join(values.ProcRoot, strconv.Itoa(os.Getpid()), "stat")
+				raw, err := os.ReadFile(self)
+				if err != nil {
+					t.Fatal(err)
+				}
+				codex := filepath.Join(values.ProcRoot, "900003")
+				if err := os.MkdirAll(codex, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				for file, content := range map[string]string{
+					self: strings.Replace(string(raw), "S 900002 ", "S 900003 ", 1),
+					filepath.Join(codex, "stat"): strings.Replace(
+						string(raw), strconv.Itoa(os.Getpid())+" (pfm) ", "900003 (codex) ", 1,
+					),
+					filepath.Join(codex, "cmdline"): "/usr/bin/codex\x00exec\x00",
+				} {
+					if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			if mode == "dead" {
@@ -610,6 +638,20 @@ func TestNativeReporterProvesItsSupervisorAndCanonicalTarget(t *testing.T) {
 			)
 			current, found, err := db.Seat(context.Background(), seat.SeatID)
 			allowed := mode == "moved" || mode == "already-moved"
+			if mode == "nested" {
+				if rc != 0 || stderr.Len() != 0 || len(server.requests()) != 0 || err != nil || !found ||
+					!reflect.DeepEqual(current, seat) {
+					t.Fatalf(
+						"nested foreign reporter acted: rc=%d stderr=%q before=%+v after=%+v reports=%v",
+						rc, stderr.String(), seat, current, server.requests(),
+					)
+				}
+				return
+			}
+			want := "pfm internal herdr-state working: native seat native-seat engine cc does not match reporter cx (fail-open)\n"
+			if mode == "foreign" && stderr.String() != want {
+				t.Fatalf("foreign reporter stderr = %q, want %q", stderr.String(), want)
+			}
 			if allowed {
 				if rc != 0 || stderr.Len() != 0 || err != nil || !found || current.HerdrPane != pane ||
 					len(server.requests()) != 1 ||

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 )
 
@@ -147,7 +148,7 @@ func retiredPluginLogRoots(home, managedRoot string, dirs []string) (roots []str
 			pfmRoot = root
 		}
 	}
-	for _, setting := range ReadPluginLogEnv(dirs) {
+	for _, setting := range claudelaunch.ReadPluginLogEnv(dirs) {
 		if setting.Err != nil {
 			if _, document, err := readSettingsForEdit(setting.Settings); err == nil && document != nil {
 				failed = errors.Join(failed, setting.Err)

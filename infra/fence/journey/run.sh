@@ -105,7 +105,8 @@ GO_VERSION="$(sed -n 's/^go //p' "$ROOT/pfm/go.mod")"
 GO_ARCH="$(platform_arch)"
 [ -n "$GO_VERSION" ] && [ "$GO_ARCH" != unknown ] ||
   fail "image: go version '$GO_VERSION' or architecture '$GO_ARCH' unreadable"
-cp "$HERE/machine.Dockerfile" "$ROOT/infra/fence/pinned-tools.sh" "$RUN_DIR/image/"
+cp "$HERE/machine.Dockerfile" "$ROOT/infra/fence/pinned-tools.sh" "$ROOT/infra/fence/go-runtime-patch.sh" \
+  "$ROOT/infra/fence/go-runtime-patch.diff" "$RUN_DIR/image/"
 hash="$(
   cd "$RUN_DIR/image" &&
     { printf '%s\n' "$GO_VERSION" "$GO_ARCH"; find . -type f | LC_ALL=C sort | while IFS= read -r f; do platform_sha256 "$f"; done; } |

@@ -205,12 +205,34 @@ func TestOrphanedKillsListMatchesCountsAndPrunes(t *testing.T) {
 		t.Fatalf("OrphanedKills() ids = %v, want %v", got, want)
 	}
 
+	// The per-id door applies the same predicate to one kill: a kill the index
+	// holds, by transcript, rollout or lineage root, stays; an orphan goes once.
+	for _, single := range []struct {
+		id   string
+		want bool
+	}{
+		{"live-cc", false},
+		{"live-cx", false},
+		{"lineage-root", false},
+		{"dead-cc", true},
+		{"dead-cc", false},
+	} {
+		removed, err := database.DeleteOrphanedKill(ctx, single.id)
+		if err != nil || removed != single.want {
+			t.Fatalf("DeleteOrphanedKill(%s) = %t, %v; want %t, nil", single.id, removed, err, single.want)
+		}
+	}
+	if removed, err := database.DeleteOrphanedKill(ctx, ""); removed ||
+		err == nil || err.Error() != "delete orphaned kill: empty chat id" {
+		t.Fatalf("DeleteOrphanedKill(\"\") = %t, %v; want false, the empty-id refusal", removed, err)
+	}
+
 	deleted, err := database.DeleteOrphanedKills(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if deleted != len(want) {
-		t.Fatalf("DeleteOrphanedKills() = %d, want %d", deleted, len(want))
+	if deleted != len(want)-1 {
+		t.Fatalf("DeleteOrphanedKills() = %d, want %d: dead-cc went by the per-id door", deleted, len(want)-1)
 	}
 	remaining, err := database.KilledChats(ctx)
 	if err != nil {

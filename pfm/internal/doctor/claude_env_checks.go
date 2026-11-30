@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 )
 
@@ -50,7 +51,7 @@ func printClaudeEnvDoctor(
 	}
 	reported, pluginLogsMissing := 0, false
 	for _, gap := range gaps {
-		if gap.Key == installer.PluginLogDirEnv && gap.Missing && build.FromCheckout {
+		if gap.Key == claudelaunch.PluginLogDirEnv && gap.Missing && build.FromCheckout {
 			pluginLogsMissing = true
 			continue
 		}

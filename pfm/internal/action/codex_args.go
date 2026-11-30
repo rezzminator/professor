@@ -1,6 +1,7 @@
 package action
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
 // The two thread verbs a Codex launch can carry after the override words.
@@ -68,7 +70,7 @@ func hasUnsafeCodexID(id string) bool {
 func codexSeatRun(
 	machine pfmconfig.Config, account int, envs map[string]string, cwd string, args ...string,
 ) *fleetdb.SeatRun {
-	env := []string{}
+	env := LaunchPluginLogEnv(machine, envs)
 	if selected, found := machine.CodexAccountByID(account); found {
 		env = append(env, "CODEX_HOME="+selected.Home)
 	}
@@ -87,4 +89,20 @@ func codexAutonomyArgs(yolo bool) []string {
 		return append(args, "--dangerously-bypass-approvals-and-sandbox")
 	}
 	return append(args, "--sandbox", "workspace-write")
+}
+
+// LaunchPluginLogEnv is the PLUGIN_LOG_DIR assignment every Codex and OpenCode launch
+// adds (claudelaunch.PluginLogEnv) from this process's environment and
+// machine's Claude accounts; a settings file it could not read is logged and
+// adds none. envs, the launch's adopter settings envs, setting the name adds none,
+// so claudelaunch.WithEnvs carries the adopter's own value.
+func LaunchPluginLogEnv(machine pfmconfig.Config, envs map[string]string) []string {
+	if _, set := envs[claudelaunch.PluginLogDirEnv]; set {
+		return nil
+	}
+	env, err := claudelaunch.PluginLogEnv(os.Environ(), machine.ClaudeConfigDirs())
+	if err != nil {
+		obs.Logger(context.Background()).Warn("plugin log dir of the launch", obs.FieldErr, err)
+	}
+	return env
 }

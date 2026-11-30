@@ -7,107 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-)
 
-// TestReadPluginLogEnv: every config dir gets a row, a dir named twice one; a
-// settings.json linked from several dirs is one physical file, its value given
-// to each; an absent file, env or key and an empty value are absent, while an
-// unparsable file, an env that is not an object, a value that is not a
-// string and a settings.json that is not a regular file (a FIFO would block)
-// are errors, never absent.
-func TestReadPluginLogEnv(t *testing.T) {
-	home := t.TempDir()
-	store := filepath.Join(home, ".claude")
-	writeFixture(t, filepath.Join(store, "settings.json"), `{"env":{"PLUGIN_LOG_DIR":"/logs"}}`)
-	linked := filepath.Join(home, "linked")
-	if err := os.MkdirAll(linked, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(store, "settings.json"), filepath.Join(linked, "settings.json")); err != nil {
-		t.Fatal(err)
-	}
-	dangling := filepath.Join(home, "dangling")
-	if err := os.MkdirAll(dangling, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(home, "gone.json"), filepath.Join(dangling, "settings.json")); err != nil {
-		t.Fatal(err)
-	}
-	device := filepath.Join(home, "device")
-	if err := os.MkdirAll(device, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(os.DevNull, filepath.Join(device, "settings.json")); err != nil {
-		t.Fatal(err)
-	}
-	files := map[string]string{
-		"no-env":     `{"model":"x"}`,
-		"null-env":   `{"env":null}`,
-		"no-key":     `{"env":{"OTHER":"1"}}`,
-		"empty":      `{"env":{"PLUGIN_LOG_DIR":""}}`,
-		"invalid":    `{`,
-		"env-list":   `{"env":["PLUGIN_LOG_DIR"]}`,
-		"not-string": `{"env":{"PLUGIN_LOG_DIR":7}}`,
-	}
-	for name, content := range files {
-		writeFixture(t, filepath.Join(home, name, "settings.json"), content)
-	}
-	dir := func(name string) string { return filepath.Join(home, name) }
-	got := ReadPluginLogEnv([]string{
-		store, linked, store + "/", dir("missing"), dangling, dir("no-env"), dir("null-env"), dir("no-key"),
-		dir("empty"), dir("invalid"), dir("env-list"), dir("not-string"), device,
-	})
-	type want struct {
-		dir, physical, value string
-		absent               bool
-		err                  string
-	}
-	settings := func(name string) string { return filepath.Join(dir(name), "settings.json") }
-	realStore, err := filepath.EvalSymlinks(filepath.Join(store, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	physical := func(name string) string {
-		path, err := filepath.EvalSymlinks(settings(name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	wants := []want{
-		{dir: store, physical: realStore, value: "/logs"},
-		{dir: linked, physical: realStore, value: "/logs"},
-		{dir: dir("missing"), physical: settings("missing"), absent: true},
-		{dir: dangling, physical: settings("dangling"), err: "resolve " + settings("dangling")},
-		{dir: dir("no-env"), physical: physical("no-env"), absent: true},
-		{dir: dir("null-env"), physical: physical("null-env"), absent: true},
-		{dir: dir("no-key"), physical: physical("no-key"), absent: true},
-		{dir: dir("empty"), physical: physical("empty"), absent: true},
-		{dir: dir("invalid"), physical: physical("invalid"), err: "parse " + physical("invalid")},
-		{dir: dir("env-list"), physical: physical("env-list"), err: physical("env-list") + ": env is not an object"},
-		{
-			dir: dir("not-string"), physical: physical("not-string"),
-			err: physical("not-string") + ": env.PLUGIN_LOG_DIR is not a string",
-		},
-		{dir: device, physical: physical("device"), err: physical("device") + " is not a regular file"},
-	}
-	if len(got) != len(wants) {
-		t.Fatalf("got %d rows, want %d: %+v", len(got), len(wants), got)
-	}
-	for index, expect := range wants {
-		row := got[index]
-		if row.Dir != expect.dir || row.Settings != filepath.Join(expect.dir, "settings.json") ||
-			row.Physical != expect.physical || row.Value != expect.value || row.Absent != expect.absent {
-			t.Errorf("row %d = %+v, want %+v", index, row, expect)
-		}
-		switch {
-		case expect.err == "" && row.Err != nil:
-			t.Errorf("row %d (%s) err = %v, want none", index, expect.dir, row.Err)
-		case expect.err != "" && (row.Err == nil || !strings.HasPrefix(row.Err.Error(), expect.err)):
-			t.Errorf("row %d (%s) err = %v, want one starting %q", index, expect.dir, row.Err, expect.err)
-		}
-	}
-}
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+)
 
 func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 	for _, tc := range []struct {
@@ -131,7 +33,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 			if value == "{default}" {
 				value = logDir
 			}
-			raw, err := json.Marshal(map[string]any{"env": map[string]any{PluginLogDirEnv: value}})
+			raw, err := json.Marshal(map[string]any{"env": map[string]any{claudelaunch.PluginLogDirEnv: value}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,13 +50,15 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 				apply:       true,
 			}
 			if tc.explicit {
-				inst.options.ClaudeEnv = map[string]string{PluginLogDirEnv: filepath.Join(home, "configured-logs")}
+				inst.options.ClaudeEnv = map[string]string{
+					claudelaunch.PluginLogDirEnv: filepath.Join(home, "configured-logs"),
+				}
 			}
 			if tc.previouslyOwned {
 				if err := writeClaudeEnvOwnership(inst.managedRoot, claudeEnvOwnership{
 					Version:      1,
 					PluginLogDir: logDir,
-					Files:        map[string]map[string]string{path: {PluginLogDirEnv: logDir}},
+					Files:        map[string]map[string]string{path: {claudelaunch.PluginLogDirEnv: logDir}},
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -212,7 +116,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	var shared string
-	for _, setting := range ReadPluginLogEnv([]string{store, first, second}) {
+	for _, setting := range claudelaunch.ReadPluginLogEnv([]string{store, first, second}) {
 		if setting.Err != nil || setting.Absent || !filepath.IsAbs(setting.Value) {
 			t.Fatalf("alpha install left log env unset: %+v", setting)
 		}
@@ -239,7 +143,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 	if err := inst.ensureClaudeEnv(false); err != nil {
 		t.Fatal(err)
 	}
-	for _, setting := range ReadPluginLogEnv([]string{store, first, second}) {
+	for _, setting := range claudelaunch.ReadPluginLogEnv([]string{store, first, second}) {
 		if setting.Err != nil || !setting.Absent {
 			t.Fatalf("release kept alpha log key: %+v", setting)
 		}
@@ -248,7 +152,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 	if err := inst.ensureClaudeEnv(false); err != nil {
 		t.Fatal(err)
 	}
-	inst.options.ClaudeEnv = map[string]string{PluginLogDirEnv: filepath.Join(home, "chosen-logs")}
+	inst.options.ClaudeEnv = map[string]string{claudelaunch.PluginLogDirEnv: filepath.Join(home, "chosen-logs")}
 	if gaps, err := ClaudeEnvGaps(
 		inst.managedRoot,
 		inst.claudeEnvTarget(),
@@ -258,7 +162,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 		t.Fatalf("changed explicit log policy was hidden by the installed ledger: %v, %v", gaps, err)
 	} else {
 		for _, gap := range gaps {
-			if !strings.Contains(gap.Problem, inst.options.ClaudeEnv[PluginLogDirEnv]) {
+			if !strings.Contains(gap.Problem, inst.options.ClaudeEnv[claudelaunch.PluginLogDirEnv]) {
 				t.Fatalf("gap does not name the current source policy: %s", gap.Problem)
 			}
 		}
@@ -266,21 +170,21 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 	if err := inst.ensureClaudeEnv(false); err != nil {
 		t.Fatal(err)
 	}
-	for _, setting := range ReadPluginLogEnv([]string{store, first, second}) {
-		if setting.Value != inst.options.ClaudeEnv[PluginLogDirEnv] {
+	for _, setting := range claudelaunch.ReadPluginLogEnv([]string{store, first, second}) {
+		if setting.Value != inst.options.ClaudeEnv[claudelaunch.PluginLogDirEnv] {
 			t.Fatalf("explicit log root ignored: %+v", setting)
 		}
 	}
-	chosen := inst.options.ClaudeEnv[PluginLogDirEnv]
-	inst.options.ClaudeEnv[PluginLogDirEnv] = "relative-logs"
+	chosen := inst.options.ClaudeEnv[claudelaunch.PluginLogDirEnv]
+	inst.options.ClaudeEnv[claudelaunch.PluginLogDirEnv] = "relative-logs"
 	inst.options.ClaudeEnv[envKey] = "1"
 	if err := inst.ensureClaudeEnv(false); err == nil ||
-		err.Error() != PluginLogDirEnv+` must be absolute: "relative-logs"` {
+		err.Error() != claudelaunch.PluginLogDirEnv+` must be absolute: "relative-logs"` {
 		t.Fatalf("invalid log root accepted: %v", err)
 	}
 	// The bad log root costs its own key alone: the earlier value stays and
 	// every other claude.env key still lands.
-	for _, setting := range ReadPluginLogEnv([]string{store, first, second}) {
+	for _, setting := range claudelaunch.ReadPluginLogEnv([]string{store, first, second}) {
 		if setting.Value != chosen {
 			t.Fatalf("invalid log root dropped the earlier value %s: %+v", chosen, setting)
 		}
@@ -292,7 +196,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 	if err := inst.ensureClaudeEnv(true); err != nil {
 		t.Fatal(err)
 	}
-	for _, setting := range ReadPluginLogEnv([]string{store, first, second}) {
+	for _, setting := range claudelaunch.ReadPluginLogEnv([]string{store, first, second}) {
 		if setting.Err != nil || !setting.Absent {
 			t.Fatalf("uninstall kept owned log key: %+v", setting)
 		}

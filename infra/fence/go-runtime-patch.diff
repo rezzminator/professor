@@ -1,0 +1,24 @@
+# The runtime/traceback.go hunk of golang/go PR 83102, verbatim (its export_test.go and
+# traceback_test.go hunks left out): https://github.com/golang/go/pull/83102
+# It fixes golang/go issue 83101, a fatal throw in runtime.tracebackHexdump when a signal
+# arrives on a frame that is not on the stack it is handed. infra/fence/go-runtime-patch.sh
+# applies it to a GOROOT; the Go release that carries it upstream deletes this file, the script
+# and every call of it in the same change.
+diff --git a/src/runtime/traceback.go b/src/runtime/traceback.go
+index 4e13733a8d7997..384c52a7062341 100644
+--- a/src/runtime/traceback.go
++++ b/src/runtime/traceback.go
+@@ -1486,6 +1486,13 @@ func tracebackHexdump(stk stack, frame *stkframe, bad uintptr) {
+ 
+ 	// Print the hex dump.
+ 	print("stack: frame={sp:", hex(frame.sp), ", fp:", hex(frame.fp), "} stack=[", hex(stk.lo), ",", hex(stk.hi), ")\n")
++	if hi <= lo {
++		// The frame is not on stk, so there is nothing to dump.
++		// This happens, for example, when a signal arrives while
++		// the goroutine is running on the system stack without
++		// having switched g, as in racecall, msancall, and asancall.
++		return
++	}
+ 	hexdumpWords(lo, hi-lo, func(p uintptr, m hexdumpMarker) {
+ 		if p == frame.fp {
+ 			m.start()

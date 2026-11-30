@@ -345,7 +345,7 @@ func TestDoctorReportsDamagedDatabaseWithoutPanic(t *testing.T) {
 	// The bound it opens on reads the process clock; a fake one never ends it
 	// early and records no real wait.
 	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
-	jailTest(t)
+	t.Chdir(jailTest(t)) // doctor's project scan reads the jail, never the checkout above the package
 	dbPath := os.Getenv(paths.EnvCacheDB)
 	if err := os.WriteFile(dbPath, []byte("not a sqlite database"), 0o600); err != nil {
 		t.Fatal(err)

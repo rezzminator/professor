@@ -252,6 +252,7 @@ func TestConfigCLIInitShowValidateAndBrokenDiagnostics(t *testing.T) {
 	// early and records no real wait.
 	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
 	root := jailTest(t)
+	t.Chdir(root) // doctor's project scan reads the jail, never the checkout above the package
 	home := filepath.Join(root, "home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)

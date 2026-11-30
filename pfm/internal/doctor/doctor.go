@@ -3,6 +3,7 @@
 // external plugin runtime, with healthy, broken, and could-not-look kept distinct.
 //
 // project_open_clock.go: the clock seam of the open-project ledger deadline.
+// project_open_roots.go: the open-project ledger's roots, each chat cwd mapped to the baselined project owning it.
 // herdr_claude.go: the herdr-integration row of each Claude settings store.
 // host_overlay.go: the host_overlay rows, one per contracted overlay symlink.
 // claude_plugin_source.go: the claude_plugins source row, where Professor's plugins install from and what set it.

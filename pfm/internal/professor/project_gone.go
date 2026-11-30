@@ -127,9 +127,12 @@ func SplitDeprecatedRows(root string, rows []OpenRow) (lines string, rest []Open
 	return lines, rest
 }
 
-// deprecatedRoot is the nearest directory at or above start holding a
-// deprecated rule copy — never home, whose own copy is the machine-global link
-// itself; found is false when none does.
+// deprecatedRoot is the directory a no-baseline report runs in — the --root
+// flag, else the current directory — when it holds a deprecated rule copy;
+// found is false when it holds none or is home, whose own copy is the
+// machine-global link itself. With no baseline ResolveProjectRoot names no
+// root, so no directory above start is a project of start's: the scan never
+// walks up.
 func deprecatedRoot(start, home string) (root string, found bool, err error) {
 	if start = strings.TrimSpace(start); start == "" {
 		if start, err = os.Getwd(); err != nil {
@@ -140,25 +143,21 @@ func deprecatedRoot(start, home string) (root string, found bool, err error) {
 	if err != nil {
 		return "", false, fmt.Errorf("resolve project root %s: %w", start, err)
 	}
-	for ; ; dir = filepath.Dir(dir) {
-		for _, deprecated := range deprecatedProjectTemplates {
-			if dir == filepath.Clean(home) {
-				break
-			}
-			move, err := deprecatedMove(dir, deprecated.local, deprecated.successor)
-			if err != nil || move.localPresent {
-				return dir, err == nil, err
-			}
-		}
-		if filepath.Dir(dir) == dir {
-			return "", false, nil
+	if dir == filepath.Clean(home) {
+		return "", false, nil
+	}
+	for _, deprecated := range deprecatedProjectTemplates {
+		move, err := deprecatedMove(dir, deprecated.local, deprecated.successor)
+		if err != nil || move.localPresent {
+			return dir, err == nil, err
 		}
 	}
+	return "", false, nil
 }
 
 // deprecatedWithoutBaseline is the DEPRECATED rows of a repository with no
-// baseline, one that copied the rule by hand: its root is the nearest
-// directory above start holding a copy, and every row reads unpinned.
+// baseline, one that copied the rule by hand: its root is the directory the
+// report runs in, and every row reads unpinned.
 func deprecatedWithoutBaseline(start, home string) (projectReport, error) {
 	root, found, err := deprecatedRoot(start, home)
 	report := projectReport{Root: root, Counts: map[projectStatus]int{}}

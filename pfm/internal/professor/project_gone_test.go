@@ -147,10 +147,11 @@ func TestProjectUpdatesReportsADeprecatedRuleCopy(t *testing.T) {
 }
 
 // TestProjectUpdatesWithoutBaselineStillReportsADeprecatedRuleCopy: a
-// repository that copied the rule by hand has no baseline, yet its copy is
-// named — found from a subdirectory too — before the unchanged
-// missing-baseline failure; the home directory, where the machine-global link
-// itself lives, is never taken for such a project.
+// repository that copied the rule by hand has no baseline, yet its copy at the
+// directory the report runs in is named before the unchanged missing-baseline
+// failure; with no baseline there is no root to walk up to, so a copy above
+// that directory is not its project's, and the home directory, where the
+// machine-global link itself lives, is never taken for such a project.
 func TestProjectUpdatesWithoutBaselineStillReportsADeprecatedRuleCopy(t *testing.T) {
 	failure := "FAILED — " + missingBaselineMessage + "\n"
 	for _, tc := range []struct {
@@ -163,11 +164,9 @@ func TestProjectUpdatesWithoutBaselineStillReportsADeprecatedRuleCopy(t *testing
 		{"copy at the start", false, true, "", func(root string) string {
 			return "professor: " + root + "  no .professor/baseline.json\n  DEPRECATED    1\n" + deprecatedUnpinnedRow + failure
 		}},
-		{"copy above the start", false, true, "sub/dir", func(root string) string {
-			return "professor: " + root + "  no .professor/baseline.json\n  DEPRECATED    1\n" + deprecatedUnpinnedRow + failure
-		}},
+		{"copy two levels above the start", false, true, "sub/dir", func(string) string { return failure }},
 		{"no copy", false, false, "", func(string) string { return failure }},
-		{"only the home link", true, false, "", func(string) string { return failure }},
+		{"only the home link, run in home", true, false, "..", func(string) string { return failure }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()

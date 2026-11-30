@@ -13,10 +13,10 @@ import (
 // The project-tier template upstream changes, the file it scaffolds into the owner's project, and the
 // line and commit subject the change adds.
 const (
-	movedTemplate = "project/rules/git-writes-through-gitter.md"
-	movedLocal    = ".claude/rules/git-writes-through-gitter.md"
+	movedTemplate = "project/agents/gitter.md"
+	movedLocal    = ".claude/agents/gitter.md"
 	movedLine     = "- A newer Professor adds this line for the adopter of the journey."
-	movedSubject  = "rules: a line for the journey's adopter"
+	movedSubject  = "agents: a line for the journey's adopter"
 )
 
 // upstreamMoves: a newer Professor reaches the owner's clone, as a pull would land it: one commit that

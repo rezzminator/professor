@@ -3,9 +3,8 @@
 #
 # Interface, fixed: pfm's git-guard keys on this path (.claude/scripts/worktree.sh) and leaves the script,
 # every verb below, to the Claude main chat alone while git tracks this file unchanged from HEAD; sub-agents
-# but gitter are denied. Every refusal exits non-zero with one stderr line and goes to gitter. The verb
-# lines below stay in sync with .claude/rules/git-writes-through-gitter.md; everything behind the verbs is
-# free.
+# but gitter are denied. Every refusal exits non-zero with one stderr line and goes to gitter. Everything
+# behind the verbs is free.
 #
 #   .claude/scripts/worktree.sh create <name> [base]           # base defaults to BASE_BRANCH
 #   .claude/scripts/worktree.sh land <name> [-m <msg>]         # fast-forward BASE_BRANCH, then remove

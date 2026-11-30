@@ -385,19 +385,23 @@ mkdir -p "$T/fx/infra/fence/tests" "$T/fx/pfm/scripts"
 # The fixture's sampler, judge, report and load sampler: each logs to $STUB_EVENTS; a sampler
 # logs its start only once its TERM trap is set, so a stop after it is always logged. One that
 # cannot start ignores TERM, logs its -failed line, then exits 2: the gate's stop never decides its status.
-cat > "$T/fx/infra/fence/sampler.sh" <<'SH'
+# A started stub holds through the wait door and waits on that hold: bash's wait acts on a trapped TERM
+# whenever it lands, where an untimed read could miss one landing just before it blocks.
+wait_door="$REPO_ROOT/scripts/shtest-wait.sh"
+{ printf '. %q\n' "$wait_door"; cat <<'SH'
 if [ "${STUB_SAMPLER_FAIL:-0}" = 1 ]; then
   trap '' TERM
   printf 'sampler-failed %s\n' "$*" >> "$STUB_EVENTS"
   echo 'sampler: stub cannot start' >&2
   exit 2
 fi
-trap 'printf "sampler-stop\n" >> "$STUB_EVENTS"; exit 0' TERM
+trap 'kill $(jobs -p) 2>/dev/null; printf "sampler-stop\n" >> "$STUB_EVENTS"; exit 0' TERM
 printf 'epoch_s\n' > "$3"
 printf 'sampler-start %s\n' "$*" >> "$STUB_EVENTS"
-exec {hold}<> <(:) # a pipe that never delivers: the read blocks until the TERM trap ends the stub
-read -r -u "$hold" _
+shtest_hold stub-sampler & hold=$!
+wait "$hold"
 SH
+} > "$T/fx/infra/fence/sampler.sh"
 cat > "$T/fx/pfm/scripts/test-contention.sh" <<'SH'
 printf 'judge %s\n' "$*" >> "$STUB_EVENTS"
 [ "${STUB_JUDGE_RC:-0}" = 0 ] || { echo 'test-contention: malformed header' >&2; exit "$STUB_JUDGE_RC"; }
@@ -418,18 +422,19 @@ printf 'kinds %s\n' "$*" >> "$STUB_EVENTS"
 [ "${STUB_KINDS_RC:-0}" = 0 ] || { echo 'KINDS ERROR stub cannot look'; exit "$STUB_KINDS_RC"; }
 echo 'KINDS unit 5 · real 1 · total 6'
 SH
-cat > "$T/fx/pfm/scripts/test-shard.sh" <<'SH'
+{ printf '. %q\n' "$wait_door"; cat <<'SH'
 if [ "${STUB_LOAD_FAIL:-0}" = 1 ]; then
   trap '' TERM
   printf 'load-failed %s\n' "$*" >> "$STUB_EVENTS"
   echo 'test-shard: stub load record cannot open' >&2
   exit 2
 fi
-trap 'printf "load-stop\n" >> "$STUB_EVENTS"; exit 0' TERM
+trap 'kill $(jobs -p) 2>/dev/null; printf "load-stop\n" >> "$STUB_EVENTS"; exit 0' TERM
 printf 'load-start %s\n' "$*" >> "$STUB_EVENTS"
-exec {hold}<> <(:) # a pipe that never delivers: the read blocks until the TERM trap ends the stub
-read -r -u "$hold" _
+shtest_hold stub-load & hold=$!
+wait "$hold"
 SH
+} > "$T/fx/pfm/scripts/test-shard.sh"
 fx_budget() { printf 'tolerance: 1.25\nfail_factor: 2\ngate:\n  all: 198\n  pfm: unpinned\n  templates: abc\n' > "$T/fx/infra/fence/gate-budget.yml"; }
 fx_case() { # fx_case <name> <target>: gate_run in $T/case-<name>; sets GATE_RC, GATE_OUT and RUN
   local saved="$REPO_ROOT"

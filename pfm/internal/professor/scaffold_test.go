@@ -38,7 +38,7 @@ func newScaffoldFixtureStore(t *testing.T) string {
 		}
 	}
 	for _, dir := range []string{
-		"commands", "agents", "scripts", "skills", "epics", "codex", "docs-commands", "docs-hub", "rules",
+		"commands", "agents", "scripts", "skills", "epics", "codex", "docs-commands", "docs-hub",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, "templates", "project", dir), 0o700); err != nil {
 			t.Fatal(err)
@@ -102,8 +102,8 @@ func TestScaffoldPersistsPinsForEntriesWrittenBeforeAFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
-		filepath.Join(source, "templates", "project", "rules", "after.md"),
-		[]byte("# after rule\n"),
+		filepath.Join(source, "templates", "project", "docs-hub", "after.md"),
+		[]byte("# after doc\n"),
 		0o600,
 	); err != nil {
 		t.Fatal(err)
@@ -142,8 +142,8 @@ func TestScaffoldPersistsPinsForEntriesWrittenBeforeAFailure(t *testing.T) {
 	sort.Strings(pinned)
 	want := []string{
 		".claude/agents/after.md=project/agents/after.md",
-		".claude/rules/after.md=project/rules/after.md",
 		".claude/settings.json=project/settings.json",
+		"docs/after.md=project/docs-hub/after.md",
 		"pfm.config.json=project/pfm.config.json",
 	}
 	if !reflect.DeepEqual(pinned, want) {

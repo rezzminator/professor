@@ -1,17 +1,17 @@
 ---
 name: pfm:release
-description: 'Ships develop''s tip as cut — `/pfm:release cut {patch|minor|major} "{summary}" [--hold {plugin,…}] [--dry]` gates, notes and publishes it; typing it is the publish request, `--dry` stops before any push. /pfm:release → changelogger, flights:reviewer, gitter. Returns the release URL or the STOP that ended it.'
+description: 'Ships develop''s tip as cut — `/pfm:release cut {patch|minor|major} "{summary}" [--hold {plugin,…}] [--dry]` releases and pins unreleased plugins, then gates, notes and publishes; typing it is the publish request, `--dry` releases and pushes nothing. /pfm:release → claude, changelogger, flights:reviewer, gitter. Returns the release URL or the STOP that ended it.'
 argument-hint: 'cut {patch|minor|major} "{summary}" [--hold {plugin,…}] [--dry]'
 ---
 
 # PFM Release
 
-One pass releases `develop`'s tip as it stands at the cut. Nothing is fixed inside a release: every check is a STOP, its fix lands on `develop` through a normal flight, and the user cuts again. The note grammar is `docs/RELEASE.md` § Release notes; the design is `docs/design/release/`.
+One pass releases `develop`'s tip as it stands at the cut. Nothing is fixed inside a release except unreleased plugins, which step 1 releases and pins first; every other check is a STOP, its fix lands on `develop` through a normal flight, and the user cuts again. The note grammar is `docs/RELEASE.md` § Release notes; the design is `docs/design/release/`.
 
 ## Constants
 
 - Public repo `rezzminator/professor` — this repo IS the upstream.
-- Typing `/pfm:release cut` is the user's explicit publish request for this version (project contract § Publication); every gitter brief that pushes quotes it. `--dry` runs steps 1 to 4, closes with § Dry close and pushes nothing.
+- Typing `/pfm:release cut` is the user's explicit publish request for this version and for every plugin release and the pin push step 1 makes (project contract § Publication); every gitter brief that pushes quotes it. `--dry` runs steps 1 to 4, closes with § Dry close, releases no plugin and pushes nothing.
 - `BUMP` and `SUMMARY` from the arguments, both required. `PREV` = the newest suffix-free `v*` tag, written `vX.Y.Z`; `NEW` = `PREV` bumped by `BUMP`, written `X.Y.Z` — every tag, branch and path spells it `v{NEW}`; `NEXT` = `NEW` with minor + 1 and patch 0.
 - `HOLD` = the comma list after `--hold`, each a plugin's directory name under `plugins/` (e.g. `forward-compaction`); a request excluding plugins in prose ("all plugins except X") is `--hold X`, and a held name `.gitmodules` does not register at `C` is a STOP. A held plugin ships pinned at its latest release while its own `develop` carries work this cut leaves out.
 - `C` = the full sha of `develop`'s HEAD after step 1: the commit the release gates and ships.
@@ -43,7 +43,12 @@ One pass releases `develop`'s tip as it stands at the cut. Nothing is fixed insi
    done > DIR/plugins.txt
    ```
 
-   Zero lines, or any line other than `PASS` or `HELD`, is a STOP quoting every such line. Its fix, outside the cut: release each listed plugin through its own release PR (`develop` → `main`, green `ci`, merge; its publish workflow tags it), pin professor's gitlink on `develop` at that released commit, then cut again. Else record `{time} plugins PASS @{C7} — {N} plugins released, {H} held: {names}`, the held part only when `H` > 0.
+   - Zero lines or any `ERROR` line: STOP quoting it.
+   - Under `--dry`: no plugin is released; each `FAIL` line is recorded as a `SKIP plugins` line, and the preflight's T1 lines for those plugins are no STOP; § Dry close names both as gaps the real cut closes.
+   - Otherwise each `FAIL` plugin is released inside the cut, all at once: one `Agent(subagent_type: "claude", model: "opus")` per plugin, spawned in one message, each in the plugin's live checkout on its `develop`. New version = its latest release's version bumped minor when an unreleased commit (`git log --no-merges origin/main..develop`) is a `feat`, major when one is breaking (`!` or `BREAKING CHANGE`), else patch. It moves every version place the plugin's `scripts/release-check.sh` (else its `make release`) names, adds a dated `CHANGELOG.md` section from those commits, regenerates checksums where the plugin's own docs say a release does, and passes the plugin's done gate and `make release-check`; then one `gitter`, the cut quoted as the publish request: release commit `release: {X.Y.Z}`, push `develop`, pull request `develop` → `main`, its `ci` green, merge with a merge commit, `publish.yml` tags the merge, `develop` fast-forwarded to `main` and pushed. Each returns its tag and release merge sha. A failed plugin release is a STOP naming it; plugins already released stay released.
+   - Pin: `gitter` in the live checkout moves each released plugin's gitlink on `develop` to its release merge, commits `chore(plugins): pin {plugin X.Y.Z, …} at their release merges`, pushes `develop`; `C` becomes `develop`'s new HEAD.
+   - The loop runs again at `C`; now any line other than `PASS` or `HELD` is a STOP quoting every such line.
+   - Then record `{time} plugins PASS @{C7} — {N} plugins released, {R} released this cut: {names}, {H} held: {names}`, the held part only when `H` > 0 and the released part only when `R` > 0.
 2. `gitter` Phase SETUP: `WT` on a new branch `release/v{NEW}` at `C`, submodules initialized; an existing `WT` or branch is a STOP naming it.
 3. Launch every check below in one message — the background commands and the agents together — and wait for all of them. Each one that fails is a STOP; record each result in `run.md`. Commands run in `WT`.
    1. Gate: `./.claude/scripts/test.sh --full > DIR/gate.log 2>&1; echo "EXIT $? @$(git rev-parse HEAD)" >> DIR/gate.log` in the background, over the clean tree at `C`. It passes when its last line is `EXIT 0 @{C}`.
@@ -64,7 +69,7 @@ One pass releases `develop`'s tip as it stands at the cut. Nothing is fixed insi
 
 ## Dry close
 
-After step 4 under `--dry`: `make release-check` in `WT` (against `origin/main` as step 1 fetched it), recorded in `run.md`; then `gitter` removes `WT` and deletes the unpushed local branch `release/v{NEW}`. Report `DIR/run.md`, the note at `DIR/v{NEW}.md`, every check's result and, as named gaps, every `SKIP` and `CI runs only on the release pull request`.
+After step 4 under `--dry`: `make release-check` in `WT` (against `origin/main` as step 1 fetched it), recorded in `run.md`; then `gitter` removes `WT` and deletes the unpushed local branch `release/v{NEW}`. Report `DIR/run.md`, the note at `DIR/v{NEW}.md`, every check's result and, as named gaps, every `SKIP` (each `SKIP plugins` line with the preflight's T1 lines for that plugin) and `CI runs only on the release pull request`.
 
 ## Hard rules
 

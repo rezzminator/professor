@@ -58,6 +58,8 @@ pfm                  # the picker: every chat on this machine
 
 The first line downloads the latest released `pfm`, one Go binary, checks it against the release's `SHA256SUMS` and puts it in `~/.local/bin`. Everything `pfm install` writes stays under your `$HOME`.
 
+Optional: `pfm install` sends one anonymous install count, then at most one a day (a random id, pfm's version, OS, architecture and enabled Professor plugins; the counter keeps the request's country, never its IP address). To send none, put `export PFM_INSTALL_PING_OFFLINE=1` in your shell profile before `pfm install`; `DO_NOT_TRACK=1` turns off pfm's and every Professor plugin's count. [INSTALL.md](INSTALL.md#preview-plugin-setup-and-optional-components) has the rest.
+
 > [!WARNING]
 > **Read before opting in:** `pfm` defaults Claude to bypass mode and Codex to approval bypass; machine and per-account configuration can select the prompted posture.
 

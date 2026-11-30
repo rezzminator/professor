@@ -29,9 +29,10 @@ want_titles='== unique install ids ever, per product
 == daily active ids, last 30 days, per product
 == ids active in the last 7 and 30 days, per product
 == ids active in the last 30 days, per product and OS
+== ids active in the last 30 days, per product and country (? = pinged only before countries were kept)
 == pfm ids active in the last 30 days, per enabled Professor plugin
 == installs (event=install) per day, per product
-== every install id: first and last day seen, days, latest version and OS'
+== every install id: first and last day seen, days, latest version, OS and country'
 got_titles="$(grep '^== ' "$work/out")"
 [ "$got_titles" = "$want_titles" ] || fail "titles: want
 $want_titles
@@ -48,7 +49,7 @@ got
 $got_table"
 want_first='--yes wrangler@4 d1 execute install-ping --remote --json --command SELECT product, COUNT(DISTINCT id) AS ids FROM pings GROUP BY product ORDER BY product;'
 [ "$(head -n 1 "$NPX_LOG")" = "$want_first" ] || fail "first call: want [$want_first] got [$(head -n 1 "$NPX_LOG")]"
-[ "$(wc -l <"$NPX_LOG" | tr -d ' ')" = 8 ] || fail "want 8 wrangler calls, got $(wc -l <"$NPX_LOG")"
+[ "$(wc -l <"$NPX_LOG" | tr -d ' ')" = 9 ] || fail "want 9 wrangler calls, got $(wc -l <"$NPX_LOG")"
 
 cp "$here/stats.sh" "$work/copy/stats.sh"
 printf -- '-- quiet\nSELECT 1;\n' >"$work/copy/stats.sql"

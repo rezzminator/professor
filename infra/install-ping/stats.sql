@@ -27,6 +27,11 @@ SELECT product, os, COUNT(DISTINCT id) AS ids
 FROM pings WHERE day >= date('now', '-29 days')
 GROUP BY product, os ORDER BY product, ids DESC, os;
 
+-- ids active in the last 30 days, per product and country (? = pinged only before countries were kept)
+SELECT product, COALESCE(country, '?') AS country, COUNT(DISTINCT id) AS ids
+FROM pings WHERE day >= date('now', '-29 days')
+GROUP BY product, COALESCE(country, '?') ORDER BY product, ids DESC, country;
+
 -- pfm ids active in the last 30 days, per enabled Professor plugin
 SELECT plugin.value AS plugin, COUNT(DISTINCT pings.id) AS ids
 FROM pings, json_each(pings.plugins) AS plugin
@@ -38,9 +43,10 @@ SELECT day, product, COUNT(*) AS installs
 FROM pings WHERE event = 'install'
 GROUP BY day, product ORDER BY day, product;
 
--- every install id: first and last day seen, days, latest version and OS
+-- every install id: first and last day seen, days, latest version, OS and country
 SELECT product, substr(id, 1, 8) AS id, MIN(day) AS first_day, MAX(day) AS last_day, COUNT(*) AS days,
   (SELECT latest.version FROM pings AS latest WHERE latest.id = pings.id AND latest.product = pings.product ORDER BY latest.day DESC LIMIT 1) AS version,
   (SELECT latest.os FROM pings AS latest WHERE latest.id = pings.id AND latest.product = pings.product ORDER BY latest.day DESC LIMIT 1) AS os,
-  (SELECT latest.arch FROM pings AS latest WHERE latest.id = pings.id AND latest.product = pings.product ORDER BY latest.day DESC LIMIT 1) AS arch
+  (SELECT latest.arch FROM pings AS latest WHERE latest.id = pings.id AND latest.product = pings.product ORDER BY latest.day DESC LIMIT 1) AS arch,
+  (SELECT COALESCE(latest.country, '?') FROM pings AS latest WHERE latest.id = pings.id AND latest.product = pings.product ORDER BY latest.day DESC LIMIT 1) AS country
 FROM pings GROUP BY product, id ORDER BY product, last_day DESC, id;

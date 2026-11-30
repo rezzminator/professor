@@ -36,6 +36,7 @@ async function readCapped(request) {
 }
 
 // handle answers one request; db is the D1 binding, now the receipt time.
+// request.cf, Cloudflare's request properties, gives the stored country.
 export async function handle(request, db, now) {
   const { pathname } = new URL(request.url);
   if (pathname === "/") {
@@ -52,7 +53,7 @@ export async function handle(request, db, now) {
   if (body === null) return text(400, `body is over ${MAX_BODY_BYTES} bytes`);
   const checked = validatePing(body);
   if (checked.error) return text(400, checked.error);
-  const values = rowValues(buildRow(checked.ping, now));
+  const values = rowValues(buildRow(checked.ping, now, request.cf));
   try {
     await db.prepare(UPSERT_SQL).bind(...values).run();
   } catch (error) {

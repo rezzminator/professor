@@ -10,13 +10,15 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
-// codexHomeEnv is the CODEX_HOME assignment a Codex respawn carries ahead of
-// the settings envs (codexRun), none for an empty home.
-func codexHomeEnv(home string) []string {
-	if home == "" {
-		return nil
+// codexOwnEnv is the assignments a Codex respawn carries ahead of the
+// settings envs (codexRun): PLUGIN_LOG_DIR (action.LaunchPluginLogEnv), then
+// CODEX_HOME, none for an empty home.
+func codexOwnEnv(request Request) []string {
+	env := action.LaunchPluginLogEnv(request.Machine, request.Envs)
+	if request.CodexHome == "" {
+		return env
 	}
-	return []string{"CODEX_HOME=" + home}
+	return append(env, "CODEX_HOME="+request.CodexHome)
 }
 
 // applyReloadWorkbench reads the persona through the launch doors' effort

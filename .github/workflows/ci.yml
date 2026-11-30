@@ -111,6 +111,9 @@ jobs:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
 
+      - name: Patch the Go runtime with golang/go PR 83102
+        run: bash infra/fence/go-runtime-patch.sh "$(go env GOROOT)"
+
       - name: Install the system packages the fence image carries
         run: |
           set -euo pipefail
@@ -219,6 +222,9 @@ jobs:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
 
+      - name: Patch the Go runtime with golang/go PR 83102
+        run: bash infra/fence/go-runtime-patch.sh "$(go env GOROOT)"
+
       - name: Run the macOS ${{ matrix.part }} part
         uses: ./.github/actions/macos-suite
         with:
@@ -253,6 +259,10 @@ jobs:
         with:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
+
+      - name: Patch the Go runtime with golang/go PR 83102
+        if: matrix.os == 'macos'
+        run: bash infra/fence/go-runtime-patch.sh "$(go env GOROOT)"
 
       - name: Install tmux and Herdr
         if: matrix.os == 'macos'
@@ -319,6 +329,9 @@ jobs:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
 
+      - name: Patch the Go runtime with golang/go PR 83102
+        run: bash infra/fence/go-runtime-patch.sh "$(go env GOROOT)"
+
       - name: Install the runtime prerequisites INSTALL.md lists
         run: |
           set -euo pipefail
@@ -360,6 +373,9 @@ jobs:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
 
+      - name: Patch the Go runtime with golang/go PR 83102
+        run: bash infra/fence/go-runtime-patch.sh "$(go env GOROOT)"
+
       # publish.yml rebuilds and uploads the binaries from the merge commit.
       - name: Build
         env:
@@ -385,6 +401,9 @@ jobs:
         with:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
+
+      - name: Patch the Go runtime with golang/go PR 83102
+        run: bash infra/fence/go-runtime-patch.sh "$(go env GOROOT)"
 
       - name: Build engine-sync
         uses: ./.github/actions/engine-sync

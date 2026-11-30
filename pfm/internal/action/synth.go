@@ -661,7 +661,7 @@ func codexCommandWithAccount(
 	var command strings.Builder
 	policy := machine.EffectiveCodex(account)
 	command.WriteString(environmentStrip)
-	var own []string
+	own := LaunchPluginLogEnv(machine, envs)
 	if selected, found := machine.CodexAccountByID(account); found {
 		own = append(own, "CODEX_HOME="+selected.Home)
 	}

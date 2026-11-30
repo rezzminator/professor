@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 )
 
 // claude.env is pfm's map of plugin options as environment variables. pfm
@@ -138,12 +139,12 @@ func claudeEnvOf(document map[string]any) (map[string]any, error) {
 // over: claude.env wins); an unowned key already holding the wanted value
 // stays the user's, pfm never having written it; an owned key no longer
 // wanted is removed while it holds the value pfm set, and forgotten when
-// changed by hand. PluginLogDirEnv only fills an absent or untouched owned
+// changed by hand. claudelaunch.PluginLogDirEnv only fills an absent or untouched owned
 // value: an operator value is never overwritten or adopted, even during replan.
 func planClaudeEnv(env map[string]any, owned, want map[string]string) claudeEnvPlan {
 	plan := claudeEnvPlan{owned: map[string]string{}}
 	for _, key := range slices.Sorted(maps.Keys(want)) {
-		if key == PluginLogDirEnv {
+		if key == claudelaunch.PluginLogDirEnv {
 			current, present := env[key]
 			previous, wasOwned := owned[key]
 			if present && (!wasOwned || current != previous) {
@@ -240,7 +241,7 @@ func (installer *engine) ensureClaudeEnv(uninstall bool) (result error) {
 	if !uninstall {
 		wants[targetPhysical] = want
 		if installer.options.ClaudePluginsFromCheckout {
-			logDir := want[PluginLogDirEnv]
+			logDir := want[claudelaunch.PluginLogDirEnv]
 			if logDir == "" {
 				logDir = pluginLogDirDefault(installer.options.Home)
 			}
@@ -249,14 +250,14 @@ func (installer *engine) ensureClaudeEnv(uninstall bool) (result error) {
 				// A bad log directory costs only its key: every other key
 				// still lands, and each value pfm set before stays as it was.
 				failures = append(failures, err)
-				delete(want, PluginLogDirEnv)
+				delete(want, claudelaunch.PluginLogDirEnv)
 				pluginLogDir = ledger.PluginLogDir
 				for path, owned := range ledger.Files {
-					if value, found := owned[PluginLogDirEnv]; found {
+					if value, found := owned[claudelaunch.PluginLogDirEnv]; found {
 						if wants[path] == nil {
 							wants[path] = map[string]string{}
 						}
-						wants[path][PluginLogDirEnv] = value
+						wants[path][claudelaunch.PluginLogDirEnv] = value
 					}
 				}
 			} else {
@@ -264,7 +265,7 @@ func (installer *engine) ensureClaudeEnv(uninstall bool) (result error) {
 					want = map[string]string{}
 					wants[targetPhysical] = want
 				}
-				want[PluginLogDirEnv] = logDir
+				want[claudelaunch.PluginLogDirEnv] = logDir
 				dirs := append(
 					[]string{ClaudeStore(installer.options.Home), installer.options.ConfigDir},
 					installer.options.RosterConfigDirs...)
@@ -279,7 +280,7 @@ func (installer *engine) ensureClaudeEnv(uninstall bool) (result error) {
 					if wants[path] == nil {
 						wants[path] = map[string]string{}
 					}
-					wants[path][PluginLogDirEnv] = logDir
+					wants[path][claudelaunch.PluginLogDirEnv] = logDir
 				}
 			}
 		}
@@ -335,7 +336,7 @@ func (installer *engine) ensureClaudeEnv(uninstall bool) (result error) {
 // when absent; a failure is a FAIL row of the claude.env step.
 func (installer *engine) ensurePluginLogDir(logDir string) error {
 	if !filepath.IsAbs(logDir) {
-		return installer.fail(fmt.Errorf("%s must be absolute: %q", PluginLogDirEnv, logDir))
+		return installer.fail(fmt.Errorf("%s must be absolute: %q", claudelaunch.PluginLogDirEnv, logDir))
 	}
 	info, err := os.Stat(logDir)
 	switch {
@@ -477,11 +478,11 @@ func (installer *engine) warnUnknownClaudeEnvKeys(env map[string]string) {
 
 // ClaudeEnvUnknownKeys lists, sorted, each key of env that no target's name
 // names: the name upper-snaked is the key, or the key's prefix before "_".
-// PluginLogDirEnv is shared policy, known independently of a plugin target.
+// claudelaunch.PluginLogDirEnv is shared policy, known independently of a plugin target.
 func ClaudeEnvUnknownKeys(env map[string]string, targets []ClaudePluginTarget) []string {
 	var unknown []string
 	for _, key := range slices.Sorted(maps.Keys(env)) {
-		known := key == PluginLogDirEnv
+		known := key == claudelaunch.PluginLogDirEnv
 		for index := range targets {
 			prefix := strings.ToUpper(strings.ReplaceAll(targets[index].Name, "-", "_"))
 			if key == prefix || strings.HasPrefix(key, prefix+"_") {
@@ -520,7 +521,7 @@ func ClaudeEnvGaps(managedRoot, settingsPath string, env map[string]string) ([]C
 	}
 	// Current explicit source policy supersedes the installed default in
 	// every managed file, not just the primary claude.env target.
-	pluginLogDir := env[PluginLogDirEnv]
+	pluginLogDir := env[claudelaunch.PluginLogDirEnv]
 	if pluginLogDir == "" {
 		pluginLogDir = ledger.PluginLogDir
 	}
@@ -537,7 +538,7 @@ func ClaudeEnvGaps(managedRoot, settingsPath string, env map[string]string) ([]C
 			if want == nil {
 				want = map[string]string{}
 			}
-			want[PluginLogDirEnv] = pluginLogDir
+			want[claudelaunch.PluginLogDirEnv] = pluginLogDir
 		}
 		_, _, fileEnv, err := readClaudeEnvSettings(path)
 		if err != nil {
@@ -557,14 +558,19 @@ func ClaudeEnvGaps(managedRoot, settingsPath string, env map[string]string) ([]C
 		}
 		// The default is not a mandate on operator settings. An explicit
 		// conflicting config still needs a repair, but install cannot replace it.
-		if explicit := env[PluginLogDirEnv]; explicit != "" {
-			if value, has := fileEnv[PluginLogDirEnv]; has && value != explicit &&
-				!slices.Contains(plan.set, PluginLogDirEnv) {
+		if explicit := env[claudelaunch.PluginLogDirEnv]; explicit != "" {
+			if value, has := fileEnv[claudelaunch.PluginLogDirEnv]; has && value != explicit &&
+				!slices.Contains(plan.set, claudelaunch.PluginLogDirEnv) {
 				gaps = append(gaps, ClaudeEnvGap{
-					Key: PluginLogDirEnv,
-					Problem: fmt.Sprintf("%s in %s env is %s; claude.env sets %q", PluginLogDirEnv, display,
-						claudeEnvValueText(value), explicit),
-					Fix: "set env." + PluginLogDirEnv + " in " + display + " to the claude.env value; pfm preserves hand-set values",
+					Key: claudelaunch.PluginLogDirEnv,
+					Problem: fmt.Sprintf(
+						"%s in %s env is %s; claude.env sets %q",
+						claudelaunch.PluginLogDirEnv,
+						display,
+						claudeEnvValueText(value),
+						explicit,
+					),
+					Fix: "set env." + claudelaunch.PluginLogDirEnv + " in " + display + " to the claude.env value; pfm preserves hand-set values",
 				})
 			}
 		}

@@ -18,8 +18,6 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/index"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
@@ -36,30 +34,6 @@ const (
 	// chats (vsct.sh), so it is the only place a chat's viewport can be a pane.
 	bunkerSocket = "vsct"
 )
-
-type indexRefresher struct {
-	database    *store.Store
-	claudeRoots []string
-	codexHomes  []string
-}
-
-func (refresher indexRefresher) Refresh(ctx context.Context) error {
-	indexer, err := index.NewWithRoots(refresher.database, paths.Values{}, map[pfmengine.ID][]string{
-		pfmengine.Claude: refresher.claudeRoots,
-		pfmengine.Codex:  refresher.codexHomes,
-	})
-	if err != nil {
-		return err
-	}
-	_, err = indexer.Run(ctx, index.Options{})
-	var partial *index.PartialError
-	if errors.As(err, &partial) {
-		// One failed engine keeps its prior rows; the others refreshed.
-		obs.Logger(ctx).WarnContext(ctx, "kill: post-exit index refreshed partially", obs.FieldErr, err.Error())
-		return nil
-	}
-	return err
-}
 
 // NewFinisher constructs the killed internal subcommand worker.
 func NewFinisher(
@@ -106,9 +80,10 @@ func NewFinisher(
 			claudeRoots = resolved.Roots[pfmengine.Claude]
 		}
 		refresher = indexRefresher{
-			database:    database,
-			claudeRoots: append([]string(nil), claudeRoots...),
-			codexHomes:  append([]string(nil), codexHomes...),
+			database:      database,
+			claudeRoots:   append([]string(nil), claudeRoots...),
+			codexHomes:    append([]string(nil), codexHomes...),
+			openCodeRoots: append([]string(nil), resolved.Roots[pfmengine.OpenCode]...),
 		}
 	}
 	delay := dependencies.Delay
@@ -287,17 +262,8 @@ func (finisher *Finisher) Run(
 			}
 		}
 	}
-	if err := finisher.refresher.Refresh(ctx); err != nil {
-		cleanupErrors = append(cleanupErrors, fmt.Errorf("refresh post-exit index: %w", err))
-	} else if landed {
-		if err := finisher.recordPostExitKill(ctx, args); err != nil {
-			cleanupErrors = append(cleanupErrors, err)
-		}
-	} else {
-		cleanupErrors = append(cleanupErrors, fmt.Errorf(
-			"kill-exit for %s: pane %s was never confirmed gone: %w",
-			args.ID, args.PaneID, probeErr,
-		))
+	if err := finisher.settlePostExitKill(ctx, args, landed, probeErr); err != nil {
+		cleanupErrors = append(cleanupErrors, err)
 	}
 	if err := finisher.reapTeammates(ctx, args.ID); err != nil {
 		cleanupErrors = append(cleanupErrors, err)
@@ -507,18 +473,6 @@ func (finisher *Finisher) closeViewports(ctx context.Context, viewports []string
 	for _, paneID := range viewports {
 		_ = finisher.tmux.KillPane(ctx, bunkerPath, paneID)
 	}
-}
-
-// recordPostExitKill makes a standing kill permanent after the post-exit index
-// refresh, without undoing an unkill that landed during the refresh.
-func (finisher *Finisher) recordPostExitKill(
-	ctx context.Context,
-	args ExitArgs,
-) error {
-	if _, err := finisher.database.ReassertKill(ctx, args.ID); err != nil {
-		return fmt.Errorf("record post-exit kill: %w", err)
-	}
-	return nil
 }
 
 // reapTeammates takes down the chats this chat spawned, reading detached and

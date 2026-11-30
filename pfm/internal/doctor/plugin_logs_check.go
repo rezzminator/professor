@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 )
@@ -49,7 +50,7 @@ func printManagedPluginLogsDoctor(stdout io.Writer, dirs []string, build install
 // one that installs the marketplace plugins from their checkouts
 // (claude.pluginSource checkout); any other host prints one untallied line saying it does
 // not apply. dirs are the Claude config dirs pfm manages, store first: each
-// settings.json must set installer.PluginLogDirEnv, every one to the same
+// settings.json must set claudelaunch.PluginLogDirEnv, every one to the same
 // absolute path — missing, differing, relative and unreadable are a line each.
 // Each set folder must be a directory access grants read, write and search
 // on (pluginLogFolderGap). While a value is set, no marketplace plugin may
@@ -91,7 +92,7 @@ func printPluginLogsDoctor(
 		tally.fail()
 		note(format, args...)
 	}
-	settings := installer.ReadPluginLogEnv(dirs, extraSettings...)
+	settings := claudelaunch.ReadPluginLogEnv(dirs, extraSettings...)
 	folders := checkPluginLogEnv(settings, warn, fail)
 	for _, folder := range folders {
 		if gap, failure := pluginLogFolderGap(folder, access); gap != "" && failure {
@@ -100,23 +101,23 @@ func printPluginLogsDoctor(
 			warn("%s", gap)
 		}
 	}
-	set := slices.ContainsFunc(settings, func(setting installer.PluginLogEnvSetting) bool {
+	set := slices.ContainsFunc(settings, func(setting claudelaunch.PluginLogEnvSetting) bool {
 		return setting.Value != ""
 	})
 	if set {
 		checkPluginLogFallbacks(build, warn, fail)
 	}
 	if clean {
-		note("ok: %s=%s in every config dir", installer.PluginLogDirEnv, strings.Join(folders, ","))
+		note("ok: %s=%s in every config dir", claudelaunch.PluginLogDirEnv, strings.Join(folders, ","))
 	}
 }
 
 // checkPluginLogEnv judges the settings of every config dir and returns each
 // distinct absolute value, cleaned and sorted: the folders to probe. Two
 // spellings of one absolute path ("/logs" and "/logs/") are one value.
-func checkPluginLogEnv(settings []installer.PluginLogEnvSetting, warn, fail func(string, ...any)) []string {
+func checkPluginLogEnv(settings []claudelaunch.PluginLogEnvSetting, warn, fail func(string, ...any)) []string {
 	type file struct {
-		setting installer.PluginLogEnvSetting
+		setting claudelaunch.PluginLogEnvSetting
 		dirs    []string
 	}
 	var files []*file
@@ -135,15 +136,15 @@ func checkPluginLogEnv(settings []installer.PluginLogEnvSetting, warn, fail func
 		setting, named := group.setting, strings.Join(group.dirs, ", ")
 		switch {
 		case setting.Err != nil:
-			fail("could not read %s for config dir %s: %v", installer.PluginLogDirEnv, named, setting.Err)
+			fail("could not read %s for config dir %s: %v", claudelaunch.PluginLogDirEnv, named, setting.Err)
 		case setting.Absent:
 			if _, err := os.Lstat(setting.Settings); errors.Is(err, fs.ErrNotExist) {
 				warn("%s is missing for config dir %s: no %s — set env.%s in it to the shared log folder",
-					installer.PluginLogDirEnv, named, setting.Settings, installer.PluginLogDirEnv)
+					claudelaunch.PluginLogDirEnv, named, setting.Settings, claudelaunch.PluginLogDirEnv)
 				continue
 			}
 			warn("%s is missing for config dir %s: %s sets no env.%s — set it to the shared log folder",
-				installer.PluginLogDirEnv, named, setting.Settings, installer.PluginLogDirEnv)
+				claudelaunch.PluginLogDirEnv, named, setting.Settings, claudelaunch.PluginLogDirEnv)
 		default:
 			value := setting.Value
 			if filepath.IsAbs(value) {
@@ -160,14 +161,14 @@ func checkPluginLogEnv(settings []installer.PluginLogEnvSetting, warn, fail func
 			}
 		}
 		warn("%s differs across config dirs: %s — set one folder in all of them",
-			installer.PluginLogDirEnv, strings.Join(pairs, " "))
+			claudelaunch.PluginLogDirEnv, strings.Join(pairs, " "))
 	}
 	folders := make([]string, 0, len(values))
 	for _, value := range slices.Sorted(maps.Keys(values)) {
 		owners := values[value]
 		if !filepath.IsAbs(value) {
 			warn("%s \"%s\" for config dir %s is not an absolute path — plugins resolve it from wherever they run",
-				installer.PluginLogDirEnv, value, strings.Join(owners, ", "))
+				claudelaunch.PluginLogDirEnv, value, strings.Join(owners, ", "))
 			continue
 		}
 		folders = append(folders, value)
@@ -228,7 +229,7 @@ func checkPluginLogFallbacks(build installer.ClaudePluginBuild, warn, fail func(
 			fail("plugin %s: could not count the rows in its fallback %s: %v", name, dir, err)
 		case rows > 0:
 			warn("plugin %s: %d rows stranded in its fallback %s while %s is set — move them to the log folder",
-				name, rows, dir, installer.PluginLogDirEnv)
+				name, rows, dir, claudelaunch.PluginLogDirEnv)
 		}
 	}
 }

@@ -51,6 +51,9 @@ ARG GO_VERSION=1.27.1
 ARG TARGETARCH
 RUN case "${TARGETARCH}" in amd64|arm64) ;; *) echo "unsupported build architecture: ${TARGETARCH}" >&2; exit 1 ;; esac \
  && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz" | tar -C /usr/local -xz
+# golang/go PR 83102's runtime guard, until a Go release carries it (infra/fence/go-runtime-patch.sh).
+COPY go-runtime-patch.sh go-runtime-patch.diff /opt/pfm-tools/
+RUN bash /opt/pfm-tools/go-runtime-patch.sh /usr/local/go
 # shellcheck, rumdl and Node: the pinned, checksum-verified installs CI's Linux gate jobs run too
 # (infra/fence/pinned-tools.sh holds every version and digest).
 COPY pinned-tools.sh /opt/pfm-tools/

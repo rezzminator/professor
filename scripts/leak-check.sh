@@ -154,6 +154,15 @@ fi
 # ---- denylist load: the gate refuses to run without one -----------------------
 script_dir="$(dirname "$(readlink -f "$0")")"
 terms_file="${LEAK_TERMS:-$script_dir/leak-terms.txt}"
+# The denylist is untracked, so a linked worktree holds none: a scan from one (the release
+# branch's push) reads the main checkout's, the first entry of git's worktree list.
+if [[ -z "${LEAK_TERMS:-}" && ! -f "$terms_file" ]]; then
+  main_tree="$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')" || main_tree=""
+  if [[ -n "$main_tree" && -f "$main_tree/scripts/leak-terms.txt" ]]; then
+    terms_file="$main_tree/scripts/leak-terms.txt"
+    echo "leak-check: denylist read from the main checkout: $terms_file" >&2
+  fi
+fi
 
 if [[ ! -f "$terms_file" ]]; then
   echo "leak-check: FAILED — terms file not found: $terms_file" >&2

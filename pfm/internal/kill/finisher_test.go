@@ -17,7 +17,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
-	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/index"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
@@ -537,11 +537,12 @@ func TestFinisherTypesExitOnlyAfterTheTurnAndConfirmsTheExitDialog(t *testing.T)
 }
 
 // One engine's index pass failing costs only that engine: the post-exit
-// refresh of the others stands, and the failure is logged, not returned.
-func TestIndexRefresherWarnsOnAPartialIndexAndRefreshes(t *testing.T) {
+// refresh of the others stands, and the failure comes back as the
+// *index.PartialError settlePostExitKill logs and judges.
+func TestIndexRefresherReturnsAPartialIndexAsPartial(t *testing.T) {
 	jail := newKillJail(t)
 	database := jail.open(t)
-	ctx, recorder := obs.Test(t)
+	ctx := context.Background()
 	raw, err := sqlitedb.OpenReadWrite(database.Path(), 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -557,18 +558,11 @@ func TestIndexRefresherWarnsOnAPartialIndexAndRefreshes(t *testing.T) {
 		claudeRoots: []string{filepath.Join(jail.home, ".claude", "projects")},
 		codexHomes:  []string{jail.codexHome},
 	}
-	if err := refresher.Refresh(ctx); err != nil {
-		t.Fatalf("Refresh() = %v, want nil: the Codex pass indexed", err)
-	}
-	var warned any
-	for _, record := range recorder.Records() {
-		if record.Message == "kill: post-exit index refreshed partially" {
-			warned, _ = record.Field(obs.FieldErr)
-		}
-	}
+	err = refresher.Refresh(ctx)
+	var partial *index.PartialError
 	want := "index engine cc: query transcripts: SQL logic error: no such table: transcripts (1)"
-	if warned != want {
-		t.Fatalf("warned error = %v, want %q", warned, want)
+	if !errors.As(err, &partial) || err.Error() != want {
+		t.Fatalf("Refresh() = %v (%T), want *index.PartialError %q: the Codex pass indexed", err, err, want)
 	}
 }
 

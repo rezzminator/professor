@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,8 @@ type bridgeProc struct {
 	argv   map[int][]string
 	starts map[int][]uint64
 	reads  map[int]int
+	// statErr, when set, is every Stat's answer: a process table that refused the read.
+	statErr error
 }
 
 func (proc *bridgeProc) PIDs() ([]int, error) { return nil, errors.New("PIDs unused") }
@@ -44,6 +47,9 @@ func (proc *bridgeProc) FDLinks(int) ([]gather.FDLink, error) {
 }
 
 func (proc *bridgeProc) Stat(pid int) (gather.ProcStat, error) {
+	if proc.statErr != nil {
+		return gather.ProcStat{}, fmt.Errorf("pid %d: %w", pid, proc.statErr)
+	}
 	starts := proc.starts[pid]
 	if len(starts) == 0 {
 		return gather.ProcStat{}, fmt.Errorf("pid %d: %w", pid, os.ErrNotExist)
@@ -188,6 +194,8 @@ func TestHerdrPaneProofDistinguishesNonFleet(t *testing.T) {
 		name          string
 		argv          []string
 		missing       bool
+		exited        bool
+		statErr       error
 		durable       bool
 		foregroundErr error
 		mixed         bool
@@ -204,11 +212,14 @@ func TestHerdrPaneProofDistinguishesNonFleet(t *testing.T) {
 		{name: "default-shell-wrapper", argv: []string{testjail.Place("/fixture/pfm-herdr-shell")}, notFleet: true},
 		{name: "picker-before-chat", argv: []string{"pfm"}, notFleet: true},
 		{name: "empty-foreground", notFleet: true},
-		{name: "missing-process", argv: []string{"-zsh"}, missing: true},
+		// A foreground process that exited before or during its proof hosts no bridge.
+		{name: "missing-process", argv: []string{"-zsh"}, missing: true, notFleet: true},
+		{name: "exited-after-start-read", argv: []string{"tmux", "-L", "cc-1", "attach"}, exited: true, notFleet: true},
+		{name: "unreadable-process", argv: []string{"-zsh"}, statErr: fs.ErrPermission},
 		{name: "foreground-read-failed", foregroundErr: errors.New("socket refused")},
 		{name: "fleet-tmux-refused", argv: []string{"tmux", "-L", "cc-1", "attach"}},
 		{name: "shell-plus-failed-tmux", argv: []string{"tmux", "-L", "cc-1", "attach"}, mixed: true},
-		{name: "shell-plus-missing-process", argv: []string{"-zsh"}, missing: true, mixed: true},
+		{name: "shell-plus-missing-process", argv: []string{"-zsh"}, missing: true, mixed: true, notFleet: true},
 		// A zombie, or a process that exited between the list and the read.
 		{name: "empty-command-line", argv: []string{}, notFleet: true},
 		{name: "blank-program", argv: []string{""}},
@@ -237,6 +248,10 @@ func TestHerdrPaneProofDistinguishesNonFleet(t *testing.T) {
 			if tc.missing {
 				delete(proc.starts, 7)
 			}
+			if tc.exited {
+				delete(proc.argv, 7)
+			}
+			proc.statErr = tc.statErr
 			proc.argv[8], proc.starts[8] = []string{"-zsh"}, []uint64{2}
 			prover := bridgeProver{
 				values: paths.Values{TmuxDir: testjail.Place("/fixture/tmux")}, proc: proc,

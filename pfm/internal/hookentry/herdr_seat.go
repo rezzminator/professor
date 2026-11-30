@@ -104,13 +104,8 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 		return true, fmt.Errorf("native reporter supervisor changed during proof")
 	}
 
-	if seat.Engine != string(reporter.options.engine) {
-		return true, fmt.Errorf(
-			"native seat %s engine %s does not match reporter %s",
-			seat.SeatID,
-			seat.Engine,
-			reporter.options.engine,
-		)
+	if nested, err := reporter.foreignNativeReporter(proc, seat); nested || err != nil {
+		return true, err
 	}
 	// A native seat has no tmux client lifecycle, including hooks from old bridges.
 	if reporter.options.event.FiredByTmux() {

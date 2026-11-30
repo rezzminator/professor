@@ -811,4 +811,36 @@ else
   bad 'files scan removes every allocated temporary artifact' "rc=$rc; leftovers=$(find "$T/scan-temp" -type f -print)"
 fi
 
+# The denylist is untracked, so a linked worktree holds none: a scan from one reads the main checkout's,
+# and is refused, naming its own missing file, once the main checkout holds none either.
+wt_root="$(cd "$T" && pwd -P)"
+wt_main="$wt_root/wt-main"
+wt_linked="$wt_root/wt-linked"
+mkdir -p "$wt_main/scripts"
+cp "$ROOT/scripts/leak-check.sh" "$wt_main/scripts/leak-check.sh"
+wgit() { git -C "$wt_main" -c user.name=t -c user.email=t@t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+git init -q "$wt_main" && wgit add scripts/leak-check.sh && wgit commit -q -m base && wgit worktree add -q -b linked "$wt_linked"
+cp "$T/terms" "$wt_main/scripts/leak-terms.txt"
+printf 'syntheticsecret\n' > "$wt_linked/hit.txt"
+linked_check() { # linked_check <file>...: the linked worktree's own script, with no LEAK_TERMS in its environment
+  out="$(cd "$wt_linked" && env -u LEAK_TERMS -u PFM_DEV_REPO_GIT_DIR -u PFM_DEV_REPO_WORK_TREE LC_ALL=C.UTF-8 \
+    bash scripts/leak-check.sh --files "$@" 2> "$T/err" < /dev/null)"
+  rc=$?
+  err="$(cat "$T/err")"
+}
+linked_check hit.txt
+if [[ "$rc" -eq 1 && "$out" == 'LEAK hit.txt: syntheticsecret' &&
+      "$err" == "leak-check: denylist read from the main checkout: $wt_main/scripts/leak-terms.txt"$'\n'* ]]; then
+  ok 'a linked worktree scans against the main checkout denylist'
+else
+  bad 'a linked worktree scans against the main checkout denylist' "rc=$rc; out=$out; err=$err"
+fi
+rm -f -- "$wt_main/scripts/leak-terms.txt"
+linked_check hit.txt
+if [[ "$rc" -eq 1 && -z "$out" && "$err" == "leak-check: FAILED — terms file not found: $wt_linked/scripts/leak-terms.txt"$'\n'* ]]; then
+  ok 'a linked worktree is refused when neither checkout holds a denylist'
+else
+  bad 'a linked worktree is refused when neither checkout holds a denylist' "rc=$rc; out=$out; err=$err"
+fi
+
 shtest_end

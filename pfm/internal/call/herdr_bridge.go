@@ -90,6 +90,8 @@ var (
 	errNotTmuxClient     = errors.New("not a tmux client")
 	errForeignTmuxServer = errors.New("outside pfm's tmux directory")
 	errNoHerdrBridge     = errors.New("no pfm tmux client in its foreground")
+	// errBridgeClientExited: a foreground pid exited during its proof, so it hosts no bridge client now.
+	errBridgeClientExited = errors.New("exited during the proof")
 )
 
 // prove returns the first foreground pid proved a pfm bridge client; every
@@ -100,11 +102,7 @@ func (prover bridgeProver) prove(ctx context.Context, socket, pane string) (Herd
 		return HerdrBridge{}, fmt.Errorf("herdr pane %s bridge ownership unproved: %w", pane, err)
 	}
 	if len(pids) == 0 {
-		return HerdrBridge{}, fmt.Errorf(
-			"herdr pane %s bridge ownership unproved: %w",
-			pane,
-			errNoHerdrBridge,
-		)
+		return HerdrBridge{}, fmt.Errorf("herdr pane %s bridge ownership unproved: %w", pane, errNoHerdrBridge)
 	}
 	var refusals []error
 	noBridge := true
@@ -113,13 +111,9 @@ func (prover bridgeProver) prove(ctx context.Context, socket, pane string) (Herd
 		if err == nil {
 			return bridge, nil
 		}
-		noBridge = noBridge && (errors.Is(err, errNotTmuxClient) || errors.Is(err, errForeignTmuxServer))
-		refusals = append(refusals, fmt.Errorf(
-			"herdr pane %s bridge client %d ownership unproved: %w",
-			pane,
-			pid,
-			err,
-		))
+		noBridge = noBridge && (errors.Is(err, errNotTmuxClient) || errors.Is(err, errForeignTmuxServer) ||
+			errors.Is(err, errBridgeClientExited))
+		refusals = append(refusals, fmt.Errorf("herdr pane %s bridge client %d ownership unproved: %w", pane, pid, err))
 	}
 	if noBridge {
 		refusals = append(refusals, errNoHerdrBridge)
@@ -132,11 +126,11 @@ func (prover bridgeProver) prove(ctx context.Context, socket, pane string) (Herd
 func (prover bridgeProver) client(ctx context.Context, pid int) (HerdrBridge, error) {
 	first, err := prover.proc.Stat(pid)
 	if err != nil {
-		return HerdrBridge{}, fmt.Errorf("read start identity: %w", err)
+		return HerdrBridge{}, clientReadError("read start identity", err)
 	}
 	argv, err := prover.proc.Cmdline(pid)
 	if err != nil {
-		return HerdrBridge{}, fmt.Errorf("read command line: %w", err)
+		return HerdrBridge{}, clientReadError("read command line", err)
 	}
 	socketPath, err := prover.serverSocket(argv)
 	if err != nil {
@@ -196,16 +190,22 @@ func (prover bridgeProver) client(ctx context.Context, pid int) (HerdrBridge, er
 	}
 	second, err := prover.proc.Stat(pid)
 	if err != nil {
-		return HerdrBridge{}, fmt.Errorf("reread start identity: %w", err)
+		return HerdrBridge{}, clientReadError("reread start identity", err)
 	}
 	if second.StartTime != first.StartTime {
-		return HerdrBridge{}, fmt.Errorf(
-			"start identity changed during the proof (%d then %d)",
-			first.StartTime,
-			second.StartTime,
-		)
+		return HerdrBridge{}, fmt.Errorf("start identity changed during the proof (%d then %d)",
+			first.StartTime, second.StartTime)
 	}
 	return HerdrBridge{TmuxSocket: socketPath, Session: session, ClientPID: pid}, nil
+}
+
+// clientReadError names a failed proc read of a foreground pid: one gather.IsGone
+// calls exited is errBridgeClientExited, every other failure stays unproved.
+func clientReadError(read string, err error) error {
+	if gather.IsGone(err) {
+		return fmt.Errorf("%s: %w: %w", read, errBridgeClientExited, err)
+	}
+	return fmt.Errorf("%s: %w", read, err)
 }
 
 // serverSocket reads the tmux server a client command line names: -S wins over

@@ -7,3 +7,5 @@
 !tools.sh
 !jscpd
 !pinned-tools.sh
+!go-runtime-patch.sh
+!go-runtime-patch.diff

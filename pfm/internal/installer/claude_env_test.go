@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
@@ -186,17 +187,17 @@ func TestEnsureClaudeEnv(t *testing.T) {
 		},
 		{
 			name: "the documented plugin log knob is known", apply: true,
-			env:       map[string]string{PluginLogDirEnv: "/logs"},
+			env:       map[string]string{claudelaunch.PluginLogDirEnv: "/logs"},
 			given:     state{store: `{}`, linked: true},
 			lines:     []string{"  change  claude.env: set PLUGIN_LOG_DIR in {seat}"},
 			absent:    []string{"warn"},
 			wantStore: `{"PLUGIN_LOG_DIR":"/logs"}`,
-			wantOwned: map[string]map[string]string{"{store}": {PluginLogDirEnv: "/logs"}},
+			wantOwned: map[string]map[string]string{"{store}": {claudelaunch.PluginLogDirEnv: "/logs"}},
 			wantMode:  0o644,
 		},
 		{
 			name: "a chat hand-sets its log folder during another env write", apply: true,
-			env:       map[string]string{envKey: "1", PluginLogDirEnv: "/logs"},
+			env:       map[string]string{envKey: "1", claudelaunch.PluginLogDirEnv: "/logs"},
 			given:     state{store: `{}`, linked: true},
 			chat:      `{"env":{"PLUGIN_LOG_DIR":"/operator-logs"}}`,
 			wantStore: `{"PLUGIN_LOG_DIR":"/operator-logs","` + envKey + `":"1"}`,

@@ -159,7 +159,9 @@ func CodexLaunchWith(args []string, stderr io.Writer, runtime config.Runtime, ru
 	argv = append(argv, personaArgs...)
 	argv = append(argv, args...)
 	unset := make(map[string]bool)
-	for _, name := range claudelaunch.Hygiene() {
+	// PLUGIN_LOG_DIR returns as pluginLog, which keeps a value environ holds.
+	pluginLog := action.LaunchPluginLogEnv(runtime.Config, envs)
+	for _, name := range append(claudelaunch.Hygiene(), claudelaunch.PluginLogDirEnv) {
 		unset[name] = true
 	}
 	for name := range envs {
@@ -172,7 +174,7 @@ func CodexLaunchWith(args []string, stderr io.Writer, runtime config.Runtime, ru
 			env = append(env, entry)
 		}
 	}
-	env = claudelaunch.WithEnvs(envs, env)
+	env = claudelaunch.WithEnvs(envs, append(env, pluginLog...))
 	if !codexRunsAsInteractiveChat(args) {
 		// A subcommand or a non-interactive turn is never the chat bound to the pane: its hooks must
 		// not find the parent's Herdr pane, by Herdr name or by tmux pane.

@@ -158,3 +158,27 @@ func (s *Store) DeleteOrphanedKills(ctx context.Context) (int, error) {
 	}
 	return deleted, nil
 }
+
+// DeleteOrphanedKill removes id's kill when OrphanedKills would list it, and
+// reports whether it did: the same predicate, an effective kill the index does
+// not hold (indexedChat, through indexHolds), and the same unkill as
+// DeleteOrphanedKills. It reads the shared kill set directly rather than the
+// per-connection effectiveKilled mirror, whose refill is not safe for two
+// callers sharing one Store at once. A kill whose chat the index holds stays.
+func (s *Store) DeleteOrphanedKill(ctx context.Context, id string) (bool, error) {
+	if id == "" {
+		return false, errors.New("delete orphaned kill: empty chat id")
+	}
+	records, err := s.activeKilledRecords(ctx)
+	if err != nil {
+		return false, err
+	}
+	if _, killed := records[id]; !killed {
+		return false, nil
+	}
+	held, err := s.indexHolds(ctx, id)
+	if err != nil || held {
+		return false, err
+	}
+	return s.state.Unkill(ctx, id)
+}

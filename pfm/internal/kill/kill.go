@@ -10,6 +10,7 @@
 // herdr_dead.go: a kill named by a dead native seat's id hides its conversation.
 // tmux.go: TmuxKiller, the tmux pane probes and closes.
 // finisher.go: the detached exit finisher (NewFinisher, Run).
+// postexit.go: the finisher's post-exit index refresh and the kill row it settles.
 // spawn.go: CommandSpawner, which starts that finisher.
 // lineage.go: an unindexed Codex member resolved to its lineage root.
 // obs.go: the kill's activity-log trail.

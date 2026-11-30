@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
@@ -184,6 +185,7 @@ func attachOpenCodeSeatPlugin(request *Request) error {
 // adopter settings' envs (claudelaunch.WithEnvs).
 func openCodePersonaAssignments(request Request) ([]string, error) {
 	hasPersona := request.Persona.Prompt != ""
+	pluginLog := LaunchPluginLogEnv(normalizedMachineConfig(request.Config, request.Home), request.Persona.Envs)
 	var plugins []string
 	if request.OpenCodePlugin != "" {
 		plugins = append(plugins, (&url.URL{Scheme: "file", Path: request.OpenCodePlugin}).String())
@@ -203,7 +205,7 @@ func openCodePersonaAssignments(request Request) ([]string, error) {
 		}
 	}
 	if len(plugins) == 0 && model == "" && effort == "" && request.OpenCodePromptChannel == "" {
-		return claudelaunch.WithEnvs(request.Persona.Envs, nil), nil
+		return claudelaunch.WithEnvs(request.Persona.Envs, pluginLog), nil
 	}
 	if (model != "" || effort != "" || request.OpenCodePromptChannel != "") && request.OpenCodePlugin == "" {
 		return nil, errors.New("OpenCode model, effort and prompt channel require the native seat plugin")
@@ -217,7 +219,7 @@ func openCodePersonaAssignments(request Request) ([]string, error) {
 		obs.Logger(context.Background()).Error("OpenCode launch config", obs.FieldErr, err)
 		return nil, err
 	}
-	env := []string{"OPENCODE_CONFIG_CONTENT=" + string(body)}
+	env := append(slices.Clone(pluginLog), "OPENCODE_CONFIG_CONTENT="+string(body))
 	for _, pair := range [][2]string{
 		{"PFM_OPENCODE_MODEL", model},
 		{"PFM_OPENCODE_VARIANT", effort},

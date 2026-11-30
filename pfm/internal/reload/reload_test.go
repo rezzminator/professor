@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -432,6 +433,51 @@ func TestCodexRunUsesTheSelectedHomeAndRosterPolicy(t *testing.T) {
 		err,
 	), "env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CONFIG_DIR -u PFM_CLAUDE_CONFIG_DIR_DEFAULT -u CLAUDE_PROJECT_DIR -u ENABLE_PROMPT_CACHING_1H -u FORCE_PROMPT_CACHING_5M -u CLAUDE_CODE_PROMPT_CACHE_TTL -u CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL -u CACHE_LIVE_CONTROL_MAIN_TTL -u CACHE_LIVE_CONTROL_AGENTS_TTL -u CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC -u CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK -u CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY -u CODEX_THREAD_ID CODEX_HOME='/jail/codex/9' '/opt/codex safe' --no-daemon --sandbox workspace-write -c {instructions} resume '019ff700-0000-7000-8000-000000000001'\nenv -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CONFIG_DIR -u PFM_CLAUDE_CONFIG_DIR_DEFAULT -u CLAUDE_PROJECT_DIR -u ENABLE_PROMPT_CACHING_1H -u FORCE_PROMPT_CACHING_5M -u CLAUDE_CODE_PROMPT_CACHE_TTL -u CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL -u CACHE_LIVE_CONTROL_MAIN_TTL -u CACHE_LIVE_CONTROL_AGENTS_TTL -u CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC -u CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK -u CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY -u CODEX_THREAD_ID codex --no-daemon --sandbox workspace-write resume '019ff700-0000-7000-8000-000000000001'\n<nil>"; got != want {
 		t.Fatalf("role run, roleless run, error = %q, want %q", got, want)
+	}
+}
+
+// TestCodexRespawnCarriesThePluginLogDir: the respawn assigns PLUGIN_LOG_DIR as
+// the Claude accounts' settings.json set it, the launching environment's value
+// winning, none when unconfigured (action.LaunchPluginLogEnv).
+func TestCodexRespawnCarriesThePluginLogDir(t *testing.T) {
+	for _, test := range []struct {
+		name, environ, settings string
+		want                    []string
+	}{
+		{"configured", "", `{"env":{"PLUGIN_LOG_DIR":"/configured"}}`, []string{"PLUGIN_LOG_DIR=" + cmdparse.Quote("/configured")}},
+		{
+			"launching environment wins", "/explicit", `{"env":{"PLUGIN_LOG_DIR":"/configured"}}`,
+			[]string{"PLUGIN_LOG_DIR=" + cmdparse.Quote("/explicit")},
+		},
+		{"unconfigured", "", `{}`, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("PLUGIN_LOG_DIR", test.environ)
+			account := t.TempDir()
+			if err := os.WriteFile(filepath.Join(account, "settings.json"), []byte(test.settings), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			run, err := codexRun(Request{
+				SessionID: "019ff700-0000-7000-8000-000000000001", CodexHome: "/jail/codex/9",
+				Machine: pfmconfig.Config{Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: account}}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			words := strings.Fields(run)
+			if !slices.Contains(words, "CODEX_HOME='/jail/codex/9'") {
+				t.Fatalf("codexRun carries no CODEX_HOME, so it did not build the env: %q", run)
+			}
+			var got []string
+			for _, word := range words {
+				if strings.HasPrefix(word, "PLUGIN_LOG_DIR=") {
+					got = append(got, word)
+				}
+			}
+			if !slices.Equal(got, test.want) {
+				t.Errorf("codexRun PLUGIN_LOG_DIR = %q, want %q (run %q)", got, test.want, run)
+			}
+		})
 	}
 }
 

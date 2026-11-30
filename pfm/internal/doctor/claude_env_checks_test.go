@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 )
@@ -101,13 +102,13 @@ func TestClaudeEnvDoctor(t *testing.T) {
 		},
 		{
 			name:     "the documented shared plugin log knob is known",
-			env:      map[string]string{installer.PluginLogDirEnv: "/logs"},
+			env:      map[string]string{claudelaunch.PluginLogDirEnv: "/logs"},
 			settings: `{"env":{"PLUGIN_LOG_DIR":"/logs"}}`,
 			lines:    []string{"doctor: claude_env ok — 1 keys in {settings}"},
 		},
 		{
 			name:     "an operator log folder needs manual reconciliation, not install",
-			env:      map[string]string{installer.PluginLogDirEnv: "/configured-logs"},
+			env:      map[string]string{claudelaunch.PluginLogDirEnv: "/configured-logs"},
 			settings: `{"env":{"PLUGIN_LOG_DIR":"/operator-logs"}}`,
 			lines:    []string{`doctor: claude_env FAIL PLUGIN_LOG_DIR in {settings} env is "/operator-logs"; claude.env sets "/configured-logs" — set env.PLUGIN_LOG_DIR in {settings} to the claude.env value; pfm preserves hand-set values`},
 			failures: 1,
@@ -184,7 +185,7 @@ func TestClaudeEnvPluginLogMissingHasOneRepair(t *testing.T) {
 			managed := installer.ManagedRoot(fixture.home)
 			raw, err := json.Marshal(map[string]any{
 				"version": 1, "pluginLogDir": fixture.folder,
-				"files": map[string]any{settings: map[string]string{installer.PluginLogDirEnv: fixture.folder}},
+				"files": map[string]any{settings: map[string]string{claudelaunch.PluginLogDirEnv: fixture.folder}},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -193,7 +194,7 @@ func TestClaudeEnvPluginLogMissingHasOneRepair(t *testing.T) {
 			build := installer.ClaudePluginBuild{FromCheckout: true, Home: fixture.home, SourceRepo: fixture.clone}
 			var env map[string]string
 			if explicit {
-				env = map[string]string{installer.PluginLogDirEnv: fixture.folder}
+				env = map[string]string{claudelaunch.PluginLogDirEnv: fixture.folder}
 			}
 			var out bytes.Buffer
 			tally := &doctorTally{}

@@ -53,6 +53,10 @@ const KeyClaudeCostLedger = "claude.costLedger"
 // KeyClaudeGptAgents is the machine-wide switch declaring the engine-sync capability gpt-agents.
 const KeyClaudeGptAgents = "claude.gptAgents"
 
+// KeyClaudeStatusLine is the machine-wide command Claude Code's statusLine runs at every interactive
+// launch, verbatim; unset or empty, the launch runs pfm's own ~/.local/bin/pfm-statusline.
+const KeyClaudeStatusLine = "claude.statusLine"
+
 // KeyInstallPing is the machine-wide switch of pfm's two anonymous install pings (internal/installping):
 // false sends neither. A project's pfm.config.json never sets it (ReadProjectScope warns and ignores it).
 const KeyInstallPing = "installPing"
@@ -96,6 +100,7 @@ func Keys() []KeyDefault {
 		{KeyClaudeEnv, map[string]any{}},
 		{KeyClaudeCostLedger, true},
 		{KeyClaudeGptAgents, false},
+		{KeyClaudeStatusLine, nil},
 		// claude.settings defaults to the shipped launch defaults (claudelaunch's defaults.json), whose
 		// test holds the example's value to them.
 		{KeyClaudeSettings, nil},

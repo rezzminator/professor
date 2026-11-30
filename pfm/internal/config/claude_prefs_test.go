@@ -180,6 +180,7 @@ var releaseClaudeKeys = []string{
 	"plugins",
 	"costLedger",
 	"gptAgents",
+	"statusLine",
 }
 
 // pfm config init writes a file a pfm of the last release still decodes: a claude.* key added
@@ -232,10 +233,10 @@ func TestMarshalClaudeKeysAddedSinceTheLastReleaseAreWrittenOnlyWhenSet(t *testi
 		{
 			"every key set to a non-default",
 			`{"version":2,"claude":{"pluginCheckoutRoot":"/opt/plugins","pluginSource":"checkout",` +
-				`"plugins":["auto-effort"],"costLedger":false}}`,
+				`"plugins":["auto-effort"],"costLedger":false,"statusLine":"~/bin/quota-statusline"}}`,
 			map[string]any{
 				"pluginCheckoutRoot": "/opt/plugins", "pluginSource": "checkout",
-				"plugins": []any{"auto-effort"}, "costLedger": false,
+				"plugins": []any{"auto-effort"}, "costLedger": false, "statusLine": "~/bin/quota-statusline",
 			},
 		},
 		{
@@ -287,6 +288,7 @@ func TestMarshalClaudeKeysAddedSinceTheLastReleaseAreWrittenOnlyWhenSet(t *testi
 			}
 			for _, key := range []string{
 				KeyClaudePlugins, KeyClaudePluginCheckoutRoot, KeyClaudePluginSource, KeyClaudeCostLedger,
+				KeyClaudeStatusLine,
 			} {
 				if loaded.Source(key) != reloaded.Source(key) {
 					t.Errorf(

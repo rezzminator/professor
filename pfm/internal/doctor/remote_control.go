@@ -20,12 +20,14 @@ import (
 
 // printRuntimeRemoteControlDoctor includes the default Claude home when no
 // account roster exists. Account zero uses machine preferences, as Render does.
-func printRuntimeRemoteControlDoctor(out io.Writer, runtime config.Runtime, env paths.Env, tally *doctorTally) {
+func printRuntimeRemoteControlDoctor(
+	out io.Writer, runtime config.Runtime, env paths.Env, filter warningFilter, tally *doctorTally,
+) {
 	machine := runtime.Config
 	if len(machine.Accounts) == 0 {
 		machine.Accounts = []config.Account{{ConfigDir: filepath.Join(runtime.Paths.Home, ".claude")}}
 	}
-	printRemoteControlDoctor(out, runtime.Paths.ManagedSettingsDir, machine, env, tally)
+	printRemoteControlDoctor(out, runtime.Paths.ManagedSettingsDir, machine, env, filter, tally)
 }
 
 // printRemoteControlDoctor reports intent and detectable blockers, not login or
@@ -38,6 +40,7 @@ func printRemoteControlDoctor(
 	managedDir string,
 	machine config.Config,
 	env paths.Env,
+	filter warningFilter,
 	tally *doctorTally,
 ) {
 	hygiene := claudelaunch.Hygiene()
@@ -93,13 +96,11 @@ func printRemoteControlDoctor(
 		blockers = append(blockers, remoteControlEnvBlockers(accountEnv, "settings env")...)
 		blockers = append(blockers, remoteControlEnvBlockers(launchEnv, "launch env")...)
 		if len(blockers) > 0 {
-			tally.warn()
-			fmt.Fprintf(
-				stdout,
-				"doctor: remote_control claude[%d] BLOCKED: %s\n",
+			tally.warnings += filter.warn(stdout, warnRemoteControl, fmt.Sprintf(
+				"doctor: remote_control claude[%d] BLOCKED: %s",
 				account.ID,
 				strings.Join(blockers, "; "),
-			)
+			), "")
 			continue
 		}
 		fmt.Fprintf(stdout,

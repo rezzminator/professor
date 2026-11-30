@@ -3,6 +3,7 @@ package claudelaunch
 import (
 	"path/filepath"
 
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 )
@@ -112,6 +113,16 @@ func herdrCommand(binary string, event herdr.Event) string {
 	return herdr.HookCommand(binary, pfmengine.Claude, event)
 }
 
+// StatusLineCommand is pfm's own status line, the one an unset claude.statusLine runs.
 func StatusLineCommand(home string) string {
 	return filepath.Join(home, ".local", "bin", "pfm-statusline")
+}
+
+// statusLineFor is the command a launch's statusLine runs: claude.statusLine verbatim when set, as
+// claude.binary is, else pfm's own.
+func statusLineFor(prefs pfmconfig.ClaudePrefs, home string) string {
+	if prefs.StatusLine != "" {
+		return prefs.StatusLine
+	}
+	return StatusLineCommand(home)
 }

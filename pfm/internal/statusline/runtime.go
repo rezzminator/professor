@@ -52,7 +52,10 @@ func (commandRunner) Output(
 	name string,
 	args ...string,
 ) ([]byte, error) {
-	options := deps.RunOptions{}
+	// ProcessGroup lets the deadline kill descendants (git is macOS's xcrun
+	// shim, whose real git would otherwise orphan and pin the pipes); WaitDelay
+	// caps Wait if one escapes the group.
+	options := deps.RunOptions{ProcessGroup: true, WaitDelay: 250 * time.Millisecond}
 	if name == "git" {
 		// The non-repository diagnostic is a Git protocol distinction, not a
 		// translated message to display. Keep it stable for classification.

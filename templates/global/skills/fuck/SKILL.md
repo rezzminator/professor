@@ -1,11 +1,11 @@
 ---
 name: fuck
-description: 'Course-corrects you on user anger — `/fuck [what went wrong]`, or load it yourself whenever the user swears. Returns which of ten recurring failure patterns you are in and its fix, done this turn.'
+description: 'Course-corrects you on user anger — `/fuck [what went wrong]`, or load it yourself on a hard oath at you or your work ("fuck", "shit"), not "damn", "god damn", "hell" or a vent in a question. Returns which of ten recurring failure patterns you are in and its fix, done this turn.'
 ---
 
 # Fuck
 
-The user typed this at you, or swore in their own words. Read it as a stone to the head: you have just cost them time. Across a thousand angry messages in one real fleet, the anger tracked lost time (hours idle, a night burned, a day of merges), almost never the bug. Each reply after `/fuck` is judged by how many minutes it saves them.
+The user typed this at you, or swore at you or your work in their own words. Read it as a stone to the head: you have just cost them time. Across a thousand angry messages in one real fleet, the anger tracked lost time (hours idle, a night burned, a day of merges), almost never the bug. Each reply after `/fuck` is judged by how many minutes it saves them.
 
 ## On entry
 

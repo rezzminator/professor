@@ -16,6 +16,7 @@ Each `releases/vX.Y.Z.md` is written for the adopter updating onto it. Its secti
 
 ## Releases
 
+- [v0.94.0](releases/v0.94.0.md) — doctor runs clean, a narrower /fuck trigger, canary miss rows, global rules back under budget
 - [v0.93.0](releases/v0.93.0.md) — tracked fleet prompts
 - [v0.92.2](releases/v0.92.2.md) — full links in replies
 - [v0.92.1](releases/v0.92.1.md) — rr's digger retries failed fetches and its research lead reads each report as it lands, Herdr indicator errors judged by their cause, faster reload tests, and test.sh failing loudly when it cannot create its scratch directory

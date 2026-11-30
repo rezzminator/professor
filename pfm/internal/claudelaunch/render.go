@@ -264,7 +264,7 @@ func settingsFor(request Request, prefs pfmconfig.ClaudePrefs, fullscreen bool) 
 	if request.Purpose != PurposeQuery {
 		settings[knobHooks] = hookSettings(HookTemplates(request.Home))
 		settings[knobStatusLine] = map[string]any{
-			typeWord: commandWord, commandWord: StatusLineCommand(request.Home), "padding": 0,
+			typeWord: commandWord, commandWord: statusLineFor(prefs, request.Home), "padding": 0,
 			"refreshInterval": 2, "hideVimModeIndicator": true,
 		}
 	}

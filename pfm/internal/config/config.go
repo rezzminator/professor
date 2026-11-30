@@ -5,6 +5,7 @@
 // herdr.go: herdr.keys, the user's Herdr keymap pfm install merges over its own.
 // herdr_settings.go: herdr.settings, Herdr config.toml values pfm install adds where the file lacks them;
 // the herdr block's marshal and `pfm config show` lines.
+// claude_statusline.go: claude.statusLine, the command a launch's status line runs instead of pfm's own.
 // scope_unread.go: the keys a file sets that its scope never reads, retired or machine-only.
 // runtime_reload.go: Runtime.Reload, the machine file read again for a long-lived process.
 package config
@@ -131,6 +132,9 @@ type ClaudePrefs struct {
 	// Settings is claude.settings: a Claude settings object laid over every Claude launch's
 	// --settings (scope.go); nil when unset. Machine-wide: an account may not set it.
 	Settings map[string]any
+	// StatusLine is claude.statusLine: the command the launch's statusLine runs instead of pfm's
+	// own, kept verbatim; empty when unset. Machine-wide: an account may not set it.
+	StatusLine string
 }
 
 // Claude is retained as an alias for callers that used the v1 public shape.
@@ -327,6 +331,7 @@ type rawClaude struct {
 	PluginSource                  *string         `json:"pluginSource,omitempty"`
 	CostLedger                    *bool           `json:"costLedger,omitempty"`
 	GptAgents                     *bool           `json:"gptAgents,omitempty"`
+	StatusLine                    *string         `json:"statusLine,omitempty"`
 	// Settings is claude.settings, a scope key (scope.go).
 	Settings json.RawMessage `json:"settings,omitempty"`
 	// Plugins is claude.plugins; each entry is decoded by decodeClaudePlugins.
@@ -485,6 +490,7 @@ func defaultsWithMCPServers(
 		KeyClaudePlugins:                                     SourceDefault,
 		KeyClaudeCostLedger:                                  SourceDefault,
 		KeyClaudeGptAgents:                                   SourceDefault,
+		KeyClaudeStatusLine:                                  SourceDefault,
 		KeyClaudeSettings:                                    SourceDefault,
 		KeyInstallPing:                                       SourceDefault,
 		KeyEnvs:                                              SourceDefault,

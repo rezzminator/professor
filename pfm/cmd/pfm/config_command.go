@@ -168,6 +168,7 @@ func printResolvedConfig(stdout io.Writer, runtime commandRuntime) {
 	printClaude("permissionMode", config.Claude.PermissionMode)
 	printClaude("binary", config.Claude.Binary)
 	printClaude("remoteControl", config.Claude.RemoteControl)
+	printClaude("statusLine", config.Claude.StatusLine)
 	printClaude("theme", config.Claude.Theme)
 	printClaude("requireManagedCleanup", config.Claude.RequireManagedCleanup)
 	printClaude("pluginCheckoutRoot", config.Claude.PluginCheckoutRoot)

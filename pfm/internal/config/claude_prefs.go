@@ -91,6 +91,9 @@ func decodeClaudePrefs(raw rawClaude, path, scope string, index int) (ClaudePref
 			KeyClaudeCostLedger,
 		)
 	}
+	if err := checkClaudeStatusLine(raw.StatusLine, path, scope, index); err != nil {
+		return ClaudePrefs{}, err
+	}
 	if raw.Cache1H != nil {
 		prefs.Cache1H = *raw.Cache1H
 	}
@@ -121,7 +124,7 @@ func copyClaudeLaunchPrefs(target *ClaudePrefs, source ClaudePrefs) {
 
 // applyClaudeMachinePrefs sets the top-level claude keys no account may carry
 // (decodeClaudePrefs refuses them there): the plugin checkout root, the plugin
-// source, the plugin list, the env map and the cost ledger switch.
+// source, the plugin list, the env map, the cost ledger switch and the status line command.
 func applyClaudeMachinePrefs(
 	target *ClaudePrefs, raw rawClaude, home, path string, sources map[string]Source,
 ) error {
@@ -166,6 +169,7 @@ func applyClaudeMachinePrefs(
 		target.CostLedger = *raw.CostLedger
 		sources[KeyClaudeCostLedger] = SourceFile
 	}
+	applyClaudeStatusLine(target, raw.StatusLine, sources)
 	return nil
 }
 
@@ -189,7 +193,7 @@ func (prefs ClaudePrefs) PluginsFromCheckout() bool {
 }
 
 // marshalClaude is the machine claude block. The keys a pfm of the last release (v0.79.0) does
-// not know — pluginCheckoutRoot, pluginSource, plugins, env, costLedger — are written only when the file
+// not know — pluginCheckoutRoot, pluginSource, plugins, env, costLedger, statusLine — are written only when the file
 // set them or the value differs from the default, so `pfm config init` writes a file that pfm still
 // decodes: its loader refuses an unknown key. An unset value loads as its default either way.
 func marshalClaude(config Config) map[string]any {
@@ -203,6 +207,9 @@ func marshalClaude(config Config) map[string]any {
 	set := func(key string) bool { return config.Source(key) == SourceFile }
 	if set("claude.remoteControl") || !config.Claude.RemoteControl {
 		value["remoteControl"] = config.Claude.RemoteControl
+	}
+	if config.Claude.StatusLine != "" { // unset is left out, as pluginCheckoutRoot is
+		value["statusLine"] = config.Claude.StatusLine
 	}
 	if config.Claude.PluginCheckoutRoot != "" { // an unset root is left out: null would also be an unknown key
 		value["pluginCheckoutRoot"] = config.Claude.PluginCheckoutRoot

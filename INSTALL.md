@@ -307,6 +307,8 @@ The rows a fresh host most often shows, and what to do about each:
 - **`theme {name} is not installer-owned`** (`theme-unowned`): a theme file pfm did not write blocks that theme's VS Code colour theme. Move the file aside, then run `pfm install --yes`.
 - **`vscode installed at {roots} but the professor extension is not linked`** (`vscode-unlinked`): run `pfm install --yes --vscode` if you want the extension, then reload every VS Code window.
 - **`herdr-keys: WARN`**: Herdr's config lacks a binding of pfm's keymap with your `herdr.keys` merged over it, or pfm's block is out of date ([Optional: Herdr](#optional-herdr)); the row says whether `pfm install --yes` fixes it or the hand-written `[keys]` table needs the named mappings.
+- **`herdr macOS lifetime fix (#5236) UNVERIFIED`** (`herdr-lifetime`): no Herdr release is known to carry the macOS lifetime fix, so nothing on this host can repair it; silence it by its ID once you have read it.
+- **`remote_control claude[N] BLOCKED: {reasons}`** (`remote-control`): `claude.remoteControl` is on but a setting named in the row stops Remote Control. Remove that setting, set `claude.remoteControl` to `false`, or, to keep the switch on while the blocker stays, silence the row by its ID.
 - **`git_push`** (`git-push`) **and `leak_terms`** (`leak-terms`): whether this host can push to the clone's GitHub origin, and whether the pre-push leak gate has its denylist. A contributor follows [Contributing from a clone](#contributing-from-a-clone); a host that never pushes silences both by their IDs.
 
 A warning that carries an ID in parentheses above prints `don't want this? add "{id}" to doctor.ignoreWarnings in {config}`; that key silences it and the row then reads `IGNORED`.

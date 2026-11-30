@@ -89,6 +89,9 @@ const (
 	permissionModeAuto             = "auto"
 )
 
+// statusLineDefault names pfm's own status line, run while claude.statusLine is unset.
+const statusLineDefault = "pfm-statusline"
+
 const (
 	SettingsFlag       = flagSettings
 	PermissionModeFlag = flagPermissionMode
@@ -277,7 +280,10 @@ var Knobs = func() []Knob {
 			"Carry the selected Claude theme unless theme sync owns it.",
 		},
 		Knob{knobHooks, WireSettings, knobHooks, SourceConstant, "24 registrations", "Attach the fleet hook set."},
-		Knob{knobStatusLine, WireSettings, knobStatusLine, SourceConstant, "pfm-statusline", "Show fleet status."},
+		Knob{
+			knobStatusLine, WireSettings, knobStatusLine, SourceConfig, statusLineDefault,
+			"Show fleet status, or run the claude.statusLine command.",
+		},
 		Knob{knobMCP, WireFlag, flagMCPConfig, SourceMachineConfig, nil, "Attach enabled fleet MCP servers."},
 		Knob{
 			knobPermissionMode,

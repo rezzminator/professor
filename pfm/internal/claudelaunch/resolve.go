@@ -152,6 +152,11 @@ func configValue(name string, prefs pfmconfig.ClaudePrefs, machine pfmconfig.Con
 		return strconv.FormatBool(prefs.RemoteControl)
 	case knobCostLedger:
 		return strconv.FormatBool(prefs.CostLedger)
+	case knobStatusLine:
+		if prefs.StatusLine == "" {
+			return statusLineDefault
+		}
+		return prefs.StatusLine
 	case knobTheme:
 		if prefs.Theme == "" {
 			return unsetWord

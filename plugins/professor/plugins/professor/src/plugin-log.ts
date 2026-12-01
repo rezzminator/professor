@@ -86,10 +86,19 @@ export function levelRow(fields: PluginLogFields, nowMs: number): string {
  * `LOCK_WAIT_ROUNDS` rounds of 0.05 s. A lock that reads empty for `LOCK_EMPTY_ROUNDS` rounds lost its claimer
  * between create and write, and is broken.
  * A directory `$lock` is the v1 writer's lock, its token in `$lock/pid`: broken by the same rules, its stage and dead
- * directories of dead pids swept with it.
- * `unlock` releases on the success path: the lock first reads `{token} done`, then goes (`rm -f`, the one exec of an
- * uncontended append), so a run killed in between is known to have written its batch. No EXIT-trap release.
- * Usage: `lock LOCKPATH EPOCH BATCH` … `unlock`; the script that embeds it defines `fail FILE CAUSE`.
+ * directories of dead pids swept with it. A v1 writer breaking or releasing it first renames that token to
+ * `$lock/pid.claim.{epoch}.{pid}`, so a directory lock with no token but a claim is held by the claim's pid and epoch.
+ * `lk_held` re-reads the lock before each step and, when it no longer holds this writer's token, claims it again: two
+ * writers breaking one stale lock at once can move a fresh holder's lock aside, and this bounds the two holders' overlap
+ * to one step (a row's append, one write, or one rotation check).
+ * `unlock` releases on the success path: the lock first reads `{token} done`, then moves to `$lock.released` (`mv -f`,
+ * the one exec of an uncontended append), so a run killed at any point after its append, or aborted after its exit, is
+ * known to have written its batch. A `{token} done` lock another writer breaks is first copied to `$lock.done`, a slot of
+ * its own, so the breaker's own release never overwrites that proof. No EXIT-trap release.
+ * A re-claim `lk_held` cannot make in `LOCK_WAIT_ROUNDS` rounds empties `over` and lets the rest of the batch append
+ * unlocked, never re-claiming: its earlier rows are written, and a failure would queue them again.
+ * Usage: `lock LOCKPATH EPOCH BATCH` … `lk_held` … `unlock`; the script that embeds it defines `fail FILE CAUSE` and
+ * reads `over` as its rotation switch.
  */
 export const LOCK_FN = `lk_stale() {
   lk_p=\${1%% *}; lk_e=\${1#* }; lk_e=\${lk_e%% *}
@@ -112,25 +121,38 @@ lk_break() {
   if [ -d "$lk_dead" ]; then IFS= read -r lk_moved < "$lk_dead/pid" 2>/dev/null || :
   else IFS= read -r lk_moved < "$lk_dead" 2>/dev/null || :
   fi
-  if [ "$lk_moved" != "$1" ] && [ -n "$lk_moved" ] && [ ! -d "$lk_dead" ]; then
-    ( set -C; printf '%s\\n' "$lk_moved" > "$lk_lock" ) 2>/dev/null || :
+  if [ "$lk_moved" != "$1" ] && [ -n "$lk_moved" ]; then
+    # A v1 directory goes back only onto a free path: \`mv\` onto an existing file fails, so a v2 claim made meanwhile stands.
+    if [ -d "$lk_dead" ]; then [ -e "$lk_lock" ] || mv "$lk_dead" "$lk_lock" 2>/dev/null || :
+    else ( set -C; printf '%s\\n' "$lk_moved" > "$lk_lock" ) 2>/dev/null || :
+    fi
   fi
   rm -rf "$lk_dead" 2>/dev/null || :
   lk_sweep
 }
 lock() {
-  lk_lock=$1; lk_epoch=$2; lk_token="$$ $2 $3"; lk_round=0; lk_empty=0
+  lk_lock=$1; lk_epoch=$2; lk_batch=$3; lk_token="$$ $2 $3"; lk_round=0; lk_empty=0; lk_lost=
   while :; do
     lk_round=$((lk_round + 1))
-    [ "$lk_round" -le ${LOCK_WAIT_ROUNDS} ] || fail "$lk_lock" 'lock held by another writer'
+    [ "$lk_round" -le ${LOCK_WAIT_ROUNDS} ] || { [ -z "\${lk_soft-}" ] || return 1; fail "$lk_lock" 'lock held by another writer'; }
     lk_holder=
-    if [ -d "$lk_lock" ]; then IFS= read -r lk_holder < "$lk_lock/pid" 2>/dev/null || :
+    if [ -d "$lk_lock" ]; then
+      IFS= read -r lk_holder < "$lk_lock/pid" 2>/dev/null || :
+      if [ -z "$lk_holder" ]; then
+        for lk_c in "$lk_lock"/pid.claim.*; do
+          [ -e "$lk_c" ] || continue
+          lk_c=\${lk_c##*/pid.claim.}; lk_holder="\${lk_c#*.} \${lk_c%%.*}"
+        done
+      fi
     elif ( set -C; printf '%s\\n' "$lk_token" > "$lk_lock" ) 2>/dev/null; then break
     else IFS= read -r lk_holder < "$lk_lock" 2>/dev/null || :
     fi
     if [ -n "$lk_holder" ]; then
       lk_empty=0
-      if lk_stale "$lk_holder"; then lk_break "$lk_holder"; continue; fi
+      if lk_stale "$lk_holder"; then
+        case $lk_holder in *' done') printf '%s\\n' "$lk_holder" > "$lk_lock.done" 2>/dev/null || : ;; esac
+        lk_break "$lk_holder"; continue
+      fi
     elif [ ! -e "$lk_lock" ]; then continue
     else
       lk_empty=$((lk_empty + 1))
@@ -140,12 +162,21 @@ lock() {
   done
   trap 'exit 1' HUP INT TERM
 }
+lk_held() {
+  lk_holder=
+  IFS= read -r lk_holder < "$lk_lock" 2>/dev/null || :
+  [ "$lk_holder" != "$lk_token" ] && [ -z "$lk_lost" ] || return 0
+  # A re-claim that times out lets the batch finish unlocked, rotation off (\`over\` emptied): its earlier rows are on disk,
+  # and failing now would queue them again.
+  lk_soft=1; lock "$lk_lock" "$lk_epoch" "$lk_batch" || { over=; lk_lost=1; }; lk_soft=
+}
 unlock() {
   lk_holder=
   IFS= read -r lk_holder < "$lk_lock" 2>/dev/null || :
   if [ "$lk_holder" = "$lk_token" ]; then
-    printf '%s done\\n' "$lk_token" > "$lk_lock"
-    rm -f "$lk_lock"
+    # The batch is on disk: a breaker moving the lock away meanwhile fails neither step, or the batch would be queued again.
+    printf '%s done\\n' "$lk_token" 2>/dev/null > "$lk_lock" || :
+    mv -f "$lk_lock" "$lk_lock.released" 2>/dev/null || :
   fi
 }`;
 
@@ -189,12 +220,14 @@ cap() {
   fi
   return 1
 }
+# The cap row of a moved file: debug.jsonl is a ring, its row at debug in the new debug.jsonl; any other file's is a warning.
 capped() {
+  if [ "$1" = debug.jsonl ]; then level=debug; into=debug.jsonl; else level=warning; into=warnings.jsonl; fi
   msg='level file exceeded ${PLUGIN_LOG_CAP_BYTES} bytes; moved aside'
   detail=$(printf '{"file":"%s"}' "$1")
   truncated=false
   while :; do
-    notice=$(printf '{"ts":"%s","plugin":"%s","level":"warning","event":"log-capped","msg":"%s","where":"src/plugin-log.ts#APPEND_SCRIPT"%s,"detail":%s}' "$ts" "$plugin" "$msg" "$session" "$detail")
+    notice=$(printf '{"ts":"%s","plugin":"%s","level":"%s","event":"log-capped","msg":"%s","where":"src/plugin-log.ts#APPEND_SCRIPT"%s,"detail":%s}' "$ts" "$plugin" "$level" "$msg" "$session" "$detail")
     # BSD wc pads its count with spaces, which would land in the row: arithmetic expansion drops them.
     bytes=$(printf '%s\\n' "$notice" | wc -c) || exit 1
     bytes=$((bytes))
@@ -202,11 +235,11 @@ capped() {
     if [ "$truncated" = false ]; then
       detail=$(printf '{"truncated":true,"bytes":%s}' "$bytes"); truncated=true
     else
-      [ -n "$msg" ] || fail "$dir/warnings.jsonl" 'cap warning metadata exceeds ${ROW_MAX_BYTES} bytes'
+      [ -n "$msg" ] || fail "$dir/$into" 'cap row metadata exceeds ${ROW_MAX_BYTES} bytes'
       msg=\${msg%?}
     fi
   done
-  printf '%s\\n' "$notice" >> "$dir/warnings.jsonl"
+  printf '%s\\n' "$notice" >> "$dir/$into"
 }
 while [ "$#" -gt 0 ]; do
   file=$1; row=$2; shift 2
@@ -214,8 +247,9 @@ while [ "$#" -gt 0 ]; do
   header=\${row%?}; header=\${header%?}; header=\${header%%,\\"detail\\":*}
   case "$header" in *',"session":'*) session=',"session":'\${header##*,\\"session\\":};; *) session=;; esac
   path=$dir/$file
+  lk_held
   if due "$file" && cap "$path"; then
-    if [ "$file" != warnings.jsonl ] && due warnings.jsonl && cap "$dir/warnings.jsonl"; then capped warnings.jsonl; fi
+    if [ "$file" != warnings.jsonl ] && [ "$file" != debug.jsonl ] && due warnings.jsonl && cap "$dir/warnings.jsonl"; then capped warnings.jsonl; fi
     capped "$file"
   fi
   printf '%s' "$row" >> "$path"
@@ -278,21 +312,32 @@ export const PLUGIN_LOG_SCREEN_STREAK = 3;
  */
 export type FlushResult = { held: number; lost: number; error?: string; screen?: string };
 
-/** The level files a batch writes that stat over the cap; warnings.jsonl too once any other is, since the cap row goes there. A failed stat is a file not over it. */
+/** The level files a batch writes that stat over the cap; warnings.jsonl too once any other but debug.jsonl is, since that cap row goes there. A failed stat is a file not over it. */
 async function overCap(io: PluginLogIo, dir: string, files: readonly string[]): Promise<string[]> {
   const over = async (file: string) => { try { return (await io.stat(`${dir}/${file}`)).size > PLUGIN_LOG_CAP_BYTES; } catch { /* Missing or unreadable: the shell has nothing to rotate. */ return false; } };
   const names = [...new Set(files)];
   const found: string[] = [];
   for (const file of names) if (await over(file)) found.push(file);
-  if (found.some((file) => file !== 'warnings.jsonl') && !names.includes('warnings.jsonl') && await over('warnings.jsonl')) found.push('warnings.jsonl');
+  if (found.some((file) => file !== 'warnings.jsonl' && file !== 'debug.jsonl') && !names.includes('warnings.jsonl') && await over('warnings.jsonl')) found.push('warnings.jsonl');
   return found;
 }
 
-/** Whether the lock reads this batch's token followed by `done`: the run was killed after its batch was written. */
+/**
+ * Whether the lock, the copy a writer breaking it kept in `.lock.done`, or the released lock (`.lock.released`) reads this
+ * batch's token followed by `done`: the run was killed after its batch was written. `.lock` is read first, since the
+ * copy is written before the break.
+ * shortcut: `.lock.done` and `.lock.released` are one slot each; a second writer killed at done and broken, or any
+ * writer's release, before this batch's JS reads its slot overwrites it, and the batch is queued again. Upgrade to
+ * per-batch files if duplicate rows show up.
+ */
 async function batchDone(io: PluginLogIo, dir: string, batch: AppendBatch): Promise<boolean> {
-  let text: string;
-  try { text = await io.read(`${dir}/.lock`); } catch { /* No lock: nothing says the batch landed. */ return false; }
-  return new RegExp(`^[0-9]+ ${batch.epoch} ${batch.id} done\\n?$`).test(text);
+  const done = new RegExp(`^[0-9]+ ${batch.epoch} ${batch.id} done\\n?$`);
+  for (const path of [`${dir}/.lock`, `${dir}/.lock.done`, `${dir}/.lock.released`]) {
+    let text: string;
+    try { text = await io.read(path); } catch { /* Absent: this one says nothing of the batch. */ continue; }
+    if (done.test(text)) return true;
+  }
+  return false;
 }
 
 /**
@@ -343,8 +388,9 @@ export class PluginLogQueue {
         } catch (error) { cause = error instanceof Error ? error.message : String(error); }
         if (cause === undefined) { written += chunk.length; this.failing = false; this.streak = 0; this.shown = false; continue; }
         aborted = runAborted(cause);
-        // Killed after its append: the lock still reads `{token} done`, so the batch is on disk and is not queued again.
-        if (aborted && batch !== undefined && await batchDone(io, dir, batch)) written += chunk.length;
+        // Killed after its append: the lock or one of its slots reads `{token} done`, so the batch is on disk, not queued again,
+        // and it re-arms the streak as a success does.
+        if (aborted && batch !== undefined && await batchDone(io, dir, batch)) { written += chunk.length; this.failing = false; this.streak = 0; this.shown = false; }
         break;
       }
       if (cause === undefined) return { held: this.rows.length, lost };

@@ -43,7 +43,7 @@ async function fakeSleep(then: string) {
 }
 
 describe('plugin log writer', () => {
-  it('an uncontended append execs only rm: every other step is a builtin or a fork', async () => {
+  it('an uncontended append execs only mv, its release: every other step is a builtin or a fork', async () => {
     const dir = await fresh();
     await writeFile(join(dir, 'info.jsonl'), row('zero'));
     const argv = appendArgv(dir, 'p', { epoch: nowEpoch(), id: 'b1', over: [] }, [row('one'), row('two', 'warning')]);
@@ -52,12 +52,13 @@ describe('plugin log writer', () => {
     expect(words.length).toBeGreaterThan(5);
     const execs: string[] = [];
     for (const word of words) if (/ is \//.test((await exec('/bin/sh', ['-c', 'command -V "$1" 2>&1 || :', 'sh', word])).stdout)) execs.push(word);
-    expect(execs, stderr).toEqual(['rm']);
-    expect(stderr.split('\n').filter((line) => /^\++\s*rm /.test(line))).toHaveLength(1);
-    expect(stderr.split('\n').filter((line) => /^\++\s*(date|cat|mkdir|mv|wc)\b/.test(line))).toEqual([]);
+    expect(execs, stderr).toEqual(['mv']);
+    expect(stderr.split('\n').filter((line) => /^\++\s*mv /.test(line))).toHaveLength(1);
+    expect(stderr.split('\n').filter((line) => /^\++\s*(date|cat|mkdir|rm|wc)\b/.test(line))).toEqual([]);
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['zero', 'one']);
     expect(await lines(join(dir, 'warnings.jsonl'))).toEqual(['two']);
     expect(await readdir(dir)).toEqual(expect.not.arrayContaining(['.lock']));
+    expect((await readFile(join(dir, '.lock.released'), 'utf8')).replace(/^[0-9]+ /, '')).toBe(`${argv[6]} b1 done\n`);
   });
 
   it('runs the writer in / for an absolute directory, the session directory for a relative one', async () => {
@@ -91,14 +92,15 @@ describe('plugin log writer', () => {
     queue.add(row('two'));
     expect(await queue.flush(real)).toEqual({ held: 0, lost: 0 });
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one', 'two']);
-    expect(await readdir(dir)).toEqual(['info.jsonl']);
+    // The next writer broke the dead holder's lock; a done token it broke is kept aside as the batch's proof.
+    expect((await readdir(dir)).sort()).toEqual(done ? ['.lock.done', '.lock.released', 'info.jsonl'] : ['.lock.released', 'info.jsonl']);
   });
 
   it('a real writer whose release exec never ran leaves its token done: the timed-out batch is not queued again', async () => {
     const dir = await fresh();
-    // An rm that never removes: the exec stall that kills the run after its append.
+    // An mv that never moves: the exec stall that kills the run after its append.
     const stalled = await fresh();
-    await writeFile(join(stalled, 'rm'), '#!/bin/sh\nexit 0\n'); await chmod(join(stalled, 'rm'), 0o755);
+    await writeFile(join(stalled, 'mv'), '#!/bin/sh\nexit 0\n'); await chmod(join(stalled, 'mv'), 0o755);
     const real = nodeIo({ path: stalled });
     let token = '';
     const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
@@ -108,6 +110,56 @@ describe('plugin log writer', () => {
     queue.add(row('two'));
     expect(await queue.flush(nodeIo())).toEqual({ held: 0, lost: 0 });
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one', 'two']);
+  });
+
+  it('a batch killed after its append is not queued again once another writer broke its done lock', async () => {
+    const dir = await fresh();
+    // An mv that never moves: the exec stall that kills the run after its append, its shell then gone.
+    const stalled = await fresh();
+    await writeFile(join(stalled, 'mv'), '#!/bin/sh\nexit 0\n'); await chmod(join(stalled, 'mv'), 0o755);
+    const real = nodeIo({ path: stalled });
+    const other = new PluginLogQueue(dir, 'p'); other.add(row('two'));
+    let second: unknown;
+    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const killed: PluginLogIo = { ...real, run: async (argv, cwd) => {
+      expect((await real.run(argv, cwd)).exitCode).toBe(0);
+      // Before the killed run's JS looks, another session's writer breaks the dead holder's lock and appends.
+      second = await other.flush(nodeIo());
+      throw new Error(TIMEOUT);
+    } };
+    expect(await queue.flush(killed)).toEqual({ held: 0, lost: 0 });
+    expect(second).toEqual({ held: 0, lost: 0 });
+    expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one', 'two']);
+  });
+
+  it('a batch whose run is aborted after its release is not queued again: its token reads done in .lock.released', async () => {
+    const dir = await fresh();
+    const real = nodeIo();
+    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const late: PluginLogIo = { ...real, run: async (argv, cwd) => { expect((await real.run(argv, cwd)).exitCode).toBe(0); throw new Error(TIMEOUT); } };
+    expect(await queue.flush(late)).toEqual({ held: 0, lost: 0 });
+    queue.add(row('two'));
+    expect(await queue.flush(real)).toEqual({ held: 0, lost: 0 });
+    expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one', 'two']);
+  });
+
+  it('an aborted batch the lock proves written re-arms the streak: the next failure reports its error again', async () => {
+    const dir = await fresh();
+    const dead = await deadPid();
+    const real = nodeIo();
+    const failing: PluginLogIo = { ...real, run: async () => { throw new Error('spawn denied'); } };
+    const killed: PluginLogIo = { ...real, run: async (argv, cwd) => {
+      expect((await real.run(argv, cwd)).exitCode).toBe(0);
+      await writeFile(join(dir, '.lock'), `${dead} ${argv[6]} ${argv[7]} done\n`);
+      throw new Error(TIMEOUT);
+    } };
+    const queue = new PluginLogQueue(dir, 'p');
+    queue.add(row('one'));
+    expect(await queue.flush(failing)).toEqual({ held: 1, lost: 0, error: 'spawn denied' });
+    expect(await queue.flush(killed)).toEqual({ held: 0, lost: 0 });
+    queue.add(row('two'));
+    expect(await queue.flush(failing)).toEqual({ held: 1, lost: 0, error: 'spawn denied' });
+    expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
   });
 
   it('a lock reading another batch done is no proof: the batch is queued again', async () => {
@@ -131,7 +183,72 @@ describe('plugin log writer', () => {
     expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 0, lost: 0 });
     expect(await sleep.slept()).toBe(sleeps);
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
-    expect(await readdir(dir)).toEqual(['info.jsonl']);
+    expect((await readdir(dir)).sort()).toEqual(['.lock.released', 'info.jsonl']);
+  });
+
+  it('writers flushing at once each land every row exactly once, whole, under the one lock', async () => {
+    const dir = await fresh();
+    const big = 'x'.repeat(3_900);
+    const writers = Array.from({ length: 8 }, (_, w) => {
+      const queue = new PluginLogQueue(dir, 'p');
+      for (let n = 0; n < 80; n += 1) queue.add(levelRow({ plugin: 'p', level: 'info', event: `w${w}-${n}`, msg: big, where: 'test' }, Date.parse('2026-12-01T10:00:00.000Z')));
+      return queue;
+    });
+    const results = await Promise.all(writers.map((queue) => queue.flush(nodeIo())));
+    expect(results).toEqual(writers.map(() => ({ held: 0, lost: 0 })));
+    const written = await lines(join(dir, 'info.jsonl'));
+    const expected = writers.flatMap((_, w) => Array.from({ length: 80 }, (__, n) => `w${w}-${n}`));
+    expect([...written].sort()).toEqual([...expected].sort());
+    // Each writer's rows keep their order: no batch is split or replayed.
+    for (let w = 0; w < writers.length; w += 1) expect(written.filter((event) => event.startsWith(`w${w}-`))).toEqual(expected.filter((event) => event.startsWith(`w${w}-`)));
+    // A writer that reads another's `{token} done` and finds its pid gone the next instant keeps that proof in `.lock.done`
+    // by design (a killed batch's JS may still read it), so the slot may stand; when it does, it holds a done token.
+    const names = (await readdir(dir)).sort();
+    expect(names.filter((name) => name !== '.lock.done')).toEqual(['.lock.released', 'info.jsonl']);
+    if (names.includes('.lock.done')) expect(await readFile(join(dir, '.lock.done'), 'utf8')).toMatch(/^[0-9]+ [0-9]+ [0-9a-z]+ done\n$/);
+  });
+
+  it('a writer whose lock another writer took mid-batch waits for that holder before its next row', async () => {
+    const dir = await fresh();
+    const lock = join(dir, '.lock');
+    await writeFile(join(dir, 'info.jsonl'), row('zero'));
+    // The rotation check's wc is the moment a racing breaker hands the lock to a live writer; that writer releases while this one waits.
+    const bin = await fresh();
+    await writeFile(join(bin, 'wc'), `#!/bin/sh\nprintf '%s %s b9\\n' ${process.pid} ${nowEpoch()} > '${lock}'\nexec /usr/bin/wc "$@"\n`);
+    await chmod(join(bin, 'wc'), 0o755);
+    const sleep = await fakeSleep(`/bin/rm -f '${lock}'`);
+    await writeFile(join(sleep.bin, 'wc'), await readFile(join(bin, 'wc'), 'utf8'));
+    await chmod(join(sleep.bin, 'wc'), 0o755);
+    const out = await nodeIo({ path: sleep.bin }).run(appendArgv(dir, 'p', { epoch: nowEpoch(), id: 'b1', over: ['info.jsonl'] }, [row('one'), row('two')]), '/');
+    expect([out.exitCode, out.stderr]).toEqual([0, '']);
+    expect(await sleep.slept()).toBe(1);
+    expect(await lines(join(dir, 'info.jsonl'))).toEqual(['zero', 'one', 'two']);
+    expect((await readdir(dir)).sort()).toEqual(['.lock.released', 'info.jsonl']);
+  });
+
+  it('a writer whose mid-batch re-claim times out appends the rest unlocked: no row is written twice', async () => {
+    const dir = await fresh();
+    const lock = join(dir, '.lock');
+    await writeFile(join(dir, 'info.jsonl'), row('zero'));
+    // The rotation check's wc hands the lock to a live writer that never lets go.
+    const sleep = await fakeSleep(':');
+    await writeFile(join(sleep.bin, 'wc'), `#!/bin/sh\nprintf '%s %s b9\\n' ${process.pid} ${nowEpoch()} > '${lock}'\nexec /usr/bin/wc "$@"\n`);
+    await chmod(join(sleep.bin, 'wc'), 0o755);
+    const out = await nodeIo({ path: sleep.bin }).run(appendArgv(dir, 'p', { epoch: nowEpoch(), id: 'b1', over: ['info.jsonl'] }, [row('one'), row('two')]), '/');
+    expect([out.exitCode, out.stderr]).toEqual([0, '']);
+    expect(await sleep.slept()).toBe(200);
+    expect(await lines(join(dir, 'info.jsonl'))).toEqual(['zero', 'one', 'two']);
+    expect([(await readdir(dir)).sort(), (await readFile(lock, 'utf8')).split(' ')[2]]).toEqual([['.lock', 'info.jsonl'], 'b9\n']);
+  });
+
+  it('a release whose mv fails after the append still counts the batch written', async () => {
+    const dir = await fresh();
+    const bin = await fresh();
+    await writeFile(join(bin, 'mv'), '#!/bin/sh\necho "mv: cannot stat" >&2\nexit 1\n');
+    await chmod(join(bin, 'mv'), 0o755);
+    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    expect(await queue.flush(nodeIo({ path: bin }))).toEqual({ held: 0, lost: 0 });
+    expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
   });
 
   it('a live holder exactly 30 s old is waited on, not broken', async () => {
@@ -163,7 +280,7 @@ describe('plugin log writer', () => {
     const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
     expect(await queue.flush(nodeIo())).toEqual({ held: 0, lost: 0 });
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
-    expect(await readdir(dir)).toEqual(['info.jsonl']);
+    expect((await readdir(dir)).sort()).toEqual(['.lock.released', 'info.jsonl']);
   });
 
   it('a v1 directory lock of a live pid is waited on', async () => {
@@ -173,6 +290,22 @@ describe('plugin log writer', () => {
     const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
     expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 0, lost: 0 });
     expect(await sleep.slept()).toBe(1);
+  });
+
+  it.each([
+    ['a live v1 writer', () => process.pid, 0, 25],
+    ['a dead v1 writer', deadPid, 0, 0],
+    ['a live v1 writer 31 s old', () => process.pid, 31, 0],
+  ])('a v1 directory lock whose token is renamed to the claim of %s is waited on while that claim is live, else broken', async (_name, claimer, age, sleeps) => {
+    const dir = await fresh();
+    await mkdir(join(dir, '.lock'));
+    await writeFile(join(dir, `.lock/pid.claim.${nowEpoch() - age}.${await claimer()}`), `${process.pid} ${nowEpoch()}\n`);
+    // The claimer finishes at the 25th wait round, past the 20 rounds an empty lock is given.
+    const sleep = await fakeSleep(`[ "$(wc -c < "\${0%/*}/calls")" -lt 25 ] || /bin/rm -rf '${join(dir, '.lock')}'`);
+    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 0, lost: 0 });
+    expect(await sleep.slept()).toBe(sleeps);
+    expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
   });
 
   it.each([
@@ -214,21 +347,30 @@ describe('plugin log writer', () => {
   });
 
   it.each([
-    ['one byte over the cap moves aside', PLUGIN_LOG_CAP_BYTES + 1, true],
-    ['exactly at the cap stays', PLUGIN_LOG_CAP_BYTES, false],
-  ])('rotation: a level file %s', async (_name, size, moved) => {
+    ['an info file one byte over the cap moves aside, its cap row a warning', 'info', PLUGIN_LOG_CAP_BYTES + 1, true],
+    ['an info file exactly at the cap stays', 'info', PLUGIN_LOG_CAP_BYTES, false],
+    ['a debug file one byte over the cap moves aside, its cap row at debug in the new debug.jsonl', 'debug', PLUGIN_LOG_CAP_BYTES + 1, true],
+  ] as const)('rotation: %s', async (_name, level, size, moved) => {
     const dir = await fresh();
-    await writeFile(join(dir, 'info.jsonl'), ''); await truncate(join(dir, 'info.jsonl'), size);
-    await writeFile(join(dir, 'info.jsonl.1'), 'gen1\n');
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const file = `${level}.jsonl`;
+    await writeFile(join(dir, file), ''); await truncate(join(dir, file), size);
+    await writeFile(join(dir, `${file}.1`), 'gen1\n');
+    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one', level));
     expect(await queue.flush(nodeIo())).toEqual({ held: 0, lost: 0 });
-    const names = (await readdir(dir)).sort();
+    const names = (await readdir(dir)).filter((name) => name !== '.lock.released').sort();
+    const capRow = (rowLevel: string) => ({ ts: '2026-12-01T10:00:00.000Z', plugin: 'p', level: rowLevel, event: 'log-capped', msg: `level file exceeded ${PLUGIN_LOG_CAP_BYTES} bytes; moved aside`, where: 'src/plugin-log.ts#APPEND_SCRIPT', session: 's1', detail: { file } });
     if (moved) {
-      expect(names).toEqual(['info.jsonl', 'info.jsonl.1', 'info.jsonl.2', 'warnings.jsonl']);
-      expect((await stat(join(dir, 'info.jsonl.1'))).size).toBe(size);
-      expect(await readFile(join(dir, 'info.jsonl.2'), 'utf8')).toBe('gen1\n');
-      expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
-      expect(JSON.parse(await readFile(join(dir, 'warnings.jsonl'), 'utf8'))).toEqual({ ts: '2026-12-01T10:00:00.000Z', plugin: 'p', level: 'warning', event: 'log-capped', msg: `level file exceeded ${PLUGIN_LOG_CAP_BYTES} bytes; moved aside`, where: 'src/plugin-log.ts#APPEND_SCRIPT', session: 's1', detail: { file: 'info.jsonl' } });
+      expect((await stat(join(dir, `${file}.1`))).size).toBe(size);
+      expect(await readFile(join(dir, `${file}.2`), 'utf8')).toBe('gen1\n');
+      if (level === 'debug') {
+        expect(names).toEqual(['debug.jsonl', 'debug.jsonl.1', 'debug.jsonl.2']);
+        const rows = (await readFile(join(dir, 'debug.jsonl'), 'utf8')).split('\n').filter(Boolean).map((text) => JSON.parse(text));
+        expect([rows[0], rows[1].event, rows.length]).toEqual([capRow('debug'), 'one', 2]);
+      } else {
+        expect(names).toEqual(['info.jsonl', 'info.jsonl.1', 'info.jsonl.2', 'warnings.jsonl']);
+        expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
+        expect(JSON.parse(await readFile(join(dir, 'warnings.jsonl'), 'utf8'))).toEqual(capRow('warning'));
+      }
     } else {
       expect(names).toEqual(['info.jsonl', 'info.jsonl.1']);
       expect((await stat(join(dir, 'info.jsonl'))).size).toBe(size + row('one').length);

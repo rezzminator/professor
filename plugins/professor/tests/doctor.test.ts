@@ -11,7 +11,7 @@ const SINCE = '2026-11-30T12:00:00Z';
 const GRAMMAR = /^(ok|WARN|FAIL) [a-z0-9][a-z0-9.-]*: .+$/;
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) { chmodSync(root, 0o700); rmSync(root, { recursive: true, force: true }); } });
+afterEach(() => { for (const root of roots.splice(0)) { spawnSync('chmod', ['-R', 'u+rwx', root]); rmSync(root, { recursive: true, force: true }); } });
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'professor-doctor-'));
@@ -24,7 +24,8 @@ function fixture() {
 }
 
 function doctor(env: Record<string, string>, args: string[] = ['--since', SINCE]) {
-  const out = spawnSync('/bin/sh', [DOCTOR, ...args], { cwd: PLUGIN_ROOT, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, ...env } });
+  // pfm kills a doctor at 30 s; this bound turns a blocked doctor into a failed test.
+  const out = spawnSync('/bin/sh', [DOCTOR, ...args], { cwd: PLUGIN_ROOT, encoding: 'utf8', timeout: 25_000, env: { PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, ...env } });
   const lines = out.stdout.split('\n').filter((line) => line !== '');
   for (const line of lines) expect(line, `${DOCTOR} printed a line outside the grammar`).toMatch(GRAMMAR);
   return { code: out.status, lines, stderr: out.stderr };
@@ -96,6 +97,52 @@ suite('libexec/doctor', () => {
     ]);
   });
 
+  it('reads no lock token through a FIFO: a pid entry that is no regular file is flagged, and the doctor goes on', () => {
+    const { root, home, dir } = fixture();
+    mkdirSync(join(dir, '.lock'), { recursive: true });
+    expect(spawnSync('mkfifo', [join(dir, '.lock', 'pid')]).status).toBe(0);
+    const out = doctor({ PLUGIN_LOG_DIR: root, HOME: home });
+    expect([out.code, out.lines.filter((line) => line.includes(' lock: '))]).toEqual([0, [
+      `WARN lock: could not read ${dir}/.lock/pid: not a readable file — fix: rm -rf ${dir}/.lock`,
+    ]]);
+  }, 30_000);
+
+  it('turns a warning awk writes on stderr while scanning into a WARN line of its own, the grammar kept', () => {
+    const { root, home, dir } = fixture();
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'errors.jsonl'), row('2026-12-01T10:00:00.000Z', 'hook-error', 'x'));
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    const awk = spawnSync('/bin/sh', ['-c', 'command -v awk'], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(join(bin, 'awk'), `#!/bin/sh\necho 'awk: warning: odd escape' >&2\nexec ${awk} "$@"\n`, { mode: 0o755 });
+    expect(doctor({ PLUGIN_LOG_DIR: root, HOME: home, PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}` }).lines.filter((line) => line.includes(' errors: '))).toEqual([
+      `WARN errors: 1 hook-error rows since ${SINCE}, last 2026-12-01T10:00:00Z: x`,
+      `WARN errors: awk warned while reading ${dir}/errors.jsonl: awk: warning: odd escape`,
+    ]);
+  });
+
+  it('says each check over the log folder could not look when no PLUGIN_LOG_DIR and no HOME resolve one', () => {
+    const shared = (lines: string[]) => lines.filter((line) => /^\S+ (log-dir|errors|warnings|lock|log-size): /.test(line));
+    const blind = 'could not look: no PLUGIN_LOG_DIR and no HOME, so no log folder';
+    expect(shared(doctor({}).lines)).toEqual([
+      'FAIL log-dir: no PLUGIN_LOG_DIR and no HOME: the plugin has no log folder — fix: set PLUGIN_LOG_DIR or HOME for Claude Code',
+      `WARN errors: ${blind}`,
+      `WARN warnings: ${blind}`,
+      `WARN lock: ${blind}`,
+      `WARN log-size: ${blind}`,
+    ]);
+    const f = fixture();
+    mkdirSync(f.dir, 0o300);
+    const unread = `could not look: ${f.dir} is not readable and searchable`;
+    expect(shared(doctor({ PLUGIN_LOG_DIR: f.root, HOME: f.home }).lines)).toEqual([
+      `FAIL log-dir: ${f.dir} is not readable and searchable: no row is written — fix: chmod u+rwx ${f.dir}`,
+      `WARN errors: ${unread}`,
+      `WARN warnings: ${unread}`,
+      `WARN lock: ${unread}`,
+      `WARN log-size: ${unread}`,
+    ]);
+  });
+
   it.each([
     ['an absent log folder', (f: ReturnType<typeof fixture>) => ({ PLUGIN_LOG_DIR: f.root, HOME: f.home }), (f: ReturnType<typeof fixture>) => `ok log-dir: ${f.dir} absent: no rows yet`],
     ['no PLUGIN_LOG_DIR and no HOME', () => ({}), () => 'FAIL log-dir: no PLUGIN_LOG_DIR and no HOME: the plugin has no log folder — fix: set PLUGIN_LOG_DIR or HOME for Claude Code'],
@@ -134,13 +181,14 @@ suite('libexec/doctor', () => {
     expect([out.code, out.lines, out.stderr.split('\n')[0]]).toEqual([2, [], cause]);
   });
 
-  it('reads two full 20 MiB level files within the 20-second budget and flags their size', () => {
+  it('reads two full 20 MiB level files within the 20-second budget and flags their size, a full debug ring not', () => {
     const { root, home, dir } = fixture();
     mkdirSync(dir);
     const line = row('2026-12-01T10:00:00.000Z', 'hook-threw', `request failed: ${'x'.repeat(300)}`);
     const full = line.repeat(Math.floor(20_000_000 / line.length));
     writeFileSync(join(dir, 'errors.jsonl'), full);
     writeFileSync(join(dir, 'errors.jsonl.1'), full);
+    writeFileSync(join(dir, 'debug.jsonl'), full);
     const started = Date.now();
     const out = doctor({ PLUGIN_LOG_DIR: root, HOME: home });
     const took = Date.now() - started;

@@ -53,6 +53,9 @@ say() {
   else printf '%s %s: %s\n' "$st" "$name" "$text"; fi | tr -d '\000-\011\013-\037\177'
 }
 
+# A check over the log folder when none resolves or it cannot be read ($LOG_LOOK): it could not look, so it never reads ok.
+no_log_dir() { say WARN "$1" "could not look: $LOG_LOOK"; }
+
 count_lines() { if [ -z "$1" ]; then echo 0; else printf '%s\n' "$1" | awk 'END { print NR }'; fi; }
 first_line() { printf '%s\n' "$1" | awk 'NR == 1 { print; exit }'; }
 
@@ -113,7 +116,8 @@ END {
     ev = names[i]
     if (level == "warnings" && !(ev in status)) { other += count[ev]; continue }
     st = (ev in status) ? status[ev] : "WARN"
-    msg = jstr(row[ev], "msg"); if (length(msg) > 200) msg = substr(msg, 1, 200)
+    msg = jstr(row[ev], "msg"); p = index(msg, " — fix: "); if (p > 0) msg = substr(msg, 1, p - 1)
+    if (length(msg) > 200) msg = substr(msg, 1, 200)
     line = st " " level ": " count[ev] " " ev " rows since " since ", last " last[ev] "Z: " msg
     if (fix[ev] != "") line = line " — fix: " fix[ev]
     print line; shown++
@@ -141,7 +145,12 @@ check_level() {
     say WARN "$level" "could not read${files}: $(first_line "$out")"
     return
   fi
-  printf '%s\n' "$out" | tr -d '\000-\011\013-\037\177'
+  # The scan's own lines open `{status} {level}: `; any other line is what awk wrote on stderr, shown as one WARN line.
+  printf '%s\n' "$out" | tr -d '\000-\011\013-\037\177' | awk -v level="$level" -v files="${files# }" '
+    $0 == "" { next }
+    index($0, "ok " level ": ") == 1 || index($0, "WARN " level ": ") == 1 || index($0, "FAIL " level ": ") == 1 { print; next }
+    !warned { warned = $0 }
+    END { if (warned != "") print "WARN " level ": awk warned while reading " files ": " substr(warned, 1, 200) }'
 }
 
 # One lock: a writer v2 file (`{pid} {epoch} {batch}[ done]`) or the old writer's directory with its `pid` file.
@@ -149,7 +158,9 @@ check_lock() {
   lock=$1
   if [ -d "$lock" ]; then
     rmcmd="rm -rf $lock"; token=''
-    [ -r "$lock/pid" ] && IFS= read -r token < "$lock/pid"
+    # Only a regular file is read: a FIFO would block the doctor until pfm kills it.
+    if [ -f "$lock/pid" ] && [ -r "$lock/pid" ]; then IFS= read -r token < "$lock/pid" || :
+    elif [ -e "$lock/pid" ]; then say WARN lock "could not read $lock/pid: not a readable file" "$rmcmd"; return; fi
   elif [ -f "$lock" ]; then
     rmcmd="rm -f $lock"; token=''
     if [ ! -r "$lock" ]; then say WARN lock "could not read $lock: not readable" "$rmcmd"; return; fi
@@ -171,10 +182,9 @@ check_lock() {
   else say ok lock "$lock held by live pid $pid since $at"; fi
 }
 
-# Leftover stage (`.lock.{pid}`) and broken (`.lock.dead.{pid}`) entries of dead writers.
+# Leftover stage (`.lock.{pid}`) and broken (`.lock.dead.{pid}`) entries of dead writers, among the paths given.
 check_lock_leftovers() {
-  base=$1
-  for left in "$base".[0-9]* "$base".dead.[0-9]*; do
+  for left do
     [ -e "$left" ] || continue
     pid=${left##*.}
     if is_pid "$pid" && alive "$pid"; then continue; fi
@@ -182,18 +192,26 @@ check_lock_leftovers() {
   done
 }
 
+# `$LOG_DIR/.lock`, then each PLUGIN_LOCKS glob, expanded under the log folder (its own path kept whole), with their leftovers.
 check_locks() {
   locks=0
-  for lock in "$LOG_DIR/.lock" $PLUGIN_LOCKS_EXPANDED; do
-    [ -e "$lock" ] || [ -d "$lock" ] || { check_lock_leftovers "$lock"; continue; }
-    locks=$((locks + 1)); check_lock "$lock"; check_lock_leftovers "$lock"
+  set -f; set -- .lock $PLUGIN_LOCKS; set +f
+  for g do
+    # shellcheck disable=SC2086
+    for lock in "$LOG_DIR"/$g; do
+      [ -e "$lock" ] || [ -d "$lock" ] || continue
+      locks=$((locks + 1)); check_lock "$lock"
+    done
+    # shellcheck disable=SC2086
+    check_lock_leftovers "$LOG_DIR"/$g.[0-9]* "$LOG_DIR"/$g.dead.[0-9]*
   done
   [ "$locks" -gt 0 ] || say ok lock "no lock held in $LOG_DIR"
 }
 
+# debug.jsonl is a ring: it fills to the cap and moves aside by design, so its size is no finding.
 check_sizes() {
   big=0; seen=0
-  for f in "$LOG_DIR"/errors.jsonl "$LOG_DIR"/warnings.jsonl "$LOG_DIR"/info.jsonl "$LOG_DIR"/debug.jsonl; do
+  for f in "$LOG_DIR"/errors.jsonl "$LOG_DIR"/warnings.jsonl "$LOG_DIR"/info.jsonl; do
     [ -f "$f" ] || continue
     seen=$((seen + 1))
     if ! size=$(wc -c < "$f" 2>/dev/null); then say WARN log-size "could not read the size of $f"; big=1; continue; fi
@@ -209,16 +227,18 @@ main() {
   if [ -n "${PLUGIN_LOG_DIR:-}" ]; then LOG_DIR="${PLUGIN_LOG_DIR%/}/$PLUGIN"; else LOG_DIR=$(plugin_log_fallback); fi
   if [ -z "$LOG_DIR" ]; then
     say FAIL log-dir 'no PLUGIN_LOG_DIR and no HOME: the plugin has no log folder' 'set PLUGIN_LOG_DIR or HOME for Claude Code'
-    LOG_DIR=/nonexistent-log-dir
   elif [ ! -e "$LOG_DIR" ]; then say ok log-dir "$LOG_DIR absent: no rows yet"
   elif [ ! -d "$LOG_DIR" ]; then say FAIL log-dir "$LOG_DIR is not a directory: no row is written" "move it aside: mv $LOG_DIR $LOG_DIR.bad"
   elif [ ! -w "$LOG_DIR" ]; then say FAIL log-dir "$LOG_DIR is not writable: no row is written" "chmod u+w $LOG_DIR"
+  elif [ ! -r "$LOG_DIR" ] || [ ! -x "$LOG_DIR" ]; then say FAIL log-dir "$LOG_DIR is not readable and searchable: no row is written" "chmod u+rwx $LOG_DIR"
   else say ok log-dir "$LOG_DIR writable"; fi
 
+  LOG_LOOK=''
+  if [ -z "$LOG_DIR" ]; then LOG_LOOK='no PLUGIN_LOG_DIR and no HOME, so no log folder'
+  elif [ -d "$LOG_DIR" ] && { [ ! -r "$LOG_DIR" ] || [ ! -x "$LOG_DIR" ]; }; then LOG_LOOK="$LOG_DIR is not readable and searchable"; fi
+  if [ -n "$LOG_LOOK" ]; then no_log_dir errors; no_log_dir warnings; no_log_dir lock; no_log_dir log-size; plugin_checks; return; fi
   check_level errors
   check_level warnings
-  PLUGIN_LOCKS_EXPANDED=''
-  for g in $PLUGIN_LOCKS; do PLUGIN_LOCKS_EXPANDED="$PLUGIN_LOCKS_EXPANDED $LOG_DIR/$g"; done
   if [ -d "$LOG_DIR" ]; then check_locks; check_sizes
   else say ok lock 'no log folder, so no lock'; say ok log-size 'no log folder, so no level file'; fi
   plugin_checks

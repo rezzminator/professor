@@ -32,7 +32,12 @@ function doctor(env: Record<string, string>, args: string[] = ['--since', SINCE]
 }
 
 const row = (ts: string, event: string, msg: string) => `${JSON.stringify({ ts, plugin: 'professor', level: 'x', event, msg, where: 'w' })}\n`;
-const deadPid = () => spawnSync('/bin/true').pid!;
+// A pid that just exited: node itself, since /bin/true is missing on macOS.
+const deadPid = () => {
+  const { pid, error } = spawnSync(process.execPath, ['-e', '']);
+  if (error || !pid) throw new Error(`could not spawn ${process.execPath} for a dead pid: ${error}`);
+  return pid;
+};
 const iso = (epoch: number) => new Date(epoch * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const tail = (home: string) => [
   'ok runtime: /bin/sh runs the log writer',

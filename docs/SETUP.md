@@ -36,7 +36,7 @@ Run inside your target project after `pfm init`. The command scaffolds project t
 cd /path/to/your-project
 pfm init .
 claude
-# Tell Claude: follow the printed blueprint docs/SETUP.md § Install interview.
+# Then type /pfm init: it conducts the Install interview below.
 ```
 
 `pfm init` prints the exact permanent blueprint `docs/SETUP.md` path to follow. Keep that clone: updates and template diffs read it.
@@ -49,7 +49,7 @@ Claude runs Phase 1 (questions), Phase 2 (local adaptation), then Phase 3 (smoke
 
 ## Install interview
 
-This section is the runnable handoff from `pfm init`; no install slash command exists. Work only in the target project. The blueprint clone is read-only input.
+This section is the runnable handoff from `pfm init`; `/pfm init` runs it. Work only in the target project. The blueprint clone is read-only input.
 
 1. Read this file and `docs/PLACEHOLDERS.md` from the blueprint path printed by `pfm init`. Conduct every applicable Phase 1 question below and show the complete local write plan. Wait for the user to type **"go"**.
 2. Write `.professor/manifest.json` with the confirmed answers in its `interview` object, including `blueprint_clone_path`, roster, tool commands, ports, compliance answers, and engine choices — `pfm init` writes only `.professor/baseline.json`, so the interview creates `manifest.json` in the format Phase 2 step 10 shows; on a re-run, preserve every field outside `interview` and `tokens`. `manifest.json` is the user-owned install record; `.professor/baseline.json` remains pfm-owned provenance. Beside `interview`, write a `tokens` object: one key per registered install-time token of `docs/PLACEHOLDERS.md` that has one project-wide value, named without braces (`"PROJECT_NAME"`), its value a JSON string (multi-line allowed). A per-roster-entry token — `{PROJECT}`, `{PROJECT_ROLE}`, `{PROJECT_PKG_MGR}` and the other roster-entry tokens — goes into `tokens` only in a single-project install; in a multi-project install it has one value per entry and stays for step 3. Lowercase `{project}` and every token under `docs/PLACEHOLDERS.md` § Runtime metavariables stay literal and never go into `tokens`. Then run `pfm init --render`. It validates every key before writing anything (`INVALID <key>: <reason>` exits `1` with nothing written: correct the manifest and run it again), renders each pinned file still exactly as `pfm init` scaffolded it (`RENDERED <local> (<n> substitutions)`, otherwise `SKIP <local>: <reason>`), and names every file still carrying an install-time token as `LEFT <local>: {TOKEN} ...`. These files are now the project's source of truth; do not regenerate them from templates or rewrite `.professor/baseline.json`. Files skipped by `pfm init` as `CONFLICT` stay unpinned and unchanged unless the user explicitly includes them in the plan. A file `pfm init` prints as `SKIPPED <cause>` (an entry it could not inspect, read, write or hash) stays unpinned and reads `NEW` in the report; every other file deploys and pins, and `pfm init` exits `1` naming the count.

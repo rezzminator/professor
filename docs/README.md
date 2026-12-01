@@ -67,8 +67,7 @@ git clone --branch vX.Y.Z https://github.com/rezzminator/professor.git /path/to/
 cd /path/to/your-project
 pfm init .
 claude
-> Read /path/to/professor/docs/SETUP.md and follow its Install interview.
-> Conduct the interview before touching any files.
+> /pfm init
 ```
 
 > Replace `/path/to/professor` with a permanent clone path, conventionally `~/.professor`. Keep it: installed machine-global callers execute the engine in this clone, and `pfm update` updates the same authority in place.

@@ -73,7 +73,7 @@ func TestWatchLaunchNeverReportsAnUnresponsiveServerDead(t *testing.T) {
 	if got, want := rooted(
 		t,
 		fmt.Sprintf("%q", warnings),
-	), "[\"pfm could not read hung probe's launch pane (read the launch pane on socket \\\"cc-hung-1-1\\\": exit status 1\\ntmux server did not answer within 2s: {root}/001/cc-hung-1-1); its server is unresponsive: whether it is up is unknown — tmux -L cc-hung-1-1 attach -t cc-hung-1-1\" \"remain-on-exit stayed on for cc-hung-1-1 (exit status 1): when the chat ends its dead pane stays — tmux -L cc-hung-1-1 kill-server clears it\"]"; got != want {
+	), "[\"pfm could not read hung probe's launch pane (read the launch pane on socket \\\"cc-hung-1-1\\\": exit status 1\\ntmux server did not answer within 2s: {root}/001/cc-hung-1-1); its server is unresponsive: whether it is up is unknown — tmux -L cc-hung-1-1 attach -t cc-hung-1-1\" \"remain-on-exit stayed on for cc-hung-1-1 (exit status 1: hung tmux fake: unexpected -S {root}/001/cc-hung-1-1 set-option -p -t cc-hung-1-1: -u remain-on-exit): when the chat ends its dead pane stays — tmux -L cc-hung-1-1 kill-server clears it\"]"; got != want {
 		t.Errorf("watchLaunch() warnings = %q, want %q", got, want)
 	}
 }

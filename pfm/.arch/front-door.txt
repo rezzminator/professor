@@ -51,7 +51,7 @@ internal/testjail 19
 internal/themecmd 3
 internal/themesync 28
 internal/tokens 17
-internal/transcript 14
+internal/transcript 13
 internal/transcript/digest 7
 internal/ui 43
 internal/update 10

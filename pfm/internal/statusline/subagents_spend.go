@@ -113,6 +113,14 @@ func (scan *spendScan) record(messageID, requestID, model string, usage *transcr
 		seen.At = timestamp[0]
 	}
 	if key := transcript.ResponseKey(messageID, requestID, "", ""); key != "" {
+		// Claude Code re-appends the last reply after a compaction under its
+		// key with every counter zeroed (its cache_creation breakdown still
+		// filled, so the zero is read off the counters, never off Billed): it
+		// is no response of its own, and must not erase the real one counted.
+		zeroed := usage.Input+usage.Output+usage.CacheRead+usage.CacheCreation == 0 && len(usage.Iterations) == 0
+		if _, held := scan.Responses[key]; held && zeroed {
+			return
+		}
 		scan.Responses[key] = seen
 		return
 	}

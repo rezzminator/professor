@@ -399,17 +399,27 @@ func TestRenderUsesPostCompactFloorEstimateInsteadOfStaleSelfReport(t *testing.T
 			renderPostCompactEstimate(t, model)
 		})
 	}
+	// Claude Code re-appends the last reply after the boundary, same
+	// message.id, usage zeroed: the gauge keeps its estimate, never shows 0.
+	t.Run("reply replayed after the boundary", func(t *testing.T) {
+		renderPostCompactEstimate(t, "claude-opus-4-1",
+			`{"type":"assistant","isSidechain":false,"message":{"id":"msg_reply","model":"claude-opus-4-1",`+
+				`"usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}}}`)
+	})
 }
 
-func renderPostCompactEstimate(t *testing.T, model string) {
+// renderPostCompactEstimate renders a transcript compacted after one reply,
+// replayed lines appended after the boundary, and asserts the whole line.
+func renderPostCompactEstimate(t *testing.T, model string, replayed ...string) {
 	t.Helper()
 	root := t.TempDir()
 	transcriptPath := filepath.Join(root, "session.jsonl")
-	transcriptBody := strings.Join([]string{
-		`{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-4-1","usage":{"input_tokens":1000,"cache_read_input_tokens":699000,"cache_creation_input_tokens":0,"output_tokens":1000}}}`,
+	transcriptLines := append([]string{
+		`{"type":"assistant","isSidechain":false,"message":{"id":"msg_reply","model":"claude-opus-4-1",` +
+			`"usage":{"input_tokens":1000,"cache_read_input_tokens":699000,"cache_creation_input_tokens":0,"output_tokens":1000}}}`,
 		`{"type":"system","subtype":"compact_boundary","compactMetadata":{"postTokens":150000}}`,
-		"",
-	}, "\n")
+	}, replayed...)
+	transcriptBody := strings.Join(append(transcriptLines, ""), "\n")
 	if err := os.WriteFile(transcriptPath, []byte(transcriptBody), 0o600); err != nil {
 		t.Fatal(err)
 	}

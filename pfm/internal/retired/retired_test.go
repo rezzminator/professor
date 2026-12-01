@@ -112,6 +112,10 @@ func TestParse(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("ParseLists(full) = %+v, %v; want %+v, nil", got, err, want)
 	}
+	retiredIDs := []string{"old-pet@professor", "old-pet@inline", "old-effort@professor"}
+	if ids := got.ClaudePluginsRetired(); !reflect.DeepEqual(ids, retiredIDs) {
+		t.Fatalf("ClaudePluginsRetired() = %q, want %q", ids, retiredIDs)
+	}
 
 	for _, test := range []struct{ name, raw, want string }{
 		{"unknown key", `{"name": []}`, `decode: json: unknown field "name"`},
@@ -142,6 +146,10 @@ func TestParse(t *testing.T) {
 		{
 			"plugin id without a marketplace", `{"claudePlugins": {"new-effort": ["old-effort"]}}`,
 			`claudePlugins["new-effort"][0]: want a name@marketplace id, got "old-effort"`,
+		},
+		{
+			"successor-retired plugin with a path", `{"claudePlugins": {"new-effort": ["../old-effort@professor"]}}`,
+			`claudePlugins["new-effort"][0]: want a name@marketplace id, got "../old-effort@professor"`,
 		},
 		{
 			"removed plugin without a marketplace", `{"claudePlugins": {"(none)": ["old-pet"]}}`,

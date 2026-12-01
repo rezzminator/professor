@@ -234,6 +234,9 @@
   "hookBinaries": [],
   "hookShimHints": [],
   "claudePlugins": {
+    "auto-effort": [
+      "auto-effort-control@professor"
+    ],
     "cache-live-control": [
       "cache-keepwarm@professor"
     ],

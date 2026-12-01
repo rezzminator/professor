@@ -21,7 +21,7 @@ func loadRetiredLists(stdout io.Writer, home string) (retired.Lists, int) {
 }
 
 // printRetiredClaudePluginsDoctor warns once per plugin the retired lists
-// retired with no successor (ids) that still leaves a trace in the Claude store
+// retire (ids, retired.Lists ClaudePluginsRetired) that still leaves a trace in the Claude store
 // of home or one of dirs (installer.RetiredClaudePluginGaps), naming each and
 // pfm install as the repair, or one build still plans, which install keeps; a
 // record it cannot read is one failure. An unread marketplace list judges by

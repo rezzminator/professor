@@ -4,8 +4,9 @@
 // cells, the pulse's scale and where an amount changes colour. This file
 // builds the command, refuses an answer of another contract with what to do
 // and one of another shape by the field that is wrong, and holds what was last
-// learnt between calls.
+// learnt between calls, and names how a call that threw ended.
 
+import { runAborted } from './plugin-log';
 import { cells, clean } from './text';
 
 /**
@@ -75,16 +76,39 @@ export type DoorLook = {
 export type DoorAnswer = { at: number; agents: DoorFacts[]; look: DoorLook };
 export type DoorResult = { exitCode: number; stdout: string; stderr: string };
 
+/** Where `pfm install` links pfm under HOME (pfm/internal/installer): a hook's PATH can lack that folder. */
+export const DOOR_PFM_HOME_PATH = '.local/bin/pfm';
+
+/** The programs a door call tries, in order: pfm by PATH, then where `pfm install` links it, when HOME is known. */
+export function doorPrograms(home: string | undefined): string[] {
+  return home ? ['pfm', `${home.replace(/\/+$/, '')}/${DOOR_PFM_HOME_PATH}`] : ['pfm'];
+}
+
+/**
+ * How a door call that threw ended, from the engine's words `said`, the plugin's name already cut, having tried
+ * `programs`: `missing` none of them exists; `slow` it ran past DOOR_TIMEOUT_MS, as on a stalled host; `dropped` the
+ * engine abandoned it with its hook dispatch, which failed at nothing; `failed` any other cause, said as it came.
+ */
+export function doorThrown(said: string, programs: readonly string[]): { kind: 'missing' | 'slow' | 'dropped' | 'failed'; cause: string } {
+  // Claude Code words a command that cannot start `<plugin>: $.process.run(pfm) failed: ENOENT`, with no code.
+  if (/\bENOENT\b/.test(said)) return { kind: 'missing', cause: `not ${programs.map((program) => (program === 'pfm' ? 'on PATH' : `at ${program}`)).join(' or ')}` };
+  if (/ aborted: still running after \d+ms$/.test(said)) return { kind: 'slow', cause: `no answer within ${DOOR_TIMEOUT_MS / 1000} s` };
+  if (runAborted(said)) return { kind: 'dropped', cause: said };
+  return { kind: 'failed', cause: said };
+}
+
 /** What opens pfm's own line naming why the command failed. */
 const DOOR_CAUSE = 'pfm statusline --agents: ';
+/** A pfm built before `statusline --agents` existed refuses the flag with this line. */
+const DOOR_NO_AGENTS_FLAG = 'flag provided but not defined: -agents';
 
 /**
  * The command that asks pfm for the agents `asks` of the session whose transcript is `transcript`, running or not:
  * each as `id=model`, so pfm names the model of an agent whose transcript names none yet, or as its id alone when the
  * engine names no model or one holding the `=` the argument splits at.
  */
-export function doorArgv(transcript: string, asks: readonly DoorAsk[]): string[] {
-  return ['pfm', 'statusline', '--agents', transcript, ...asks.map(({ id, model }) => (model === '' || model.includes('=') ? id : `${id}=${model}`))];
+export function doorArgv(transcript: string, asks: readonly DoorAsk[], program = 'pfm'): string[] {
+  return [program, 'statusline', '--agents', transcript, ...asks.map(({ id, model }) => (model === '' || model.includes('=') ? id : `${id}=${model}`))];
 }
 
 type Json = Record<string, unknown>;
@@ -215,6 +239,7 @@ export function readDoorAnswer(result: DoorResult): DoorAnswer {
   if (result.exitCode !== 0) {
     // pfm's own cause line, else its first word: a warning printed before the failure is not its cause.
     const lines = result.stderr.split('\n').map(clean).filter((line) => line !== '');
+    if (lines.includes(DOOR_NO_AGENTS_FLAG)) throw new Error(DOOR_PFM_OLDER);
     const said = lines.find((line) => line.startsWith(DOOR_CAUSE)) ?? lines[0] ?? '';
     throw new Error(said === '' ? `pfm exited ${result.exitCode} without a word` : said.replace(DOOR_CAUSE, ''));
   }

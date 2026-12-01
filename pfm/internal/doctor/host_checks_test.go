@@ -135,7 +135,7 @@ func TestHostChecksDoctorTallies(t *testing.T) {
 				}
 			}
 			dependencies := testDependencies()
-			dependencies.Runner = healthyDoctorRunner()
+			dependencies.Runner = healthyDoctorRunner(runtime.Paths.Home)
 			dependencies.Clock = clock.NewFake(now)
 			var stdout, stderr bytes.Buffer
 			code := Run(nil, &stdout, &stderr, runtime, dependencies)

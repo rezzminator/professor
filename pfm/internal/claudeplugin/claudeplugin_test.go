@@ -24,14 +24,18 @@ func TestReadInstallsKeepsAnEntryWithAMalformedInstallPath(t *testing.T) {
 	dir := t.TempDir()
 	writeFixture(t, filepath.Join(dir, "plugins", "installed_plugins.json"), `{"version":2,"plugins":{`+
 		`"broken@x":[{"scope":"user","installPath":7,"version":"1.0.0"}],`+
-		`"kept@y":[{"scope":"project","projectPath":"/work","installPath":"/cache/kept","version":"2.0.0"}]}}`)
+		`"kept@y":[{"scope":"project","projectPath":"/work","installPath":"/cache/kept","version":"2.0.0",`+
+		`"installedAt":"2026-10-28T02:29:47.719Z","lastUpdated":"2026-12-01T04:47:01.154Z"}]}}`)
 	got, err := ReadInstalls(dir)
 	if err != nil {
 		t.Fatalf("ReadInstalls = %v, want the record kept", err)
 	}
 	want := map[string][]Install{
 		"broken@x": {{Scope: "user", Version: "1.0.0"}},
-		"kept@y":   {{Scope: "project", ProjectPath: "/work", InstallPath: "/cache/kept", Version: "2.0.0"}},
+		"kept@y": {{
+			Scope: "project", ProjectPath: "/work", InstallPath: "/cache/kept", Version: "2.0.0",
+			InstalledAt: "2026-10-28T02:29:47.719Z", LastUpdated: "2026-12-01T04:47:01.154Z",
+		}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("records = %+v, want %+v", got, want)

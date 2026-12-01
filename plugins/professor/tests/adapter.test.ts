@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { execFile } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 import { register } from '../plugins/professor/hooks/professor.ts';
 import type { RowAgent } from '../plugins/professor/src/row.ts';
 import { plain } from '../plugins/professor/src/text.ts';
@@ -23,21 +27,28 @@ const UNANSWERED = ' ▱▱▱▱▱▱▱▱ ······   +4.5K  17% 171.9K/1
 const ANSWERED = '1/3 ▰▱▱▱▱▱▱▱ ••••••   +4.5K  17% 171.9K/1.0M │ planner │ ◆ Opus 9·▰▰ medium │ running 12m04s │ Σ $3.41 · 2.0M in · 24.3K out · 57 tools │ 💾5m✓3m08s 94% │ 2 errors │ ⟲1 │ Map the parser › Reading lexer.go';
 const refused = (cause: string) => ` ▱▱▱▱▱▱▱▱ ······   +4.5K  17% 171.9K/1.0M │ planner │ medium │ running 12m04s │ $0.46 own │ 💾5m✓3m08s ?% │ pfm ✗ ${cause} │ Map the parser › Reading lexer.go`;
 
-async function until(what: string, met: () => boolean): Promise<void> {
-  for (let turn = 0; turn < 200; turn += 1) {
+const homes: string[] = [];
+afterEach(async () => { await Promise.all(homes.splice(0).map((home) => rm(home, { recursive: true, force: true }))); });
+
+/** Polls `met`, each turn after pending callbacks; `ms` bounds a wait on a real child process. */
+async function until(what: string, met: () => boolean, ms = 0): Promise<void> {
+  const end = Date.now() + ms;
+  for (let turn = 0; turn < 200 || Date.now() < end; turn += 1) {
     if (met()) return;
     await new Promise((resolve) => setImmediate(resolve));
   }
   throw new Error(`never happened: ${what}`);
 }
 
-function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER)) {
+function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), home = '/u', cwdGone = false) {
   const hooks = new Map<string, Hook>();
   const catches = new Map<string, Hook>();
   const filters: Record<string, unknown> = {};
   const screen: string[] = [];
   const doorRuns: string[][] = [];
   const logRuns: string[][] = [];
+  /** The working directory each plugin log run asked for. */
+  const logCwds: Array<string | undefined> = [];
   const redraws: string[] = [];
   const sleeps: Array<{ ms: number; signal: AbortSignal | undefined; wake: () => void }> = [];
   const timers: Array<{ ms: number; fn: () => void; cancelled: boolean }> = [];
@@ -52,14 +63,23 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER)) 
         return { cancel: () => { timer.cancelled = true; } };
       },
     },
-    env: { get: async (name: string) => ({ HOME: '/u' } as Record<string, string>)[name] },
+    env: { get: async (name: string) => ({ HOME: home } as Record<string, string>)[name] },
     session: { id: async () => 'sess-1', cwd: async () => SESSION_CWD, info: async () => ({ transcriptPath: TRANSCRIPT }) },
     process: {
-      run: async (argv: string[]) => {
-        if (argv[0] === 'pfm') { doorRuns.push(argv); return pfm(argv); }
+      run: async (argv: string[], options?: { cwd?: string }) => {
+        if (argv[0] === 'pfm' || argv[0]!.endsWith('/pfm')) { doorRuns.push(argv); return pfm(argv); }
         logRuns.push(argv);
+        logCwds.push(options?.cwd);
         return { exitCode: 0, stdout: '', stderr: '' };
       },
+    },
+    // No level file and no lock yet: the writer rotates nothing and finds no batch of its own.
+    fs: {
+      stat: async (path: string) => {
+        if (path === SESSION_CWD && !cwdGone) return { size: 4096 };
+        throw new Error(`$.fs.stat(${path}) failed: ENOENT`);
+      },
+      read: async (path: string) => { throw new Error(`$.fs.read(${path}) failed: ENOENT`); },
     },
     // Claude Code puts the plugin's name before each line.
     ui: { log: (text: string) => { screen.push(`professor: ${text}`); }, invalidate: (event: string) => { redraws.push(event); } },
@@ -75,7 +95,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER)) 
   /** The body the hook answers for `agent`'s row. */
   const draw = async (agent: RowAgent, rowIds: string[], columns: number | undefined): Promise<string> => (await hooks.get('ui.render')!($, event(agent, rowIds, columns), pass())).props.body;
   return {
-    clock, filters, screen, doorRuns, redraws, sleeps, timers, draw,
+    clock, filters, screen, doorRuns, logCwds, redraws, sleeps, timers, draw,
     /** Every row of the four-agent list, asked at once, as the terminal shows them. */
     drawList: async (columns: number) => (await Promise.all(AGENTS.map((agent) => draw(agent, IDS, columns)))).map(plain),
     /** The body the hook's catch answers after the hook threw `error`. */
@@ -87,7 +107,8 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER)) 
       await hooks.get('session.end')!($, {}, async () => ({}));
       return logRuns.flatMap((argv) => {
         const out: Array<{ file: string; dir: string; row: Record<string, unknown> }> = [];
-        for (let at = 6; at < argv.length; at += 2) {
+        // /bin/sh -c SCRIPT plugin-log DIR PLUGIN EPOCH BATCH OVER, then FILE ROW pairs.
+        for (let at = 9; at < argv.length; at += 2) {
           const { ts: _ts, ...row } = JSON.parse(argv[at + 1]!);
           out.push({ dir: argv[4]!, file: argv[at]!, row });
         }
@@ -138,13 +159,19 @@ describe('the agent list', () => {
   });
 
   it.each<[string, () => Run, string]>([
-    ['pfm is not installed', () => { throw new Error('professor: $.process.run(pfm) failed: ENOENT'); }, 'not on PATH'],
+    ['pfm is not installed', () => { throw new Error('professor: $.process.run(pfm) failed: ENOENT'); }, 'not on PATH or at /u/.local/bin/pfm'],
+    ['pfm answers no sooner than its timeout', () => { throw new Error('professor: $.process.run(pfm) aborted: still running after 8000ms'); }, 'no answer within 8 s'],
     ['the engine refuses the command', () => { throw new Error('professor: $.process.run(pfm) refused by policy'); }, '$.process.run(pfm) refused by policy'],
     ['pfm exits with its cause', () => ({ exitCode: 1, stdout: '', stderr: 'pfm statusline --agents: list /c/subagents: permission denied\n' }), 'list /c/subagents: permission denied'],
     ['pfm answers another shape', () => ok({ ...ANSWER, agents: {} }), 'answer.agents is not a list'],
   ])('names on the row why it has no pfm facts when %s', async (_name, pfm, cause) => {
     const eng = engine(pfm);
     expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(refused(cause));
+  });
+
+  it('names a removed session directory, not a missing pfm, when the spawn fails ENOENT there', async () => {
+    const eng = engine(() => { throw new Error('professor: $.process.run(pfm) failed: ENOENT'); }, '/u', true);
+    expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(refused(`the session directory ${SESSION_CWD} is gone`));
   });
 
   it('logs a pfm failure once while it lasts, and its return', async () => {
@@ -161,12 +188,15 @@ describe('the agent list', () => {
     eng.clock.now = NOW + 8_000;
     await eng.draw(PLANNER, ['a1'], undefined);
     await until('the answer redraws the rows', () => eng.redraws.length === 3);
-    expect(eng.doorRuns).toEqual([door('a1=claude-opus-9'), door('a1=claude-opus-9'), door('a1=claude-opus-9')]);
+    const home = ['/u/.local/bin/pfm', ...door('a1=claude-opus-9').slice(1)];
+    expect(eng.doorRuns).toEqual([door('a1=claude-opus-9'), home, door('a1=claude-opus-9'), home, door('a1=claude-opus-9')]);
     expect(await eng.rows()).toEqual([
-      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', level: 'warning', event: 'door-failed', msg: 'professor: pfm\'s agent facts failed: not on PATH; the rows show the engine\'s own fields and the cause', where: 'hooks/professor.ts#ask', session: 'sess-1', detail: { error: 'not on PATH' } } },
+      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', level: 'warning', event: 'door-failed', msg: 'professor: pfm\'s agent facts failed: not on PATH or at /u/.local/bin/pfm; the rows show the engine\'s own fields and the cause; install pfm: /pfm:update links it at ~/.local/bin/pfm', where: 'hooks/professor.ts#ask', session: 'sess-1', detail: { error: 'not on PATH or at /u/.local/bin/pfm' } } },
       { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'door-answers', msg: 'professor: pfm answers again; the rows carry its facts', where: 'hooks/professor.ts#ask', session: 'sess-1' } },
     ]);
     expect(eng.screen).toEqual([]);
+    // The writer starts in `/`, so a session directory removed under the chat never fails its spawn.
+    expect([...new Set(eng.logCwds)]).toEqual(['/']);
   });
 
   it('asks again at once after a call the engine abandoned, which is no failure', async () => {
@@ -179,6 +209,53 @@ describe('the agent list', () => {
     expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(UNANSWERED);
     expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(ANSWERED);
     expect(eng.doorRuns).toEqual([door('a1=claude-opus-9'), door('a1=claude-opus-9')]);
+    expect(await eng.rows()).toEqual([]);
+  });
+
+  it('logs a pfm that answers no sooner than its timeout as info, never on screen, and asks again at the next due call', async () => {
+    let calls = 0;
+    const eng = engine(() => {
+      calls += 1;
+      if (calls === 1) throw new Error('professor: $.process.run(pfm) aborted: still running after 8000ms');
+      return ok(ANSWER);
+    });
+    expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(refused('no answer within 8 s'));
+    eng.clock.now = NOW + 4_000;
+    await eng.draw(PLANNER, ['a1'], undefined);
+    await until('the answer redraws the rows', () => eng.redraws.length === 2);
+    expect(eng.doorRuns).toEqual([door('a1=claude-opus-9'), door('a1=claude-opus-9')]);
+    expect(await eng.rows()).toEqual([
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'door-slow', msg: 'professor: pfm gave no agent facts within 8 s, as on a loaded host; the rows show the engine\'s own fields until it answers', where: 'hooks/professor.ts#ask', session: 'sess-1', detail: { error: 'no answer within 8 s' } } },
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'door-answers', msg: 'professor: pfm answers again; the rows carry its facts', where: 'hooks/professor.ts#ask', session: 'sess-1' } },
+    ]);
+    expect(eng.screen).toEqual([]);
+  });
+
+  it('runs pfm where pfm install links it when the hook\'s PATH lacks that folder, and keeps running it there', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'professor-home-'));
+    homes.push(home);
+    await mkdir(join(home, '.local/bin'), { recursive: true });
+    await writeFile(join(home, '.local/bin/pfm'), `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(ANSWER)}\nJSON\n`);
+    await chmod(join(home, '.local/bin/pfm'), 0o755);
+    // The engine's own run: the hook process's PATH, which lacks ~/.local/bin; a missing program is its ENOENT throw.
+    const run = (argv: string[]) => new Promise<Run>((resolve, reject) => {
+      execFile(argv[0]!, argv.slice(1), { env: { PATH: '/usr/bin:/bin', HOME: home } }, (error, stdout, stderr) => {
+        if (error && (error as NodeJS.ErrnoException).code === 'ENOENT') reject(new Error(`professor: $.process.run(${argv[0]}) failed: ENOENT`));
+        else resolve({ exitCode: error ? Number(error.code) : 0, stdout, stderr });
+      });
+    });
+    const eng = engine(run, home);
+    eng.sleeps.length = 0;
+    const drawing = eng.draw(PLANNER, ['a1'], undefined);
+    await until('the answer redraws the rows', () => eng.redraws.length === 1, 2_000);
+    eng.sleeps[0]?.wake();
+    await drawing;
+    expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(ANSWERED);
+    eng.clock.now = NOW + 4_000;
+    await eng.draw(PLANNER, ['a1'], undefined);
+    await until('the second answer redraws the rows', () => eng.redraws.length === 2, 2_000);
+    const pfm = `${home}/.local/bin/pfm`;
+    expect(eng.doorRuns).toEqual([door('a1=claude-opus-9'), [pfm, ...door('a1=claude-opus-9').slice(1)], [pfm, ...door('a1=claude-opus-9').slice(1)]]);
     expect(await eng.rows()).toEqual([]);
   });
 

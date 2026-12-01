@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code';
-import { Door, DOOR_TIMEOUT_MS, doorArgv, readDoorAnswer } from '../src/door';
-import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, runAborted, type PluginLogLevel } from '../src/plugin-log';
+import { Door, DOOR_TIMEOUT_MS, doorArgv, doorPrograms, doorThrown, readDoorAnswer, type DoorResult } from '../src/door';
+import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogCwd, pluginLogDir, PluginLogQueue, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 import { drawRow, failureRow, layout, type Layout, type RowAgent } from '../src/row';
 import { clean } from '../src/text';
 
@@ -19,6 +19,8 @@ const FIRST_ANSWER_MS = 250;
 const TICK_MS = 1_000;
 /** Ticks with no row asked for after which the redraw timer stops: the list is gone. */
 const TICK_QUIET = 15;
+/** How long one plugin log append may run. */
+const PLUGIN_LOG_TIMEOUT_MS = 5_000;
 
 /** `held`: rows built while no queue could be made, written by the first that can, oldest first. */
 type LogState = { work: Promise<void>; queue?: PluginLogQueue; session?: Promise<string | undefined>; held: string[]; failing: boolean };
@@ -26,6 +28,8 @@ type State = {
   /** Every agent that has a row, as its last props gave it. */
   rows: Map<string, RowAgent>;
   door: Door;
+  /** The pfm program the last call ran, by PATH or by the path `pfm install` links it at; unset until one runs. */
+  pfm?: string;
   /** The door call in flight. */
   asking?: Promise<void>;
   sessionCwd?: string;
@@ -61,7 +65,7 @@ function plog($: EngineInterface, state: State, level: PluginLogLevel, event: st
     if (log.held.length > PLUGIN_LOG_HOLD_ROWS) log.held.shift();
     log.queue ??= new PluginLogQueue(pluginLogDir(await $.env.get('PLUGIN_LOG_DIR'), await $.env.get('HOME'), PLUGIN), PLUGIN);
     for (const row of log.held.splice(0)) log.queue.add(row);
-    const result = await log.queue.flush((argv) => $.process.run(argv, { timeoutMs: 5000 }));
+    const result = await log.queue.flush(logIo($));
     if (result.screen !== undefined) show($, result.screen);
     log.failing = false;
   }).catch((error) => {
@@ -69,6 +73,18 @@ function plog($: EngineInterface, state: State, level: PluginLogLevel, event: st
     if (!log.failing) show($, held > 0 ? `plugin log unavailable: ${message(error)}; ${held} ${held === 1 ? 'row is' : 'rows are'} held for the next write` : `plugin log unavailable: ${message(error)}; the ${event} row is lost`);
     log.failing = true;
   });
+}
+
+// The plugin log's host doors; the writer runs from pluginLogCwd() (`/`), so a removed session directory never fails the spawn.
+function logIo($: EngineInterface): PluginLogIo {
+  return {
+    run: async (argv, cwd) => {
+      try { return await $.process.run(argv, cwd === undefined ? { timeoutMs: PLUGIN_LOG_TIMEOUT_MS } : { cwd, timeoutMs: PLUGIN_LOG_TIMEOUT_MS }); }
+      catch (error) { throw new Error(`$.process.run failed: ${message(error)}`); }
+    },
+    read: (path) => $.fs.read(path),
+    stat: (path) => $.fs.stat(path),
+  };
 }
 
 // One row per distinct problem per module life: a door that stays shut would repeat it every call.
@@ -79,12 +95,37 @@ function report($: EngineInterface, state: State, level: PluginLogLevel, event: 
   plog($, state, level, event, msg, hook, detail);
 }
 
-/** Why a door call failed, in the words a row shows. */
-function doorCause(error: unknown): string {
-  const said = message(error);
-  // Claude Code words a command that cannot start `<plugin>: $.process.run(pfm) failed: ENOENT`, with no code.
-  if (/\bENOENT\b/.test(said)) return 'not on PATH';
-  return said.startsWith(`${PLUGIN}: `) ? said.slice(PLUGIN.length + 2) : said;
+/** The engine's words for `error`, the plugin's name it puts first cut. */
+function said(error: unknown): string {
+  const text = message(error);
+  return text.startsWith(`${PLUGIN}: `) ? text.slice(PLUGIN.length + 2) : text;
+}
+
+/** A door call that threw, as doorThrown names it. */
+class DoorThrow extends Error {
+  constructor(readonly thrown: ReturnType<typeof doorThrown>) { super(thrown.cause); }
+}
+
+// Runs the door command by the program that last ran, else by PATH and then where `pfm install` links pfm: a hook's PATH
+// can lack that folder. A program found is tried first next time; one that vanishes is forgotten and the others tried.
+async function runDoor($: EngineInterface, state: State, argv: (program: string) => string[]): Promise<DoorResult> {
+  const programs = [...new Set([...(state.pfm === undefined ? [] : [state.pfm]), ...doorPrograms(await $.env.get('HOME'))])];
+  for (const [at, program] of programs.entries()) {
+    try {
+      const result = await $.process.run(argv(program), { timeoutMs: DOOR_TIMEOUT_MS });
+      state.pfm = program;
+      return result;
+    } catch (error) {
+      let thrown = doorThrown(said(error), programs);
+      // A spawn from a removed working directory fails ENOENT too: that is no missing pfm.
+      if (thrown.kind === 'missing' && state.sessionCwd !== undefined && await $.fs.stat(state.sessionCwd).then(() => false, (gone) => /\bENOENT\b/.test(message(gone)))) {
+        throw new DoorThrow({ kind: 'failed', cause: `the session directory ${state.sessionCwd} is gone` });
+      }
+      if (thrown.kind === 'missing') state.pfm = undefined;
+      if (thrown.kind !== 'missing' || at + 1 === programs.length) throw new DoorThrow(thrown);
+    }
+  }
+  throw new Error('no pfm program to run');
 }
 
 // Starts the one door call for the whole list when one is due, for every agent of `ids`, running or not, each with the
@@ -100,14 +141,16 @@ function ask($: EngineInterface, state: State, now: number, ids: readonly string
         const agent = state.rows.get(id);
         return { id, model: clean(agent?.lastRequest?.model ?? agent?.model ?? '') };
       });
-      state.door.land(readDoorAnswer(await $.process.run(doorArgv(info.transcriptPath, asks), { timeoutMs: DOOR_TIMEOUT_MS })));
+      state.door.land(readDoorAnswer(await runDoor($, state, (program) => doorArgv(info.transcriptPath, asks, program))));
       if (failed) { state.reported.clear(); plog($, state, 'info', 'door-answers', `${PLUGIN}: pfm answers again; the rows carry its facts`, 'ask'); }
     } catch (error) {
-      const cause = doorCause(error);
+      const { kind, cause } = error instanceof DoorThrow ? error.thrown : { kind: 'failed' as const, cause: said(error) };
       // A call its hook dispatch abandoned failed at nothing: the next drawing asks again.
-      if (runAborted(cause)) { state.door.drop(); return; }
+      if (kind === 'dropped') { state.door.drop(); return; }
       state.door.fail(cause);
-      report($, state, 'warning', 'door-failed', `${PLUGIN}: pfm's agent facts failed: ${cause}; the rows show the engine's own fields and the cause`, 'ask', { error: cause });
+      // A slow pfm is a loaded host's, not a fault: the rows name it, the log keeps an info row, the screen nothing.
+      if (kind === 'slow') report($, state, 'info', 'door-slow', `${PLUGIN}: pfm gave no agent facts within ${DOOR_TIMEOUT_MS / 1000} s, as on a loaded host; the rows show the engine's own fields until it answers`, 'ask', { error: cause });
+      else report($, state, 'warning', 'door-failed', `${PLUGIN}: pfm's agent facts failed: ${cause}; the rows show the engine's own fields and the cause${kind === 'missing' ? '; install pfm: /pfm:update links it at ~/.local/bin/pfm' : ''}`, 'ask', { error: cause });
     }
     state.frame = undefined;
     try { $.ui.invalidate('ui.render'); } catch (error) {

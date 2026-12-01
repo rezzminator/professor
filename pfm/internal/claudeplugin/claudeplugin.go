@@ -67,12 +67,15 @@ func ReadSettings(path string) (map[string]any, error) {
 // or local one naming its project. Claude Code owns the shape: a scope,
 // projectPath or version that is not a string reads as empty rather than
 // failing the record every other reader needs, and an entry whose installPath
-// is not one reads as not installed.
+// is not one reads as not installed. InstalledAt and LastUpdated are the
+// RFC 3339 times Claude Code installed and last updated the entry.
 type Install struct {
 	Scope       string
 	ProjectPath string
 	InstallPath string
 	Version     string
+	InstalledAt string
+	LastUpdated string
 }
 
 // UnmarshalJSON reads one entry, its loose fields as recordString does.
@@ -82,6 +85,8 @@ func (install *Install) UnmarshalJSON(raw []byte) error {
 		ProjectPath json.RawMessage `json:"projectPath"`
 		InstallPath json.RawMessage `json:"installPath"`
 		Version     json.RawMessage `json:"version"`
+		InstalledAt json.RawMessage `json:"installedAt"`
+		LastUpdated json.RawMessage `json:"lastUpdated"`
 	}
 	if err := json.Unmarshal(raw, &entry); err != nil {
 		return err
@@ -91,6 +96,8 @@ func (install *Install) UnmarshalJSON(raw []byte) error {
 		ProjectPath: recordString(entry.ProjectPath),
 		InstallPath: recordString(entry.InstallPath),
 		Version:     recordString(entry.Version),
+		InstalledAt: recordString(entry.InstalledAt),
+		LastUpdated: recordString(entry.LastUpdated),
 	}
 	return nil
 }

@@ -78,7 +78,7 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 			name:     "installed",
 			installs: `{"version":2,"plugins":{"tinsel@professor":[{"scope":"user","installPath":"{store}/plugins/cache/professor/tinsel/1.0"}]}}`,
 			ids:      []string{"tinsel@professor"},
-			want: "doctor: claude_plugins plugin tinsel@professor is retired with no successor but still on this host: " +
+			want: "doctor: claude_plugins plugin tinsel@professor is retired but still on this host: " +
 				"plugins in {store}/plugins/installed_plugins.json — run pfm install --yes removes every trace of it\n",
 			warnings: 1,
 		},
@@ -86,7 +86,7 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 			name:     "marketplace list unread",
 			installs: `{"version":2,"plugins":{"tinsel@professor":[{"scope":"user","installPath":"{store}/plugins/cache/professor/tinsel/1.0"}]}}`,
 			ids:      []string{"tinsel@professor"}, sourceErr: "no clone marker",
-			want: "doctor: claude_plugins plugin tinsel@professor is retired with no successor but still on this host: " +
+			want: "doctor: claude_plugins plugin tinsel@professor is retired but still on this host: " +
 				"plugins in {store}/plugins/installed_plugins.json — pfm install --yes removes no retired plugin while " +
 				"the marketplace plugin list is unread (marketplace plugin list unread: source clone unresolved: no clone marker); " +
 				"repair that first, then run pfm install --yes\n",
@@ -96,8 +96,8 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 			name:     "still planned",
 			installs: `{"version":2,"plugins":{"tinsel@professor":[{"scope":"user","installPath":"{store}/plugins/cache/professor/tinsel/1.0"}]}}`,
 			ids:      []string{"tinsel@professor"}, plugins: []pfmconfig.ClaudePlugin{{ID: "tinsel"}},
-			want: "doctor: claude_plugins plugin tinsel@professor is retired with no successor but claude.plugins or the " +
-				"source clone's marketplace still plans it — drop it there or from claudePlugins[\"(none)\"] in the retired lists\n",
+			want: "doctor: claude_plugins plugin tinsel@professor is retired but claude.plugins or the " +
+				"source clone's marketplace still plans it — drop it there or from claudePlugins in the retired lists\n",
 			warnings: 1,
 		},
 		{

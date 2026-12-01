@@ -7,6 +7,8 @@
 // herdr_claude.go: the herdr-integration row of each Claude settings store.
 // host_overlay.go: the host_overlay rows, one per contracted overlay symlink.
 // claude_plugin_source.go: the claude_plugins source row, where Professor's plugins install from and what set it.
+// plugin_doctors.go: which enabled, installed Professor plugins' own doctors run, folded into the tally.
+// plugin_doctor_run.go: one plugin doctor's run, its lines kept or the FAIL line naming what broke it.
 // clone_checks.go: the professor clone's rows: pfm_build against VERSION and HEAD, then git_push and leak_terms.
 // clone_leak_terms.go: the leak_terms row, the clone's private leak denylist the pre-push gate reads.
 // git_push_check.go: the git_push row, whether git can push the clone's github.com origin.
@@ -299,14 +301,18 @@ func Run(
 		tally,
 	)
 	printRetiredClaudePluginsDoctor(
-		stdout, resolved.Home, runtime.Config.ClaudeConfigDirs(), retiredLists.ClaudePluginsRemoved, pluginBuild,
+		stdout, resolved.Home, runtime.Config.ClaudeConfigDirs(), retiredLists.ClaudePluginsRetired(), pluginBuild,
 		tally,
 	)
 	printEngineSyncHookDoctor(stdout, pluginBuild.Plugins, tally)
+	claudeDirs := append([]string{claudeStore}, runtime.Config.ClaudeConfigDirs()...)
 	printManagedPluginLogsDoctor(
-		stdout, append([]string{claudeStore}, runtime.Config.ClaudeConfigDirs()...), pluginBuild,
+		stdout, claudeDirs, pluginBuild,
 		installer.ManagedRoot(resolved.Home), filepath.Join(claudeEnvDir, "settings.json"), tally,
 	)
+	printPluginDoctors(ctx, stdout, claudeDirs, pluginDoctorHost{
+		home: resolved.Home, env: dependencies.Env, runner: dependencies.Runner, clock: dependencies.Clock,
+	}, tally)
 	printClaudeEnvDoctor(
 		stdout,
 		installer.ManagedRoot(resolved.Home),

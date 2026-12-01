@@ -1,7 +1,8 @@
 // The plugin-log library: level files under one directory per plugin, rows bounded and keyed in one order,
 // rotation past a cap, and a loss-free write queue.
 // This is professor's own logging module; edit it here.
-// It runs in the function-hook sandbox: no Node API, every write is a /bin/sh process the caller runs.
+// It runs in the function-hook sandbox: no Node API; every write is a /bin/sh process run through the caller's
+// `PluginLogIo`, which also reads the lock and stats the level files.
 
 export type PluginLogLevel = 'error' | 'warning' | 'info' | 'debug';
 export type PluginLogFields = { plugin: string; level: PluginLogLevel; event: string; msg: string; where: string; session?: string; detail?: Record<string, unknown>; /** The row's own time, when it is not the writing time. */ ts?: string };
@@ -14,8 +15,14 @@ export const PLUGIN_LOG_KEEP = 5;
 export const ROW_MAX_BYTES = 4096;
 /** At most this many unwritten rows are held for the next flush; past it the oldest go, counted. */
 export const PLUGIN_LOG_HOLD_ROWS = 2_000;
-/** A live lock holder is waited on this long: under a 15 s hook bound, past the seconds contention reaches under load. */
-export const LOCK_WAIT_SECONDS = 10;
+/** A lock whose holder's epoch is more than this many seconds older than the writer's is broken, its pid alive or not. */
+export const LOCK_STALE_SECONDS = 30;
+/** Claim attempts before a writer gives up on a live holder; each waits 0.05 s, so about 10 s with no clock read. */
+export const LOCK_WAIT_ROUNDS = 200;
+/** Rounds a lock may read empty (a claimer killed between creating it and writing its token) before it is broken. */
+export const LOCK_EMPTY_ROUNDS = 20;
+/** Rows one append process carries. */
+export const APPEND_BATCH_ROWS = 64;
 
 const LEVEL_FILES: Record<PluginLogLevel, string> = { error: 'errors.jsonl', warning: 'warnings.jsonl', info: 'info.jsonl', debug: 'debug.jsonl' };
 
@@ -71,84 +78,106 @@ export function levelRow(fields: PluginLogFields, nowMs: number): string {
 }
 
 /**
- * A directory lock born with its holder's token (`pid epoch`) in `$lock/pid`: staged under a private name and
- * renamed into place, so the lock never exists without its token. A lock whose holder is gone, or whose token is
- * older than a minute (no append takes that long), is broken; a live one is waited on for `LOCK_WAIT_SECONDS`. A stage
- * or a broken lock (`$lock.{pid}`, `$lock.dead.{pid}`) whose writer is dead is cleared: a writer killed between its
- * mkdir and its rename leaves one behind.
- * Breaking and releasing first claim the token by renaming `$lock/pid` to a private name: only one mover wins that
- * rename, and the claimer removes the lock only when the token it took is the one it saw stale (or its own), so no
- * waiter removes a lock another has since broken and taken, and a holder outlived by an age break never removes its
- * successor's lock. A claimer's rename can hide the token from its new holder's check for a moment: the holder that
- * then reads its own token back owns the lock. A claimer that dies holding the token, or holds it past a minute,
- * has its claim put back by a waiter, so the lock is broken by the same rules; the claim's name carries its own
- * start time (`pid.claim.{epoch}.{pid}`), since the renamed token keeps the token's age, not the claim's.
- * The script that embeds it defines `fail FILE CAUSE`.
+ * A file lock, `$lock`, holding one line: the token `{pid} {epoch} {batch}` (`epoch` the writer's now in whole seconds
+ * and `batch` a random id, both passed in by the JS side, so no `date`). Claimed by a noclobber create in a subshell,
+ * a fork with no exec. A holder whose pid is dead (`kill -0`) or whose epoch is more than `LOCK_STALE_SECONDS` older
+ * than ours is broken: the lock moves aside to `$lock.dead.{pid}`, and when the moved token is not the stale one read
+ * (a writer took the lock meanwhile) it is put back by the same noclobber create. A live holder is waited on for
+ * `LOCK_WAIT_ROUNDS` rounds of 0.05 s. A lock that reads empty for `LOCK_EMPTY_ROUNDS` rounds lost its claimer
+ * between create and write, and is broken.
+ * A directory `$lock` is the v1 writer's lock, its token in `$lock/pid`: broken by the same rules, its stage and dead
+ * directories of dead pids swept with it.
+ * `unlock` releases on the success path: the lock first reads `{token} done`, then goes (`rm -f`, the one exec of an
+ * uncontended append), so a run killed in between is known to have written its batch. No EXIT-trap release.
+ * Usage: `lock LOCKPATH EPOCH BATCH` … `unlock`; the script that embeds it defines `fail FILE CAUSE`.
  */
-export const LOCK_FN = `lk_claim() {
-  lk_c="$lk_lock/pid.claim.$(date +%s).$$"
-  mv "$lk_lock/pid" "$lk_c" 2>/dev/null || return 1
-  if [ "$(cat "$lk_c" 2>/dev/null)" = "$1" ]; then
-    lk_gone="$lk_lock.dead.$$"
-    rm -rf "$lk_gone"
-    mv "$lk_lock" "$lk_gone" 2>/dev/null || return 1
-    rm -rf "$lk_gone" 2>/dev/null || :
-    return 0
-  fi
-  mv "$lk_c" "$lk_lock/pid" 2>/dev/null || :
-  return 1
+export const LOCK_FN = `lk_stale() {
+  lk_p=\${1%% *}; lk_e=\${1#* }; lk_e=\${lk_e%% *}
+  case $lk_p in ''|*[!0-9]*) return 0 ;; esac
+  case $lk_e in ''|*[!0-9]*) return 0 ;; esac
+  ! kill -0 "$lk_p" 2>/dev/null || [ $((lk_epoch - lk_e)) -gt ${LOCK_STALE_SECONDS} ]
 }
-lock() {
-  lk_lock=$1
-  lk_token="$$ $(date +%s)"
-  lk_until=$((\${lk_token#* } + ${LOCK_WAIT_SECONDS}))
-  lk_stage="$lk_lock.$$"
+lk_sweep() {
   for lk_s in "$lk_lock".[0-9]* "$lk_lock".dead.[0-9]*; do
     lk_p=\${lk_s##*.}
     case $lk_p in ''|*[!0-9]*) continue ;; esac
-    if [ -d "$lk_s" ] && [ "$lk_p" != "$$" ] && ! kill -0 "$lk_p" 2>/dev/null; then rm -rf "$lk_s" 2>/dev/null || :; fi
+    if [ "$lk_p" != "$$" ] && [ -e "$lk_s" ] && ! kill -0 "$lk_p" 2>/dev/null; then rm -rf "$lk_s" 2>/dev/null || :; fi
   done
+}
+lk_break() {
+  lk_dead="$lk_lock.dead.$$"
+  if [ -e "$lk_dead" ]; then rm -rf "$lk_dead" 2>/dev/null || :; fi
+  mv -f "$lk_lock" "$lk_dead" 2>/dev/null || return 0
+  lk_moved=
+  if [ -d "$lk_dead" ]; then IFS= read -r lk_moved < "$lk_dead/pid" 2>/dev/null || :
+  else IFS= read -r lk_moved < "$lk_dead" 2>/dev/null || :
+  fi
+  if [ "$lk_moved" != "$1" ] && [ -n "$lk_moved" ] && [ ! -d "$lk_dead" ]; then
+    ( set -C; printf '%s\\n' "$lk_moved" > "$lk_lock" ) 2>/dev/null || :
+  fi
+  rm -rf "$lk_dead" 2>/dev/null || :
+  lk_sweep
+}
+lock() {
+  lk_lock=$1; lk_epoch=$2; lk_token="$$ $2 $3"; lk_round=0; lk_empty=0
   while :; do
-    rm -rf "$lk_stage"
-    mkdir "$lk_stage" || fail "$lk_stage" 'cannot create the lock directory'
-    printf '%s\\n' "$lk_token" > "$lk_stage/pid"
-    if [ ! -e "$lk_lock" ] && mv "$lk_stage" "$lk_lock" 2>/dev/null && [ "$(cat "$lk_lock/pid" 2>/dev/null)" = "$lk_token" ]; then break; fi
-    # mv onto a lock that appeared meanwhile moves the stage into it.
-    rm -rf "$lk_stage" "$lk_lock/\${lk_stage##*/}"
-    [ "$(date +%s)" -le "$lk_until" ] || fail "$lk_lock" 'lock held by another writer'
-    holder=$(cat "$lk_lock/pid" 2>/dev/null) || holder=
-    # Our own token: our stage became the lock, and the check above read it while a claimer had it renamed aside.
-    if [ "$holder" = "$lk_token" ]; then break; fi
-    if [ -n "$holder" ] && { ! kill -0 "\${holder%% *}" 2>/dev/null || [ -n "$(find "$lk_lock/pid" -mmin +1 2>/dev/null)" ]; }; then
-      lk_claim "$holder" || :
-      continue
+    lk_round=$((lk_round + 1))
+    [ "$lk_round" -le ${LOCK_WAIT_ROUNDS} ] || fail "$lk_lock" 'lock held by another writer'
+    lk_holder=
+    if [ -d "$lk_lock" ]; then IFS= read -r lk_holder < "$lk_lock/pid" 2>/dev/null || :
+    elif ( set -C; printf '%s\\n' "$lk_token" > "$lk_lock" ) 2>/dev/null; then break
+    else IFS= read -r lk_holder < "$lk_lock" 2>/dev/null || :
     fi
-    # A claimer that died holding the token leaves the lock without one: put its claim back, so the rule above breaks it.
-    if [ -z "$holder" ]; then
-      for lk_o in "$lk_lock"/pid.claim.*; do
-        lk_t=\${lk_o##*/pid.claim.}; lk_t=\${lk_t%%.*}
-        if [ -e "$lk_o" ] && { ! kill -0 "\${lk_o##*.}" 2>/dev/null || case $lk_t in ''|*[!0-9]*) true ;; *) [ $(($(date +%s) - lk_t)) -gt 60 ] ;; esac; }; then
-          mv "$lk_o" "$lk_lock/pid" 2>/dev/null || :
-          break
-        fi
-      done
+    if [ -n "$lk_holder" ]; then
+      lk_empty=0
+      if lk_stale "$lk_holder"; then lk_break "$lk_holder"; continue; fi
+    elif [ ! -e "$lk_lock" ]; then continue
+    else
+      lk_empty=$((lk_empty + 1))
+      if [ "$lk_empty" -ge ${LOCK_EMPTY_ROUNDS} ]; then lk_empty=0; lk_break ''; continue; fi
     fi
     sleep 0.05
   done
-  trap 'lk_claim "$lk_token" || :' EXIT
   trap 'exit 1' HUP INT TERM
+}
+unlock() {
+  lk_holder=
+  IFS= read -r lk_holder < "$lk_lock" 2>/dev/null || :
+  if [ "$lk_holder" = "$lk_token" ]; then
+    printf '%s done\\n' "$lk_token" > "$lk_lock"
+    rm -f "$lk_lock"
+  fi
 }`;
 
-/** Appends `file row` pairs under the directory's lock; cap, rotation and append happen under it, so two writers never both move a full file aside. */
+/**
+ * Appends `file row` pairs under the directory's lock, builtins only. Its operands: dir, plugin, epoch, batch, and the
+ * level files the JS side found over the cap (space-separated); only those are re-measured (`wc -c`) and rotated, under
+ * the lock, so two writers never both move a full file aside.
+ */
 export const APPEND_SCRIPT = `set -eu
 umask 077
-dir=$1; plugin=$2; shift 2
+dir=$1; plugin=$2; epoch=$3; batch=$4; over=$5; shift 5
 fail() { printf '%s: %s\\n' "$1" "$2" >&2; exit 1; }
 # No operand starts with '-': a relative directory is passed as ./dir, so no command reads it as an option.
 case $dir in /*) ;; *) dir=./$dir;; esac
-mkdir -p "$dir" || fail "$dir" 'cannot create the log directory'
+odd=1
+for arg do
+  if [ "$odd" = 1 ]; then
+    case "$arg" in errors.jsonl|warnings.jsonl|info.jsonl|debug.jsonl) ;; *) printf '%s: invalid level file: %s\\n' "$dir" "$arg" >&2; exit 2;; esac
+    odd=0
+  else odd=1
+  fi
+done
+[ -d "$dir" ] || mkdir -p "$dir" || fail "$dir" 'cannot create the log directory'
 ${LOCK_FN}
-lock "$dir/.lock"
+lock "$dir/.lock" "$epoch" "$batch"
+checked=
+# A level file the JS side found over the cap, not yet re-measured in this run.
+due() {
+  case " $over " in *" $1 "*) ;; *) return 1;; esac
+  case " $checked " in *" $1 "*) return 1;; esac
+  checked="$checked $1"
+}
 cap() {
   if [ -f "$1" ]; then
     bytes=$(wc -c < "$1") || exit 1
@@ -181,31 +210,40 @@ capped() {
 }
 while [ "$#" -gt 0 ]; do
   file=$1; row=$2; shift 2
-  case "$file" in errors.jsonl|warnings.jsonl|info.jsonl|debug.jsonl) ;; *) printf '%s: invalid level file: %s\\n' "$dir" "$file" >&2; exit 2;; esac
   ts=\${row#*\\"ts\\":\\"}; ts=\${ts%%\\"*}
   header=\${row%?}; header=\${header%?}; header=\${header%%,\\"detail\\":*}
   case "$header" in *',"session":'*) session=',"session":'\${header##*,\\"session\\":};; *) session=;; esac
   path=$dir/$file
-  if cap "$path"; then
-    if [ "$file" != warnings.jsonl ] && cap "$dir/warnings.jsonl"; then capped warnings.jsonl; fi
+  if due "$file" && cap "$path"; then
+    if [ "$file" != warnings.jsonl ] && due warnings.jsonl && cap "$dir/warnings.jsonl"; then capped warnings.jsonl; fi
     capped "$file"
   fi
   printf '%s' "$row" >> "$path"
-done`;
+done
+unlock`;
 
-/** The append processes for `rows`: at most 64 file/row pairs each. */
-export function appendArgv(dir: string, plugin: string, rows: readonly string[]): string[][] {
-  const batches: string[][] = [];
-  for (let at = 0; at < rows.length; at += 64) {
-    const pairs = rows.slice(at, at + 64).flatMap((row) => {
-      const level: unknown = JSON.parse(row).level;
-      const file = typeof level === 'string' ? LEVEL_FILES[level as PluginLogLevel] : undefined;
-      if (file === undefined) throw new Error(`plugin log invalid level: ${String(level)}`);
-      return [file, row];
-    });
-    batches.push(['/bin/sh', '-c', APPEND_SCRIPT, 'plugin-log', dir, plugin, ...pairs]);
-  }
-  return batches;
+/** One append batch's identity: the writer's now in whole seconds and a random id; the lock's token carries both. */
+export type AppendBatch = { epoch: number; id: string; over: readonly string[] };
+
+/** The level file of each row, in order; a row of no known level throws. */
+function levelFiles(rows: readonly string[]): string[] {
+  return rows.map((row) => {
+    const level: unknown = JSON.parse(row).level;
+    const file = typeof level === 'string' && Object.prototype.hasOwnProperty.call(LEVEL_FILES, level) ? LEVEL_FILES[level as PluginLogLevel] : undefined;
+    if (file === undefined) throw new Error(`plugin log invalid level: ${String(level)}`);
+    return file;
+  });
+}
+
+/** The append process for at most `APPEND_BATCH_ROWS` rows: `/bin/sh -c APPEND_SCRIPT plugin-log dir plugin epoch batch over file row…`. */
+export function appendArgv(dir: string, plugin: string, batch: AppendBatch, rows: readonly string[]): string[] {
+  const files = levelFiles(rows);
+  return ['/bin/sh', '-c', APPEND_SCRIPT, 'plugin-log', dir, plugin, String(batch.epoch), batch.id, batch.over.join(' '), ...rows.flatMap((row, at) => [files[at]!, row])];
+}
+
+/** The writer's working directory: `/` for an absolute log directory, so a removed session directory never fails the spawn; a relative one keeps the session's. */
+export function pluginLogCwd(dir: string): string | undefined {
+  return dir.startsWith('/') ? '/' : undefined;
 }
 
 /** A failed batch goes back to the front of `pending`, order kept; past the hold the oldest go. Returns how many went. */
@@ -216,35 +254,66 @@ export function requeueRows(pending: string[], rows: readonly string[], hold: nu
   return dropped;
 }
 
-export type PluginLogRun = (argv: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
+/**
+ * What a flush needs from the host, each bound by the caller to `$`: `run` is `$.process.run` with `cwd` when given
+ * (and the caller's timeout), `read` is `$.fs.read` as text, `stat` is `$.fs.stat`. A rejection is a failure.
+ */
+export type PluginLogIo = {
+  run(argv: string[], cwd: string | undefined): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  read(path: string): Promise<string>;
+  stat(path: string): Promise<{ size: number }>;
+};
+
+/** A `$.process.run` its abandoned hook dispatch aborted, or its timeout killed: the batch may have been written, nothing to show.
+ * shortcut: Claude Code says so only in the message, "$.process.run(/bin/sh) aborted[: still running after {N}ms]"; match a typed abort once it has one. */
+export const runAborted = (cause: string): boolean => /\$\.process\.run\([^)]*\) aborted(: still running after \d+ms)?$/.test(cause);
+
+/** Consecutive failed flushes, aborts not counted, before the screen line. */
+export const PLUGIN_LOG_SCREEN_STREAK = 3;
+
 /**
  * `held`: rows queued after this flush; `lost`: rows the hold let go, reported by the flush that wrote their
- * `plugin-log-rows-dropped` row. `error` and `screen` come once per failing streak: the cause, and the one line the
- * caller shows on screen.
+ * `plugin-log-rows-dropped` row. `error` comes once per failing streak, at its first failure; `screen`, the one line the
+ * caller shows, once per streak too: when rows were dropped, or at the `PLUGIN_LOG_SCREEN_STREAK`th failure in a row.
  */
-/** A `$.process.run` its abandoned hook dispatch aborted: the caller retries the work on the next dispatch, nothing failed.
- * shortcut: Claude Code says so only in the message, "$.process.run(/bin/sh) aborted"; match a typed abort once it has one. */
-export const runAborted = (cause: string): boolean => /\$\.process\.run\([^)]*\) aborted$/.test(cause);
-
 export type FlushResult = { held: number; lost: number; error?: string; screen?: string };
 
+/** The level files a batch writes that stat over the cap; warnings.jsonl too once any other is, since the cap row goes there. A failed stat is a file not over it. */
+async function overCap(io: PluginLogIo, dir: string, files: readonly string[]): Promise<string[]> {
+  const over = async (file: string) => { try { return (await io.stat(`${dir}/${file}`)).size > PLUGIN_LOG_CAP_BYTES; } catch { /* Missing or unreadable: the shell has nothing to rotate. */ return false; } };
+  const names = [...new Set(files)];
+  const found: string[] = [];
+  for (const file of names) if (await over(file)) found.push(file);
+  if (found.some((file) => file !== 'warnings.jsonl') && !names.includes('warnings.jsonl') && await over('warnings.jsonl')) found.push('warnings.jsonl');
+  return found;
+}
+
+/** Whether the lock reads this batch's token followed by `done`: the run was killed after its batch was written. */
+async function batchDone(io: PluginLogIo, dir: string, batch: AppendBatch): Promise<boolean> {
+  let text: string;
+  try { text = await io.read(`${dir}/.lock`); } catch { /* No lock: nothing says the batch landed. */ return false; }
+  return new RegExp(`^[0-9]+ ${batch.epoch} ${batch.id} done\\n?$`).test(text);
+}
+
 /**
- * Serialized append batches. A batch that fails (or is killed after writing part of it) goes back to the front of the
- * queue whole, so a row may be written twice, never lost; past the hold the oldest rows go, and the next write that
- * succeeds carries a `plugin-log-rows-dropped` error row counting them. A success re-arms the streak line. With no
- * directory, logging is off: rows go nowhere, said once.
+ * Serialized append batches. A batch that fails goes back to the front of the queue whole, unless its run was aborted
+ * and the lock shows it written; past the hold the oldest rows go, and the next write that succeeds carries a
+ * `plugin-log-rows-dropped` error row counting them. A success re-arms the streak. With no directory, logging is off:
+ * rows go nowhere, said once.
  */
 export class PluginLogQueue {
   private rows: string[] = [];
   private writing: Promise<unknown> = Promise.resolve();
   private failing = false;
+  private streak = 0;
+  private shown = false;
   private lost = 0;
   private readonly dir: string | undefined;
   private readonly plugin: string;
   constructor(dir: string | undefined, plugin: string) { this.dir = dir; this.plugin = plugin; }
   add(row: string): void { this.rows.push(row); }
   get held(): number { return this.rows.length; }
-  flush(run: PluginLogRun): Promise<FlushResult> {
+  flush(io: PluginLogIo): Promise<FlushResult> {
     const pending = this.writing.then(async (): Promise<FlushResult> => {
       const dir = this.dir;
       if (dir === undefined) {
@@ -261,26 +330,37 @@ export class PluginLogQueue {
         rows.unshift(levelRow({ plugin: this.plugin, level: 'error', event: 'plugin-log-rows-dropped', msg: `${lost} unwritten ${lost === 1 ? 'row was' : 'rows were'} dropped past the ${PLUGIN_LOG_HOLD_ROWS}-row hold`, where: 'src/plugin-log.ts#PluginLogQueue', detail: { rows: lost } }, Date.parse(JSON.parse(rows[0]!).ts)));
       }
       let written = 0;
-      try {
-        for (const argv of appendArgv(dir, this.plugin, rows)) {
-          const out = await run(argv);
-          if (out.exitCode !== 0) throw new Error(out.stderr.split('\n')[0]?.trim() || `exit ${out.exitCode}`);
-          written += (argv.length - 6) / 2;
-          this.failing = false;
-        }
-        return { held: this.rows.length, lost };
-      } catch (error) {
-        // Unwritten, the count goes back to the counter, never into the queue as a row the hold could drop.
-        if (written === 0 && lost > 0) { rows.shift(); this.lost += lost; }
-        this.lost += requeueRows(this.rows, rows.slice(written), PLUGIN_LOG_HOLD_ROWS);
-        const cause = error instanceof Error ? error.message : String(error);
-        const held = this.rows.length;
-        // An abandoned hook dispatch aborts its run: the rows wait for the next flush, which is no failure to show.
-        if (runAborted(cause)) return { held, lost: written > 0 ? lost : 0 };
-        const report = !this.failing;
-        this.failing = true;
-        return { held, lost: written > 0 ? lost : 0, ...(report ? { error: cause, screen: `${this.plugin}: plugin log ${dir} failed: ${cause}; ${held} ${held === 1 ? 'row is' : 'rows are'} kept for the next write` } : {}) };
+      let cause: string | undefined;
+      let aborted = false;
+      for (let at = 0; at < rows.length; at += APPEND_BATCH_ROWS) {
+        const chunk = rows.slice(at, at + APPEND_BATCH_ROWS);
+        let batch: AppendBatch | undefined;
+        try {
+          batch = { epoch: Math.floor(Date.now() / 1000), id: Math.random().toString(36).slice(2, 10) || '0', over: [] };
+          batch.over = await overCap(io, dir, levelFiles(chunk));
+          const out = await io.run(appendArgv(dir, this.plugin, batch, chunk), pluginLogCwd(dir));
+          if (out.exitCode !== 0) cause = out.stderr.split('\n')[0]?.trim() || `exit ${out.exitCode}`;
+        } catch (error) { cause = error instanceof Error ? error.message : String(error); }
+        if (cause === undefined) { written += chunk.length; this.failing = false; this.streak = 0; this.shown = false; continue; }
+        aborted = runAborted(cause);
+        // Killed after its append: the lock still reads `{token} done`, so the batch is on disk and is not queued again.
+        if (aborted && batch !== undefined && await batchDone(io, dir, batch)) written += chunk.length;
+        break;
       }
+      if (cause === undefined) return { held: this.rows.length, lost };
+      // Unwritten, the count goes back to the counter, never into the queue as a row the hold could drop.
+      if (written === 0 && lost > 0) { rows.shift(); this.lost += lost; }
+      const dropped = requeueRows(this.rows, rows.slice(written), PLUGIN_LOG_HOLD_ROWS);
+      this.lost += dropped;
+      const held = this.rows.length;
+      const report = !aborted && !this.failing;
+      if (!aborted) { this.failing = true; this.streak += 1; }
+      const show = !this.shown && (dropped > 0 || this.streak >= PLUGIN_LOG_SCREEN_STREAK);
+      if (show) this.shown = true;
+      const screen = dropped > 0
+        ? `${this.plugin}: plugin log ${dir} failed: ${cause}; ${dropped} unwritten ${dropped === 1 ? 'row was' : 'rows were'} dropped past the ${PLUGIN_LOG_HOLD_ROWS}-row hold, ${held} kept for the next write`
+        : `${this.plugin}: plugin log ${dir} failed ${this.streak} times in a row: ${cause}; ${held} ${held === 1 ? 'row is' : 'rows are'} kept for the next write`;
+      return { held, lost: written > 0 ? lost : 0, ...(report ? { error: cause } : {}), ...(show ? { screen } : {}) };
     });
     this.writing = pending;
     return pending;

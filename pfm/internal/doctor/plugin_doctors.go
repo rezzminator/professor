@@ -1,0 +1,173 @@
+package doctor
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
+	"github.com/rezzminator/professor/pfm/internal/clock"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/paths"
+)
+
+// pluginDoctorTimeout is how long one plugin doctor may run: the plugin doctor
+// contract has it finish within 20 s on a loaded host and pfm kill it at 30 s.
+const pluginDoctorTimeout = 30 * time.Second
+
+// pluginDoctorWaitDelay bounds the wait for a killed doctor's output pipes,
+// held open by a descendant that left its process group.
+const pluginDoctorWaitDelay = 5 * time.Second
+
+// pluginDoctorOutputLimit is how much of a doctor's stdout and of its stderr
+// pfm keeps: far past any honest report, so a flood cannot grow pfm's memory.
+const pluginDoctorOutputLimit = 1 << 20
+
+// pluginDoctorWindow is how far back a plugin doctor looks for logged faults
+// when its plugin was installed or updated earlier.
+const pluginDoctorWindow = 24 * time.Hour
+
+// pluginDoctorLine is the contract's grammar of every stdout line of a plugin doctor.
+var pluginDoctorLine = regexp.MustCompile(`^(ok|WARN|FAIL) [a-z0-9][a-z0-9.-]*: .+$`)
+
+// pluginDoctorPassEnv are the variables of pfm's own environment a plugin
+// doctor inherits beside the four the contract names: what a plugin's runtime
+// fallbacks (log folder, socket, temp dir) and its interpreter read.
+// shortcut: a fixed allowlist, not the whole environment, so a PLUGIN_LOG_DIR
+// or CLAUDE_* pfm inherited from a chat never leaks in; widen it when a
+// plugin's runtime reads another variable.
+var pluginDoctorPassEnv = []string{
+	"PATH", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+	"XDG_CACHE_HOME", "LANG", "LC_ALL", "USER", "LOGNAME",
+}
+
+// pluginDoctor is one plugin doctor to run: the plugin's bare name, the root
+// Claude Code loads it from (its installed_plugins.json installPath), the
+// config dir it was found in, its log folder as that dir's settings.json sets
+// PLUGIN_LOG_DIR ("" unset) and the --since it is asked for.
+type pluginDoctor struct {
+	name, root, configDir, logDir, since string
+}
+
+// pluginDoctorHost is what printPluginDoctors runs on: pfm's environment and
+// home, its exec seam and the clock its window is read from.
+type pluginDoctorHost struct {
+	home   string
+	env    paths.Env
+	runner deps.Runner
+	clock  clock.Clock
+}
+
+// printPluginDoctors runs the doctor of every {name}@professor plugin enabled
+// and installed in a Claude config dir of dirs (listPluginDoctors), all at
+// once, each killed at pluginDoctorTimeout, and prints one section per plugin,
+// sorted: a header line naming its root and window, then each line it printed
+// (runPluginDoctor). A WARN line counts one warning and a FAIL line one failure
+// in tally, so doctor is clean only when every plugin is.
+func printPluginDoctors(
+	ctx context.Context,
+	stdout io.Writer,
+	dirs []string,
+	host pluginDoctorHost,
+	tally *doctorTally,
+) {
+	doctors, err := listPluginDoctors(dirs, host.clock.Now())
+	if err != nil {
+		tally.fail()
+		fmt.Fprintf(stdout, "doctor: plugin_doctors could not list the plugins to check: %s — repair the file named, "+
+			"then rerun pfm doctor\n", installer.EscapeControl(err.Error()))
+	}
+	results := make([][]string, len(doctors))
+	var group sync.WaitGroup
+	for index := range doctors {
+		group.Go(func() { results[index] = runPluginDoctor(ctx, host, doctors[index]) })
+	}
+	group.Wait()
+	for index, doctor := range doctors {
+		fmt.Fprintf(stdout, "doctor: plugin %s — %s, faults since %s\n", doctor.name, doctor.root, doctor.since)
+		for _, line := range results[index] {
+			switch {
+			case strings.HasPrefix(line, "WARN "):
+				tally.warn()
+			case strings.HasPrefix(line, "FAIL "):
+				tally.fail()
+			}
+			fmt.Fprintf(stdout, "doctor: plugin %s: %s\n", doctor.name, line)
+		}
+	}
+}
+
+// listPluginDoctors is the doctor of every {name}@professor key set true in
+// the enabledPlugins of a dir's settings.json with an entry in its
+// plugins/installed_plugins.json, one per install root by physical path (dirs
+// sharing one plugins dir run each root once, with the first dir's settings),
+// sorted by name then root. A record that cannot be read is an error beside
+// the doctors of every dir that could.
+func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
+	var doctors []pluginDoctor
+	var failed error
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		enabled, err := claudeplugin.EnabledPlugins(dir)
+		if err != nil {
+			failed = errors.Join(failed, err)
+			continue
+		}
+		installs, err := claudeplugin.ReadInstalls(dir)
+		if err != nil {
+			failed = errors.Join(failed, err)
+			continue
+		}
+		logDir := ""
+		if setting := claudelaunch.ReadPluginLogEnv([]string{dir})[0]; setting.Err == nil && !setting.Absent {
+			logDir = setting.Value // an unreadable one is the plugin_logs check's failure
+		}
+		for _, id := range enabled {
+			name, marketplace, _ := strings.Cut(id, "@")
+			if marketplace != pfmconfig.ProfessorMarketplace {
+				continue
+			}
+			for _, install := range installs[id] {
+				if install.InstallPath == "" || !firstVisit(seen, install.InstallPath) {
+					continue
+				}
+				doctors = append(doctors, pluginDoctor{
+					name: name, root: install.InstallPath, configDir: dir, logDir: logDir,
+					since: pluginDoctorSince(now, install),
+				})
+			}
+		}
+	}
+	slices.SortFunc(doctors, func(a, b pluginDoctor) int {
+		return strings.Compare(a.name+"\x00"+a.root, b.name+"\x00"+b.root)
+	})
+	return doctors, failed
+}
+
+// pluginDoctorSince is the later of now − pluginDoctorWindow and the install's
+// lastUpdated (else, absent or unreadable, installedAt), rounded up to the whole second, RFC 3339 in
+// UTC: a fault an older version of the plugin logged never reddens its doctor.
+func pluginDoctorSince(now time.Time, install claudeplugin.Install) string {
+	since := now.Add(-pluginDoctorWindow)
+	for _, stamp := range []string{install.LastUpdated, install.InstalledAt} {
+		if updated, err := time.Parse(time.RFC3339, stamp); err == nil {
+			if updated.After(since) {
+				since = updated
+			}
+			break
+		}
+	}
+	if whole := since.Truncate(time.Second); !whole.Equal(since) {
+		since = whole.Add(time.Second)
+	}
+	return since.UTC().Format(time.RFC3339)
+}

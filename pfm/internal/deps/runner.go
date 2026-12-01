@@ -33,6 +33,9 @@ type RunOptions struct {
 	ProcessGroup bool
 	// Setsid runs the child as a session leader with no controlling terminal, killed as a group like ProcessGroup.
 	Setsid bool
+	// OutputLimit, when positive, keeps at most that many bytes of stdout and of stderr each, the rest read
+	// and dropped, so a child that floods its output cannot grow the caller's memory without bound.
+	OutputLimit int
 }
 
 // RunResult is one command's completed run: stdout and stderr split (never
@@ -158,7 +161,7 @@ func (RealRunner) Run(ctx context.Context, argv []string, opts RunOptions) (RunR
 	if opts.Stdin != nil {
 		command.Stdin = bytes.NewReader(opts.Stdin)
 	}
-	var stdout, stderr bytes.Buffer
+	stdout, stderr := cappedBuffer{limit: opts.OutputLimit}, cappedBuffer{limit: opts.OutputLimit}
 	command.Stdout = &stdout
 	command.Stderr = &stderr
 	err := command.Run()

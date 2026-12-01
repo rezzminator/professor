@@ -6,7 +6,7 @@ argument-hint: 'cut {patch|minor|major} "{summary}" [--hold {plugin,…}] [--dry
 
 # PFM Release
 
-One pass releases `develop`'s tip as it stands at the cut. Nothing is fixed inside a release except unreleased plugins, which step 1 releases and pins first; every other check is a STOP, its fix lands on `develop` through a normal flight, and the user cuts again. The note grammar is `docs/RELEASE.md` § Release notes; the design is `docs/design/release/`.
+One pass releases `develop`'s tip as it stands at the cut. Nothing is fixed inside a release except plugin pins: step 1 first releases every unreleased plugin and pins each plugin at its latest release; every other check is a STOP, its fix lands on `develop` through a normal flight, and the user cuts again. The note grammar is `docs/RELEASE.md` § Release notes; the design is `docs/design/release/`.
 
 ## Constants
 
@@ -23,7 +23,7 @@ One pass releases `develop`'s tip as it stands at the cut. Nothing is fixed insi
 
 1. `gh auth status` names the repo owner. `gitter` Phase PULL in the live checkout: `git pull --ff-only origin develop`, then `git fetch --tags origin`; STOP on failure. `git merge-base --is-ancestor origin/main develop` fails: STOP — `main` holds a commit `develop` lacks. Set `C`, `PREV` (`git tag --list 'v*' --sort=-v:refname | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1`) and `NEW`; `git rev-list origin/main..{C}` printing nothing is a STOP (nothing to release), and an existing tag `v{NEW}` is a STOP. Create `DIR`.
 
-   Plugins release first: every plugin `.gitmodules` registers at `C` counts as released when neither its gitlink nor its own `develop` holds a commit that changes a file (an empty merge-back changes none) past its latest GitHub release, whose tag the releases API names, since tag schemes differ per plugin; a held plugin counts on its gitlink alone. This loop, run in the live checkout with `{HOLD}` substituted like `{C}`, prints one line per plugin: `PASS`, `HELD`, `FAIL` with both unreleased counts, or `ERROR` when it could not look.
+   Plugins release first: every plugin `.gitmodules` registers at `C` counts as released when neither its gitlink nor its own `develop` holds a commit that changes a file (an empty merge-back changes none) past its latest GitHub release, whose tag the releases API names, since tag schemes differ per plugin; a held plugin counts on its gitlink alone. This loop, run in the live checkout with `{HOLD}` substituted like `{C}`, prints one line per plugin: `PASS`, `HELD`, `PIN` when its gitlink lacks a file-changing commit of its latest release, `FAIL` with both unreleased counts, or `ERROR` when it could not look.
 
    ```bash
    err() { printf 'ERROR %s — %s: %s\n' "$path" "$what" "$(printf %s "${out##*gh: }" | tr '\n' ' ')"; }
@@ -36,19 +36,22 @@ One pass releases `develop`'s tip as it stands at the cut. Nothing is fixed insi
      read -r a f <<<"$o"; [ "$f" = 0 ] && a=0
      o=$(gh api "repos/$r/compare/$t...develop" --jq '"\(.ahead_by) \(.files|length)"' 2>&1) || { what="$r compare $t...develop" out="$o" err; continue; }
      read -r d f <<<"$o"; [ "$f" = 0 ] && d=0
+     o=$(gh api "repos/$r/compare/$g...$t" --jq '"\(.ahead_by) \(.files|length)"' 2>&1) || { what="$r compare ${g:0:7}...$t" out="$o" err; continue; }
+     read -r b f <<<"$o"; [ "$f" = 0 ] && b=0
      case ",{HOLD}," in *",${path##*/},"*) h=1 ;; *) h= ;; esac
-     if [ "$a" = 0 ] && [ "$d" = 0 ]; then echo "PASS $path $t"
-     elif [ "$a" = 0 ] && [ -n "$h" ]; then echo "HELD $path $t — develop +$d unreleased commits, held by --hold"
-     else echo "FAIL $path $t — gitlink ${g:0:7} +$a, develop +$d unreleased commits"; fi
+     if [ "$a" != 0 ] || { [ "$d" != 0 ] && [ -z "$h" ]; }; then echo "FAIL $path $t — gitlink ${g:0:7} +$a, develop +$d unreleased commits"
+     elif [ "$b" != 0 ]; then echo "PIN $path $t — gitlink ${g:0:7} is $b commits behind its latest release"
+     elif [ "$d" != 0 ]; then echo "HELD $path $t — develop +$d unreleased commits, held by --hold"
+     else echo "PASS $path $t"; fi
    done > DIR/plugins.txt
    ```
 
    - Zero lines or any `ERROR` line: STOP quoting it.
-   - Under `--dry`: no plugin is released; each `FAIL` line is recorded as a `SKIP plugins` line, and the preflight's T1 lines for those plugins are no STOP; § Dry close names both as gaps the real cut closes.
+   - Under `--dry`: no plugin is released or pinned; each `FAIL` and `PIN` line is recorded as a `SKIP plugins` line, and the preflight's T1 lines for those plugins are no STOP; § Dry close names both as gaps the real cut closes.
    - Otherwise each `FAIL` plugin is released inside the cut, all at once: one `Agent(subagent_type: "claude", model: "opus")` per plugin, spawned in one message, each in the plugin's live checkout on its `develop`. New version = its latest release's version bumped minor when an unreleased commit (`git log --no-merges origin/main..develop`) is a `feat`, major when one is breaking (`!` or `BREAKING CHANGE`), else patch. It moves every version place the plugin's `scripts/release-check.sh` (else its `make release`) names, adds a dated `CHANGELOG.md` section from those commits, regenerates checksums where the plugin's own docs say a release does, and passes the plugin's done gate and `make release-check`; then one `gitter`, the cut quoted as the publish request: release commit `release: {X.Y.Z}`, push `develop`, pull request `develop` → `main`, its `ci` green, merge with a merge commit, `publish.yml` tags the merge, `develop` fast-forwarded to `main` and pushed. Each returns its tag and release merge sha. A failed plugin release is a STOP naming it; plugins already released stay released.
-   - Pin: `gitter` in the live checkout moves each released plugin's gitlink on `develop` to its release merge, commits `chore(plugins): pin {plugin X.Y.Z, …} at their release merges`, pushes `develop`; `C` becomes `develop`'s new HEAD.
+   - Pin, when a plugin was released this cut or any line is `PIN`: `gitter` in the live checkout moves the gitlink on `develop` of each such plugin to its latest release's tagged commit (`{tag}^{commit}` in the plugin's checkout after fetching its tags; for a plugin released this cut, its release merge), commits `chore(plugins): pin {plugin X.Y.Z, …} at their release merges`, pushes `develop`; `C` becomes `develop`'s new HEAD.
    - The loop runs again at `C`; now any line other than `PASS` or `HELD` is a STOP quoting every such line.
-   - Then record `{time} plugins PASS @{C7} — {N} plugins released, {R} released this cut: {names}, {H} held: {names}`, the held part only when `H` > 0 and the released part only when `R` > 0.
+   - Then record `{time} plugins PASS @{C7} — {N} plugins released, {R} released this cut: {names}, {P} pinned forward: {names}, {H} held: {names}`, `P` counting the `PIN` lines; the held part only when `H` > 0, the released part only when `R` > 0 and the pinned part only when `P` > 0.
 2. `gitter` Phase SETUP: `WT` on a new branch `release/v{NEW}` at `C`, submodules initialized; an existing `WT` or branch is a STOP naming it.
 3. Launch every check below in one message — the background commands and the agents together — and wait for all of them. Each one that fails is a STOP; record each result in `run.md`. Commands run in `WT`.
    1. Gate: `./.claude/scripts/test.sh --full > DIR/gate.log 2>&1; echo "EXIT $? @$(git rev-parse HEAD)" >> DIR/gate.log` in the background, over the clean tree at `C`. It passes when its last line is `EXIT 0 @{C}`.

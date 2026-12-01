@@ -21,12 +21,21 @@ import (
 // its plugins dir: every enabled, installed {name}@professor plugin's doctor
 // runs once, in its root, with its window and environment, and each line it
 // prints, or the FAIL line naming what broke it, lands in the output and the
-// tally; a disabled, uninstalled or other marketplace's plugin runs nothing.
+// tally; a disabled, uninstalled or other marketplace's plugin runs nothing. A
+// plugin a directory marketplace lists runs from that folder, the copy Claude
+// Code loads, never its cache installPath.
 func TestPrintPluginDoctors(t *testing.T) {
 	home := t.TempDir()
 	store, account := filepath.Join(home, ".claude"), filepath.Join(home, ".cc", "1")
 	logs := filepath.Join(home, "logs")
-	root := func(name string) string { return filepath.Join(store, "plugins", "cache", "professor", name, "1.0") }
+	cache := func(name string) string { return filepath.Join(store, "plugins", "cache", "professor", name, "1.0") }
+	dev := filepath.Join(home, ".local", "share", "professor-dev")
+	root := func(name string) string {
+		if name == "healthy" {
+			return filepath.Join(dev, "plugins", "healthy")
+		}
+		return cache(name)
+	}
 	fill := strings.NewReplacer("{store}", store, "{account}", account, "{home}", home)
 	enabled := map[string]string{
 		"healthy": "true", "warn": "true", "failing": "true", "broke": "true", "exit1": "true", "grammar": "true",
@@ -48,7 +57,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 		case "badstamp":
 			stamp = `"installedAt":"2026-12-01T09:00:00Z","lastUpdated":"yesterday"`
 		}
-		installs = append(installs, `"`+name+`@professor":[{"scope":"user","installPath":"`+root(name)+`",`+stamp+`}]`)
+		installs = append(installs, `"`+name+`@professor":[{"scope":"user","installPath":"`+cache(name)+`",`+stamp+`}]`)
 	}
 	keys = append(keys, `"healthy@other":true`)
 	installs = append(installs, `"healthy@other":[{"scope":"user","installPath":"`+filepath.Join(home, "other")+`"}]`)
@@ -56,6 +65,10 @@ func TestPrintPluginDoctors(t *testing.T) {
 		`},"env":{"PLUGIN_LOG_DIR":"`+logs+`"}}`)
 	writeTestFile(t, filepath.Join(store, "plugins", "installed_plugins.json"),
 		`{"version":2,"plugins":{`+strings.Join(installs, ",")+`}}`)
+	writeTestFile(t, filepath.Join(store, "plugins", "known_marketplaces.json"),
+		`{"professor":{"source":{"source":"directory","path":"`+dev+`"},"installLocation":"`+dev+`"}}`)
+	writeTestFile(t, filepath.Join(dev, ".claude-plugin", "marketplace.json"),
+		`{"name":"professor","plugins":[{"name":"healthy","source":"./plugins/healthy"}]}`)
 	writeTestFile(t, filepath.Join(account, "settings.json"), `{"enabledPlugins":{`+strings.Join(keys, ",")+`}}`)
 	if err := os.Symlink(filepath.Join(store, "plugins"), filepath.Join(account, "plugins")); err != nil {
 		t.Fatal(err)

@@ -310,8 +310,9 @@ func TestTracetreeKitDoctor(t *testing.T) {
 						`beginning of object key string" — fix: repair the file the error names, then run pfm install --yes`,
 				}
 			},
-			// The claude_plugins row fails on the same file: one failure beside the tracetree-kit row.
-			code: 3, count: "2",
+			// The claude_plugins and plugin_doctors rows fail on the same file: two failures beside the
+			// tracetree-kit row.
+			code: 3, count: "3",
 		},
 		{
 			name:  "healthy",

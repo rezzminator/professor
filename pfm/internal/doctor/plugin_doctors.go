@@ -108,9 +108,11 @@ func printPluginDoctors(
 
 // listPluginDoctors is the doctor of every {name}@professor key set true in
 // the enabledPlugins of a dir's settings.json with an entry in its
-// plugins/installed_plugins.json, one per install root by physical path (dirs
-// sharing one plugins dir run each root once, with the first dir's settings),
-// sorted by name then root. A record that cannot be read is an error beside
+// plugins/installed_plugins.json, one per root by physical path (dirs sharing
+// one plugins dir run each root once, with the first dir's settings), sorted
+// by name then root. The root is the folder Claude Code loads the plugin from:
+// a directory marketplace's folder for it (a checkout host's copy), else the
+// entry's installPath, whose cache dir a same-version update never refreshes. A record that cannot be read is an error beside
 // the doctors of every dir that could.
 func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 	var doctors []pluginDoctor
@@ -127,6 +129,11 @@ func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 			failed = errors.Join(failed, err)
 			continue
 		}
+		_, known, err := claudeplugin.ReadKnownMarketplaces(dir)
+		if err != nil {
+			failed = errors.Join(failed, err)
+			continue
+		}
 		logDir := ""
 		if setting := claudelaunch.ReadPluginLogEnv([]string{dir})[0]; setting.Err == nil && !setting.Absent {
 			logDir = setting.Value // an unreadable one is the plugin_logs check's failure
@@ -136,12 +143,21 @@ func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 			if marketplace != pfmconfig.ProfessorMarketplace {
 				continue
 			}
+			folder, err := claudeplugin.DirectoryRoot(known[marketplace], name)
+			if err != nil {
+				failed = errors.Join(failed, err)
+				continue
+			}
 			for _, install := range installs[id] {
-				if install.InstallPath == "" || !firstVisit(seen, install.InstallPath) {
+				root := install.InstallPath
+				if folder != "" {
+					root = folder
+				}
+				if root == "" || !firstVisit(seen, root) {
 					continue
 				}
 				doctors = append(doctors, pluginDoctor{
-					name: name, root: install.InstallPath, configDir: dir, logDir: logDir,
+					name: name, root: root, configDir: dir, logDir: logDir,
 					since: pluginDoctorSince(now, install),
 				})
 			}

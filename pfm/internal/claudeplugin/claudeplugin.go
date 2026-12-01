@@ -256,7 +256,7 @@ func Roots(configDir, name string) ([]Root, error) {
 	installsRead := false
 	for index := range roots {
 		_, market, _ := strings.Cut(roots[index].ID, "@")
-		if roots[index].Dir, err = directoryRoot(known[market], name); err != nil {
+		if roots[index].Dir, err = DirectoryRoot(known[market], name); err != nil {
 			return nil, err
 		}
 		if roots[index].Dir != "" {
@@ -298,10 +298,10 @@ func EnabledPlugins(configDir string) ([]string, error) {
 	return ids, nil
 }
 
-// directoryRoot is the folder a directory marketplace's manifest lists for
-// plugin name; empty when market is no directory marketplace or its manifest
+// DirectoryRoot is the folder a directory marketplace's manifest lists for
+// plugin name, the folder Claude Code loads it from; empty when market is no directory marketplace or its manifest
 // is missing or lists no path source for name.
-func directoryRoot(market KnownMarketplace, name string) (string, error) {
+func DirectoryRoot(market KnownMarketplace, name string) (string, error) {
 	if market.Source.Kind != MarketplaceDirectory || market.InstallLocation == "" {
 		return "", nil
 	}

@@ -918,6 +918,16 @@ const SEAM_EXCLUDES = [
   "templates/global/retired.json",
 ].map((p) => `:(top,exclude)${p}`);
 
+// shortcut: removed paths pfm still detects in adopters on purpose, so its
+// detector, tests and docs name them — each template in
+// deprecatedProjectTemplates (pfm/internal/professor/scaffold.go) and this
+// repo's own install copy of it; a new entry there joins this list in the same
+// change.
+const SEAM_DEPRECATED = new Set([
+  "templates/project/rules/git-writes-through-gitter.md",
+  ".claude/rules/git-writes-through-gitter.md",
+]);
+
 // The roots whose files are commands and skills a README line may name.
 const COMMAND_ROOTS = ["templates/global/commands/", "templates/project/commands/", ".claude/commands/"];
 const SKILL_ROOTS = ["templates/global/skills/", "templates/project/skills/", ".claude/skills/"];
@@ -953,15 +963,20 @@ function grepAt(cwd, head, args) {
 // S1 — no file outside history still names a path or role the range removed.
 function seamRule(cwd, base, head, info) {
   const changes = nameStatus(cwd, base, head);
-  const paths = [
+  const removed = [
     ...new Set(changes.flatMap((c) => (c.status === "D" ? [c.path] : c.status === "R" ? [c.oldPath] : []))),
   ].sort();
+  const paths = removed.filter((p) => !SEAM_DEPRECATED.has(p));
+  const kept = removed.length - paths.length;
   // A role moved into a listed plugin is renamed, not removed: its old name
   // stays live as the plugin's Codex/OpenCode twin (`p-n`), as the agent's own
   // name inside the plugin (`n` of `p:n`), or as its command or skill.
   const moved = pluginRoles(cwd, head);
   const roles = roleChanges(cwd, base, head, changes).removed.filter((r) => !moved.has(`${r.kind} ${r.name}`));
-  info.push(`SEAMS ${paths.length} removed paths, ${roles.length} removed roles swept`);
+  info.push(
+    `SEAMS ${paths.length} removed paths, ${roles.length} removed roles swept` +
+      (kept ? `, ${kept} deprecated paths kept live` : ""),
+  );
   const fails = [];
   const sweep = (tokens, words, what) => {
     if (!tokens.length) return;

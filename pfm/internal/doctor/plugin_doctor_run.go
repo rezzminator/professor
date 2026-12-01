@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 )
@@ -20,22 +21,24 @@ import (
 // settings env (PLUGIN_LOG_DIR among it, unset when unset) and
 // pluginDoctorPassEnv, and
 // returns the lines to fold: each stdout line in the contract's grammar,
-// control characters escaped, then a FAIL doctor line for what broke the run —
-// a missing or non-executable doctor, a kill at pluginDoctorTimeout, an exit
-// other than 0, no line at all, or a line outside the grammar — naming the
-// cause and the stderr tail.
+// control characters escaped, blank lines skipped, then a FAIL doctor line for
+// what broke the run — a kill at pluginDoctorTimeout, an exit other than 0, no
+// line at all, or a line outside the grammar — naming the cause and the stderr
+// tail. A missing or non-executable doctor is a WARN line: the copy predates
+// plugin doctors, and claude plugin update brings one.
 func runPluginDoctor(ctx context.Context, host pluginDoctorHost, doctor pluginDoctor) []string {
 	path := filepath.Join(doctor.root, "libexec", "doctor")
+	update := "claude plugin update " + doctor.name + "@" + pfmconfig.ProfessorMarketplace
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return []string{
-			"FAIL doctor: the plugin ships no doctor at " + path + " — fix: " + installer.ClaudePluginRepair,
+			"WARN doctor: the plugin ships no doctor at " + path + ", so the copy predates plugin doctors — fix: " + update,
 		}
 	case err != nil:
 		return []string{"FAIL doctor: could not inspect " + installer.EscapeControl(err.Error())}
 	case !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0:
-		return []string{"FAIL doctor: " + path + " is not an executable file — fix: " + installer.ClaudePluginRepair}
+		return []string{"WARN doctor: " + path + " is not an executable file — fix: " + update}
 	}
 	env := []string{
 		"HOME=" + host.home, "CLAUDE_PLUGIN_ROOT=" + doctor.root, "CLAUDE_CONFIG_DIR=" + doctor.configDir,
@@ -74,9 +77,11 @@ func runPluginDoctor(ctx context.Context, host pluginDoctorHost, doctor pluginDo
 	}
 	var lines, outside []string
 	for _, line := range strings.Split(strings.TrimSuffix(string(result.Stdout), "\n"), "\n") {
-		if pluginDoctorLine.MatchString(line) {
+		switch {
+		case strings.TrimSpace(line) == "":
+		case pluginDoctorLine.MatchString(line):
 			lines = append(lines, installer.EscapeControl(line))
-		} else if line != "" || len(result.Stdout) > 0 {
+		default:
 			outside = append(outside, line)
 		}
 	}

@@ -13,7 +13,8 @@
 #    is linked at its stable path first: $ENGINE_SYNC_BIN when set (CI's
 #    engine-sync action), else built from $ENGINE_SYNC_FENCE_SRC (the fence's
 #    /engine-sync, else plugins/engine-sync).
-# 3. Requires `pfm doctor` on that host to exit 0 or 1 with no FAIL row.
+# 3. Requires `pfm doctor` on that host to exit 0 or 1 with no FAIL row
+#    outside a plugin doctor's (`doctor: plugin {name}: …`, a warning by design).
 # 4. Runs pfm's release-upgrade e2e tests (pfm/e2e/release_upgrade_e2e_test.go)
 #    against the real repository's tags, which need a full clone.
 #
@@ -114,14 +115,16 @@ case "$installed" in
   *) fail "install: pfm --version reads '$installed', want $tag" ;;
 esac
 
-# 3. The fresh host's doctor: warnings are allowed, a failure is not.
+# 3. The fresh host's doctor: warnings are allowed, a failure is not. A plugin
+#    doctor's FAIL row is a warning in pfm's tally (a plugin's own health never
+#    rolls back pfm update), so the exit code alone judges it.
 doctor_rc=0
 (cd "$fresh_home/.professor" && fresh pfm doctor) >"$scratch/doctor.out" 2>&1 || doctor_rc=$?
 cat "$scratch/doctor.out"
 if [ "$doctor_rc" -gt 1 ]; then
   fail "doctor: exited $doctor_rc on the fresh install"
 fi
-if grep -nE '(^|[^[:alnum:]])FAIL([^[:alnum:]]|$)' "$scratch/doctor.out"; then
+if grep -nE '(^|[^[:alnum:]])FAIL([^[:alnum:]]|$)' "$scratch/doctor.out" | grep -vE '^[0-9]+:doctor: plugin '; then
   fail "doctor: a FAIL row on the fresh install (above)"
 fi
 

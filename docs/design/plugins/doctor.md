@@ -1,6 +1,6 @@
 # Plugin doctor
 
-Every Professor plugin ships its own health check. `pfm doctor` runs the doctor of every Professor plugin (`{name}@professor`) that is enabled and installed and folds its lines into its own report and tally, so `doctor: clean` means every plugin is clean too. A plugin never depends on pfm: its doctor also runs standalone, by hand as `"$CLAUDE_PLUGIN_ROOT/libexec/doctor"` (harvester's `/harvester:doctor` reports the same lines).
+Every Professor plugin ships its own health check. `pfm doctor` runs the doctor of every Professor plugin (`{name}@professor`) that is enabled and installed and folds its lines into its own report and tally, so `doctor: clean` means every plugin is clean too; a plugin's `FAIL` counts as a pfm warning, never a failure, so it never rolls back `pfm update`. A plugin never depends on pfm: its doctor also runs standalone, by hand as `"$CLAUDE_PLUGIN_ROOT/libexec/doctor"` (harvester's `/harvester:doctor` reports the same lines).
 
 ## Contents
 
@@ -84,13 +84,13 @@ An error or warning row is written only for a fault the operator must act on, it
 
 ## pfm's side
 
-`pfm doctor` takes every `{name}@professor` key set `true` in `enabledPlugins` of each Claude config dir it manages that has an install entry in that dir's `plugins/installed_plugins.json`.
+`pfm doctor` takes every `{name}@professor` key set `true` in `enabledPlugins` of each Claude config dir it manages that has a user-scope install entry (scope `user` or none) in that dir's `plugins/installed_plugins.json`; a project or local entry belongs to a project this dir never loads.
 
 - The root is the folder Claude Code loads the plugin from: a directory marketplace's folder for it (a checkout host's copy), else the entry's `installPath`, whose cache a same-version update never refreshes. Each distinct root runs once, all in parallel, each killed at 30 s.
 - The cwd is the root. The env: `CLAUDE_PLUGIN_ROOT` the root, `CLAUDE_CONFIG_DIR` that dir, then every string in that dir's `settings.json` `env` block, as the plugin's hooks get it (`PLUGIN_LOG_DIR`, a binary override such as `ENGINE_SYNC_BIN`), then pfm's `PATH`, `TMPDIR`, `XDG_*`, `LANG`, `LC_ALL`, `USER` and `LOGNAME` where settings set none.
-- `--since` is the latest of 24 hours ago, the install entry's last update and, for a directory-marketplace copy, its last refresh (the mtime of its `.claude-plugin/plugin.json`), so faults logged by a build no longer installed never redden the doctor.
-- One section per plugin; every line counts in pfm doctor's tally.
-- A plugin with no executable `libexec/doctor`, a doctor exiting 2 or killed at 30 s, or a line outside the grammar is a `FAIL` naming the cause.
+- `--since` is the latest of 24 hours ago, the last update of every install entry sharing the root and, for a directory-marketplace copy, its last refresh (the mtime of its `.claude-plugin/plugin.json`), so faults logged by a build no longer installed never redden the doctor.
+- One section per plugin; every `WARN` or `FAIL` line counts as one warning in pfm doctor's tally; blank stdout lines are skipped.
+- A plugin with no executable `libexec/doctor` is a `WARN` whose fix is `claude plugin update {name}@professor` (the copy predates plugin doctors); a doctor exiting non-zero or killed at 30 s, no line, or a line outside the grammar is a `FAIL` row naming the cause.
 - Leftovers of retired plugins (install entry, settings key, marketplace copy, log folder) are removed by `pfm install`'s retirement and reported by `pfm doctor` as `WARN` until then.
 
 ## TypeScript plugin log lock

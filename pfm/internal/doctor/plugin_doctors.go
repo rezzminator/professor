@@ -74,8 +74,9 @@ type pluginDoctorHost struct {
 // and installed in a Claude config dir of dirs (listPluginDoctors), all at
 // once, each killed at pluginDoctorTimeout, and prints one section per plugin,
 // sorted: a header line naming its root and window, then each line it printed
-// (runPluginDoctor). A WARN line counts one warning and a FAIL line one failure
-// in tally, so doctor is clean only when every plugin is.
+// (runPluginDoctor). A WARN or FAIL line counts one warning in tally, never a
+// failure: failures make pfm update roll back, and a plugin's own health is
+// nothing pfm can repair. Only a record pfm cannot read is a failure.
 func printPluginDoctors(
 	ctx context.Context,
 	stdout io.Writer,
@@ -98,11 +99,8 @@ func printPluginDoctors(
 	for index, doctor := range doctors {
 		fmt.Fprintf(stdout, "doctor: plugin %s — %s, faults since %s\n", doctor.name, doctor.root, doctor.since)
 		for _, line := range results[index] {
-			switch {
-			case strings.HasPrefix(line, "WARN "):
+			if strings.HasPrefix(line, "WARN ") || strings.HasPrefix(line, "FAIL ") {
 				tally.warn()
-			case strings.HasPrefix(line, "FAIL "):
-				tally.fail()
 			}
 			fmt.Fprintf(stdout, "doctor: plugin %s: %s\n", doctor.name, line)
 		}
@@ -115,12 +113,15 @@ func printPluginDoctors(
 // one plugins dir run each root once, with the first dir's settings), sorted
 // by name then root. The root is the folder Claude Code loads the plugin from:
 // a directory marketplace's folder for it (a checkout host's copy), else the
-// entry's installPath, whose cache dir a same-version update never refreshes. A record that cannot be read is an error beside
-// the doctors of every dir that could.
+// user-scope entry's installPath, whose cache dir a same-version update never
+// refreshes; a project or local entry's copy is another project's, which this
+// dir never loads. A root several entries share takes the latest window of
+// them all. A record that cannot be read is an error beside the doctors of
+// every dir that could.
 func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 	var doctors []pluginDoctor
 	var failed error
-	seen := map[string]bool{}
+	rootIndex := map[string]int{}
 	for _, dir := range dirs {
 		enabled, err := claudeplugin.EnabledPlugins(dir)
 		if err != nil {
@@ -157,13 +158,22 @@ func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 				root := install.InstallPath
 				if folder != "" {
 					root = folder
-				}
-				if root == "" || !firstVisit(seen, root) {
+				} else if install.Scope != "" && install.Scope != "user" {
 					continue
 				}
+				if root == "" {
+					continue
+				}
+				// Every since is RFC 3339 UTC in whole seconds, so the later one sorts last.
+				since := pluginDoctorSince(now, install, copiedAt)
+				physical := paths.PhysicalPath(root)
+				if index, seen := rootIndex[physical]; seen {
+					doctors[index].since = max(doctors[index].since, since)
+					continue
+				}
+				rootIndex[physical] = len(doctors)
 				doctors = append(doctors, pluginDoctor{
-					name: name, root: root, configDir: dir, settingsEnv: settingsEnv,
-					since: pluginDoctorSince(now, install, copiedAt),
+					name: name, root: root, configDir: dir, settingsEnv: settingsEnv, since: since,
 				})
 			}
 		}

@@ -74,7 +74,7 @@ const (
 	retiredPluginPlannedFix = "drop it there or from claudePlugins in the retired lists"
 )
 
-// RetiredClaudePluginsPlanned splits ids (retired.Lists ClaudePluginsRemoved)
+// RetiredClaudePluginsPlanned splits ids (retired.Lists ClaudePluginsRetired)
 // into those to retire and those build still plans (ClaudePluginTargets:
 // claude.plugins and, on a checkout host, the source clone's marketplace).
 func RetiredClaudePluginsPlanned(ids []string, build ClaudePluginBuild) (retire, planned []string) {

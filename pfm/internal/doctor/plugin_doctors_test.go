@@ -43,7 +43,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 	enabled := map[string]string{
 		"healthy": "true", "warn": "true", "failing": "true", "broke": "true", "exit1": "true", "grammar": "true",
 		"silent": "true", "hung": "true", "missing": "true", "plain": "true", "off": "false", "gone": "true",
-		"signal": "true", "long": "true", "badstamp": "true",
+		"signal": "true", "long": "true", "badstamp": "true", "blank": "true",
 	}
 	var keys, installs []string
 	for name, value := range enabled {
@@ -60,7 +60,18 @@ func TestPrintPluginDoctors(t *testing.T) {
 		case "badstamp":
 			stamp = `"installedAt":"2026-12-01T09:00:00Z","lastUpdated":"yesterday"`
 		}
-		installs = append(installs, `"`+name+`@professor":[{"scope":"user","installPath":"`+cache(name)+`",`+stamp+`}]`)
+		entries := `{"scope":"user","installPath":"` + cache(name) + `",` + stamp + `}`
+		switch name {
+		case "badstamp":
+			entries = `{"installPath":"` + cache(name) + `",` + stamp + `}`
+		case "warn":
+			entries += `,{"scope":"project","projectPath":"/work","installPath":"` + cache(name) + `-project"},` +
+				`{"scope":"local","projectPath":"/work","installPath":"` + cache(name) + `-local"}`
+		case "healthy":
+			entries += `,{"scope":"project","projectPath":"/work","installPath":"` + cache(name) + `-project",` +
+				`"lastUpdated":"2026-12-01T07:00:00Z"}`
+		}
+		installs = append(installs, `"`+name+`@professor":[`+entries+`]`)
 	}
 	keys = append(keys, `"healthy@other":true`)
 	installs = append(installs, `"healthy@other":[{"scope":"user","installPath":"`+filepath.Join(home, "other")+`"}]`)
@@ -85,6 +96,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 	}
 	for _, name := range []string{
 		"healthy", "warn", "failing", "broke", "exit1", "grammar", "silent", "hung", "plain", "off", "signal", "long", "badstamp",
+		"blank",
 	} {
 		mode := os.FileMode(0o755)
 		if name == "plain" {
@@ -113,6 +125,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 	answer("signal", "ok log-dir: x writable\n", "", -1)
 	answer("long", strings.Repeat("x", 250)+"\n", "", 0)
 	answer("badstamp", "ok log-dir: x writable\n", "", 0)
+	answer("blank", "ok log-dir: x writable\n\nWARN errors: 1 row\n \t\n\n", "", 0)
 	runner.Handle([]string{filepath.Join(root("hung"), "libexec", "doctor")},
 		func(ctx context.Context, _ deps.RunCall) (deps.RunResult, error) {
 			<-ctx.Done()
@@ -143,6 +156,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 	}
 	const window = "2026-11-30T12:00:00Z"
 	want := section("badstamp", "2026-12-01T09:00:00Z", "ok log-dir: x writable") +
+		section("blank", window, "ok log-dir: x writable", "WARN errors: 1 row") +
 		section("broke", window, "FAIL doctor: broke (exit 2); stderr: line one | usage: doctor [--since T]") +
 		section("exit1", window, "FAIL doctor: exited 1, which the contract does not allow; stderr empty") +
 		section("failing", window, "FAIL lock: x/.lock held by dead pid 42 — fix: rm x/.lock") +
@@ -152,15 +166,16 @@ func TestPrintPluginDoctors(t *testing.T) {
 			"ok log-dir: x writable",
 			`FAIL doctor: 2 stdout line(s) outside the contract's grammar, first "checking errors..."; stderr: debug\x1b[0m`,
 		) +
-		section("healthy", "2026-12-01T06:00:01Z", "ok log-dir: {logs}/healthy writable",
+		section("healthy", "2026-12-01T07:00:00Z", "ok log-dir: {logs}/healthy writable",
 			"ok errors: no rows since 2026-12-01T04:47:02Z") +
 		section("hung", window, "FAIL doctor: killed after 30s without finishing; stderr: still scanning") +
 		section("long", window, `FAIL doctor: 1 stdout line(s) outside the contract's grammar, first "`+
 			strings.Repeat("x", 200)+`…"; stderr empty`) +
-		section("missing", window, "FAIL doctor: the plugin ships no doctor at "+
-			filepath.Join(root("missing"), "libexec", "doctor")+" — fix: run pfm install --yes") +
-		section("plain", window, "FAIL doctor: "+filepath.Join(root("plain"), "libexec", "doctor")+
-			" is not an executable file — fix: run pfm install --yes") +
+		section("missing", window, "WARN doctor: the plugin ships no doctor at "+
+			filepath.Join(root("missing"), "libexec", "doctor")+", so the copy predates plugin doctors"+
+			" — fix: claude plugin update missing@professor") +
+		section("plain", window, "WARN doctor: "+filepath.Join(root("plain"), "libexec", "doctor")+
+			" is not an executable file — fix: claude plugin update plain@professor") +
 		section("signal", window, "FAIL doctor: "+filepath.Join(root("signal"), "libexec", "doctor")+
 			" ended by a signal before it finished; stderr empty") +
 		section("silent", window, "FAIL doctor: printed no check line; stderr empty") +
@@ -170,9 +185,16 @@ func TestPrintPluginDoctors(t *testing.T) {
 			"ok log-dir: x writable",
 			"WARN errors: 3 lock-held rows — fix: rm x/.lock",
 		)
-	if got := stdout.String(); got != fill.Replace(want) || tally.warnings != 1 || tally.failures != 10 {
-		t.Fatalf("output:\n%s\nwarnings %d, failures %d\nwant:\n%s\nwarnings 1, failures 10", got, tally.warnings,
+	if got := stdout.String(); got != fill.Replace(want) || tally.warnings != 12 || tally.failures != 0 {
+		t.Fatalf("output:\n%s\nwarnings %d, failures %d\nwant:\n%s\nwarnings 12, failures 0", got, tally.warnings,
 			tally.failures, fill.Replace(want))
+	}
+	// A plugin's own FAIL never fails pfm doctor: the summary pfm update reads
+	// is warnings alone, exit 1, never the rollback's failures.
+	var summary bytes.Buffer
+	tally.summarize(&summary)
+	if summary.String() != "doctor: warnings=12\n" {
+		t.Fatalf("summary = %q, want %q", summary.String(), "doctor: warnings=12\n")
 	}
 	var healthy []deps.RunCall
 	for _, call := range runner.Calls() {
@@ -181,7 +203,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 		}
 	}
 	wantCall := []deps.RunCall{{
-		Argv: []string{filepath.Join(root("healthy"), "libexec", "doctor"), "--since", "2026-12-01T06:00:01Z"},
+		Argv: []string{filepath.Join(root("healthy"), "libexec", "doctor"), "--since", "2026-12-01T07:00:00Z"},
 		Opts: deps.RunOptions{
 			Env: []string{
 				"HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root("healthy"), "CLAUDE_CONFIG_DIR=" + store,
@@ -191,8 +213,8 @@ func TestPrintPluginDoctors(t *testing.T) {
 			OutputLimit: pluginDoctorOutputLimit,
 		},
 	}}
-	if !reflect.DeepEqual(healthy, wantCall) || len(runner.Calls()) != 11 {
-		t.Fatalf("healthy calls = %#v (of %d calls)\nwant %#v (of 11)", healthy, len(runner.Calls()), wantCall)
+	if !reflect.DeepEqual(healthy, wantCall) || len(runner.Calls()) != 12 {
+		t.Fatalf("healthy calls = %#v (of %d calls)\nwant %#v (of 12)", healthy, len(runner.Calls()), wantCall)
 	}
 }
 

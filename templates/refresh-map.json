@@ -320,6 +320,9 @@
     "global/plugin-ci/README.md": {
       "curated": true
     },
+    "global/plugin-ci/check.yml": {
+      "curated": true
+    },
     "global/plugin-ci/ci.yml": {
       "curated": true
     },

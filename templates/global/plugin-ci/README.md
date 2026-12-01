@@ -1,6 +1,6 @@
 # templates/global/plugin-ci
 
-The two workflows every plugin repository carries under its own `.github/workflows/`, per `.claude/rules/ci-workflows.md`: `ci.yml`, the one check on the pull request into `main`, and `publish.yml`, the release on its merge. A plugin copies both and fills the tokens; it never calls them as a reusable workflow. The source is a Go plugin that publishes binaries, the fullest shape.
+The workflows every plugin repository carries under its own `.github/workflows/`, per `.claude/rules/ci-workflows.md`: `ci.yml`, the one check on the pull request into `main`; `publish.yml`, the release on its merge; and `check.yml`, `ci.yml`'s `check` job started by hand on any branch (`gh workflow run check.yml --ref {branch}`) to run Linux and macOS between releases, gating nothing. A plugin copies all three and fills the tokens; it never calls them as a reusable workflow. The source is a Go plugin that publishes binaries, the fullest shape.
 
 ## Tokens
 
@@ -12,6 +12,7 @@ The two workflows every plugin repository carries under its own `.github/workflo
 
 - `ci.yml`: its `pull_request` trigger into `main` (`opened, synchronize, reopened`), the per-pull-request `concurrency`, `check` as a `fail-fast: false` matrix over `ubuntu-latest` and `macos-15` running `make check`, `release` running `make release` once, and the `ci` job verbatim.
 - `publish.yml`: its `pull_request` `closed` trigger into `main`, `publish` gated on the merge, checking out the merge commit, failing when the tag exists or its lookup fails, and creating the release `--target` that commit with notes from the version's `CHANGELOG.md` section.
+- `check.yml`: `workflow_dispatch` alone, `concurrency` per ref, and the plugin's own `ci.yml` `check` job verbatim except its leak-terms env, which reads `secrets.LEAK_TERMS` on every run, and steps that need a pull request's context (an engine-sync style base-sha compare drops its `if:` and base ref; a fork-only step is dropped).
 
 ## Set by the plugin's stack
 

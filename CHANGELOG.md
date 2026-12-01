@@ -16,6 +16,7 @@ Each `releases/vX.Y.Z.md` is written for the adopter updating onto it. Its secti
 
 ## Releases
 
+- [v0.95.0](releases/v0.95.0.md) — Every plugin released and pinned before Professor; the gitter git rule goes machine-global; /pfm init for new projects; up to 60 sub-agents at once; a status-line command picker
 - [v0.94.0](releases/v0.94.0.md) — doctor runs clean, a narrower /fuck trigger, canary miss rows, global rules back under budget
 - [v0.93.0](releases/v0.93.0.md) — tracked fleet prompts
 - [v0.92.2](releases/v0.92.2.md) — full links in replies

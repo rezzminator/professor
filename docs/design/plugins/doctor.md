@@ -86,8 +86,8 @@ An error or warning row is written only for a fault the operator must act on, it
 
 `pfm doctor` takes every `{name}@professor` key set `true` in `enabledPlugins` of each Claude config dir it manages that has an install entry in that dir's `plugins/installed_plugins.json`.
 
-- Each distinct install root runs once, all in parallel, each killed at 30 s.
-- The cwd is the install root. The env: `PLUGIN_LOG_DIR` as that config dir's settings resolve it, `CLAUDE_PLUGIN_ROOT` the install root, `CLAUDE_CONFIG_DIR` that dir.
+- The root is the folder Claude Code loads the plugin from: a directory marketplace's folder for it (a checkout host's copy), else the entry's `installPath`, whose cache a same-version update never refreshes. Each distinct root runs once, all in parallel, each killed at 30 s.
+- The cwd is the root. The env: `CLAUDE_PLUGIN_ROOT` the root, `CLAUDE_CONFIG_DIR` that dir, then every string in that dir's `settings.json` `env` block, as the plugin's hooks get it (`PLUGIN_LOG_DIR`, a binary override such as `ENGINE_SYNC_BIN`), then pfm's `PATH`, `TMPDIR`, `XDG_*`, `LANG`, `LC_ALL`, `USER` and `LOGNAME` where settings set none.
 - `--since` is the later of 24 hours ago and the install entry's last update, so faults logged by a version no longer installed never redden the doctor.
 - One section per plugin; every line counts in pfm doctor's tally.
 - A plugin with no executable `libexec/doctor`, a doctor exiting 2 or killed at 30 s, or a line outside the grammar is a `FAIL` naming the cause.

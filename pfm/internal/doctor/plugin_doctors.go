@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
@@ -40,22 +40,29 @@ const pluginDoctorWindow = 24 * time.Hour
 var pluginDoctorLine = regexp.MustCompile(`^(ok|WARN|FAIL) [a-z0-9][a-z0-9.-]*: .+$`)
 
 // pluginDoctorPassEnv are the variables of pfm's own environment a plugin
-// doctor inherits beside the four the contract names: what a plugin's runtime
+// doctor inherits beside the contract's and its config dir's settings env, one
+// the settings env sets winning, as Claude Code's own does for hooks: what a plugin's runtime
 // fallbacks (log folder, socket, temp dir) and its interpreter read.
 // shortcut: a fixed allowlist, not the whole environment, so a PLUGIN_LOG_DIR
 // or CLAUDE_* pfm inherited from a chat never leaks in; widen it when a
 // plugin's runtime reads another variable.
+// pluginDoctorContractEnv are the variables the contract sets for every plugin
+// doctor, never taken from settings.json or pfm's environment.
+var pluginDoctorContractEnv = []string{"HOME", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CONFIG_DIR"}
+
 var pluginDoctorPassEnv = []string{
 	"PATH", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
 	"XDG_CACHE_HOME", "LANG", "LC_ALL", "USER", "LOGNAME",
 }
 
 // pluginDoctor is one plugin doctor to run: the plugin's bare name, the root
-// Claude Code loads it from (its installed_plugins.json installPath), the
-// config dir it was found in, its log folder as that dir's settings.json sets
-// PLUGIN_LOG_DIR ("" unset) and the --since it is asked for.
+// Claude Code loads it from, the config dir it was found in, the --since it is
+// asked for and settingsEnv, the NAME=value pairs of that dir's settings.json
+// env block, sorted: what Claude Code sets for the plugin's hooks, PLUGIN_LOG_DIR
+// and a binary override such as ENGINE_SYNC_BIN among them.
 type pluginDoctor struct {
-	name, root, configDir, logDir, since string
+	name, root, configDir, since string
+	settingsEnv                  []string
 }
 
 // pluginDoctorHost is what printPluginDoctors runs on: pfm's environment and
@@ -134,9 +141,10 @@ func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 			failed = errors.Join(failed, err)
 			continue
 		}
-		logDir := ""
-		if setting := claudelaunch.ReadPluginLogEnv([]string{dir})[0]; setting.Err == nil && !setting.Absent {
-			logDir = setting.Value // an unreadable one is the plugin_logs check's failure
+		settingsEnv, err := pluginDoctorSettingsEnv(dir)
+		if err != nil {
+			failed = errors.Join(failed, err)
+			continue
 		}
 		for _, id := range enabled {
 			name, marketplace, _ := strings.Cut(id, "@")
@@ -157,7 +165,7 @@ func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 					continue
 				}
 				doctors = append(doctors, pluginDoctor{
-					name: name, root: root, configDir: dir, logDir: logDir,
+					name: name, root: root, configDir: dir, settingsEnv: settingsEnv,
 					since: pluginDoctorSince(now, install),
 				})
 			}
@@ -167,6 +175,29 @@ func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 		return strings.Compare(a.name+"\x00"+a.root, b.name+"\x00"+b.root)
 	})
 	return doctors, failed
+}
+
+// pluginDoctorSettingsEnv is every string member of the env block of dir's
+// settings.json as NAME=value, sorted, except the variables the contract sets
+// itself (HOME, CLAUDE_PLUGIN_ROOT, CLAUDE_CONFIG_DIR); a member of another
+// JSON type is left out, as Claude Code sets no variable from it. A file that
+// cannot be read or parsed returns its error.
+func pluginDoctorSettingsEnv(dir string) ([]string, error) {
+	settings, err := claudeplugin.ReadSettings(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		return nil, err
+	}
+	block, _ := settings["env"].(map[string]any)
+	var env []string
+	for name, raw := range block {
+		value, isString := raw.(string)
+		if !isString || slices.Contains(pluginDoctorContractEnv, name) {
+			continue
+		}
+		env = append(env, name+"="+value)
+	}
+	slices.Sort(env)
+	return env, nil
 }
 
 // pluginDoctorSince is the later of now − pluginDoctorWindow and the install's

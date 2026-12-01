@@ -23,7 +23,9 @@ import (
 // prints, or the FAIL line naming what broke it, lands in the output and the
 // tally; a disabled, uninstalled or other marketplace's plugin runs nothing. A
 // plugin a directory marketplace lists runs from that folder, the copy Claude
-// Code loads, never its cache installPath.
+// Code loads, never its cache installPath; the config dir's settings env
+// reaches the doctor as it reaches the plugin's hooks, winning over pfm's own,
+// except the contract's variables and a non-string member.
 func TestPrintPluginDoctors(t *testing.T) {
 	home := t.TempDir()
 	store, account := filepath.Join(home, ".claude"), filepath.Join(home, ".cc", "1")
@@ -62,7 +64,8 @@ func TestPrintPluginDoctors(t *testing.T) {
 	keys = append(keys, `"healthy@other":true`)
 	installs = append(installs, `"healthy@other":[{"scope":"user","installPath":"`+filepath.Join(home, "other")+`"}]`)
 	writeTestFile(t, filepath.Join(store, "settings.json"), `{"enabledPlugins":{`+strings.Join(keys, ",")+
-		`},"env":{"PLUGIN_LOG_DIR":"`+logs+`"}}`)
+		`},"env":{"PLUGIN_LOG_DIR":"`+logs+`","TOOL_BIN":"/opt/tool","TMPDIR":"/settings/tmp","HOME":"/elsewhere",`+
+		`"COUNT":3}}`)
 	writeTestFile(t, filepath.Join(store, "plugins", "installed_plugins.json"),
 		`{"version":2,"plugins":{`+strings.Join(installs, ",")+`}}`)
 	writeTestFile(t, filepath.Join(store, "plugins", "known_marketplaces.json"),
@@ -114,7 +117,9 @@ func TestPrintPluginDoctors(t *testing.T) {
 	t.Cleanup(func() { pluginDoctorTimer = previous })
 	host := pluginDoctorHost{
 		home: home, runner: runner, clock: fake,
-		env: &paths.MapEnv{Values: map[string]string{"PATH": "/fake/bin", "PLUGIN_LOG_DIR": "/inherited", "TERM": "x"}},
+		env: &paths.MapEnv{Values: map[string]string{
+			"PATH": "/fake/bin", "PLUGIN_LOG_DIR": "/inherited", "TERM": "x", "TMPDIR": "/pfm/tmp",
+		}},
 	}
 	var stdout bytes.Buffer
 	tally := &doctorTally{}
@@ -173,7 +178,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 		Opts: deps.RunOptions{
 			Env: []string{
 				"HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root("healthy"), "CLAUDE_CONFIG_DIR=" + store,
-				"PLUGIN_LOG_DIR=" + logs, "PATH=/fake/bin",
+				"PLUGIN_LOG_DIR=" + logs, "TMPDIR=/settings/tmp", "TOOL_BIN=/opt/tool", "PATH=/fake/bin",
 			},
 			Dir: root("healthy"), ProcessGroup: true, WaitDelay: pluginDoctorWaitDelay,
 			OutputLimit: pluginDoctorOutputLimit,

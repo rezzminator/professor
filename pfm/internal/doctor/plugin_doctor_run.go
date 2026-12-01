@@ -7,17 +7,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 )
 
 // runPluginDoctor runs doctor's {root}/libexec/doctor --since {since} in its
-// root, with PLUGIN_LOG_DIR as its config dir sets it (unset when unset),
-// CLAUDE_PLUGIN_ROOT, CLAUDE_CONFIG_DIR, HOME and pluginDoctorPassEnv, and
+// root, with HOME, CLAUDE_PLUGIN_ROOT, CLAUDE_CONFIG_DIR, its config dir's
+// settings env (PLUGIN_LOG_DIR among it, unset when unset) and
+// pluginDoctorPassEnv, and
 // returns the lines to fold: each stdout line in the contract's grammar,
 // control characters escaped, then a FAIL doctor line for what broke the run —
 // a missing or non-executable doctor, a kill at pluginDoctorTimeout, an exit
@@ -39,10 +40,12 @@ func runPluginDoctor(ctx context.Context, host pluginDoctorHost, doctor pluginDo
 	env := []string{
 		"HOME=" + host.home, "CLAUDE_PLUGIN_ROOT=" + doctor.root, "CLAUDE_CONFIG_DIR=" + doctor.configDir,
 	}
-	if doctor.logDir != "" {
-		env = append(env, claudelaunch.PluginLogDirEnv+"="+doctor.logDir)
-	}
+	env = append(env, doctor.settingsEnv...)
 	for _, name := range pluginDoctorPassEnv {
+		setBySettings := func(pair string) bool { return strings.HasPrefix(pair, name+"=") }
+		if slices.ContainsFunc(doctor.settingsEnv, setBySettings) {
+			continue
+		}
 		if value, ok := host.env.Lookup(name); ok {
 			env = append(env, name+"="+value)
 		}

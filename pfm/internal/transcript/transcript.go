@@ -4,6 +4,9 @@
 // It is the single parser in this tree: reading a chat off its tmux pane loses
 // everything that scrolled, blurs a dead chat into a quiet one, and breaks the
 // day an engine repaints. The file is the record.
+//
+// meta.go folds a transcript into the run's own facts (ReadMeta, MetaFold);
+// meta_claude.go folds a Claude record's prompts, model and usage into them.
 package transcript
 
 import (

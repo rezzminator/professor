@@ -281,7 +281,6 @@ internal/transcript/digest/opencode.go 522
 internal/transcript/digest/parse.go 706
 internal/transcript/digest/render.go 317
 internal/transcript/digest/resolve.go 407
-internal/transcript/meta.go 316
 internal/transcript/reader.go 304
 internal/transcript/records.go 248
 internal/transcript/transcript.go 533

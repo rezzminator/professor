@@ -9,8 +9,8 @@ import (
 
 // Claude Code stops a sub-agent from spawning sub-agents past 3 levels and
 // runs at most 20 at once, and reports neither refusal. These pin the lift on
-// both renderers of the spawn door, for every purpose: the depth always (the shipped
-// default), the concurrency cap only when the machine file's claude.settings named one.
+// both renderers of the spawn door, for every purpose: both shipped defaults, and a
+// machine file's claude.settings overriding either.
 const (
 	spawnDepthName  = "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"
 	concurrencyName = "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"
@@ -28,7 +28,7 @@ func subagentPurposes() []Purpose {
 }
 
 // TestClaudeSpawnCarriesSubagentCaps pins the caps through the spawn door for
-// every purpose, unconfigured (the default depth, no concurrency cap) and
+// every purpose, unconfigured (the default depth and concurrency cap) and
 // configured, and through the managed launcher, which hands the door a
 // one-account roster it assembled itself, so the caps survive that shape too.
 func TestClaudeSpawnCarriesSubagentCaps(t *testing.T) {
@@ -60,9 +60,9 @@ func TestClaudeSpawnCarriesSubagentCaps(t *testing.T) {
 		want  map[string]string
 	}{
 		{
-			name:  "spawn door default depth and no concurrency cap",
+			name:  "spawn door default depth and concurrency cap",
 			lines: spawnLines(),
-			want:  map[string]string{spawnDepthName: "8", concurrencyName: ""},
+			want:  map[string]string{spawnDepthName: "8", concurrencyName: "60"},
 		},
 		{
 			name:  "spawn door configured caps",

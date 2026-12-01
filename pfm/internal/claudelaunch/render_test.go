@@ -164,6 +164,7 @@ func TestRenderFreshInteractive(t *testing.T) {
 		t.Errorf("settings=%#v", parsed.Settings)
 	}
 	for name, want := range map[string]string{
+		"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS":     "60",
 		"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":     "8",
 		"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "9007199254740991", "CLAUDE_CODE_TMUX_TRUECOLOR": "1",
 		"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "0",

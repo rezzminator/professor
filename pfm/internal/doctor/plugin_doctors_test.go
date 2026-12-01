@@ -25,7 +25,8 @@ import (
 // plugin a directory marketplace lists runs from that folder, the copy Claude
 // Code loads, never its cache installPath; the config dir's settings env
 // reaches the doctor as it reaches the plugin's hooks, winning over pfm's own,
-// except the contract's variables and a non-string member.
+// except the contract's variables and a non-string member; its window starts no
+// earlier than the copy's last refresh, a same-version update's only trace.
 func TestPrintPluginDoctors(t *testing.T) {
 	home := t.TempDir()
 	store, account := filepath.Join(home, ".claude"), filepath.Join(home, ".cc", "1")
@@ -72,6 +73,12 @@ func TestPrintPluginDoctors(t *testing.T) {
 		`{"professor":{"source":{"source":"directory","path":"`+dev+`"},"installLocation":"`+dev+`"}}`)
 	writeTestFile(t, filepath.Join(dev, ".claude-plugin", "marketplace.json"),
 		`{"name":"professor","plugins":[{"name":"healthy","source":"./plugins/healthy"}]}`)
+	copied := filepath.Join(dev, "plugins", "healthy", ".claude-plugin", "plugin.json")
+	writeTestFile(t, copied, `{"name":"healthy"}`)
+	copiedAt := time.Date(2026, 12, 1, 6, 0, 0, 500_000_000, time.UTC)
+	if err := os.Chtimes(copied, copiedAt, copiedAt); err != nil {
+		t.Fatal(err)
+	}
 	writeTestFile(t, filepath.Join(account, "settings.json"), `{"enabledPlugins":{`+strings.Join(keys, ",")+`}}`)
 	if err := os.Symlink(filepath.Join(store, "plugins"), filepath.Join(account, "plugins")); err != nil {
 		t.Fatal(err)
@@ -145,7 +152,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 			"ok log-dir: x writable",
 			`FAIL doctor: 2 stdout line(s) outside the contract's grammar, first "checking errors..."; stderr: debug\x1b[0m`,
 		) +
-		section("healthy", "2026-12-01T04:47:02Z", "ok log-dir: {logs}/healthy writable",
+		section("healthy", "2026-12-01T06:00:01Z", "ok log-dir: {logs}/healthy writable",
 			"ok errors: no rows since 2026-12-01T04:47:02Z") +
 		section("hung", window, "FAIL doctor: killed after 30s without finishing; stderr: still scanning") +
 		section("long", window, `FAIL doctor: 1 stdout line(s) outside the contract's grammar, first "`+
@@ -174,7 +181,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 		}
 	}
 	wantCall := []deps.RunCall{{
-		Argv: []string{filepath.Join(root("healthy"), "libexec", "doctor"), "--since", "2026-12-01T04:47:02Z"},
+		Argv: []string{filepath.Join(root("healthy"), "libexec", "doctor"), "--since", "2026-12-01T06:00:01Z"},
 		Opts: deps.RunOptions{
 			Env: []string{
 				"HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root("healthy"), "CLAUDE_CONFIG_DIR=" + store,

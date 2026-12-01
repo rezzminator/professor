@@ -32,10 +32,6 @@ const pluginDoctorWaitDelay = 5 * time.Second
 // pfm keeps: far past any honest report, so a flood cannot grow pfm's memory.
 const pluginDoctorOutputLimit = 1 << 20
 
-// pluginDoctorWindow is how far back a plugin doctor looks for logged faults
-// when its plugin was installed or updated earlier.
-const pluginDoctorWindow = 24 * time.Hour
-
 // pluginDoctorLine is the contract's grammar of every stdout line of a plugin doctor.
 var pluginDoctorLine = regexp.MustCompile(`^(ok|WARN|FAIL) [a-z0-9][a-z0-9.-]*: .+$`)
 
@@ -156,6 +152,7 @@ func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 				failed = errors.Join(failed, err)
 				continue
 			}
+			copiedAt := pluginCopiedAt(folder)
 			for _, install := range installs[id] {
 				root := install.InstallPath
 				if folder != "" {
@@ -166,7 +163,7 @@ func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 				}
 				doctors = append(doctors, pluginDoctor{
 					name: name, root: root, configDir: dir, settingsEnv: settingsEnv,
-					since: pluginDoctorSince(now, install),
+					since: pluginDoctorSince(now, install, copiedAt),
 				})
 			}
 		}
@@ -198,23 +195,4 @@ func pluginDoctorSettingsEnv(dir string) ([]string, error) {
 	}
 	slices.Sort(env)
 	return env, nil
-}
-
-// pluginDoctorSince is the later of now − pluginDoctorWindow and the install's
-// lastUpdated (else, absent or unreadable, installedAt), rounded up to the whole second, RFC 3339 in
-// UTC: a fault an older version of the plugin logged never reddens its doctor.
-func pluginDoctorSince(now time.Time, install claudeplugin.Install) string {
-	since := now.Add(-pluginDoctorWindow)
-	for _, stamp := range []string{install.LastUpdated, install.InstalledAt} {
-		if updated, err := time.Parse(time.RFC3339, stamp); err == nil {
-			if updated.After(since) {
-				since = updated
-			}
-			break
-		}
-	}
-	if whole := since.Truncate(time.Second); !whole.Equal(since) {
-		since = whole.Add(time.Second)
-	}
-	return since.UTC().Format(time.RFC3339)
 }

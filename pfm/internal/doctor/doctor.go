@@ -9,6 +9,7 @@
 // claude_plugin_source.go: the claude_plugins source row, where Professor's plugins install from and what set it.
 // plugin_doctors.go: which enabled, installed Professor plugins' own doctors run, folded into the tally.
 // plugin_doctor_run.go: one plugin doctor's run, its lines kept or the FAIL line naming what broke it.
+// plugin_doctor_window.go: from when a plugin doctor reads faults: the install entry or the copy's refresh.
 // clone_checks.go: the professor clone's rows: pfm_build against VERSION and HEAD, then git_push and leak_terms.
 // clone_leak_terms.go: the leak_terms row, the clone's private leak denylist the pre-push gate reads.
 // git_push_check.go: the git_push row, whether git can push the clone's github.com origin.

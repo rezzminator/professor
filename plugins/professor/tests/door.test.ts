@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Door, DOOR_EVERY_MS, doorArgv, readDoorAnswer } from '../plugins/professor/src/door.ts';
+import { Door, DOOR_EVERY_MS, doorArgv, doorPrograms, readDoorAnswer } from '../plugins/professor/src/door.ts';
 import { ANSWER, LOOK, NOW, TRANSCRIPT } from './scene.ts';
 
 const ESC = String.fromCharCode(0x1b);
@@ -18,6 +18,16 @@ describe('door command', () => {
   it('asks pfm once for every agent the list names, in its order, each with the model the engine names it by', () => {
     const asks = [{ id: 'a2', model: 'claude-opus-5-5' }, { id: 'a1', model: '' }, { id: 'a3', model: 'odd=model' }];
     expect(doorArgv(TRANSCRIPT, asks)).toEqual(['pfm', 'statusline', '--agents', TRANSCRIPT, 'a2=claude-opus-5-5', 'a1', 'a3']);
+    expect(doorArgv(TRANSCRIPT, asks, '/u/.local/bin/pfm')).toEqual(['/u/.local/bin/pfm', 'statusline', '--agents', TRANSCRIPT, 'a2=claude-opus-5-5', 'a1', 'a3']);
+  });
+
+  it.each<[string | undefined, string[]]>([
+    ['/u', ['pfm', '/u/.local/bin/pfm']],
+    ['/u/', ['pfm', '/u/.local/bin/pfm']],
+    ['', ['pfm']],
+    [undefined, ['pfm']],
+  ])('runs pfm by PATH, then where pfm install links it under HOME %j', (home, programs) => {
+    expect(doorPrograms(home)).toEqual(programs);
   });
 });
 
@@ -95,6 +105,7 @@ describe('door answer', () => {
     ['the cache-hit tone is missing', ok(withValue(['look', 'tones', 'cacheHit'], undefined)), 'answer.look.tones.cacheHit is not an object'],
     // The wire contract is read before any other field: pfm of another contract is a notice to act on, never a field error.
     ['the contract is missing', ok(withValue(['contract'], undefined)), 'older than this plugin — run /pfm:update'],
+    ['pfm has no --agents flag yet', { exitCode: 2, stdout: '', stderr: 'flag provided but not defined: -agents\nUsage of statusline:\n' }, 'older than this plugin — run /pfm:update'],
     ['the contract is older', ok(withValue(['contract'], 0)), 'older than this plugin — run /pfm:update'],
     ['the contract is a word', ok(withValue(['contract'], '1')), 'older than this plugin — run /pfm:update'],
     ['the contract is newer', ok(withValue(['contract'], 2)), 'changed since this chat loaded the plugin — type /reload-plugins'],

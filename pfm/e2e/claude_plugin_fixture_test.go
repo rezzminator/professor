@@ -22,6 +22,8 @@ import (
 // network, so `plugin install` copies a plugin's files from there, as real
 // Claude copies its download into the install path; a plugin with no folder
 // there installs an empty one, since only flights' tracetree kit is read.
+// Every install then holds a healthy libexec/doctor unless its folder serves
+// one, as every released plugin ships its own doctor that pfm doctor runs.
 const githubPluginsEnv = "PFM_E2E_GITHUB_PLUGINS"
 
 // TestClaudePluginInstallFixture is run by the jailed Claude stub for plugin
@@ -140,7 +142,8 @@ func TestClaudePluginInstallFixture(t *testing.T) {
 
 // installGitHubPluginFiles fills installPath with plugin id's files from
 // githubPluginsEnv's folder, or leaves it an empty folder when that folder
-// holds none for the plugin.
+// holds none for the plugin, then gives it a healthy libexec/doctor where the
+// folder served none.
 func installGitHubPluginFiles(installPath, id string) error {
 	root := os.Getenv(githubPluginsEnv)
 	if root == "" {
@@ -149,12 +152,26 @@ func installGitHubPluginFiles(installPath, id string) error {
 	name, _, _ := strings.Cut(id, "@")
 	source := filepath.Join(root, name)
 	if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
-		return os.MkdirAll(installPath, 0o700)
+		if err := os.MkdirAll(installPath, 0o700); err != nil {
+			return fmt.Errorf("create %s: %w", installPath, err)
+		}
 	} else if err != nil {
 		return fmt.Errorf("inspect %s: %w", source, err)
-	}
-	if err := os.CopyFS(installPath, os.DirFS(source)); err != nil {
+	} else if err := os.CopyFS(installPath, os.DirFS(source)); err != nil {
 		return fmt.Errorf("copy %s to %s: %w", source, installPath, err)
+	}
+	doctor := filepath.Join(installPath, "libexec", "doctor")
+	if _, err := os.Stat(doctor); err == nil {
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("inspect %s: %w", doctor, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(doctor), 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(doctor), err)
+	}
+	body := "#!/bin/sh\necho 'ok " + name + ": e2e plugin healthy'\n"
+	if err := testjail.WriteExecutable(doctor, []byte(body), 0o755); err != nil {
+		return fmt.Errorf("write %s: %w", doctor, err)
 	}
 	return nil
 }

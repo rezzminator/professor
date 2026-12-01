@@ -67,12 +67,15 @@ func ReadSettings(path string) (map[string]any, error) {
 // or local one naming its project. Claude Code owns the shape: a scope,
 // projectPath or version that is not a string reads as empty rather than
 // failing the record every other reader needs, and an entry whose installPath
-// is not one reads as not installed.
+// is not one reads as not installed. InstalledAt and LastUpdated are the
+// RFC 3339 times Claude Code installed and last updated the entry.
 type Install struct {
 	Scope       string
 	ProjectPath string
 	InstallPath string
 	Version     string
+	InstalledAt string
+	LastUpdated string
 }
 
 // UnmarshalJSON reads one entry, its loose fields as recordString does.
@@ -82,6 +85,8 @@ func (install *Install) UnmarshalJSON(raw []byte) error {
 		ProjectPath json.RawMessage `json:"projectPath"`
 		InstallPath json.RawMessage `json:"installPath"`
 		Version     json.RawMessage `json:"version"`
+		InstalledAt json.RawMessage `json:"installedAt"`
+		LastUpdated json.RawMessage `json:"lastUpdated"`
 	}
 	if err := json.Unmarshal(raw, &entry); err != nil {
 		return err
@@ -91,6 +96,8 @@ func (install *Install) UnmarshalJSON(raw []byte) error {
 		ProjectPath: recordString(entry.ProjectPath),
 		InstallPath: recordString(entry.InstallPath),
 		Version:     recordString(entry.Version),
+		InstalledAt: recordString(entry.InstalledAt),
+		LastUpdated: recordString(entry.LastUpdated),
 	}
 	return nil
 }
@@ -249,7 +256,7 @@ func Roots(configDir, name string) ([]Root, error) {
 	installsRead := false
 	for index := range roots {
 		_, market, _ := strings.Cut(roots[index].ID, "@")
-		if roots[index].Dir, err = directoryRoot(known[market], name); err != nil {
+		if roots[index].Dir, err = DirectoryRoot(known[market], name); err != nil {
 			return nil, err
 		}
 		if roots[index].Dir != "" {
@@ -291,10 +298,10 @@ func EnabledPlugins(configDir string) ([]string, error) {
 	return ids, nil
 }
 
-// directoryRoot is the folder a directory marketplace's manifest lists for
-// plugin name; empty when market is no directory marketplace or its manifest
+// DirectoryRoot is the folder a directory marketplace's manifest lists for
+// plugin name, the folder Claude Code loads it from; empty when market is no directory marketplace or its manifest
 // is missing or lists no path source for name.
-func directoryRoot(market KnownMarketplace, name string) (string, error) {
+func DirectoryRoot(market KnownMarketplace, name string) (string, error) {
 	if market.Source.Kind != MarketplaceDirectory || market.InstallLocation == "" {
 		return "", nil
 	}

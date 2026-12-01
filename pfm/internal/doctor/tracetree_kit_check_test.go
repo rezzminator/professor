@@ -15,6 +15,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
 const (
@@ -309,8 +310,9 @@ func TestTracetreeKitDoctor(t *testing.T) {
 						`beginning of object key string" — fix: repair the file the error names, then run pfm install --yes`,
 				}
 			},
-			// The claude_plugins row fails on the same file: one failure beside the tracetree-kit row.
-			code: 3, count: "2",
+			// The claude_plugins and plugin_doctors rows fail on the same file: two failures beside the
+			// tracetree-kit row.
+			code: 3, count: "3",
 		},
 		{
 			name:  "healthy",
@@ -327,6 +329,7 @@ func TestTracetreeKitDoctor(t *testing.T) {
 			kit := healthyKit(t, home)
 			scenario.stage(t, home)
 			fake := &deps.FakeRunner{}
+			testjail.ScriptStagedPluginDoctors(fake, installer.ClaudeStore(home), storePluginIDs())
 			python := tracerPython
 			if scenario.run != nil {
 				python = scenario.run(fake, home, kit)
@@ -392,7 +395,7 @@ func TestTracetreeKitDoctorTimesOut(t *testing.T) {
 	t.Cleanup(func() { tracetreeKitBound = previous })
 	python := tracerPython
 	dependencies := testDependencies()
-	dependencies.Runner = kitOutrunRunner{FakeRunner: healthyDoctorRunner(), kit: healthyKit(t, home)}
+	dependencies.Runner = kitOutrunRunner{FakeRunner: healthyDoctorRunner(home), kit: healthyKit(t, home)}
 	var stdout, stderr bytes.Buffer
 	code := Run(nil, &stdout, &stderr, runtime, dependencies)
 	want := tracetreeKitRow + " FAIL need=run checked=" + python + " " + healthyKit(t, home) +

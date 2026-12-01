@@ -173,9 +173,17 @@ func TestDoctorCallmeterUsesClaudeEnvHome(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	runDoctor(nil, &stdout, &stderr, runtime)
 	// The binary is looked for in claude.env's home; the logs follow the shared
-	// plugin-log fallback, never that home or the ambient one.
+	// plugin-log fallback, never that home or the ambient one. The plugin's own
+	// doctor section is plugin_doctors_test.go's subject.
+	var rows strings.Builder
+	for _, line := range strings.SplitAfter(doctorRows(stdout.String(), "callmeter"), "\n") {
+		if !strings.HasPrefix(line, "doctor: plugin callmeter ") &&
+			!strings.HasPrefix(line, "doctor: plugin callmeter:") {
+			rows.WriteString(line)
+		}
+	}
 	if got, want := rooted(
-		doctorRows(stdout.String(), "callmeter"),
+		rows.String(),
 		home,
 	), "doctor: claude_plugins FAIL plugin callmeter@professor copy {root}/.local/share/professor-dev/plugins/callmeter missing — run pfm install --yes\ndoctor: claude_plugins FAIL plugin callmeter@professor cache in {root}/.claude/plugins/installed_plugins.json records no version string (scope user), checkout {root}/clone/plugins/callmeter/plugins/callmeter is 0.4.0 — run pfm install --yes\ndoctor: claude_plugins FAIL plugin callmeter@professor binary {root}/configured/bin/0.4.0/callmeter missing: its wrapper would download a release binary, which an unreleased version fails — run pfm install --yes\ndoctor: plugin_logs plugin callmeter: 1 rows stranded in its fallback {root}/.local/state/callmeter/logs while PLUGIN_LOG_DIR is set — move them to the log folder\n"; got != want {
 		t.Errorf("callmeter rows = %q, want %q", got, want)

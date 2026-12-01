@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -66,7 +68,8 @@ type Lists struct {
 	// HookShimHints are substrings of shell-script hooks that predate the binary.
 	HookShimHints []HookShimHint `json:"hookShimHints"`
 	// ClaudePlugins are plugin ids once ours, keyed by their successor's bare
-	// name: doctor flags an enabled one; install disables it. The key
+	// name: doctor flags an enabled one; install disables it while its
+	// successor runs, and removes every trace of it (ClaudePluginsRetired). The key
 	// ClaudePluginsNoSuccessor never reaches it: ParseLists lifts its ids into
 	// ClaudePluginsRemoved.
 	ClaudePlugins map[string][]string `json:"claudePlugins"`
@@ -274,16 +277,15 @@ func (lists Lists) validate() error {
 			bad("claudePlugins[%q]: want a successor name and at least one retired id", successor)
 		}
 		for index, id := range ids {
-			if !strings.Contains(id, "@") {
+			if !pluginID(id) {
 				bad("claudePlugins[%q][%d]: want a name@marketplace id, got %q", successor, index, id)
 			}
 		}
 	}
 	removed := map[string]bool{}
 	for index, id := range lists.ClaudePluginsRemoved {
-		name, marketplace, ok := strings.Cut(id, "@")
 		switch {
-		case !ok || !baseName(name) || !baseName(marketplace) || strings.Contains(marketplace, "@"):
+		case !pluginID(id):
 			bad("claudePlugins[%q][%d]: want a name@marketplace id, got %q", ClaudePluginsNoSuccessor, index, id)
 		case removed[id]:
 			bad("claudePlugins[%q][%d]: %q is listed twice", ClaudePluginsNoSuccessor, index, id)
@@ -345,4 +347,27 @@ func relative(name string) bool {
 // baseName: one path element.
 func baseName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, `/\`)
+}
+
+// pluginID reports whether id is one name@marketplace plugin id, each part one
+// file name: install joins both into the paths it removes.
+func pluginID(id string) bool {
+	name, marketplace, ok := strings.Cut(id, "@")
+	return ok && baseName(name) && baseName(marketplace) && !strings.Contains(marketplace, "@")
+}
+
+// ClaudePluginsRetired is every plugin id the lists retire: those with no
+// successor (ClaudePluginsRemoved) in their order, then those with one
+// (ClaudePlugins) by successor, each once. Install removes every trace of
+// each; doctor reports one left.
+func (lists Lists) ClaudePluginsRetired() []string {
+	ids := slices.Clone(lists.ClaudePluginsRemoved)
+	for _, successor := range slices.Sorted(maps.Keys(lists.ClaudePlugins)) {
+		for _, id := range lists.ClaudePlugins[successor] {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
 }

@@ -340,7 +340,7 @@ func TestHerdrIntegrationDoctorExit(t *testing.T) {
 			t.Setenv(herdr.EnvSocket, serveHerdrDoctor(t, `{"type":"pong","version":"0.9.5","protocol":22}`))
 			stageDoctorHerdrShell(t, runtime.Paths.Home)
 			dependencies := testDependencies()
-			dependencies.Runner = herdrIntegrationRunner(stub, func([]string) deps.RunResult {
+			dependencies.Runner = herdrIntegrationRunner(runtime.Paths.Home, stub, func([]string) deps.RunResult {
 				return deps.RunResult{Stdout: []byte(scenario.status)}
 			})
 			var stdout, stderr bytes.Buffer
@@ -662,7 +662,7 @@ func TestHerdrDoctorChecksEveryManagedHome(t *testing.T) {
 			t.Setenv("HERDR_SOCKET_PATH", serveHerdrDoctor(t, `{"type":"pong","version":"0.9.5","protocol":22}`))
 			stageDoctorHerdrShell(t, runtime.Paths.Home)
 			dependencies := testDependencies()
-			dependencies.Runner = herdrIntegrationRunner(stub, func(env []string) deps.RunResult {
+			dependencies.Runner = herdrIntegrationRunner(runtime.Paths.Home, stub, func(env []string) deps.RunResult {
 				if home, _ := childEnvValue(env, "CODEX_HOME"); home == second {
 					return deps.RunResult{Stdout: []byte(conflict)}
 				}
@@ -701,7 +701,7 @@ func TestHerdrDoctorLabelsScopedErrorsAndRepair(t *testing.T) {
 			stub := filepath.Join(t.TempDir(), "herdr")
 			t.Setenv("HERDR_BIN_PATH", stub)
 			dependencies := testDependencies()
-			dependencies.Runner = herdrIntegrationRunner(stub, func(env []string) deps.RunResult {
+			dependencies.Runner = herdrIntegrationRunner(runtime.Paths.Home, stub, func(env []string) deps.RunResult {
 				if home, _ := childEnvValue(env, "CODEX_HOME"); home == second {
 					return scoped
 				}
@@ -737,8 +737,8 @@ type herdrRunner struct {
 	status func(env []string) deps.RunResult
 }
 
-func herdrIntegrationRunner(stub string, status func(env []string) deps.RunResult) deps.Runner {
-	fake := healthyDoctorRunner()
+func herdrIntegrationRunner(home, stub string, status func(env []string) deps.RunResult) deps.Runner {
+	fake := healthyDoctorRunner(home)
 	fake.ScriptLookPath(stub, stub, nil)
 	return herdrRunner{FakeRunner: fake, stub: stub, status: status}
 }

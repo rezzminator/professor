@@ -1,0 +1,269 @@
+#!/bin/sh
+# The plugin's doctor: one line per check on stdout, `ok|WARN|FAIL {check}: {text}[ — fix: {fix}]`, exit 0 once it ran,
+# exit 2 with the cause on stderr when the doctor itself broke. Read-only. POSIX sh + awk, so it runs unchanged on
+# macOS (/bin/sh, BSD awk) and Linux (dash, mawk or gawk).
+#   libexec/doctor [--since 2026-11-30T12:00:00Z]     (default: 24 hours before now)
+# Reads PLUGIN_LOG_DIR, CLAUDE_PLUGIN_ROOT, CLAUDE_CONFIG_DIR and HOME, falling back as the plugin does at runtime.
+
+# ---- plugin-specific block: a copy changes this block alone --------------------------------------------------------
+
+PLUGIN=professor
+
+# The plugin's log folder when PLUGIN_LOG_DIR is unset or empty (src/plugin-log.ts pluginLogDir); prints nothing when
+# there is none.
+plugin_log_fallback() {
+  [ -n "${HOME:-}" ] && printf '%s/.local/state/%s/logs\n' "${HOME%/}" "$PLUGIN"
+}
+
+# Every error and warning event the plugin writes, one per line: `{event}|{FAIL or WARN}|{fix, or empty}`.
+# FAIL: data loss or a broken plugin; WARN: the operator acts. A warning event not listed is summed into one ok line.
+PLUGIN_EVENTS='door-failed|WARN|install pfm (/pfm:update links it at ~/.local/bin/pfm), or act on the named cause
+hook-threw|WARN|
+log-capped|WARN|lower the row rate; the writer moved the full file aside
+plugin-log-rows-dropped|FAIL|make the plugin log folder writable and clear a stale lock
+redraw-refused|WARN|'
+
+# Locks beyond `$dir/.lock`, as globs under the log folder; the professor plugin takes none.
+PLUGIN_LOCKS=''
+
+# The plugin's own checks (contract § Checks 6), printed with `say`; $LOG_DIR is the resolved log folder.
+plugin_checks() {
+  # The plugin log writer runs /bin/sh.
+  if [ -x /bin/sh ]; then say ok runtime '/bin/sh runs the log writer'
+  else say FAIL runtime '/bin/sh is missing: the plugin log cannot run' 'restore /bin/sh'; fi
+
+  # pfm as the hook finds it (src/door.ts doorPrograms): by PATH, else where pfm install links it.
+  pfm=$(command -v pfm 2>/dev/null) || pfm=
+  if [ -z "$pfm" ] && [ -n "${HOME:-}" ] && [ -x "${HOME%/}/.local/bin/pfm" ]; then pfm="${HOME%/}/.local/bin/pfm"; fi
+  if [ -z "$pfm" ]; then
+    say FAIL pfm "pfm is not on PATH${HOME:+ or at ${HOME%/}/.local/bin/pfm}: the agent rows carry no pfm facts" 'install pfm (/pfm:update links it at ~/.local/bin/pfm)'
+  elif said=$("$pfm" version 2>&1); then say ok pfm "$pfm runs ($(first_line "$said"))"
+  else say FAIL pfm "$pfm does not run: $(first_line "$said")" 'reinstall pfm (/pfm:update)'; fi
+}
+
+# ---- shared: identical in every copy below this line ---------------------------------------------------------------
+
+CAP_BYTES=20971520
+LOCK_STALE_SECONDS=60
+
+# One contract line; control characters removed, the fix after ` — fix: `.
+say() {
+  st=$1; name=$2; text=$3; fix=${4-}
+  if [ -n "$fix" ]; then printf '%s %s: %s — fix: %s\n' "$st" "$name" "$text" "$fix"
+  else printf '%s %s: %s\n' "$st" "$name" "$text"; fi | tr -d '\000-\011\013-\037\177'
+}
+
+# A check over the log folder when none resolves or it cannot be read ($LOG_LOOK): it could not look, so it never reads ok.
+no_log_dir() { say WARN "$1" "could not look: $LOG_LOOK"; }
+
+count_lines() { if [ -z "$1" ]; then echo 0; else printf '%s\n' "$1" | awk 'END { print NR }'; fi; }
+first_line() { printf '%s\n' "$1" | awk 'NR == 1 { print; exit }'; }
+
+# Whole seconds since the epoch as RFC3339 UTC (no `date -d`/`date -r`: GNU and BSD differ).
+epoch_iso() {
+  awk -v t="$1" 'BEGIN {
+    d = int(t / 86400); s = t - d * 86400; z = d + 719468
+    era = int(z / 146097); doe = z - era * 146097
+    yoe = int((doe - int(doe / 1460) + int(doe / 36524) - int(doe / 146096)) / 365)
+    y = yoe + era * 400; doy = doe - (365 * yoe + int(yoe / 4) - int(yoe / 100))
+    mp = int((5 * doy + 2) / 153); dd = doy - int((153 * mp + 2) / 5) + 1
+    m = mp < 10 ? mp + 3 : mp - 9; if (m <= 2) y++
+    printf "%04d-%02d-%02dT%02d:%02d:%02dZ\n", y, m, dd, int(s / 3600), int((s % 3600) / 60), s % 60
+  }'
+}
+
+alive() { ps -p "$1" >/dev/null 2>&1; }
+is_pid() { case $1 in ''|*[!0-9]*) return 1 ;; esac; [ "$1" -gt 0 ]; }
+
+# Groups one level's rows since $SINCE by event. A row's ts is compared by its first 19 characters.
+SCAN_AWK='
+function jstr(line, key,   p, s, out, c, n) {
+  p = index(line, "\"" key "\":\"")
+  if (p == 0) return ""
+  s = substr(line, p + length(key) + 4); out = ""
+  for (;;) {
+    match(s, /^[^"\\]*/); out = out substr(s, 1, RLENGTH); s = substr(s, RLENGTH + 1)
+    if (substr(s, 1, 1) != "\\") break
+    n = substr(s, 2, 1)
+    if (n == "u") { out = out " "; s = substr(s, 7) }
+    else { out = out ((n == "n" || n == "t" || n == "r" || n == "b" || n == "f") ? " " : n); s = substr(s, 3) }
+  }
+  return out
+}
+BEGIN {
+  rows = split(ENVIRON["DOCTOR_EVENTS"], table, "\n")
+  for (i = 1; i <= rows; i++) {
+    if (split(table[i], f, "|") < 2) continue
+    status[f[1]] = f[2]; fix[f[1]] = f[3]
+  }
+  since19 = substr(since, 1, 19)
+}
+$0 == "" { next }
+{
+  if (substr($0, 1, 7) == "{\"ts\":\"") ts = substr($0, 8, 19); else ts = substr(jstr($0, "ts"), 1, 19)
+  if (ts !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) { bad++; next }
+  if (ts < since19) next
+  ev = jstr($0, "event"); if (ev == "") ev = "(no event)"
+  if (!(ev in count)) names[++k] = ev
+  count[ev]++
+  if (ts >= last[ev]) { last[ev] = ts; row[ev] = $0 }
+  total++
+}
+END {
+  for (i = 2; i <= k; i++) { v = names[i]; for (j = i - 1; j >= 1 && names[j] > v; j--) names[j + 1] = names[j]; names[j + 1] = v }
+  other = 0; shown = 0
+  for (i = 1; i <= k; i++) {
+    ev = names[i]
+    if (level == "warnings" && !(ev in status)) { other += count[ev]; continue }
+    st = (ev in status) ? status[ev] : "WARN"
+    msg = jstr(row[ev], "msg"); p = index(msg, " — fix: "); if (p > 0) msg = substr(msg, 1, p - 1)
+    if (length(msg) > 200) msg = substr(msg, 1, 200)
+    line = st " " level ": " count[ev] " " ev " rows since " since ", last " last[ev] "Z: " msg
+    if (fix[ev] != "") line = line " — fix: " fix[ev]
+    print line; shown++
+  }
+  if (level == "warnings" && (other > 0 || shown == 0)) print "ok warnings: " other " other warning rows since " since
+  if (level == "errors" && shown == 0) print "ok errors: no error rows since " since
+  if (bad > 0) print "WARN " level ": " bad " rows without a readable ts in " files
+}'
+
+# The errors and warnings checks over a level file and its rotated .1.
+check_level() {
+  level=$1; files=''; unread=''
+  for f in "$LOG_DIR/$level.jsonl" "$LOG_DIR/$level.jsonl.1"; do
+    [ -e "$f" ] || continue
+    if [ -f "$f" ] && [ -r "$f" ]; then files="$files $f"; else unread="$unread $f"; fi
+  done
+  for f in $unread; do say WARN "$level" "could not read $f: not a readable file" "chmod u+r $f"; done
+  if [ -z "$files" ]; then
+    [ -n "$unread" ] || say ok "$level" "no $level.jsonl yet"
+    return
+  fi
+  # shortcut: file names are split on spaces here; a log folder with a space in its path is read as missing files.
+  # shellcheck disable=SC2086
+  if ! out=$(DOCTOR_EVENTS=$PLUGIN_EVENTS awk -v since="$SINCE" -v level="$level" -v files="${files# }" "$SCAN_AWK" $files 2>&1); then
+    say WARN "$level" "could not read${files}: $(first_line "$out")"
+    return
+  fi
+  # The scan's own lines open `{status} {level}: `; any other line is what awk wrote on stderr, shown as one WARN line.
+  printf '%s\n' "$out" | tr -d '\000-\011\013-\037\177' | awk -v level="$level" -v files="${files# }" '
+    $0 == "" { next }
+    index($0, "ok " level ": ") == 1 || index($0, "WARN " level ": ") == 1 || index($0, "FAIL " level ": ") == 1 { print; next }
+    !warned { warned = $0 }
+    END { if (warned != "") print "WARN " level ": awk warned while reading " files ": " substr(warned, 1, 200) }'
+}
+
+# One lock: a writer v2 file (`{pid} {epoch} {batch}[ done]`) or the old writer's directory with its `pid` file.
+check_lock() {
+  lock=$1
+  if [ -d "$lock" ]; then
+    rmcmd="rm -rf $lock"; token=''
+    # Only a regular file is read: a FIFO would block the doctor until pfm kills it.
+    if [ -f "$lock/pid" ] && [ -r "$lock/pid" ]; then IFS= read -r token < "$lock/pid" || :
+    elif [ -e "$lock/pid" ]; then say WARN lock "could not read $lock/pid: not a readable file" "$rmcmd"; return; fi
+  elif [ -f "$lock" ]; then
+    rmcmd="rm -f $lock"; token=''
+    if [ ! -r "$lock" ]; then say WARN lock "could not read $lock: not readable" "$rmcmd"; return; fi
+    IFS= read -r token < "$lock" || :
+  else
+    say WARN lock "$lock is neither a file nor a directory" "rm -f $lock"; return
+  fi
+  set -f; set -- $token; set +f
+  pid=${1-}; epoch=${2-}
+  if ! is_pid "$pid" || ! is_pid "$epoch"; then
+    # A token is written right after the lock is made: only one older than a minute is stale.
+    if [ -n "$(find "$lock" -prune -mmin +1 2>/dev/null)" ]; then say WARN lock "$lock holds no {pid} {epoch} token and is over a minute old" "$rmcmd"
+    else say ok lock "$lock is being taken"; fi
+    return
+  fi
+  age=$((NOW - epoch)); at=$(epoch_iso "$epoch")
+  if ! alive "$pid"; then say WARN lock "$lock held by dead pid $pid since $at" "$rmcmd"
+  elif [ "$age" -gt "$LOCK_STALE_SECONDS" ]; then say WARN lock "$lock held by live pid $pid since $at, over $LOCK_STALE_SECONDS s" "$rmcmd once pid $pid has exited"
+  else say ok lock "$lock held by live pid $pid since $at"; fi
+}
+
+# Leftover stage (`.lock.{pid}`) and broken (`.lock.dead.{pid}`) entries of dead writers, among the paths given.
+check_lock_leftovers() {
+  for left do
+    [ -e "$left" ] || continue
+    pid=${left##*.}
+    if is_pid "$pid" && alive "$pid"; then continue; fi
+    say WARN lock "$left is left by dead writer $pid" "rm -rf $left"
+  done
+}
+
+# `$LOG_DIR/.lock`, then each PLUGIN_LOCKS glob, expanded under the log folder (its own path kept whole), with their leftovers.
+check_locks() {
+  locks=0
+  set -f; set -- .lock $PLUGIN_LOCKS; set +f
+  for g do
+    # shellcheck disable=SC2086
+    for lock in "$LOG_DIR"/$g; do
+      [ -e "$lock" ] || [ -d "$lock" ] || continue
+      locks=$((locks + 1)); check_lock "$lock"
+    done
+    # shellcheck disable=SC2086
+    check_lock_leftovers "$LOG_DIR"/$g.[0-9]* "$LOG_DIR"/$g.dead.[0-9]*
+  done
+  [ "$locks" -gt 0 ] || say ok lock "no lock held in $LOG_DIR"
+}
+
+# debug.jsonl is a ring: it fills to the cap and moves aside by design, so its size is no finding.
+check_sizes() {
+  big=0; seen=0
+  for f in "$LOG_DIR"/errors.jsonl "$LOG_DIR"/warnings.jsonl "$LOG_DIR"/info.jsonl; do
+    [ -f "$f" ] || continue
+    seen=$((seen + 1))
+    if ! size=$(wc -c < "$f" 2>/dev/null); then say WARN log-size "could not read the size of $f"; big=1; continue; fi
+    size=$((size + 0))
+    if [ "$size" -gt $((CAP_BYTES * 4 / 5)) ]; then
+      say WARN log-size "$f is $((size / 1048576)) MiB, over 80 % of the 20 MiB cap" 'lower the row rate of its busiest event'; big=1
+    fi
+  done
+  [ "$big" -eq 1 ] || say ok log-size "$seen level files, each under 80 % of the 20 MiB cap"
+}
+
+main() {
+  if [ -n "${PLUGIN_LOG_DIR:-}" ]; then LOG_DIR="${PLUGIN_LOG_DIR%/}/$PLUGIN"; else LOG_DIR=$(plugin_log_fallback); fi
+  if [ -z "$LOG_DIR" ]; then
+    say FAIL log-dir 'no PLUGIN_LOG_DIR and no HOME: the plugin has no log folder' 'set PLUGIN_LOG_DIR or HOME for Claude Code'
+  elif [ ! -e "$LOG_DIR" ]; then say ok log-dir "$LOG_DIR absent: no rows yet"
+  elif [ ! -d "$LOG_DIR" ]; then say FAIL log-dir "$LOG_DIR is not a directory: no row is written" "move it aside: mv $LOG_DIR $LOG_DIR.bad"
+  elif [ ! -w "$LOG_DIR" ]; then say FAIL log-dir "$LOG_DIR is not writable: no row is written" "chmod u+w $LOG_DIR"
+  elif [ ! -r "$LOG_DIR" ] || [ ! -x "$LOG_DIR" ]; then say FAIL log-dir "$LOG_DIR is not readable and searchable: no row is written" "chmod u+rwx $LOG_DIR"
+  else say ok log-dir "$LOG_DIR writable"; fi
+
+  LOG_LOOK=''
+  if [ -z "$LOG_DIR" ]; then LOG_LOOK='no PLUGIN_LOG_DIR and no HOME, so no log folder'
+  elif [ -d "$LOG_DIR" ] && { [ ! -r "$LOG_DIR" ] || [ ! -x "$LOG_DIR" ]; }; then LOG_LOOK="$LOG_DIR is not readable and searchable"; fi
+  if [ -n "$LOG_LOOK" ]; then no_log_dir errors; no_log_dir warnings; no_log_dir lock; no_log_dir log-size; plugin_checks; return; fi
+  check_level errors
+  check_level warnings
+  if [ -d "$LOG_DIR" ]; then check_locks; check_sizes
+  else say ok lock 'no log folder, so no lock'; say ok log-size 'no log folder, so no level file'; fi
+  plugin_checks
+}
+
+usage() { printf 'doctor: %s\nusage: libexec/doctor [--since <RFC3339 UTC, e.g. 2026-11-30T12:00:00Z>]\n' "$1" >&2; exit 2; }
+
+SINCE=''
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --since) [ "$#" -ge 2 ] || usage '--since needs a value'; SINCE=$2; shift 2 ;;
+    --since=*) SINCE=${1#--since=}; shift ;;
+    *) usage "unknown argument: $1" ;;
+  esac
+done
+case $SINCE in
+  '') ;;
+  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;;
+  [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].*Z) SINCE="${SINCE%%.*}Z" ;;
+  *) usage "--since $SINCE is not RFC3339 UTC" ;;
+esac
+NOW=$(date -u +%s) || { echo 'doctor: date -u +%s failed' >&2; exit 2; }
+is_pid "$NOW" || { echo "doctor: date -u +%s printed $NOW, not seconds" >&2; exit 2; }
+[ -n "$SINCE" ] || SINCE=$(epoch_iso $((NOW - 86400)))
+ROOT=${CLAUDE_PLUGIN_ROOT:-$(cd -P -- "$(dirname -- "$0")/.." && pwd)}
+cd -- "$ROOT" 2>/dev/null || :
+main
+exit 0

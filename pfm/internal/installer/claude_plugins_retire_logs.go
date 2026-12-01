@@ -107,7 +107,8 @@ func retiredPluginLogFolders(home, managedRoot string, dirs, ids []string) (
 
 // pluginLogsOnly reports whether path is a directory, not a link, holding only
 // regular files named as the plugin log library writes them ({level}.jsonl,
-// its rotations {level}.jsonl.{n}, other *.jsonl and *.log files) or nothing.
+// its rotations {level}.jsonl.{n}, other *.jsonl and *.log files), directories
+// holding only such files (its archive/{date}/), or nothing.
 func pluginLogsOnly(path string) (bool, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -122,6 +123,13 @@ func pluginLogsOnly(path string) (bool, error) {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
+		if entry.IsDir() { // the library's archive/{date}/ generations; a link is no directory here
+			logs, err := pluginLogsOnly(filepath.Join(path, name))
+			if err != nil || !logs {
+				return false, err
+			}
+			continue
+		}
 		if !entry.Type().IsRegular() || !strings.Contains(name, ".jsonl") && !strings.HasSuffix(name, ".log") {
 			return false, nil
 		}

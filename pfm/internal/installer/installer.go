@@ -5,8 +5,9 @@
 // claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline.
 // claude_plugins_unwire.go: uninstall takes back what install wrote into the Claude settings and plugin records.
 // claude_plugins_take.go: the take-back of plugin keys and copies from one Claude config dir, uninstall's and retirement's.
-// claude_plugins_retire.go: install removes every trace of a plugin retired with no successor; doctor names one left.
-// claude_plugins_retire_logs.go: the plugin log folder of a plugin retired with no successor, and whether it is still held.
+// claude_plugins_retire.go: install removes every trace of a retired plugin; doctor names one left.
+// claude_plugins_retire_dev.go: a retired plugin's entry and copy in the local professor marketplace.
+// claude_plugins_retire_logs.go: the plugin log folder of a retired plugin, and whether it is still held.
 // log_root.go: install moves the logs pfm wrote before the log root into it, once.
 // claude_registry_defaults.go: install sets the launch defaults' registry values in each account's .claude.json.
 // claude_user_settings.go: install adds the launch defaults' user settings to each account's settings.json.

@@ -24,19 +24,65 @@ import (
 
 // Claude Code streams one response as several lines; a line with no message
 // id still names its request, and one request is one response, billed once.
+// The last streamed line is the complete one, but a keyed line that reports
+// zero for every counter (Claude Code re-appends the last reply that way
+// after a compaction) never replaces a response already counted.
 func TestReadTranscriptSpendBillsAResponseOncePerRequestID(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "agent-x.jsonl")
-	line := `{"type":"assistant","requestId":"req_1","message":{"model":"claude-opus-5-5",` +
-		`"usage":{"input_tokens":100,"output_tokens":7}}}`
-	if err := os.WriteFile(path, []byte(line+"\n"+line+"\n"), 0o600); err != nil {
-		t.Fatalf("write transcript: %v", err)
+	line := func(request, id, usage string) string {
+		if request != "" {
+			request = `"requestId":"` + request + `",`
+		}
+		if id != "" {
+			id = `"id":"` + id + `",`
+		}
+		return `{"type":"assistant",` + request + `"message":{` + id + `"model":"claude-opus-5-5","usage":{` + usage + `}}}`
 	}
-	spend, err := readTranscriptSpend(path, nil, transcriptScans{})
-	if err != nil {
-		t.Fatalf("readTranscriptSpend: %v", err)
-	}
-	if spend.in != 100 || spend.out != 7 {
-		t.Fatalf("spend in/out = %d/%d, want one response's 100/7", spend.in, spend.out)
+	const (
+		zeroed = `"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0`
+		early  = `"input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":3`
+		// The shape Claude Code writes: the counters zeroed, the cache_creation
+		// breakdown left as the real reply had it.
+		written  = `"input_tokens":2,"cache_read_input_tokens":134001,"cache_creation_input_tokens":1073,"output_tokens":588,"cache_creation":{"ephemeral_1h_input_tokens":1073,"ephemeral_5m_input_tokens":0}`
+		replayed = `"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0,"cache_creation":{"ephemeral_1h_input_tokens":1073,"ephemeral_5m_input_tokens":0}`
+		final    = `"input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":7`
+	)
+	for _, row := range []struct {
+		name    string
+		lines   []string
+		in, out int64
+		usd     float64
+	}{
+		{"request id repeated", []string{line("req_1", "", final), line("req_1", "", final)}, 1100, 7, (100*4.0 + 7*20.0 + 1000*0.2) / 1e6},
+		{"later streamed record overwrites", []string{line("", "msg_x", early), line("", "msg_x", final)}, 1100, 7, (100*4.0 + 7*20.0 + 1000*0.2) / 1e6},
+		{"zeroed replay of a message id", []string{line("", "msg_x", final), line("", "msg_x", zeroed)}, 1100, 7, (100*4.0 + 7*20.0 + 1000*0.2) / 1e6},
+		{"zeroed replay of a request id", []string{line("req_1", "", final), line("req_1", "", zeroed)}, 1100, 7, (100*4.0 + 7*20.0 + 1000*0.2) / 1e6},
+		{"zeroed replay keeping its cache breakdown", []string{line("", "msg_x", written), line("", "msg_x", replayed)}, 135076, 588, (2*4.0 + 588*20.0 + 134001*0.2 + 1073*8.0) / 1e6},
+		{"zeroed first record of a new id", []string{line("", "msg_x", zeroed)}, 0, 0, 0},
+		{"zeroed record of another id adds nothing", []string{line("", "msg_x", final), line("", "msg_y", zeroed)}, 1100, 7, (100*4.0 + 7*20.0 + 1000*0.2) / 1e6},
+		{"zeroed record with no id counts on its own", []string{line("", "", final), line("", "", zeroed)}, 1100, 7, (100*4.0 + 7*20.0 + 1000*0.2) / 1e6},
+		{"output only record replaces the early one", []string{line("", "msg_x", early), line("", "msg_x", `"output_tokens":7`)}, 0, 7, 7 * 20.0 / 1e6},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "agent-x.jsonl")
+			if err := os.WriteFile(path, []byte(strings.Join(row.lines, "\n")+"\n"), 0o600); err != nil {
+				t.Fatalf("write transcript: %v", err)
+			}
+			spend, err := readTranscriptSpend(path, testPrices(t), transcriptScans{})
+			if err != nil {
+				t.Fatalf("readTranscriptSpend: %v", err)
+			}
+			if spend.in != row.in || spend.out != row.out || math.Abs(spend.usd-row.usd) > 1e-12 {
+				t.Fatalf(
+					"spend in/out/usd = %d/%d/%v, want %d/%d/%v",
+					spend.in,
+					spend.out,
+					spend.usd,
+					row.in,
+					row.out,
+					row.usd,
+				)
+			}
+		})
 	}
 }
 

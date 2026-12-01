@@ -385,6 +385,10 @@ func TestStageClaudePlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	StageClaudePlugins(t, store, []string{"fixture@market"})
+	doctor := filepath.Join(store, "plugins", "cache", "fixture@market", "libexec", "doctor")
+	if info, err := os.Stat(doctor); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("staged doctor %s: %v, want an executable file (mode 0755)", doctor, err)
+	}
 	raw, err := os.ReadFile(filepath.Join(store, "settings.json"))
 	if err != nil {
 		t.Fatal(err)

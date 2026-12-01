@@ -9,15 +9,15 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
 // retireClaudePlugins removes every trace of each plugin id the retired lists
-// retired with no successor (retired.Lists ClaudePluginsRemoved) from the Claude
+// retire, with a successor or without (retired.Lists ClaudePluginsRetired), from the Claude
 // store and every config dir install covers, each physical file once: its
 // enabledPlugins key in settings.json and settings.local.json, enabled or not
 // (an emptied member goes too; a settings.local.json that cannot be read is a
 // skip row, retiredPluginLocalUnread), its installed_plugins.json entries, Claude's cache copy and data dir, then its
+// entry and copy in the local professor marketplace (retireDevMarketplaceCopies), then its
 // folder under each plugin log folder (retirePluginLogDirs). Another id of
 // the same bare name is the owner's and stays. A dir that fails keeps its copies
 // and costs no other dir; the log folders wait until every dir is clean.
@@ -26,7 +26,8 @@ import (
 // use: it stays, named, and so does every id when the plan cannot be read.
 func (installer *engine) retireClaudePlugins() error {
 	lists, _ := installer.retiredLists() // A failed read is deferred once by Run.
-	if len(lists.ClaudePluginsRemoved) == 0 {
+	retiredIDs := lists.ClaudePluginsRetired()
+	if len(retiredIDs) == 0 {
 		return nil
 	}
 	build, err := installer.claudePluginBuild()
@@ -35,7 +36,7 @@ func (installer *engine) retireClaudePlugins() error {
 			"so a retired id may still be in use: " + err.Error())
 		return nil
 	}
-	ids, planned := RetiredClaudePluginsPlanned(lists.ClaudePluginsRemoved, build)
+	ids, planned := RetiredClaudePluginsPlanned(retiredIDs, build)
 	for _, id := range planned {
 		installer.skip("claude plugins: retired plugin " + id + " kept — " + retiredPluginPlanned + "; " +
 			retiredPluginPlannedFix)
@@ -55,7 +56,8 @@ func (installer *engine) retireClaudePlugins() error {
 	if failed != nil {
 		return failed
 	}
-	return installer.retirePluginLogDirs(dirs, ids)
+	failed = installer.retireDevMarketplaceCopies(ids)
+	return errors.Join(failed, installer.retirePluginLogDirs(dirs, ids))
 }
 
 // retiredPluginLocalUnread is install's skip row and doctor's gap for a
@@ -69,11 +71,10 @@ const retiredPluginLocalUnread = "pfm only retires plugins there, so the file st
 // retired id it still plans and the repair, its skip line's and doctor's.
 const (
 	retiredPluginPlanned    = "claude.plugins or the source clone's marketplace still plans it"
-	retiredPluginPlannedFix = "drop it there or from claudePlugins[\"" + retired.ClaudePluginsNoSuccessor +
-		"\"] in the retired lists"
+	retiredPluginPlannedFix = "drop it there or from claudePlugins in the retired lists"
 )
 
-// RetiredClaudePluginsPlanned splits ids (retired.Lists ClaudePluginsRemoved)
+// RetiredClaudePluginsPlanned splits ids (retired.Lists ClaudePluginsRetired)
 // into those to retire and those build still plans (ClaudePluginTargets:
 // claude.plugins and, on a checkout host, the source clone's marketplace).
 func RetiredClaudePluginsPlanned(ids []string, build ClaudePluginBuild) (retire, planned []string) {
@@ -121,9 +122,10 @@ func retiredPluginTake(ids []string) claudePluginTake {
 }
 
 // RetiredClaudePluginGaps names, per id of ids (retired.Lists
-// ClaudePluginsRemoved), every trace retireClaudePlugins removes that is still
+// ClaudePluginsRetired), every trace retireClaudePlugins removes that is still
 // in the Claude store of home or one of dirs, each physical path once: a record
-// holding its key, a copy on disk, and under the first id of its name its
+// holding its key, a copy on disk, its entry and copy in the local professor
+// marketplace (retiredDevTraces), and under the first id of its name its
 // plugin log folder. A record that cannot be read is an error beside the gaps
 // found elsewhere, never an answer.
 //
@@ -134,7 +136,7 @@ func RetiredClaudePluginGaps(home string, dirs, ids []string, build ClaudePlugin
 	var gaps []ClaudePluginGap
 	for _, id := range planned {
 		gaps = append(gaps, ClaudePluginGap{
-			Problem: "plugin " + id + " is retired with no successor but " + retiredPluginPlanned,
+			Problem: "plugin " + id + " is retired but " + retiredPluginPlanned,
 			Fix:     retiredPluginPlannedFix,
 		})
 	}
@@ -147,20 +149,23 @@ func RetiredClaudePluginGaps(home string, dirs, ids []string, build ClaudePlugin
 		failed = errors.Join(failed, err)
 		for _, cause := range unread {
 			gap := ClaudePluginGap{
-				Problem: cause.Error() + ", so pfm cannot tell whether it still enables a plugin retired with no successor",
+				Problem: cause.Error() + ", so pfm cannot tell whether it still enables a retired plugin",
 				Fix:     "repair or remove that file, then " + ClaudePluginRepair,
 			}
 			if !slices.Contains(unreadGaps, gap) {
 				unreadGaps = append(unreadGaps, gap)
 			}
 		}
+		dev, err := retiredDevTraces(home, id)
+		failed = errors.Join(failed, err)
+		traces = append(traces, dev...)
 		if found, ok := folders[retiredPluginName(id)]; ok {
 			traces = append(traces, found...)
 			delete(folders, retiredPluginName(id))
 		}
 		if len(traces) != 0 {
 			gaps = append(gaps, ClaudePluginGap{
-				Problem: "plugin " + id + " is retired with no successor but still on this host: " +
+				Problem: "plugin " + id + " is retired but still on this host: " +
 					strings.Join(traces, ", "),
 				Fix: ClaudePluginRepair + " removes every trace of it",
 			})

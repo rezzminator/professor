@@ -12,6 +12,7 @@
 //   - test_allowance.go: AllowInTest, a test's leave to run a real command a door refuses in tests.
 //   - unit_net.go: ArmUnitNet, the armed unit binary's refusal of every start and host-tool lookup;
 //     ServeUnitNet, the stand-ins testjail plays in process there.
+//   - runner_capped.go: cappedBuffer, the bounded output buffer behind RunOptions.OutputLimit.
 //   - runner_output.go: StartOutput, the output and exit a FakeRunner child plays at Start.
 //   - runner_group_linux.go, runner_group_darwin.go: GroupGone, when a refused group signal means the group is gone.
 //   - probe.go: the version and self-doctor probes and their results.

@@ -11,9 +11,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/obs"
-	"github.com/rezzminator/professor/pfm/internal/pricing"
 )
 
 // metaMaxLine bounds memory while leaving room for large tool and prompt
@@ -71,19 +69,6 @@ func (meta Meta) ContextPercent() float64 {
 	return percent
 }
 
-// contextOf is the context a Claude usage block reports: its prompt tokens.
-// A context is one request's, never a sum, so a response that billed several
-// requests (counts only in iterations, or an advisor consulted between two)
-// reports its last request, the one that ran last; an advisor's request is
-// another model's and never this one's.
-func contextOf(usage pricing.UsageBlock) int64 {
-	requests := usage.Requests()
-	if len(requests) == 0 {
-		return 0
-	}
-	return requests[len(requests)-1].Context()
-}
-
 type metaRecord struct {
 	Type             string          `json:"type"`
 	Subtype          string          `json:"subtype"`
@@ -92,6 +77,7 @@ type metaRecord struct {
 	IsCompactSummary bool            `json:"isCompactSummary"`
 	Usage            json.RawMessage `json:"usage"`
 	Message          struct {
+		ID      string          `json:"id"`
 		Model   string          `json:"model"`
 		Content json.RawMessage `json:"content"`
 		Usage   json.RawMessage `json:"usage"`
@@ -113,6 +99,8 @@ type metaRecord struct {
 
 type metaScanState struct {
 	claudeUsageSeen bool
+	// claudeUsageID is the message.id of the last record whose usage counted.
+	claudeUsageID string
 }
 
 // ReadMeta streams a transcript for the run's own facts.
@@ -192,14 +180,15 @@ func foldMetaLines(r io.Reader, fold *MetaFold, engine string) (skipped int, err
 type MetaFold struct {
 	Meta            Meta
 	ClaudeUsageSeen bool
+	ClaudeUsageID   string
 }
 
 // Line folds one line into the run's facts; a trailing newline or carriage
 // return is JSON whitespace and changes nothing.
 func (fold *MetaFold) Line(line []byte, engine string) {
-	state := metaScanState{claudeUsageSeen: fold.ClaudeUsageSeen}
+	state := metaScanState{claudeUsageSeen: fold.ClaudeUsageSeen, claudeUsageID: fold.ClaudeUsageID}
 	applyMeta(&fold.Meta, &state, line, engine)
-	fold.ClaudeUsageSeen = state.claudeUsageSeen
+	fold.ClaudeUsageSeen, fold.ClaudeUsageID = state.claudeUsageSeen, state.claudeUsageID
 }
 
 func applyMeta(meta *Meta, state *metaScanState, line []byte, engine string) {
@@ -242,75 +231,5 @@ func applyMeta(meta *Meta, state *metaScanState, line []byte, engine string) {
 		}
 		return
 	}
-	if parsed.IsSidechain {
-		return
-	}
-	if parsed.Type == RoleUser && !parsed.IsMeta && !parsed.IsCompactSummary {
-		prompt := FlattenPromptText(parsed.Message.Content)
-		if prompt != "" && !naming.IsJunkPrompt(prompt) {
-			meta.HumanPrompts++
-		}
-	}
-	if parsed.Subtype == "compact_boundary" {
-		if state.claudeUsageSeen {
-			meta.CompactedAfterUsage = true
-			meta.PostCompactTokens = parsed.CompactMetadata.PostTokens
-		}
-		return
-	}
-	if parsed.Type != "assistant" || parsed.Message.Model == "<synthetic>" {
-		return
-	}
-	// "<synthetic>" is the harness's own marker on records it wrote itself
-	// (interrupts, tool errors); it is not a model anybody chose.
-	if parsed.Message.Model != "" {
-		if meta.Model != "" && meta.Model != parsed.Message.Model {
-			// A new model's streaming record must not relabel the previous
-			// model's prompt counters as its own completed request.
-			meta.ContextKnown = false
-		}
-		meta.Model = parsed.Message.Model
-	}
-	used, known := usableContext(parsed.Usage)
-	if !known {
-		used, known = usableContext(parsed.Message.Usage)
-	}
-	if known {
-		meta.ContextTokens = used
-		meta.ContextKnown = true
-		state.claudeUsageSeen = true
-		meta.CompactedAfterUsage = false
-		meta.PostCompactTokens = 0
-	}
-}
-
-// usableContext distinguishes an explicitly empty prompt from output-only,
-// synthetic or absent usage. Iteration selection remains pricing's contract.
-func usableContext(raw json.RawMessage) (int64, bool) {
-	var usage pricing.UsageBlock
-	if json.Unmarshal(raw, &usage) != nil {
-		return 0, false
-	}
-	var fields struct {
-		Input      *int64            `json:"input_tokens"`
-		Read       *int64            `json:"cache_read_input_tokens"`
-		Created    *int64            `json:"cache_creation_input_tokens"`
-		Iterations []json.RawMessage `json:"iterations"`
-	}
-	if json.Unmarshal(raw, &fields) != nil {
-		return 0, false
-	}
-	for _, counter := range []*int64{fields.Input, fields.Read, fields.Created} {
-		if counter != nil && *counter < 0 {
-			return 0, false
-		}
-	}
-	if contextOf(usage) > 0 {
-		return contextOf(usage), true
-	}
-	// Advisor-only iterations describe another model, not an empty executor prompt.
-	if len(fields.Iterations) > 0 && len(usage.Requests()) == 0 {
-		return 0, false
-	}
-	return 0, fields.Input != nil || fields.Read != nil || fields.Created != nil
+	applyClaudeMeta(meta, state, &parsed)
 }

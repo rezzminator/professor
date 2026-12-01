@@ -54,14 +54,15 @@ func testDependencies() Dependencies {
 // the doctor's runner answers as an unscripted call, never as a process.
 func runDoctor(args []string, stdout, stderr interface{ Write([]byte) (int, error) }, runtime config.Runtime) int {
 	dependencies := testDependencies()
-	dependencies.Runner = healthyDoctorRunner()
+	dependencies.Runner = healthyDoctorRunner(runtime.Paths.Home)
 	return Run(args, stdout, stderr, runtime, dependencies)
 }
 
-// healthyDoctorRunner is the FakeRunner holding the one answer a healthy jail
-// needs: python3 and the stub kit.
-func healthyDoctorRunner() *deps.FakeRunner {
+// healthyDoctorRunner is the FakeRunner holding the answers a healthy jail at
+// home needs: python3, the stub kit and each staged plugin's doctor.
+func healthyDoctorRunner(home string) *deps.FakeRunner {
 	fake := &deps.FakeRunner{}
+	testjail.ScriptStagedPluginDoctors(fake, installer.ClaudeStore(home), storePluginIDs())
 	fake.ScriptLookPath("python3", tracerPython, nil)
 	fake.Script([]string{tracerPython, "--version"}, deps.RunResult{Stdout: []byte("Python 3.12.1\n")}, nil)
 	fake.Script([]string{tracerPython}, tracerUsage, nil)
@@ -212,6 +213,17 @@ func storeLayout() ([]string, map[string]string) {
 		}
 	}
 	return names, files
+}
+
+// storePluginIDs is every plugin id the default claude.plugins plans, a
+// superset of what stageStorePlugins stages.
+func storePluginIDs() []string {
+	targets := installer.ClaudePluginTargets(installer.ClaudePluginBuild{Plugins: config.DefaultClaudePlugins()})
+	ids := make([]string, 0, len(targets))
+	for position := range targets {
+		ids = append(ids, targets[position].ID)
+	}
+	return ids
 }
 
 func stageStorePlugins(t *testing.T, home string) {

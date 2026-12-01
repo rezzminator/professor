@@ -736,7 +736,8 @@ func pinGoDirs(armed bool) int {
 	return 0
 }
 
-// StageClaudePlugins stages the caller's plugin roster in a shared Claude store.
+// StageClaudePlugins stages the caller's plugin roster in a shared Claude store,
+// each plugin enabled, installed and carrying its libexec/doctor.
 func StageClaudePlugins(t *testing.T, store string, ids []string) {
 	t.Helper()
 	settingsPath := filepath.Join(store, "settings.json")
@@ -752,7 +753,11 @@ func StageClaudePlugins(t *testing.T, store string, ids []string) {
 	records := make(map[string]any)
 	for _, id := range ids {
 		installPath := stagedPluginPath(store, id)
-		if err := os.MkdirAll(installPath, 0o700); err != nil {
+		doctor := filepath.Join(installPath, "libexec", "doctor")
+		if err := os.MkdirAll(filepath.Dir(doctor), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteExecutableNeverRun(doctor, []byte(stagedPluginDoctor), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		enabled[id] = true

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/deps"
 )
 
 // StageGlobalAgents links every original agent from the checkout's
@@ -116,6 +118,24 @@ const tracetreeKitStub = "import sys\nsys.exit(\"usage: tracetree.py <command> .
 
 // stagedPluginPath is the installPath StageClaudePlugins records for id.
 func stagedPluginPath(store, id string) string { return filepath.Join(store, "plugins", "cache", id) }
+
+// StagedPluginDoctorLine is the one line every staged plugin's doctor answers
+// through ScriptStagedPluginDoctors: a healthy plugin.
+const StagedPluginDoctorLine = "ok fixture: staged plugin healthy"
+
+// stagedPluginDoctor is the libexec/doctor StageClaudePlugins places in every
+// staged plugin, where a shipped plugin carries it. Nothing runs it: the
+// test's runner answers it (ScriptStagedPluginDoctors).
+const stagedPluginDoctor = "#!/bin/sh\necho '" + StagedPluginDoctorLine + "'\n"
+
+// ScriptStagedPluginDoctors scripts fake to answer the doctor of each plugin
+// of ids StageClaudePlugins stages in store with StagedPluginDoctorLine.
+func ScriptStagedPluginDoctors(fake *deps.FakeRunner, store string, ids []string) {
+	for _, id := range ids {
+		fake.Script([]string{filepath.Join(stagedPluginPath(store, id), "libexec", "doctor")},
+			deps.RunResult{Stdout: []byte(StagedPluginDoctorLine + "\n")}, nil)
+	}
+}
 
 // StageTracetreeKit places the tracetree kit in the folder StageClaudePlugins
 // staged for every flights plugin among ids, where pfm install's copy puts it:

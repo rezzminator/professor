@@ -42,16 +42,16 @@ func TestRetireClaudePlugins(t *testing.T) {
 	}
 	gap := func(id, traces string) ClaudePluginGap {
 		return ClaudePluginGap{
-			Problem: "plugin " + id + " is retired with no successor but still on this host: " + traces,
+			Problem: "plugin " + id + " is retired but still on this host: " + traces,
 			Fix:     "run pfm install --yes removes every trace of it",
 		}
 	}
 	plannedRow := "  skip    claude plugins: retired plugin tinsel@professor kept — claude.plugins or the source " +
-		"clone's marketplace still plans it; drop it there or from claudePlugins[\"(none)\"] in the retired lists"
+		"clone's marketplace still plans it; drop it there or from claudePlugins in the retired lists"
 	plannedGap := ClaudePluginGap{
-		Problem: "plugin tinsel@professor is retired with no successor but claude.plugins or the source clone's " +
+		Problem: "plugin tinsel@professor is retired but claude.plugins or the source clone's " +
 			"marketplace still plans it",
-		Fix: `drop it there or from claudePlugins["(none)"] in the retired lists`,
+		Fix: `drop it there or from claudePlugins in the retired lists`,
 	}
 	keptRow := "  skip    claude plugins: {ownlogs}/tinsel kept — it holds files other than plugin logs, under a " +
 		"PLUGIN_LOG_DIR other than pfm's own default; remove the retired plugin's logs there by hand"
@@ -60,7 +60,7 @@ func TestRetireClaudePlugins(t *testing.T) {
 		"and pfm install --yes runs again"
 	localGap := ClaudePluginGap{
 		Problem: "parse {cc2}/settings.local.json: unexpected EOF, so pfm cannot tell whether it still enables a " +
-			"plugin retired with no successor",
+			"retired plugin",
 		Fix: "repair or remove that file, then run pfm install --yes",
 	}
 	sharedSettings := `{"enabledPlugins":{"flights@professor":true,"tinsel@other":true,"tinsel@professor":false},"theme":"dark"}`
@@ -183,7 +183,7 @@ func TestRetireClaudePlugins(t *testing.T) {
 			wantInstalls: `{"version":2,"plugins":{}}`,
 			gaps:         []ClaudePluginGap{gap("tinsel@professor", ownTraces+", {logs}/tinsel, {ownlogs}/tinsel")},
 			seed: append(slices.Clone(ownCopies), "{logs}/tinsel", "{ownlogs}/tinsel/errors.jsonl",
-				"{ownlogs}/tinsel/info.jsonl.1", "{ownlogs}/flights"),
+				"{ownlogs}/tinsel/info.jsonl.1", "{ownlogs}/tinsel/archive/2026-11-20/errors.jsonl", "{ownlogs}/flights"),
 			remain: []string{"{ownlogs}/flights"},
 		},
 		{

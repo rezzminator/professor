@@ -47,16 +47,16 @@ func TestClaudeWindowNameConvergesOnARealServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
+	// Gather plans from the pane's visible screen, which the pane's shell
+	// paints after the server starts.
+	testwait.Until(t, socket+" to paint FLEET_LABEL", func() (bool, string) {
+		output, err := jail.command("-L", socket, "capture-pane", "-p", "-J", "-t", socket).CombinedOutput()
+		return err == nil && strings.Contains(string(output), "FLEET_LABEL"), string(output)
+	})
 
-	var snapshot Snapshot
-	for attempt := 0; attempt < 40; attempt++ {
-		snapshot, err = gatherer.Gather(ctx)
-		if err != nil {
-			t.Fatalf("Gather() error = %v", err)
-		}
-		if len(snapshot.Renames) == 1 {
-			break
-		}
+	snapshot, err := gatherer.Gather(ctx)
+	if err != nil {
+		t.Fatalf("Gather() error = %v", err)
 	}
 	if len(snapshot.Renames) != 1 {
 		t.Fatalf("Gather() planned %#v, want one claude rename", snapshot.Renames)

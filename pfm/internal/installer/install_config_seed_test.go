@@ -10,7 +10,7 @@ import (
 )
 
 // The seed a first install writes leaves out the new claude keys a pfm of the
-// last release refuses (remoteControl, pluginCheckoutRoot, plugins, costLedger, settings, and the
+// last release refuses (remoteControl, pluginCheckoutRoot, plugins, costLedger, statusLine, settings, and the
 // top-level envs, harnessPrompt and herdr) while they sit at their defaults, exactly as `pfm config init` does
 // (marshalClaude); the example file itself keeps them, for its parity test.
 func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
@@ -23,7 +23,7 @@ func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	document, claude := installSeedClaude(t, example)
-	for _, key := range []string{"remoteControl", "pluginCheckoutRoot", "pluginSource", "plugins", "costLedger", "settings"} {
+	for _, key := range []string{"remoteControl", "pluginCheckoutRoot", "pluginSource", "plugins", "costLedger", "settings", "statusLine"} {
 		if _, present := claude[key]; present {
 			t.Errorf("the seed keeps claude.%s at its default", key)
 		}
@@ -45,7 +45,7 @@ func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 func TestInstallConfigSeedKeepsNonDefaultNewKeys(t *testing.T) {
 	document, claude := installSeedClaude(t, []byte(`{"version":2,"installPing":false,"envs":{"TEAM_MODE":"strict"},`+
 		`"harnessPrompt":{"replace":"team.md"},"herdr":{"keys":{"close_pane":null}},"claude":{"settings":{"cleanupPeriodDays":30},"costLedger":false,`+
-		`"plugins":["auto-effort"],"pluginSource":"checkout","remoteControl":false,"theme":null}}`))
+		`"plugins":["auto-effort"],"pluginSource":"checkout","remoteControl":false,"statusLine":"~/bin/quota-statusline","theme":null}}`))
 	for key, want := range map[string]string{
 		"envs": `{"TEAM_MODE":"strict"}`, "harnessPrompt": `{"replace":"team.md"}`, "herdr": `{"keys":{"close_pane":null}}`,
 		"installPing": "false",
@@ -56,7 +56,7 @@ func TestInstallConfigSeedKeepsNonDefaultNewKeys(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"settings": `{"cleanupPeriodDays":30}`, "costLedger": "false", "plugins": `["auto-effort"]`,
-		"remoteControl": "false", "pluginSource": `"checkout"`,
+		"remoteControl": "false", "pluginSource": `"checkout"`, "statusLine": `"~/bin/quota-statusline"`,
 	} {
 		if got := strings.Join(strings.Fields(string(claude[key])), ""); got != want {
 			t.Errorf("seed claude.%s = %q, want %q", key, got, want)

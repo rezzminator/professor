@@ -801,6 +801,24 @@ describe("preflight S1, D1, T1", { concurrency: availableParallelism() }, () => 
     for (const line of ["SEAMS 4 removed paths, 0 removed roles swept", "README 4 commands checked"])
       assert.ok(r.out.split("\n").includes(line), `missing line ${JSON.stringify(line)}:\n${r.out}`);
   });
+  test("S1 a deprecated project template pfm still detects stays nameable", async () => {
+    const f = await fixture();
+    const before = await commit(f.r0, {
+      "templates/project/rules/git-writes-through-gitter.md": "g\n",
+      ".claude/rules/git-writes-through-gitter.md": "g\n",
+    }, "the project rule before it moves machine-global");
+    await commit(f.r0, {
+      "templates/project/rules/git-writes-through-gitter.md": null,
+      ".claude/rules/git-writes-through-gitter.md": null,
+      "docs/setup.md": "DEPRECATED: delete .claude/rules/git-writes-through-gitter.md\n",
+    }, "the rule moves machine-global");
+    const r = await run(f.r0, "preflight", "--base", before, "--head", "HEAD");
+    assertClean(r, "preflight");
+    assert.ok(
+      r.out.split("\n").includes("SEAMS 0 removed paths, 0 removed roles swept, 2 deprecated paths kept live"),
+      `missing SEAMS line:\n${r.out}`,
+    );
+  });
   test("S1 a design doc's history section is no exemption", async () => {
     const r = await (await fixture()).check({ "docs/design/x/x.md": "## History\n\nold-agent was retired\n" });
     assertFail(r, "S1");

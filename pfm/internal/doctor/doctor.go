@@ -3,6 +3,7 @@
 // external plugin runtime, with healthy, broken, and could-not-look kept distinct.
 //
 // project_open_clock.go: the clock seam of the open-project ledger deadline.
+// project_open_roots.go: the open-project ledger's roots, each chat cwd mapped to the baselined project owning it.
 // herdr_claude.go: the herdr-integration row of each Claude settings store.
 // host_overlay.go: the host_overlay rows, one per contracted overlay symlink.
 // claude_plugin_source.go: the claude_plugins source row, where Professor's plugins install from and what set it.
@@ -12,6 +13,7 @@
 // optional_deps.go: the deps_since_install row, an optional dependency that appeared since the last install.
 // theme_ownership.go: the theme-unowned warning, a shipped theme install left alone renders no VS Code theme.
 // herdr_keys.go: the herdr-keys row, each pfm Herdr mapping the config lacks.
+// claude_statusline.go: the claude.statusLine row, the configured status line command and whether it resolves.
 // system_prompt_checks.go: each Claude account's system prompt mode, warned when the built fleet prompt is not injected.
 package doctor
 
@@ -266,6 +268,7 @@ func Run(
 	)
 	tally.warnings += claudeVersionsWarnings
 	tally.failures += claudeVersionsFailures
+	tally.warnings += printClaudeStatusLineDoctor(stdout, runtime, dependencies.Runner)
 	depWarnings, depFailures, claudeAbsent := PrintDependencies(
 		ctx,
 		stdout,
@@ -313,7 +316,7 @@ func Run(
 		tally,
 	)
 	printFullscreenDoctor(stdout, resolved.Home, runtime.Config, tally)
-	printRuntimeRemoteControlDoctor(stdout, runtime, dependencies.Env, tally)
+	printRuntimeRemoteControlDoctor(stdout, runtime, dependencies.Env, filter, tally)
 	printRemoteControlRecipeDoctor(ctx, stdout, resolved, runtime.Config, tally)
 	globalAgentsWarnings, globalAgentsFailures := installer.ReportGlobalRegistries(
 		stdout,
@@ -337,7 +340,7 @@ func Run(
 	tally.warnings += herdrWarnings
 	tally.failures += herdrFailures
 	backendWarnings, backendFailures := printSelectedHerdrBackendDoctor(
-		ctx, stdout, dependencies, runtime.Config, herdrLifetimeUnverified,
+		ctx, stdout, dependencies, runtime.Config, herdrLifetimeUnverified, filter,
 	)
 	tally.warnings += backendWarnings
 	tally.failures += backendFailures

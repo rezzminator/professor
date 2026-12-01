@@ -5,12 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -34,7 +30,8 @@ var openProjectDeadline = 60 * time.Second
 // a .professor/baseline.json that a chat on this host ran in (the cache
 // database's transcript and rollout cwds, plus the current directory) gets its
 // report built, and each one with a row no verb has closed prints one warning
-// row naming every such file. The rows are advisory and add nothing to the
+// row naming every such file; a current directory under no baseline prints a
+// row per deprecated rule copy it holds. The rows are advisory and add nothing to the
 // machine tally: an unresolved update never changes doctor's exit code.
 // The returned advisory count prevents the final line claiming all is clean. A project whose
 // report cannot be built — or a directory that cannot be inspected for any
@@ -54,9 +51,10 @@ func printOpenProjectsDoctor(
 		return 0
 	}
 	var cwds []string
-	if cwd, err := os.Getwd(); err != nil {
+	cwd, cwdErr := os.Getwd()
+	if cwdErr != nil {
 		warnings++
-		fmt.Fprintf(stdout, "doctor: warning project_updates current directory UNREADABLE: %v\n", err)
+		fmt.Fprintf(stdout, "doctor: warning project_updates current directory UNREADABLE: %v\n", cwdErr)
 	} else {
 		cwds = append(cwds, cwd)
 	}
@@ -84,19 +82,30 @@ func printOpenProjectsDoctor(
 	}
 	results := buildOpenProjectRows(roots, home)
 	open := len(unreadable)
+	warned := len(unreadable)
 	for _, row := range results {
 		if row != "" {
 			open++
+			warned += strings.Count(row, "\n") // a DEPRECATED row is a line of its own
 			fmt.Fprint(stdout, row)
+		}
+	}
+	projects := len(roots) + len(unreadable)
+	if cwdErr == nil {
+		// A current directory under no baseline: its deprecated rule copies.
+		if copies := professor.PrintDeprecatedDoctor(stdout, cwd, home); copies > 0 {
+			projects++
+			open++
+			warned += copies
 		}
 	}
 	fmt.Fprintf(
 		stdout,
 		"doctor: project_updates projects=%d unresolved=%d (every project a chat ran in; pfm doctor --project-updates --root DIR lists the rows)\n",
-		len(roots)+len(unreadable),
+		projects,
 		open,
 	)
-	return warnings + open
+	return warnings + warned
 }
 
 // buildOpenProjectRows builds each root's row on a bounded pool within
@@ -170,64 +179,15 @@ func indexedChatCwds(ctx context.Context, database *store.Store) ([]string, erro
 	return cwds, nil
 }
 
-// adopterRoots maps each directory to the project root that owns it — the
-// nearest ancestor with a baseline, a flight worktree standing for the project
-// it was cut from, symlinks resolved so two spellings name one project — and
-// returns each root once, sorted. A directory under no baseline, or one that no
-// longer exists, names no project; one that cannot be inspected for any other
-// cause is an UNREADABLE row of its own.
-func adopterRoots(cwds []string) (roots, unreadable []string) {
-	seenCwd := map[string]bool{}
-	seen := map[string]bool{}
-	for _, cwd := range cwds {
-		cwd = strings.TrimSpace(cwd)
-		if cwd == "" || seenCwd[cwd] {
-			continue
-		}
-		seenCwd[cwd] = true
-		if cut := strings.Index(filepath.ToSlash(cwd), "/.worktrees/"); cut >= 0 {
-			cwd = cwd[:cut]
-		}
-		if _, err := os.Stat(cwd); err != nil {
-			if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
-				unreadable = append(unreadable, unreadableCwdRow(cwd, err))
-			}
-			continue
-		}
-		root, found, err := professor.ResolveProjectRoot(cwd)
-		if err != nil {
-			unreadable = append(unreadable, unreadableCwdRow(cwd, err))
-			continue
-		}
-		if !found {
-			continue
-		}
-		if resolved, err := filepath.EvalSymlinks(root); err == nil {
-			root = resolved
-		}
-		if seen[root] {
-			continue
-		}
-		seen[root] = true
-		roots = append(roots, root)
-	}
-	sort.Strings(roots)
-	sort.Strings(unreadable)
-	return roots, unreadable
-}
-
-func unreadableCwdRow(cwd string, err error) string {
-	return fmt.Sprintf("doctor: warning project_updates cwd=%s UNREADABLE: %v\n", cwd, err)
-}
-
 // openProjectRow is one project's warning row, or "" when every row is closed.
 func openProjectRow(ctx context.Context, root, home string) string {
 	rows, err := professor.OpenProjectRowsWithContext(ctx, root, home, update.RetiredNameScanner(ctx, home))
 	if err != nil {
 		return fmt.Sprintf("doctor: warning project_updates root=%s UNREADABLE: %v\n", root, err)
 	}
+	deprecated, rows := professor.SplitDeprecatedRows(root, rows)
 	if len(rows) == 0 {
-		return ""
+		return deprecated
 	}
 	var order []string
 	byStatus := map[string][]string{}
@@ -247,5 +207,5 @@ func openProjectRow(ctx context.Context, root, home string) string {
 		len(rows),
 		strings.Join(parts, " · "),
 		root,
-	)
+	) + deprecated
 }

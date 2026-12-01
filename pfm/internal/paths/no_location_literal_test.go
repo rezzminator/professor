@@ -35,6 +35,10 @@ var locationTokenReaders = map[string]locationAllowance{
 		"parses the $HOME/ prefix a configured path may carry; expansion joins the home it is handed",
 		[]string{"$HOME"},
 	},
+	"internal/doctor/claude_statusline.go": {
+		"parses the shell spellings of HOME a claude.statusLine command may lead with; expansion joins the home it is handed",
+		[]string{"${HOME}", "$HOME"},
+	},
 	"internal/hookentry/store_guard.go": {
 		"parses the shell spellings of HOME in a hook's store path; expansion joins the home it is handed",
 		[]string{"${HOME}", "$HOME"},

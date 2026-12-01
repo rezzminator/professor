@@ -37,7 +37,6 @@ var initTemplatePaths = []struct {
 	{source: "project/codex", target: ".codex"},
 	{source: "project/docs-commands", target: "docs/commands"},
 	{source: "project/docs-hub", target: "docs"},
-	{source: "project/rules", target: ".claude/rules"},
 }
 
 // renamedProjectTemplates are the project templates a release renamed, with the
@@ -57,34 +56,16 @@ var renamedProjectTemplates = []struct {
 	},
 }
 
-// projectMove is where a renamed template went: its successor template and the
-// local path that successor deploys to. The zero value is no move.
-type projectMove struct {
-	MovedTo    string `json:"movedTo,omitempty"`
-	MovedLocal string `json:"movedLocal,omitempty"`
-}
-
-// goneOrMoved classifies a pinned template the store no longer holds: MOVED
-// when this release renamed it and the store holds the successor (which is then
-// marked in pinned, so the successor is no separate NEW row for an adopter who
-// holds the old pin), GONE-UPSTREAM otherwise. Only an absent successor leaves
-// the pin GONE-UPSTREAM; a successor the store cannot be asked about is an
-// error, never advice to delete.
-func goneOrMoved(templates, template string, pinned map[string]bool) (projectStatus, projectMove, error) {
-	for _, renamed := range renamedProjectTemplates {
-		if renamed.oldTemplate != template {
-			continue
-		}
-		successor := filepath.Join(templates, filepath.FromSlash(renamed.newTemplate))
-		if _, err := os.Stat(successor); errors.Is(err, fs.ErrNotExist) {
-			break
-		} else if err != nil {
-			return "", projectMove{}, fmt.Errorf("UNREADABLE %s: %w", successor, err)
-		}
-		pinned[renamed.newTemplate] = true
-		return projectMoved, projectMove{MovedTo: renamed.newTemplate, MovedLocal: renamed.newTarget}, nil
-	}
-	return projectGoneUpstream, projectMove{}, nil
+// deprecatedProjectTemplates are the project templates a release retired
+// because their rule now ships once machine-global, with the target each was
+// deployed to and the successor that loads in its place. A project copy loads
+// the rule twice, so it reads DEPRECATED, pinned or not, never GONE-UPSTREAM.
+var deprecatedProjectTemplates = []struct{ template, local, successor string }{
+	{
+		"project/rules/git-writes-through-gitter.md",
+		".claude/rules/git-writes-through-gitter.md",
+		"the machine-global rule ~/.claude/rules/git-writes-through-gitter.md",
+	},
 }
 
 type initCopy struct {

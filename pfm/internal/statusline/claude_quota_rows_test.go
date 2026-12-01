@@ -24,8 +24,12 @@ const quotaCodexCache = `{"primary":{"usedPercent":52,"windowDurationMins":10080
 // quotaPayload carries all three Claude windows: 5h 29% (39m left), 7d 62%
 // (3d3h left), 7d-fable 0% (3d3h left).
 func quotaPayload() string {
+	return quotaPayloadWeek(3*24*time.Hour + 3*time.Hour + 5*time.Minute)
+}
+
+// quotaPayloadWeek is quotaPayload with both weekly windows resetting after week.
+func quotaPayloadWeek(week time.Duration) string {
 	reset := func(d time.Duration) string { return strconv.FormatInt(quotaNow.Add(d).Unix(), 10) }
-	week := 3*24*time.Hour + 3*time.Hour + 5*time.Minute
 	return `{"session_name":"A long enough session title to widen the identity row past the quota labels",` +
 		`"rate_limits":{"five_hour":{"used_percentage":29,"resets_at":` + reset(39*time.Minute+30*time.Second) + `},` +
 		`"seven_day":{"used_percentage":62,"resets_at":` + reset(week) + `},` +
@@ -63,6 +67,27 @@ func quotaParts(t *testing.T, line string) []string {
 		t.Fatalf("Claude row must be 5h | 7d-fable | 7d: %q", ansi.Strip(line))
 	}
 	return parts
+}
+
+// A weekly window in its last day counts down in hours and minutes, never a
+// frozen 0d0h.
+func TestClaudeQuotaRowsWeeklyLastDayCountdown(t *testing.T) {
+	for _, tc := range []struct {
+		week time.Duration
+		want string
+	}{
+		{9*time.Minute + 30*time.Second, "↻0h9m"},
+		{23*time.Hour + 59*time.Minute, "↻23h59m"},
+		{24 * time.Hour, "↻1d0h"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			parts := quotaParts(t, quotaLines(t, 120, quotaPayloadWeek(tc.week))[2])
+			fable, week := strings.TrimLeft(parts[1], "▰▱ "), strings.TrimLeft(parts[2], "▰▱ ")
+			if fable != "7d-fable-used:0% "+tc.want || week != "7d-used:62% "+tc.want {
+				t.Fatalf("weekly countdowns want %q, got fable %q, 7d %q", tc.want, fable, week)
+			}
+		})
+	}
 }
 
 func TestClaudeQuotaRowsOrderAndSplit(t *testing.T) {

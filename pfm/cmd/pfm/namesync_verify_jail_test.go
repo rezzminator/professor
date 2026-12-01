@@ -50,6 +50,12 @@ func TestNameSyncDefaultsToPreview(t *testing.T) {
 		kill.Env = append(os.Environ(), "TMUX=")
 		_ = kill.Run()
 	})
+	// name-sync plans a Claude rename from the pane's visible label, which the
+	// pane's shell prints after the server starts.
+	testwait.Until(t, "the pane to show "+targetLabel, func() (bool, string) {
+		screen := readProbe(t, socketPath, "capture-pane", "-p", "-J")
+		return strings.Contains(screen, targetLabel), screen
+	})
 
 	runtime := commandRuntime{
 		Paths: resolved,

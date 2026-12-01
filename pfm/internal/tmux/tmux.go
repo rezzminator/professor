@@ -9,6 +9,7 @@
 // (runner.go) runs a context's calls through a deps.Runner.
 // Files:
 //   - exec.go: Cmd, the observed call: its deadline, its completion record.
+//   - stderr.go: the stderr tail a failed Run joins into its error.
 //   - bound.go: the default bound of a call and WithBoundClock, the clock it is timed on.
 //   - runner.go: a context's runner, the test-process refusal of a real tmux, ExitError.
 //   - socket.go: Socket, a socket directory's calls: KillPane, KillServer.

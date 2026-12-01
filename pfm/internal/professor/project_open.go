@@ -16,12 +16,13 @@ import (
 const projectUnreadable projectStatus = "UNREADABLE"
 
 // OpenRow is one decision a project still owes: Status is the report's row
-// class (UPDATED, NEW, GONE-UPSTREAM, MOVED, LOCAL-DELETED, RETIRED-NAME,
+// class (UPDATED, NEW, GONE-UPSTREAM, MOVED, LOCAL-DELETED, DEPRECATED, RETIRED-NAME,
 // INCOMPLETE or UNREADABLE) and Name the file it names — a local path, a template for a NEW
-// row, a retired-name file with its hit count.
+// row, a retired-name file with its hit count; Action is a DEPRECATED row's successor and verbs.
 type OpenRow struct {
 	Status string
 	Name   string
+	Action string
 }
 
 // OpenProjectRows is the project report without its diffs, reduced to the
@@ -53,6 +54,8 @@ func OpenProjectRowsWithContext(ctx context.Context, root, home string, scan Ret
 		switch item.Status {
 		case projectUpdated, projectGoneUpstream, projectMoved, projectLocalDeleted:
 			rows = append(rows, OpenRow{Status: string(item.Status), Name: item.Local})
+		case projectDeprecated:
+			rows = append(rows, OpenRow{Status: string(item.Status), Name: item.Local, Action: deprecatedAction(*item)})
 		case projectNew:
 			rows = append(rows, OpenRow{Status: string(item.Status), Name: item.Template})
 		case projectUnreadable:
@@ -135,6 +138,7 @@ func buildProjectReportWithContext(ctx context.Context, root, home string) (proj
 			)
 		}
 	}
+	report.addDeprecatedCopies(root, baseline.Files, pinned)
 	projectTemplates := filepath.Join(store.Templates, "project")
 	if err := filepath.WalkDir(projectTemplates, func(path string, entry fs.DirEntry, walkErr error) error {
 		relative, err := filepath.Rel(store.Templates, path)
@@ -199,7 +203,7 @@ func pinStatus(
 ) (projectStatus, projectMove, error) {
 	templatePath := filepath.Join(templates, filepath.FromSlash(template))
 	if _, err := os.Stat(templatePath); errors.Is(err, fs.ErrNotExist) {
-		return goneOrMoved(templates, template, pinned)
+		return goneOrMoved(templates, root, local, template, pinned)
 	} else if err != nil {
 		return "", projectMove{}, fmt.Errorf("UNREADABLE %s: %w", templatePath, err)
 	}

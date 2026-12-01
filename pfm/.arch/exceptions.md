@@ -9,6 +9,7 @@ A baseline entry that a wave ADDED (not measured from the old tree) carries its 
 - C17 `internal/tmux/tmux.go` `SocketPath(value string)` parses the socket from a `TMUX` environment value; `internal/paths/paths.go` `SocketPath(socket string) (string, error)` resolves and validates a socket path. The shared name is required by the spec, and these distinct contracts stay in their respective packages.
 - C17 `place`: `internal/spawn/backend.go` `Place` picks the backend a new chat starts on; `internal/testjail/place.go` `Place` roots an invented absolute fixture path in the jail directory, a test-only helper; two concepts that share a word, kept apart.
 - C23 `internal/statusline/cache_window.go`: the statusline writes nothing to stdout but the rendered line, so launch-record failures go to stderr beside the visible `💾⚠` segment marker.
+- C3 `cmd-budget.txt` 8665 → 8666: `pfm config show` prints the new `claude.statusLine` key, one `printClaude` line beside its sibling `claude.*` rows; the listing is the command's own output, no package owns it.
 - C13 `internal/claudelaunch/claudelaunch.go`: the front door, a package-doc file with no code; its doc-prose test was deleted, and C31 keeps its menu naming every file.
 - C13 `internal/hostfixture/doc.go`: a package-doc file with no code; its doc-prose test was deleted, and C31 keeps the package comment required on the front door.
 - C13 `internal/mcpserv/mcpserv.go`: the front door, a package-doc file with no code, added when the stdio hand-over touched the package; C31 keeps its menu naming every file.

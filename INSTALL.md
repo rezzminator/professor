@@ -99,6 +99,8 @@ pfm install --yes --skip-engine codex --skip-themes
 
 Harvester installs and provisions its own binary and conversion environment through its native plugin launcher. See the [plugin guide](plugins/harvester/README.md) for the engine commands, prerequisites and offline behavior.
 
+Optional, the install count: `pfm install` sends one anonymous ping, then at most one a day (a random id, pfm's version, OS, architecture and enabled Professor plugins; the counter keeps the request's country, never its IP address). `PFM_INSTALL_PING_OFFLINE=1` in your shell profile, or `"installPing": false` in the machine config `pfm.config.json`, turns it off. Each plugin counts its own installs and has its own switch, its name in capitals with `-` as `_`: `FORWARD_COMPACTION_INSTALL_PING_OFFLINE=1`, `HARVESTER_INSTALL_PING_OFFLINE=1`. `DO_NOT_TRACK=1` turns off pfm's and every plugin's count at once.
+
 Theme fetch failures are visible nonfatal skips, so the rest of the install can continue. A locally modified theme is preserved and reported as drift rather than overwritten. A theme file already at `~/.claude/themes/{name}.json` that pfm did not write is adopted when it is byte-identical to the install, or a stale copy of the shipped profile (every key it holds equals the profile's value; the change line says `adopted a stale copy`). Any other is your work: install prints a `skip` line, `theme {name} already exists but is not installer-owned; left in place at {path}`, renders no VS Code colour theme for it, and `pfm doctor` warns `theme {name} is not installer-owned` until you move the file aside and rerun `pfm install --yes`. On uninstall, only theme files recorded as installer-owned in the ownership ledger are removed.
 
 Add `$HOME/.local/bin` to `PATH` if it isn't already, then:
@@ -272,7 +274,7 @@ pfm init .
 claude
 ```
 
-Tell Claude to read the printed `docs/SETUP.md` path and execute its **Install interview** section. Claude interviews you — structure, stack, compliance frame, persona, and host extras — shows the full write plan, waits for you to type **"go"**, then applies it: records your answers in `.professor/manifest.json`, fills the install-time tokens once through `pfm init --render`, adapts the scaffolded local files to your roster and structure, and deploys and pins per-project agents. Ten to fifteen minutes, commits nothing.
+Type `/pfm init` in Claude, or tell it to read the printed `docs/SETUP.md` path and execute its **Install interview** section. Claude interviews you — structure, stack, compliance frame, persona, and host extras — shows the full write plan, waits for you to type **"go"**, then applies it: records your answers in `.professor/manifest.json`, fills the install-time tokens once through `pfm init --render`, adapts the scaffolded local files to your roster and structure, and deploys and pins per-project agents. Ten to fifteen minutes, commits nothing.
 
 **Guarantees, stated by the installer up front:**
 
@@ -307,6 +309,8 @@ The rows a fresh host most often shows, and what to do about each:
 - **`theme {name} is not installer-owned`** (`theme-unowned`): a theme file pfm did not write blocks that theme's VS Code colour theme. Move the file aside, then run `pfm install --yes`.
 - **`vscode installed at {roots} but the professor extension is not linked`** (`vscode-unlinked`): run `pfm install --yes --vscode` if you want the extension, then reload every VS Code window.
 - **`herdr-keys: WARN`**: Herdr's config lacks a binding of pfm's keymap with your `herdr.keys` merged over it, or pfm's block is out of date ([Optional: Herdr](#optional-herdr)); the row says whether `pfm install --yes` fixes it or the hand-written `[keys]` table needs the named mappings.
+- **`herdr macOS lifetime fix (#5236) UNVERIFIED`** (`herdr-lifetime`): no Herdr release is known to carry the macOS lifetime fix, so nothing on this host can repair it; silence it by its ID once you have read it.
+- **`remote_control claude[N] BLOCKED: {reasons}`** (`remote-control`): `claude.remoteControl` is on but a setting named in the row stops Remote Control. Remove that setting, set `claude.remoteControl` to `false`, or, to keep the switch on while the blocker stays, silence the row by its ID.
 - **`git_push`** (`git-push`) **and `leak_terms`** (`leak-terms`): whether this host can push to the clone's GitHub origin, and whether the pre-push leak gate has its denylist. A contributor follows [Contributing from a clone](#contributing-from-a-clone); a host that never pushes silences both by their IDs.
 
 A warning that carries an ID in parentheses above prints `don't want this? add "{id}" to doctor.ignoreWarnings in {config}`; that key silences it and the row then reads `IGNORED`.

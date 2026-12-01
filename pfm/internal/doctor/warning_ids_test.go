@@ -19,6 +19,7 @@ func TestWarningFilterHintsIgnoresAndRejectsUnknownIDs(t *testing.T) {
 	hint := ` · don't want this? add "vscode-link" to doctor.ignoreWarnings in `
 	for _, test := range []struct {
 		name          string
+		id            warningID
 		machine       config.Config
 		fix           string
 		wantFilterOut string
@@ -63,10 +64,38 @@ func TestWarningFilterHintsIgnoresAndRejectsUnknownIDs(t *testing.T) {
 			name:    "unknown id is a warning and silences nothing",
 			machine: config.Config{Path: configPath, Doctor: config.Doctor{IgnoreWarnings: []string{"vscode-lnk"}}},
 			wantFilterOut: `doctor: config doctor.ignoreWarnings has unknown warning id "vscode-lnk" in ` + configPath +
-				" — it silences nothing; known ids: git-push, leak-terms, theme-unowned, vscode-index, vscode-inspect, vscode-link, vscode-settings, vscode-unlinked\n",
+				" — it silences nothing; known ids: git-push, herdr-lifetime, leak-terms, remote-control, theme-unowned, vscode-index, vscode-inspect, vscode-link, vscode-settings, vscode-unlinked\n",
 			wantUnknown: 1,
 			wantOut:     row + hint + configPath + "\n",
 			wantCount:   1,
+		},
+		{
+			name:      "herdr-lifetime counts until ignored",
+			id:        warnHerdrLifetime,
+			machine:   config.Config{Path: configPath},
+			wantOut:   row + ` · don't want this? add "herdr-lifetime" to doctor.ignoreWarnings in ` + configPath + "\n",
+			wantCount: 1,
+		},
+		{
+			name:      "herdr-lifetime ignored is not counted",
+			id:        warnHerdrLifetime,
+			machine:   config.Config{Path: configPath, Doctor: config.Doctor{IgnoreWarnings: []string{"herdr-lifetime"}}},
+			wantOut:   row + " IGNORED (doctor.ignoreWarnings)\n",
+			wantCount: 0,
+		},
+		{
+			name:      "remote-control counts until ignored",
+			id:        warnRemoteControl,
+			machine:   config.Config{Path: configPath},
+			wantOut:   row + ` · don't want this? add "remote-control" to doctor.ignoreWarnings in ` + configPath + "\n",
+			wantCount: 1,
+		},
+		{
+			name:      "remote-control ignored is not counted",
+			id:        warnRemoteControl,
+			machine:   config.Config{Path: configPath, Doctor: config.Doctor{IgnoreWarnings: []string{"remote-control"}}},
+			wantOut:   row + " IGNORED (doctor.ignoreWarnings)\n",
+			wantCount: 0,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -81,9 +110,13 @@ func TestWarningFilterHintsIgnoresAndRejectsUnknownIDs(t *testing.T) {
 					test.wantUnknown,
 				)
 			}
+			id := test.id
+			if id == "" {
+				id = warnVSCodeLink
+			}
 			if count := filter.warn(
 				&out,
-				warnVSCodeLink,
+				id,
 				row,
 				test.fix,
 			); count != test.wantCount ||

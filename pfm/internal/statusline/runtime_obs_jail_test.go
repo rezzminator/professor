@@ -3,10 +3,16 @@
 package statusline
 
 import (
-	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // TestCommandRunnerOutputRecordsTheCommand proves statusline's production
@@ -43,5 +49,44 @@ func TestCommandRunnerOutputRecordsTheCommand(t *testing.T) {
 			t.Fatalf("no dur_ms: %v", record.Fields)
 		}
 	}
-	_ = context.Background
+
+	// A timed-out command takes its whole process group with it: a grandchild
+	// holding stdout must neither keep Output blocked nor survive, as the git
+	// xcrun shim's real git did. Hold never exits, so an unfixed runner blocks
+	// until testwait's hung-only limit fails the test.
+	t.Run("deadline kills backgrounded descendants", func(t *testing.T) {
+		pidFile := filepath.Join(t.TempDir(), "grandchild.pid")
+		t.Cleanup(func() {
+			if raw, err := os.ReadFile(pidFile); err == nil {
+				if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil {
+					_ = syscall.Kill(pid, syscall.SIGKILL)
+				}
+			}
+		})
+		ctx, expire := testwait.Deadline(t)
+		done := make(chan error, 1)
+		go func() {
+			_, err := commandRunner{}.Output(ctx, "sh", "-c",
+				"("+testwait.Hold+") & echo $! > '"+pidFile+"'; wait")
+			done <- err
+		}()
+		var pid int
+		testwait.Until(t, "the grandchild pid file", func() (bool, string) {
+			raw, err := os.ReadFile(pidFile)
+			if err != nil || !strings.HasSuffix(string(raw), "\n") {
+				return false, "not written"
+			}
+			pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
+			return err == nil, string(raw)
+		})
+		expire()
+		err, _ := testwait.Receive(t, "Output to return once its deadline killed the group", done)
+		if err == nil {
+			t.Fatal("Output() returned nil after its deadline killed the command")
+		}
+		testwait.Until(t, "the grandchild to be gone", func() (bool, string) {
+			err := syscall.Kill(pid, 0)
+			return err == syscall.ESRCH, fmt.Sprintf("kill(%d, 0) = %v", pid, err)
+		})
+	})
 }

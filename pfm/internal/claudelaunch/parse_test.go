@@ -92,6 +92,10 @@ func TestParseRoundTripEveryKnob(t *testing.T) {
 				if !parsed.RemoteControl || parsed.RemoteControlName != "named" {
 					t.Errorf("remote control=%v name=%q", parsed.RemoteControl, parsed.RemoteControlName)
 				}
+			case "env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS":
+				if parsed.SettingsEnv["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"] != "60" {
+					t.Error("concurrency missing")
+				}
 			case "env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":
 				if parsed.SettingsEnv["CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"] != "8" {
 					t.Error("depth missing")

@@ -96,7 +96,7 @@ func reportHead(root, from, to string, r reportRows) string {
 	count("ignored", r.ignored)
 	rows("UPDATED", r.updated)
 	rows("NEW", r.new)
-	for _, status := range []string{"GONE-UPSTREAM", "MOVED", "LOCAL-DELETED"} {
+	for _, status := range []string{"GONE-UPSTREAM", "MOVED", "LOCAL-DELETED", "DEPRECATED"} {
 		count(status, 0)
 	}
 	b.WriteString(r.kept)

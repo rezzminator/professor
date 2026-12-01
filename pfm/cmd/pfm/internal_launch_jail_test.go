@@ -339,7 +339,7 @@ func TestInternalLaunchTmuxStartFailureIsLoudAndNeverFallsBack(t *testing.T) {
 	if got, want := rooted(
 		stderr.String(),
 		root,
-	), "pfm internal launch: create chat server: exit status 9: fixture tmux refused\nterminate unrecorded chat server: exit status 9\n"; code != 1 ||
+	), "pfm internal launch: create chat server: exit status 9: fixture tmux refused\nterminate unrecorded chat server: exit status 9: fixture tmux refused\n"; code != 1 ||
 		got != want {
 		t.Fatalf("tmux failure code=%d stdout=%q stderr = %q, want %q", code, stdout.String(), got, want)
 	}

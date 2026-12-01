@@ -4,8 +4,7 @@
 # Interface, fixed: pfm's git-guard keys on this path (.claude/scripts/worktree.sh) and leaves the script,
 # every verb below, to the Claude main chat alone while git tracks this file (and a worktree/ helper
 # directory beside it, where one exists) unchanged from HEAD; sub-agents but gitter are denied. Every
-# refusal exits non-zero with one stderr line and goes to gitter. The verb lines below stay in sync with
-# .claude/rules/git-writes-through-gitter.md; customize everything behind the verbs.
+# refusal exits non-zero with one stderr line and goes to gitter. Customize everything behind the verbs.
 #
 #   ./.claude/scripts/worktree.sh create <pipeline>
 #   ./.claude/scripts/worktree.sh land <pipeline> [-m <msg>]   # fast-forward BASE_BRANCH, then remove

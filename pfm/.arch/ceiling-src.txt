@@ -75,7 +75,6 @@ internal/doctor/harness_prompt_baselines.go 246
 internal/doctor/herdr_check.go 297
 internal/doctor/mcp_serve_check.go 283
 internal/doctor/plugin_logs_check.go 291
-internal/doctor/project_open.go 251
 internal/doctor/spawn_audit.go 563
 internal/enginesync/calls.go 359
 internal/fleet/codexpanes.go 415

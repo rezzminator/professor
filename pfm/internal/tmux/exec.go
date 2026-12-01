@@ -113,8 +113,10 @@ func shape(arguments []string) (subcmd, target string) {
 	return subcmd, target
 }
 
-// Run completes the command and records it.
+// Run completes the command and records it; a failure names what tmux wrote
+// to stderr (stderr.go) unless the caller took Stderr, the record only its shape.
 func (command *Cmd) Run() error {
+	tail := command.captureStderr()
 	command.begin()
 	err := command.refused()
 	if err == nil && command.runner != nil {
@@ -122,7 +124,7 @@ func (command *Cmd) Run() error {
 	} else if err == nil {
 		err = command.Cmd.Run()
 	}
-	return command.finish(err)
+	return tail.join(command.finish(err))
 }
 
 // Output completes the command and records it; the output is returned to

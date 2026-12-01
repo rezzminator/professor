@@ -4,8 +4,10 @@ package tmux
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -102,8 +104,9 @@ func TestExecAttachedOutlivesTheDefaultBound(t *testing.T) {
 // TestExecKeepsCommandsContract: the terminal is Command plus completion —
 // same binary, same -S socket argv, same cleared TMUX, and the embedded
 // *exec.Cmd still takes Stdin and exposes Process for the façades that
-// set or kill them. Its subject is the real child the embed starts, so it
-// runs one (a fake runner starts no Process).
+// set or kill them, and a child that fails names its stderr in Run's error,
+// still an *exec.ExitError. Its subject is the real child the embed starts,
+// so it runs one (a fake runner starts no Process).
 func TestExecKeepsCommandsContract(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/caller-server,1,0")
 	binary := printingTmux(t)
@@ -117,6 +120,16 @@ func TestExecKeepsCommandsContract(t *testing.T) {
 	}
 	if command.Process == nil {
 		t.Fatal("the embedded exec.Cmd lost its Process")
+	}
+	failing := filepath.Join(t.TempDir(), "tmux-fake")
+	script := "#!/bin/sh\nprintf \"can't find pane: %%3\\n\" >&2\nexit 1\n"
+	if err := testjail.WriteExecutable(failing, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := Exec(context.Background(), failing, "/sockets/cc-1", "respawn-pane", "-t", "%3").Run()
+	var exitErr *exec.ExitError
+	if err == nil || err.Error() != "exit status 1: can't find pane: %3" || !errors.As(err, &exitErr) {
+		t.Fatalf("Run() = %v; want \"exit status 1: can't find pane: %%3\" wrapping an *exec.ExitError", err)
 	}
 }
 

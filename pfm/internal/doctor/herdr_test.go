@@ -66,7 +66,7 @@ func TestHerdrBackendDoctor(t *testing.T) {
 	const healthy = `{"type":"pong","version":"0.9.5","protocol":22}`
 	for _, scenario := range []struct {
 		name, pong, config, platform, status string
-		dead, discover, directory            bool
+		dead, discover, directory, ignored   bool
 		warnings, failures                   int
 		want                                 string
 	}{
@@ -89,8 +89,9 @@ func TestHerdrBackendDoctor(t *testing.T) {
 		{name: "malformed config", pong: healthy, config: "[session\n", warnings: 1, want: "doctor: herdr restore config UNREADABLE —"},
 		{name: "wrong config boolean", pong: healthy, config: "[session]\nresume_agents_on_restore = 'false'\n", warnings: 1, want: "doctor: herdr restore config UNREADABLE —"},
 		{name: "unreadable config", pong: healthy, directory: true, warnings: 1, want: "doctor: herdr restore config UNREADABLE —"},
-		{name: "macOS lifetime", pong: healthy, platform: "darwin", warnings: 1, want: "doctor: herdr macOS lifetime fix (#5236) UNVERIFIED in this Herdr build (0.9.5) — no supported fixed release established"},
-		{name: "custom version does not prove lifetime fix", pong: `{"type":"pong","version":"0.9.5-preview.2099-01-01-abcd","protocol":22}`, platform: "darwin", warnings: 1, want: "doctor: herdr macOS lifetime fix (#5236) UNVERIFIED in this Herdr build (0.9.5-preview.2099-01-01-abcd) — no supported fixed release established"},
+		{name: "macOS lifetime", pong: healthy, platform: "darwin", warnings: 1, want: "doctor: herdr macOS lifetime fix (#5236) UNVERIFIED in this Herdr build (0.9.5) — no supported fixed release established · don't want this? add \"herdr-lifetime\" to doctor.ignoreWarnings in the machine config (no config path resolved — set PFM_CONFIG)\n"},
+		{name: "custom version does not prove lifetime fix", pong: `{"type":"pong","version":"0.9.5-preview.2099-01-01-abcd","protocol":22}`, platform: "darwin", warnings: 1, want: "doctor: herdr macOS lifetime fix (#5236) UNVERIFIED in this Herdr build (0.9.5-preview.2099-01-01-abcd) — no supported fixed release established · don't want this? add \"herdr-lifetime\" to doctor.ignoreWarnings in the machine config (no config path resolved — set PFM_CONFIG)\n"},
+		{name: "macOS lifetime ignored", pong: healthy, platform: "darwin", ignored: true, want: "doctor: herdr macOS lifetime fix (#5236) UNVERIFIED in this Herdr build (0.9.5) — no supported fixed release established IGNORED (doctor.ignoreWarnings)\n"},
 		{name: "protocol zero is not missing", pong: `{"type":"pong","version":"0.9.5","protocol":0}`, failures: 1, want: "doctor: herdr protocol 0 DIVERGES from supported 22 — herdr seats disabled"},
 		{name: "protocol uint32 maximum", pong: `{"type":"pong","version":"0.9.5","protocol":4294967295}`, failures: 1, want: "doctor: herdr protocol 4294967295 DIVERGES from supported 22 — herdr seats disabled"},
 		{name: "protocol overflow", pong: `{"type":"pong","version":"0.9.5","protocol":4294967296}`, failures: 1, want: "doctor: herdr backend UNREACHABLE — malformed ping result"},
@@ -138,6 +139,7 @@ func TestHerdrBackendDoctor(t *testing.T) {
 				&stdout,
 				Dependencies{Env: paths.OSEnv{}, Runner: runner},
 				platform == "darwin",
+				warningFilter{ignored: map[warningID]bool{warnHerdrLifetime: scenario.ignored}},
 			)
 			want := strings.ReplaceAll(scenario.want, "SOCKET", socket)
 			if !strings.Contains(stdout.String(), want+"\n") && !strings.Contains(stdout.String(), want) {
@@ -203,6 +205,7 @@ func TestHerdrBackendDoctorDiscoveryErrors(t *testing.T) {
 				&stdout,
 				Dependencies{Runner: runner, Env: &paths.MapEnv{Values: map[string]string{}}},
 				false,
+				warningFilter{},
 			)
 			if got := stdout.String(); warnings != 0 || failures != scenario.failures || got != scenario.want {
 				t.Errorf("warnings=%d failures=%d output = %q, want %q", warnings, failures, got, scenario.want)

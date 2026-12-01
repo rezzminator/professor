@@ -71,11 +71,12 @@ func TestNativeSelfEndWorkerSurvivesPTYSessionDeath(t *testing.T) {
 					t.Errorf("close before durable intent: %+v %v %v", current, found, readErr)
 				}
 				// Herdr tears down the pane's session BEFORE its success acknowledgement.
+				// killed is marked before the kill, so the caller's death never outruns it.
+				killed <- true
 				if err := syscall.Kill(-ids[1], syscall.SIGKILL); err != nil {
 					t.Error(err)
 					return nil, "kill_failed"
 				}
-				killed <- true
 				return map[string]any{"type": "ok"}, ""
 			})
 			runtime, db, seat := nativeChatSeat(t, socket, "live")
@@ -102,7 +103,12 @@ func TestNativeSelfEndWorkerSurvivesPTYSessionDeath(t *testing.T) {
 			select {
 			case <-killed:
 			case err := <-done:
-				t.Fatalf("caller exited before close: %v %s", err, &output)
+				select {
+				case <-killed:
+					done <- err
+				default:
+					t.Fatalf("caller exited before close: %v %s", err, &output)
+				}
 			case <-testwait.Context(t).Done():
 				t.Fatal("pane close never arrived")
 			}

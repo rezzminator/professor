@@ -41,13 +41,19 @@ const (
 	// warnLeakTerms: the clone's private leak denylist is absent, empty,
 	// broken or unreadable, so its pre-push leak gate refuses every push.
 	warnLeakTerms warningID = "leak-terms"
+	// warnHerdrLifetime: no supported Herdr release is proven to carry the
+	// macOS lifetime fix (#5236), so a reachable Herdr is unverified there.
+	warnHerdrLifetime warningID = "herdr-lifetime"
+	// warnRemoteControl: claude.remoteControl is on but a settings, managed
+	// policy or launch env blocker keeps Remote Control from starting.
+	warnRemoteControl warningID = "remote-control"
 )
 
 // warningIDs is every ID a doctor warning carries. A doctor.ignoreWarnings
 // entry outside it is itself a warning, so a typo silences nothing.
 var warningIDs = []warningID{
 	warnVSCodeInspect, warnVSCodeLink, warnVSCodeIndex, warnVSCodeSettings, warnVSCodeUnlinked, warnThemeUnowned,
-	warnGitPush, warnLeakTerms,
+	warnGitPush, warnLeakTerms, warnHerdrLifetime, warnRemoteControl,
 }
 
 // ignoreWarningsKey is the config key every hint and IGNORED row names.

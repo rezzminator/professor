@@ -141,6 +141,9 @@
     "global/skills/sources.json": {
       "curated": true
     },
+    "global/rules/git-writes-through-gitter.md": {
+      "curated": true
+    },
     "project/agents/gitter.md": {
       "sources": {
         ".claude/agents/gitter.md": "58fb69d44305534f7eef5a61dbf3b9fac3b8a42f8a6b0bb47874f8900ab2fbb2"
@@ -205,9 +208,6 @@
       "curated": true
     },
     "project/pfm.config.json": {
-      "curated": true
-    },
-    "project/rules/git-writes-through-gitter.md": {
       "curated": true
     },
     "project/rumdl-policy.toml": {

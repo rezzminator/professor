@@ -25,6 +25,7 @@ func printSelectedHerdrBackendDoctor(
 	dependencies Dependencies,
 	cfg pfmconfig.Config,
 	lifetimeUnverified bool,
+	filter warningFilter,
 ) (warnings, failures int) {
 	backend := cfg.Chat.Backend
 	backendReason := "selects " + backend
@@ -56,7 +57,7 @@ func printSelectedHerdrBackendDoctor(
 	}
 
 	if backend == spawn.BackendHerdr {
-		return printHerdrBackendDoctor(ctx, stdout, dependencies, lifetimeUnverified)
+		return printHerdrBackendDoctor(ctx, stdout, dependencies, lifetimeUnverified, filter)
 	}
 	fmt.Fprintf(stdout, "doctor: herdr backend NOT CHECKED — chat.backend=%s (%s) %s\n",
 		cfg.Chat.Backend, cfg.Source("chat.backend"), backendReason)
@@ -70,6 +71,7 @@ func printHerdrBackendDoctor(
 	stdout io.Writer,
 	dependencies Dependencies,
 	lifetimeUnverified bool,
+	filter warningFilter,
 ) (warnings, failures int) {
 	unreachable := func(reason string) {
 		failures++
@@ -97,12 +99,10 @@ func printHerdrBackendDoctor(
 		fmt.Fprintf(stdout, "doctor: herdr backend ok (protocol %d, %s)\n", pong.Protocol, socket)
 	}
 	if lifetimeUnverified {
-		warnings++
-		fmt.Fprintf(
-			stdout,
-			"doctor: herdr macOS lifetime fix (#5236) UNVERIFIED in this Herdr build (%s) — no supported fixed release established\n",
+		warnings += filter.warn(stdout, warnHerdrLifetime, fmt.Sprintf(
+			"doctor: herdr macOS lifetime fix (#5236) UNVERIFIED in this Herdr build (%s) — no supported fixed release established",
 			pong.Version,
-		)
+		), "")
 	}
 	resume, err := herdr.ResumeOnRestore(dependencies.Env)
 	switch {

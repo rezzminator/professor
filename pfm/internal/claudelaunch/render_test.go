@@ -164,6 +164,7 @@ func TestRenderFreshInteractive(t *testing.T) {
 		t.Errorf("settings=%#v", parsed.Settings)
 	}
 	for name, want := range map[string]string{
+		"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS":     "60",
 		"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":     "8",
 		"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "9007199254740991", "CLAUDE_CODE_TMUX_TRUECOLOR": "1",
 		"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "0",
@@ -177,8 +178,29 @@ func TestRenderFreshInteractive(t *testing.T) {
 	if len(parsed.Hooks) != 24 {
 		t.Errorf("hooks=%d, want 24", len(parsed.Hooks))
 	}
-	if parsed.Settings["statusLine"] == nil {
-		t.Errorf("status lines=%#v", parsed.Settings)
+	// claude.statusLine unset runs pfm's own status line; set, its command verbatim, the rest unchanged.
+	custom := machine
+	custom.Claude.StatusLine = "~/.local/bin/quota-statusline --rows 2"
+	for _, row := range []struct {
+		name    string
+		machine pfmconfig.Config
+		command string
+	}{
+		{name: "unset", machine: machine, command: home + "/.local/bin/pfm-statusline"},
+		{name: "set", machine: custom, command: "~/.local/bin/quota-statusline --rows 2"},
+	} {
+		_, rendered := renderParsed(
+			t,
+			Request{Purpose: PurposeInteractive, Home: home, Account: 2, SessionID: "S"},
+			row.machine,
+		)
+		want := map[string]any{
+			"type": "command", "command": row.command, "padding": float64(0),
+			"refreshInterval": float64(2), "hideVimModeIndicator": true,
+		}
+		if got := rendered.Settings["statusLine"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: statusLine=%#v, want %#v", row.name, got, want)
+		}
 	}
 	var mcp map[string]any
 	if err := json.Unmarshal([]byte(mcpPayload(t, parsed.MCPConfig)), &mcp); err != nil {

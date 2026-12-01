@@ -369,7 +369,7 @@ func RunProjectUpdates(rootFlag, home string, jsonOutput bool, stdout io.Writer,
 		return 3
 	}
 	if !found {
-		writeProjectFailure(stdout, jsonOutput, errBaselineNotFound)
+		writeProjectMissingBaseline(stdout, jsonOutput, rootFlag, home)
 		return 3
 	}
 	reviewRequired, failed := renderProjectReport(root, home, jsonOutput, stdout, scan)

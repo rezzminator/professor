@@ -363,14 +363,7 @@ func rateWindowRow(now time.Time, descriptor usagehook.WindowDescriptor, data in
 	}
 	used := gaugePercent(window.UsedPercentage)
 	label := percentColor(used) + descriptor.Label + "-used:" + strconv.Itoa(used) + "%" + reset
-	remaining := window.ResetsAt - now.Unix()
-	if remaining > 0 {
-		if descriptor.Key == fiveHourCacheKey {
-			label += fmt.Sprintf(" %s↻%dh%dm%s", dim, remaining/3600, remaining%3600/60, reset)
-		} else {
-			label += fmt.Sprintf(" %s↻%dd%dh%s", dim, remaining/86400, remaining%86400/3600, reset)
-		}
-	}
+	label += resetCountdown(now, window.ResetsAt)
 	return quotaRow{percent: used, hasData: true, label: label}
 }
 

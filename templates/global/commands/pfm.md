@@ -1,6 +1,6 @@
 ---
 name: pfm
-description: Operates the fleet CLI — `pfm` verb map, adopter updates (`pfm doctor --project-updates`, `pfm update adopt|pin|ignore|drop|accept`), `pfm install --yes`, `pfm doctor`, chat MCP; load for any `pfm` verb or question. Not for editing framework files → the `pcm` agent.
+description: Operates the fleet CLI — `pfm` verb map, `/pfm init [dir]` sets Professor up in a new project, adopter updates (`pfm doctor --project-updates`, `pfm update adopt|pin|ignore|drop|accept`), `pfm install --yes`, `pfm doctor`, chat MCP; load for any `pfm` verb or question. Not for editing framework files → the `pcm` agent.
 argument-hint: [verb|question]
 ---
 
@@ -13,6 +13,8 @@ $ARGUMENTS
 For creating, adopting, modifying or checking a workbench, load `/pfm:workbench`.
 
 For moving this chat into a named Herdr space or back to its project space, load `/pfm:space`.
+
+For setting Professor up in a new project (`/pfm init [dir]`), Read `{clone}/templates/global/pfm/init.md` and follow it.
 
 ## Verb map
 

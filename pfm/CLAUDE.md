@@ -55,7 +55,7 @@ It reads and writes the user's real chat state: a destructive operation on a liv
 
 ## Code Standards
 
-- Eval protocol (K1): the TUI renders on `/dev/tty`, information goes to stderr, exactly one shell line to stdout; bunker semantics need `exec tmux attach` to replace the interactive shell.
+- Eval protocol (K1): the TUI renders on `/dev/tty`, information goes to stderr, exactly one shell line to stdout; the tmux attach runs as the shell's child, so a chat's end or detach hands the shell its prompt back, and a terminal pfm owns (a Herdr pane, a vsct bunker pane) closes only on a full close, `pfm internal exit-close`'s answer.
 - A ✦-new Claude row spawns natively through `action.ClaudeSpawn`; a ✦-new Codex row calls the user's own `cx`; emitted lines stay golden-testable.
 - K3: a second copy of a K3 rule is a defect; MCP reaches everything outside `internal/chat/` through argv `Dispatch`, never a direct `pfmcall` call; C10 counts both and lets them only shrink.
 - Architecture ratchet: `.claude/scripts/test.sh` runs it as `arch` on any `pfm/` path; a new entry is a FAIL to fix; a genuinely new exception is a hand edit to `.arch/` named in the commit message.

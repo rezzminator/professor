@@ -59,7 +59,7 @@ var nativeSeatID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 // the caller's own bare pane (the seat store refuses a pane another seat
 // holds) for a launcher, a picker or a restored birth; the seat stays in the
 // caller's pane and workspace, places nothing, and labels its tab. Its Eval is
-// the shell line that execs the seat host in that pane.
+// HerdrSeatHostLine, the shell line that execs the seat host in that pane.
 func PrepareHerdr(ctx context.Context, request HerdrRequest) (result HerdrResult, returnErr error) {
 	choice := request.Choice
 	if choice.HerdrPane == "" || choice.HerdrWorkspace == "" {
@@ -169,7 +169,7 @@ func reserveHerdr(ctx context.Context, request HerdrRequest, pane string) (resul
 	if err := state.PutSeat(ctx, seat); err != nil {
 		return result, errors.Join(err, state.DeleteSeatRun(seat.SeatID))
 	}
-	return HerdrResult{Seat: seat, Eval: "exec pfm internal seat-host " + seat.SeatID}, nil
+	return HerdrResult{Seat: seat, Eval: HerdrSeatHostLine(seat.SeatID)}, nil
 }
 
 // HerdrLocation is the one sentence that says where a native chat lives.

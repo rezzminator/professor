@@ -129,6 +129,14 @@ func (listed *herdrWorkspaces) holdsOnly(
 	return len(held) > 0, nil
 }
 
+// HerdrSeatHostLine is the zsh line a pane's shell evals to become seatID's
+// seat host in place: `exec command`, since a bare `exec pfm` runs the shim's
+// pfm function, and the shell exits once that returns, taking with it the pane
+// the seat host leaves as the user's shell on a plain end.
+func HerdrSeatHostLine(seatID string) string {
+	return "exec command pfm internal seat-host " + seatID
+}
+
 // HerdrOpensInPlace decides, by the decision the reconcile makes
 // (placementOf), where an open of the chat id, which runs in cwd, asked from the
 // caller's own Herdr pane (choice), happens: in that pane when its workspace

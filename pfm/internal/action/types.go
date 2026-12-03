@@ -53,7 +53,6 @@ type Request struct {
 	Prompt         string
 	PrimaryAccount int
 	Cache1H        bool
-	Bunker         bool
 	Home           string
 	FreshSocket    string
 	CurrentTMUX    string

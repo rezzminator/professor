@@ -559,7 +559,6 @@ func prepareOpen(
 		Prompt:         prompt,
 		PrimaryAccount: primary,
 		Cache1H:        cache1H,
-		Bunker:         fleet.CurrentSocket() == "vsct",
 		Home:           effective.Paths.Home,
 		FreshSocket:    fresh,
 		CurrentTMUX:    resolve.CallerEnvironment().TMUX,

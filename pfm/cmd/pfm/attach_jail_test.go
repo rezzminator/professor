@@ -461,22 +461,6 @@ func (jail *attachJail) proveAttach(
 			t.Fatalf("plain shell ended with error: %v", err)
 		}
 	}
-	if mode == "bunker" {
-		testwait.Until(t, "the bunker attach's outer tmux viewport to close", func() (bool, string) {
-			return jail.tmux(driverSocket, "has-session", "-t", "driver").Run() != nil, "viewport husk still there"
-		})
-		if _, err := os.Stat(marker); err == nil {
-			t.Fatal("bunker shell continued after exec attach")
-		}
-		t.Logf(
-			"ATTACH protocol=%s mode=%s flow=%s client_session=%s exec_replaced=true husk=false",
-			protocol,
-			mode,
-			flow,
-			sessions,
-		)
-		return
-	}
 	waitForAttachFile(t, marker, fmt.Sprintf("%s/%s/%s command to return to its shell", protocol, mode, flow))
 	t.Logf(
 		"ATTACH protocol=%s mode=%s flow=%s client_session=%s command_returned=true",

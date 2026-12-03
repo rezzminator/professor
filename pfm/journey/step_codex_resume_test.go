@@ -10,13 +10,12 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// codexResume: in the pane its ended Codex chat left, the owner leaves the picker and types `pfm chat
-// open {thread}`; the fake Codex comes back on the same thread, pfm lists it as the one live chat on the
+// codexResume: at the shell its ended Codex chat left in the pane, the owner types `pfm chat open
+// {thread}`; the fake Codex comes back on the same thread, pfm lists it as the one live chat on the
 // socket and reads it idle, not busy, and `pfm chat history {thread}` lists the turn of the earlier
 // session from its Codex rollout.
 func codexResume(c *harness.Ctx, s State) State {
 	term := c.Terminal(s.Term)
-	term.Press(harness.Esc)
 	term.WaitFor(prompt)
 	term.Type("pfm chat open " + s.Chat.Session + "\r")
 	term.WaitFor("Ask Codex to do anything")

@@ -497,7 +497,7 @@ func attachRunResult(attach bool, warnings []string, result spawn.Result, stdout
 		return 0
 	}
 	launchnotice.Pause(stderr, "pfm chat new", warnings)
-	if err := action.Dispatch(stdout, action.AttachLine(result.Socket, result.Session, false)); err != nil {
+	if err := action.Dispatch(stdout, action.AttachLine(result.Socket, result.Session)); err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: attach: %v\n", err)
 		return spawn.FailureCode(err) // a tmux client refused in a Herdr pane answers 10
 	}

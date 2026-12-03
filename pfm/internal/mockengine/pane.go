@@ -322,6 +322,11 @@ func (loop *paneLoop) submit(line string) (int, bool) {
 	if err := proc.recorder.write("prompts", line+"\n"); err != nil {
 		warn(proc.stderr, "%v", err)
 	}
+	if history, ok := loop.engine.(interface{ recordHistory(line string) error }); ok {
+		if err := history.recordHistory(line); err != nil {
+			warn(proc.stderr, "prompt history: %v", err)
+		}
+	}
 	word, rest, _ := strings.Cut(line, " ")
 	switch word {
 	case "/exit":

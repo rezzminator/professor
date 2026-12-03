@@ -24,10 +24,10 @@ A foreman turns one request into tested code where its parent points it, by its 
 
 | Agent | Model · effort | For |
 | --- | --- | --- |
-| `flights:foreman` | opus · medium | design choices or ambiguity, unfamiliar code, an unknown cause, work across several modules |
-| `flights:foreman-sonnet` | sonnet · medium | a clear path: the pattern is in the code |
+| `flights:foreman` | opus · medium | foreman for work with an open design choice, ambiguity, an unknown cause, or a contract or first pattern others copy |
+| `flights:foreman-sonnet` | sonnet · medium | the default foreman, for settled work of any size: the pattern is in the code, a rule or the finished core; the same protocol as `flights:foreman`, in its own file |
 
-Difficulty and ambiguity choose the tier, never size. Both files carry the same body, byte for byte (pinned by `test_sonnet_foreman_carries_the_foreman_manual`).
+Open decisions, unknown causes and what others copy choose the tier; size, module count, risk and hard-looking cases never do. Both files carry the same body, byte for byte (pinned by `test_sonnet_foreman_carries_the_foreman_manual`).
 
 ### Why these two setups
 
@@ -38,6 +38,8 @@ What the cut costs: on the two hard tasks the earlier foreman was graded 9 and 9
 Heavy work (ledger § Heavy rungs): `flights:foreman` on opus · medium is the heavy-work foreman. On the list rung the shipped text costs $6.70 and $7.71 on opus · medium against $12.64 for the foreman before the price law, with 4 and 4 of 24 minor items open; `flights:foreman-sonnet` on sonnet · high costs $4.01 and $5.38, about two thirds of that (the two-runs-each means are $4.70 against $7.21), and is not reliable on a heavy list: 4 to 14 of 24 minor items open over six runs, four of six returns of 45 to 73 lines with bullets against the 25-line block, one opening with other words before `PARTIAL`. The brief's difficulty still chooses the tier; a heavy list that must come back complete goes to opus.
 
 Sonnet foreman effort (bench 2026-11-22): one brief, a 42-row fault-fix job over two Go packages (22 and 20 rows), fresh `flights:foreman-sonnet` runs from the same base commit, priced from their transcripts at Sonnet sub-agent prices. At effort high (auto-effort raising to xhigh at failing test runs): 2 runs, $6.46 and $7.26 (212 and 222 requests). At effort medium (raised the same way): 2 runs, $4.46 and $5.08 (137 and 171 requests). Mean $4.77 against $6.86, 30% less. All four runs closed all 42 rows; both packages' tests and static checks pass in the fence from each medium run's tree; blind readers found the diff supports the sampled rows in 15 of 16 cases at medium (one partly); the watched-failing-first test rule was skipped for part of the work in three of the four runs, at both efforts. The two high runs ran one forward-compaction build earlier and without the host's foreman skill-listing rule, together worth about 3.6% by computation. `flights:foreman-sonnet` ships at effort medium. The $4.01 and $5.38 of the heavy-work paragraph above, and the $2.68 above, are sonnet · high runs of earlier benches.
+
+Routing audit, 2026-12-03, of 14 days of runs: 15 of the 40 costliest Opus foreman runs were pattern work, $198 of $568. On two same-flight comparisons the Sonnet foreman drew about as many lander findings at 33 to 45% of the cost: four ports onto a finished harness (3 findings for $16.65 against 3 for $36.93) and five conversions to finished test doors (1 finding for $11.21 over two builders against 0 for $33.55 over three). No pair exists on work with open decisions, so that work stays on Opus. The ceiling dropped to high because xhigh is the owner's call: a foreman no longer climbs to xhigh on failing test runs, and a builder at xhigh takes an edit of `effortControl.ceiling` in its definition.
 
 A spawn tagged `[effort: high]` scored 7 and 9 on those two tasks for 46% more dollars than medium, mean grade 7.5 against 7.1 over four runs each: medium is the default, and the tag is the caller's for work where one missed rule costs more than a dollar.
 
@@ -118,7 +120,7 @@ A worker tier (one Sonnet high worker per work-list group, spawned in one messag
 
 ## Effort
 
-No effort buttons and no effort prose. `effortControl` (floor medium, ceiling xhigh) stays: the effort plugin raises a foreman one step at a failing test run and returns it home at the next green. The red proof is a failing test run, so the write that follows runs one step above the reading.
+No effort buttons and no effort prose. `effortControl` (floor medium, ceiling high) stays: the effort plugin raises a foreman one step at a failing test run and returns it home at the next green. The red proof is a failing test run, so the write that follows runs one step above the reading.
 
 Measured in the plugin's decision log over 57 bench runs: 56 first-failure and 34 second-failure raises; 14% to 26% of a run's requests ran above its home level; the foreman at home high ran 19.4% of its requests at xhigh.
 
@@ -196,7 +198,7 @@ Why the status rule: without it 2 of 4 list-rung runs opened with `DONE` while a
 
 ## Declaration
 
-- **`plugins/flights/plugins/flights/agents/foreman.md`:** opus, effort medium, `effortControl` floor medium and ceiling xhigh, the `tools:` line of [Tools](#tools).
+- **`plugins/flights/plugins/flights/agents/foreman.md`:** opus, effort medium, `effortControl` floor medium and ceiling high, the `tools:` line of [Tools](#tools).
 - **`plugins/flights/plugins/flights/agents/foreman-sonnet.md`:** a full file, sonnet at effort medium, the same band, tools and body.
 
 ## Open items

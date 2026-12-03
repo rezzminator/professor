@@ -201,7 +201,7 @@ describe('the /pfm command', () => {
       'Checkout retry design', 'Invoice export', 'Stock sync', 'Echo cancellation notes', 'Old pricing notes', 'new chat', 'Benchmark the importer', 'Echo server rewrite', '', 'new chat',
       'Nightly triage', 'Echo cancellation draft', 'Parser notes', 'Ensure cache holds order', 'Echo test session',
     ]]);
-    expect([after.here, after.start]).toEqual([keyOf(after, 'Stock sync'), keyOf(after, 'Invoice export')]);
+    expect([after.here, after.start]).toEqual([keyOf(after, 'Stock sync'), keyOf(after, 'Stock sync')]);
     expect(eng.runs).toEqual([{ argv: LIST, timeoutMs: 8_000 }]);
   });
 
@@ -324,7 +324,7 @@ describe('the chat menu\'s failures', () => {
 });
 
 describe('the chat menu\'s actions', () => {
-  it('switches to a chat, records the switch across sessions, and closes; the chat switched to starts on the way back', async () => {
+  it('switches to a chat, records the switch across sessions, and closes; the chat switched to, where the list does not hold it, starts on the way back', async () => {
     const eng = await opened((argv) => (argv[1] === 'chat' ? ok('switched to Invoice export\tfocused in its pane\n') : answer()));
     const key = keyOf(await eng.props(), 'Invoice export');
     const step = await eng.message({ open: 1, list: false, act: { n: 1, do: 'switch', key, engine: '' } });
@@ -332,9 +332,9 @@ describe('the chat menu\'s actions', () => {
     await until('the switch closes the menu', () => eng.closed.length === 1);
     expect([eng.closed, eng.runs.slice(1)]).toEqual([[{ id: 'pfm-menu' }], [{ argv: ['pfm', 'chat', 'switch', uid(2)], timeoutMs: 30_000 }]]);
     expect(eng.store.get('menuSwitches')).toEqual({ [uid(2)]: { from: HERE, at: MENU_AT } });
-    const there = await opened(() => answer(), { id: uid(2), store: eng.store });
+    const there = await opened(() => answer(MENU_ANSWER.rows.filter((chat) => chat.id !== uid(2))), { id: uid(2), store: eng.store });
     const props = await there.props();
-    expect([props.here, props.start]).toEqual([keyOf(props, 'Invoice export'), keyOf(props, 'Stock sync')]);
+    expect([props.here, props.start]).toEqual(['', keyOf(props, 'Stock sync')]);
   });
 
   it('keeps the menu open with pfm\'s line when the chat opened detached, and asks pfm again; a chat hidden from the menu comes back restored', async () => {
@@ -494,7 +494,7 @@ describe('the chat menu\'s drawing thread', () => {
     const lines = (tree.props.children as Node[]).map((node) => (node.type === 'Box' ? `(${node.props.height} blank)` : text(node).trimEnd()));
     expect(lines.slice(0, 5)).toEqual([
       ` ⌕ type to search${' '.repeat(23)}8 chats · 1 working · 1 waiting for you`, '(1 blank)',
-      `   ● Stock sync${' '.repeat(34)}shop  here${' '.repeat(12)}29p   4m`, ' waiting for you', ' ❯ ◆ Invoice export                              shop        codex      3p   2m',
+      ` ❯ ● Stock sync${' '.repeat(34)}shop  here${' '.repeat(12)}29p   4m`, ' waiting for you', '   ◆ Invoice export                              shop        codex      3p   2m',
     ]);
     draw(props, surface);
     expect(surface.timers.length).toBe(2);
@@ -505,9 +505,9 @@ describe('the chat menu\'s drawing thread', () => {
     const surface = fakeSurface();
     draw(props, surface);
     surface.key({ key: 'down' });
-    expect(surface.state?.sel).toBe(keyOf(props, 'Checkout retry design'));
+    expect(surface.state?.sel).toBe(keyOf(props, 'Invoice export'));
     surface.key({ key: 'return' });
-    const act = { n: 1, do: 'switch', key: keyOf(props, 'Checkout retry design'), engine: '' };
+    const act = { n: 1, do: 'switch', key: keyOf(props, 'Invoice export'), engine: '' };
     expect(surface.posts.slice(1)).toEqual([{ open: 1, list: false, act }]);
     surface.timers[1]!.fn();
     draw({ ...props, acked: 1 }, surface);
@@ -543,7 +543,7 @@ describe('the chat menu\'s drawing thread', () => {
     const surface = fakeSurface();
     draw(props, surface);
     draw({ ...props, wheel: 2 }, surface);
-    expect([surface.state?.sel, surface.state?.wheel]).toEqual([keyOf(props, 'Echo cancellation notes'), 2]);
+    expect([surface.state?.sel, surface.state?.wheel]).toEqual([keyOf(props, 'Checkout retry design'), 2]);
     surface.pointer({ type: 'down', x: 10, y: 4, button: 'left' });
     expect(surface.state?.sel).toBe(keyOf(props, 'Invoice export'));
     surface.pointer({ type: 'down', x: 10, y: 4, button: 'left' });

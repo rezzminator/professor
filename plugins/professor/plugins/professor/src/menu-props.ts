@@ -201,10 +201,13 @@ export function menuProps(input: MenuPropsInput, keys: MenuKeys): MenuProps {
   const rows = [...plain.filter((_, index) => kept.plain.has(index)), ...hidden.filter((_, index) => kept.hidden.has(index))];
 
   const idOf = (row: MenuRow) => { const target = keys.targets.get(row[0]); return target !== undefined && 'id' in target ? target.id : ''; };
-  const hereKey = rows.find((row) => row[1] !== 'n' && idOf(row) === input.hereId)?.[0] ?? '';
+  const hereRow = rows.find((row) => row[1] !== 'n' && idOf(row) === input.hereId);
+  const hereKey = hereRow?.[0] ?? '';
   const chatRows = rows.filter((row) => row[1] !== 'n' && row[1] !== 'h' && row[0] !== hereKey);
   const from = input.switchedFrom === '' ? undefined : chatRows.find((row) => idOf(row) === input.switchedFrom);
-  const start = from ?? chatRows.find((row) => row[1] === 'b') ?? chatRows.find((row) => 'wibu'.includes(row[1]));
+  // The selection starts on the calling chat's own line; only where the list does not hold that line, on the chat it
+  // was switched from, else the first chat waiting on its person, else the first live one.
+  const start = (hereRow?.[1] === 'h' ? undefined : hereRow) ?? from ?? chatRows.find((row) => row[1] === 'b') ?? chatRows.find((row) => 'wibu'.includes(row[1]));
   return {
     ...base, at: answer.at, days: answer.hiddenWindowDays, here: hereKey, start: start?.[0] ?? '', projects, rows,
     cut: plain.reduce((sum, row, index) => sum + (kept.plain.has(index) ? 0 : row[8]), 0), cutHidden: hidden.length - kept.hidden.size, counts, lifted, wait: false,

@@ -39,9 +39,9 @@ describe('menu screens', () => {
       "
        ⌕ type to search                       8 chats · 1 working · 1 waiting for you
 
-         ● Stock sync                                  shop  here            29p   4m
+       ❯ ● Stock sync                                  shop  here            29p   4m
        waiting for you
-       ❯ ◆ Invoice export                              shop        codex      3p   2m
+         ◆ Invoice export                              shop        codex      3p   2m
        shop
          ⠋ Checkout retry design                                              8p  now
          ● Echo cancellation notes                                           12p   1h
@@ -53,7 +53,7 @@ describe('menu screens', () => {
          ↻ untitled                                                           2p   5d
          ✦ new chat   claude
       (36 blank rows)
-       ↑↓ move   ⏎ switch   ^K hide   ^L refresh   esc close
+       ↑↓ move   ⏎ stay here   ^L refresh   esc close
       "
     `);
   });
@@ -62,9 +62,9 @@ describe('menu screens', () => {
       "
        ⌕ type to search                       8 chats · 1 working · 1 waiting for you
 
-         ● Stock sync                                  shop  here            29p   4m
+       ❯ ● Stock sync                                  shop  here            29p   4m
        waiting for you
-       ❯ ◆ Invoice export                              shop        codex      3p   2m
+         ◆ Invoice export                              shop        codex      3p   2m
        shop
          ⠋ Checkout retry design                                              8p  now
          ● Echo cancellation notes                                           12p   1h
@@ -76,7 +76,7 @@ describe('menu screens', () => {
          ↻ untitled                                                           2p   5d
          ✦ new chat   claude
       (8 blank rows)
-       ↑↓ move   ⏎ switch   ^K hide   ^L refresh   esc close
+       ↑↓ move   ⏎ stay here   ^L refresh   esc close
       "
     `);
   });
@@ -84,13 +84,13 @@ describe('menu screens', () => {
     expect(screen(FLEET, menuViewStart(FLEET), SIZES[2])).toMatchInlineSnapshot(`
       "
        ⌕ type to search               8 chats
-         ● Stock sync          here  29p   4m
+       ❯ ● Stock sync          here  29p   4m
        waiting for you
-       ❯ ◆ Invoice export             3p   2m
+         ◆ Invoice export             3p   2m
        shop
          ⠋ Checkout retry de…         8p  now
 
-       ⏎ switch   ^K hide   esc close
+       ⏎ stay here   ^L refresh   esc close
       "
     `);
   });
@@ -169,7 +169,7 @@ describe('menu screens', () => {
   it('keeps a chat hidden from this menu on its row, drawn hidden, the selection on it, the outcome naming no key', () => {
     const rows = MENU_ANSWER.rows.map((chat) => (chat.id === uid(5) ? { ...chat, kind: 'hidden' as const, hiddenAt: MENU_AT } : chat));
     const props = build({ answer: { at: MENU_AT, hiddenWindowDays: 7, rows }, hiddenHere: new Map([[uid(5), { chat: PLAIN[4]!, after: uid(4) }]]), outcome: { at: MENU_AT, text: 'hid Old pricing notes', bad: false } });
-    const view = ['down', 'down', 'down'].reduce((at, key) => menuKey(at, { key }, menuFrame(props, at, 24), MENU_AT).view, menuViewStart(props));
+    const view = ['down', 'down', 'down', 'down'].reduce((at, key) => menuKey(at, { key }, menuFrame(props, at, 24), MENU_AT).view, menuViewStart(props));
     expect(screen(props, view, SIZES[1])).toMatchInlineSnapshot(`
       "
        ⌕ type to search                       7 chats · 1 working · 1 waiting for you
@@ -286,9 +286,9 @@ describe('menu rows', () => {
     // At 149 columns the list holds to 100: the counts and ages sit beside the names, not across the window. The wide
     // name is the calling chat's, first with its project in the column, which drops first at 40.
     expect([149, 80, 40].map((columns) => lines(props, menuViewStart(props), [columns, 8]).slice(1, 4).map(textOf))).toEqual([
-      ['   ● 在庫同期の設計と移行計画について話し合う長いチャット                      shop  here  29p   4m', ' shop', ' ❯ ⠋ Checkout retry retry retry retry retry retry retry retry retry retry retry re…         8p  now'],
-      ['   ● 在庫同期の設計と移行計画について話し合う長いチャット  shop  here  29p   4m', ' shop', ' ❯ ⠋ Checkout retry retry retry retry retry retry retry retry …         8p  now'],
-      ['   ● 在庫同期の設計と…   here  29p   4m', ' shop', ' ❯ ⠋ Checkout retry re…         8p  now'],
+      [' ❯ ● 在庫同期の設計と移行計画について話し合う長いチャット                      shop  here  29p   4m', ' shop', '   ⠋ Checkout retry retry retry retry retry retry retry retry retry retry retry re…         8p  now'],
+      [' ❯ ● 在庫同期の設計と移行計画について話し合う長いチャット  shop  here  29p   4m', ' shop', '   ⠋ Checkout retry retry retry retry retry retry retry retry …         8p  now'],
+      [' ❯ ● 在庫同期の設計と…   here  29p   4m', ' shop', '   ⠋ Checkout retry re…         8p  now'],
     ]);
   });
 
@@ -308,7 +308,7 @@ describe('menu rows', () => {
   it.each<[string, string[], string[]]>([
     ['a live chat', ['down'], [' ↑↓ move   ⏎ switch   ^K hide   ^L refresh   esc close', ' ⏎ switch   ^K hide   esc close']],
     ['the calling chat', ['up'], [' ↑↓ move   ⏎ stay here   ^L refresh   esc close', ' ⏎ stay here   ^L refresh   esc close']],
-    ['a new-chat row', ['down', 'down', 'down', 'down'], [' ↑↓ move   ←→ engine   ⏎ start   ^L refresh   esc close', ' ←→ engine   ⏎ start   esc close']],
+    ['a new-chat row', ['down', 'down', 'down', 'down', 'down'], [' ↑↓ move   ←→ engine   ⏎ start   ^L refresh   esc close', ' ←→ engine   ⏎ start   esc close']],
     ['an armed live chat', ['down', 'ctrl+k'], [' ↑↓ move   ⏎ switch   ^K again ends it   ^L refresh   esc close', ' ⏎ switch   ^K again ends it']],
     ['a hidden search result', ['t', 'e', 's', 't'], [' ↑↓ move   ⏎ restore and switch   ^K restore   ^U clear   esc close', ' ⏎ restore and switch   ^K restore']],
   ])('names the keys that apply to %s', (_, keys, footer) => {

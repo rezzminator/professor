@@ -42,7 +42,7 @@ def listing(kind, files, namer, key):  # one layer per model-visible description
         desc = (d.get('description', '') + ' ' + d.get('when_to_use', '')).strip()
         if desc: add(kind, f, desc, key=(key, namer(f, d))); L[-1].append(d)
         else: out('WARN', 'no description', f)
-# visible-to: a port of rule-control's src/visible-to.ts (plugins/rule-control/plugins/rule-control/src/visible-to.ts), the source of truth: change both together.
+# visible-to: a port of the professor plugin's src/rules-visible-to.ts (plugins/professor/plugins/professor/src/rules-visible-to.ts), the source of truth: change both together.
 class Unusable(Exception): pass
 def vt_cut(ln):  # a `#` comment starting the line or after a space, outside quotes
     q = ''
@@ -159,18 +159,18 @@ def claude():
             ip = plugdir(name, r) if r else None
             if ip: plug.append((name.split('@')[0], ip))
     out('PROBE', 'plugins', f'{len(plug)} enabled and installed for this project')
-    RC = any(n == 'rule-control' for n, _ in plug)  # enabled and installed, read like every other plugin
-    out('PROBE', 'rule-control', 'enabled: visible-to narrows rules per loop' if RC else 'not enabled: visible-to is inert, every rule reaches every loop')
-    def rule(kind, r):  # a rule without paths:, counted for this loop unless rule-control withholds it (rules.ts targeted, splitShared)
+    RC = any(n == 'professor' for n, _ in plug)  # enabled and installed, read like every other plugin
+    out('PROBE', 'professor plugin', 'enabled: visible-to narrows rules per loop' if RC else 'not enabled: visible-to is inert, every rule reaches every loop')
+    def rule(kind, r):  # a rule without paths:, counted for this loop unless the professor plugin withholds it (targeted, splitShared)
         if 'paths' in fm(rd(r))[0]: return
         i = len(L)
         if not chain(kind, r): return
         body, f, bad = rule_text(L[i][2]); L[i][2] = body
         if not RC: return
-        if bad: out('WARN', f'{bad}: rule-control fails open, the rule reaches every loop', r); return
+        if bad: out('WARN', f'{bad}: the professor plugin fails open, the rule reaches every loop', r); return
         if not vt_targeted(f) or vt_admits(f, LOOP): return
-        if len(L) > i + 1: out('PROBE', 'visible-to', f'leaves out {LOOP} but imports files rule-control cannot hand on: kept for every loop', r); return
-        del L[i:]; out('PROBE', 'visible-to', f'withheld from {LOOP} by rule-control', r)
+        if len(L) > i + 1: out('PROBE', 'visible-to', f'leaves out {LOOP} but imports files the professor plugin cannot hand on: kept for every loop', r); return
+        del L[i:]; out('PROBE', 'visible-to', f'withheld from {LOOP} by the professor plugin', r)
     for p in ['/etc/claude-code/CLAUDE.md', '/Library/Application Support/ClaudeCode/CLAUDE.md']: chain('managed', p)
     if not nochain:
         chain('user', CFG + '/CLAUDE.md')

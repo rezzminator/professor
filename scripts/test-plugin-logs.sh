@@ -19,8 +19,8 @@ cat > "$T/root/.gitmodules" <<'EOF'
  path = plugins/cache-live-control
 [submodule "auto-effort"]
  path = plugins/auto-effort
-[submodule "tvc"]
- path = plugins/tool-visibility-controller
+[submodule "forward-compaction"]
+ path = plugins/forward-compaction
 [submodule "engine-sync"]
  path = plugins/engine-sync
 [submodule "gpt-gateway"]
@@ -37,12 +37,12 @@ run_sut() {
 expect() {
   if eval "$2"; then ok "$1"; else bad "$1" "rc=$RC" "$(cat "$T/out" "$T/err")"; fi
 }
-mkdir -p "$T/logs/callmeter" "$T/logs/cache-live-control" "$T/logs/tool-visibility-controller"
+mkdir -p "$T/logs/callmeter" "$T/logs/cache-live-control" "$T/logs/forward-compaction"
 row callmeter error store-failed 2026-10-14T15:20:31.123Z 'database is locked' > "$T/logs/callmeter/errors.jsonl"
 row callmeter error store-failed 2026-10-14T15:21:31.123Z 'still locked' >> "$T/logs/callmeter/errors.jsonl"
 row callmeter error hook-panic 2026-10-14T15:22:31.123Z 'hook panicked' >> "$T/logs/callmeter/errors.jsonl"
 row callmeter info started 2026-10-14T15:19:31.123Z started > "$T/logs/callmeter/info.jsonl"
-row tool-visibility-controller info started 2026-10-14T15:19:31.123Z started > "$T/logs/tool-visibility-controller/info.jsonl"
+row forward-compaction info started 2026-10-14T15:19:31.123Z started > "$T/logs/forward-compaction/info.jsonl"
 run_sut report --dir "$T/logs"
 expect 'report groups event and where with exact count, first/last and last message' '[ "$RC" = 0 ] && grep -Fxq "store-failed · internal/hookentry/callmeter.go#store · 2 · 2026-10-14T15:20:31.123Z · 2026-10-14T15:21:31.123Z · still locked" "$T/out"'
 expect 'report fixed section ordering and exact info count' '[ "$(grep -E "^(ERRORS|WARNINGS|INFO)$" "$T/out" | paste -sd, -)" = ERRORS,WARNINGS,INFO ] && grep -Fxq "callmeter 1" "$T/out"'
@@ -200,7 +200,7 @@ git -C "$T/ignore" init -q
 if git -C "$T/ignore" check-ignore -q --no-index plugins/tmp/logs/x/errors.jsonl; then ok 'plugins/tmp logs are ignored'; else bad 'plugins/tmp logs are ignored'; fi
 mkdir -p "$T/report/callmeter"
 run_sut report --dir "$T/report" --archive 2026-10-01
-expect 'missing selected archive is named rather than reported as empty' '[ "$RC" = 0 ] && grep -Fxq "no archive 2026-10-01" "$T/out" && grep -Fxq "no valid rows: auto-effort, cache-live-control, callmeter, engine-sync, gpt-gateway, tool-visibility-controller" "$T/out"'
+expect 'missing selected archive is named rather than reported as empty' '[ "$RC" = 0 ] && grep -Fxq "no archive 2026-10-01" "$T/out" && grep -Fxq "no valid rows: auto-effort, cache-live-control, callmeter, engine-sync, forward-compaction, gpt-gateway" "$T/out"'
 mkdir -p "$T/report/callmeter/archive/2026-10-01"
 run_sut report --dir "$T/report" --archive 2026-10-01
 expect 'existing empty archive has a distinct visible state' '[ "$RC" = 0 ] && grep -Fxq "archive: 2026-10-01" "$T/out" && grep -Fq "span: none" "$T/out"'
@@ -232,8 +232,8 @@ mkdir -p "$T/empty-rotation"
 run_sut rotate --dir "$T/empty-rotation" --today 2026-10-16
 expect 'empty rotation succeeds' '[ "$RC" = 0 ] && grep -Fxq "rotated: $T/empty-rotation · 2026-10-16" "$T/out"'
 run_sut report --dir "$T/empty-rotation"
-expect 'empty live period lists the full roster' '[ "$RC" = 0 ] && grep -Fxq "no valid rows: auto-effort, cache-live-control, callmeter, engine-sync, gpt-gateway, tool-visibility-controller" "$T/out"'
-for plugin in cache-live-control callmeter auto-effort engine-sync gpt-gateway tool-visibility-controller; do
+expect 'empty live period lists the full roster' '[ "$RC" = 0 ] && grep -Fxq "no valid rows: auto-effort, cache-live-control, callmeter, engine-sync, forward-compaction, gpt-gateway" "$T/out"'
+for plugin in cache-live-control callmeter auto-effort engine-sync gpt-gateway forward-compaction; do
   mkdir -p "$T/empty-rotation/$plugin"
   row "$plugin" info started 2026-10-14T15:20:31.123Z started > "$T/empty-rotation/$plugin/info.jsonl"
 done

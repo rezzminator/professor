@@ -91,17 +91,17 @@ class ClaudeChainTest(Sandbox):
         self.assertTrue(any(r[0] == "ERROR" and "pp-dev" in r[1] and "pp" in r[1] for r in rows), rows)
 
 
-class RuleControlTest(Sandbox):
-    """visible-to counts a rule only for the loops rule-control hands it to (rule-control's src/visible-to.ts)."""
+class VisibleToTest(Sandbox):
+    """visible-to counts a rule only for the loops the professor plugin hands it to (its src/rules-visible-to.ts)."""
 
     BODY = "# Main only\n\nmain-only rule text\n"
 
-    def setUpRules(self, rule_control, frontmatter, extra=None):
+    def setUpRules(self, professor_plugin, frontmatter, extra=None):
         self.cfg = os.path.join(self.home, "cfg")
-        if rule_control:
-            self.write("cfg/settings.json", '{"enabledPlugins": {"rule-control@professor": true}}')
+        if professor_plugin:
+            self.write("cfg/settings.json", '{"enabledPlugins": {"professor@professor": true}}')
             self.write("cfg/plugins/installed_plugins.json", json.dumps({"plugins": {
-                "rule-control@professor": [{"scope": "user", "installPath": self.cfg + "/plugins/cache/professor/rule-control/0.1.0"}]}}))
+                "professor@professor": [{"scope": "user", "installPath": self.cfg + "/plugins/cache/professor/professor/0.1.0"}]}}))
         else:
             self.write("cfg/settings.json", "{}")
         self.write("cfg/rules/scoped.md", "---\n%s---\n\n%s" % (frontmatter, self.BODY))
@@ -126,11 +126,11 @@ class RuleControlTest(Sandbox):
         self.assertEqual(len(self.rule_rows("main")[1]), 1)
         self.assertEqual(self.rule_rows("flights:lander")[1], [])
 
-    def test_without_rule_control_the_key_is_inert(self):
+    def test_without_the_professor_plugin_the_key_is_inert(self):
         self.setUpRules(False, 'visible-to:\n  include: ["main"]\n')
         rows, sub = self.rule_rows("flights:foreman")
         self.assertEqual(len(sub), 1, rows)
-        self.assertTrue(any(r[:2] == ["PROBE", "rule-control"] and r[2].startswith("not enabled") for r in rows), rows)
+        self.assertTrue(any(r[:2] == ["PROBE", "professor plugin"] and r[2].startswith("not enabled") for r in rows), rows)
 
     def test_unusable_value_fails_open(self):
         self.setUpRules(True, "visible-to: include main\n")

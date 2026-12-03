@@ -1,24 +1,30 @@
 import type { EngineInterface } from 'claude-code';
 import { DOOR_TIMEOUT_MS, doorPrograms, doorThrown, DoorThrow, type DoorResult } from '../src/door';
+import { FAILURE_WINDOW_MS, FailureScreen, message, runawayCulprit, type FailureCause } from '../src/failure-screen';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, pluginLogDir, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 
 // The hooks' doors to the engine: the plugin log (one row per distinct problem, errors on screen too) and pfm (by the
-// program that last ran, else by PATH and then where `pfm install` links it). Shared by the agent rows (professor.ts)
-// and the chat menu (menu.ts); a function here takes `$` from the hook that calls it.
+// program that last ran, else by PATH and then where `pfm install` links it), and the one failure screen every feature's
+// hook failures go through. Shared by the agent rows (professor.ts), the chat menu (menu.ts), tool visibility
+// (visibility.ts) and rule delivery (rules.ts); a function here takes `$` from the hook that calls it.
 
 export const PLUGIN = 'professor';
 
-/** What the doors keep for the module's life: the pfm program that last ran, the session's directory, the problems logged, the log's queue. */
-export type DoorsState = { pfm?: string; sessionCwd?: string; reported: Set<string>; log: LogState };
+/** What the doors keep for the module's life: the pfm program that last ran, the session's directory, the problems
+ * logged, the log's queue, and what failures have put on the screen. */
+export type DoorsState = { pfm?: string; sessionCwd?: string; reported: Set<string>; log: LogState; failures: FailureScreen };
 
-/** How long one plugin log append may run. */
-const PLUGIN_LOG_TIMEOUT_MS = 5_000;
+/** One plugin log write's bound: past the writer's lock wait (about 10 s), so a contended write waits the holder out
+ * rather than being cut short inside its append, which would write its rows twice. */
+const PLUGIN_LOG_TIMEOUT_MS = 15_000;
 
 /** `held`: rows built while no queue could be made, written by the first that can, oldest first. */
 export type LogState = { work: Promise<void>; queue?: PluginLogQueue; session?: Promise<string | undefined>; held: string[]; failing: boolean };
 
-export function message(error: unknown): string {
-  return typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error);
+export { message };
+
+export function newDoorsState(): DoorsState {
+  return { reported: new Set(), log: { work: Promise.resolve(), held: [], failing: false }, failures: new FailureScreen(PLUGIN) };
 }
 
 // Claude Code puts the plugin's name before each line itself.
@@ -31,6 +37,11 @@ export function show($: EngineInterface, text: string): void {
 // Error rows show on screen too; every row goes to the plugin log, written in order behind the ones before it.
 export function plog($: EngineInterface, state: DoorsState, level: PluginLogLevel, event: string, msg: string, hook: string, detail?: Record<string, unknown>, file = 'professor.ts'): void {
   if (level === 'error') show($, msg);
+  logWrite($, state, level, event, msg, hook, detail, file);
+}
+
+// A row to the plugin log alone, written in order behind the ones before it.
+export function logWrite($: EngineInterface, state: DoorsState, level: PluginLogLevel, event: string, msg: string, hook: string, detail?: Record<string, unknown>, file = 'professor.ts'): void {
   const at = Date.now();
   const log = state.log;
   log.work = log.work.then(async () => {
@@ -96,4 +107,36 @@ export async function runDoor($: EngineInterface, state: DoorsState, argv: (prog
     }
   }
   throw new Error('no pfm program to run');
+}
+
+// What failure-screen.ts says for a failure whose row is already written: its lines on screen, a warning row for a hooks
+// worker another plugin ended, and a timer closing the window it opens, which shows the window's count line.
+export function failureShown($: EngineInterface, state: DoorsState, cause: FailureCause | string, line: string, hook: string, file: string): void {
+  const said = state.failures.offer(cause, line, Date.now());
+  for (const text of said.show) show($, text);
+  if (said.warning !== undefined) logWrite($, state, 'warning', 'hooks-worker-ended', said.warning.msg, hook, { culprit: said.warning.culprit, ...(typeof cause === 'string' ? {} : { error: cause.message }) }, file);
+  const openedAt = said.opened;
+  if (openedAt === undefined) return;
+  try {
+    $.clock.after(FAILURE_WINDOW_MS, () => {
+      const count = state.failures.close(cause, openedAt);
+      if (count !== undefined) show($, count);
+    });
+  } catch (error) {
+    // The next failure of this cause past the window, or the session's end, shows the count instead.
+    logWrite($, state, 'debug', 'failure-timer-refused', `${PLUGIN}: the timer closing a failure window was refused: ${message(error)}; the next failure of its cause shows its count`, hook, { error: message(error) }, file);
+  }
+}
+
+/** The error row's event for a hook's failure: `hook-cut-by-runaway` when another plugin's runaway ended the shared hooks
+ * worker, which is no fault of this plugin's (the doctor reads it as a warning); else `event`. */
+export function hookFailureEvent(failure: FailureCause, event = 'hook-threw'): string {
+  const culprit = runawayCulprit(failure);
+  return culprit !== undefined && culprit.plugin !== PLUGIN ? 'hook-cut-by-runaway' : event;
+}
+
+// A hook's failure: an error row for each one, and on screen what failure-screen.ts says for its cause.
+export function hookFailed($: EngineInterface, state: DoorsState, hook: string, failure: FailureCause, line: string, detail: Record<string, unknown>, file: string, event = 'hook-threw'): void {
+  logWrite($, state, 'error', hookFailureEvent(failure, event), line, hook, detail, file);
+  failureShown($, state, failure, line, hook, file);
 }

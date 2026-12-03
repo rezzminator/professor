@@ -130,7 +130,8 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
         const out: Array<{ file: string; dir: string; row: Record<string, unknown> }> = [];
         for (let at = 9; at < argv.length; at += 2) {
           const { ts: _ts, ...row } = JSON.parse(argv[at + 1]!);
-          out.push({ dir: argv[4]!, file: argv[at]!, row });
+          // Tool visibility starts beside the menu in the one plugin; its rows are tests/visibility-adapter.test.ts's.
+          if (!String(row.where).startsWith('hooks/visibility.ts#')) out.push({ dir: argv[4]!, file: argv[at]!, row });
         }
         return out;
       });

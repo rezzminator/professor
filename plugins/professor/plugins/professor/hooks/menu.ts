@@ -6,7 +6,7 @@ import {
   menuStoreAnswer, menuStoredAnswer, menuSwitchedFrom, menuSwitchRecord, menuThrownWords,
   type MenuHiddenHere, type MenuOutcome, type MenuProps,
 } from '../src/menu-props';
-import { PLUGIN, report, runDoor, said, type DoorsState } from './doors';
+import { hookFailed, PLUGIN, report, runDoor, said, type DoorsState } from './doors';
 
 // The chat menu's adapter: bare `/pfm` or `/chats`, typed by the person in a terminal session, opens a full-window pane
 // whose drawing thread (menu-surface.ts) searches and moves on its own, so a keystroke never waits on a process. This
@@ -190,7 +190,7 @@ export function registerMenu(on: On, doors: DoorsState, state: MenuState): void 
     return Box({ flexDirection: 'column', flexGrow: 1, children: [Client({ key: `menu-${state.open}`, module: './menu-surface.ts', props: props(state), height, autoFocus: true })] });
   }).catch(($: EngineInterface, e: any, next: any) => {
     const cause = `${next.error.kind}: ${next.error.message ?? 'the engine gave no cause'}`;
-    report($, doors, 'error', 'menu-draw-failed', `${PLUGIN}: drawing the chat menu failed (${cause}); Esc closes it and /pfm opens it again`, 'ui.render', { kind: next.error.kind, error: next.error.message }, 'menu.ts');
+    hookFailed($, doors, 'ui.render', next.error, `${PLUGIN}: drawing the chat menu failed (${cause}); Esc closes it and /pfm opens it again`, { kind: next.error.kind, error: next.error.message }, 'menu.ts', 'menu-draw-failed');
     return ($.ui.resolve(e) as any).Text({ color: 'error', children: `the chat menu failed to draw: ${cause}` });
   });
 

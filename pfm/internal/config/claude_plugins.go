@@ -36,11 +36,9 @@ func DefaultClaudePlugins() []ClaudePlugin {
 		{ID: "cache-live-control"},
 		{ID: "forward-compaction"},
 		{ID: "auto-effort"},
-		{ID: "tool-visibility-controller"},
 		{ID: "engine-sync"},
 		{ID: "flights"},
 		{ID: "professor"},
-		{ID: "rule-control"},
 	}
 }
 

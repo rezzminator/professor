@@ -5,8 +5,6 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 # Vocabulary
 
 - auto-effort: reasoning effort for the main chat and the sub-agents it launches — the main chat's per turn, moved by the model's `set_effort`, raised by failing tests, a cache gate per model; a tag at the start of an Agent prompt sets that sub-agent's; an agent whose frontmatter carries `effortControl` is raised at each failing test run or red sub-task, brought home once the trouble resolves, and moves its own with `effort_up`, `effort_down`, `effort_auto`, or asks its parent with `effort_ask`, which sets it with `effort_grant` · `auto-effort/`
-- tool-visibility-controller: a `visibility` field in agent, skill and command frontmatter, plus a scope file, decides per loop which agents, skills, MCP tools and built-in tools it sees and may invoke · `tool-visibility-controller/`
-- rule-control: a `visible-to` key in a rule file's frontmatter names the loops that receive the rule — `main` for the main chat, agent types, `*` globs — every loop when absent · `rule-control/`
 - flights: the flights family (`flights:*` agents, `/flights:{spec|doctor}`), its coding, testing and life-cycle rules, linked at SessionStart as `~/.claude/rules/flights-{stem}.md`, plus a codebase map, ponytail's symbol map ported: one line per source folder naming its exported functions, classes and types, within 2,000 characters, cached per commit, given to the main chat at SessionStart and to the flights foremen and lander at SubagentStart; in a flight worktree it lists only the folders that flight changed · `flights/`
 - cache-live-control: `/cache` sets the prompt-cache TTL of the main chat and its sub-agents, and the plugin keeps that cache warm for the main chat and waiting sub-agents through background waits with visible pokes, capped per wait and each admitted by a budget against the rewrite it saves · `cache-live-control/`
 - callmeter: records every tool call, request, agent and turn into SQLite through a Go binary behind every hook · `callmeter/`
@@ -14,7 +12,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 - engine-sync: the Codex and OpenCode mirror writer pfm execs · `engine-sync/`
 - harvester: shared engine MCP daemon and one-shot web/document CLI; its own plugin registers the MCP server `harvester` (`mcp__plugin_harvester_harvester__*` in Claude Code), pfm none · `harvester/`
 - gpt-gateway: a local passthrough between Claude Code and the Anthropic API, with a middleware hook API and an opt-in ChatGPT route; a tracked submodule the marketplace does not list · `gpt-gateway/`
-- professor: the professor plugin, tracked in this repository with no submodule or repo of its own and shipped in Professor's release; its gate is `make -C professor check` · `professor/`
+- professor: the professor plugin, tracked in this repository with no submodule or repo of its own and shipped in Professor's release; a `visibility` field in agent, skill and command frontmatter, plus a scope file, decides per loop which agents, skills, MCP tools and built-in tools it sees and may invoke, and a `visible-to` key in a rule file's frontmatter names the loops that receive the rule; its gate is `make -C professor check` · `professor/`
 - installable plugin: the directory Claude Code installs, inside each checkout · `{name}/plugins/{name}/`
 - gitlink: professor's pin of one plugin commit, registered with `branch = develop` and `ignore = dirty` · `../.gitmodules`
 

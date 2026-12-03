@@ -412,15 +412,13 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 				return calls
 			},
 			map[string]any{
-				"cache-live-control@professor":         true,
-				"forward-compaction@professor":         true,
-				"auto-effort@professor":                true,
-				"tool-visibility-controller@professor": true,
-				"engine-sync@professor":                true,
-				"flights@professor":                    true,
-				"professor@professor":                  true,
-				"rule-control@professor":               true,
-				"callmeter@professor":                  false,
+				"cache-live-control@professor": true,
+				"forward-compaction@professor": true,
+				"auto-effort@professor":        true,
+				"engine-sync@professor":        true,
+				"flights@professor":            true,
+				"professor@professor":          true,
+				"callmeter@professor":          false,
 			},
 		},
 		// The install enables an install-only plugin and the edit after it disables

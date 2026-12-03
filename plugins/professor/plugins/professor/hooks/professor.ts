@@ -3,8 +3,11 @@ import { autoUpdateRun, type AutoUpdateIo } from '../src/auto-update';
 import { Door, DOOR_TIMEOUT_MS, doorArgv, DoorThrow, readDoorAnswer } from '../src/door';
 import { drawRow, failureRow, layout, type Layout, type RowAgent } from '../src/row';
 import { clean } from '../src/text';
-import { message, plog, PLUGIN, report, runDoor, said, type DoorsState } from './doors';
+import { hookFailed, message, newDoorsState, plog, PLUGIN, report, runDoor, said, show, type DoorsState } from './doors';
 import { newMenuState, registerMenu, registerMenuCommand } from './menu';
+import { registerRules, rulesSubagentStart, rulesSubagentStartFailed, type RulesState } from './rules';
+import { registerVisibility, visibilityEnd, visibilityLearn, visibilityStart, visibilityStartFailed, type VisibilityState } from './visibility';
+import { abortOnly, untilAborted } from '../src/abort';
 
 // Thin adapter: every decision lives in src/. One hook draws the body of each
 // sub-agent's row. Drawing never waits on pfm: a row is drawn from the props
@@ -137,7 +140,7 @@ function autoUpdateStart($: EngineInterface, state: State): void {
 }
 
 function newState(): State {
-  return { rows: new Map(), door: new Door(), quietTicks: 0, reported: new Set(), log: { work: Promise.resolve(), held: [], failing: false }, autoUpdating: false };
+  return { ...newDoorsState(), rows: new Map(), door: new Door(), quietTicks: 0, autoUpdating: false };
 }
 
 export const register: Register = (on) => {
@@ -148,6 +151,36 @@ export const register: Register = (on) => {
   try {
     registerMenu(on as never, state, menu);
   } catch (error) { menuRefused = message(error); }
+  // Each feature registers its own hooks: a build refusing one keeps the others, the cause logged at the session's start.
+  // What each feature sets once all its hooks registered; a refused one sets nothing.
+  const started: { visibility?: VisibilityState; rules?: RulesState } = {};
+  let visibilityRefused = '';
+  try {
+    registerVisibility(on as never, state, started);
+  } catch (error) { visibilityRefused = message(error); }
+  let rulesRefused = '';
+  try {
+    registerRules(on as never, state, started);
+  } catch (error) { rulesRefused = message(error); }
+  const { visibility, rules } = started;
+  let subagentStartRefused = '';
+  // The engine takes one hook per plugin on an event without a matcher: this module registers the events the features
+  // share (classic.SubagentStart, session.start, session.end), each feature's part in its own try. Here tool visibility
+  // learns the agent's type, then the visible-to rules hand it its targeted rules.
+  if (visibility !== undefined || rules !== undefined) {
+    try {
+      on('classic.SubagentStart', async ($, e, next) => {
+        if (visibility !== undefined) visibilityLearn(visibility, e.agent_id, e.agent_type);
+        return rules === undefined ? next(e) : rulesSubagentStart($, rules, e, next);
+      }).catch(($, e, next) => {
+        if (rules !== undefined) rulesSubagentStartFailed($, rules, e, next.error);
+        else hookFailed($, state, 'classic.SubagentStart', next.error, `${PLUGIN}: classic.SubagentStart failed; agent ${e.agent_id} (${e.agent_type}) goes unlearned (${next.error.kind}: ${next.error.message ?? 'the engine gave no cause'})`, { kind: next.error.kind, error: next.error.message, agentId: e.agent_id }, 'professor.ts');
+        return next(e);
+      });
+    } catch (error) {
+      subagentStartRefused = message(error);
+    }
+  }
 
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
     const now = await $.clock.now();
@@ -159,20 +192,38 @@ export const register: Register = (on) => {
     return next({ ...e, props: { ...e.props, body: body(state, listed(state, e.props, e.props.rowIds), e.props.id, e.props.columns, now) } });
   }).catch(($, e, next) => {
     const cause = `${next.error.kind}: ${next.error.message ?? 'the engine gave no cause'}`;
-    report($, state, 'error', 'hook-threw', `${PLUGIN}: drawing the row of agent ${e.props.id} failed (${cause}); the row shows the cause`, 'ui.render', { kind: next.error.kind, error: next.error.message, agentId: e.props.id });
+    hookFailed($, state, 'ui.render', next.error, `${PLUGIN}: drawing the row of agent ${e.props.id} failed (${cause}); the row shows the cause`, { kind: next.error.kind, error: next.error.message, agentId: e.props.id }, 'professor.ts');
     return next({ ...e, props: { ...e.props, body: failureRow(cause, e.props.label) } });
   });
 
+  // The menu's command and tool visibility's reload tool register side by side; one that throws leaves the other's.
   on('session.start', async ($, e, next) => {
     if (menuRefused !== '') report($, state, 'info', 'menu-refused', `${PLUGIN}: this Claude Code build refused the chat menu's hooks (${menuRefused}); /pfm runs its command`, 'register', { error: menuRefused });
-    else await registerMenuCommand($, state, menu);
+    if (visibilityRefused !== '') report($, state, 'info', 'visibility-refused', `${PLUGIN}: this Claude Code build refused tool visibility's hooks (${visibilityRefused}); every tool, skill and agent stays visible to every loop`, 'register', { error: visibilityRefused });
+    if (rulesRefused !== '') report($, state, 'info', 'rules-refused', `${PLUGIN}: this Claude Code build refused the visible-to rules' hooks (${rulesRefused}); rules reach loops as Claude Code loads them`, 'register', { error: rulesRefused });
+    if (subagentStartRefused !== '') report($, state, 'info', 'subagent-start-refused', `${PLUGIN}: this Claude Code build refused the classic.SubagentStart hook (${subagentStartRefused}); a sub-agent starts without its targeted rules, and tool visibility learns no agent type from its start`, 'register', { error: subagentStartRefused });
+    await Promise.all([
+      menuRefused === '' ? registerMenuCommand($, state, menu) : undefined,
+      visibility === undefined ? undefined : visibilityStart($, visibility).catch((error) => visibilityStartFailed($, visibility, error)),
+    ]);
     autoUpdateStart($, state);
     return next(e);
   });
 
+  // Raced against the hook's signal: at its abort the hook settles and the rows not yet written stay unwritten. Tool
+  // visibility's log first, as its last rows can still reach the plugin log; then the failure counts still pending.
   on('session.end', async ($, e, next) => {
     state.tick?.cancel();
-    await state.log.work;
+    try {
+      await untilAborted(async () => {
+        if (visibility !== undefined) await visibilityEnd($, visibility);
+        await state.log.work;
+      }, next.signal);
+    } catch (error) {
+      abortOnly(error);
+      return next(e);
+    }
+    for (const line of state.failures.drain()) show($, line);
     return next(e);
   });
 };

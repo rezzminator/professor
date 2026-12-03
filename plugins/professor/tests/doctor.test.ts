@@ -40,8 +40,9 @@ const deadPid = () => {
 };
 const iso = (epoch: number) => new Date(epoch * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const tail = (home: string) => [
-  'ok runtime: /bin/sh runs the log writer',
+  'ok runtime: /bin/sh runs the log writer and the reload signal move',
   `ok pfm: ${home}/.local/bin/pfm runs (pfm 9.9.9-test)`,
+  `ok reload-signal: no reload signal folder yet (${home}/.local/state/professor is made at the first signal)`,
 ];
 
 suite('libexec/doctor', () => {
@@ -177,6 +178,34 @@ suite('libexec/doctor', () => {
   });
 
   it.each([
+    ['reload signal drafts a failed move left', (f: ReturnType<typeof fixture>) => {
+      const state = join(f.home, '.local/state/professor');
+      mkdirSync(state, { recursive: true });
+      for (const name of ['reload.json', 'reload.json.1800000000000.tmp', 'reload.json.1800000001000.tmp']) writeFileSync(join(state, name), '{}\n');
+      return { PLUGIN_LOG_DIR: f.root, HOME: f.home };
+    }, (f: ReturnType<typeof fixture>) => `WARN reload-signal: 2 reload signal drafts a failed move left in ${f.home}/.local/state/professor — fix: rm -f ${f.home}/.local/state/professor/reload.json.*.tmp`],
+    ['a writable reload signal folder', (f: ReturnType<typeof fixture>) => {
+      mkdirSync(join(f.home, '.local/state/professor'), { recursive: true });
+      return { PLUGIN_LOG_DIR: f.root, HOME: f.home };
+    }, (f: ReturnType<typeof fixture>) => `ok reload-signal: ${f.home}/.local/state/professor writable`],
+    ['a reload signal folder it cannot write', (f: ReturnType<typeof fixture>) => {
+      mkdirSync(join(f.home, '.local/state'), { recursive: true });
+      mkdirSync(join(f.home, '.local/state/professor'), 0o500);
+      return { PLUGIN_LOG_DIR: f.root, HOME: f.home };
+    }, (f: ReturnType<typeof fixture>) => `FAIL reload-signal: ${f.home}/.local/state/professor is not a writable directory: no chat can send a reload signal — fix: chmod u+w ${f.home}/.local/state/professor`],
+    ['a reload signal folder that is a file', (f: ReturnType<typeof fixture>) => {
+      mkdirSync(join(f.home, '.local/state'), { recursive: true });
+      writeFileSync(join(f.home, '.local/state/professor'), '');
+      return { PLUGIN_LOG_DIR: f.root, HOME: f.home };
+    }, (f: ReturnType<typeof fixture>) => `FAIL reload-signal: ${f.home}/.local/state/professor is not a writable directory: no chat can send a reload signal — fix: chmod u+w ${f.home}/.local/state/professor`],
+    ['no HOME for the reload signal folder', (f: ReturnType<typeof fixture>) => ({ PLUGIN_LOG_DIR: f.root }), () => 'WARN reload-signal: could not resolve the reload signal folder: HOME is not set — fix: set HOME for Claude Code'],
+  ])('checks the reload signal folder: %s', (_, env, line) => {
+    const f = fixture();
+    const out = doctor(env(f));
+    expect(out.lines.filter((l) => l.includes(' reload-signal: '))).toEqual([line(f)]);
+  });
+
+  it.each([
     [['--bogus'], 'doctor: unknown argument: --bogus'],
     [['--since'], 'doctor: --since needs a value'],
     [['--since', 'yesterday'], 'doctor: --since yesterday is not RFC3339 UTC'],
@@ -199,7 +228,7 @@ suite('libexec/doctor', () => {
     const took = Date.now() - started;
     const rows = 2 * Math.floor(20_000_000 / line.length);
     expect(out.lines.filter((l) => / (errors|log-size): /.test(l))).toEqual([
-      `WARN errors: ${rows} hook-threw rows since ${SINCE}, last 2026-12-01T10:00:00Z: request failed: ${'x'.repeat(184)}`,
+      `FAIL errors: ${rows} hook-threw rows since ${SINCE}, last 2026-12-01T10:00:00Z: request failed: ${'x'.repeat(184)} — fix: read the named cause: that hook's work was skipped, a tool visibility hook's calls went through unchecked`,
       `WARN log-size: ${dir}/errors.jsonl is 19 MiB, over 80 % of the 20 MiB cap — fix: lower the row rate of its busiest event`,
     ]);
     expect(took, `the doctor took ${took} ms`).toBeLessThan(20_000);

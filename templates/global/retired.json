@@ -240,6 +240,10 @@
     "cache-live-control": [
       "cache-keepwarm@professor"
     ],
+    "professor": [
+      "tool-visibility-controller@professor",
+      "rule-control@professor"
+    ],
     "(none)": [
       "buddy@professor",
       "buddy@inline",

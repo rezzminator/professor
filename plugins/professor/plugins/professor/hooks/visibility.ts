@@ -1,0 +1,701 @@
+import type { EngineInterface, HookFailure, On } from 'claude-code';
+import { abortedRow, untilAborted } from '../src/abort';
+import { AgentTypes } from '../src/agent-types';
+import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
+import { readSignal, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_POLL_MS, RELOAD_TOOL, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../src/reload';
+import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
+import { readDefinition, SETS, type SetName } from '../src/visibility-frontmatter';
+import { filterDeferredTools, filterEntries, filterMcpInstructions } from '../src/visibility-listings';
+import { directoryLocation, enabledPlugins, installedRoot, listedRoot, type PluginRef } from '../src/visibility-plugin-roots';
+import {
+  ancestorDirs,
+  buildPolicy,
+  decide,
+  denyText,
+  hasRules,
+  isEmpty,
+  MAIN,
+  mcpServer,
+  mergeScopes,
+  normalizeServer,
+  readScopeFile,
+  SCOPE_FILE,
+  type Owned,
+  type Policy,
+  type ScopeFile,
+} from '../src/visibility-policy';
+import { SpawnCalls } from '../src/visibility-spawns';
+import { failureShown, hookFailureEvent, logIo, message, PLUGIN, show, type DoorsState } from './doors';
+
+// Tool visibility's adapter, registered from professor.ts: every decision lives in src/visibility-*.ts and the
+// plugin-wide src/reload.ts. A failure is logged with its context, and the listing, the call or the spawn goes on as
+// it was. Its rows go through its own queue (rows held across a session's start and end, as below) into the plugin's
+// log; its screen lines, the queue's own included, through the plugin's one failure screen in doors.ts.
+
+/** The attachments that list what a loop can use. */
+// The listings it rewrites, its prompt.attachment matcher: the visible-to rules answer nested_memory, so each keeps its own hook and budget.
+const LISTINGS = ['agent_listing_delta', 'skill_listing', 'mcp_instructions_delta', 'deferred_tools_delta'] as const;
+
+/** How deep command subdirectories are read (`a:b:c`). */
+const COMMAND_DEPTH = 3;
+/** How many directory levels the check of a skipped command directory descends; past it the directory counts as unread. */
+const PROBE_DEPTH = 8;
+
+type Logger = { session?: string; warning?: string };
+/** `carried`: a row a final step could not write, kept for the next one; its session is unknown. */
+type Pending = { level: PluginLogLevel; event: string; msg: string; hook: string; detail?: Record<string, unknown>; at: number; carried?: boolean };
+/** `lost` counts rows dropped past the hold before the logger took them; `clockFailing` keeps the clock warning to one row per streak. */
+type LogState = { logger?: Promise<Logger>; work: Promise<void>; failing: boolean; clockFailing: boolean; pending: Pending[]; lost: number };
+/** One queue for the module's life: rows a failed final flush kept go out with the next session's first write. */
+/** `tool`: the reload tool's full name once registered; `watching`: the signal watch runs; `failing` keeps a failing watch to one row per streak. */
+/** `refusedSaid`: a host mode that takes no tools was said once, for the module's life. `failing` names the streak's kind:
+ * a stopped session's refusal does not hide a real failure after it. */
+type Reload = { watch: ReloadWatch; tool?: string; watching: boolean; failing: false | 'stopped' | 'failed'; refusedSaid: boolean };
+/** `doors`: the plugin's failure screen and log doors, shared with its other features. */
+export type VisibilityState = Cache;
+type Cache = { policy?: Promise<Policy>; missing: Set<string>; types: AgentTypes; spawns: SpawnCalls; log: LogState; logDrain: Promise<void>; reload: Reload; doors: DoorsState };
+type Entry = { name: string; kind: string; isLink?: boolean };
+type Read = { name: string; owned: Owned | null };
+
+const FILE = 'visibility.ts';
+
+// The screen door for error lines and the log's own failing-streak line, never a warning, info or debug row;
+// it never interferes with a policy result. Lines of one cause collapse through the plugin's failure screen: a burst
+// shows its first line, then one count. `cause`: the key of a line whose cause many lines share (the line by default).
+function showOnScreen($: EngineInterface, cache: Cache, text: string, hook: string, cause?: string): void {
+  const line = text.startsWith(`${PLUGIN}: `) ? text : `${PLUGIN}: ${text}`;
+  failureShown($, cache.doors, cause ?? line, line, hook, FILE);
+}
+
+async function loggerOf($: EngineInterface, cache: Cache, state: LogState): Promise<Logger> {
+  state.logger ??= (async () => {
+    const override = await $.env.get('PLUGIN_LOG_DIR');
+    const home = await $.env.get('HOME');
+    // One queue for the whole plugin, so its failing streak is said once and one writer serializes every row.
+    cache.doors.log.queue ??= new PluginLogQueue(pluginLogDir(override, home, PLUGIN), PLUGIN);
+    let session: string | undefined;
+    let warning: string | undefined;
+    try { session = await $.session.id(); } catch (error) {
+      warning = `session id unavailable: ${message(error)}; session omitted`;
+    }
+    return { session, warning };
+  })();
+  try {
+    return await state.logger;
+  } catch (error) {
+    // A rejected initialization can recover on the next event.
+    state.logger = undefined;
+    throw error;
+  }
+}
+
+// Rows wait in state.pending until the logger exists, then in the queue until a write lands: a stalled
+// worker rejects the `$` calls here, and a rejected step keeps what it had not yet handed over.
+// Only the final step (session end or start) gives up what the logger never took, said once on screen.
+async function drainLog($: EngineInterface, cache: Cache, state: LogState, final: boolean): Promise<void> {
+  if (state.pending.length === 0 && state.lost === 0 && (!final || state.logger === undefined)) return;
+  const logger = await loggerOf($, cache, state);
+  const queue = cache.doors.log.queue!;
+  let clock: number | undefined;
+  let clockError: string | undefined;
+  try { clock = await $.clock.now(); } catch (error) { clockError = message(error); }
+  const now = clock ?? Date.now();
+  if (logger.warning !== undefined) {
+    queue.add(levelRow({ plugin: PLUGIN, level: 'warning', event: 'log-session-unavailable', msg: logger.warning, where: 'hooks/visibility.ts#loggerOf' }, now));
+    logger.warning = undefined;
+  }
+  if (clockError !== undefined && !state.clockFailing) {
+    queue.add(levelRow({ plugin: PLUGIN, level: 'warning', event: 'log-clock-unavailable', msg: `engine clock unavailable: ${clockError}; rows carry local time`, where: 'hooks/visibility.ts#drainLog', session: logger.session }, now));
+  }
+  state.clockFailing = clockError !== undefined;
+  if (state.lost > 0) {
+    queue.add(levelRow({ plugin: PLUGIN, level: 'error', event: 'plugin-log-rows-dropped', msg: `${state.lost} unwritten ${state.lost === 1 ? 'row was' : 'rows were'} dropped past the ${PLUGIN_LOG_HOLD_ROWS}-row hold`, where: 'hooks/visibility.ts#plog', session: logger.session, detail: { rows: state.lost } }, now));
+    state.lost = 0;
+  }
+  for (const item of state.pending.splice(0)) {
+    queue.add(levelRow({ plugin: PLUGIN, level: item.level, event: item.event, msg: item.msg, where: `hooks/visibility.ts#${item.hook}`, session: item.carried ? undefined : logger.session, detail: item.detail }, item.carried ? item.at : clock ?? item.at));
+  }
+  const result = await queue.flush(logIo($));
+  if (result.screen !== undefined) showOnScreen($, cache, result.screen, 'drainLog');
+  state.failing = false;
+}
+
+// A final step keeps what it could not write for the next one: a replaced state hands it to the live state.
+function logStepFailed($: EngineInterface, cache: Cache, state: LogState, error: unknown, final: boolean): void {
+  if (final) {
+    for (const item of state.pending) item.carried = true;
+    const live = cache.log;
+    if (live !== state) {
+      live.pending.unshift(...state.pending.splice(0));
+      const over = Math.max(0, live.pending.length - PLUGIN_LOG_HOLD_ROWS);
+      live.pending.splice(0, over);
+      live.lost += state.lost + over;
+      state.lost = 0;
+    }
+  }
+  if (!state.failing) showOnScreen($, cache, `plugin log metadata: ${message(error)}; rows kept for retry`, 'logStepFailed');
+  state.failing = true;
+}
+
+// `screen` for an error: a cause collapses its burst under that cause; false keeps the row off screen.
+function plog($: EngineInterface, cache: Cache, level: PluginLogLevel, event: string, msg: string, hook: string, detail?: Record<string, unknown>, screen?: string | false): void {
+  if (level === 'error' && screen !== false) showOnScreen($, cache, msg, hook, screen);
+  const state = cache.log;
+  state.pending.push({ level, event, msg, hook, detail, at: Date.now() });
+  if (state.pending.length > PLUGIN_LOG_HOLD_ROWS) {
+    state.pending.shift();
+    state.lost += 1;
+  }
+  state.work = state.work.then(() => drainLog($, cache, state, false)).catch((error) => logStepFailed($, cache, state, error, false));
+}
+
+// The last write of a log state, at session end or when a new session replaces it.
+function finishLog($: EngineInterface, cache: Cache, state: LogState): Promise<void> {
+  state.work = state.work.then(() => drainLog($, cache, state, true)).catch((error) => logStepFailed($, cache, state, error, true));
+  return state.work;
+}
+
+function newLog(): LogState {
+  return { work: Promise.resolve(), failing: false, clockFailing: false, pending: [], lost: 0 };
+}
+
+function claudeDir(dir: string): string {
+  return `${dir === '/' ? '' : dir}/.claude`;
+}
+
+async function entriesOf($: EngineInterface, cache: Cache, dir: string): Promise<Entry[]> {
+  if (!(await $.fs.exists(dir))) return [];
+  try {
+    return await $.fs.list(dir);
+  } catch (error) {
+    plog($, cache, 'error', 'agent-dir-unlisted', `${PLUGIN}: listing ${dir} failed: ${message(error)}; the definitions in it are not read`, 'entriesOf', { error: message(error), path: dir });
+    return [];
+  }
+}
+
+// A missing definition (removed between its listing and its read, as a deleted worktree's) is skipped with one debug
+// row per path; it must not mask a farther valid one. Other unreadable files still stand for their name with no rule.
+// `namespace` (`plugin:`) prefixes the name of a plugin's definition, as Claude Code names it.
+async function readOwned($: EngineInterface, cache: Cache, path: string, set: 'agents' | 'skills', fallback: string, byPath: boolean, namespace = ''): Promise<Read | null> {
+  let text: string;
+  try {
+    text = await $.fs.read(path);
+  } catch (error) {
+    if (missingDefinition(error)) {
+      if (!cache.missing.has(path)) {
+        cache.missing.add(path);
+        plog($, cache, 'debug', 'agent-def-missing', `${PLUGIN}: ${path} is gone since it was listed (${message(error)}); definition is skipped; other definitions are still read`, 'readOwned', { error: message(error), path });
+      }
+      return null;
+    }
+    plog($, cache, 'error', 'agent-def-unreadable', `${PLUGIN}: reading ${path} failed: ${message(error)}; ${fallback} has no visibility rule; fix: make the file readable, or remove it`, 'readOwned', { error: message(error), path });
+    return { name: `${namespace}${fallback}`, owned: null };
+  }
+  const definition = readDefinition(text, fallback);
+  const name = `${namespace}${byPath ? fallback : definition.name}`;
+  for (const problem of definition.problems) plog($, cache, 'error', 'frontmatter-problem', `${PLUGIN}: ${path}: ${problem}; that block is ignored`, 'readOwned', { error: problem, path });
+  const visibility = definition.visibility;
+  if (visibility === null) return { name, owned: null };
+  if (set !== 'agents') {
+    for (const viewed of SETS) {
+      if (visibility.sets[viewed] !== undefined) {
+        plog($, cache, 'error', 'frontmatter-problem', `${PLUGIN}: ${path}: visibility.${viewed} applies only in agent files; it is ignored here`, 'readOwned', { path });
+      }
+    }
+  }
+  return { name, owned: { set, name, path, visibility } };
+}
+
+async function readAgents($: EngineInterface, cache: Cache, dir: string, namespace = ''): Promise<Read[]> {
+  const read: Read[] = [];
+  for (const entry of await entriesOf($, cache, dir)) {
+    if (!entry.name.endsWith('.md') || entry.kind === 'dir') continue;
+    const definition = await readOwned($, cache, `${dir}/${entry.name}`, 'agents', entry.name.slice(0, -3), false, namespace);
+    if (definition !== null) read.push(definition);
+  }
+  return read;
+}
+
+// A plugin's skill is named by its directory (`plugin:dir`); a user or project skill by its frontmatter name.
+async function readSkills($: EngineInterface, cache: Cache, dir: string, namespace = ''): Promise<Read[]> {
+  const read: Read[] = [];
+  for (const entry of await entriesOf($, cache, dir)) {
+    if (entry.kind === 'file') continue;
+    const path = `${dir}/${entry.name}/SKILL.md`;
+    if (await $.fs.exists(path)) {
+      const definition = await readOwned($, cache, path, 'skills', entry.name, namespace !== '', namespace);
+      if (definition !== null) read.push(definition);
+    }
+  }
+  return read;
+}
+
+// Commands by file, a subdirectory's named `dir:name` as Claude Code lists them.
+async function readCommands($: EngineInterface, cache: Cache, dir: string, prefix: string, depth: number): Promise<Read[]> {
+  const read: Read[] = [];
+  for (const entry of await entriesOf($, cache, dir)) {
+    if (entry.name.endsWith('.md') && entry.kind !== 'dir') {
+      const definition = await readOwned($, cache, `${dir}/${entry.name}`, 'skills', `${prefix}${entry.name.slice(0, -3)}`, true);
+      if (definition !== null) read.push(definition);
+    } else if (entry.kind === 'dir' || entry.isLink === true) {
+      if (depth < COMMAND_DEPTH) read.push(...(await readCommands($, cache, `${dir}/${entry.name}`, `${prefix}${entry.name}:`, depth + 1)));
+      else await reportSkippedCommands($, cache, `${dir}/${entry.name}`);
+    }
+  }
+  return read;
+}
+
+// Whether a directory past the read depth holds a command file (the `.md` test readCommands applies), looking
+// at most PROBE_DEPTH levels down; `error` names why the answer is a guess: a directory that would not list, or
+// directories left unlooked at, both count as a loss.
+async function holdsCommand($: EngineInterface, dir: string, left: number): Promise<{ holds: boolean; error?: string }> {
+  if (!(await $.fs.exists(dir))) return { holds: false };
+  let entries: Entry[];
+  try {
+    entries = await $.fs.list(dir);
+  } catch (error) {
+    return { holds: true, error: `${dir}: ${message(error)}` };
+  }
+  if (entries.some((entry) => entry.name.endsWith('.md') && entry.kind !== 'dir')) return { holds: true };
+  const subs = entries.filter((entry) => entry.kind === 'dir' || entry.isLink === true);
+  if (subs.length > 0 && left === 0) return { holds: true, error: `${dir}: holds directories more than ${PROBE_DEPTH} levels down, not looked at` };
+  for (const sub of subs) {
+    const found = await holdsCommand($, `${dir}/${sub.name}`, left - 1);
+    if (found.holds) return found;
+  }
+  return { holds: false };
+}
+
+/** A command directory past the read depth is an error only when it holds a command file or could not be checked. */
+async function reportSkippedCommands($: EngineInterface, cache: Cache, path: string): Promise<void> {
+  const { holds, error } = await holdsCommand($, path, PROBE_DEPTH);
+  if (holds) plog($, cache, 'error', 'command-dir-skipped', `${PLUGIN}: ${path} is deeper than ${COMMAND_DEPTH} command directories and is not read; a visibility rule in its commands is not enforced`, 'readCommands', { path, depth: COMMAND_DEPTH, ...(error === undefined ? {} : { error }) });
+}
+
+async function readScope($: EngineInterface, cache: Cache, path: string): Promise<ScopeFile | null> {
+  if (!(await $.fs.exists(path))) return null;
+  let text: string;
+  try {
+    text = await $.fs.read(path);
+  } catch (error) {
+    plog($, cache, 'error', 'scope-unreadable', `${PLUGIN}: reading ${path} failed: ${message(error)}; the file is ignored`, 'readScope', { error: message(error), path });
+    return null;
+  }
+  const { scope, problems } = readScopeFile(text);
+  for (const problem of problems) plog($, cache, 'error', 'scope-problem', `${PLUGIN}: ${path}: ${problem}; ${scope === null ? 'the file is ignored' : 'that block is ignored'}`, 'readScope', { error: problem, path });
+  return scope;
+}
+
+// A plugin record that exists but could not be read, parsed or understood: "could not look", never "found nothing".
+const UNREADABLE = Symbol('unreadable');
+
+// The one door to the records Claude Code keeps about plugins. Absent file: undefined, silently ("not
+// enabled" and "not installed" are answers). A file that exists but cannot be read or parsed is an error
+// row with its path and reason, and UNREADABLE, distinct from every absence.
+async function pluginRecord($: EngineInterface, cache: Cache, records: Map<string, unknown>, path: string): Promise<unknown> {
+  if (records.has(path)) return records.get(path);
+  let record: unknown;
+  if (await $.fs.exists(path)) {
+    try {
+      record = JSON.parse(await $.fs.read(path));
+    } catch (error) {
+      record = UNREADABLE;
+      plog($, cache, 'error', 'plugin-record-unreadable', `${PLUGIN}: reading ${path} failed: ${message(error)}; plugin definitions that depend on it are not read`, 'pluginRecord', { error: message(error), path });
+    }
+  }
+  records.set(path, record);
+  return record;
+}
+
+// Every enabled plugin's root (plugin-agents spec C2): the user config dir's settings.json names the
+// enabled `plugin@marketplace` ids; a directory marketplace's root is its install location joined with the
+// source its marketplace.json lists, any other root comes from installed_plugins.json, as does a directory
+// marketplace's plugin when a record says nothing of it. A record that could not be read gives that key no
+// root (its error row says why): for a directory marketplace the installed cache copy is not what Claude Code
+// runs. A plugin whose root no record gives is a warning row, never a silent miss.
+async function pluginRoots($: EngineInterface, cache: Cache, config: string): Promise<Array<{ plugin: string; root: string }>> {
+  const records = new Map<string, unknown>();
+  const shapeless = new Set<string>();
+  const shaped = async <T>(path: string, read: (record: unknown) => T): Promise<T | undefined | typeof UNREADABLE> => {
+    const record = await pluginRecord($, cache, records, path);
+    if (record === undefined) return undefined;
+    if (record === UNREADABLE || shapeless.has(path)) return UNREADABLE;
+    try {
+      return read(record);
+    } catch (error) {
+      shapeless.add(path);
+      plog($, cache, 'error', 'plugin-record-unreadable', `${PLUGIN}: ${path} is not a plugin record: ${message(error)}; plugin definitions that depend on it are not read`, 'pluginRoots', { error: message(error), path });
+      return UNREADABLE;
+    }
+  };
+  const rootOf = async (ref: PluginRef): Promise<string | undefined | typeof UNREADABLE> => {
+    const location = await shaped(`${config}/plugins/known_marketplaces.json`, (known) => directoryLocation(known, ref.marketplace));
+    if (location === UNREADABLE) return UNREADABLE;
+    if (location !== undefined) {
+      const root = await shaped(`${location.replace(/\/+$/, '')}/.claude-plugin/marketplace.json`, (listing) => listedRoot(location, listing, ref.plugin));
+      if (root !== undefined) return root;
+    }
+    return shaped(`${config}/plugins/installed_plugins.json`, (installed) => installedRoot(installed, ref));
+  };
+  const roots: Array<{ plugin: string; root: string }> = [];
+  const enabled = await shaped(`${config}/settings.json`, enabledPlugins);
+  for (const ref of enabled === undefined || enabled === UNREADABLE ? [] : enabled) {
+    const root = await rootOf(ref);
+    if (root === UNREADABLE) continue;
+    if (root === undefined) plog($, cache, 'warning', 'plugin-root-unresolved', `${PLUGIN}: plugin ${ref.id} is enabled but no record under ${config}/plugins gives its root; its agents, commands and skills are not read`, 'pluginRoots', { plugin: ref.id, config });
+    else roots.push({ plugin: ref.plugin, root });
+  }
+  return roots;
+}
+
+// The plugin tier (each enabled plugin's agents, commands and skills as `plugin:name`), the user tier ($CLAUDE_CONFIG_DIR, else ~/.claude), then each project tier
+// from below the home directory (else the filesystem root) down to the session
+// root: the nearest definition of a name wins, and a nearer scope file's key
+// replaces a farther one's.
+async function loadPolicy($: EngineInterface, cache: Cache): Promise<Policy> {
+  const config = await $.env.get('CLAUDE_CONFIG_DIR');
+  const home = await $.env.get('HOME');
+  const tiers: string[] = [];
+  const user = config !== undefined && config !== '' ? config : home !== undefined && home !== '' ? `${home}/.claude` : undefined;
+  if (user !== undefined) tiers.push(user);
+  else plog($, cache, 'error', 'user-tier-skipped', `${PLUGIN}: neither CLAUDE_CONFIG_DIR nor HOME is set; user definitions and scope file are not read`, 'loadPolicy');
+  for (const dir of ancestorDirs(await $.session.root(), home)) tiers.push(claudeDir(dir));
+  const agents = new Map<string, Owned | null>();
+  const skills = new Map<string, Owned | null>();
+  const scopes: Array<{ path: string; scope: ScopeFile }> = [];
+  if (user !== undefined) {
+    for (const { plugin, root } of await pluginRoots($, cache, user)) {
+      for (const { name, owned } of await readAgents($, cache, `${root}/agents`, `${plugin}:`)) agents.set(name, owned);
+      for (const { name, owned } of await readCommands($, cache, `${root}/commands`, `${plugin}:`, 0)) skills.set(name, owned);
+      for (const { name, owned } of await readSkills($, cache, `${root}/skills`, `${plugin}:`)) skills.set(name, owned);
+    }
+  }
+  for (const tier of tiers) {
+    for (const { name, owned } of await readAgents($, cache, `${tier}/agents`)) agents.set(name, owned);
+    for (const { name, owned } of await readCommands($, cache, `${tier}/commands`, '', 0)) skills.set(name, owned);
+    for (const { name, owned } of await readSkills($, cache, `${tier}/skills`)) skills.set(name, owned);
+    const path = `${tier}/${SCOPE_FILE}`;
+    const scope = await readScope($, cache, path);
+    if (scope !== null) scopes.push({ path, scope });
+  }
+  const owned = [...agents.values(), ...skills.values()].filter((item): item is Owned => item !== null);
+  return buildPolicy(owned, mergeScopes(scopes));
+}
+
+// Read once until session.start or /reload-plugins; a failed load is retried at the next use. The load is shared:
+// a hook waits on it raced against its own signal, so it settles at its abort while the load runs on.
+// A hook whose signal already aborted starts no load.
+function policyOf($: EngineInterface, cache: Cache, signal: AbortSignal | undefined): Promise<Policy> {
+  return untilAborted(() => {
+    if (cache.policy === undefined) {
+      const load = loadPolicy($, cache);
+      cache.policy = load;
+      load.catch(() => { if (cache.policy === load) cache.policy = undefined; });
+    }
+    return cache.policy;
+  }, signal);
+}
+
+// The loop's name: MAIN for the main chat, else its agent type, found in the
+// session's agent list or, for an id no row names, announced by SubagentStart
+// or SubagentStop; undefined when neither names the id.
+async function loopType($: EngineInterface, cache: Cache, agentId: string | undefined, action: string, signal: AbortSignal | undefined): Promise<string | undefined> {
+  if (agentId === undefined) return MAIN;
+  const failures: unknown[] = [];
+  const type = await untilAborted(() => cache.types.of(agentId, () => $.agent.list(), (error) => failures.push(error)), signal);
+  // One row per loop: a list that keeps failing is not repeated at every listing and call.
+  if (failures.length > 0 && cache.types.firstMiss(`list-failed:${agentId}`)) plog($, cache, 'error', 'agent-list-failed', agentListFailedText(agentId, action, message(failures[0]), type), 'loopType', { error: message(failures[0]), agentId, ...(type ? { type } : {}) }, failureCause('agent-list-failed', message(failures[0])));
+  return type;
+}
+
+// A loop with no type is reported once, not at every listing and every call. One no agent list row or
+// announcement ever named is the engine's own fork (compaction, memory: the API gives those ids no list row),
+// which no rule governs: a debug row. A sub-agent the engine named without a type goes unenforced: an error.
+function logUnresolved($: EngineInterface, cache: Cache, agentId: string | undefined, action: string): void {
+  const id = String(agentId);
+  const named = cache.types.named(id);
+  // Latched per outcome: a loop first missed unnamed and named later (a SubagentStop announcement) still raises its error.
+  if (!cache.types.firstMiss(named ? `named:${id}` : id)) return;
+  if (named) plog($, cache, 'error', 'name-unresolved', unresolvedLoopText(id, action), 'logUnresolved', { agentId, action });
+  else plog($, cache, 'debug', 'engine-loop-unchecked', engineLoopText(id, action), 'logUnresolved', { agentId, action });
+}
+
+function hider(policy: Policy, set: SetName, loop: string): (name: string) => boolean {
+  return (name) => !decide(policy, set, loop, name).allowed;
+}
+
+// `signal`: the hook's own; at its abort every wait here ends and the listing is left whole.
+async function rewritten($: EngineInterface, cache: Cache, type: string, text: string, agentId: string | undefined, signal: AbortSignal | undefined): Promise<string | null> {
+  try {
+    const policy = await policyOf($, cache, signal);
+    if (isEmpty(policy)) return text;
+    const loop = await loopType($, cache, agentId, `rewriting ${type}`, signal);
+    if (loop === undefined) {
+      logUnresolved($, cache, agentId, `rewriting ${type}`);
+      return text;
+    }
+    if (type === 'agent_listing_delta') return hasRules(policy, 'agents') ? filterEntries(text, hider(policy, 'agents', loop), 'agents') : text;
+    if (type === 'skill_listing') return hasRules(policy, 'skills') ? filterEntries(text, hider(policy, 'skills', loop), 'skills') : text;
+    if (type === 'deferred_tools_delta') {
+      if (!hasRules(policy, 'mcp') && !hasRules(policy, 'tools')) return text;
+      const mcp = hider(policy, 'mcp', loop);
+      const tools = hider(policy, 'tools', loop);
+      return filterDeferredTools(text, (tool) => (mcpServer(tool) === undefined ? tools(tool) : mcp(tool)));
+    }
+    if (!hasRules(policy, 'mcp')) return text;
+    const names = (await untilAborted(() => $.tool.list(), signal)).map((tool) => tool.name);
+    const mcp = hider(policy, 'mcp', loop);
+    return filterMcpInstructions(text, (heading) => {
+      const server = normalizeServer(heading);
+      const own = names.filter((name) => name.startsWith(`mcp__${server}__`));
+      return own.length > 0 && own.every(mcp);
+    });
+  } catch (error) {
+    const aborted = abortedRow(error, `rewriting ${type}`, agentId ?? MAIN);
+    if (aborted !== undefined) {
+      plog($, cache, aborted.level, aborted.event, aborted.msg, 'rewritten', { agentId });
+      return text;
+    }
+    plog($, cache, 'error', 'rewrite-failed', `${PLUGIN}: rewriting the ${type} of loop ${agentId ?? MAIN} failed: ${message(error)}; it is left whole`, 'rewritten', { error: message(error) }, failureCause('rewrite-failed', message(error)));
+    return text;
+  }
+}
+
+// `signal`: the hook's own; at its abort every wait here ends and the call goes through, never denied.
+async function checkCall($: EngineInterface, cache: Cache, targets: ReadonlyArray<[SetName, string]>, agentId: string | undefined, signal: AbortSignal | undefined): Promise<string | undefined> {
+  const what = targets.map(([, item]) => item).join(' / ');
+  try {
+    const policy = await policyOf($, cache, signal);
+    const relevant = targets.filter(([set]) => hasRules(policy, set));
+    if (relevant.length === 0) return undefined;
+    const loop = await loopType($, cache, agentId, `checking ${what}`, signal);
+    if (loop === undefined) {
+      logUnresolved($, cache, agentId, `checking ${what}`);
+      return undefined;
+    }
+    for (const [set, item] of relevant) {
+      const verdict = decide(policy, set, loop, item);
+      if (!verdict.allowed) return denyText(set, item, loop, verdict);
+    }
+    return undefined;
+  } catch (error) {
+    const aborted = abortedRow(error, `checking ${what}`, agentId ?? MAIN);
+    if (aborted !== undefined) {
+      plog($, cache, aborted.level, aborted.event, aborted.msg, 'checkCall', { agentId });
+      return undefined;
+    }
+    plog($, cache, 'error', 'check-failed', `${PLUGIN}: checking ${what} from loop ${agentId ?? MAIN} failed: ${message(error)}; it goes through`, 'checkCall', { error: message(error) }, failureCause('check-failed', message(error)));
+    return undefined;
+  }
+}
+
+/** What a tool call invokes: the tool itself, and for the Skill tool the skill or command it names. */
+function callTargets(tool: string, skill: unknown): Array<[SetName, string]> {
+  const targets: Array<[SetName, string]> = [[mcpServer(tool) === undefined ? 'tools' : 'mcp', tool]];
+  if (tool === 'Skill' && typeof skill === 'string' && skill.trim() !== '') targets.push(['skills', skill.trim().replace(/^\//, '')]);
+  return targets;
+}
+
+// Registered at every session.start: a reload that changed this module starts it afresh.
+async function registerReloadTool($: EngineInterface, cache: Cache): Promise<void> {
+  try {
+    cache.reload.tool = (await $.tool.register(RELOAD_TOOL)).tool;
+  } catch (error) {
+    if (registrationRefused(error)) {
+      if (!cache.reload.refusedSaid) plog($, cache, 'debug', 'reload-tool-unregistered', `${PLUGIN}: the ${RELOAD_TOOL.name} tool is not registered: ${message(error)}; this host mode takes no tools`, 'registerReloadTool', { error: message(error) });
+      cache.reload.refusedSaid = true;
+      return;
+    }
+    plog($, cache, 'error', 'reload-tool-unregistered', `${PLUGIN}: registering the ${RELOAD_TOOL.name} tool failed: ${message(error)}; this chat cannot ask for a reload, and still answers a signal`, 'registerReloadTool', { error: message(error) });
+  }
+}
+
+async function reloadSignalFile($: EngineInterface): Promise<string | undefined> {
+  return reloadSignalPath(await $.env.get('HOME'), PLUGIN);
+}
+
+// The signal moves into place whole: a chat reading it mid-write would see half a file.
+async function sendReloadSignal($: EngineInterface): Promise<void> {
+  const path = await reloadSignalFile($);
+  if (path === undefined) throw new Error('HOME is not set, so the reload signal has no file');
+  let session: string | undefined;
+  try { session = await $.session.id(); } catch {
+    // The signal goes out unsigned.
+  }
+  const at = Date.now();
+  const draft = `${path}.${at}.tmp`;
+  await $.fs.write(draft, signalText(at, session));
+  const moved = await $.process.run(['mv', '-f', draft, path], { timeoutMs: 5000 });
+  if (moved.exitCode !== 0) throw new Error(`moving the reload signal into place failed: ${moved.stderr.trim() || `mv exit ${moved.exitCode}`}`);
+}
+
+// The tool's whole answer. The reload itself is never run from here: Claude Code refuses a command run
+// from a tool.call hook, which would wait on the turn the hook is holding. The watch runs it.
+async function answerReload($: EngineInterface, cache: Cache, input: unknown): Promise<{ result: string }> {
+  const scope = reloadScope(input);
+  if (typeof scope !== 'string') return { result: `Nothing reloaded: ${scope.problem}` };
+  if (scope === 'self') {
+    if (!cache.reload.watching) return { result: "Nothing reloaded: this chat's reload watch is not running; type /reload-plugins" };
+    cache.reload.watch.askSelf();
+  } else {
+    try {
+      await sendReloadSignal($);
+    } catch (error) {
+      plog($, cache, 'error', 'reload-signal-failed', `${PLUGIN}: sending the reload signal failed: ${message(error)}; no chat reloads`, 'answerReload', { error: message(error) });
+      return { result: `Nothing reloaded: ${message(error)}` };
+    }
+  }
+  plog($, cache, 'info', 'reload-asked', `${PLUGIN}: a plugin reload of ${scope === 'all' ? 'every open chat' : 'this chat'} was asked for`, 'answerReload', { scope });
+  return { result: RELOAD_ANSWERS[scope] };
+}
+
+// One look at the signal file. Claude Code queues the command and runs it once the chat is idle, so a working
+// turn is never interrupted; the wait for it is this watch's own. A due signal is taken before the command
+// runs: one that fails is reported, never retried every period; one a stopped session refuses stays due, so it runs
+// once the chat has input again.
+async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
+  const path = await reloadSignalFile($);
+  const signal = path !== undefined && (await $.fs.exists(path)) ? readSignal(await $.fs.read(path)) : undefined;
+  const at = signal !== undefined && 'at' in signal ? signal.at : undefined;
+  const cause = cache.reload.watch.take(at);
+  if (cause !== undefined) {
+    let text: string | undefined;
+    try {
+      ({ text } = await $.command.run({ command: 'reload-plugins' }));
+    } catch (error) {
+      if (sessionStopped(error)) cache.reload.watch.giveBack();
+      throw error;
+    }
+    plog($, cache, 'info', 'plugins-reloaded', `${PLUGIN}: reloaded this chat's plugins on ${cause === 'signal' ? 'the reload signal' : 'its own ask'}: ${text ?? 'no output'}`, 'reloadTick', cause === 'signal' ? { cause, signal } : { cause });
+  }
+  if (signal !== undefined && 'problem' in signal) throw new Error(`${path} is not a reload signal: ${signal.problem}`);
+}
+
+// Runs for the module's life, detached from every hook. A reload that changes this module cancels the wait
+// with the old environment, and the new module's session.start starts its own watch.
+async function watchReloads($: EngineInterface, cache: Cache): Promise<void> {
+  for (;;) {
+    try {
+      await $.clock.sleep(RELOAD_POLL_MS);
+    } catch (error) {
+      cache.reload.watching = false;
+      plog($, cache, 'debug', 'reload-watch-ended', `${PLUGIN}: the reload watch ended: ${message(error)}`, 'watchReloads', { error: message(error) });
+      return;
+    }
+    try {
+      await reloadTick($, cache);
+      cache.reload.failing = false;
+    } catch (error) {
+      const failing = sessionStopped(error) ? 'stopped' : 'failed';
+      if (cache.reload.failing !== failing) plog($, cache, failing === 'stopped' ? 'debug' : 'error', 'reload-failed', `${PLUGIN}: the reload watch failed: ${message(error)}; this chat keeps the plugins it has loaded`, 'watchReloads', { error: message(error) });
+      cache.reload.failing = failing;
+    }
+  }
+}
+
+// A failed hook's row: an error row for each failure, and on screen what the plugin's failure screen says for its
+// cause: one line and one count per cause, a runaway that ended the shared worker said once per culprit (another
+// plugin's as a warning row).
+function hookFailed($: EngineInterface, cache: Cache, hook: string, failure: HookFailure, context: string): void {
+  const line = `${PLUGIN}: ${hookFailureText(hook, failure, context)}`;
+  plog($, cache, 'error', hookFailureEvent(failure), line, hook, { kind: failure.kind, error: failure.message }, false);
+  failureShown($, cache.doors, failure, line, hook, FILE);
+}
+
+/** Registers tool visibility's hooks on the plugin's `on`, its screen lines through `doors`; sets `started.visibility`, its
+ * state for the hooks the engine takes once per plugin (session.start, session.end, classic.SubagentStart), which
+ * hooks/professor.ts registers and runs visibilityStart, visibilityEnd and visibilityLearn from. */
+export function registerVisibility(on: On, doors: DoorsState, started: { visibility?: VisibilityState }): void {
+  const cache: Cache = { missing: new Set(), types: new AgentTypes(), spawns: new SpawnCalls(), log: newLog(), logDrain: Promise.resolve(), reload: { watch: new ReloadWatch(Date.now()), watching: false, failing: false, refusedSaid: false }, doors };
+
+  // Unchanged modules get no session.start on reload. Invalidate after core finishes,
+  // even if it fails: a partial reload may already have changed the definitions.
+  on('command.run', { command: 'reload-plugins' }, async ($, e, next) => {
+    // Every reload answers the signals sent before it, whoever asked for it.
+    cache.reload.watch.loaded(Date.now());
+    try {
+      return await next(e);
+    } finally {
+      cache.policy = undefined;
+      cache.missing.clear();
+    }
+  });
+
+  // A sub-agent's start and stop name its type (a teammate's, its name, so the list wins); a workflow's agents are never in $.agent.list(), so this is their only source.
+  on('classic.SubagentStop', async ($, e, next) => {
+    cache.types.learn(e.agent_id, e.agent_type);
+    return next(e);
+  }).catch(($, e, next) => {
+    hookFailed($, cache, 'classic.SubagentStop', next.error, `agent ${e.agent_id}, type ${e.agent_type}`);
+    return next(e);
+  });
+
+  on('prompt.attachment', { type: LISTINGS }, async ($, e, next) => {
+    const result = await next(e);
+    if (result.text === null) return result;
+    const text = await rewritten($, cache, e.type, result.text, e.agentId, next.signal);
+    return text === result.text ? result : { ...result, text };
+  }).catch(($, e, next) => {
+    hookFailed($, cache, 'prompt.attachment', next.error, `listing ${e.type}, loop ${e.agentId ?? MAIN}`);
+    return next(e);
+  });
+
+  // A hook that throws or overruns its budget lets the spawn through.
+  // Only a fresh spawn is gated: a resume runs under the loop resuming it, not its parent (see src/spawns.ts).
+  on('agent.spawn', async ($, e, next) => {
+    if (e.workflow === undefined && !cache.spawns.claim(e.tool_use_id)) return next(e);
+    const deny = await checkCall($, cache, [['agents', e.subagentType]], e.parentAgentId, next.signal);
+    if (deny !== undefined) plog($, cache, 'info', 'denied', deny, 'agent.spawn');
+    return deny === undefined ? next(e) : { deny };
+  }).catch(($, e, next) => {
+    hookFailed($, cache, 'agent.spawn', next.error, `agent ${e.subagentType}, loop ${e.parentAgentId ?? MAIN}`);
+    return next(e);
+  });
+
+  // A hook that throws or overruns its budget lets the call through.
+  on('tool.call', async ($, e, next) => {
+    if (e.tool === 'Agent') cache.spawns.note(e.tool_use_id);
+    const skill = (e as { skill?: unknown }).skill;
+    const targets = callTargets(e.tool, skill);
+    if (e.tool === 'Skill' && targets.length === 1) plog($, cache, 'warning', 'skill-unnamed', skillUnnamedText(skill, e.agentId ?? MAIN), 'tool.call', { agentId: e.agentId });
+    const deny = await checkCall($, cache, targets, e.agentId, next.signal);
+    if (deny !== undefined) plog($, cache, 'info', 'denied', deny, 'tool.call');
+    if (deny !== undefined) return { deny };
+    if (e.tool !== cache.reload.tool) return next(e);
+    // An aborted check starts no new work: the reload's signal write could outlive the abort's grace.
+    return next.signal?.aborted ? { result: RELOAD_CUT_SHORT } : answerReload($, cache, (e as { scope?: unknown }).scope);
+  }).catch(($, e, next) => {
+    hookFailed($, cache, 'tool.call', next.error, `tool ${e.tool}, loop ${e.agentId ?? MAIN}`);
+    return next(e);
+  });
+
+  started.visibility = cache;
+}
+
+/** session.start: the policy and the missing-path suppression read again at the next use, the reload tool and watch started once. */
+export async function visibilityStart($: EngineInterface, cache: VisibilityState): Promise<void> {
+  cache.policy = undefined;
+  cache.missing.clear();
+  cache.logDrain = Promise.all([cache.logDrain, finishLog($, cache, cache.log)]).then(() => {});
+  cache.log = newLog();
+  await registerReloadTool($, cache);
+  if (!cache.reload.watching) {
+    cache.reload.watching = true;
+    void watchReloads($, cache);
+  }
+}
+
+/** session.end: the log's last write, raced by the caller against the hook's signal. */
+export function visibilityEnd($: EngineInterface, cache: VisibilityState): Promise<unknown> {
+  return Promise.all([cache.logDrain, finishLog($, cache, cache.log)]);
+}
+
+/** A sub-agent's start or stop names its type; a workflow's agents are never in $.agent.list(), so this is their only source. */
+export function visibilityLearn(cache: VisibilityState, agentId: string, agentType: string): void {
+  cache.types.learn(agentId, agentType);
+}
+
+/** A session.start of tool visibility that threw: an error row and its screen line, the session going on. */
+export function visibilityStartFailed($: EngineInterface, cache: VisibilityState, error: unknown): void {
+  hookFailed($, cache, 'session.start', { kind: 'throw', message: message(error) } as HookFailure, 'the reload tool and watch');
+}

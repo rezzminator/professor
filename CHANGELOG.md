@@ -16,6 +16,7 @@ Each `releases/vX.Y.Z.md` is written for the adopter updating onto it. Its secti
 
 ## Releases
 
+- [v0.97.0](releases/v0.97.0.md) — the clone stays clean: price table and research live outside it; herdr waits for new transcripts; forward-compaction applies model and cache changes at once
 - [v0.96.1](releases/v0.96.1.md) — plugins turn on their marketplace's auto-update
 - [v0.96.0](releases/v0.96.0.md) — Plugin doctors: pfm doctor runs each plugin's own doctor
 - [v0.95.0](releases/v0.95.0.md) — Every plugin released and pinned before Professor; the gitter git rule goes machine-global; /pfm init for new projects; up to 60 sub-agents at once; a status-line command picker

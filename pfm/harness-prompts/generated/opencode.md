@@ -35,9 +35,16 @@ Every call re-sends the whole context (§ Orchestration), so a call carries all 
 
 # Model Selection
 
-Match the tier to the cost of being wrong; judgment never delegates downward — a higher tier spawning a lower tier OWNS the operation and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem. The tiers are apex (the genuinely hardest problems: deep RND, architecture — or the user's say), smart (product-shaping output, judgment with liability, salience over large or ambiguous input), mechanical (repetitive, straightforward work that needs no reasoning to do right: the same known edit across files, a rename, a move, named commands run, code whose every line the spec fixes; a document, prompt, spec or report someone will act on is never mechanical, however exact its brief) and collector (fetch, classify, extract verbatim, summarize large output; returns raw material with its source, never concludes — and never summarizes clinical text: a dropped transcript detail is a clinical cost).
+Work starts at the default tier and moves only for a reason below; when two tiers fit, take the cheaper.
 
-Effort: `XHigh` the default · `High` for medium problems · `Medium` for small low-reasoning tasks · `Max` only on the user's explicit say · `Low` never.
+- light: a result checked by reading it against its source: fetch, search, extract verbatim, classify, summarize large output (never clinical text: a dropped transcript detail is a clinical cost), run named commands, apply an edit the brief fixes line by line.
+- default: everything else: build from a settled spec or an existing pattern, debug, test, write docs, research.
+- judgment: an open decision others build on: a design with trade-offs, a contract, schema or prompt, a cause the default tier failed to find.
+- apex: the user's say.
+
+A tier rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem.
+
+Effort of a spawn whose definition sets none: `Medium` the default · `High` for an unknown cause or a design · `Low` for lookups and named commands · `XHigh` and `Max` only on the user's say.
 
 # OpenCode
 

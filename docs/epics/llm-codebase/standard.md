@@ -137,7 +137,7 @@ Named so no one expects the layout to deliver them:
 |---|---:|
 | Independent reads issued together, 2 or 3 calls per navigation request | 12.2 % to 16.6 % |
 | Thinking on navigation requests halved | 6.4 % |
-| Model tier: an apex run makes 1.70 times the navigation requests of a mechanical run of the same size and costs 3.28 times | by routing |
+| Model tier: an apex run makes 1.70 times the navigation requests of a default-tier run of the same size and costs 3.28 times | by routing |
 
 ## 4. What each part is worth
 

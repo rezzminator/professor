@@ -30,14 +30,14 @@ Typing `/pfm` alone in a Claude Code terminal session opens a full-window menu o
 
 - One line per chat under its project: a mark for its state (working, idle, waiting for you, resumable, new, hidden), its name, how many prompts it holds and how long ago it was active. The chat you opened the menu from is the first line, chats waiting for you come next, resumable chats of one project that share a name fold into one line marked `×N`, and projects holding no chat yet share one `new chat in` block.
 - Typing filters at once. The match is fuzzy (`chkret` finds a chat named `Checkout retry design`) and scattered-letter matches show only when nothing else matches, under a `loose matches` line. Chats hidden in the last 7 days turn up in a search only, below every chat that is not hidden, with duplicates folded and chats with no name or no prompts left out.
-- Enter switches to the selected chat: a live chat is brought to the front where it sits and the chat you were in keeps running; a resumable chat is revived first; a hidden one is restored first; a new-chat row starts a chat in that project (left and right pick the engine). Opening the menu in the chat you switched to starts on the chat you came from, so `/pfm` then Enter goes back.
+- Enter switches to the selected chat: a live chat is brought to the front where it sits and the chat you were in keeps running; a resumable chat is revived first; a hidden one is restored first; a new-chat row starts a chat in that project (left and right pick the engine). The cursor starts on the chat you opened the menu from, and Enter there closes the menu.
 - Ctrl+K hides the selected chat, a second Ctrl+K confirming when the chat is live because hiding a live chat ends it; Ctrl+K on a hidden chat restores it. Ctrl+L refreshes, Esc closes.
 - The list asks pfm again every 4 seconds while you use the menu, every 20 seconds once it has sat untouched for 30 seconds, and pauses after 5 minutes until a key is pressed.
 
-The menu needs Claude Code 2.1.335 or later, for its full-window pane, and a pfm that answers `pfm ls --menu`; with an older pfm it says so instead of listing.
+The menu needs a pfm that answers `pfm ls --menu`; with an older pfm it says so instead of listing.
 
 ## Install
 
-Install with `/plugin install professor --marketplace rezzminator/professor`. Requires function hooks (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`), Claude Code 2.1.326 or later, and `pfm` on `PATH` or at `~/.local/bin/pfm`, where `pfm install` links it (a hook's `PATH` can lack that folder). Remove it with `claude plugin uninstall professor@professor`. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor` checks them, the log writer and pfm, one line per check.
+Install with `/plugin install professor --marketplace rezzminator/professor`. Requires function hooks (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`), Claude Code 2.1.335 or later (an older build rejects the menu's Enter hook and with it the whole plugin, the agent rows included), and `pfm` on `PATH` or at `~/.local/bin/pfm`, where `pfm install` links it (a hook's `PATH` can lack that folder). Remove it with `claude plugin uninstall professor@professor`. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor` checks them, the log writer and pfm, one line per check.
 
 Built and maintained with [Professor](https://github.com/rezzminator/professor).

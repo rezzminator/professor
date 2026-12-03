@@ -22,7 +22,7 @@ describe('menu props', () => {
   it('carries pfm order, the new-chat rows folded per project, the hidden chats cut by the noise rules, and the counts', () => {
     const { props, keys } = build();
     expect(props).toEqual<MenuProps>({
-      open: 1, seat: 'full', failure: '', outcome: null, busy: '', acked: 0, wheel: 0, listed: 1, at: MENU_AT, days: 7, here: '2', start: '1',
+      open: 1, seat: 'full', failure: '', outcome: null, busy: '', acked: 0, wheel: 0, listed: 1, at: MENU_AT, days: 7, here: '2', start: '2',
       projects: ['shop', 'lab', 'ops', 'echo-lab'],
       rows: [
         ['0', 'w', 'c', 0, 'Checkout retry design', 8, 20, 0, 1],
@@ -55,11 +55,14 @@ describe('menu props', () => {
   });
 
   it.each<[string, Partial<MenuPropsInput>, string]>([
-    ['the chat this one was switched to from', { switchedFrom: uid(6) }, uid(6)],
-    ['the first chat waiting on its person when the chat switched from is hidden', { switchedFrom: uid(20) }, uid(2)],
-    ['the first chat waiting on its person when the chat switched from is gone', { switchedFrom: uid(99) }, uid(2)],
-    ['the first live chat that is not the calling one when none waits', { answer: { ...ANSWER, rows: ANSWER.rows.filter((chat) => chat.id !== uid(2)) } }, uid(1)],
-    ['the first row when no other chat is live', { answer: { ...ANSWER, rows: ANSWER.rows.filter((chat) => chat.kind !== 'live' || chat.id === HERE) } }, ''],
+    ['the calling chat', {}, HERE],
+    ['the calling chat, whatever chat it was switched to from', { switchedFrom: uid(6) }, HERE],
+    ['the chat this one was switched to from when the list does not hold the calling chat', { hereId: uid(98), switchedFrom: uid(6) }, uid(6)],
+    ['the first chat waiting on its person when the calling chat is hidden', { hereId: uid(20) }, uid(2)],
+    ['the first chat waiting on its person when the chat switched from is hidden', { hereId: uid(98), switchedFrom: uid(20) }, uid(2)],
+    ['the first chat waiting on its person when the chat switched from is gone', { hereId: uid(98), switchedFrom: uid(99) }, uid(2)],
+    ['the first live chat when none waits', { hereId: uid(98), answer: { ...ANSWER, rows: ANSWER.rows.filter((chat) => chat.id !== uid(2)) } }, uid(1)],
+    ['the first row when no chat is live', { hereId: uid(98), answer: { ...ANSWER, rows: ANSWER.rows.filter((chat) => chat.kind !== 'live') } }, ''],
   ])('starts the selection on %s', (_, change, startId) => {
     const { props, id } = build(change);
     expect(id(props.start)).toBe(startId);

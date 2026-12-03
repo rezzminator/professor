@@ -34,10 +34,10 @@ Typing `/pfm` alone in a Claude Code terminal session opens a full-window menu o
 - Ctrl+K hides the selected chat, a second Ctrl+K confirming when the chat is live because hiding a live chat ends it; Ctrl+K on a hidden chat restores it. Ctrl+L refreshes, Esc closes.
 - The list asks pfm again every 4 seconds while you use the menu, every 20 seconds once it has sat untouched for 30 seconds, and pauses after 5 minutes until a key is pressed.
 
-The menu needs Claude Code 2.1.335 or later, for its full-window pane, and a pfm that answers `pfm ls --menu`; with an older pfm it says so instead of listing.
+The menu needs a pfm that answers `pfm ls --menu`; with an older pfm it says so instead of listing.
 
 ## Install
 
-Install with `/plugin install professor --marketplace rezzminator/professor`. Requires function hooks (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`), Claude Code 2.1.326 or later, and `pfm` on `PATH` or at `~/.local/bin/pfm`, where `pfm install` links it (a hook's `PATH` can lack that folder). Remove it with `claude plugin uninstall professor@professor`. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor` checks them, the log writer and pfm, one line per check.
+Install with `/plugin install professor --marketplace rezzminator/professor`. Requires function hooks (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`), Claude Code 2.1.335 or later (an older build rejects the menu's Enter hook and with it the whole plugin, the agent rows included), and `pfm` on `PATH` or at `~/.local/bin/pfm`, where `pfm install` links it (a hook's `PATH` can lack that folder). Remove it with `claude plugin uninstall professor@professor`. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor` checks them, the log writer and pfm, one line per check.
 
 Built and maintained with [Professor](https://github.com/rezzminator/professor).

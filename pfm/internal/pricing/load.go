@@ -20,9 +20,6 @@ import (
 var embeddedJSON []byte
 
 const (
-	// FileRel is prices.json inside the Professor clone, slash-separated.
-	FileRel = "pfm/internal/pricing/prices.json"
-
 	// FromFile, FromEmbedded and FromFetch name where a served table came from.
 	FromFile     = "file"
 	FromEmbedded = "embedded"
@@ -38,17 +35,17 @@ type Override struct {
 	Rows int    `json:"rows"`
 }
 
-// Origin is where a published table was read from. File is the clone's
-// prices.json when the install record names a clone; FileError is a clone
-// record or file that exists but cannot be used.
+// Origin is where a published table was read from. File is the state file
+// (paths.PricesStatePath) when one is present; FileError is a state file that
+// exists but cannot be used.
 type Origin struct {
 	From      string
 	File      string
 	FileError error
 }
 
-// Published is the newer of the clone file and the embedded copy, with the
-// clone file's own table and bytes when it decoded.
+// Published is the newer of the state file and the embedded copy, with the
+// state file's own table and bytes when it decoded.
 type Published struct {
 	Table
 	Origin
@@ -65,7 +62,7 @@ type Prices struct {
 	Billing  Billing
 }
 
-// Stamp is the last check that confirmed the clone file: when, the sha256 of
+// Stamp is the last check that confirmed the state file: when, the sha256 of
 // the bytes it confirmed, and the binary that parsed them ("" in a stamp
 // written before a check named its binary).
 type Stamp struct {
@@ -79,36 +76,25 @@ func Embedded() (Table, error) {
 	return DecodeTable(embeddedJSON, embeddedName)
 }
 
-// CloneFile is the clone's prices.json, from the install record.
-func CloneFile(home string) (string, error) {
-	repo, err := paths.ReadSourceRepoMarker(home)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(repo, filepath.FromSlash(FileRel)), nil
-}
-
-// LoadPublished serves the newer fetched_at of the clone file and the embedded
-// copy, a tie to the file. It never fetches; its error is an invalid embedded
-// table.
+// LoadPublished serves the newer fetched_at of the state file and the
+// embedded copy, a tie to the file. A missing state file (no refresh has
+// persisted yet) serves the embedded copy; an unreadable or invalid one serves
+// it too, its cause in FileError. It never fetches; its error is an invalid
+// embedded table.
 func LoadPublished(home string) (Published, error) {
 	embedded, err := Embedded()
 	if err != nil {
 		return Published{}, err
 	}
 	published := Published{Table: embedded, Origin: Origin{From: FromEmbedded}}
-	file, err := CloneFile(home)
-	switch {
-	case errors.Is(err, paths.ErrNoSourceRepoMarker):
-		return published, nil
-	case err != nil:
-		published.FileError = fmt.Errorf("clone record: %w", err)
+	file := paths.PricesStatePath(home)
+	content, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
 		return published, nil
 	}
 	published.File = file
-	content, err := os.ReadFile(file)
 	if err != nil {
-		published.FileError = fmt.Errorf("read clone prices: %w", err)
+		published.FileError = fmt.Errorf("read refreshed prices: %w", err)
 		return published, nil
 	}
 	table, err := DecodeTable(content, file)
@@ -197,12 +183,15 @@ func LoadPrices(home, pfmConfigPath string) (Prices, error) {
 	return ServeTable(published.Table, published.Origin, pfmConfigPath)
 }
 
-// WriteFile replaces path with the table's canonical bytes (0644: a tracked,
-// shared file) and returns them.
+// WriteFile replaces path with the table's canonical bytes (0644, like the
+// stamp beside the state file), creating its directory, and returns them.
 func WriteFile(path string, table Table) ([]byte, error) {
 	content, err := Encode(table)
 	if err != nil {
 		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("write prices %s: %w", path, err)
 	}
 	if err := atomicfile.Write(path, content, 0o644); err != nil {
 		return nil, fmt.Errorf("write prices %s: %w", path, err)
@@ -239,7 +228,7 @@ func ReadStamp(home string) (Stamp, error) {
 	return stamp, nil
 }
 
-// WriteStamp records a check at at that confirmed the clone file content,
+// WriteStamp records a check at at that confirmed the state file content,
 // parsed by binary; an empty binary (one whose identity could not be read)
 // writes the binary-less line, which no binary takes as its own.
 func WriteStamp(home string, at time.Time, content []byte, binary string) error {

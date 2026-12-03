@@ -151,8 +151,8 @@ func TestRunUpdateCandidateCommandClearsInheritedSourceRepo(t *testing.T) {
 }
 
 // Every update child (baseline doctor, candidate install and doctor, the
-// rollback's install) runs with no price refresh: a rewritten tracked
-// prices.json would refuse the fast-forward and a rollback's reset --keep.
+// rollback's install) runs with no price refresh: a fetch would tie the
+// doctors' warning comparison to the publishers' pages.
 func TestRunUpdateCandidateCommandNeverRefreshesPrices(t *testing.T) {
 	var capturedEnv []string
 	restore := StubRunnerForTest(scriptedUpdateRunner{startEnv: &capturedEnv})

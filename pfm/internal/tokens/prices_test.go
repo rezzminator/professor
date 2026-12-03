@@ -194,18 +194,11 @@ func TestRefreshObjectKeepsPfmMemberOrder(t *testing.T) {
 	}
 }
 
-// servedHome is a home whose clone holds the fixture table.
+// servedHome is a home whose state file holds the fixture table.
 func servedHome(t *testing.T) string {
 	t.Helper()
-	home, clone := t.TempDir(), t.TempDir()
-	file := filepath.Join(clone, filepath.FromSlash(pricing.FileRel))
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pricing.WriteFile(file, fileTable(fixtureDocument(t).Table())); err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
+	home := t.TempDir()
+	if _, err := pricing.WriteFile(paths.PricesStatePath(home), fileTable(fixtureDocument(t).Table())); err != nil {
 		t.Fatal(err)
 	}
 	return home
@@ -222,7 +215,7 @@ func (f *countingFetch) fetch(context.Context) ([]modelcost.Catalog, error) {
 	return nil, f.err
 }
 
-func TestLoadServedServesTheEmbeddedTableOfflineWithoutAClone(t *testing.T) {
+func TestLoadServedServesTheEmbeddedTableOfflineWithoutAStateFile(t *testing.T) {
 	book, err := loadServed(context.Background(), modelcost.Options{
 		Home: t.TempDir(), Offline: true, Clock: clock.NewFake(goldenNow),
 		Fetch: (&countingFetch{err: errors.New("offline must not fetch")}).fetch,
@@ -279,7 +272,7 @@ func TestAnUnloadablePublishedTablePricesNothingAndStillCountsTokens(t *testing.
 	}
 }
 
-func TestAFailedRefreshServesTheCloneTableOnceAndLeadsTheGapsLine(t *testing.T) {
+func TestAFailedRefreshServesTheStateTableOnceAndLeadsTheGapsLine(t *testing.T) {
 	root := fixture(t, "claude/projects")
 	modes := map[string][]string{
 		"report": {"--since", "99999d", "--root", root},
@@ -296,7 +289,7 @@ func TestAFailedRefreshServesTheCloneTableOnceAndLeadsTheGapsLine(t *testing.T) 
 			if fetch.calls != 1 {
 				t.Errorf("fetched %d times, want once per run", fetch.calls)
 			}
-			// the served table is the newer of the clone's and the embedded one
+			// the served table is the newer of the state file's and the embedded one
 			fetched := regexp.MustCompile(`table fetched (\S+) from`).FindStringSubmatch(stdout)
 			if fetched == nil {
 				t.Fatalf("stdout carries no pricing line:\n%s", stdout)

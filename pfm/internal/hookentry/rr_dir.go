@@ -28,10 +28,14 @@ const (
 // the directory a research answer is saved into and hands it to the starting
 // agent as additionalContext, so the agent never probes the filesystem for
 // it. The directory is {root}/.professor/RR for the nearest ancestor of the
-// spawn cwd holding a .professor directory, else the blueprint clone's own
-// ledger. It creates nothing and exits 0 on every path — a hook must never
-// block a spawn — but a failed look is SAID, as an RR-DIR-ERROR line in the
-// agent's context and on stderr, never rendered as a missing line.
+// spawn cwd holding a .professor directory other than the blueprint clone's
+// own. With none, it is inside the project the chat runs in: the nearest
+// ancestor holding a .git entry (cwd itself when none does), or
+// {home}/.local/share/pfm/RR when that root is the home directory. The clone's
+// ledger is never named for a chat outside the clone. It creates nothing and
+// exits 0 on every path — a hook must never block a spawn — but a failed look
+// is SAID, as an RR-DIR-ERROR line in the agent's context and on stderr,
+// never rendered as a missing line.
 func RRDir(input io.Reader, stdout, stderr io.Writer, home string) int {
 	line, err := rrDirLine(input, home)
 	if err != nil {
@@ -65,7 +69,7 @@ func rrDirLine(input io.Reader, home string) (string, error) {
 	// The blueprint clone conventionally lives at {home}/.professor — a
 	// directory NAMED like a ledger that is not one: {clone}/RR is the clone's
 	// repo root. Resolved up front so the walk can step over it; a clone that
-	// cannot be resolved only matters once the walk needs the fallback.
+	// cannot be resolved only means the walk skips nothing.
 	clone, cloneErr := "", error(nil)
 	if home == "" {
 		cloneErr = fmt.Errorf("no home directory to resolve the blueprint clone from")
@@ -86,8 +90,29 @@ func rrDirLine(input io.Reader, home string) (string, error) {
 			break
 		}
 	}
-	if cloneErr != nil {
-		return "", fmt.Errorf("no .professor/ above %s; resolve the blueprint clone: %w", cwd, cloneErr)
+	root, err := rrDirProjectRoot(cwd)
+	if err != nil {
+		return "", err
 	}
-	return fmt.Sprintf(rrDirFallback, filepath.Join(clone, ".professor", "RR"), cwd), nil
+	ledger := filepath.Join(root, ".professor", "RR")
+	if home != "" && root == filepath.Clean(home) {
+		ledger = paths.HomeRRPath(home)
+	}
+	return fmt.Sprintf(rrDirFallback, ledger, cwd), nil
+}
+
+// rrDirProjectRoot is the nearest ancestor of cwd, cwd included, holding a
+// .git entry (a directory, or the file of a linked worktree); cwd itself when
+// none does.
+func rrDirProjectRoot(cwd string) (string, error) {
+	for dir := cwd; ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return dir, nil
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("inspect %s: %w", filepath.Join(dir, ".git"), err)
+		}
+		if dir == filepath.Dir(dir) {
+			return cwd, nil
+		}
+	}
 }

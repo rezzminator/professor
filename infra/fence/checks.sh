@@ -1006,7 +1006,6 @@ checks_pfm_e2e() {
 # demands a pass event of each, so a rename here or there is a red step, never "no tests to run".
 CHECKS_PFM_RACE_TESTS='internal/installer TestClaudeMCPLockProtectsSlowBackup
 internal/installer TestMCPWritePreservesAnEditDuringBackup
-internal/pricing/modelcost TestRefreshDuringAnUpdateHoldsOwnershipThroughPersistence
 internal/store TestClearNameReservationsAreUniqueAcrossCaches'
 
 # checks_pfm_unit_proof <pfm dir> <run dir>: the unit tier in place, as on any host, under

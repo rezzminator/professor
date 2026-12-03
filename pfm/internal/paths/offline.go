@@ -15,7 +15,7 @@ const (
 	EnvThemesOffline = "PFM_THEMES_OFFLINE"
 	// EnvPricesOffline=1 stops every price refresh — pfm model-cost, pfm
 	// install, pfm doctor — from fetching the publishers' pricing pages; the
-	// served table stays the clone file or the embedded copy. The test harness
+	// served table stays the state file or the embedded copy. The test harness
 	// and the fence lanes set it so no test fetches a pricing page.
 	EnvPricesOffline = "PFM_PRICES_OFFLINE"
 	// EnvUpdateCheckOffline=1 stops the picker's background update check from

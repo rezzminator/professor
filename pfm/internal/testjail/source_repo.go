@@ -42,11 +42,10 @@ func pinRunSourceRepo(home string) error {
 
 // installedCloneFiles are the tracked checkout paths, files or whole
 // directories, an installed pfm reads from the clone its marker records: the
-// clone's prices, the harness-prompt parts with their reviewed baselines, the
-// retired lists, the skill-source registry and the global rules. A path git ignores never joins:
+// harness-prompt parts with their reviewed baselines, the retired lists, the
+// skill-source registry and the global rules. A path git ignores never joins:
 // unit-proof judges each copy's read of the checkout by its path.
 var installedCloneFiles = []string{
-	"pfm/internal/pricing/prices.json",
 	"pfm/harness-prompts/claude",
 	"pfm/harness-prompts/codex",
 	"pfm/harness-prompts/opencode",

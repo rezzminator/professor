@@ -214,9 +214,10 @@ func runUpdateCandidateCommand(
 
 // updateSourceRepoEnv is every update child's environment (the baseline
 // doctor, the candidate install and doctor, a rollback's install): the source
-// repository explicit, and no price refresh — a child that rewrote the clone's
-// tracked prices.json would refuse the fast-forward and a rollback's
-// `git reset --keep`. The first refresh after the update fetches.
+// repository explicit, and no price refresh — the update compares the
+// candidate doctor's warnings with the baseline's, and a fetch of the
+// publishers' pages would tie that comparison to the network. The first
+// refresh after the update fetches.
 func updateSourceRepoEnv(sourceRepo string) []string {
 	offline := paths.EnvPricesOffline + "="
 	inherited := deps.EnvironmentWith("PFM_SOURCE_REPO", sourceRepo)

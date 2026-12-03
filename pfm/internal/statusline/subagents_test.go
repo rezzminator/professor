@@ -384,22 +384,15 @@ func TestAgentFactsUnreadableTranscriptIsNotZero(t *testing.T) {
 	}
 }
 
-// A clone prices.json that cannot be used leaves the rows priced from the
+// A refreshed prices.json that cannot be used leaves the rows priced from the
 // embedded copy; the cause still reaches stderr, never a silent fallback.
-func TestLoadServedPricesNamesAnUnusableClonePricesFile(t *testing.T) {
-	home, clone := t.TempDir(), t.TempDir()
-	file := filepath.Join(clone, filepath.FromSlash(pricing.FileRel))
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+func TestLoadServedPricesNamesAnUnusableRefreshedPricesFile(t *testing.T) {
+	home := t.TempDir()
+	file := paths.PricesStatePath(home)
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(file, []byte(`{"version":1}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
-	file, err := pricing.CloneFile(home)
-	if err != nil {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
@@ -408,9 +401,9 @@ func TestLoadServedPricesNamesAnUnusableClonePricesFile(t *testing.T) {
 	}
 	if got, want := strings.ReplaceAll(
 		stderr.String(),
-		clone,
-		"{clone}",
-	), "pfm statusline: clone prices unusable, pricing from the embedded table: prices {clone}/pfm/internal/pricing/prices.json: version must be 2, got 1\n"; got != want {
+		file,
+		"{file}",
+	), "pfm statusline: refreshed prices unusable, pricing from the embedded table: prices {file}: version must be 2, got 1\n"; got != want {
 		t.Fatalf("stderr = %q, want %q", got, want)
 	}
 }

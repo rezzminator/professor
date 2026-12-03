@@ -34,20 +34,19 @@ func TestRRDirEntryUsesInjectedHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cwd := filepath.Join(root, "unmanaged")
-	if err := os.MkdirAll(cwd, 0o755); err != nil {
+	home := filepath.Join(root, "injected-home")
+	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	payload, err := json.Marshal(map[string]string{"cwd": cwd})
+	payload, err := json.Marshal(map[string]string{"cwd": home})
 	if err != nil {
 		t.Fatal(err)
 	}
-	home := filepath.Join(root, "injected-home")
 	var stdout, stderr bytes.Buffer
 	if code := runRRDirEntry(bytes.NewReader(payload), &stdout, &stderr, &paths.MapEnv{HomeDir: home}); code != 0 {
 		t.Fatalf("runRRDirEntry code = %d, want fail-open 0; stderr = %q", code, stderr.String())
 	}
-	want := filepath.Join(home, ".professor", ".professor", "RR")
+	want := filepath.Join(home, ".local", "share", "pfm", "RR")
 	if got := stdout.String(); !strings.Contains(got, want) {
 		t.Fatalf("runRRDirEntry stdout = %q, want injected fallback %q", got, want)
 	}
@@ -80,8 +79,8 @@ func TestRRDirEntryReportsHomeErrorAndContinues(t *testing.T) {
 	) {
 		t.Fatalf("runRRDirEntry stderr = %q, want visible home error", got)
 	}
-	if got := stdout.String(); !strings.Contains(got, "RR-DIR-ERROR:") || !strings.Contains(got, "no home directory") {
-		t.Fatalf("runRRDirEntry stdout = %q, want fail-open hook response for empty home", got)
+	if got := stdout.String(); !strings.Contains(got, "RR-DIR: "+filepath.Join(root, ".professor", "RR")+" (fallback") {
+		t.Fatalf("runRRDirEntry stdout = %q, want the in-project fallback for an empty home", got)
 	}
 }
 

@@ -75,9 +75,21 @@ func TestRefreshPricesReportsOneLinePerOutcome(t *testing.T) {
 			unwanted: []string{"  ok      "},
 		},
 		{
-			name:     "a refresh with no recorded clone is not persisted",
+			name:     "a refresh persists the state file in one ok line",
 			options:  modelcost.Options{Clock: later, Fetch: installPricePages()},
-			want:     []string{"  warn    prices refreshed but not persisted: ", "source repository marker"},
+			want:     []string{"  ok      prices refreshed · 2 rows · fetched 2100-01-01T00:00:00Z\n"},
+			unwanted: []string{"warn"},
+		},
+		{
+			name: "a refresh that cannot write the state file is not persisted",
+			setup: func(t *testing.T, home, _ string) {
+				t.Helper()
+				if err := os.MkdirAll(paths.PricesStatePath(home), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			},
+			options:  modelcost.Options{Clock: later, Fetch: installPricePages()},
+			want:     []string{"  warn    prices refreshed but not persisted: write prices {state}: "},
 			unwanted: []string{"  ok      "},
 		},
 		{
@@ -100,17 +112,15 @@ func TestRefreshPricesReportsOneLinePerOutcome(t *testing.T) {
 			want:    []string{"  ok      prices offline · ", "  warn    prices check stamp: price check stamp "},
 		},
 		{
-			name: "an unusable clone file warns beside the ok line",
+			name: "an unusable state file warns beside the ok line",
 			setup: func(t *testing.T, home, _ string) {
 				t.Helper()
-				if err := paths.WriteSourceRepoMarker(home, t.TempDir()); err != nil {
-					t.Fatal(err)
-				}
+				writeInstallPriceFile(t, paths.PricesStatePath(home), `{"version": 1, "rows": []}`)
 			},
 			options: modelcost.Options{Offline: true},
 			want: []string{
 				"  ok      prices offline · ",
-				"  warn    prices clone file unusable, serving the embedded table: read clone prices: ",
+				"  warn    prices state file unusable, serving the embedded table: prices {state}: version must be 2, got 1\n",
 			},
 		},
 	}
@@ -126,6 +136,7 @@ func TestRefreshPricesReportsOneLinePerOutcome(t *testing.T) {
 			var stdout bytes.Buffer
 			RefreshPrices(&stdout, options)
 			for _, want := range tc.want {
+				want = strings.ReplaceAll(want, "{state}", paths.PricesStatePath(home))
 				if !strings.Contains(stdout.String(), want) {
 					t.Errorf("output lacks %q:\n%s", want, stdout.String())
 				}

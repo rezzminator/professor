@@ -1,8 +1,8 @@
 // Package modelcost refreshes the price table from the two official pricing
 // pages: it fetches and parses both pages, derives the table's rows from their
-// standard text-token tables, and persists them to the clone's prices.json at
-// most once a day. A fetch or parse failure is an error, never a stale or zero
-// price.
+// standard text-token tables, and persists them to the per-user state file
+// (paths.PricesStatePath) at most once a day. A fetch or parse failure is an
+// error, never a stale or zero price.
 package modelcost
 
 import (

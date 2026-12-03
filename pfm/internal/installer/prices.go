@@ -49,7 +49,7 @@ func RefreshPrices(stdout io.Writer, options modelcost.Options) {
 	if prices.FileError != nil {
 		fmt.Fprintf(
 			stdout,
-			"  warn    prices clone file unusable, serving the %s table: %v\n",
+			"  warn    prices state file unusable, serving the %s table: %v\n",
 			prices.From,
 			prices.FileError,
 		)

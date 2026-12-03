@@ -22,7 +22,7 @@ func TestStageSourceRepoMarkerRecordsACloneOfTrackedFilesOnly(t *testing.T) {
 		t.Fatalf("staged clone = %q, want %q", clone, want)
 	}
 	var names []string
-	for _, dir := range []string{"pfm/harness-prompts", "templates/global", "pfm/internal/pricing"} {
+	for _, dir := range []string{"pfm/harness-prompts", "templates/global"} {
 		entries, err := os.ReadDir(filepath.Join(clone, dir))
 		if err != nil {
 			t.Fatalf("list %s in the clone %s: %v", dir, clone, err)
@@ -32,8 +32,7 @@ func TestStageSourceRepoMarkerRecordsACloneOfTrackedFilesOnly(t *testing.T) {
 		}
 	}
 	want := "pfm/harness-prompts/claude pfm/harness-prompts/codex pfm/harness-prompts/opencode " +
-		"pfm/harness-prompts/share templates/global/retired.json templates/global/rules templates/global/skills " +
-		"pfm/internal/pricing/prices.json"
+		"pfm/harness-prompts/share templates/global/retired.json templates/global/rules templates/global/skills"
 	if got := strings.Join(names, " "); got != want {
 		t.Fatalf("clone %s holds %q, want %q", clone, got, want)
 	}

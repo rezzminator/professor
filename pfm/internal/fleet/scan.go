@@ -76,6 +76,8 @@ type Result struct {
 	Live     gather.Snapshot
 	Counters fleetindex.Counters
 	Env      Env
+	// Data is what the scan composed its rows from (Scan only; ScanCached leaves it empty).
+	Data Data
 }
 
 // Scan runs the index delta, gathers live state, reconciles Codex panes (not
@@ -144,6 +146,7 @@ func Scan(
 		Live:     live,
 		Counters: counters,
 		Env:      env,
+		Data:     data,
 	}, nil
 }
 

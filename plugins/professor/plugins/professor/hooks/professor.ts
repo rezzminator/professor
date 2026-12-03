@@ -1,9 +1,10 @@
 import type { EngineInterface, Register } from 'claude-code';
 import { autoUpdateRun, type AutoUpdateIo } from '../src/auto-update';
-import { Door, DOOR_TIMEOUT_MS, doorArgv, doorPrograms, doorThrown, readDoorAnswer, type DoorResult } from '../src/door';
-import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogCwd, pluginLogDir, PluginLogQueue, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
+import { Door, DOOR_TIMEOUT_MS, doorArgv, DoorThrow, readDoorAnswer } from '../src/door';
 import { drawRow, failureRow, layout, type Layout, type RowAgent } from '../src/row';
 import { clean } from '../src/text';
+import { message, plog, PLUGIN, report, runDoor, said, type DoorsState } from './doors';
+import { registerMenu } from './menu';
 
 // Thin adapter: every decision lives in src/. One hook draws the body of each
 // sub-agent's row. Drawing never waits on pfm: a row is drawn from the props
@@ -13,123 +14,28 @@ import { clean } from '../src/text';
 // list's first drawing waits, FIRST_ANSWER_MS at most, so it lands whole.
 // While an agent runs the rows are redrawn each second, so their clocks count.
 // A failure is logged with its context and drawn on the row, never an empty row.
+// Bare `/pfm` opens the chat menu (menu.ts), its pfm calls through the same door.
+// doors.ts — the plugin log and the pfm program lookup both hooks share.
+// menu.ts — the chat menu's hooks; menu-surface.ts — its drawing thread.
 
-const PLUGIN = 'professor';
 /** How long the first drawing of a list waits for pfm's first answer, inside the 300 ms the engine holds a new row. */
 const FIRST_ANSWER_MS = 250;
 const TICK_MS = 1_000;
 /** Ticks with no row asked for after which the redraw timer stops: the list is gone. */
 const TICK_QUIET = 15;
-/** How long one plugin log append may run. */
-const PLUGIN_LOG_TIMEOUT_MS = 5_000;
-
-/** `held`: rows built while no queue could be made, written by the first that can, oldest first. */
-type LogState = { work: Promise<void>; queue?: PluginLogQueue; session?: Promise<string | undefined>; held: string[]; failing: boolean };
-type State = {
+type State = DoorsState & {
   /** Every agent that has a row, as its last props gave it. */
   rows: Map<string, RowAgent>;
   door: Door;
-  /** The pfm program the last call ran, by PATH or by the path `pfm install` links it at; unset until one runs. */
-  pfm?: string;
   /** The door call in flight. */
   asking?: Promise<void>;
-  sessionCwd?: string;
   tick?: { cancel: () => void };
   quietTicks: number;
   /** The layout of the rows asked for in one burst, so every row of it is drawn to the same columns. */
   frame?: { key: string; layout: Layout };
-  /** Problems already logged, one row each per module life. */
-  reported: Set<string>;
-  log: LogState;
   /** True while a session start's marketplace auto-update is running: a start meanwhile begins none. */
   autoUpdating: boolean;
 };
-
-function message(error: unknown): string {
-  return typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error);
-}
-
-// Claude Code puts the plugin's name before each line itself.
-function show($: EngineInterface, text: string): void {
-  try { $.ui.log(text.startsWith(`${PLUGIN}: `) ? text.slice(PLUGIN.length + 2) : text); } catch {
-    // No other screen door exists when ui.log itself is unavailable.
-  }
-}
-
-// Error rows show on screen too; every row goes to the plugin log, written in order behind the ones before it.
-function plog($: EngineInterface, state: State, level: PluginLogLevel, event: string, msg: string, hook: string, detail?: Record<string, unknown>): void {
-  if (level === 'error') show($, msg);
-  const at = Date.now();
-  const log = state.log;
-  log.work = log.work.then(async () => {
-    log.session ??= $.session.id().catch(() => undefined);
-    log.held.push(levelRow({ plugin: PLUGIN, level, event, msg, where: `hooks/professor.ts#${hook}`, session: await log.session, detail }, at));
-    // shortcut: past the hold the oldest held row goes uncounted; count it if a queue ever stays unmakeable for long.
-    if (log.held.length > PLUGIN_LOG_HOLD_ROWS) log.held.shift();
-    log.queue ??= new PluginLogQueue(pluginLogDir(await $.env.get('PLUGIN_LOG_DIR'), await $.env.get('HOME'), PLUGIN), PLUGIN);
-    for (const row of log.held.splice(0)) log.queue.add(row);
-    const result = await log.queue.flush(logIo($));
-    if (result.screen !== undefined) show($, result.screen);
-    log.failing = false;
-  }).catch((error) => {
-    const held = log.held.length;
-    if (!log.failing) show($, held > 0 ? `plugin log unavailable: ${message(error)}; ${held} ${held === 1 ? 'row is' : 'rows are'} held for the next write` : `plugin log unavailable: ${message(error)}; the ${event} row is lost`);
-    log.failing = true;
-  });
-}
-
-// The plugin log's host doors; the writer runs from pluginLogCwd() (`/`), so a removed session directory never fails the spawn.
-function logIo($: EngineInterface): PluginLogIo {
-  return {
-    run: async (argv, cwd) => {
-      try { return await $.process.run(argv, cwd === undefined ? { timeoutMs: PLUGIN_LOG_TIMEOUT_MS } : { cwd, timeoutMs: PLUGIN_LOG_TIMEOUT_MS }); }
-      catch (error) { throw new Error(`$.process.run failed: ${message(error)}`); }
-    },
-    read: (path) => $.fs.read(path),
-    stat: (path) => $.fs.stat(path),
-  };
-}
-
-// One row per distinct problem per module life: a door that stays shut would repeat it every call.
-function report($: EngineInterface, state: State, level: PluginLogLevel, event: string, msg: string, hook: string, detail?: Record<string, unknown>): void {
-  const key = `${event}\n${msg}`;
-  if (state.reported.has(key)) return;
-  state.reported.add(key);
-  plog($, state, level, event, msg, hook, detail);
-}
-
-/** The engine's words for `error`, the plugin's name it puts first cut. */
-function said(error: unknown): string {
-  const text = message(error);
-  return text.startsWith(`${PLUGIN}: `) ? text.slice(PLUGIN.length + 2) : text;
-}
-
-/** A door call that threw, as doorThrown names it. */
-class DoorThrow extends Error {
-  constructor(readonly thrown: ReturnType<typeof doorThrown>) { super(thrown.cause); }
-}
-
-// Runs the door command by the program that last ran, else by PATH and then where `pfm install` links pfm: a hook's PATH
-// can lack that folder. A program found is tried first next time; one that vanishes is forgotten and the others tried.
-async function runDoor($: EngineInterface, state: State, argv: (program: string) => string[]): Promise<DoorResult> {
-  const programs = [...new Set([...(state.pfm === undefined ? [] : [state.pfm]), ...doorPrograms(await $.env.get('HOME'))])];
-  for (const [at, program] of programs.entries()) {
-    try {
-      const result = await $.process.run(argv(program), { timeoutMs: DOOR_TIMEOUT_MS });
-      state.pfm = program;
-      return result;
-    } catch (error) {
-      let thrown = doorThrown(said(error), programs);
-      // A spawn from a removed working directory fails ENOENT too: that is no missing pfm.
-      if (thrown.kind === 'missing' && state.sessionCwd !== undefined && await $.fs.stat(state.sessionCwd).then(() => false, (gone) => /\bENOENT\b/.test(message(gone)))) {
-        throw new DoorThrow({ kind: 'failed', cause: `the session directory ${state.sessionCwd} is gone` });
-      }
-      if (thrown.kind === 'missing') state.pfm = undefined;
-      if (thrown.kind !== 'missing' || at + 1 === programs.length) throw new DoorThrow(thrown);
-    }
-  }
-  throw new Error('no pfm program to run');
-}
 
 // Starts the one door call for the whole list when one is due, for every agent of `ids`, running or not, each with the
 // model its last props name; its answer, or its failure, redraws every row.
@@ -236,6 +142,11 @@ function newState(): State {
 
 export const register: Register = (on) => {
   const state = newState();
+  // A build whose API refuses the menu's hooks keeps /pfm as it was; the cause is logged at the session's start.
+  let menuRefused = '';
+  try {
+    registerMenu(on as never, state);
+  } catch (error) { menuRefused = message(error); }
 
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
     const now = await $.clock.now();
@@ -252,6 +163,7 @@ export const register: Register = (on) => {
   });
 
   on('session.start', async ($, e, next) => {
+    if (menuRefused !== '') report($, state, 'info', 'menu-refused', `${PLUGIN}: this Claude Code build refused the chat menu's hooks (${menuRefused}); /pfm runs its command`, 'register', { error: menuRefused });
     autoUpdateStart($, state);
     return next(e);
   });

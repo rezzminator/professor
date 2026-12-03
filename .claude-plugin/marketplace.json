@@ -126,7 +126,7 @@
     {
       "name": "professor",
       "source": "./plugins/professor/plugins/professor",
-      "description": "Claude Code plugin for Professor's terminal look — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm",
+      "description": "Claude Code plugin for Professor's terminal look — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm, and a full-window chat menu on bare /pfm",
       "homepage": "https://github.com/rezzminator/professor",
       "license": "MIT",
       "keywords": ["claude-code", "subagents", "statusline", "function-hooks", "claude-code-mods", "professor"]

@@ -256,11 +256,13 @@ type Row struct {
 	ScheduleFired bool
 	// Model, Effort, Working and AgentsWorking are read from the chat's transcript tail by the picker
 	// (internal/rowfacts), never by composition: model id and effort ("" when unknown), mid-turn or not, how
-	// many sub-agents are; Blocked is Herdr's read that the chat waits on its owner (gather.HerdrSeat).
+	// many sub-agents are; Blocked is Herdr's read that the chat waits on its owner and AgentStatus Herdr's
+	// whole read of its agent, "" when no Herdr pass read it (gather.HerdrSeat).
 	Model         string
 	Effort        string
 	Working       bool
 	Blocked       bool
+	AgentStatus   string
 	AgentsWorking int
 	Accounts      []int
 	Killed        bool

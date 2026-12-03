@@ -44,14 +44,15 @@ func runRun(
 	runtime commandRuntime,
 	env paths.Env,
 	clk clock.Clock,
-) int {
+) (code int) {
 	env = defaultEnv(env)
 	clk = defaultClock(clk)
 	flags := cli.NewFlagSet(
 		"chat new",
 		"usage: pfm chat new [--name NAME] [--engine cc|cx|ox] [--cwd DIR] "+
 			"[--backend auto|tmux|herdr] [--account N] [--cache 1h|5m] [--model M] [--effort E] [--prompt-file PATH] [--agent-role ROLE] "+
-			"[--harness-prompt PATH] [--await [--timeout SECS] [--settle SECS] [--progress]] [--attach] [prompt]",
+			"[--harness-prompt PATH] [--await [--timeout SECS] [--settle SECS] [--progress]] [--attach] "+
+			"[--switch] [prompt]",
 		stderr,
 	)
 	name := flags.String("name", "", "chat label (optional in a workbench; seat: is reserved)")
@@ -70,6 +71,7 @@ func runRun(
 	settle := flags.Int("settle", askSettleSeconds, "with --await: seconds of quiet before an answer is finished")
 	progress := flags.Bool("progress", false, "with --await: print the chat's turns to stderr while waiting")
 	attach := flags.Bool("attach", false, "attach this terminal after launch")
+	switchTo := flags.Bool("switch", false, "show the started chat as pfm chat switch does; this one keeps running")
 	positional, parseCode, ok := cli.ParseFlagsAroundName(flags, name, args)
 	if !ok {
 		return parseCode
@@ -92,10 +94,12 @@ func runRun(
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", birthErr)
 		return spawn.FailureCode(birthErr)
 	}
-	if *timeout < 0 || *settle < 0 || (*attach && *await) {
+	if *timeout < 0 || *settle < 0 || (*attach && *await) || (*switchTo && (*attach || *await)) {
 		flags.Usage()
 		return 2
 	}
+	launch, stdout, stderr := pfmchat.HoldForSwitch(*switchTo, stdout, stderr)
+	defer func() { code = launch.Finish(ctx, code, &runtime) }()
 	if *cache != "" && *cache != "1h" && *cache != "5m" {
 		fmt.Fprintln(stderr, "pfm chat new: --cache must be 1h or 5m")
 		return 2
@@ -167,6 +171,9 @@ func runRun(
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
 		return 2
+	}
+	if *switchTo && *name == "" {
+		return launch.Unnamed(flags, positional, engineName, directory, selectedAccount, birth)
 	}
 	if engineName == pfmengine.OpenCode && birth.Backend != spawn.BackendHerdr {
 		fmt.Fprintln(stderr, "pfm chat new: OpenCode does not support headless chat")
@@ -289,7 +296,7 @@ func runRun(
 		Clock:    clk,
 	}
 	if birth.Backend == spawn.BackendHerdr {
-		born, code := pfmchat.BirthHerdr(
+		if launch.Seat, code = pfmchat.BirthHerdr(
 			ctx,
 			birth,
 			plan,
@@ -301,8 +308,7 @@ func runRun(
 			stdout,
 			stderr,
 			awaitOptions,
-		)
-		if born {
+		); launch.Seat.SeatID != "" {
 			seatStateWritten = false
 		}
 		return code
@@ -338,6 +344,7 @@ func runRun(
 		Height:              action.HeadlessHeight,
 		Timings:             runSpawnTimings,
 	})
+	launch.Socket = result.Socket
 	if err = pfmchat.CommitWorkbenchLaunch(ctx, result.Socket != "", *name, err); err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
 		return 1
@@ -389,7 +396,7 @@ func runRun(
 	if err := state.Close(); err != nil {
 		fmt.Fprintf(stderr, "pfm: comms ledger: close shared state: %v\n", err)
 	}
-	code := 0
+	code = 0
 	if prompt != "" {
 		code = awaitLaunch(ctx, *name, *await, awaitOptions, result, stdout, stderr, clk, runtime)
 	}

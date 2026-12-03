@@ -3,7 +3,7 @@ cmd/pfm/chat_ask_command.go 250
 cmd/pfm/chat_call_resume.go 377
 cmd/pfm/chat_command.go 596
 cmd/pfm/chat_dispatch.go 765
-cmd/pfm/chat_new_command.go 777
+cmd/pfm/chat_new_command.go 785
 cmd/pfm/chat_reload_command.go 799
 cmd/pfm/chat_satellite_command.go 744
 cmd/pfm/chat_watch.go 279

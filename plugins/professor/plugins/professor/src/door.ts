@@ -4,7 +4,9 @@
 // cells, the pulse's scale and where an amount changes colour. This file
 // builds the command, refuses an answer of another contract with what to do
 // and one of another shape by the field that is wrong, and holds what was last
-// learnt between calls, and names how a call that threw ended.
+// learnt between calls, and names how a call that threw ended. The chat menu's
+// calls go through the same program lookup and checks: `pfm ls --menu` under its
+// own contract, and the switch, new, hide and restore actions.
 
 import { runAborted } from './plugin-log';
 import { cells, clean } from './text';
@@ -86,15 +88,20 @@ export function doorPrograms(home: string | undefined): string[] {
 
 /**
  * How a door call that threw ended, from the engine's words `said`, the plugin's name already cut, having tried
- * `programs`: `missing` none of them exists; `slow` it ran past DOOR_TIMEOUT_MS, as on a stalled host; `dropped` the
+ * `programs`: `missing` none of them exists; `slow` it ran past `timeoutMs`, as on a stalled host; `dropped` the
  * engine abandoned it with its hook dispatch, which failed at nothing; `failed` any other cause, said as it came.
  */
-export function doorThrown(said: string, programs: readonly string[]): { kind: 'missing' | 'slow' | 'dropped' | 'failed'; cause: string } {
+export function doorThrown(said: string, programs: readonly string[], timeoutMs = DOOR_TIMEOUT_MS): { kind: 'missing' | 'slow' | 'dropped' | 'failed'; cause: string } {
   // Claude Code words a command that cannot start `<plugin>: $.process.run(pfm) failed: ENOENT`, with no code.
   if (/\bENOENT\b/.test(said)) return { kind: 'missing', cause: `not ${programs.map((program) => (program === 'pfm' ? 'on PATH' : `at ${program}`)).join(' or ')}` };
-  if (/ aborted: still running after \d+ms$/.test(said)) return { kind: 'slow', cause: `no answer within ${DOOR_TIMEOUT_MS / 1000} s` };
+  if (/ aborted: still running after \d+ms$/.test(said)) return { kind: 'slow', cause: `no answer within ${timeoutMs / 1000} s` };
   if (runAborted(said)) return { kind: 'dropped', cause: said };
   return { kind: 'failed', cause: said };
+}
+
+/** A door call that threw, as doorThrown names it. */
+export class DoorThrow extends Error {
+  constructor(readonly thrown: ReturnType<typeof doorThrown>) { super(thrown.cause); }
 }
 
 /** What opens pfm's own line naming why the command failed. */
@@ -232,23 +239,38 @@ function facts(value: unknown, at: string): DoorFacts {
 }
 
 /**
+ * pfm's own line naming why a door command failed: the one `cause` opens, else its first (a warning printed before
+ * the failure is not its cause); `''` when it said nothing; undefined when pfm predates the door and refused its flag
+ * with `noFlag`.
+ */
+function doorFailedLine(stderr: string, cause: string, noFlag: string): string | undefined {
+  const lines = stderr.split('\n').map(clean).filter((line) => line !== '');
+  if (lines.includes(noFlag)) return undefined;
+  return lines.find((line) => line.startsWith(cause)) ?? lines[0] ?? '';
+}
+function doorJson(stdout: string): unknown {
+  try { return JSON.parse(stdout); } catch { throw new Error(stdout.trim() === '' ? 'pfm answered nothing' : 'pfm answered no JSON'); }
+}
+/** Why an answer under `contract` is refused when this plugin reads `want`, in words a person can act on; undefined when it is read. */
+function doorContractCause(contract: unknown, want: number): string | undefined {
+  if (contract === want) return undefined;
+  return typeof contract === 'number' && contract > want ? DOOR_PFM_NEWER : DOOR_PFM_OLDER;
+}
+
+/**
  * The answer of one finished door command. Throws the cause, in words a row can show, when the command failed
  * (pfm's own stderr line) or answered a shape this file does not know (the field that is wrong).
  */
 export function readDoorAnswer(result: DoorResult): DoorAnswer {
   if (result.exitCode !== 0) {
-    // pfm's own cause line, else its first word: a warning printed before the failure is not its cause.
-    const lines = result.stderr.split('\n').map(clean).filter((line) => line !== '');
-    if (lines.includes(DOOR_NO_AGENTS_FLAG)) throw new Error(DOOR_PFM_OLDER);
-    const said = lines.find((line) => line.startsWith(DOOR_CAUSE)) ?? lines[0] ?? '';
+    const said = doorFailedLine(result.stderr, DOOR_CAUSE, DOOR_NO_AGENTS_FLAG);
+    if (said === undefined) throw new Error(DOOR_PFM_OLDER);
     throw new Error(said === '' ? `pfm exited ${result.exitCode} without a word` : said.replace(DOOR_CAUSE, ''));
   }
-  let parsed: unknown;
-  try { parsed = JSON.parse(result.stdout); } catch { throw new Error(result.stdout.trim() === '' ? 'pfm answered nothing' : 'pfm answered no JSON'); }
-  const answer = object(parsed, 'answer');
+  const answer = object(doorJson(result.stdout), 'answer');
   // The contract first: a field of another contract's answer would be refused by name, a cause no one can act on.
-  const contract = answer.contract;
-  if (contract !== DOOR_CONTRACT) throw new Error(typeof contract === 'number' && contract > DOOR_CONTRACT ? DOOR_PFM_NEWER : DOOR_PFM_OLDER);
+  const older = doorContractCause(answer.contract, DOOR_CONTRACT);
+  if (older !== undefined) throw new Error(older);
   if (!Array.isArray(answer.agents)) throw new Error('answer.agents is not a list');
   const look = object(answer.look, 'answer.look');
   const gauge = object(look.gauge, 'answer.look.gauge');
@@ -272,6 +294,110 @@ export function readDoorAnswer(result: DoorResult): DoorAnswer {
       },
     },
   };
+}
+
+// The chat menu's doors: `pfm ls --menu`, its list, and the actions on one chat. They run by the same program lookup
+// and timeout naming as the agents door, and are refused by the same words for an older or a newer pfm.
+
+/** The number of `pfm ls --menu`'s answer shape this file reads: an answer under another one is refused before any other field is read. */
+export const MENU_CONTRACT = 1;
+/** How long `pfm ls --menu` may take before it counts as failed. */
+export const MENU_LIST_TIMEOUT_MS = 8_000;
+/** How long an action on one chat may take before it counts as failed: a revive starts a chat and waits for it, seconds. */
+export const MENU_ACTION_TIMEOUT_MS = 30_000;
+/** The engines of a chat, by the name `pfm ls --menu` gives and the one `pfm chat new --engine` takes. */
+export const MENU_ENGINES = { claude: 'cc', codex: 'cx', opencode: 'ox' } as const;
+export const MENU_KINDS = ['live', 'resume', 'new', 'hidden'] as const;
+export const MENU_STATES = ['working', 'idle', 'blocked', 'unknown', ''] as const;
+export type MenuEngine = keyof typeof MENU_ENGINES;
+export type MenuKind = (typeof MENU_KINDS)[number];
+export type MenuChatState = (typeof MENU_STATES)[number];
+/** One row of `pfm ls --menu`, as the contract names its fields. */
+export type MenuChat = {
+  id: string; kind: MenuKind; engine: MenuEngine; project: string; cwd: string; name: string;
+  prompts: number; activity: number; state: MenuChatState; hiddenAt: number;
+};
+export type MenuAnswer = { at: number; hiddenWindowDays: number; rows: MenuChat[] };
+/** One action on a chat: switch to it (a hidden one is unhidden first), hide it, restore it, or start one and switch to it. */
+export type MenuAction = { do: 'switch' | 'hide' | 'restore'; id: string } | { do: 'new'; engine: MenuEngine; cwd: string };
+/** What a finished action said: `switched` when pfm brought the chat before the person, `text` pfm's line, its tab as ` · `. */
+export type MenuDone = { switched: boolean; text: string };
+
+/** An older pfm, one with no `ls --menu`, refuses the flag with this line. */
+const MENU_NO_LIST_FLAG = 'flag provided but not defined: -menu';
+/** An older pfm, one with no `chat new --switch`, refuses the flag with this line. */
+const MENU_NO_SWITCH_FLAG = 'flag provided but not defined: -switch';
+
+export function menuListArgv(program = 'pfm'): string[] {
+  return [program, 'ls', '--menu'];
+}
+
+export function menuActionArgv(action: MenuAction, program = 'pfm'): string[] {
+  if (action.do === 'new') return [program, 'chat', 'new', '--engine', MENU_ENGINES[action.engine], '--cwd', action.cwd, '--switch'];
+  return [program, 'chat', { switch: 'switch', hide: 'kill', restore: 'unkill' }[action.do], action.id];
+}
+
+function oneOf<T extends string>(from: Json, key: string, values: readonly T[], at: string): T {
+  const value = from[key];
+  if (typeof value !== 'string' || !values.includes(value as T)) {
+    const names = values.map((each) => (each === '' ? 'empty' : each));
+    throw new Error(`${at}.${key} is not ${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
+  }
+  return value as T;
+}
+/** Text kept as pfm wrote it: a working directory is passed back to pfm, never shown. */
+function raw(from: Json, key: string, at: string): string {
+  const value = from[key];
+  if (typeof value !== 'string') throw new Error(`${at}.${key} is not text`);
+  return value;
+}
+function menuChat(value: unknown, at: string): MenuChat {
+  const from = object(value, at);
+  const kind = oneOf(from, 'kind', MENU_KINDS, at);
+  const id = text(from, 'id', at);
+  if (kind !== 'new' && id === '') throw new Error(`${at}.id is empty`);
+  const prompts = number(from, 'prompts', at);
+  if (!Number.isInteger(prompts) || prompts < 0) throw new Error(`${at}.prompts is not a whole number`);
+  const state = oneOf(from, 'state', MENU_STATES, at);
+  return {
+    id, kind, engine: oneOf(from, 'engine', Object.keys(MENU_ENGINES) as MenuEngine[], at), project: text(from, 'project', at), cwd: raw(from, 'cwd', at),
+    name: text(from, 'name', at), prompts, activity: number(from, 'activity', at), state: kind === 'live' ? state : '', hiddenAt: number(from, 'hiddenAt', at),
+  };
+}
+
+/**
+ * The answer of one finished `pfm ls --menu`. Throws the cause in words the menu draws: pfm's own line when it
+ * failed, the agents door's words for an older or a newer pfm, or the field that is of the wrong shape.
+ */
+export function readMenuAnswer(result: DoorResult): MenuAnswer {
+  if (result.exitCode !== 0) {
+    const said = doorFailedLine(result.stderr, 'pfm ls: ', MENU_NO_LIST_FLAG);
+    if (said === undefined) throw new Error(`pfm is ${DOOR_PFM_OLDER}`);
+    throw new Error(said === '' ? `pfm exited ${result.exitCode} without a word` : said);
+  }
+  const parsed = doorJson(result.stdout);
+  const shape = <T>(read: () => T): T => {
+    try { return read(); } catch (error) { throw new Error(`pfm's answer is of the wrong shape: ${(error as Error).message}`); }
+  };
+  const answer = shape(() => object(parsed, 'answer'));
+  const refused = doorContractCause(answer.contract, MENU_CONTRACT);
+  if (refused !== undefined) throw new Error(refused === DOOR_PFM_OLDER ? `pfm is ${refused}` : `pfm ${refused}`);
+  return shape(() => {
+    if (!Array.isArray(answer.rows)) throw new Error('answer.rows is not a list');
+    return { at: number(answer, 'at', 'answer'), hiddenWindowDays: number(answer, 'hiddenWindowDays', 'answer'), rows: answer.rows.map((row, index) => menuChat(row, `answer.rows[${index}]`)) };
+  });
+}
+
+/** What one finished action said. Throws pfm's own line when it failed, the agents door's words when pfm predates `--switch`. */
+export function readActionAnswer(result: DoorResult): MenuDone {
+  if (result.exitCode !== 0) {
+    const said = doorFailedLine(result.stderr, 'pfm chat ', MENU_NO_SWITCH_FLAG);
+    if (said === undefined) throw new Error(`pfm is ${DOOR_PFM_OLDER}`);
+    throw new Error(said === '' ? `pfm exited ${result.exitCode} without a word` : said);
+  }
+  const line = result.stdout.split('\n').find((each) => clean(each) !== '') ?? '';
+  const text = line.split('\t').map(clean).filter((part) => part !== '').join(' · ');
+  return { switched: text.startsWith('switched to '), text };
 }
 
 /** `waiting`: no call has finished yet; `failed`: the last call did, by `cause`. */

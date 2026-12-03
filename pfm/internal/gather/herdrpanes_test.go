@@ -43,6 +43,7 @@ func TestHerdrTerminalListedNeverReadsABadListingAsAbsent(t *testing.T) {
 // TestHerdrSeatBlockedReadsItsOwnPaneOfTheListing: a seat is blocked exactly
 // when the pane.list its probe read shows its own pane's agent blocked; a
 // working neighbour, a pane the listing lacks and a refused listing are not.
+// Its agent status is its own pane's, "" where the listing has none to read.
 func TestHerdrSeatBlockedReadsItsOwnPaneOfTheListing(t *testing.T) {
 	const list = `{"result":{"type":"pane_list","panes":[` +
 		`{"pane_id":"w1:p1","workspace_id":"w1","terminal_id":"term-1","agent_status":"blocked"},` +
@@ -56,6 +57,7 @@ func TestHerdrSeatBlockedReadsItsOwnPaneOfTheListing(t *testing.T) {
 		seat(listed, "w1:p1"), seat(listed, "w1:p2"), seat(listed, "w1:p9"), seat(refused, "w1:p1"),
 	})
 	want := []bool{true, false, false, false}
+	wantStatus := []string{"blocked", "working", "", ""}
 	if len(rows) != len(want) {
 		t.Fatalf("probeHerdrSeatRows() = %d rows, want %d", len(rows), len(want))
 	}
@@ -63,6 +65,10 @@ func TestHerdrSeatBlockedReadsItsOwnPaneOfTheListing(t *testing.T) {
 		if got := row.Blocked(); got != want[index] {
 			t.Errorf("seat on %s pane %s (probe err %v): Blocked() = %v, want %v",
 				row.Seat.HerdrSocket, row.Seat.HerdrPane, row.Err, got, want[index])
+		}
+		if got := row.AgentStatus(); got != wantStatus[index] {
+			t.Errorf("seat on %s pane %s (probe err %v): AgentStatus() = %q, want %q",
+				row.Seat.HerdrSocket, row.Seat.HerdrPane, row.Err, got, wantStatus[index])
 		}
 	}
 }

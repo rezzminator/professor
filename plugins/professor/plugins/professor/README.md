@@ -24,6 +24,20 @@ The engine's row props give the live half; `pfm statusline --agents` gives the r
 
 The terminal's width alone picks the form of the context block every row opens with, from pfm's table of widths (`look.context`), so the rows and the main status line under the same terminal always draw the same form: gauge, pulse, growth figure, share and tokens over window from 120 cells, without the growth figure from 100, without the pulse from 90, the gauge and the share alone below that. A row's width is the terminal's less six cells (Claude Code's footer padding each side and the engine's lead before the row), which the mod adds back before it reads the table. When the terminal is too narrow for the rest, every row gives up the same parts in the same order: first a shorter spelling of the same facts (the sum in slashes, the name cut to 24 cells, the flags' words (`2 err`), the effort's word, the model's name beside its glyph, the task past 20 cells, the name cut to 12 cells), then the padding (the blanks around each bar, then the pad that aligns the columns), only then a fact, least missed first: the sum's counts, the cache's lifetime and hit share, the sum, the cache, the model, the task. The count of agents below, the gauge, the share, who, the state and the flags always stay; a row still too wide ends in `…`. A nested row, which the engine draws under its parent behind a `└` once that agent is viewed, sits on the same cells.
 
+## The chat menu
+
+Typing `/pfm` alone in a Claude Code terminal session opens a full-window menu of the chats `pfm ls` lists; `/pfm` followed by anything runs the `/pfm` command as before.
+
+- One line per chat under its project: a mark for its state (working, idle, waiting for you, resumable, new, hidden), its name, how many prompts it holds and how long ago it was active. Chats waiting for you are lifted to the top, resumable chats of one project that share a name fold into one line marked `×N`, and projects holding no chat yet share one `new chat in` block.
+- Typing filters at once. The match is fuzzy (`chkret` finds a chat named `Checkout retry design`) and scattered-letter matches show only when nothing else matches, under a `loose matches` line. Chats hidden in the last 7 days turn up in a search only, below every chat that is not hidden, with duplicates folded and chats with no name or no prompts left out.
+- Enter switches to the selected chat: a live chat is brought to the front where it sits and the chat you were in keeps running; a resumable chat is revived first; a hidden one is restored first; a new-chat row starts a chat in that project (left and right pick the engine). Opening the menu in the chat you switched to starts on the chat you came from, so `/pfm` then Enter goes back.
+- Ctrl+K hides the selected chat, a second Ctrl+K confirming when the chat is live because hiding a live chat ends it; Ctrl+K on a hidden chat restores it. Ctrl+L refreshes, Esc closes.
+- The list asks pfm again every 4 seconds while you use the menu, every 20 seconds once it has sat untouched for 30 seconds, and pauses after 5 minutes until a key is pressed.
+
+The menu needs Claude Code 2.1.335 or later, for its full-window pane, and a pfm that answers `pfm ls --menu`; with an older pfm it says so instead of listing.
+
+## Install
+
 Install with `/plugin install professor --marketplace rezzminator/professor`. Requires function hooks (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`), Claude Code 2.1.326 or later, and `pfm` on `PATH` or at `~/.local/bin/pfm`, where `pfm install` links it (a hook's `PATH` can lack that folder). Remove it with `claude plugin uninstall professor@professor`. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor` checks them, the log writer and pfm, one line per check.
 
 Built and maintained with [Professor](https://github.com/rezzminator/professor).

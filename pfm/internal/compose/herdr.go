@@ -124,6 +124,7 @@ func (current *composer) herdrRows() []Row {
 		}
 		row.Kind = SeatKindFor(row.Kind, seat.State)
 		row.Blocked = native.Blocked()
+		row.AgentStatus = native.AgentStatus()
 		if native.Err != nil {
 			row.BackendError = native.Err.Error()
 		} else if seat.State == seatLive && seat.SeatHostPID > 0 {

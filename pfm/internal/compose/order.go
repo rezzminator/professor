@@ -2,6 +2,8 @@ package compose
 
 import (
 	"sort"
+
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 type projectDir struct {
@@ -135,6 +137,21 @@ func leadWithCurrentProject(output Output, currentDir string) Output {
 // resuming or reaching one.
 func IsNewChatKind(kind Kind) bool {
 	return kind == NewClaude || kind == NewCodex || kind == NewOpenCode
+}
+
+// NewKindFor is the new-chat row kind of engine id; false for an engine no
+// new-chat row starts.
+func NewKindFor(id pfmengine.ID) (Kind, bool) {
+	switch id {
+	case pfmengine.Claude:
+		return NewClaude, true
+	case pfmengine.Codex:
+		return NewCodex, true
+	case pfmengine.OpenCode:
+		return NewOpenCode, true
+	default:
+		return 0, false
+	}
 }
 
 func sortProjectRows(rows []Row) ([]Row, []string) {

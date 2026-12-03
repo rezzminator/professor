@@ -1,6 +1,7 @@
 // Command pfm manages live and resumable Claude and Codex chats.
 //
 // namesync_halves.go: name-sync's order, the native Herdr seats before the tmux windows.
+// chat_switch_command.go: `pfm chat switch`, the argv of internal/chat's SwitchTo.
 package main
 
 import (

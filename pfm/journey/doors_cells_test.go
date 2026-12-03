@@ -403,6 +403,7 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	seats := liveSeats(c, sock)
 	cxID, cxPane, claudePane := ids[codex], seats[ids[codex]][1], seats[ids[claude]][1]
 	victimID, victimPane := ids[victim], seats[ids[victim]][1]
+	switchDoors(c, term, s, codex, cxPane, seats[s.Chat.Session][1])
 	claimant := func(id, pane string) string {
 		return fmt.Sprintf("thread id %s (socket %s, pane %s, name %q)", id, sock, pane, victim)
 	}
@@ -533,6 +534,38 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	); got.Status != "ok" || got.Code != 0 ||
 		!exit.MatchString(got.Message) {
 		c.Failf("%s's MCP exit = %+v, want status ok, code 0, message matching %s", claude, got, exit)
+	}
+}
+
+// switchDoors: the chat shows its person a named chat, then an unnamed one it starts, each time switching
+// back to itself by its session id (the seat path that skips the fleet scan), as every later cell is typed
+// into the focused pane; then it ends the unnamed chat. pfm chat switch has no MCP twin.
+func switchDoors(c *harness.Ctx, term *harness.Terminal, s *State, named, namedPane, ownPane string) {
+	sock := herdrSocket(*s)
+	at := func(name, pane string) string {
+		return fmt.Sprintf("switched to %[1]s\t%[1]s lives in Herdr pane %[2]s (%[3]s)\n", name, pane, sock)
+	}
+	back := " && pfm chat switch " + s.Chat.Session
+	answers := playDoors(c, term, s, "the chats it switches to",
+		cliIs("pfm chat switch "+named+back, 0, at(named, namedPane)+at(s.Name, ownPane)),
+		cliMatch("pfm chat new --engine cc --cwd "+shellQuote(s.Project)+" --switch"+back, 0,
+			`switched to \(unnamed\)\t\(unnamed\) lives in Herdr pane w[0-9A-Za-z]+:p[0-9A-Za-z]+ \(`+
+				regexp.QuoteMeta(sock)+`\)\n`+regexp.QuoteMeta(at(s.Name, ownPane))),
+	)
+	pane := regexp.MustCompile(`Herdr pane (\S+) `).FindStringSubmatch(answers[1].Text)[1]
+	var id string
+	c.Poll("the live seat of the unnamed chat in pane "+pane, func() (bool, string) {
+		seats := liveSeats(c, sock)
+		for session, seat := range seats {
+			if seat[1] == pane {
+				id = session
+				return true, session
+			}
+		}
+		return false, fmt.Sprint(seats)
+	})
+	if r := c.Read("pfm", "chat", "end", id); r.Code != 0 {
+		c.Failf("pfm chat end %s, the unnamed chat in pane %s, exited %d: %s%s", id, pane, r.Code, r.Stderr, r.Stdout)
 	}
 }
 

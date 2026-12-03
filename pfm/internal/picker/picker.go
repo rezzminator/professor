@@ -2,6 +2,8 @@
 // with idle backoff, the cosmos sampler, and key to action over fleet.Scan,
 // with every row action delegated to chat.
 //
+// kill.go: the picker's hide and end appliers and the hidden receipt.
+// menu.go: `pfm ls --menu`, the professor plugin's chat menu answer.
 // reread.go: the parked picker's row-facts re-read (working state, Herdr's
 // blocked marks) over the last pass, without a full pass.
 // update_prompt.go: the opening message of the Professor update chat.
@@ -13,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/cli"
@@ -24,8 +25,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/headless"
-	"github.com/rezzminator/professor/pfm/internal/kill"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/rowfacts"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
@@ -41,7 +40,7 @@ func Run(
 ) (exitCode int) {
 	flags := cli.NewFlagSet(
 		"ls",
-		"usage: pfm ls [-a|--all] [--plain|--tsv] [id] | pfm ls --killed [--tsv]",
+		"usage: pfm ls [-a|--all] [--plain|--tsv] [id] | pfm ls --killed [--tsv] | pfm ls --menu",
 		stderr,
 	)
 	var all bool
@@ -52,6 +51,7 @@ func Run(
 	flags.BoolVar(&killed, "killed", false, "list the killed ledger")
 	plain := flags.Bool("plain", false, "render a noninteractive list")
 	tsv := flags.Bool("tsv", false, "render stable tab-separated rows")
+	menu := flags.Bool("menu", false, "answer the professor plugin's chat menu: one JSON object")
 	noSky := flags.Bool("no-sky", false, "disable the interactive sky widget")
 	safe := flags.String(
 		"safe",
@@ -62,13 +62,16 @@ func Run(
 		return code
 	}
 	if flags.NArg() > 1 ||
-		boolCount(*plain, *tsv) > 1 {
+		boolCount(*plain, *tsv) > 1 || (*menu && boolCount(all, killed, *plain, *tsv, flags.NArg() != 0) > 0) {
 		flags.Usage()
 		return 2
 	}
 	if *safe != "auto" && *safe != "on" && *safe != "off" {
 		fmt.Fprintf(stderr, "pfm ls: --safe must be auto, on, or off (got %q)\n", *safe)
 		return 2
+	}
+	if *menu {
+		return listMenu(stdout, stderr, runtime)
 	}
 	// Read first, then arm the detached lookup: a network result from THIS
 	// invocation is deliberately eligible only for the NEXT `pfm ls`.
@@ -525,109 +528,6 @@ func boolCount(values ...bool) int {
 		}
 	}
 	return count
-}
-
-// reportKills is the receipt for hidden-state writes made while the picker was
-// open. Hiding a resumable-only chat changes list visibility only; hiding a
-// LIVE chat also ends it, through the same exit choreography `pfm chat kill`
-// runs — the receipt still just says "hidden" either way, since visibility
-// is the one outcome every ⌃X guarantees.
-func reportKills(changes []ui.KillChange, stderr io.Writer) {
-	hidden := 0
-	for _, change := range changes {
-		if !change.Killed {
-			continue
-		}
-		hidden++
-	}
-	if hidden > 0 {
-		fmt.Fprintf(stderr, "pfm ls: hidden %d\n", hidden)
-	}
-}
-
-// killApplier performs a picker ⌃X hidden-state write the instant it is typed.
-// Hiding a resumable-only row changes list visibility only; hiding a row
-// carrying a live tmux address also ends it — kill.Manager runs the exit
-// choreography itself once it sees the address, so this applier only forwards
-// the row's own Socket/PaneID and never decides live-ness on its own.
-//
-// It reports failure by returning it, never by writing to stderr: Bubble Tea
-// owns the terminal for as long as the picker is open.
-func killApplier(
-	ctx context.Context,
-	database *store.Store,
-	runtime pfmconfig.Runtime,
-) (func(ui.KillChange) error, error) {
-	manager, err := kill.New(database, fleet.KillDependencies(runtime))
-	if err != nil {
-		return nil, err
-	}
-	return func(change ui.KillChange) error {
-		if !change.Killed {
-			removed, err := manager.Unkill(ctx, change.ID)
-			if err == nil && !removed {
-				return fmt.Errorf("%s is not killed; nothing was unkilled", change.ID)
-			}
-			return err
-		}
-		request := kill.Request{
-			ID: change.ID,
-			// The picker was showing the row, so it vouches for the engine.
-			Engine: change.Engine,
-		}
-		if change.Socket != "" && change.PaneID != "" {
-			request.SocketName = change.Socket
-			request.PaneID = change.PaneID
-		}
-		if _, err := manager.Kill(ctx, request); err != nil {
-			return err
-		}
-		return nil
-	}, nil
-}
-
-func deactivateApplier(
-	ctx context.Context,
-	resolved paths.Values,
-) func(compose.Row) error {
-	return func(row compose.Row) error {
-		if row.Backend == spawn.BackendHerdr {
-			var diagnostic strings.Builder
-			runtime := pfmconfig.Runtime{Paths: resolved}
-			target := headless.Chat{
-				Backend: row.Backend,
-				SeatID:  row.SeatID,
-				ID:      row.ID,
-				Engine:  compose.EngineForKind(row.Kind),
-				Socket:  row.Socket,
-				Pane:    row.PaneID,
-			}
-			if code := pfmchat.EndResolved(ctx, target, io.Discard, &diagnostic, &runtime); code != 0 {
-				return fmt.Errorf("native deactivate: %s", strings.TrimSpace(diagnostic.String()))
-			}
-			return nil
-		}
-		if row.Socket == "" {
-			return errors.New("selected chat has no live server")
-		}
-		return endSoleChatServer(ctx, resolved, row)
-	}
-}
-
-// endSoleChatServer ends row's tmux server through pfmchat.KillServer, which
-// ends it only while row's pane is its sole pane. A picker row is a scan's
-// view: a Codex or OpenCode row is one per process with no split check, and a
-// Claude row counts only crumbed panes, so a row with no pane is refused.
-func endSoleChatServer(ctx context.Context, resolved paths.Values, row compose.Row) error {
-	if row.PaneID == "" {
-		return fmt.Errorf(
-			"chat %s has no pane on server %s to prove the server is its own: %w",
-			row.Name,
-			row.Socket,
-			pfmchat.ErrEndRefused,
-		)
-	}
-	return pfmchat.KillServer(ctx, resolved, row.Socket, row.PaneID)
 }
 
 func rebootRow(

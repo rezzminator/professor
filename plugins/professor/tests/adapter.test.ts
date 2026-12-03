@@ -121,7 +121,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
 describe('the agent list', () => {
   it('asks pfm once for every row of a list and draws each from its answer, to the same cells', async () => {
     const eng = engine();
-    expect(eng.filters).toEqual({ 'ui.render': { component: 'AgentRow' } });
+    expect(eng.filters).toEqual({ 'ui.render': { component: 'AgentRow' }, 'ui.close': { id: 'pfm-menu' }, 'command.run': { command: 'pfm' } });
     expect(await eng.drawList(80)).toEqual([
       '1/3 ▰▱▱▱▱▱▱▱    17%│planner│running 12m04s│2 err│⟲1│Map the parser › Reading le…',
       '    ▰▰▰▰▰▰▰▱    86%│door·flight…│running 1m01s│idle 3m20s│Build the d… › Runnin…',

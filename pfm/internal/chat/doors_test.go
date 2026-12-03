@@ -68,6 +68,14 @@ func TestDoorRefusalsWordEachFailureOnce(t *testing.T) {
 			"lookup failed", LookupFailed(scanFailed),
 			pfmcall.Refusal{Status: "error", Code: 2, Message: "fleet scan failed"},
 		},
+		{
+			"target failure unknown", TargetFailure(&TargetError{Name: "n", Err: ErrUnknownChat}, "n"),
+			pfmcall.Refusal{Status: "not_found", Code: 4, Message: `no chat named "n"`},
+		},
+		{
+			"target failure scan failed", TargetFailure(scanFailed, "n"),
+			pfmcall.Refusal{Status: "error", Code: 2, Message: "fleet scan failed"},
+		},
 		{"resolve found", ResolveRefusal(0, "", "n"), nil},
 		{
 			"resolve unknown", ResolveRefusal(4, `target "n" matched no live chat`, "n"),

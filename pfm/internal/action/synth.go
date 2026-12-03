@@ -395,11 +395,7 @@ func Synthesize(request Request) (Plan, error) {
 		if request.Row.Socket == "" {
 			return Plan{}, errors.New("live action requires a socket")
 		}
-		plan.Line = AttachLine(
-			request.Row.Socket,
-			liveTarget(request.Row),
-			request.Bunker,
-		)
+		plan.Line = AttachLine(request.Row.Socket, liveTarget(request.Row))
 	case Agent:
 		if request.Row.ID == "" || request.Row.CWD == "" ||
 			request.FreshSocket == "" {
@@ -756,17 +752,15 @@ func onChatServer(plan Plan, request Request, machine pfmconfig.Config, engine p
 		Run:    plan.Run,
 		Titles: &titles,
 	}
-	plan.Line = AttachLine(request.FreshSocket, request.FreshSocket, request.Bunker)
+	plan.Line = AttachLine(request.FreshSocket, request.FreshSocket)
 	return plan
 }
 
-// AttachLine is the one shell line that attaches a terminal to a tmux session.
-func AttachLine(socket, target string, bunker bool) string {
-	prefix := "TMUX= "
-	if bunker {
-		prefix += "exec "
-	}
-	line := prefix + "tmux -L " + cmdparse.Quote(socket) + " attach"
+// AttachLine is the one shell line that attaches a terminal to a tmux session:
+// a child of the shell that evals it, so the chat ending or detached hands that
+// shell its prompt back, and a full close (exitclose.CloseStatus) ends it.
+func AttachLine(socket, target string) string {
+	line := "TMUX= tmux -L " + cmdparse.Quote(socket) + " attach"
 	if target != "" {
 		line += " -t " + cmdparse.Quote(target)
 	}

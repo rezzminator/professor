@@ -3,6 +3,7 @@ package mockengine
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"time"
 	"uuid"
 )
@@ -108,4 +109,28 @@ func (session *claudeSession) write(record claudeRecord) error {
 		return fmt.Errorf("encode transcript record: %w", err)
 	}
 	return appendLine(session.transcript, encoded)
+}
+
+// claudeHistoryEntry is one line of the account's history.jsonl, as Claude
+// Code writes it for every typed prompt, slash commands included.
+type claudeHistoryEntry struct {
+	Display        string         `json:"display"`
+	PastedContents map[string]any `json:"pastedContents"`
+	Timestamp      int64          `json:"timestamp"`
+	Project        string         `json:"project"`
+	SessionID      string         `json:"sessionId"`
+}
+
+// recordHistory appends a typed prompt to the account's history.jsonl, as
+// Claude Code does before it runs the prompt: pfm reads a session's last one
+// to tell `/exit d|e` from a plain /exit.
+func (session *claudeSession) recordHistory(line string) error {
+	encoded, err := json.Marshal(claudeHistoryEntry{
+		Display: line, PastedContents: map[string]any{}, Timestamp: session.proc.clock().Now().UnixMilli(),
+		Project: session.proc.cwd, SessionID: session.sessionID,
+	})
+	if err != nil {
+		return fmt.Errorf("encode history entry: %w", err)
+	}
+	return appendLine(filepath.Join(session.configDir, "history.jsonl"), encoded)
 }

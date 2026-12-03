@@ -67,7 +67,6 @@ func TestNewClaudeUsesNativeConfiguredSpawn(t *testing.T) {
 		},
 		PrimaryAccount: 42,
 		Cache1H:        false,
-		Bunker:         true,
 		Home:           home,
 		FreshSocket:    "cc-native-42",
 		Config:         machine,
@@ -95,8 +94,8 @@ func TestNewClaudeUsesNativeConfiguredSpawn(t *testing.T) {
 	if strings.Contains(plan.Run, "skip-permissions") {
 		t.Fatalf("prompted account received autonomy bypass: %q", plan.Run)
 	}
-	if got, want := plan.Line, AttachLine(request.FreshSocket, request.FreshSocket, true); got != want {
-		t.Fatalf("native fresh line = %q, want bunker attach line %q", got, want)
+	if got, want := plan.Line, "TMUX= tmux -L 'cc-native-42' attach -t 'cc-native-42'"; got != want {
+		t.Fatalf("native fresh line = %q, want the attach line %q", got, want)
 	}
 	if plan.ChatServer == nil || plan.ChatServer.Run != plan.Run || plan.ChatServer.CWD != request.Row.CWD {
 		t.Fatalf("native fresh server = %#v, want the plan's run in the row's cwd", plan.ChatServer)
@@ -156,9 +155,6 @@ func TestNewClaudeNativeSpawnPreservesBypassLeanAndCachePolicy(t *testing.T) {
 	}
 	if strings.Contains(plan.Run, "--system-prompt-file") {
 		t.Fatalf("lean prompt mode also received professor prompt file: %q", plan.Run)
-	}
-	if strings.HasPrefix(plan.Line, "TMUX= exec ") {
-		t.Fatalf("non-bunker fresh launch used exec prefix: %q", plan.Line)
 	}
 }
 
@@ -385,7 +381,7 @@ func TestHerdrPickerOpensInItsOwnPane(t *testing.T) {
 				seat.Engine != string(compose.EngineForKind(row.Kind)) || seat.SessionID == "" {
 				t.Fatalf("caller pane seat=%+v found=%v err=%v", seat, found, err)
 			}
-			if want := "exec pfm internal seat-host " + seat.SeatID; line != want {
+			if want := "exec command pfm internal seat-host " + seat.SeatID; line != want {
 				t.Fatalf("line = %q, want %q", line, want)
 			}
 			if row.ID != "" {

@@ -393,6 +393,9 @@ func (reporter *herdrReporter) run(ctx context.Context, payload herdrPayload) (r
 		defer func() {
 			returnErr = errors.Join(returnErr, reporter.tmuxSeatLifecycle(ctx, payload))
 		}()
+		defer func() {
+			returnErr = errors.Join(returnErr, reporter.tmuxExitClose(ctx, payload))
+		}()
 	}
 	if handled, err := reporter.nativeSeat(ctx, payload); handled {
 		return err

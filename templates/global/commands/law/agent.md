@@ -60,7 +60,7 @@ Run the loop as an `/improve:iterative` lab on the agent, the axes as its metric
 
 - `name`: kebab-case, the file's stem, a role noun (`tracer`, `collector`).
 - `description`: per `/law:description`, naming the brief's fields as `Pass {fields}`.
-- `model`, `effort`: the setup step 4 picked, on the fleet's Model Selection tiers. A lead whose output someone acts on runs smart; a reader that returns raw material runs collector (`haiku`) at `low` or `medium`.
+- `model`, `effort`: the setup step 4 picked, by the fleet prompt's § Model Selection. A lead whose output someone acts on runs `opus`; a reader that returns raw material runs `haiku` at `low` or `medium`.
 - `tools`: exactly what the body calls. An omission can be the guard: the harness refuses a `Write` over a file an agent without `Read` has not read, so a taken path fails loud instead of being overwritten; a design doc names every such omission. A tool name the harness no longer serves fails silently: the agent never calls it.
 - `visibility.visible-to`: an agent spawned by one caller alone lists that caller, its description opening with the `{CALLER}-ONLY` class.
 - `skills:` preloads a manual the agent must follow without a Skill call; `hooks:` holds an invariant prose kept losing. Both load only when the agent spawns as its registered `subagent_type`, never for a `general-purpose` agent reading the file.

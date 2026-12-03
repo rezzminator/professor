@@ -15,6 +15,7 @@ import (
 // first paint that tab carries the chat's title, the owner's name (escape chat-birth/new-from-cli,
 // OpenCode tab), then the idle mark ahead of it once the chat is at rest.
 func opencodeNew(c *harness.Ctx, s State) State {
+	c.Terminal(s.Term).Press(harness.Esc)
 	s = chatNewInPane(c, s, "ox", "live-opencode")
 	c.Poll("OpenCode chat "+s.Chat.Session+" at rest, its tab "+markedLabel("idle", s.Name),
 		func() (bool, string) {

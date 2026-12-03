@@ -80,9 +80,6 @@ func directTmuxArguments(line string) ([]string, bool, error) {
 		return nil, false, nil
 	}
 	index := 1
-	if index < len(words) && words[index] == "exec" {
-		index++
-	}
 	if index >= len(words) || words[index] != pfmtmux.Binary {
 		return nil, false, errors.New("generated TMUX action is not a tmux command")
 	}

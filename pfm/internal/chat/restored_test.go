@@ -305,7 +305,7 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("restored code=%d out=%q err=%q", code, stdout.String(), stderr.String())
 			}
-			if stdout.String() != "exec pfm internal seat-host restore-seat\n" {
+			if stdout.String() != "exec command pfm internal seat-host restore-seat\n" {
 				t.Fatalf("restored eval=%q", stdout.String())
 			}
 			current, found, err := db.Seat(context.Background(), seat.SeatID)
@@ -680,7 +680,7 @@ func TestOpenRestoredIDWithoutSeatUsesCurrentHerdrPane(t *testing.T) {
 	stubOpenExecutor(t, fake)
 	var stdout, stderr bytes.Buffer
 	code := OpenRestoredID(context.Background(), id, &stdout, &stderr, &runtime)
-	if code != 0 || !strings.HasPrefix(stdout.String(), "exec pfm internal seat-host ") {
+	if code != 0 || !strings.HasPrefix(stdout.String(), "exec command pfm internal seat-host ") {
 		t.Fatalf("missing-seat recovery code=%d out=%q err=%q", code, stdout.String(), stderr.String())
 	}
 	db := fleetdb.OpenSharedState(context.Background(), runtime.Paths)
@@ -805,7 +805,7 @@ func TestOpenRestoredTitlelessCodexWithoutSeat(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	code := OpenRestoredID(context.Background(), id, &stdout, &stderr, &runtime)
-	if code != 0 || !strings.HasPrefix(stdout.String(), "exec pfm internal seat-host ") {
+	if code != 0 || !strings.HasPrefix(stdout.String(), "exec command pfm internal seat-host ") {
 		t.Fatalf("titleless recovery code=%d out=%q err=%q", code, stdout.String(), stderr.String())
 	}
 	seat, found, err := db.SeatBySession(context.Background(), id)

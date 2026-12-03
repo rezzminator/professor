@@ -3,6 +3,7 @@ package spawn
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -77,6 +78,77 @@ func TestRetireHerdrSeatClosesOnlyItsOwnPane(t *testing.T) {
 			}
 			if _, err := os.Stat(reload); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("retired reload file err=%v", err)
+			}
+		})
+	}
+}
+
+// TestRetireHerdrSeatRecords: a retirement removes the seat's reload record, recipe
+// and row; one that cannot remove the reload record keeps the row and the
+// recipe, so the seat stays retryable.
+func TestRetireHerdrSeatRecords(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		noSIDDir    bool
+		wantErr     string
+		wantRetired bool
+	}{
+		{name: "retires row, recipe and reload record", wantRetired: true},
+		{
+			name: "an unremovable reload record keeps the seat", noSIDDir: true,
+			wantErr: "remove ended seat reload record: remove seat reload record: SID directory is unset",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			root := t.TempDir()
+			sidDir := filepath.Join(root, "sid")
+			if err := os.MkdirAll(sidDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			record := filepath.Join(sidDir, paths.SIDReloadHerdrPrefix+"ended.pid")
+			if err := os.WriteFile(record, []byte("1\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			state := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(root, "pfm.db")})
+			defer func() {
+				if err := state.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			if err := state.PutSeat(
+				ctx,
+				fleetdb.Seat{SeatID: "ended", SessionID: "session", Backend: "herdr", State: "live"},
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := state.WriteSeatRun("ended", fleetdb.SeatRun{Binary: "claude", CWD: root}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.noSIDDir {
+				sidDir = ""
+			}
+			err := RetireHerdrSeatRecords(ctx, state, sidDir, "ended")
+			_, found, readErr := state.Seat(ctx, "ended")
+			_, runErr := state.ReadSeatRun("ended")
+			_, recordErr := os.Stat(record)
+			gone := !found && errors.Is(runErr, fs.ErrNotExist) && errors.Is(recordErr, fs.ErrNotExist)
+			kept := found && runErr == nil && recordErr == nil
+			gotErr := ""
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if readErr != nil || gotErr != tc.wantErr || gone != tc.wantRetired || kept == tc.wantRetired {
+				t.Fatalf(
+					"RetireHerdrSeatRecords = %q; seat found=%t (%v), recipe %v, reload record %v; want %q, retired %t",
+					gotErr,
+					found,
+					readErr,
+					runErr,
+					recordErr,
+					tc.wantErr,
+					tc.wantRetired,
+				)
 			}
 		})
 	}

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/exitclose"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 )
@@ -39,13 +40,16 @@ func (tmux TmuxKiller) PaneExists(
 // KillServerIfSolePane evaluates every session/window's pane IDs inside tmux's
 // synchronous command queue. No client-side snapshot can become stale before
 // kill-server. Linked windows may repeat a pane ID; that conservatively refuses.
+// A kill is a full close: every attached client detaches into
+// exitclose.CloseStatus first, so the shell that ran its attach exits.
 func (tmux TmuxKiller) KillServerIfSolePane(ctx context.Context, socketPath, paneID string) error {
 	id, err := strconv.Atoi(strings.TrimPrefix(paneID, "%"))
 	if err != nil || id < 0 || !strings.HasPrefix(paneID, "%") {
 		return fmt.Errorf("invalid pane ID for exclusive server kill: %q", paneID)
 	}
 	condition := "#{==:#{S:#{W:#{P:#{pane_id}}}}," + paneID + "}"
-	_, err = tmux.command(ctx, socketPath, "if-shell", "-F", "-t", paneID, condition, "kill-server").Output()
+	then := exitclose.TmuxCloseCommand(paneID) + " ; kill-server"
+	_, err = tmux.command(ctx, socketPath, "if-shell", "-F", "-t", paneID, condition, then).Output()
 	if err != nil {
 		return fmt.Errorf("kill exclusive server for pane %s on %s: %w: %s", paneID, socketPath, err, tmuxReason(err))
 	}

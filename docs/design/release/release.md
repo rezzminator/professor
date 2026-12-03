@@ -44,14 +44,14 @@ The note grammar that serves this reader is public, because adopters read it: `d
 | Member | Kind | Does | Runs at |
 | --- | --- | --- | --- |
 | `/pfm:release` | command | The one pass: pull, cut, checks, the release commit, publication, close; the run ledger | the main chat |
-| `changelogger` | agent | Writes the draft note, the `CHANGELOG.md` line and the coverage ledger into the release directory; revises on the check's failure lines | smart (`opus`), effort `high` |
+| `changelogger` | agent | Writes the draft note, the `CHANGELOG.md` line and the coverage ledger into the release directory; revises on the check's failure lines | `opus`, effort `high` |
 | `flights:reviewer` | agent (existing) | One round over the `pfm-update` area, only when the cut changes it | its own pin |
 | `gitter` | agent (existing) | Every git write: the pull, the push, the release worktree, the release commit, Phase RELEASE, the close | its own pin |
 | `scripts/release-check.mjs` | script | Everything computable: the scope and its tiers, the note grammar and coverage, the version floor, the preflight | — |
 | `.github/workflows/ci.yml` | workflow | Gates the release PR: every layer on Linux and macOS in parallel; its aggregate `ci` job is `main`'s only required check | GitHub Actions |
 | `.github/workflows/publish.yml` | workflow | Publishes the release PR's merge, verifies what GitHub serves | GitHub Actions |
 
-`changelogger` runs at smart because a document an adopter acts on is never mechanical work, and the range of a release is the largest body of reasoning any single agent in the fleet writes from.
+`changelogger` runs on `opus` because a document an adopter acts on is never mechanical work, and the range of a release is the largest body of reasoning any single agent in the fleet writes from.
 
 ## The cut
 

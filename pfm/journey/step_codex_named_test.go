@@ -10,8 +10,8 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// codexNamed: in the pane its ended Codex chat left, the owner leaves the picker for the shell and types
-// `pfm chat new --engine cx --name {name}`; Herdr opens a tab for it and pfm lists one live Codex chat of
+// codexNamed: at the shell its ended Codex chat left in the pane, the owner types `pfm chat new --engine cx
+// --name {name}`; Herdr opens a tab for it and pfm lists one live Codex chat of
 // that name. Then a thread title arrives in that Codex (the fake writes Codex's session_index row, as
 // Codex does for a titled thread): its status line shows the title, the name sync that row fires runs,
 // and pfm still lists the chat under the owner's --name (escape chat-birth/new-from-cli, Codex name).
@@ -31,13 +31,12 @@ func codexNamed(c *harness.Ctx, s State) State {
 	return s
 }
 
-// chatNewInPane: the owner leaves the branch pane's picker for its shell and types `pfm chat new --engine
-// {engine} --name {name}` in his project; pfm prints the chat's line (engine, name, backend, socket, pane),
+// chatNewInPane: at the branch pane's shell the owner types `pfm chat new --engine {engine} --name {name}`
+// in his project; pfm prints the chat's line (engine, name, backend, socket, pane),
 // Herdr opens a tab named for it, and one live chat of kind and that name sits on the printed pane. The
 // tab opens beside the owner's, so he moves to it with Herdr's next-tab key (Ctrl-b n).
 func chatNewInPane(c *harness.Ctx, s State, engine, kind string) State {
 	term := c.Terminal(s.Term)
-	term.Press(harness.Esc)
 	term.WaitFor(prompt)
 	s.Name, s.Project = c.Unique(engine), s.Home+"/work/demo"
 	sock := herdrSocket(s)

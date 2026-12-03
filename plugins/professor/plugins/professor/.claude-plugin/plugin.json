@@ -3,6 +3,9 @@
   "version": "0.1.1",
   "description": "Claude Code plugin for Professor's terminal look — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm, and a full-window chat menu on bare /pfm",
   "license": "MIT",
+  "engines": {
+    "claude-code": ">=2.1.335"
+  },
   "author": {
     "name": "rezzminator · Professor",
     "url": "https://github.com/rezzminator/professor"

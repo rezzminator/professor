@@ -80,7 +80,6 @@ func TestSynthesizeRoutesAndEnvHygiene(t *testing.T) {
 		},
 		PrimaryAccount: 2,
 		Cache1H:        true,
-		Bunker:         true,
 		Home:           home,
 		FreshSocket:    "cc-1700000000-123-456",
 	}
@@ -89,7 +88,7 @@ func TestSynthesizeRoutesAndEnvHygiene(t *testing.T) {
 		t.Fatal(err)
 	}
 	if plan.Route != ResumeClaude ||
-		!strings.HasPrefix(plan.Line, "TMUX= exec tmux ") ||
+		plan.Line != AttachLine(request.FreshSocket, request.FreshSocket) ||
 		plan.ChatServer == nil || plan.ChatServer.CWD != request.Row.CWD {
 		t.Fatalf("resume plan = %#v server = %#v", plan, plan.ChatServer)
 	}
@@ -135,12 +134,11 @@ func TestSynthesizeRoutesAndEnvHygiene(t *testing.T) {
 		CWD:  "/rotated/project",
 	}
 	request.Cache1H = false
-	request.Bunker = false
 	plan, err = synthesizeWithTestConfig(request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Line != AttachLine(request.FreshSocket, request.FreshSocket, false) ||
+	if plan.Line != AttachLine(request.FreshSocket, request.FreshSocket) ||
 		plan.ChatServer == nil || plan.ChatServer.Run != plan.Run || plan.ChatServer.CWD != request.Row.CWD {
 		t.Fatalf("new Claude line = %q, server = %#v, run = %q", plan.Line, plan.ChatServer, plan.Run)
 	}
@@ -472,12 +470,8 @@ func TestEveryFreshServerRouteIsBornThroughTheOneChatServerCreator(t *testing.T)
 				request.Config.Tmux.Titles,
 			)
 		}
-		prefix := "TMUX= "
-		if request.Bunker {
-			prefix += "exec "
-		}
 		socket := cmdparse.Quote(request.FreshSocket)
-		if want := prefix + "tmux -L " + socket + " attach -t " + socket; plan.Line != want {
+		if want := "TMUX= tmux -L " + socket + " attach -t " + socket; plan.Line != want {
 			t.Fatalf("route %c line = %s, want only the attach %s", plan.Route, plan.Line, want)
 		}
 	}

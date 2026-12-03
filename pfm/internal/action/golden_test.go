@@ -43,9 +43,8 @@ func TestGoldenCommandLines(t *testing.T) {
 		plan.Run = strings.ReplaceAll(plan.Run, home, "/home/test")
 		fmt.Fprintf(
 			&actual,
-			"%c\tb=%t\ta=%d\th=%t\trun=%s\tline=%s\n",
+			"%c\ta=%d\th=%t\trun=%s\tline=%s\n",
 			plan.Route,
-			request.Bunker,
 			request.PrimaryAccount,
 			request.Cache1H,
 			plan.Run,

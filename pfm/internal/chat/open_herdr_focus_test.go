@@ -570,7 +570,7 @@ func TestOpenNativeDeadResumesInTheCallerPane(t *testing.T) {
 				t.Fatalf("unexpected Herdr methods %q (no new tab is laid out); stderr=%q",
 					unexpected, stderr.String())
 			}
-			if !handled || code != 0 || stdout.String() != "exec pfm internal seat-host "+seat.SeatID+"\n" ||
+			if !handled || code != 0 || stdout.String() != "exec command pfm internal seat-host "+seat.SeatID+"\n" ||
 				current.HerdrPane != "w6:p9" || current.HerdrTerminalID != "fixture-w6:p9" {
 				t.Fatalf("handled=%v code=%d stdout=%q stderr=%q seat=%+v methods=%q",
 					handled, code, stdout.String(), stderr.String(), current, methods)

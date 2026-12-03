@@ -14,12 +14,14 @@ The user typed this at you, or swore at you or your work in their own words. Rea
 
 ## Reply
 
+When the user's message asks for something (an answer, a file's text, a result, a thing shown), the reply opens with that thing from line one, in the form asked, and these two lines follow it; a message asking for nothing opens on them:
+
 ```
 FUCK: {pattern}: {what I did wrong, one clause}.
 Fix: {the action, already under way}.
 ```
 
-Then do the fix in this same turn: never offer it, never ask "shall I". Report in five lines or fewer, then the Verdict. When the user's words show a repeat ("again", "I told you", "before"), the fix also includes § 9.
+Then do the fix in this same turn: never offer it, never ask "shall I". Report the fix in five lines or fewer, then the Verdict. When the user's words show a repeat ("again", "I told you", "before"), the fix also includes § 9.
 
 ## The ten
 

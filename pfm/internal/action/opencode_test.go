@@ -101,7 +101,6 @@ func TestSynthesizeResumeOpenCodeLaunchesTheSession(t *testing.T) {
 			Name: "math chat",
 		},
 		FreshSocket: "ox-1-2-3",
-		Bunker:      true,
 	})
 	if err != nil {
 		t.Fatalf("synthesize: %v", err)
@@ -112,8 +111,8 @@ func TestSynthesizeResumeOpenCodeLaunchesTheSession(t *testing.T) {
 	if !strings.Contains(plan.Run, "--session") || !strings.Contains(plan.Run, "/work/nuts") {
 		t.Errorf("run misses the session resume: %q", plan.Run)
 	}
-	if plan.Line != "TMUX= exec tmux -L 'ox-1-2-3' attach -t 'ox-1-2-3'" {
-		t.Errorf("line is not the bunker attach to the fresh server: %q", plan.Line)
+	if plan.Line != "TMUX= tmux -L 'ox-1-2-3' attach -t 'ox-1-2-3'" {
+		t.Errorf("line is not the attach to the fresh server: %q", plan.Line)
 	}
 	if plan.ChatServer == nil || plan.ChatServer.Socket != "ox-1-2-3" || plan.ChatServer.CWD != "/work/nuts" {
 		t.Errorf("server misses socket or cwd: %#v", plan.ChatServer)

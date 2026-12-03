@@ -4,7 +4,7 @@ import { Door, DOOR_TIMEOUT_MS, doorArgv, DoorThrow, readDoorAnswer } from '../s
 import { drawRow, failureRow, layout, type Layout, type RowAgent } from '../src/row';
 import { clean } from '../src/text';
 import { message, plog, PLUGIN, report, runDoor, said, type DoorsState } from './doors';
-import { registerMenu } from './menu';
+import { newMenuState, registerMenu, registerMenuCommand } from './menu';
 
 // Thin adapter: every decision lives in src/. One hook draws the body of each
 // sub-agent's row. Drawing never waits on pfm: a row is drawn from the props
@@ -144,8 +144,9 @@ export const register: Register = (on) => {
   const state = newState();
   // A build whose API refuses the menu's hooks keeps /pfm as it was; the cause is logged at the session's start.
   let menuRefused = '';
+  const menu = newMenuState();
   try {
-    registerMenu(on as never, state);
+    registerMenu(on as never, state, menu);
   } catch (error) { menuRefused = message(error); }
 
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
@@ -164,6 +165,7 @@ export const register: Register = (on) => {
 
   on('session.start', async ($, e, next) => {
     if (menuRefused !== '') report($, state, 'info', 'menu-refused', `${PLUGIN}: this Claude Code build refused the chat menu's hooks (${menuRefused}); /pfm runs its command`, 'register', { error: menuRefused });
+    else await registerMenuCommand($, state, menu);
     autoUpdateStart($, state);
     return next(e);
   });

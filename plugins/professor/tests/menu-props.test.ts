@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MenuAnswer, MenuChat } from '../plugins/professor/src/door.ts';
 import {
-  MENU_HIDDEN_CHARS, MENU_ROWS_CHARS, MenuKeys, menuHidden, menuOpens, menuProps, menuStoreAnswer, menuStoredAnswer, menuSwitchedFrom, menuSwitchRecord, menuThrownWords,
+  MENU_HIDDEN_CHARS, MENU_ROWS_CHARS, MenuKeys, menuHidden, menuOpens, menuRewrites, menuProps, menuStoreAnswer, menuStoredAnswer, menuSwitchedFrom, menuSwitchRecord, menuThrownWords,
   type MenuHiddenHere, type MenuProps, type MenuPropsInput,
 } from '../plugins/professor/src/menu-props.ts';
 import { bigFleet, HERE, HIDDEN, MENU_AT, MENU_ANSWER, PLAIN, uid } from './menu-scene.ts';
@@ -189,17 +189,34 @@ describe('menu switch record', () => {
 });
 
 describe('menu opening', () => {
-  it.each<[string, string, string[], boolean]>([
-    ['', 'composer', ['terminal'], true],
-    ['  ', 'composer', ['terminal', 'remote'], true],
-    ['init', 'composer', ['terminal'], false],
-    ['', 'plugin', ['terminal'], false],
-    ['', 'sdk', ['terminal'], false],
-    ['', 'bridge', ['terminal'], false],
-    ['', 'composer', ['desktop'], false],
-    ['', 'composer', [], false],
-  ])('/pfm %j from %s on %j opens the menu: %s', (args, origin, surfaces, opens) => {
-    expect(menuOpens(args, origin, surfaces)).toBe(opens);
+  it.each<[string, string, string, string[], boolean]>([
+    ['pfm', '', 'composer', ['terminal'], true],
+    ['pfm', '  ', 'composer', ['terminal', 'remote'], true],
+    ['pfm', 'init', 'composer', ['terminal'], false],
+    ['pfm', '', 'plugin', ['terminal'], false],
+    ['pfm', '', 'sdk', ['terminal'], false],
+    ['pfm', '', 'bridge', ['terminal'], false],
+    ['pfm', '', 'composer', ['desktop'], false],
+    ['pfm', '', 'composer', [], false],
+    ['chats', '', 'composer', ['terminal'], true],
+    ['chats', 'init', 'composer', ['terminal'], true],
+    ['chats', '', 'plugin', ['terminal'], false],
+    ['chats', '', 'composer', ['desktop'], false],
+  ])('/%s %j from %s on %j opens the menu: %s', (command, args, origin, surfaces, opens) => {
+    expect(menuOpens(command, args, origin, surfaces)).toBe(opens);
+  });
+
+  it.each<[string | undefined, string, boolean]>([
+    ['chat:submit', '/pfm', true],
+    ['chat:submit', '  /pfm \n', true],
+    ['chat:submit', '/pfm doctor', false],
+    ['chat:submit', '/pfmx', false],
+    ['chat:submit', '/PFM', false],
+    ['chat:submit', '', false],
+    ['chat:newline', '/pfm', false],
+    [undefined, '/pfm', false],
+  ])('Enter bound to %s on the draft %j becomes /chats: %s', (action, draft, rewrites) => {
+    expect(menuRewrites(action, draft)).toBe(rewrites);
   });
 
   it.each<[Parameters<typeof menuThrownWords>[0], string, string | undefined]>([

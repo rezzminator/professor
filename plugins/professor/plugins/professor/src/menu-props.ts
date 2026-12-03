@@ -249,9 +249,27 @@ export function menuStoredAnswer(stored: unknown, now: number): MenuAnswer | und
   return now - answer.at < MENU_STORED_MS ? answer : undefined;
 }
 
-/** Whether `/pfm` opens the menu: no arguments, typed by the person at the prompt, in a session drawn in a terminal. */
-export function menuOpens(args: string, origin: string, surfaces: readonly string[]): boolean {
-  return args.trim() === '' && origin === 'composer' && surfaces.includes('terminal');
+/** The run-at-once command that opens the menu also while Claude works: the person's own `/pfm` waits for the turn. */
+export const MENU_COMMAND = 'chats';
+/** The one line the typeahead and `/help` show for MENU_COMMAND. */
+export const MENU_COMMAND_DESCRIPTION = 'Opens the chat menu at once, also while Claude works';
+
+/**
+ * Whether a run of `command` opens the menu: typed by the person at the prompt, in a session drawn in a terminal, and
+ * `/pfm` with no arguments; MENU_COMMAND's arguments are ignored.
+ */
+export function menuOpens(command: string, args: string, origin: string, surfaces: readonly string[]): boolean {
+  return (command === MENU_COMMAND || args.trim() === '') && origin === 'composer' && surfaces.includes('terminal');
+}
+
+/** Whether Enter, bound to `action`, on `draft` submits MENU_COMMAND instead: only a bare `/pfm` being submitted. */
+export function menuRewrites(action: string | undefined, draft: string): boolean {
+  return action === 'chat:submit' && draft.trim() === '/pfm';
+}
+
+/** MENU_COMMAND's one line where the menu stays shut: `cause` the engine's, `''` where the run may not open it. */
+export function menuShutWords(cause: string): string {
+  return cause === '' ? 'the chat menu opens only from the prompt of a chat drawn in a terminal' : `the chat menu could not open: ${cause}`;
 }
 
 /** A door call that threw, in the menu's words; undefined when the engine dropped it, a failure of nothing. */

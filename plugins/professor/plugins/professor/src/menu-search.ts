@@ -243,7 +243,8 @@ const plainLine = (row: MenuRow, projectAt: MenuProjectAt): MenuLine => ({ kind:
 let memo: { props: MenuProps; query: string; list: MenuList } | undefined;
 
 /**
- * The list for `query`. Without one: pfm's order under one head per project, the chats waiting on their person lifted
+ * The list for `query`. Without one: the calling chat first, on a line of its own that names its project, then pfm's
+ * order under one head per project, the chats waiting on their person lifted
  * into a first group that names their projects, the projects left with nothing but their new-chat row under one head
  * per run of them, hidden chats left out but those hidden from this menu, which keep their place (a waiting one in the
  * first group). With one: the chats that are not hidden that match tightly (those hidden from this menu among them),
@@ -258,12 +259,14 @@ export function menuList(props: MenuProps, query: string): MenuList {
   let found = 0;
   let hidden = 0;
   if (words.length === 0) {
-    const waits = (row: MenuRow) => row[1] === 'b' || (row[1] === 'x' && props.lifted.includes(row[0]));
+    const here = props.rows.find((row) => row[0] === props.here && row[1] !== 'h');
+    if (here !== undefined) lines.push(plainLine(here, 'column'));
+    const waits = (row: MenuRow) => row !== here && (row[1] === 'b' || (row[1] === 'x' && props.lifted.includes(row[0])));
     const waiting = props.rows.filter(waits);
     if (waiting.length > 0) lines.push({ kind: 'head', text: 'waiting for you' }, ...waiting.map((row) => plainLine(row, 'column')));
     const groups = new Map<number, MenuRow[]>();
     for (const row of props.rows) {
-      if (waits(row) || row[1] === 'h') continue;
+      if (row === here || waits(row) || row[1] === 'h') continue;
       const group = groups.get(row[3]) ?? [];
       group.push(row);
       groups.set(row[3], group);

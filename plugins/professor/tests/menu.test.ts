@@ -17,7 +17,7 @@ const answer = (rows: MenuChat[] = MENU_ANSWER.rows, contract = 1): Run => ok(`$
 const refused = (line: string): Run => ({ exitCode: 1, stdout: '', stderr: `${line}\n` });
 const LIST = ['pfm', 'ls', '--menu'];
 const PANE = 'ui.render {"component":"Pane","requestId":"pfm-menu"}';
-const COMMAND = 'command.run {"command":"pfm"}';
+const KEY = 'ui.key {"component":"Prompt","key":"return"}';
 const LOGS = '/u/.local/state/professor/logs';
 
 /** Polls `met`, each turn after pending callbacks. */
@@ -29,7 +29,7 @@ async function until(what: string, met: () => boolean): Promise<void> {
   throw new Error(`never happened: ${what}`);
 }
 
-function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store = new Map<string, unknown>(), surfaces = ['terminal'], placed = { isPlaced: true } as Record<string, unknown> } = {}) {
+function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store = new Map<string, unknown>(), surfaces = ['terminal'], placed = { isPlaced: true } as Record<string, unknown>, refuse = '' } = {}) {
   const hooks = new Map<string, Hook>();
   const catches = new Map<string, Hook>();
   const runs: Array<{ argv: string[]; timeoutMs: number | undefined }> = [];
@@ -38,6 +38,9 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
   const closed: unknown[] = [];
   const redraws: string[] = [];
   const screen: string[] = [];
+  const registered: unknown[] = [];
+  const filled: unknown[] = [];
+  const prompt = { draft: '' as string | Error, reads: 0, wait: new AbortController(), late: false };
   const el = (type: string) => (props: Record<string, unknown>): Node => ({ type, props });
   const $ = {
     clock: { now: async () => MENU_AT },
@@ -50,7 +53,25 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
         return ok('');
       },
     },
-    fs: { stat: async (path: string) => { throw new Error(`$.fs.stat(${path}) failed: ENOENT`); }, read: async (path: string) => { throw new Error(`$.fs.read(${path}) failed: ENOENT`); } },
+    // The marketplace auto-update's stamp is there: a session start adds no row of its own.
+    fs: { exists: async () => true, stat: async (path: string) => { throw new Error(`$.fs.stat(${path}) failed: ENOENT`); }, read: async (path: string) => { throw new Error(`$.fs.read(${path}) failed: ENOENT`); } },
+    command: {
+      register: async (spec: { name: string }) => {
+        registered.push(spec);
+        if (refuse !== '') throw new Error(refuse);
+        return { command: spec.name, dispose: async () => {} };
+      },
+    },
+    prompt: {
+      read: async () => {
+        prompt.reads += 1;
+        // A read that outlasts the key's wait: the engine has let the key go on, so the hook's signal aborts.
+        if (prompt.late) prompt.wait.abort();
+        if (prompt.draft instanceof Error) throw prompt.draft;
+        return { text: prompt.draft, cursor: prompt.draft.length };
+      },
+      fill: async (args: unknown) => { filled.push(args); return { isFilled: true }; },
+    },
     store: { get: async (key: string) => store.get(key), set: async (key: string, value: unknown) => { store.set(key, JSON.parse(JSON.stringify(value))); return { isSet: true, version: 1 }; } },
     ui: {
       log: (text: string) => { screen.push(text); },
@@ -68,14 +89,30 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
   register(on as never, {} as never);
   const pane = (placement = 'full', surface = 'terminal') => ({ surface, component: 'Pane', requestId: 'pfm-menu', props: { placement, bodyColumns: 149, isFocused: true, scroll: { offset: 0, bodyRows: 20 } }, viewport: { rows: 53, columns: 82 } });
   const eng = {
-    runs, opened, closed, redraws, screen, store,
-    /** Runs `/pfm {args}` as the engine does: the hook, and its catch when it throws. */
-    command: async (args: string, origin: Record<string, unknown> = { kind: 'composer' }) => {
-      const e = { command: 'pfm', args, origin, presentation: { isFullscreen: true, columns: 149 } };
+    runs, opened, closed, redraws, screen, store, registered, filled, prompt,
+    /** Starts the session as the engine does. */
+    start: () => hooks.get('session.start')!($, { source: 'startup' }, async () => ({})),
+    /** Runs `/{name} {args}` as the engine does: the hook, and its catch when it throws. */
+    command: async (args: string, origin: Record<string, unknown> = { kind: 'composer' }, name = 'pfm') => {
+      const key = `command.run {"command":"${name}"}`;
+      const e = { command: name, args, origin, presentation: { isFullscreen: true, columns: 149 } };
       const passed: unknown[] = [];
-      const next = Object.assign(async (given: unknown) => { passed.push(given); return { text: 'the /pfm command ran' }; }, { called: false });
-      try { return { e, passed, result: await hooks.get(COMMAND)!($, e, next) }; } catch (error) {
-        return { e, passed, result: await catches.get(COMMAND)!($, e, Object.assign(next, { called: passed.length > 0, error: { kind: 'throw', message: (error as Error).message } })) };
+      const next = Object.assign(async (given: unknown) => { passed.push(given); return { text: `the /${name} command ran` }; }, { called: false });
+      try { return { e, passed, result: await hooks.get(key)!($, e, next) }; } catch (error) {
+        return { e, passed, result: await catches.get(key)!($, e, Object.assign(next, { called: passed.length > 0, error: { kind: 'throw', message: (error as Error).message } })) };
+      }
+    },
+    /** Presses Enter at the prompt over `draft`, bound to `action`: the hook, and its catch when it throws. */
+    enter: async (draft: string | Error, action: string | undefined = 'chat:submit', late = false) => {
+      prompt.draft = draft;
+      prompt.reads = 0;
+      prompt.wait = new AbortController();
+      prompt.late = late;
+      const e = { surface: 'terminal', component: 'Prompt', requestId: 'site:prompt', key: 'return', action };
+      const passed: unknown[] = [];
+      const next = Object.assign(async (given: unknown) => { passed.push(given); return { passedOn: true }; }, { called: false, signal: prompt.wait.signal });
+      try { return { e, passed, result: await hooks.get(KEY)!($, e, next) }; } catch (error) {
+        return { e, passed, result: await catches.get(KEY)!($, e, Object.assign(next, { called: passed.length > 0, error: { kind: 'throw', message: (error as Error).message } })) };
       }
     },
     /** The pane's drawing at a seat. */
@@ -142,10 +179,15 @@ describe('the /pfm command', () => {
     ]);
   });
 
-  it('opens the full-window menu for the person\'s bare /pfm, waits quietly on a first open, then draws pfm\'s answer', async () => {
+  it.each<[string, string, string]>([
+    ['the person\'s bare /pfm', 'pfm', '  '],
+    ['/chats, its arguments ignored', 'chats', 'ls --all'],
+  ])('opens the full-window menu for %s, waits quietly on a first open, then draws pfm\'s answer', async (_, name, args) => {
     let land!: (run: Run) => void;
     const eng = engine(() => new Promise<Run>((resolve) => { land = resolve; }));
-    expect((await eng.command('  ')).result).toEqual({});
+    await eng.start();
+    const ran = await eng.command(args, { kind: 'composer' }, name);
+    expect([ran.result, ran.passed]).toEqual([{}, []]);
     expect(eng.opened).toEqual([{ id: 'pfm-menu', title: 'chats', focus: true, closeOnEscape: true, placement: 'full' }]);
     const drawn = await eng.draw();
     expect([drawn.type, drawn.props.flexDirection, drawn.props.children[0].type]).toEqual(['Box', 'column', 'Client']);
@@ -161,6 +203,56 @@ describe('the /pfm command', () => {
     ]]);
     expect([after.here, after.start]).toEqual([keyOf(after, 'Stock sync'), keyOf(after, 'Invoice export')]);
     expect(eng.runs).toEqual([{ argv: LIST, timeoutMs: 8_000 }]);
+  });
+
+  it('registers /chats once at session start to run at once, and turns Enter on a bare /pfm draft into it, one read before deciding, no fill once the key went on', async () => {
+    const eng = engine(() => answer());
+    const early = await eng.enter('/pfm');
+    expect([early.passed[0] === early.e, early.result, eng.prompt.reads, eng.filled]).toEqual([true, { passedOn: true }, 0, []]);
+    await eng.start();
+    expect(eng.registered).toEqual([{ name: 'chats', description: 'Opens the chat menu at once, also while Claude works', immediate: true }]);
+    const rewritten = await eng.enter(' /pfm ');
+    expect([rewritten.passed[0] === rewritten.e, rewritten.result, eng.prompt.reads, eng.filled]).toEqual([true, { passedOn: true }, 1, [{ text: '/chats', mode: 'replace' }]]);
+    for (const [draft, action] of [['/pfm doctor', 'chat:submit'], ['/pfm', 'chat:newline']] as const) {
+      const kept = await eng.enter(draft, action);
+      expect([kept.passed[0] === kept.e, kept.result, eng.prompt.reads, eng.filled.length]).toEqual([true, { passedOn: true }, 1, 1]);
+    }
+    const thrown = await eng.enter(new Error('prompt is gone'));
+    expect([thrown.passed[0] === thrown.e, thrown.result, eng.filled.length]).toEqual([true, { passedOn: true }, 1]);
+    const late = await eng.enter('/pfm', 'chat:submit', true);
+    expect([late.passed[0] === late.e, late.result, eng.prompt.reads, eng.filled.length]).toEqual([true, { passedOn: true }, 1, 1]);
+    expect(await eng.rows()).toEqual([
+      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', level: 'warning', event: 'menu-key-failed', msg: 'professor: reading the draft at Enter failed (throw: prompt is gone); the key went on untouched', where: 'hooks/menu.ts#ui.key', session: HERE, detail: { kind: 'throw', error: 'prompt is gone' } } },
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'menu-key-late', msg: 'professor: reading the draft at Enter outlasted the key\'s wait; /pfm went on as typed', where: 'hooks/menu.ts#ui.key', session: HERE, detail: {} } },
+    ]);
+  });
+
+  it('logs one row when /chats is refused at session start, leaves Enter untouched and passes the person\'s own /chats on', async () => {
+    const eng = engine(() => answer(), { refuse: '"/chats" refused: it is the user\'s /chats' });
+    await eng.start();
+    const kept = await eng.enter('/pfm');
+    expect([kept.passed[0] === kept.e, kept.result, eng.prompt.reads, eng.filled]).toEqual([true, { passedOn: true }, 0, []]);
+    const own = await eng.command('', { kind: 'composer' }, 'chats');
+    expect([own.passed[0] === own.e, own.result, eng.opened]).toEqual([true, { text: 'the /chats command ran' }, []]);
+    expect(await eng.rows()).toEqual([
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'menu-command-refused', msg: 'professor: Claude Code refused the /chats command ("/chats" refused: it is the user\'s /chats); bare /pfm opens the chat menu once Claude is idle', where: 'hooks/menu.ts#session.start', session: HERE, detail: { error: '"/chats" refused: it is the user\'s /chats' } } },
+    ]);
+  });
+
+  it.each<[string, Parameters<typeof engine>[1], string, Array<Record<string, unknown>>]>([
+    ['in a session no terminal draws', { surfaces: ['desktop'] }, 'the chat menu opens only from the prompt of a chat drawn in a terminal', []],
+    ['when the engine cannot seat the pane', { placed: { isPlaced: false, reason: 'no fullscreen seat here' } }, 'the chat menu could not open: no fullscreen seat here', [
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'menu-not-placed', msg: 'professor: the engine did not seat the chat menu (no fullscreen seat here); /chats said so', where: 'hooks/menu.ts#command.run', session: HERE, detail: { reason: 'no fullscreen seat here' } } },
+    ]],
+    ['when the hook throws', { store: { get: () => { throw new Error('store is gone'); } } as never }, 'the chat menu could not open: throw: store is gone', [
+      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', level: 'warning', event: 'menu-open-failed', msg: 'professor: opening the chat menu failed (throw: store is gone); /chats said so', where: 'hooks/menu.ts#command.run', session: HERE, detail: { kind: 'throw', error: 'store is gone' } } },
+    ]],
+  ])('answers /chats in one line %s, as no command stands beneath it', async (_, options, text, rows) => {
+    const eng = engine(() => answer(), options);
+    await eng.start();
+    const ran = await eng.command('', { kind: 'composer' }, 'chats');
+    expect([ran.result, ran.passed, eng.runs]).toEqual([{ text }, [], []]);
+    expect(await eng.rows()).toEqual(rows);
   });
 
   it('paints a second open at once from the last answer, then asks pfm again', async () => {
@@ -400,7 +492,10 @@ describe('the chat menu\'s drawing thread', () => {
     const tree = draw(props, surface);
     expect([surface.timers.map((timer) => timer.ms), surface.posts, surface.state?.sel]).toEqual([[100, 4_000], [{ open: 1, list: true, act: null }], '']);
     const lines = (tree.props.children as Node[]).map((node) => (node.type === 'Box' ? `(${node.props.height} blank)` : text(node).trimEnd()));
-    expect(lines.slice(0, 5)).toEqual([` ⌕ type to search${' '.repeat(23)}8 chats · 1 working · 1 waiting for you`, '(1 blank)', ' waiting for you', ' ❯ ◆ Invoice export                              shop        codex      3p   2m', ' shop']);
+    expect(lines.slice(0, 5)).toEqual([
+      ` ⌕ type to search${' '.repeat(23)}8 chats · 1 working · 1 waiting for you`, '(1 blank)',
+      `   ● Stock sync${' '.repeat(34)}shop  here${' '.repeat(12)}29p   4m`, ' waiting for you', ' ❯ ◆ Invoice export                              shop        codex      3p   2m',
+    ]);
     draw(props, surface);
     expect(surface.timers.length).toBe(2);
   });
@@ -448,10 +543,10 @@ describe('the chat menu\'s drawing thread', () => {
     const surface = fakeSurface();
     draw(props, surface);
     draw({ ...props, wheel: 2 }, surface);
-    expect([surface.state?.sel, surface.state?.wheel]).toEqual([keyOf(props, 'Stock sync'), 2]);
-    surface.pointer({ type: 'down', x: 10, y: 3, button: 'left' });
+    expect([surface.state?.sel, surface.state?.wheel]).toEqual([keyOf(props, 'Echo cancellation notes'), 2]);
+    surface.pointer({ type: 'down', x: 10, y: 4, button: 'left' });
     expect(surface.state?.sel).toBe(keyOf(props, 'Invoice export'));
-    surface.pointer({ type: 'down', x: 10, y: 3, button: 'left' });
+    surface.pointer({ type: 'down', x: 10, y: 4, button: 'left' });
     expect(surface.posts.slice(1)).toEqual([{ open: 1, list: false, act: { n: 1, do: 'switch', key: keyOf(props, 'Invoice export'), engine: '' } }]);
   });
 });

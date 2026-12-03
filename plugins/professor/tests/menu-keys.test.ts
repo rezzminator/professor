@@ -34,37 +34,37 @@ describe('menu layout', () => {
 });
 
 describe('menu keys', () => {
-  // Rows in the order drawn: 1 waits; then shop 0 2(here) 3 4 5(new); then lab 6 7 8 9(new).
+  // Rows in the order drawn: 2 (here) on its own line; 1 waits; then shop 0 3 4 5(new); then lab 6 7 8 9(new).
   it.each<[string, Array<MenuKeyEvent | string>, string]>([
     ['starts on the chat waiting for its person', [], '1'],
     ['down moves', ['down'], '0'],
-    ['ctrl+n moves down', ['down', ctrl('n')], '2'],
+    ['ctrl+n moves down', ['down', ctrl('n')], '3'],
     ['up moves', ['down', 'down', 'up'], '0'],
     ['ctrl+p moves up', ['down', ctrl('p')], '1'],
-    ['up at the first row stays', ['up', 'up'], '1'],
+    ['up at the first row stays', ['up', 'up'], '2'],
     ['down at the last row stays', ['end', 'down'], '9'],
-    ['home goes to the first row', ['down', 'down', 'home'], '1'],
+    ['home goes to the first row', ['down', 'down', 'home'], '2'],
     ['end goes to the last row', ['end'], '9'],
   ])('%s', (_, keys, sel) => {
     expect(drive(keys).sel).toBe(sel);
   });
 
   it('moves a screen with pageup and pagedown and scrolls to keep the selection in view, a head with its first row', () => {
-    expect([drive(['pagedown'], FLEET, 8).sel, drive(['pagedown'], FLEET, 8).top]).toEqual(['5', 3]);
+    expect([drive(['pagedown'], FLEET, 8).sel, drive(['pagedown'], FLEET, 8).top]).toEqual(['6', 5]);
     expect([drive(['end'], FLEET, 8).sel, drive(['end'], FLEET, 8).top]).toEqual(['9', 8]);
     expect([drive(['end', 'pageup'], FLEET, 8).sel, drive(['end', 'pageup'], FLEET, 8).top]).toEqual(['4', 6]);
-    expect([drive(['end', 'home'], FLEET, 8).sel, drive(['end', 'home'], FLEET, 8).top]).toEqual(['1', 0]);
+    expect([drive(['end', 'home'], FLEET, 8).sel, drive(['end', 'home'], FLEET, 8).top]).toEqual(['2', 0]);
   });
 
   it.each<[string, Array<MenuKeyEvent | string>, { do: string; key: string; engine: string }]>([
     ['return switches to a live chat', ['down'], { do: 'switch', key: '0', engine: '' }],
     ['ctrl+j does the same', ['down', ctrl('j')], { do: 'switch', key: '0', engine: '' }],
-    ['return switches to a resumable chat', ['down', 'down', 'down', 'down'], { do: 'switch', key: '4', engine: '' }],
-    ['return on the calling chat closes the menu', ['down', 'down'], { do: 'close', key: '2', engine: '' }],
-    ['return on a new-chat row starts a Claude chat', ['down', 'down', 'down', 'down', 'down'], { do: 'new', key: '5', engine: 'c' }],
-    ['right picks the next engine', ['down', 'down', 'down', 'down', 'down', 'right'], { do: 'new', key: '5', engine: 'x' }],
-    ['right past the last engine wraps', ['down', 'down', 'down', 'down', 'down', 'right', 'right', 'right'], { do: 'new', key: '5', engine: 'c' }],
-    ['left picks the engine before', ['down', 'down', 'down', 'down', 'down', 'left'], { do: 'new', key: '5', engine: 'o' }],
+    ['return switches to a resumable chat', ['down', 'down', 'down'], { do: 'switch', key: '4', engine: '' }],
+    ['return on the calling chat closes the menu', ['up'], { do: 'close', key: '2', engine: '' }],
+    ['return on a new-chat row starts a Claude chat', ['down', 'down', 'down', 'down'], { do: 'new', key: '5', engine: 'c' }],
+    ['right picks the next engine', ['down', 'down', 'down', 'down', 'right'], { do: 'new', key: '5', engine: 'x' }],
+    ['right past the last engine wraps', ['down', 'down', 'down', 'down', 'right', 'right', 'right'], { do: 'new', key: '5', engine: 'c' }],
+    ['left picks the engine before', ['down', 'down', 'down', 'down', 'left'], { do: 'new', key: '5', engine: 'o' }],
     ['return on a hidden search result restores and switches to it', ['t', 'e', 's', 't'], { do: 'switch', key: 'e', engine: '' }],
   ])('%s', (_, keys, act) => {
     const sent = drive(keys.some((key) => typeof key !== 'string' && key.key === 'j') ? keys : [...keys, 'return']).post;
@@ -72,7 +72,7 @@ describe('menu keys', () => {
   });
 
   it('hides a resumable chat at once, a live one only at a second ctrl+k within 3 seconds, and restores a hidden one', () => {
-    expect(drive(['down', 'down', 'down', 'down', ctrl('k')]).post).toEqual({ open: 3, list: false, act: { n: 1, do: 'hide', key: '4', engine: '' } });
+    expect(drive(['down', 'down', 'down', ctrl('k')]).post).toEqual({ open: 3, list: false, act: { n: 1, do: 'hide', key: '4', engine: '' } });
     const armed = drive(['down', ctrl('k')]);
     expect([armed.post, armed.view.arm]).toEqual([null, { key: '0', until: NOW + MENU_ARM_MS }]);
     expect(drive([ctrl('k')], FLEET, 24, NOW + MENU_ARM_MS, armed.view).post).toEqual({ open: 3, list: false, act: { n: 1, do: 'hide', key: '0', engine: '' } });
@@ -82,7 +82,7 @@ describe('menu keys', () => {
   });
 
   it.each<[string, Array<MenuKeyEvent | string>, string]>([
-    ['the calling chat refuses ctrl+k in one line', ['down', 'down', ctrl('k')], 'this is the chat you are in: it cannot hide itself'],
+    ['the calling chat refuses ctrl+k in one line', ['up', ctrl('k')], 'this is the chat you are in: it cannot hide itself'],
     ['a new-chat row has nothing to hide', ['end', ctrl('k')], 'a new-chat row has no chat to hide'],
   ])('%s', (_, keys, text) => {
     const { post, view } = drive(keys);
@@ -125,7 +125,7 @@ describe('menu keys', () => {
   });
 
   it('keeps the selection on its chat across an answer, and at its place when the chat leaves the list', () => {
-    const { view } = drive(['down', 'down', 'down']);
+    const { view } = drive(['down', 'down']);
     const moved = { ...FLEET, rows: [FLEET.rows[6]!, ...FLEET.rows.filter((row) => row !== FLEET.rows[6])] };
     const gone = { ...FLEET, rows: FLEET.rows.filter((row) => row[0] !== '3') };
     expect([menuFrame(FLEET, view, 24).row?.[0], menuFrame(moved, view, 24).row?.[0], menuFrame(gone, view, 24).row?.[0]]).toEqual(['3', '3', '4']);
@@ -133,14 +133,14 @@ describe('menu keys', () => {
 });
 
 describe('menu pointer and wheel', () => {
-  // At 24 rows the list starts at row 2: row 2 is `waiting for you`, row 3 chat 1, row 5 chat 0.
+  // At 24 rows the list starts at row 2: row 2 is the calling chat 2, row 3 `waiting for you`, row 4 chat 1, row 6 chat 0.
   it.each<[string, { type: string; x: number; y: number; button?: string }, string, unknown]>([
-    ['a click on a row selects it', { type: 'down', x: 10, y: 5, button: 'left' }, '0', null],
-    ['a click on the selected row acts on it', { type: 'down', x: 10, y: 3, button: 'left' }, '1', { open: 3, list: false, act: { n: 1, do: 'switch', key: '1', engine: '' } }],
-    ['a click on a head does nothing', { type: 'down', x: 10, y: 2, button: 'left' }, '1', null],
+    ['a click on a row selects it', { type: 'down', x: 10, y: 6, button: 'left' }, '0', null],
+    ['a click on the selected row acts on it', { type: 'down', x: 10, y: 4, button: 'left' }, '1', { open: 3, list: false, act: { n: 1, do: 'switch', key: '1', engine: '' } }],
+    ['a click on a head does nothing', { type: 'down', x: 10, y: 3, button: 'left' }, '1', null],
     ['a click on the query line does nothing', { type: 'down', x: 10, y: 0, button: 'left' }, '1', null],
-    ['a right click does nothing', { type: 'down', x: 10, y: 5, button: 'right' }, '1', null],
-    ['a move does nothing', { type: 'move', x: 10, y: 5 }, '1', null],
+    ['a right click does nothing', { type: 'down', x: 10, y: 6, button: 'right' }, '1', null],
+    ['a move does nothing', { type: 'move', x: 10, y: 6 }, '1', null],
   ])('%s', (_, event, sel, post) => {
     const view = menuViewStart(FLEET);
     const step = menuPointer(view, event, menuFrame(FLEET, view, 24), NOW);
@@ -151,7 +151,7 @@ describe('menu pointer and wheel', () => {
     const view = menuViewStart(FLEET);
     const turned = { ...FLEET, wheel: 2 };
     const moved = menuWheel(view, menuFrame(turned, view, 24), NOW).view;
-    expect([menuFrame(turned, moved, 24).row?.[0], moved.wheel, menuWheel(moved, menuFrame(turned, moved, 24), NOW).view === moved]).toEqual(['2', 2, true]);
+    expect([menuFrame(turned, moved, 24).row?.[0], moved.wheel, menuWheel(moved, menuFrame(turned, moved, 24), NOW).view === moved]).toEqual(['3', 2, true]);
     const back = { ...FLEET, wheel: 1 };
     expect(menuFrame(back, menuWheel(moved, menuFrame(back, moved, 24), NOW).view, 24).row?.[0]).toBe('0');
   });
@@ -189,7 +189,7 @@ describe('menu refresh', () => {
     expect(menuRefreshStep(paused, FLEET, 400_000)).toEqual({ view: paused, post: null });
     const keyed = menuKey(paused, { key: 'down' }, menuFrame(FLEET, paused, 24), 400_000);
     const entered = menuKey(paused, { key: 'return' }, menuFrame(FLEET, paused, 24), 400_000);
-    const clicked = menuPointer(paused, { type: 'down', x: 10, y: 5, button: 'left' }, menuFrame(FLEET, paused, 24), 400_000);
+    const clicked = menuPointer(paused, { type: 'down', x: 10, y: 6, button: 'left' }, menuFrame(FLEET, paused, 24), 400_000);
     const turned = { ...FLEET, wheel: 1 };
     const wheeled = menuWheel(paused, menuFrame(turned, paused, 24), 400_000);
     expect([keyed, entered, clicked, wheeled].map((step) => [step.post, step.view.paused, step.view.asked, step.view.input])).toEqual([

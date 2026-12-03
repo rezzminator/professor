@@ -71,10 +71,13 @@ describe('menu fuzzy match', () => {
 });
 
 describe('menu list', () => {
-  it('groups pfm order by project with no query, the chat waiting for its person lifted first, hidden chats left out', () => {
-    expect(text(menuList(FLEET, ''))).toEqual([
+  it('puts the calling chat first with no query, its project in the column, then groups pfm order by project, the chat waiting for its person lifted first, hidden chats left out', () => {
+    const list = menuList(FLEET, '');
+    expect(list.lines[0]).toEqual({ kind: 'row', row: FLEET.rows[2], name: [], project: [], projectAt: 'column' });
+    expect(text(list)).toEqual([
+      '2 Stock sync []',
       '# waiting for you', '1 Invoice export []',
-      '# shop', '0 Checkout retry design []', '2 Stock sync []', '3 Echo cancellation notes []', '4 Old pricing notes []', '5 new chat []',
+      '# shop', '0 Checkout retry design []', '3 Echo cancellation notes []', '4 Old pricing notes []', '5 new chat []',
       '# lab', '6 Benchmark the importer []', '7 Echo server rewrite []', '8  []', '9 new chat []',
     ]);
   });
@@ -135,14 +138,14 @@ describe('menu list', () => {
     const twin: MenuChat = { ...PLAIN[3]!, id: uid(40), kind: 'hidden', state: '', prompts: 2, hiddenAt: MENU_AT - M };
     const rows = [...PLAIN.slice(0, 3), { ...gone, kind: 'hidden' as const, state: '' as const, hiddenAt: MENU_AT }, twin];
     const props = menuProps({ open: 1, seat: 'full', answer: { at: MENU_AT, hiddenWindowDays: 7, rows }, failure: '', hereId: HERE, switchedFrom: '', hiddenHere: new Map([[uid(4), { chat: gone, after: uid(3) }]]), outcome: null, busy: '', acked: 0, wheel: 0, listed: 1 }, new MenuKeys());
-    expect(text(menuList(props, ''))).toEqual(['# waiting for you', '1 Invoice export []', '# shop', '0 Checkout retry design []', '2 Stock sync []', '3 Echo cancellation notes []']);
+    expect(text(menuList(props, ''))).toEqual(['2 Stock sync []', '# waiting for you', '1 Invoice export []', '# shop', '0 Checkout retry design []', '3 Echo cancellation notes []']);
     const list = menuList(props, 'canc');
     expect([text(list), list.found, list.hidden]).toEqual([['3 Echo cancellation notes [5,6,7,8]', '# hidden in the last 7 days', '4 Echo cancellation notes [5,6,7,8]'], 0, 2]);
     const unmatched = menuList(props, 'stock');
     expect([text(unmatched), unmatched.found, unmatched.hidden]).toEqual([['2 Stock sync [0,1,2,3,4]', '3 Echo cancellation notes []'], 1, 1]);
     // Hidden while it waited on its person: it stays in the first group.
     const waited = menuProps({ open: 1, seat: 'full', answer: { at: MENU_AT, hiddenWindowDays: 7, rows: [PLAIN[0]!, { ...PLAIN[1]!, kind: 'hidden', state: '', hiddenAt: MENU_AT }, PLAIN[2]!] }, failure: '', hereId: HERE, switchedFrom: '', hiddenHere: new Map([[uid(2), { chat: PLAIN[1]!, after: uid(1) }]]), outcome: null, busy: '', acked: 0, wheel: 0, listed: 1 }, new MenuKeys());
-    expect(text(menuList(waited, ''))).toEqual(['# waiting for you', '1 Invoice export []', '# shop', '0 Checkout retry design []', '2 Stock sync []']);
+    expect(text(menuList(waited, ''))).toEqual(['2 Stock sync []', '# waiting for you', '1 Invoice export []', '# shop', '0 Checkout retry design []']);
   });
 
   it.each<[string, string, MenuChat[], string[]]>([
@@ -181,17 +184,34 @@ describe('menu list', () => {
     expect([text(list), list.found]).toEqual([['1 Proxy notes [0,1,2,3,4]', '0 proxy NOTES [0,1,2,3,4]'], 3]);
   });
 
-  it('names the project of a chat lifted out of it, and draws the projects holding nothing but their new-chat row under one line per run of them', () => {
-    const fresh = (project: string, at: number): MenuChat => ({ ...PLAIN[5 + at]!, project, cwd: `/srv/${project}` });
-    const rows = [PLAIN[1]!, PLAIN[5]!, PLAIN[8]!, PLAIN[11]!, fresh('alpha', 0), fresh('alpha', 1), fresh('beta', 0), chatOf(60, 'resume', 'Nightly report', D, 'ops'), fresh('gamma', 2)];
-    const props = propsOf(rows);
-    expect(menuList(props, '').lines.map((line) => (line.kind === 'row' ? `${line.row[4]} · ${props.projects[line.row[3]]} · ${line.projectAt}` : `# ${line.text}`))).toEqual([
+  const fresh = (project: string, at: number): MenuChat => ({ ...PLAIN[5 + at]!, project, cwd: `/srv/${project}` });
+  it.each<[string, MenuChat[], string[]]>([
+    ['with no calling chat among the rows, no line before the first group', [PLAIN[1]!, PLAIN[5]!, PLAIN[8]!, PLAIN[11]!, fresh('alpha', 0), fresh('alpha', 1), fresh('beta', 0), chatOf(60, 'resume', 'Nightly report', D, 'ops'), fresh('gamma', 2)], [
       '# waiting for you', 'Invoice export · shop · column',
       '# new chat in', 'new chat · shop · label',
       '# lab', 'Benchmark the importer · lab · head', 'new chat · lab · head',
       '# new chat in', 'new chat · alpha · label', 'new chat · beta · label',
       '# ops', 'Nightly report · ops · head',
       '# new chat in', 'new chat · gamma · label',
-    ]);
+    ]],
+    ['with the calling chat its project\'s only chat, that project left with its new-chat row', [PLAIN[2]!, PLAIN[5]!, PLAIN[8]!, PLAIN[11]!], [
+      'Stock sync · shop · column',
+      '# new chat in', 'new chat · shop · label',
+      '# lab', 'Benchmark the importer · lab · head', 'new chat · lab · head',
+    ]],
+    ['with the calling chat waiting for its person, listed once, first', [PLAIN[1]!, { ...PLAIN[2]!, state: 'blocked' }, PLAIN[5]!, PLAIN[8]!], [
+      'Stock sync · shop · column',
+      '# waiting for you', 'Invoice export · shop · column',
+      '# new chat in', 'new chat · shop · label',
+      '# lab', 'Benchmark the importer · lab · head',
+    ]],
+    ['with the calling chat hidden, the list as without it', [PLAIN[1]!, { ...PLAIN[2]!, kind: 'hidden', state: '', hiddenAt: MENU_AT - M }, PLAIN[5]!, PLAIN[8]!], [
+      '# waiting for you', 'Invoice export · shop · column',
+      '# new chat in', 'new chat · shop · label',
+      '# lab', 'Benchmark the importer · lab · head',
+    ]],
+  ])('names the project of a chat lifted out of it, and draws the projects holding nothing but their new-chat row under one line per run of them, %s', (_, rows, lines) => {
+    const props = propsOf(rows);
+    expect(menuList(props, '').lines.map((line) => (line.kind === 'row' ? `${line.row[4]} · ${props.projects[line.row[3]]} · ${line.projectAt}` : `# ${line.text}`))).toEqual(lines);
   });
 });

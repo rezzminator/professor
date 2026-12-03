@@ -37,7 +37,7 @@ Every call re-sends the whole context (§ Orchestration), so a call carries all 
 
 Work starts at the default tier and moves only for a reason below; when two tiers fit, take the cheaper.
 
-- light: a result checked by reading it against its source: fetch, search, extract verbatim, classify, summarize large output (never clinical text: a dropped transcript detail is a clinical cost), run named commands, apply an edit the brief fixes line by line.
+- light: a result checked by reading it against its source: fetch, search, extract verbatim, classify, summarize large output, run named commands, apply an edit the brief fixes line by line.
 - default: everything else: build from a settled spec or an existing pattern, debug, test, write docs, research.
 - judgment: an open decision others build on: a design with trade-offs, a contract, schema or prompt, a cause the default tier failed to find.
 - apex: the user's say.

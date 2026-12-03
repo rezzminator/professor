@@ -123,7 +123,7 @@ internal/hookentry/herdr_seat.go 415
 internal/hookentry/herdr_settle.go 408
 internal/hookentry/herdr_shell.go 520
 internal/hookentry/herdr_state.go 796
-internal/hookentry/herdr_watch.go 624
+internal/hookentry/herdr_watch.go 533
 internal/hookentry/launch.go 512
 internal/hookentry/pcm_guard.go 702
 internal/hookentry/pcm_guard_code.go 582

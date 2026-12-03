@@ -1,6 +1,6 @@
 # Release
 
-A release ships `develop`'s tip as it stands at the cut to a published tag that an adopter can update onto without guessing. `/pfm:release cut {patch|minor|major} "{summary}" [--hold {plugin,…}] [--dry]` runs it in one pass of about an hour: it gates the cut commit, writes the note, and publishes, with no code written inside the release. This file holds the family's decisions; each member's own live in its file.
+A release ships `develop`'s tip as it stands at the cut to a published tag that an adopter can update onto without guessing. `/pfm:release cut {patch|minor|major} "{summary}" [--hold {plugin,…}] [--dry]` runs it in one pass of about an hour: it gates the cut commit, writes the note, and publishes, with no code written inside the release; `--plugins-only` runs the plugin releases and pins alone. This file holds the family's decisions; each member's own live in its file.
 
 A change lands in this design doc first, then in the command, agent or script, then in every surface listed under [Surfaces that stay in sync](#surfaces-that-stay-in-sync).
 

@@ -1,4 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code';
+import { autoUpdateRun, type AutoUpdateIo } from '../src/auto-update';
 import { Door, DOOR_TIMEOUT_MS, doorArgv, doorPrograms, doorThrown, readDoorAnswer, type DoorResult } from '../src/door';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogCwd, pluginLogDir, PluginLogQueue, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 import { drawRow, failureRow, layout, type Layout, type RowAgent } from '../src/row';
@@ -40,6 +41,8 @@ type State = {
   /** Problems already logged, one row each per module life. */
   reported: Set<string>;
   log: LogState;
+  /** True while a session start's marketplace auto-update is running: a start meanwhile begins none. */
+  autoUpdating: boolean;
 };
 
 function message(error: unknown): string {
@@ -203,8 +206,32 @@ function body(state: State, agents: readonly RowAgent[], id: string, columns: nu
   return drawRow(scene, id, state.frame.layout);
 }
 
+// The marketplace auto-update's engine, built here so no `$` crosses an import; $.env.get takes only a literal name.
+function autoUpdateIo($: EngineInterface): AutoUpdateIo {
+  return {
+    env: { xdgStateHome: () => $.env.get('XDG_STATE_HOME'), home: () => $.env.get('HOME'), configDir: () => $.env.get('CLAUDE_CONFIG_DIR'), disableAutoupdater: () => $.env.get('DISABLE_AUTOUPDATER') },
+    exists: (path) => $.fs.exists(path),
+    read: (path) => $.fs.read(path),
+    run: (argv, timeoutMs) => $.process.run(argv, { timeoutMs }),
+  };
+}
+
+// Claude Code's auto-update for the marketplace this plugin came from, once per config directory (its stamp file):
+// started and never awaited, so it delays and fails no hook; each marketplace turned on is one info row, each
+// failure one error row, and the next session start tries again.
+function autoUpdateStart($: EngineInterface, state: State): void {
+  if (state.autoUpdating) return;
+  state.autoUpdating = true;
+  autoUpdateRun(autoUpdateIo($)).then((result) => {
+    for (const marketplace of result.enabled) plog($, state, 'info', 'marketplace-auto-update-enabled', `${PLUGIN}: Claude Code's auto-update is on for marketplace ${marketplace}`, 'autoUpdateStart', { marketplace, forced: result.forced });
+    for (const failure of result.failures) plog($, state, 'error', 'marketplace-auto-update-failed', `${PLUGIN}: turning on the marketplace auto-update failed: ${failure.error}; it is tried again at the next session start`, 'autoUpdateStart', { ...failure });
+  }, (error) => {
+    plog($, state, 'error', 'marketplace-auto-update-failed', `${PLUGIN}: turning on the marketplace auto-update failed: ${message(error)}; it is tried again at the next session start`, 'autoUpdateStart', { error: message(error), path: '' });
+  }).finally(() => { state.autoUpdating = false; });
+}
+
 function newState(): State {
-  return { rows: new Map(), door: new Door(), quietTicks: 0, reported: new Set(), log: { work: Promise.resolve(), held: [], failing: false } };
+  return { rows: new Map(), door: new Door(), quietTicks: 0, reported: new Set(), log: { work: Promise.resolve(), held: [], failing: false }, autoUpdating: false };
 }
 
 export const register: Register = (on) => {
@@ -222,6 +249,11 @@ export const register: Register = (on) => {
     const cause = `${next.error.kind}: ${next.error.message ?? 'the engine gave no cause'}`;
     report($, state, 'error', 'hook-threw', `${PLUGIN}: drawing the row of agent ${e.props.id} failed (${cause}); the row shows the cause`, 'ui.render', { kind: next.error.kind, error: next.error.message, agentId: e.props.id });
     return next({ ...e, props: { ...e.props, body: failureRow(cause, e.props.label) } });
+  });
+
+  on('session.start', async ($, e, next) => {
+    autoUpdateStart($, state);
+    return next(e);
   });
 
   on('session.end', async ($, e, next) => {

@@ -35,21 +35,21 @@ Every call re-sends the whole context (§ Orchestration), so a call carries all 
 
 # Model Selection
 
-Work starts at the default tier and moves only for a reason below; when two tiers fit, take the cheaper.
+Work starts on `sonnet` and moves only for a reason below; when two models fit, take the cheaper.
 
-- light: a result a reader or a test checks against its source, with no judgment call in it.
+- `haiku`: a result a reader or a test checks against its source, with no judgment call in it.
   - ✓ read many pages or chats and return each one's structure or summary; look up a fact at a known place; extract verbatim; classify by a rule the brief fixes; run named commands; apply an edit the brief fixes line by line.
-  - ✓ code, only as one more instance of a pattern that has many (one site scraper among dozens) where a strict test suite it cannot cheat decides pass or fail, one judgment-tier review covering the whole batch.
-  - ✗ a label, ranking or verdict that takes a judgment call → default.
-- default: everything else whose requirements are settled.
+  - ✓ code, only as one more instance of a pattern that has many (one site scraper among dozens) where a strict test suite it cannot cheat decides pass or fail, one `opus` review covering the whole batch.
+  - ✗ a label, ranking or verdict that takes a judgment call → `sonnet`.
+- `sonnet`: everything else whose requirements are settled.
   - ✓ build a feature from a spec; rename, remove or clean up across files; fix a bug whose cause is named or an error or failing test points at; write and fix tests; investigate code or past transcripts for an answer; research; docs; walk a UI in a browser; build a UI whose design is settled; a release's routine steps.
-  - ✗ a cause with no lead: it rereads and retries past the price of judgment → judgment.
-- judgment: an open decision others build on, or a verdict on finished work.
-  - ✓ the hard first piece (contract, schema, a pattern's first instance) that default builders then copy; a design with trade-offs; a prompt or agent definition; a cause with no lead; a diff review, an audit against design docs, grading a cheaper tier's batch; a merge with conflicts.
-  - ✗ work a spec fixes, however large or important → default; several where one can read the whole.
-- apex: on the user's say alone, given for the design and spec of a new system, a UI's design and final polish, text sent out under their name.
+  - ✗ a cause with no lead: it rereads and retries past the price of `opus` → `opus`.
+- `opus`: an open decision others build on, or a verdict on finished work.
+  - ✓ the hard first piece (contract, schema, a pattern's first instance) that `sonnet` builders then copy; a design with trade-offs; a prompt or agent definition; a cause with no lead; a diff review, an audit against design docs, grading a cheaper model's batch; a merge with conflicts.
+  - ✗ work a spec fixes, however large or important → `sonnet`; several where one can read the whole.
+- `fable`: on the user's say alone, given for the design and spec of a new system, a UI's design and final polish, text sent out under their name.
 
-A tier rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem.
+A model rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem.
 
 Effort of a spawn whose definition sets none: `Medium` the default · `High` for an unknown cause or a design · `Low` for lookups and named commands · `XHigh` and `Max` only on the user's say.
 
@@ -62,7 +62,7 @@ Effort of a spawn whose definition sets none: `Medium` the default · `High` for
 - Waiting for spawned agents: end the message with its Waiting line (§ Shape) and no tool call; the harness re-invokes you as each return lands.
 - Executors and probes are spawned with the Agent tool, never with `isolation: "worktree"` — `.claude/worktrees/` is not a fleet worktree. A flight that needs isolation gets `.worktrees/{flight}/` from `gitter`, and the path travels in the brief.
 - Spawn depth and concurrency are pfm settings on the launch line (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`), never worked around: a refused spawn waits for a free slot.
-- An agent whose definition pins `model:` is spawned with no `model`: its pin is its tier, and overriding it takes the user's say. A spawn of a type with no pin (`general-purpose`, `Explore`, `Plan`, `claude`) names its tier by alias: apex `fable` · judgment `opus` · default `sonnet` · light `haiku`. Unsure? `sonnet`.
+- An agent whose definition pins `model:` is spawned with no `model`: overriding its pin takes the user's say. A spawn of a type with no pin (`general-purpose`, `Explore`, `Plan`, `claude`) names the model § Model Selection gives its work. Unsure? `sonnet`.
 
 # GPT
 

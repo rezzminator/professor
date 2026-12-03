@@ -3,6 +3,7 @@
 package harness
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"strings"
@@ -62,6 +63,26 @@ func TestTerminalShowsWhatTheOwnerSees(t *testing.T) {
 			}), 0, bashHooks(t))
 		})
 	}
+}
+
+// A synchronized update reaches the screen whole: while its writer has drawn only the first half, the
+// terminal's bytes hold that half and the screen does not show it.
+func TestTheScreenShowsNoUpdateHalfDrawn(t *testing.T) {
+	Run(t, Do("root", func(c *Ctx, in int) int {
+		term := c.Terminal("sh")
+		term.WaitFor("READY$")
+		// Each half is spelled in two parts, so the echoed command line holds neither whole.
+		term.Type(`printf '\033[?2026h%s-half ' first; read -r _; printf '%s-half\033[?2026l\n' second` + "\r")
+		c.Poll("the update's first half printed", func() (bool, string) {
+			return bytes.Contains(term.Raw(), []byte("first-half")), term.Screen()
+		})
+		if screen := term.Screen(); strings.Contains(screen, "first-half") {
+			c.Failf("the screen shows an update its writer has not ended:\n%s", framed(screen))
+		}
+		term.Press(Enter) // echoed inside the update, so the second half starts a line
+		term.WaitFor("first-half\nsecond-half\nREADY$")
+		return in
+	}), 0, bashHooks(t))
 }
 
 func TestTypeDrawnSendsEachPieceOnceTheLastIsDrawn(t *testing.T) {

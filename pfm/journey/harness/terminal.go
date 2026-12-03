@@ -146,7 +146,7 @@ func (t *Terminal) WaitScreen(what string, cond func(screen string) bool) {
 // Resize changes the terminal's size; the child sees SIGWINCH.
 func (t *Terminal) Resize(cols, rows int) {
 	t.c.t.Helper()
-	t.s.emu.Resize(cols, rows)
+	t.s.resize(cols, rows)
 	conn, err := t.s.master.SyscallConn()
 	if err == nil {
 		size := &unix.Winsize{Row: uint16(rows), Col: uint16(cols)}

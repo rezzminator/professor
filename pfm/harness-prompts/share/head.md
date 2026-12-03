@@ -37,10 +37,17 @@ Every call re-sends the whole context (§ Orchestration), so a call carries all 
 
 Work starts at the default tier and moves only for a reason below; when two tiers fit, take the cheaper.
 
-- light: a result checked by reading it against its source: fetch, search, extract verbatim, classify, summarize large output, run named commands, apply an edit the brief fixes line by line.
-- default: everything else: build from a settled spec or an existing pattern, debug, test, write docs, research.
-- judgment: an open decision others build on: a design with trade-offs, a contract, schema or prompt, a cause the default tier failed to find.
-- apex: the user's say.
+- light: a result a reader or a test checks against its source, with no judgment call in it.
+  - ✓ read many pages or chats and return each one's structure or summary; look up a fact at a known place; extract verbatim; classify by a rule the brief fixes; run named commands; apply an edit the brief fixes line by line.
+  - ✓ code, only as one more instance of a pattern that has many (one site scraper among dozens) where a strict test suite it cannot cheat decides pass or fail, one judgment-tier review covering the whole batch.
+  - ✗ a label, ranking or verdict that takes a judgment call → default.
+- default: everything else whose requirements are settled.
+  - ✓ build a feature from a spec; rename, remove or clean up across files; fix a bug whose cause is named or an error or failing test points at; write and fix tests; investigate code or past transcripts for an answer; research; docs; walk a UI in a browser; build a UI whose design is settled; a release's routine steps.
+  - ✗ a cause with no lead: it rereads and retries past the price of judgment → judgment.
+- judgment: an open decision others build on, or a verdict on finished work.
+  - ✓ the hard first piece (contract, schema, a pattern's first instance) that default builders then copy; a design with trade-offs; a prompt or agent definition; a cause with no lead; a diff review, an audit against design docs, grading a cheaper tier's batch; a merge with conflicts.
+  - ✗ work a spec fixes, however large or important → default; several where one can read the whole.
+- apex: on the user's say alone, given for the design and spec of a new system, a UI's design and final polish, text sent out under their name.
 
 A tier rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem.
 

@@ -46,32 +46,22 @@ func withEmbedded(t *testing.T, content []byte) {
 	t.Cleanup(func() { embeddedJSON = saved })
 }
 
-// cloneHome is a home whose install record names a clone holding fileContent
-// at FileRel (no file when fileContent is nil). It returns the home and the
-// clone file path.
-func cloneHome(t *testing.T, fileContent []byte) (string, string) {
+// stateHome is a home whose state file holds fileContent. It returns the home
+// and the state file path.
+func stateHome(t *testing.T, fileContent []byte) (string, string) {
 	t.Helper()
-	home, clone := t.TempDir(), t.TempDir()
-	file := filepath.Join(clone, filepath.FromSlash(FileRel))
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+	home := t.TempDir()
+	file := paths.PricesStatePath(home)
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if fileContent != nil {
-		if err := os.WriteFile(file, fileContent, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
+	if err := os.WriteFile(file, fileContent, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	resolved, err := CloneFile(home)
-	if err != nil {
-		t.Fatalf("CloneFile: %v", err)
-	}
-	return home, resolved
+	return home, file
 }
 
-func TestLoadServesTheNewerOfTheCloneFileAndTheEmbeddedCopy(t *testing.T) {
+func TestLoadServesTheNewerOfTheStateFileAndTheEmbeddedCopy(t *testing.T) {
 	withEmbedded(t, tableAt("2026-10-07T00:00:00Z"))
 	for _, tc := range []struct {
 		name, fileAt, from string
@@ -81,7 +71,7 @@ func TestLoadServesTheNewerOfTheCloneFileAndTheEmbeddedCopy(t *testing.T) {
 		{"tie", "2026-10-07T00:00:00Z", FromFile},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home, file := cloneHome(t, tableAt(tc.fileAt))
+			home, file := stateHome(t, tableAt(tc.fileAt))
 			prices, err := LoadPrices(home, "")
 			if err != nil {
 				t.Fatalf("LoadPrices: %v", err)
@@ -93,7 +83,7 @@ func TestLoadServesTheNewerOfTheCloneFileAndTheEmbeddedCopy(t *testing.T) {
 			published, err := LoadPublished(home)
 			if err != nil || published.FileTable == nil || published.FileTable.FetchedAt != tc.fileAt ||
 				!bytes.Equal(published.FileBytes, tableAt(tc.fileAt)) {
-				t.Fatalf("LoadPublished clone file = %+v, err %v", published.FileTable, err)
+				t.Fatalf("LoadPublished state file = %+v, err %v", published.FileTable, err)
 			}
 			for _, row := range prices.Rows {
 				if row.Source != SourcePublished {
@@ -104,7 +94,7 @@ func TestLoadServesTheNewerOfTheCloneFileAndTheEmbeddedCopy(t *testing.T) {
 	}
 }
 
-func TestLoadWithoutACloneRecordServesTheEmbeddedCopy(t *testing.T) {
+func TestLoadWithoutAStateFileServesTheEmbeddedCopy(t *testing.T) {
 	withEmbedded(t, tableAt("2026-10-07T00:00:00Z"))
 	prices, err := LoadPrices(t.TempDir(), "")
 	if err != nil {
@@ -116,22 +106,17 @@ func TestLoadWithoutACloneRecordServesTheEmbeddedCopy(t *testing.T) {
 	}
 }
 
-func TestLoadReportsAnUnusableCloneRecordOrFile(t *testing.T) {
+func TestLoadReportsAnUnusableStateFile(t *testing.T) {
 	withEmbedded(t, tableAt("2026-10-07T00:00:00Z"))
-	invalidHome, invalidFile := cloneHome(t, []byte(`{"version":1,"rows":[]}`))
-	missingHome, missingFile := cloneHome(t, nil)
-	staleHome := t.TempDir()
-	if err := os.MkdirAll(filepath.Dir(paths.SourceRepoPath(staleHome)), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	gone := filepath.Join(t.TempDir(), "gone")
-	if err := os.WriteFile(paths.SourceRepoPath(staleHome), []byte(gone+"\n"), 0o600); err != nil {
+	invalidHome, invalidFile := stateHome(t, []byte(`{"version":1,"rows":[]}`))
+	unreadableHome := t.TempDir()
+	unreadableFile := paths.PricesStatePath(unreadableHome)
+	if err := os.MkdirAll(filepath.Join(unreadableFile, "occupied"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, home, file, want string }{
-		{"invalid file", invalidHome, invalidFile, "embedded · prices {file}: version must be 2, got 1"},
-		{"missing file", missingHome, missingFile, "embedded · read clone prices: open {file}: no such file or directory"},
-		{"clone gone", staleHome, gone, "embedded · clone record: inspect recorded source repository {file}: recorded source repository is unusable: stat {file}: no such file or directory"},
+		{"invalid file", invalidHome, invalidFile, "embedded · {file} · prices {file}: version must be 2, got 1"},
+		{"unreadable file", unreadableHome, unreadableFile, "embedded · {file} · read refreshed prices: read {file}: is a directory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prices, err := LoadPrices(tc.home, "")
@@ -139,7 +124,7 @@ func TestLoadReportsAnUnusableCloneRecordOrFile(t *testing.T) {
 				t.Fatalf("LoadPrices: %v", err)
 			}
 			if got := strings.NewReplacer(tc.file, "{file}", tc.home, "{home}").
-				Replace(fmt.Sprintf("%s · %v", prices.From, prices.FileError)); got != tc.want {
+				Replace(fmt.Sprintf("%s · %s · %v", prices.From, prices.File, prices.FileError)); got != tc.want {
 				t.Fatalf("LoadPrices = %q, want %q", got, tc.want)
 			}
 		})
@@ -229,29 +214,33 @@ func TestWriteFileReplacesThePathWithCanonicalBytesMode0644(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "prices.json")
-	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	content, err := WriteFile(path, table)
-	if err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
 	want, err := Encode(table)
 	if err != nil {
 		t.Fatal(err)
 	}
-	onDisk, err := os.ReadFile(path)
-	if err != nil {
+	replaced := filepath.Join(t.TempDir(), "prices.json")
+	if err := os.WriteFile(replaced, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(content, want) || !bytes.Equal(onDisk, want) || info.Mode().Perm() != 0o644 {
-		t.Fatalf("WriteFile: returned==canonical %v, disk==canonical %v, mode %v; want both and 0644",
-			bytes.Equal(content, want), bytes.Equal(onDisk, want), info.Mode().Perm())
+	// A home whose state directory does not exist yet gets it made.
+	created := filepath.Join(t.TempDir(), "state", "pfm", "prices.json")
+	for _, path := range []string{replaced, created} {
+		content, err := WriteFile(path, table)
+		if err != nil {
+			t.Fatalf("WriteFile(%s): %v", path, err)
+		}
+		onDisk, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(content, want) || !bytes.Equal(onDisk, want) || info.Mode().Perm() != 0o644 {
+			t.Fatalf("WriteFile(%s): returned==canonical %v, disk==canonical %v, mode %v; want both and 0644",
+				path, bytes.Equal(content, want), bytes.Equal(onDisk, want), info.Mode().Perm())
+		}
 	}
 }
 

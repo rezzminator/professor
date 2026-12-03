@@ -54,9 +54,9 @@ const (
 )
 
 // LoadServedPrices is the machine's served price table (pricing.LoadPrices:
-// the clone file or the embedded copy, the override beside pfmConfigPath
+// the state file or the embedded copy, the override beside pfmConfigPath
 // merged), never fetched. A table that cannot load is nil — every dollar then
-// renders "$?" — and its cause goes to stderr under who, as does a clone file
+// renders "$?" — and its cause goes to stderr under who, as does a state file
 // the embedded copy stood in for. An override that cannot be used is no reason
 // to lose the table: the published one prices, and the override's cause goes
 // to stderr.
@@ -72,7 +72,7 @@ func LoadServedPrices(home, pfmConfigPath string, stderr io.Writer, who string) 
 	if table.FileError != nil {
 		fmt.Fprintf(
 			stderr,
-			"%s: clone prices unusable, pricing from the %s table: %v\n",
+			"%s: refreshed prices unusable, pricing from the %s table: %v\n",
 			who,
 			table.From,
 			table.FileError,

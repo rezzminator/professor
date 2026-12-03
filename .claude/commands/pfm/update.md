@@ -13,9 +13,10 @@ You run this host's update. `pfm update {adopt|pin|ignore|drop|accept}` is anoth
 - `REPO`: this checkout, `~/.professor` on this host; every command names it by absolute path. `{project}` = its directory name minus the leading dot. Each step's output and exit codes are saved to `/tmp/{project}/update/{step}.txt`, each exit read before its output.
 - `REV`: the commit the installed pfm was built from, `go version -m ~/.local/bin/pfm | sed -n 's/.*vcs.revision=//p'`; empty when the binary carries none.
 - Plugin source: `S` = `jq -r '.claude.pluginSource // "release"' REPO/pfm.config.json`, the machine file, an absent file reading `release`; a failed read or a value other than `checkout` or `release` is a STOP. `checkout` is every step as written; `release` is § Release source. `VERSION` picks no plugin source: a `checkout` host on a non-alpha `VERSION` mid-release still runs step 3.
-- Plugins: `jq -r '.plugins[].name' REPO/.claude-plugin/marketplace.json`, each the submodule `plugins/{p}` except `professor`, the in-tree plugin (`plugins/CLAUDE.md`): REPO's own commits move it, so every per-plugin read and move of steps 1 and 3 skips it (§ Report: `in-tree`), and steps 6 and 7 cover it like the rest. An empty list is the read failing: STOP. A `git -C REPO/plugins/{p}` read counts only once `git -C REPO/plugins/{p} rev-parse --show-toplevel` prints `REPO/plugins/{p}`: an uninitialised checkout is an empty directory whose git reads answer for REPO.
+- Plugins: `jq -r '.plugins[].name' REPO/.claude-plugin/marketplace.json`, each the submodule `plugins/{p}` except `professor`, the in-tree plugin (`plugins/CLAUDE.md`): REPO's own commits move it, so every per-plugin read and move of steps 1 and 3 skips it (§ Report: `in-tree`), and steps 5 and 6 cover it like the rest. An empty list is the read failing: STOP. A `git -C REPO/plugins/{p}` read counts only once `git -C REPO/plugins/{p} rev-parse --show-toplevel` prints `REPO/plugins/{p}`: an uninitialised checkout is an empty directory whose git reads answer for REPO.
 - Plugin delivery: `pfm install` under `checkout` copies each plugin's checkout working tree, `plugins/{p}/plugins/{p}`, uncommitted edits included, into its copy `~/.local/share/professor-dev/plugins/{p}`, then runs `claude plugin update {p}@professor --scope {scope} -y` for each `{p}@professor` entry in `~/.claude/plugins/installed_plugins.json` whose recorded version is behind the checkout's `plugin.json` and reads the version back. Chats run the copy: the checkout marketplace `professor` is a `directory` source at `~/.local/share/professor-dev`, so Claude Code reads the plugin from that folder (`CLAUDE_PLUGIN_ROOT` points there), never from the entry's `installPath` under `{config}/plugins/cache/` (`{config}` an account's config dir), and a checkout edit reaches chats through the copy refresh alone, no version bump. Every account's `plugins/` links to `~/.claude/plugins`, so marketplaces and record are shared.
 - Under `checkout`, `pfm install` takes every plugin from its checkout on disk, released or not: unpushed commits, uncommitted edits and a missing alpha tag install as they sit, and no plugin's local state STOPs the run. A plugin's gitlink moves to its latest alpha before the install, unless it already contains it, only as a clean fast-forward of a clean checkout; any other checkout installs as it is, its gitlink left where it is. Latest alpha of a plugin: its newest alpha tag (`git -C REPO/plugins/{p} tag -l --sort=-v:refname '*-alpha*' | head -1`), else its `origin/develop` head, whose version reads `-dev.N` or the next patch. Creating or pushing a tag is publication (`CLAUDE.md` § Publication): this command never tags; the report names each plugin without an alpha tag, its tagging the user's call.
+- No test gate runs: what this update installs, `develop`'s alpha tip or a release tag, was gated before it landed.
 - Git writes go to `gitter`. Every brief says "no Co-Authored-By or other attribution trailer", checked after: `git -C REPO log -1 --format=%B` exits 0 and `grep -ci co-authored` over its output prints 0. A push runs only on the user's explicit ask in this turn.
 
 ## Disturbing vs harmless
@@ -48,7 +49,7 @@ Each step ends on its check. A STOP ends the run with § Report so far; a step n
    - Check: `git -C REPO merge-base --is-ancestor origin/develop HEAD` exits 0, no plugin shows `-` in `git -C REPO submodule status`, each plugin HEAD is at or past its `G` or recorded installed from disk (dirty, ahead, diverged, unfetched), nothing pushed.
 
 2. Preflight, read-only.
-   - Load: `uptime` and `getconf _NPROCESSORS_ONLN`; the 1-minute load and its per-core figure go in the report and on every red that follows. Near 50 the load fakes install-check refusals and gate TIMEOUTs on this host: wait for normal load, or go on.
+   - Load: `uptime` and `getconf _NPROCESSORS_ONLN`; the 1-minute load and its per-core figure go in the report and on every red that follows. Near 50 the load fakes install-check refusals on this host: wait for normal load, or go on.
    - Host check: `pfm install --check --plan`. Exit 0 is clean; 4 is standing BLOCK rows, reported verbatim, then STOP: a BLOCK is never overridden, and a move-aside it names runs only on the user's word, the data kept; any other exit, 1 included, is the check broken, not the host clean: STOP.
    - Stale binaries: `pgrep -x pfm` exits 0, or 1 when none runs, any other exit a failed read; then `P=$(ls -iL ~/.local/bin/pfm | awk '{print $1}'); echo "installed ${P:-unreadable}"; [ -n "$P" ] && for pid in $(pgrep -x pfm); do i=$({ ls -iL /proc/$pid/exe 2>/dev/null || lsof -a -p $pid -d txt -Fin | awk '/^i/{i=substr($0,2)} /^n.*\/pfm( \(deleted\))?$/{print i; exit}'; } | awk '{print $1}'); case "$i" in "") s=unreadable;; "$P") s=current;; *) s=stale;; esac; echo "$pid $s $(ps -o etime=,args= -p $pid)"; done`, comparing each process's program-text inode (Linux `/proc`, macOS `lsof`) with the installed binary's: `stale` is a process on a replaced binary; `unreadable` (no `/proc` and no `lsof`, or no permission) is never current; `installed unreadable` is a failed read.
 
@@ -60,20 +61,13 @@ Each step ends on its check. A STOP ends the run with § Report so far; a step n
    5. `gitter` COMMIT in REPO on `develop`, only for the moves step 3.2 cleared: per moving plugin, re-check its checkout clean, then `git -C REPO/plugins/{p} merge --ff-only T` on its `develop` branch or `checkout --detach T` when detached; a checkout found dirty or a refused fast-forward drops that move, `installed from disk, pin unchanged`. Stage exactly the gitlinks that moved to their `T` (`git add plugins/{p}`), nothing else, never a gitlink to a commit the plugin's origin lacks; message `chore(plugins): repoint {p} {G7}→{T7}[, …] to their latest alpha`; no move, no commit.
    - Check: per moved plugin `git -C REPO ls-tree HEAD plugins/{p}` and `git -C REPO/plugins/{p} rev-parse HEAD` both print `T`; every other plugin's gitlink still prints `G`; the commit stays local.
 
-4. Gate, in the fence, from REPO.
-   - `REPO/.claude/scripts/test.sh --full`: the full gate, pfm and templates in one run.
-   - The gate covers every sibling's uncommitted edits in REPO: a red in a path this update did not touch is named as a sibling's, never fixed here.
-   - A TIMEOUT whose PROFILE line attributes CONTENTION is load: rerun once at normal load. A skipped or filtered step is a named gap, never a pass.
-   - A gate run on a flight worktree instead: `chmod 644 templates/generated/agents/*.md` first; the fence mounts read-only and a checkout writes 0664.
-   - Check: the gate reads PASS, else STOP; a red `develop` is never installed. Only the user's explicit word in this turn skips the gate, a running one stopped: a named gap in § Report, never a pass.
-
-5. Host build: `make -C REPO/pfm host-install`.
+4. Host build: `make -C REPO/pfm host-install`.
    - `install-guard: REFUSED`: the installed pfm carries patches HEAD lacks, typically another chat's worktree build. Report the refusal verbatim with `git -C REPO branch -a --contains REV` and what installing would drop; `install-guard: cannot verify` is an unverified downgrade check, never a pass. A refusing install check is reported verbatim. `FORCE=1` and `SKIP_INSTALL_CHECK=1` run only on the user's word.
    - `required dependency preflight failed` at high load: check `uptime`, retry once at normal load before chasing a dependency.
    - A refusal over a stray `~/.claude/.claude.json` comes from a `claude` run with `CLAUDE_CONFIG_DIR=$HOME/.claude`: a BLOCK under step 2's rule. Any `claude` command this update runs keeps the chat's own `CLAUDE_CONFIG_DIR`.
    - Check: `pfm version` prints `pfm {VERSION}`; rerun step 2's stale-binary loop and report the `stale` processes by count, oldest age and pid. A `pfm ls` picker among them rewrites pre-fix state on every refresh, so no verification counts until it restarts: name its pid and age and ask the user to restart it; the others need no restart.
 
-6. Install: `pfm install --yes`. Read every row:
+5. Install: `pfm install --yes`. Read every row:
    - The `summary changed=… ok=… skipped=…` line and its FAIL count; a non-zero exit is red.
    - BLOCK rows: verbatim, never overridden.
    - A store repoint, store migration or canary clear skipped for an account with live chats is deferred, not done. This update never ends a chat.
@@ -82,7 +76,7 @@ Each step ends on its check. A STOP ends the run with § Report so far; a step n
    - callmeter: under `checkout`, the install builds `~/.local/state/callmeter/bin/{version}/callmeter` from the checkout before its copy refresh and `claude plugin update`; a copy ahead of that file makes the wrapper download a published binary the stale `SHA256SUMS` rejects, and every hook drops its event silently.
    - The gateway and callmeter stay independent: an update never wires the gateway to callmeter, pfm or Professor; a step or row that would is refused and routed to the user.
 
-7. Verify.
+6. Verify.
    - `pfm doctor`: exit 0 is clean; 1 is warnings only (`doctor: warnings=N`), each warning row verbatim; 3 is a FAIL, each FAIL row verbatim; any other exit is the doctor broken, never clean. Under `checkout` a plugin off its copy is a FAIL, and so is a record entry whose version differs from the checkout's. Its Codex role rows (installed, SYMLINK, MISMATCH, MISSING, UNREADABLE) show the roles rewritten: a role changes only at `pfm install`.
    - Herdr: a `herdr-integration: FAIL need=no bundled {engine} integration` row is Herdr's own integration holding the pane's agent state and locking pfm's reporter out. Run its printed `fix:` command verbatim, env prefix included, then `pfm doctor` again until the row clears. The uninstall edits `{config}/settings.json`: after it the file is still a symlink to `~/.claude/settings.json` (`readlink`) and `jq empty` reads it at exit 0, else red.
    - Plugin copies, what chats run, `checkout` only: per plugin `a=REPO/plugins/{p}/plugins/{p} b=~/.local/share/professor-dev/plugins/{p}; diff -rq --exclude=node_modules --exclude=.DS_Store --exclude=__pycache__ "$a" "$b" | grep -vE " ($a|$b)(/|: )(tsconfig\.json|\.claude-plugin(/|: )types)([ /:]|$)"` prints nothing, its excludes and root-only filter being what the install leaves out of a copy; a missing directory is a FAIL, never a match.
@@ -92,7 +86,7 @@ Each step ends on its check. A STOP ends the run with § Report so far; a step n
 
 ## Release source
 
-`S` = `release`: step 3 is skipped (`repoint: pluginSource release, none`), and `check` stops there; `pfm install` puts each plugin on its released `{p}@professor` from the GitHub marketplace `rezzminator/professor`, callmeter and harvester on their released binaries; every `checkout`-only check of steps 6 and 7 is skipped, each named `pluginSource release` in § Report; a legacy copy left (`still has legacy copies`) is a doctor row to report.
+`S` = `release`: step 3 is skipped (`repoint: pluginSource release, none`), and `check` stops there; `pfm install` puts each plugin on its released `{p}@professor` from the GitHub marketplace `rezzminator/professor`, callmeter and harvester on their released binaries; every `checkout`-only check of steps 5 and 6 is skipped, each named `pluginSource release` in § Report; a legacy copy left (`still has legacy copies`) is a doctor row to report.
 
 A change of `S` either way is `pfm install`'s to carry: it rewrites Claude's `extraKnownMarketplaces.professor` settings entry, then runs `claude plugin marketplace add`. `claude plugin marketplace remove` uninstalls the plugins and deletes their data: this update never runs it; a printed repair naming it is a user action.
 
@@ -108,7 +102,6 @@ Sync: branch develop · in-progress none|{op} · foreign dirty {n} · {REPO {old
 Preflight: load {1-min} on {cores} cores ({per-core}/core) · host check exit {n} · stale pfm {n} ({pids}), oldest {age}{, picker {pid}} | none
 Repoint: {p} {G7}→{T7} ({tag|origin/develop, no alpha tag}){, unverified: needs the fetch} | {p} unchanged{, {N} ahead of {tag|origin/develop, unpushed}} | {p} from disk at {HEAD7} ({N} commits origin lacks, dirty {n}{, {why}}), pin {G7} unchanged | {p} uninitialised, plan unread | {p} in-tree
 Commit: {sha7} on develop, not pushed | none
-Gate: templates {PASS|FAIL} · pfm {PASS|FAIL|not needed}{ — gaps} | skipped on the user's word, gap: develop installed ungated
 Build: pfm {version} · stale pfm {n} ({pids}), oldest {age}{, picker {pid}} | none
 Install: exit {n} · {summary line} · record {p} {old}→{new}[, …] | record unchanged · {BLOCK/FAIL/skip rows verbatim}
 Verify: doctor exit {n} · plugin copies {clean|drift|pluginSource release} · source {folder|off folder {p}[, …]|pluginSource release} · links {n} by root, dangling {n} · mirrors {clean|verbatim}

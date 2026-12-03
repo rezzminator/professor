@@ -72,25 +72,89 @@ func TestRRDirNamesTheNearestAncestorLedger(t *testing.T) {
 	}
 }
 
-func TestRRDirSkipsAProfessorFileAndFallsBackToTheCloneLedger(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+func TestRRDirFallsBackInsideTheProjectNeverIntoTheClone(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, root, home string) (cwd, dir string)
+	}{
+		{"no .professor and no .git above: cwd itself", func(t *testing.T, root, _ string) (string, string) {
+			cwd := filepath.Join(root, "unmanaged")
+			mustMkdir(t, cwd)
+			// A FILE named .professor above is not a ledger.
+			if err := os.WriteFile(filepath.Join(root, ".professor"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return cwd, filepath.Join(cwd, ".professor", "RR")
+		}},
+		{"git repository, cwd in a subdirectory: the repo root", func(t *testing.T, root, _ string) (string, string) {
+			repo := filepath.Join(root, "repo")
+			cwd := filepath.Join(repo, "a", "b")
+			mustMkdir(t, cwd, filepath.Join(repo, ".git"))
+			return cwd, filepath.Join(repo, ".professor", "RR")
+		}},
+		{".git as a regular file (linked worktree) is the root", func(t *testing.T, root, _ string) (string, string) {
+			tree := filepath.Join(root, "tree")
+			cwd := filepath.Join(tree, "pkg")
+			mustMkdir(t, cwd)
+			if err := os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: elsewhere\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return cwd, filepath.Join(tree, ".professor", "RR")
+		}},
+		{"cwd is home: the pfm data ledger", func(t *testing.T, _, home string) (string, string) {
+			mustMkdir(t, home)
+			return home, filepath.Join(home, ".local", "share", "pfm", "RR")
+		}},
+		{"home is a git root and cwd below it: the pfm data ledger", func(t *testing.T, _, home string) (string, string) {
+			cwd := filepath.Join(home, "scratch")
+			mustMkdir(t, cwd, filepath.Join(home, ".git"))
+			return cwd, filepath.Join(home, ".local", "share", "pfm", "RR")
+		}},
+		{"unmanaged directory under the clone's home: never the clone", func(t *testing.T, _, home string) (string, string) {
+			cwd := filepath.Join(home, "work", "unmanaged")
+			mustMkdir(t, cwd, filepath.Join(home, ".professor", ".professor"))
+			return cwd, filepath.Join(cwd, ".professor", "RR")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			home := filepath.Join(root, "home")
+			cwd, dir := tc.setup(t, root, home)
+			got, stderr := runRRDir(t, rrDirPayload(t, cwd), home)
+			want := "RR-DIR: " + dir + " (fallback: no .professor/ above " + cwd + ")"
+			if got != want {
+				t.Fatalf("context = %q, want %q", got, want)
+			}
+			if stderr != "" {
+				t.Fatalf("stderr on the fallback path: %q", stderr)
+			}
+			if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+				t.Fatalf("the hook created %s (err=%v)", dir, err)
+			}
+		})
 	}
-	cwd := filepath.Join(root, "unmanaged")
-	if err := os.MkdirAll(cwd, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// A FILE named .professor is not a ledger.
-	if err := os.WriteFile(filepath.Join(cwd, ".professor"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	home := filepath.Join(root, "home")
-	got, _ := runRRDir(t, rrDirPayload(t, cwd), home)
-	want := "RR-DIR: " + filepath.Join(home, ".professor", ".professor", "RR") +
-		" (fallback: no .professor/ above " + cwd + ")"
-	if got != want {
-		t.Fatalf("context = %q, want %q", got, want)
+	t.Run("no home: still answers inside the project", func(t *testing.T) {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := runRRDir(t, rrDirPayload(t, root), "")
+		want := "RR-DIR: " + filepath.Join(root, ".professor", "RR") + " (fallback: no .professor/ above " + root + ")"
+		if got != want {
+			t.Fatalf("context = %q, want %q", got, want)
+		}
+	})
+}
+
+func mustMkdir(t *testing.T, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -109,16 +173,23 @@ func TestRRDirReportsAFailedLookAsAnErrorLineNeverSilence(t *testing.T) {
 			}
 		})
 	}
-	t.Run("no home for the fallback", func(t *testing.T) {
-		root, err := filepath.EvalSymlinks(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, _ := runRRDir(t, rrDirPayload(t, root), "")
-		if !strings.HasPrefix(got, "RR-DIR-ERROR: ") || !strings.Contains(got, "no home directory") {
-			t.Fatalf("context = %q", got)
-		}
-	})
+}
+
+// A .git lookup that fails for a cause other than absence is the error, never
+// the cwd fallback. The hook's own .professor walk stats the same directories
+// first, so only a race reaches this through RRDir; the root lookup is driven
+// directly with a cwd that is a regular file (ENOTDIR for any uid).
+func TestRRDirProjectRootReportsAFailedLookNeverTheCwd(t *testing.T) {
+	cwd := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(cwd, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := rrDirProjectRoot(cwd)
+	gitEntry := filepath.Join(cwd, ".git")
+	want := "inspect " + gitEntry + ": lstat " + gitEntry + ": not a directory"
+	if err == nil || err.Error() != want || root != "" {
+		t.Fatalf("rrDirProjectRoot(%s) = %q, %v; want \"\" and the error %q", cwd, root, err, want)
+	}
 }
 
 // The blueprint clone is conventionally {home}/.professor — itself a directory
@@ -137,18 +208,12 @@ func TestRRDirNeverMistakesTheBlueprintCloneForALedger(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, _ := runRRDir(t, rrDirPayload(t, cwd), home)
-	want := "RR-DIR: " + filepath.Join(home, ".professor", ".professor", "RR") +
-		" (fallback: no .professor/ above " + cwd + ")"
-	if got != want {
-		t.Fatalf("context = %q, want %q", got, want)
-	}
 	// Inside the clone, its own ledger is the nearest one and is found as such.
 	inside := filepath.Join(home, ".professor", "pfm")
 	if err := os.MkdirAll(inside, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = runRRDir(t, rrDirPayload(t, inside), home)
+	got, _ := runRRDir(t, rrDirPayload(t, inside), home)
 	if want := "RR-DIR: " + filepath.Join(home, ".professor", ".professor", "RR"); got != want {
 		t.Fatalf("inside the clone: context = %q, want %q", got, want)
 	}

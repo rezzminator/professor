@@ -22,9 +22,10 @@ import (
 const (
 	usage = "usage: pfm model-cost [--json] [--force] MODEL_ID | --all | --check"
 	help  = usage + `
-Prints the one price table pfm owns, USD per million tokens: the clone's
-pfm/internal/pricing/prices.json, refreshed from the official Claude and OpenAI
-pricing pages at most once a day, with pfm.prices.json merged in.
+Prints the one price table pfm owns, USD per million tokens: the newer of the
+table pfm last refreshed into its per-user state directory and the one compiled
+into this binary, refreshed from the official Claude and OpenAI pricing pages
+at most once a day, with pfm.prices.json merged in.
   MODEL_ID  one model's row; a provider prefix or snapshot date resolves to its key
   --all     every row
   --check   the summary line only; exit 1 when the table cannot load
@@ -134,8 +135,12 @@ func warnRefresh(stderr io.Writer, prices pricing.Prices, result modelcost.Resul
 			"the parser cannot fold, keeping their previous rows: %s\n", strings.Join(result.Carried, ", "))
 	}
 	if prices.FileError != nil {
-		fmt.Fprintf(stderr, "pfm model-cost: warning: the clone's prices file is unusable, serving the %s table: %v\n",
-			prices.From, prices.FileError)
+		fmt.Fprintf(
+			stderr,
+			"pfm model-cost: warning: the refreshed prices file is unusable, serving the %s table: %v\n",
+			prices.From,
+			prices.FileError,
+		)
 	}
 }
 
@@ -149,9 +154,6 @@ func summary(prices pricing.Prices, result modelcost.Result) string {
 		from += " " + prices.File
 	}
 	line += " · from " + from + " · refresh " + result.Status
-	if result.Reason != "" {
-		line += " (" + result.Reason + ")"
-	}
 	if result.Status == modelcost.StatusRefreshed {
 		detail := "unchanged"
 		if result.Changed {

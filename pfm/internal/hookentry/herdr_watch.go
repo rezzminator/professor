@@ -1,11 +1,8 @@
 package hookentry
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,7 +22,6 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
-	pfmtranscript "github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 // Claude Code fires no hook when its user interrupts a turn (2.1.301 and
@@ -114,8 +110,15 @@ func (reporter *herdrReporter) watch(payload herdrPayload, stored herdrStored) e
 			"(an interrupt stays %s until the next hook)", transcript, stored.State)
 	}
 	info, err := os.Stat(transcript)
-	if err == nil && !info.Mode().IsRegular() {
+	var size int64
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// A new chat's first hook can run before Claude Code creates its transcript: the watch waits for it.
+		err = nil
+	case err == nil && !info.Mode().IsRegular():
 		err = fmt.Errorf("%s is not a regular file", info.Mode().Type())
+	case err == nil:
+		size = info.Size()
 	}
 	if err != nil {
 		return fmt.Errorf("no transcript to watch at %s: %w (an interrupt stays %s until the next hook)",
@@ -139,7 +142,7 @@ func (reporter *herdrReporter) watch(payload herdrPayload, stored herdrStored) e
 		"--seq", seq,
 		"--since", strconv.FormatUint(cmp.Or(stored.MainSeq, stored.Seq), 10),
 		"--transcript", transcript,
-		"--offset", strconv.FormatInt(info.Size(), 10),
+		"--offset", strconv.FormatInt(size, 10),
 		payload.SessionID,
 	)
 	if err := reporter.deps.spawn(argv); err != nil {
@@ -247,6 +250,9 @@ type herdrWatch struct {
 	// fresh is where the starting hook found the transcript's end: past it an
 	// interrupt entry naming no time is this turn's too.
 	fresh int64
+	// opened is set once a scan has opened the transcript: until then, one
+	// the starting hook found not yet created (fresh 0) is waited for.
+	opened bool
 	// skipping is set while the scan passes over a line longer than
 	// herdrWatchLineBytes, or the rest of the line a rewind landed in.
 	skipping bool
@@ -467,104 +473,6 @@ func (watch *herdrWatch) retire() error {
 		return fmt.Errorf("retire the transcript watch: remove %s: %w", watch.record, err)
 	}
 	return nil
-}
-
-// scan reads the complete lines appended since the last scan up to the first
-// interrupt entry, and reports when Claude wrote it. An unfinished last line
-// is left for the next scan; a transcript that is gone, unreadable or shorter
-// than what was read is an error.
-func (watch *herdrWatch) scan() (time.Time, bool, error) {
-	// Opened without blocking and checked through the open file: a FIFO put in
-	// the transcript's place would otherwise hold the open, and the watch, forever.
-	// O_NOCTTY: the watcher leads its own session, so a terminal put there
-	// would otherwise become its controlling terminal.
-	file, err := os.OpenFile(watch.transcript, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
-	if err != nil {
-		return time.Time{}, false, fmt.Errorf("read transcript %s: %w", watch.transcript, err)
-	}
-	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err == nil && !info.Mode().IsRegular() {
-		err = fmt.Errorf("%s is not a regular file", info.Mode().Type())
-	}
-	switch {
-	case err != nil:
-		return time.Time{}, false, fmt.Errorf("read transcript %s: %w", watch.transcript, err)
-	case info.Size() < watch.offset:
-		return time.Time{}, false, fmt.Errorf("transcript %s shrank to %d bytes below the %d already read",
-			watch.transcript, info.Size(), watch.offset)
-	case info.Size() == watch.offset:
-		return time.Time{}, false, nil
-	}
-	if _, err := file.Seek(watch.offset, io.SeekStart); err != nil {
-		return time.Time{}, false, fmt.Errorf("read transcript %s at %d: %w", watch.transcript, watch.offset, err)
-	}
-	reader := bufio.NewReaderSize(io.LimitReader(file, info.Size()-watch.offset), herdrWatchLineBytes)
-	for {
-		line, err := reader.ReadSlice('\n')
-		switch {
-		case err == nil:
-			if at, found := claudeInterrupt(line); found && !watch.skipping && watch.counts(at, watch.offset) {
-				watch.offset += int64(len(line))
-				return at, true, nil
-			}
-			watch.skipping = false
-		case errors.Is(err, bufio.ErrBufferFull):
-			watch.skipping = true
-		case errors.Is(err, io.EOF):
-			if watch.skipping {
-				watch.offset += int64(len(line))
-			}
-			return time.Time{}, false, nil
-		default:
-			return time.Time{}, false, fmt.Errorf("read transcript %s at %d: %w", watch.transcript, watch.offset, err)
-		}
-		watch.offset += int64(len(line))
-	}
-}
-
-// claudeInterrupt reports whether one transcript line is the main thread's
-// user entry whose content (a string, or one of its text blocks) is Claude's
-// interrupt marker, and when Claude wrote it (zero when the entry names no
-// readable time). A sub-agent's entry, an entry of another type re-carrying
-// the text (the next API request's blob), a prompt that only mentions it and
-// a torn line are not.
-func claudeInterrupt(line []byte) (time.Time, bool) {
-	if !bytes.Contains(line, []byte(pfmtranscript.ClaudeInterruptMarker)) {
-		return time.Time{}, false
-	}
-	var entry struct {
-		Type        string `json:"type"`
-		IsSidechain bool   `json:"isSidechain"`
-		Timestamp   string `json:"timestamp"`
-		Message     struct {
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-	}
-	if json.Unmarshal(line, &entry) != nil || entry.Type != "user" || entry.IsSidechain {
-		return time.Time{}, false
-	}
-	at, err := time.Parse(time.RFC3339Nano, entry.Timestamp)
-	if err != nil {
-		at = time.Time{}
-	}
-	var text string
-	if json.Unmarshal(entry.Message.Content, &text) == nil {
-		return at, pfmtranscript.ClaudeInterrupted(text)
-	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(entry.Message.Content, &blocks) != nil {
-		return time.Time{}, false
-	}
-	for _, block := range blocks {
-		if block.Type == "text" && pfmtranscript.ClaudeInterrupted(block.Text) {
-			return at, true
-		}
-	}
-	return time.Time{}, false
 }
 
 // report settles the interrupted turn at the interrupt's own time (the entry's

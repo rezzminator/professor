@@ -28,7 +28,7 @@ func priceFailureLabel(embeddedErr error) string {
 // printPrices refreshes the price table — at most once a day, never with
 // PFM_PRICES_OFFLINE=1 — and reports it in one row, then one warning row per
 // problem: a failed fetch, a refresh that could not be persisted, a stamp that
-// could not be read or written, an unusable clone file, an invalid override.
+// could not be read or written, an unusable state file, an invalid override.
 // Offline and current are no warning. It returns the number of warnings.
 func printPrices(stdout io.Writer, runtime config.Runtime, dependencies Dependencies) int {
 	ctx, cancel := context.WithTimeout(context.Background(), priceRefreshTimeout)
@@ -75,6 +75,6 @@ func printPrices(stdout io.Writer, runtime config.Runtime, dependencies Dependen
 	warning("fetch-failed", result.Err)
 	warning("not-persisted", result.PersistErr)
 	warning("stamp", result.StampErr)
-	warning("clone-file", prices.FileError)
+	warning("state-file", prices.FileError)
 	return warnings
 }

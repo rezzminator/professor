@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -19,7 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/pricing"
 )
 
-// t0 is the clone file's fetch time, later than any embedded table.
+// t0 is the state file's fetch time, later than any embedded table.
 var t0 = time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // fakeFetch serves the two fixture pages, or fails with err, counting calls.
@@ -61,26 +60,16 @@ func fixtureTable(t *testing.T, at time.Time, opusIn float64) pricing.Table {
 	return table
 }
 
-// refreshHome is a home whose clone holds table (written canonically); it
-// returns the home and the clone file.
+// refreshHome is a home whose state file holds table (written canonically);
+// it returns the home and the state file.
 func refreshHome(t *testing.T, table pricing.Table) (string, string) {
 	t.Helper()
-	home, clone := t.TempDir(), t.TempDir()
-	file := filepath.Join(clone, filepath.FromSlash(pricing.FileRel))
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	home := t.TempDir()
+	file := paths.PricesStatePath(home)
 	if _, err := pricing.WriteFile(file, table); err != nil {
 		t.Fatal(err)
 	}
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := pricing.CloneFile(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return home, resolved
+	return home, file
 }
 
 func refreshAt(
@@ -109,7 +98,7 @@ func readFile(t *testing.T, path string) string {
 	return string(content)
 }
 
-// stampByThisBinary records a check at t0 of the clone file, by this binary.
+// stampByThisBinary records a check at t0 of the state file, by this binary.
 func stampByThisBinary(t *testing.T, home, file string) {
 	t.Helper()
 	binary, err := ThisBinary()
@@ -239,7 +228,7 @@ func TestRefreshOfUnchangedRowsKeepsTheFileAndStampsTheCheck(t *testing.T) {
 	_, replaced := refreshAt(t, home, now.Add(time.Hour), fetch, false, false)
 	if replaced.Status != StatusRefreshed || fetch.calls != 2 {
 		t.Fatalf(
-			"a replaced clone file: %+v after %d fetches; the stamp no longer matches, want a refresh",
+			"a replaced state file: %+v after %d fetches; the stamp no longer matches, want a refresh",
 			replaced,
 			fetch.calls,
 		)
@@ -302,28 +291,72 @@ func TestRefreshFailureServesTheLoadedTable(t *testing.T) {
 	}
 }
 
-func TestRefreshWithoutACloneRecordServesTheFetchUnpersisted(t *testing.T) {
-	home := t.TempDir()
+// TestRefreshPersistsToTheStateFileAndLeavesTheCloneAlone: a refresh that
+// finds changed rates, or no state file at all, writes the state file and
+// never the clone's tracked seed; a machine with no clone persists it too.
+func TestRefreshPersistsToTheStateFileAndLeavesTheCloneAlone(t *testing.T) {
 	now := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
-	prices, result := refreshAt(t, home, now, &fakeFetch{}, false, false)
-	if result.Status != StatusRefreshed || result.Persisted ||
-		!errors.Is(result.PersistErr, paths.ErrNoSourceRepoMarker) {
-		t.Fatalf("result = %+v, want refreshed, not persisted, for want of a clone record", result)
-	}
-	if prices.From != pricing.FromFetch || prices.FetchedAt != now.Format(time.RFC3339) || len(prices.Rows) != 7 {
-		t.Fatalf(
-			"served from %q fetched %q with %d rows, want the fetch's 7",
-			prices.From,
-			prices.FetchedAt,
-			len(prices.Rows),
-		)
-	}
-	if _, err := os.Stat(paths.PricesStampPath(home)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("stamp stat = %v; an unpersisted refresh stamps nothing", err)
+	// fetched is a state file holding the very rates the pages now serve,
+	// fetched before the seed: the seed is served, so it is still a change.
+	fetched := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name         string
+		state, clone bool
+		stateAt      time.Time
+		stateOpusIn  float64
+	}{
+		{"state file with other rates", true, true, t0, 99},
+		{"state file with the fetched rates, older than the seed", true, true, fetched, 4},
+		{"no state file", false, true, time.Time{}, 0},
+		{"no clone, no state file", false, false, time.Time{}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			file := paths.PricesStatePath(home)
+			if tc.state {
+				home, file = refreshHome(t, fixtureTable(t, tc.stateAt, tc.stateOpusIn))
+			}
+			seed, err := pricing.Encode(fixtureTable(t, t0, 99))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cloneFile := filepath.Join(t.TempDir(), "pfm", "internal", "pricing", "prices.json")
+			if tc.clone {
+				if err := os.MkdirAll(filepath.Dir(cloneFile), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(cloneFile, seed, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				clone := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(cloneFile))))
+				if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
+					t.Fatal(err)
+				}
+			}
+			fetch := &fakeFetch{}
+			prices, result := refreshAt(t, home, now, fetch, false, false)
+			want, err := pricing.Encode(fixtureTable(t, now, 4))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Status != StatusRefreshed || !result.Changed || !result.Persisted || result.PersistErr != nil ||
+				prices.From != pricing.FromFile || prices.File != file || readFile(t, file) != string(want) {
+				t.Fatalf("result = %+v, served from %q file %q, state file canonical %v; "+
+					"want refreshed, changed, persisted, served from %s",
+					result, prices.From, prices.File, readFile(t, file) == string(want), file)
+			}
+			if tc.clone && readFile(t, cloneFile) != string(seed) {
+				t.Fatalf("clone file %s = %q, want its seed bytes untouched", cloneFile, readFile(t, cloneFile))
+			}
+			if _, later := refreshAt(t, home, now.Add(time.Hour), fetch, false, false); later.Status != StatusCurrent ||
+				fetch.calls != 1 {
+				t.Fatalf("an hour later: %+v after %d fetches; want current after 1", later, fetch.calls)
+			}
+		})
 	}
 }
 
-func TestRefreshThatCannotWriteTheCloneFileServesTheFetch(t *testing.T) {
+func TestRefreshThatCannotWriteTheStateFileServesTheFetch(t *testing.T) {
 	home, file := refreshHome(t, fixtureTable(t, t0, 99))
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
@@ -337,7 +370,7 @@ func TestRefreshThatCannotWriteTheCloneFileServesTheFetch(t *testing.T) {
 		t.Fatalf("result = %+v from %q, want refreshed, not persisted, served from the fetch", result, prices.From)
 	}
 	if prices.FileError == nil || !strings.Contains(prices.FileError.Error(), file) {
-		t.Fatalf("file error = %v, want the unreadable clone file named", prices.FileError)
+		t.Fatalf("file error = %v, want the unreadable state file named", prices.FileError)
 	}
 }
 
@@ -438,7 +471,7 @@ func TestMachineOptionsReadTheRuntime(t *testing.T) {
 	}
 }
 
-// rawStamp writes the check stamp as the line "{t0} {sha256 of the clone
+// rawStamp writes the check stamp as the line "{t0} {sha256 of the state
 // file} {binary}", the binary field left out when binary is empty (the stamp
 // format before a check named its binary).
 func rawStamp(t *testing.T, home, file, binary string) {
@@ -533,38 +566,26 @@ func TestIdentifyIsTheExecutableThisProcessStartedFrom(t *testing.T) {
 	})
 }
 
-// TestRefreshReportsAnUnreadableIdentityOnlyWhereAStampIsJudged: a machine
-// with no clone file serves its embedded table without a stamp, so an
-// identity that cannot be read is no warning there; where the stamp write
+// TestRefreshReportsAnUnreadableIdentityOnlyWhereAStampIsJudged: an offline
+// refresh judges no stamp, so an identity that cannot be read is no warning
+// there; where the stamp write
 // fails too, the identity's cause is named beside the write error, never
 // dropped.
 func TestRefreshReportsAnUnreadableIdentityOnlyWhereAStampIsJudged(t *testing.T) {
 	unreadable := func() (string, error) { return "", errors.New("this binary's identity: fixture") }
-	t.Run("no clone file, embedded table current", func(t *testing.T) {
-		home := t.TempDir()
-		published, err := pricing.LoadPublished(home)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fetchedAt, err := time.Parse(time.RFC3339, published.FetchedAt)
-		if err != nil {
-			t.Fatal(err)
-		}
+	t.Run("offline, no stamp judged", func(t *testing.T) {
 		fetch := &fakeFetch{}
 		_, result, err := Refresh(context.Background(), Options{
-			Home: home, Clock: clock.NewFake(fetchedAt.Add(time.Hour)), Fetch: fetch.fetch(t), Binary: unreadable,
+			Home: t.TempDir(), Offline: true, Clock: clock.NewFake(t0), Fetch: fetch.fetch(t), Binary: unreadable,
 		})
-		if err != nil || result.Status != StatusCurrent || result.StampErr != nil || fetch.calls != 0 {
-			t.Fatalf("result = %+v, %v after %d fetches; want current with no stamp warning", result, err, fetch.calls)
+		if err != nil || result.Status != StatusOffline || result.StampErr != nil || fetch.calls != 0 {
+			t.Fatalf("result = %+v, %v after %d fetches; want offline with no stamp warning", result, err, fetch.calls)
 		}
 	})
 	t.Run("a stamp that cannot be written", func(t *testing.T) {
 		home, _ := refreshHome(t, fixtureTable(t, t0, 4))
-		stateDir := filepath.Dir(paths.PricesStampPath(home))
-		if err := os.MkdirAll(filepath.Dir(stateDir), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(stateDir, []byte("a file where the state directory goes\n"), 0o600); err != nil {
+		// A directory where the stamp goes: the state file beside it still writes.
+		if err := os.MkdirAll(paths.PricesStampPath(home), 0o700); err != nil {
 			t.Fatal(err)
 		}
 		_, result, err := Refresh(context.Background(), Options{
@@ -583,132 +604,4 @@ func TestRefreshReportsAnUnreadableIdentityOnlyWhereAStampIsJudged(t *testing.T)
 			)
 		}
 	})
-}
-
-// A pfm update older than this build sets no PFM_PRICES_OFFLINE for its
-// children, so the lock it holds is the only sign the clone is mid-update: a
-// refresh then must not rewrite the clone's tracked prices.json, which would
-// refuse the update's fast-forward and its rollback's reset --keep.
-func TestRefreshDuringAnUpdateWritesNothingAndSaysWhy(t *testing.T) {
-	home, file := refreshHome(t, fixtureTable(t, t0, 99))
-	before := readFile(t, file)
-	lockPath := UpdateLockPath(home)
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = lock.Close() }()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
-
-	fetch := &fakeFetch{}
-	_, result := refreshAt(t, home, t0.Add(48*time.Hour), fetch, true, false)
-	if result.Status != StatusOffline || !strings.Contains(result.Reason, "pfm update") ||
-		readFile(t, file) != before {
-		t.Fatalf(
-			"during an update: status %q reason %q, file changed %v; want offline, a reason naming pfm update, unchanged",
-			result.Status,
-			result.Reason,
-			readFile(t, file) != before,
-		)
-	}
-
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
-		t.Fatal(err)
-	}
-	_, result = refreshAt(t, home, t0.Add(48*time.Hour), fetch, true, false)
-	if result.Status != StatusRefreshed || result.Reason != "" || fetch.calls != 1 || !result.Persisted {
-		t.Fatalf("after the update: status %q reason %q, %d fetches, persisted %v; want refreshed, no reason, 1, true",
-			result.Status, result.Reason, fetch.calls, result.Persisted)
-	}
-}
-
-// The updater must not enter between a refresh's fetch and persistence, even
-// on a home whose persistent ownership inode has not been created yet.
-func TestRefreshDuringAnUpdateHoldsOwnershipThroughPersistence(t *testing.T) {
-	for _, existing := range []bool{false, true} {
-		t.Run(fmt.Sprintf("existing lock %v", existing), func(t *testing.T) {
-			home, _ := refreshHome(t, fixtureTable(t, t0, 99))
-			lockPath := UpdateLockPath(home)
-			if existing {
-				if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(lockPath, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			fetch := (&fakeFetch{}).fetch(t)
-			_, result, err := Refresh(context.Background(), Options{
-				Home:   home,
-				Force:  true,
-				Clock:  clock.NewFake(t0.Add(48 * time.Hour)),
-				Binary: func() (string, error) { return "fixture", nil },
-				Fetch: func(ctx context.Context) ([]Catalog, error) {
-					if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-						t.Fatal(err)
-					}
-					updater, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-					if err != nil {
-						t.Fatal(err)
-					}
-					defer func() { _ = updater.Close() }()
-					if err := syscall.Flock(
-						int(updater.Fd()),
-						syscall.LOCK_EX|syscall.LOCK_NB,
-					); !errors.Is(
-						err,
-						syscall.EWOULDBLOCK,
-					) {
-						t.Errorf("updater entered during price fetch: flock = %v; want ownership contention", err)
-					}
-					return fetch(ctx)
-				},
-			})
-			if err != nil || result.Status != StatusRefreshed || !result.Persisted {
-				t.Fatalf("refresh = %+v, %v; want persisted", result, err)
-			}
-			updater, err := os.OpenFile(lockPath, os.O_RDWR, 0o600)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = updater.Close() }()
-			if err := syscall.Flock(int(updater.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-				t.Fatalf("refresh retained ownership after persistence: %v", err)
-			}
-		})
-	}
-}
-
-// A lock file that cannot be looked up (anything but absent) is no proof that
-// no update is running: the refresh writes nothing and says so by name.
-func TestRefreshWithAnUnreadableUpdateLockFailsAndWritesNothing(t *testing.T) {
-	home, file := refreshHome(t, fixtureTable(t, t0, 99))
-	before := readFile(t, file)
-	lockPath := UpdateLockPath(home)
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(lockPath, lockPath); err != nil {
-		t.Fatal(err)
-	}
-
-	fetch := &fakeFetch{}
-	_, result := refreshAt(t, home, t0.Add(48*time.Hour), fetch, true, false)
-
-	if got, want := strings.ReplaceAll(fmt.Sprintf(
-		"%s · %v · changed %t",
-		result.Status,
-		result.Err,
-		readFile(
-			t,
-			file,
-		) != before,
-	), lockPath, "{lock}"), "failed · update lock {lock}: open {lock}: too many levels of symbolic links · changed false"; got != want {
-		t.Fatalf("unreadable lock = %q, want %q", got, want)
-	}
 }

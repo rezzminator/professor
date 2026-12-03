@@ -37,7 +37,7 @@ func pricePages() func(context.Context) ([]modelcost.Catalog, error) {
 	})}, nil).Fetch
 }
 
-// priceDoctorRuntime is a runtime with a fresh home (no clone record) whose
+// priceDoctorRuntime is a runtime with a fresh home (no state file) whose
 // pfm.config.json sits in a fresh temp dir; override, when non-empty, is
 // written beside it as pfm.prices.json.
 func priceDoctorRuntime(t *testing.T, override string) (config.Runtime, string) {
@@ -60,6 +60,7 @@ func TestDoctorPricesRow(t *testing.T) {
 	later := clock.NewFake(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC))
 	cases := []struct {
 		name, override string
+		unusableState  bool // a directory where the state file goes
 		dependencies   Dependencies
 		want           []string
 		warnings       int
@@ -99,11 +100,17 @@ func TestDoctorPricesRow(t *testing.T) {
 			warnings: 1,
 		},
 		{
-			name:         "refreshed without a clone record",
+			name:         "refreshed into the state file",
 			dependencies: Dependencies{Env: online, Clock: later, FetchPrices: pricePages()},
 			want: []string{
-				"doctor: prices rows=2 fetched=2100-01-01T00:00:00Z from=fetch refresh=refreshed override=none\n",
-				"doctor: prices warning=not-persisted error=",
+				"doctor: prices rows=2 fetched=2100-01-01T00:00:00Z from=file file={state} refresh=refreshed override=none\n",
+			},
+		},
+		{
+			name: "an unusable state file", unusableState: true, dependencies: Dependencies{Env: offline},
+			want: []string{
+				" from=embedded file={state} refresh=offline override=none\n",
+				"doctor: prices warning=state-file error=read refreshed prices: read {state}: is a directory\n",
 			},
 			warnings: 1,
 		},
@@ -111,6 +118,12 @@ func TestDoctorPricesRow(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			runtime, pricesPath := priceDoctorRuntime(t, tc.override)
+			state := paths.PricesStatePath(runtime.Paths.Home)
+			if tc.unusableState {
+				if err := os.MkdirAll(state, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var stdout bytes.Buffer
 			if warnings := printPrices(
 				&stdout,
@@ -127,7 +140,8 @@ func TestDoctorPricesRow(t *testing.T) {
 				t.Errorf("output has %d lines, want the row plus one per warning: %q", lines, stdout.String())
 			}
 			for _, want := range tc.want {
-				if want = strings.ReplaceAll(want, "{path}", pricesPath); !strings.Contains(stdout.String(), want) {
+				want = strings.NewReplacer("{path}", pricesPath, "{state}", state).Replace(want)
+				if !strings.Contains(stdout.String(), want) {
 					t.Errorf("output=%q, want it to contain %q", stdout.String(), want)
 				}
 			}

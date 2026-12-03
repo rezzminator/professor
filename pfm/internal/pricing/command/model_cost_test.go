@@ -35,10 +35,10 @@ const (
 		"| Model | Input | Cached input | Output |\n| --- | --- | --- | --- |\n| gpt-6-astra | $10.00 | $1.00 | $50.00 |\n"
 )
 
-// t0 is the clone file's fetch time, later than any embedded table.
+// t0 is the state file's fetch time, later than any embedded table.
 var t0 = time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// fixture is one model-cost run's world: a clone file fetched at t0 and
+// fixture is one model-cost run's world: a state file fetched at t0 and
 // confirmed then by this binary, a fetcher over the two pages (or failing),
 // and its call count.
 type fixture struct {
@@ -50,11 +50,8 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	home, clone := t.TempDir(), t.TempDir()
-	file := filepath.Join(clone, filepath.FromSlash(pricing.FileRel))
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	home := t.TempDir()
+	file := paths.PricesStatePath(home)
 	in, out := 15.0, 75.0
 	table := pricing.Table{
 		Version:   pricing.Version,
@@ -77,14 +74,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := pricing.WriteStamp(home, t0, content, binary); err != nil {
 		t.Fatal(err)
 	}
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := pricing.CloneFile(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &fixture{home: home, file: resolved, configPath: filepath.Join(t.TempDir(), config.FileName)}
+	return &fixture{home: home, file: file, configPath: filepath.Join(t.TempDir(), config.FileName)}
 }
 
 func (f *fixture) run(at time.Time, offline bool, args ...string) (int, string, string) {
@@ -172,10 +162,13 @@ func decodeDocument(t *testing.T, stdout string) decodedDocument {
 	return doc
 }
 
-func TestModelCostAllJSONRefreshesAStaleTable(t *testing.T) {
+// TestModelCostForceAllJSONRefreshesTheSeedSource: the file the document
+// names is the refreshed table in its canonical bytes, so copying it over the
+// clone's pfm/internal/pricing/prices.json is the whole seed refresh.
+func TestModelCostForceAllJSONRefreshesTheSeedSource(t *testing.T) {
 	f := newFixture(t)
 	now := t0.Add(25 * time.Hour)
-	code, stdout, stderr := f.run(now, false, "--all", "--json")
+	code, stdout, stderr := f.run(now, false, "--force", "--all", "--json")
 	if code != 0 || stderr != "" {
 		t.Fatalf("code %d stderr %q", code, stderr)
 	}
@@ -198,6 +191,26 @@ func TestModelCostAllJSONRefreshesAStaleTable(t *testing.T) {
 	}
 	if !strings.HasPrefix(stdout, "{\n  \"version\": 2,") || !strings.HasSuffix(stdout, "}\n") || f.calls != 1 {
 		t.Fatalf("want an indented, newline-terminated document after one fetch; %d fetches:\n%s", f.calls, stdout)
+	}
+	content, err := os.ReadFile(doc.File)
+	if err != nil {
+		t.Fatalf("read the document's file %s: %v", doc.File, err)
+	}
+	seed, err := pricing.DecodeTable(content, doc.File)
+	if err != nil {
+		t.Fatalf("decode the document's file %s as a seed: %v", doc.File, err)
+	}
+	published, err := pricing.LoadPublished(f.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served, err := pricing.Encode(published.Table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(content, served) || seed.FetchedAt != now.Format(time.RFC3339) {
+		t.Fatalf("%s fetched %s =\n%s\nwant the served table's canonical bytes, fetched %s\n%s",
+			doc.File, seed.FetchedAt, content, now.Format(time.RFC3339), served)
 	}
 }
 

@@ -1,5 +1,6 @@
-// Package pricing owns the model price table: prices.json, the one file the
-// clone tracks, pfm embeds and `pfm model-cost` refreshes; the optional
+// Package pricing owns the model price table: prices.json, the read-only seed
+// the clone tracks and pfm embeds, and the copy `pfm model-cost` refreshes in
+// the per-user state directory (paths.PricesStatePath); the optional
 // pfm.prices.json override merged into it by key; and the resolution of a model
 // id to its row. Rates are USD per million tokens.
 package pricing

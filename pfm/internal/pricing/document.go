@@ -7,7 +7,9 @@ import (
 )
 
 // RefreshReport is what the refresh that served a table did, as the document
-// states it: Changed and Persisted only for a refreshed table.
+// states it: Changed and Persisted only for a refreshed table. Reason is never
+// written now; it stays so a document an older pfm saved while a pfm update
+// ran still decodes.
 type RefreshReport struct {
 	Status       string `json:"status"`
 	Reason       string `json:"reason,omitempty"`

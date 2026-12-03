@@ -4,6 +4,7 @@
 // name of every variable pfm reads.
 // logroot.go: LogRoot, the one folder every pfm log is written to and read from.
 // platform.go: Platform, the OS and architecture the binary runs on.
+// prices.go: PricesStatePath and PricesStampPath, the refreshed price table and its check stamp.
 package paths
 
 import (
@@ -77,15 +78,15 @@ var (
 	ErrSourceRepoUnusable = errors.New("recorded source repository is unusable")
 )
 
-// PricesStampPath is the record of the last price check that confirmed the
-// clone's prices.json, kept outside the clone so a check never dirties it.
-func PricesStampPath(home string) string {
-	return filepath.Join(home, ".local", "state", "pfm", "prices-checked")
-}
-
 // SourceRepoPath returns the install-owned clone marker location.
 func SourceRepoPath(home string) string {
 	return filepath.Join(filepath.Join(home, ".local", "share", "pfm", "install"), sourceRepoMarkerName)
+}
+
+// HomeRRPath returns the research ledger for chats whose project root is the
+// home directory itself, so no project folder can hold it.
+func HomeRRPath(home string) string {
+	return filepath.Join(home, ".local", "share", "pfm", "RR")
 }
 
 // WriteSourceRepoMarker records exactly one normalized clone path.

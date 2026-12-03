@@ -680,18 +680,26 @@ func TestHerdrWatchIsFailOpen(t *testing.T) {
 	}{
 		{"no transcript_path", "transcript", func(*watchRig) string { return "" }, nil},
 		{"a relative transcript_path", "transcript", func(*watchRig) string { return "s1.jsonl" }, nil},
+		// Only a transcript not yet created is waited for: a path under a file never becomes one.
 		{
-			"a missing transcript",
-			"transcript",
-			func(rig *watchRig) string { return rig.transcript + ".gone.jsonl" },
+			"a transcript under a file",
+			": not a directory (an interrupt stays blocked until the next hook)",
+			func(rig *watchRig) string { return filepath.Join(rig.transcript, "s1.jsonl") },
 			nil,
 		},
-		{"a directory as transcript", "transcript", func(rig *watchRig) string {
+		{"a directory as transcript", ": d--------- is not a regular file", func(rig *watchRig) string {
 			dir := filepath.Join(filepath.Dir(rig.transcript), "dir.jsonl")
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				rig.t.Fatal(err)
 			}
 			return dir
+		}, nil},
+		{"a FIFO as transcript", ": p--------- is not a regular file", func(rig *watchRig) string {
+			fifo := filepath.Join(filepath.Dir(rig.transcript), "fifo.jsonl")
+			if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+				rig.t.Fatal(err)
+			}
+			return fifo
 		}, nil},
 		{
 			"a spawn that fails",
@@ -819,132 +827,89 @@ func TestHerdrWatchIsFailOpen(t *testing.T) {
 	})
 }
 
+// A new chat's first hook can run before Claude Code creates its transcript:
+// the hook still starts the watch, from offset 0, and the watch waits for the
+// file, bounded by its engine, then reads it as any other; once the file has
+// appeared, its removal ends the watch as an unreadable transcript does.
+func TestHerdrWatchWaitsForATranscriptNotYetCreated(t *testing.T) {
+	start := func(t *testing.T) (*watchRig, []string, *runningWatch) {
+		t.Helper()
+		rig := newWatchRig(t)
+		if err := os.Remove(rig.transcript); err != nil {
+			t.Fatal(err)
+		}
+		argv := rig.block("Bash")
+		if got := flagValue(t, argv, "--offset"); got != "0" {
+			t.Fatalf("watch --offset = %q, want 0 for a transcript not yet created (argv %q)", got, argv)
+		}
+		seq := strconv.FormatUint(rig.tmux.storedState(t).Seq, 10)
+		if data, err := os.ReadFile(rig.record()); err != nil || string(data) != seq+"\n" {
+			t.Fatalf("watch record %s = %q (%v), want %q", rig.record(), data, err, seq+"\n")
+		}
+		watch := rig.start(argv, herdrWatchPoll)
+		watch.polls(t, 2) // the watch is waiting when the transcript appears
+		return rig, argv, watch
+	}
+	create := func(rig *watchRig, entries ...string) {
+		rig.t.Helper()
+		if err := os.WriteFile(rig.transcript, []byte(strings.Join(entries, "\n")+"\n"), 0o600); err != nil {
+			rig.t.Fatal(err)
+		}
+	}
+	t.Run("an interrupt in the transcript created after the watch started", func(t *testing.T) {
+		rig, _, watch := start(t)
+		sent := len(rig.herdr.calls())
+		create(rig, watchToolUseEntry, watchRejectionEntry, watchInterruptEntry)
+		if polled := watch.pollsToEnd(t); polled != 1 {
+			t.Fatalf("idle reported after %d polls, want the first after the transcript appeared", polled)
+		}
+		if watch.rc != 0 || watch.stderr.String() != "" || rig.jail.logged("cc-1") != "" {
+			t.Fatalf("watch rc=%d stderr=%q log=%q, want a quiet exit 0",
+				watch.rc, watch.stderr.String(), rig.jail.logged("cc-1"))
+		}
+		want := []string{listCall, reportCall("w1:p1", "idle", "")}
+		if got := rig.herdr.calls()[sent:]; !slices.Equal(got, want) {
+			t.Fatalf("requests after the interrupt = %q, want %q", got, want)
+		}
+		if state := rig.tmux.storedState(t); state.State != "idle" || state.Seq != watchInterruptAt {
+			t.Fatalf("stored = %q, want idle at the interrupt's seq %d", rig.tmux.stored, uint64(watchInterruptAt))
+		}
+	})
+	t.Run("the engine ends before the transcript appears", func(t *testing.T) {
+		rig, _, watch := start(t)
+		rig.engineGone.Store(true)
+		watch.wait(t)
+		if watch.rc != 0 || rig.jail.logged("cc-1") != "" {
+			t.Fatalf("watch rc=%d log=%q, want a quiet exit 0", watch.rc, rig.jail.logged("cc-1"))
+		}
+		if _, err := os.Stat(rig.record()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("watch record after the engine ended: %v, want it gone", err)
+		}
+	})
+	t.Run("the transcript removed after it appeared", func(t *testing.T) {
+		rig, _, watch := start(t)
+		create(rig, watchToolUseEntry)
+		watch.polls(t, 1)
+		if err := os.Remove(rig.transcript); err != nil {
+			t.Fatal(err)
+		}
+		watch.wait(t)
+		want := "read transcript " + rig.transcript + ": open " + rig.transcript + ": no such file or directory"
+		if logged := rig.jail.logged("cc-1"); !strings.Contains(logged, want) {
+			t.Fatalf("error log = %q, want a line naming %q", logged, want)
+		}
+		if _, err := os.Stat(rig.record()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("watch record after the removed transcript: %v, want it gone", err)
+		}
+	})
+}
+
 // The watch verb reaches the watch, never the reporter's event parser.
 func TestHerdrStateRoutesTheWatchVerb(t *testing.T) {
 	var stderr bytes.Buffer
-	clock := int64(1)
-	rc := routeHerdrState([]string{herdrWatchVerb}, strings.NewReader(""), &stderr, newHerdrJail(t).deps(nil, &clock))
+	now := int64(1)
+	rc := routeHerdrState([]string{herdrWatchVerb}, strings.NewReader(""), &stderr, newHerdrJail(t).deps(nil, &now))
 	if rc != 1 || !strings.Contains(stderr.String(), "--transcript") {
 		t.Fatalf("rc=%d stderr=%q, want the watch's usage error (exit 1)", rc, stderr.String())
 	}
-}
-
-// Only a main-thread user entry whose content (a string or a text block) is
-// Claude's interrupt marker ends the turn, at the time the entry names; every
-// other form Claude writes, or a re-carried copy, does not.
-func TestClaudeInterrupt(t *testing.T) {
-	cases := []struct {
-		name  string
-		entry string
-		want  bool
-		at    int64
-	}{
-		{"the dialog's interrupt text block", watchInterruptEntry, true, watchInterruptAt},
-		{"the model turn's interrupt text block", watchModelInterruptEntry, true, watchModelInterruptAt},
-		{
-			"the interrupt as string content",
-			`{"type":"user","isSidechain":false,"message":{"role":"user","content":"[Request interrupted by user for tool use]"}}`,
-			true,
-			0,
-		},
-		{
-			"an unreadable timestamp",
-			strings.Replace(watchModelInterruptEntry, "2026-10-16T08:57:41.146Z", "yesterday", 1),
-			true,
-			0,
-		},
-		{
-			"a sub-agent's interrupt",
-			strings.Replace(watchInterruptEntry, `"isSidechain":false`, `"isSidechain":true`, 1), false, 0,
-		},
-		{
-			"a sub-agent's model turn interrupt",
-			strings.Replace(watchModelInterruptEntry, `"isSidechain":false`, `"isSidechain":true`, 1), false, 0,
-		},
-		{"the rejection alone", watchRejectionEntry, false, 0},
-		{"the next request's blob re-carrying it", `{"type":"api-request-blob","content":[{"type":"text",` +
-			`"text":"[Request interrupted by user]"}]}`, false, 0},
-		{"an assistant quoting it", `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text",` +
-			`"text":"[Request interrupted by user for tool use]"}]}}`, false, 0},
-		{"a prompt that mentions it", `{"type":"user","message":{"role":"user","content":` +
-			`"why [Request interrupted by user]?"}}`, false, 0},
-		{"a torn line", watchInterruptEntry[20:], false, 0},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			at, got := claudeInterrupt([]byte(tc.entry + "\n"))
-			stamp := int64(0)
-			if !at.IsZero() {
-				stamp = at.UnixNano()
-			}
-			if got != tc.want || stamp != tc.at {
-				t.Fatalf("claudeInterrupt(%s) = %d, %v; want %d, %v", tc.entry, stamp, got, tc.at, tc.want)
-			}
-		})
-	}
-}
-
-// The scan reads only complete lines past its offset: a line torn by the
-// offset is skipped, a line still being written is read once it ends, and a
-// line longer than any interrupt entry is passed over without being held.
-func TestHerdrWatchScan(t *testing.T) {
-	write := func(t *testing.T, path, content string) {
-		t.Helper()
-		file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = file.Close() }()
-		if _, err := file.WriteString(content); err != nil {
-			t.Fatal(err)
-		}
-	}
-	scan := func(t *testing.T, watch *herdrWatch, want bool) {
-		t.Helper()
-		_, got, err := watch.scan()
-		if err != nil || got != want {
-			t.Fatalf("scan at offset %d = %v, %v; want %v, nil", watch.offset, got, err, want)
-		}
-	}
-	// An interrupt entry is read once: the scan after it goes on past it.
-	t.Run("an offset inside a line", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "s.jsonl")
-		write(t, path, watchInterruptEntry+"\n")
-		watch := &herdrWatch{transcript: path, offset: int64(len(watchInterruptEntry) / 2)}
-		scan(t, watch, false)
-		write(t, path, watchRejectionEntry+"\n")
-		scan(t, watch, false)
-		write(t, path, watchInterruptEntry+"\n"+watchToolUseEntry+"\n")
-		scan(t, watch, true)
-		scan(t, watch, false)
-		if size := int64(
-			len(watchInterruptEntry)*2 + len(watchRejectionEntry) + len(watchToolUseEntry) + 4,
-		); watch.offset != size {
-			t.Fatalf("offset after the interrupt = %d, want the file's %d bytes read", watch.offset, size)
-		}
-	})
-	t.Run("a line still being written", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "s.jsonl")
-		write(t, path, watchToolUseEntry+"\n")
-		watch := &herdrWatch{transcript: path, offset: int64(len(watchToolUseEntry) + 1)}
-		write(t, path, watchInterruptEntry[:40])
-		scan(t, watch, false)
-		if watch.offset != int64(len(watchToolUseEntry)+1) {
-			t.Fatalf("offset = %d, want it kept at the unfinished line's start", watch.offset)
-		}
-		write(t, path, watchInterruptEntry[40:]+"\n")
-		scan(t, watch, true)
-	})
-	t.Run("a line longer than any interrupt entry", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "s.jsonl")
-		write(t, path, "")
-		watch := &herdrWatch{transcript: path}
-		huge := `{"type":"user","message":{"role":"user","content":"` + strings.Repeat("x", 300<<10)
-		write(t, path, huge)
-		scan(t, watch, false)
-		write(t, path, `[Request interrupted by user for tool use]"}}`+"\n")
-		scan(t, watch, false)
-		write(t, path, watchInterruptEntry+"\n")
-		scan(t, watch, true)
-	})
 }

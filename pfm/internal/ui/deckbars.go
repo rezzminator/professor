@@ -109,6 +109,10 @@ func (model Model) enterLabel(row compose.Row, hasRow bool) string {
 	return carouselActions[model.actionIndex].Label
 }
 
+// endBootingLabel names ⌃X on a booting row endBooting would end. A constant
+// only for goconst: the End key's name in model.go is the same word.
+const endBootingLabel = "end"
+
 // chatsFooterKeys lists the Chats footer's two lines for the selected row. The
 // armed carousel action names the Enter key, and a key the row would refuse
 // (reboot on a resumable chat, say) is shown dimmed rather than hidden. While
@@ -120,6 +124,8 @@ func (model Model) chatsFooterKeys(compact bool) (first, second []span) {
 	enter := model.enterLabel(row, hasRow)
 	kill := "hide"
 	switch {
+	case hasRow && row.Kind == compose.Booting && bootingEndable(row):
+		kill = endBootingLabel
 	case hasRow && row.Killed:
 		kill = "unhide"
 	case live:

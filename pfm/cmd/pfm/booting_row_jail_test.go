@@ -233,8 +233,9 @@ func bootingRowsFromTSV(t *testing.T) map[string]string {
 }
 
 // TestBootingRowInteractivePickerJailed is fixture (c): a REAL interactive
-// picker inside a scratch tmux pane. ⌃X on the booting row must be a no-op —
-// no killed-store write, no non-zero exit on quit — and Enter must
+// picker inside a scratch tmux pane. ⌃X on the booting row ends it by address
+// — its `ended — ` receipt on screen, no killed-store write, no non-zero exit
+// on quit; this package's fake finisher runner leaves the pane up — and Enter must
 // synthesize the same Live attach line an ordinary live row gets and really
 // execute it, the same subprocess-reexec and raw/inside-tmux technique
 // attach_jail_test.go's proveAttach uses (stdout is a real tty here, so
@@ -248,7 +249,7 @@ func TestBootingRowInteractivePickerJailed(t *testing.T) {
 	}
 	jail := newBootingPickerJail(t)
 
-	t.Run("ctrl-x is a no-op", func(t *testing.T) {
+	t.Run("ctrl-x ends it by address and writes no kill", func(t *testing.T) {
 		targetSocket := "cc-" + strconv.FormatInt(time.Now().Unix(), 10) +
 			"-" + strconv.Itoa(os.Getpid()) + "-3"
 		jail.startTarget(t, targetSocket)
@@ -288,8 +289,12 @@ func TestBootingRowInteractivePickerJailed(t *testing.T) {
 			if output, err := send.CombinedOutput(); err != nil {
 				t.Fatalf("send-keys %s: %v: %s", key, err, output)
 			}
-			if key == "Down" {
+			switch key {
+			case "Down":
 				waitForBootingRowCursor(t, jail, driverSocket)
+			case "C-x":
+				// Only endBooting prints this receipt; the next key retires it.
+				waitForTmuxPaneText(t, driverSocket, jail.env, "ended — ")
 			}
 		}
 		waitForAttachFile(t, marker, "kill-probe picker to exit after Escape")

@@ -187,7 +187,7 @@ internal/mockengine/opencode_plugin_jail_test.go 1
 internal/mockengine/opencode_serve_jail_test.go 1
 internal/mockengine/session_end_jail_test.go 1
 internal/mockengine/statusline_jail_test.go 1
-internal/picker/kill_jail_test.go 6
+internal/picker/kill_jail_test.go 7
 internal/picker/presence_jail_test.go 3
 internal/picker/reboot_kind_jail_test.go 3
 internal/picker/refresh_codex_clear_retry_jail_test.go 4

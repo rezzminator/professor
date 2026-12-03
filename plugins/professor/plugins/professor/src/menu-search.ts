@@ -245,7 +245,7 @@ let memo: { props: MenuProps; query: string; list: MenuList } | undefined;
 /**
  * The list for `query`. Without one: the calling chat first, on a line of its own that names its project, then pfm's
  * order under one head per project, the chats waiting on their person lifted
- * into a first group that names their projects, the projects left with nothing but their new-chat row under one head
+ * into a first group that names their projects, those that hold no prompt yet into a group of their own after it, the projects left with nothing but their new-chat row under one head
  * per run of them, hidden chats left out but those hidden from this menu, which keep their place (a waiting one in the
  * first group). With one: the chats that are not hidden that match tightly (those hidden from this menu among them),
  * ranked, those hidden from this menu that do not match after them, then those hidden within the window that match,
@@ -263,7 +263,11 @@ export function menuList(props: MenuProps, query: string): MenuList {
     if (here !== undefined) lines.push(plainLine(here, 'column'));
     const waits = (row: MenuRow) => row !== here && (row[1] === 'b' || (row[1] === 'x' && props.lifted.includes(row[0])));
     const waiting = props.rows.filter(waits);
-    if (waiting.length > 0) lines.push({ kind: 'head', text: 'waiting for you' }, ...waiting.map((row) => plainLine(row, 'column')));
+    // Blocked before its first prompt, a chat waits at a startup prompt (folder trust, an approval), never on an answer.
+    for (const [head, startup] of [['waiting for you', false], ['waiting at a startup prompt', true]] as const) {
+      const rows = waiting.filter((row) => (row[5] === 0) === startup);
+      if (rows.length > 0) lines.push({ kind: 'head', text: head }, ...rows.map((row) => plainLine(row, 'column')));
+    }
     const groups = new Map<number, MenuRow[]>();
     for (const row of props.rows) {
       if (row === here || waits(row) || row[1] === 'h') continue;

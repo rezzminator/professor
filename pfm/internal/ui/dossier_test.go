@@ -93,6 +93,21 @@ func TestDossierActionsDimWhatTheRowWouldRefuse(t *testing.T) {
 		{"resumable", compose.Row{Kind: compose.ResumeClaude, ID: "x"}, [4]bool{true, false, true, false}},
 		{"booting", compose.Row{Kind: compose.Booting}, [4]bool{true, false, false, false}},
 		{
+			"booting with a pane",
+			compose.Row{Kind: compose.Booting, ID: "cc-1800000004-45-10", Socket: "cc-1800000004-45-10", PaneID: "%0"},
+			[4]bool{true, false, true, false},
+		},
+		{
+			"booting without a pane",
+			compose.Row{Kind: compose.Booting, ID: "cc-1800000004-45-10", Socket: "cc-1800000004-45-10"},
+			[4]bool{true, false, false, false},
+		},
+		{
+			"herdr booting",
+			compose.Row{Kind: compose.Booting, Backend: "herdr", Socket: "/fixture/herdr.sock", PaneID: "w1:p1"},
+			[4]bool{true, false, false, false},
+		},
+		{
 			"killed by label",
 			compose.Row{Kind: compose.ResumeClaude, ID: "x", NameKilled: true},
 			[4]bool{true, false, false, false},

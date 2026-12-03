@@ -206,7 +206,9 @@ type Model struct {
 	// panes: their stop only schedules a detached end worker, so their
 	// resumable row refuses to open while the roster still lists the seat live.
 	nativeEndSeats map[string]bool
-	killStatus     string
+	// endedBooting holds the booting seats ⌃X ended, by endedBootingKey.
+	endedBooting map[string]bool
+	killStatus   string
 	// deck is the deck layer's own state: the reader's home and the arrival
 	// clock of chats that appeared while the picker was open (deckstate.go).
 	deck deckState
@@ -253,6 +255,7 @@ func NewModel(snapshot Snapshot) Model {
 		deactivatedSockets:  make(map[string]bool),
 		deactivatedRows:     make(map[string]compose.Row),
 		nativeEndSeats:      make(map[string]bool),
+		endedBooting:        make(map[string]bool),
 		statsSampler:        snapshot.StatsSampler,
 		samplingContext:     snapshot.SamplingContext,
 		cosmosSampler:       snapshot.CosmosSampler,
@@ -1108,9 +1111,7 @@ func (model *Model) toggleKilled() {
 	// Refusals are SPOKEN, never silent: a swallowed ⌃X looks identical to a
 	// kill that landed, and the row's return on the next open then reads as
 	// the store losing the order.
-	// A booting row's ID is its crumbless socket, not a chat identity — a kill
-	// keyed by it stops meaning anything once the crumb appears (compose's
-	// applyKill carries the same exclusion on the read side).
+	// A booting row is ended, never hidden: endBooting says why.
 	// A "_KILL…" label is refused for a different reason: the row IS killable,
 	// but its label is what kills it, so an unkill written here would delete a
 	// store row that is not holding it down and the chat would stay killed
@@ -1126,8 +1127,7 @@ func (model *Model) toggleKilled() {
 		model.killStatus = "⌃X refused — the workbench error row is a notice, not a chat"
 		return
 	case row.Kind == compose.Booting:
-		model.killStatus = "⌃X refused — " + row.Name +
-			" is still booting (no identity yet); retry once it settles"
+		model.endBooting(row, fallback)
 		return
 	case row.Kind == compose.LiveSplit:
 		model.killStatus = "⌃X refused — split live window; kill its chats individually"

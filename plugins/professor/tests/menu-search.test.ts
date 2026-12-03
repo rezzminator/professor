@@ -148,6 +148,15 @@ describe('menu list', () => {
     expect(text(menuList(waited, ''))).toEqual(['2 Stock sync []', '# waiting for you', '1 Invoice export []', '# shop', '0 Checkout retry design []']);
   });
 
+  it.each<[string, number, number, string[]]>([
+    ['a chat blocked before its first prompt in a group of its own', 0, 3, ['# waiting for you', '1 Invoice export []', '# waiting at a startup prompt', '0 Folder trust []']],
+    ['a chat blocked after one prompt with the chats waiting for you', 1, 3, ['# waiting for you', '0 Folder trust []', '1 Invoice export []']],
+    ['the startup group alone where every waiting chat holds no prompt', 0, 0, ['# waiting at a startup prompt', '0 Folder trust []', '1 Invoice export []']],
+  ])('lists %s', (_, startupPrompts, askingPrompts, lines) => {
+    const blocked = (n: number, name: string, prompts: number): MenuChat => ({ ...chatOf(n, 'live', name, M), state: 'blocked', prompts });
+    expect(text(menuList(propsOf([blocked(50, 'Folder trust', startupPrompts), blocked(51, 'Invoice export', askingPrompts)]), ''))).toEqual(lines);
+  });
+
   it.each<[string, string, MenuChat[], string[]]>([
     ['a live chat named by the word above a resumable one matched at a later word, whatever their ages', 'rel',
       [chatOf(60, 'resume', 'Proxy reload trace', M), chatOf(61, 'live', 'Relocation plan', 30 * D)], ['Relocation plan', 'Proxy reload trace']],

@@ -88,8 +88,9 @@ func (model *Model) nativeEndPending(row compose.Row) bool {
 // revives the stopped pane nor moves the cursor off its conversation. It
 // reports whether it changed the rows.
 func (model *Model) settleDeactivated(rows []compose.Row) ([]compose.Row, bool) {
+	rows, ended := model.dropEndedBooting(rows)
 	if len(model.deactivatedSockets) == 0 {
-		return rows, false
+		return rows, ended
 	}
 	live := trackedChatSockets(rows)
 	for socket := range model.deactivatedSockets {
@@ -120,5 +121,65 @@ func (model *Model) settleDeactivated(rows []compose.Row) ([]compose.Row, bool) 
 		}
 		settled = append(settled, *row)
 	}
-	return settled, adjusted
+	return settled, adjusted || ended
+}
+
+// endBooting ends a chat stuck at a startup prompt (folder trust, MCP
+// approval), the row that never settles into an identity. The kill carries
+// its tmux address and NO id, so kill.Manager closes the pane through the
+// exit finisher and records nothing: there is no chat to hide or unkill, so
+// the hidden count stays and the row only leaves this picker's list. A Herdr
+// booting row is an unknown engine's error row, with no tmux pane to close.
+func (model *Model) endBooting(row compose.Row, fallback int) {
+	if !bootingEndable(row) {
+		model.killStatus = "⌃X refused — " + row.Name + " is still booting and has no pane to close yet"
+		return
+	}
+	if model.applyKill == nil {
+		model.killStatus = "⌃X refused — this picker cannot write kills"
+		return
+	}
+	change := KillChange{
+		Engine: rowEngine(row.Kind),
+		Killed: true,
+		Socket: row.Socket,
+		PaneID: row.PaneID,
+		Live:   true,
+		Name:   row.Name,
+	}
+	if err := model.applyKill(change); err != nil {
+		model.killStatus = fmt.Sprintf("⌃X failed — %s: %v", row.Name, err)
+		return
+	}
+	model.killStatus = "ended — " + row.Name
+	model.endedBooting[endedBootingKey(row)] = true
+	model.rows, _ = model.dropEndedBooting(model.rows)
+	model.rebuild("", fallback)
+}
+
+// bootingEndable reports whether ⌃X can end row, a booting row: it has a tmux
+// pane to close by address. The dossier and the footer read it too, so neither
+// offers an end that endBooting would refuse, nor dims one it would run.
+func bootingEndable(row compose.Row) bool {
+	return row.Socket != "" && row.PaneID != "" && !compose.NativeHerdr(row)
+}
+
+// dropEndedBooting removes the booting rows this picker ended: the pane
+// takes seconds to close, and a rescan meanwhile still reports its socket.
+// It reports whether it removed any.
+func (model *Model) dropEndedBooting(rows []compose.Row) ([]compose.Row, bool) {
+	if len(model.endedBooting) == 0 {
+		return rows, false
+	}
+	kept := make([]compose.Row, 0, len(rows))
+	for index := range rows {
+		if rows[index].Kind != compose.Booting || !model.endedBooting[endedBootingKey(rows[index])] {
+			kept = append(kept, rows[index])
+		}
+	}
+	return kept, len(kept) != len(rows)
+}
+
+func endedBootingKey(row compose.Row) string {
+	return row.Socket + "\x00" + row.PaneID
 }

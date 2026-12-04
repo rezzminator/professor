@@ -8,7 +8,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/diskspace"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 func printHostChecks(stdout io.Writer, runtime config.Runtime, now time.Time) (warnings, failures int) {
@@ -23,11 +22,12 @@ func printHostChecks(stdout io.Writer, runtime config.Runtime, now time.Time) (w
 }
 
 // printDiskDoctor prints one row a volume that holds a Claude config dir pfm
-// manages, the home or the temp dir, one volume one row: WARN under
-// diskspace.Floor free, OK above it, WARN naming the error when it cannot be
-// sized. It returns the warnings it printed.
+// manages or the home, one volume one row: WARN under diskspace.Floor free,
+// OK above it, WARN naming the error when it cannot be sized. It returns the
+// warnings it printed. The temp dir is left out: on hosts where /tmp is a
+// memory-backed tmpfs it always sits under the floor, so it would warn forever.
 func printDiskDoctor(stdout io.Writer, filter warningFilter, runtime config.Runtime) int {
-	candidates := []string{runtime.Paths.Home, paths.TempRoot()}
+	candidates := []string{runtime.Paths.Home}
 	for _, account := range runtime.Config.Accounts {
 		candidates = append([]string{account.ConfigDir}, candidates...)
 	}

@@ -157,7 +157,6 @@ func TestHostChecksDoctorTallies(t *testing.T) {
 }
 
 func TestPrintDiskDoctorRowsEachVolumeOnce(t *testing.T) {
-	tmp := paths.TempRoot()
 	for _, testcase := range []struct {
 		name         string
 		volumes      map[string]diskspace.Volume
@@ -170,7 +169,6 @@ func TestPrintDiskDoctorRowsEachVolumeOnce(t *testing.T) {
 			volumes: map[string]diskspace.Volume{
 				"/acct": {Free: 400 << 30, Total: 900 << 30, Device: 7},
 				"/home": {Free: 400 << 30, Total: 900 << 30, Device: 7},
-				tmp:     {Free: 400 << 30, Total: 900 << 30, Device: 7},
 			},
 			want: "disk: /acct: 400 GB free of 900 GB\n",
 		},
@@ -178,18 +176,17 @@ func TestPrintDiskDoctorRowsEachVolumeOnce(t *testing.T) {
 			name: "a low volume warns and a roomy one reads ok",
 			volumes: map[string]diskspace.Volume{
 				"/acct": {Free: 18 << 30, Total: 100 << 30, Device: 7},
-				"/home": {Free: 18 << 30, Total: 100 << 30, Device: 7},
-				tmp:     {Free: diskspace.Floor, Total: 50 << 30, Device: 8},
+				"/home": {Free: diskspace.Floor, Total: 50 << 30, Device: 8},
 			},
 			want: "disk: /acct: 18 GB free of 100 GB, under the 25 GB floor; " +
 				"a full disk stops Claude Code saving transcripts" +
 				" · don't want this? add \"disk-floor\" to doctor.ignoreWarnings in /cfg/config.json\n" +
-				"disk: " + tmp + ": 25 GB free of 50 GB\n",
+				"disk: /home: 25 GB free of 50 GB\n",
 			wantWarnings: 1,
 		},
 		{
 			name:    "a sizing error is a warning naming the path",
-			volumes: map[string]diskspace.Volume{"/acct": {Free: 400 << 30, Total: 900 << 30, Device: 7}, tmp: {Free: 400 << 30, Total: 900 << 30, Device: 7}},
+			volumes: map[string]diskspace.Volume{"/acct": {Free: 400 << 30, Total: 900 << 30, Device: 7}},
 			errs:    map[string]error{"/home": errors.New("statfs /home: input/output error")},
 			want: "disk: /acct: 400 GB free of 900 GB\n" +
 				"disk: /home: cannot size its volume: statfs /home: input/output error" +

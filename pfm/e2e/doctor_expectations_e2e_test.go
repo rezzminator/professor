@@ -38,7 +38,7 @@ func schedulerRowWarnings(output string) int {
 	return 0
 }
 
-// diskRowWarnings counts the disk-floor warnings: the e2e home and temp dir
+// diskRowWarnings counts the disk-floor warnings: the e2e home and config dirs
 // sit on whatever volume the runner gives them, a capped fence scratch under
 // diskspace.Floor included, so each warned volume is one more warning.
 func diskRowWarnings(output string) int {

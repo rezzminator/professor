@@ -4,6 +4,7 @@
 // name of every variable pfm reads.
 // logroot.go: LogRoot, the one folder every pfm log is written to and read from.
 // platform.go: Platform, the OS and architecture the binary runs on.
+// forward_compaction.go: ForwardCompactionModelSwitchFile, the forward-compaction plugin's per-session model-switch.json.
 // prices.go: PricesStatePath and PricesStampPath, the refreshed price table and its check stamp.
 package paths
 

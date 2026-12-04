@@ -23,9 +23,18 @@ import (
 func modelSegment(data input, state autoEffortState, words bool) string {
 	return cModel + modelglyph.Symbol(
 		data.Model.DisplayName,
-	) + " " + data.Model.DisplayName + reset + effortSuffix(
+	) + " " + data.Model.DisplayName + reset + switchSuffix(data) + effortSuffix(
 		data, state, words,
 	)
+}
+
+// switchSuffix is the model switch on its way after the model's name,
+// "→ Sonnet" with a muted arrow; none when no switch is waiting.
+func switchSuffix(data input) string {
+	if data.switchTo == "" {
+		return ""
+	}
+	return cMuted + " →" + reset + cModel + " " + data.switchTo + reset
 }
 
 // effortSuffix shows the level the request goes at. auto-effort

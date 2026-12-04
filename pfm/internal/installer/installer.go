@@ -321,6 +321,7 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.deferFailure(installer.wireHerdrKeys(false))
 	installer.deferFailure(installer.wireHerdrSettings())
 	installer.deferFailure(installer.wireHerdrClaudeIntegration(ctx))
+	installer.deferFailure(installer.wireHerdrReloadRule(ctx))
 	installer.deferFailure(installer.retireHerdrShieldPlugin(ctx))
 	installer.deferFailure(installer.convergeHerdrIndicators(ctx))
 	installer.deferFailure(installer.wireVSCode())

@@ -11,6 +11,7 @@
 // herdr_settle_process.go is the detached settle process: the mode a hook hands it and its
 // bounded, backing-off retry of a Herdr state the host's load left undelivered.
 // herdr_state_clock.go gives a Herdr reporter its clock and the deadline context its hook runs under.
+// herdr_reload_rule.go keeps Herdr's Claude override carrying pfm's plugin-reload rule on Claude's SessionStart.
 // herdr_watch_scan.go reads a watch's transcript for Claude's interrupt entry, waiting for one not yet created.
 // prompt_clear.go clears a typed command command-intercept blocked out of the input box Claude Code puts it back
 // into: pfm internal command-intercept clear, started detached.

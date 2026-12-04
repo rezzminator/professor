@@ -50,6 +50,10 @@ const (
 	// warnDiskFloor: a volume holding a Claude config dir, the home or the
 	// temp dir has less than diskspace.Floor free, or could not be sized.
 	warnDiskFloor warningID = "disk-floor"
+	// warnHerdrReloadRule: Herdr's Claude override is missing, older than
+	// Herdr's manifest, the user's own, or unreadable, so a /reload-plugins
+	// spinner reads as a finished turn and rings Herdr.
+	warnHerdrReloadRule warningID = "herdr-reload-rule"
 )
 
 // warningIDs is every ID a doctor warning carries. A doctor.ignoreWarnings
@@ -57,6 +61,7 @@ const (
 var warningIDs = []warningID{
 	warnVSCodeInspect, warnVSCodeLink, warnVSCodeIndex, warnVSCodeSettings, warnVSCodeUnlinked, warnThemeUnowned,
 	warnGitPush, warnLeakTerms, warnHerdrLifetime, warnRemoteControl, warnDiskFloor,
+	warnHerdrReloadRule,
 }
 
 // ignoreWarningsKey is the config key every hint and IGNORED row names.

@@ -440,3 +440,119 @@ func TestInstallHerdrClaudeIntegrationReleaseFailure(t *testing.T) {
 		t.Fatalf("rows:\n%s\nwant:\n%s", output.String(), want)
 	}
 }
+
+// TestInstallHerdrReloadRule is the plugin-reload rule step's table: the row
+// each state of Herdr's Claude override prints, and whether the override is
+// written or removed, in an apply, a dry run and an uninstall.
+func TestInstallHerdrReloadRule(t *testing.T) {
+	const remote = "id = \"claude\"\n\n[[rules]]\nid = \"a\"\nstate = \"idle\"\nregex = ['x']\n"
+	built, err := herdr.BuildReloadOverride([]byte(remote))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const foreign = "[[rules]]\nid = \"mine\"\n"
+	stale, err := herdr.BuildReloadOverride(
+		[]byte("id = \"old\"\n\n[[rules]]\nid = \"b\"\nstate = \"idle\"\nregex = ['y']\n"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name         string
+		mode         Mode
+		absent       bool
+		remote       string
+		override     string // "" leaves none
+		wantRow      string
+		wantOverride string // "" means no file
+	}{
+		{"herdr absent", ModeApply, true, remote, "", "  skip    herdr plugin-reload rule: herdr absent", ""},
+		{
+			"no remote manifest", ModeApply, false, "", "",
+			"  skip    herdr has not fetched its Claude manifest yet; the next chat start adds the plugin-reload rule", "",
+		},
+		{
+			"missing is written", ModeApply, false, remote, "",
+			"  change  herdr: plugin-reload rule written into {override}", string(built),
+		},
+		{
+			"dry run writes nothing", ModeDryRun, false, remote, "",
+			"  change  herdr: plugin-reload rule written into {override}", "",
+		},
+		{
+			"stale is rebuilt", ModeApply, false, remote, string(stale),
+			"  change  herdr: plugin-reload rule written into {override}", string(built),
+		},
+		{
+			"current stays", ModeApply, false, remote, string(built),
+			"  ok      herdr: plugin-reload rule present in {override}", string(built),
+		},
+		{
+			"foreign is left", ModeApply, false, remote, foreign,
+			"  warn    left your own {override} as it is: pfm's plugin-reload rule is not in it, so a plugin reload rings Herdr", foreign,
+		},
+		{
+			"uninstall removes ours", ModeUninstall, false, remote, string(built),
+			"  change  herdr: plugin-reload rule removed from {override}", "",
+		},
+		{"uninstall leaves foreign", ModeUninstall, false, remote, foreign, "", foreign},
+		{
+			"uninstall removes ours without herdr", ModeUninstall, true, remote, string(built),
+			"  change  herdr: plugin-reload rule removed from {override}", "",
+		},
+		{
+			"uninstall removes ours without a remote manifest", ModeUninstall, false, "", string(stale),
+			"  change  herdr: plugin-reload rule removed from {override}", "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			override := filepath.Join(home, "config", "herdr", "agent-detection", "claude.toml")
+			if tc.remote != "" {
+				path := filepath.Join(home, "state", "herdr", "agent-detection", "remote", "claude.toml")
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(tc.remote), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.override != "" {
+				if err := os.MkdirAll(filepath.Dir(override), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(override, []byte(tc.override), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runner := &deps.FakeRunner{}
+			if !tc.absent {
+				runner.ScriptLookPath("herdr", fakeHerdrBinary, nil)
+			}
+			var output bytes.Buffer
+			installer := &engine{apply: tc.mode != ModeDryRun, options: Options{
+				Mode: tc.mode, Home: home, ProcessRunner: runner, Stdout: &output,
+				Env: &paths.MapEnv{Values: map[string]string{
+					"XDG_CONFIG_HOME": filepath.Join(home, "config"), "XDG_STATE_HOME": filepath.Join(home, "state"),
+				}},
+			}}
+			if err := installer.wireHerdrReloadRule(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := strings.TrimRight(
+				output.String(),
+				"\n",
+			), strings.ReplaceAll(
+				tc.wantRow,
+				"{override}",
+				override,
+			); got != want {
+				t.Fatalf("rows = %q, want %q", got, want)
+			}
+			got, _ := os.ReadFile(override)
+			if string(got) != tc.wantOverride {
+				t.Fatalf("override %s = %q, want %q", override, got, tc.wantOverride)
+			}
+		})
+	}
+}

@@ -12,7 +12,9 @@
 // Which plugins Herdr's registry lists, and whether a command's text says no
 // server is up, is plugin_registry.go's. The requests publishing a pane's
 // agent state, session and release render in wire_report.go. The label of
-// the workspace a pane sits in now is pane_workspace.go's.
+// the workspace a pane sits in now is pane_workspace.go's. The Claude
+// agent-detection override that keeps a plugin reload from ringing Herdr is
+// reload_rule.go's.
 package herdr
 
 import (

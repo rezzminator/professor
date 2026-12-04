@@ -130,3 +130,58 @@ func (installer *engine) runHerdrClaudeInstall(ctx context.Context, runner deps.
 	}
 	return nil
 }
+
+// wireHerdrReloadRule keeps Herdr's local Claude override carrying pfm's
+// plugin-reload rule (herdr.SyncReloadRule), so a /reload-plugins spinner never
+// reads as a working pane. A host without Herdr, one whose Herdr has not
+// fetched its Claude manifest, and an override that is the user's own are left
+// as they are; uninstall removes only pfm's.
+func (installer *engine) wireHerdrReloadRule(ctx context.Context) error {
+	env := installer.env()
+	home := installer.options.Home
+	if installer.options.Mode == ModeUninstall {
+		// Ours goes even when Herdr or its remote manifest is gone since install.
+		owned, path, err := herdr.OwnsReloadOverride(home, env)
+		if err != nil {
+			return installer.fail(fmt.Errorf("herdr plugin-reload rule: %w", err))
+		}
+		if !owned {
+			return nil
+		}
+		err = installer.change("herdr: plugin-reload rule removed from "+path, func() error {
+			_, err := herdr.RemoveReloadRule(ctx, home, env)
+			return err
+		})
+		if err != nil {
+			return installer.fail(err)
+		}
+		return nil
+	}
+	if !herdr.HostHasHerdr(env.Get, installer.processRunner().LookPath) {
+		installer.skip("herdr plugin-reload rule: herdr absent")
+		return nil
+	}
+	state, path, err := herdr.InspectReloadRule(home, env)
+	if err != nil {
+		return installer.fail(fmt.Errorf("herdr plugin-reload rule: %w", err))
+	}
+	switch state {
+	case herdr.ReloadNoRemote:
+		installer.skip("herdr has not fetched its Claude manifest yet; the next chat start adds the plugin-reload rule")
+	case herdr.ReloadForeign:
+		message := "left your own " + path + " as it is: pfm's plugin-reload rule is not in it, so a plugin reload rings Herdr"
+		installer.say("  warn    %s", message)
+		installer.record("warn", message, nil)
+	case herdr.ReloadCurrent:
+		installer.ok("herdr: plugin-reload rule present in " + path)
+	default:
+		err := installer.change("herdr: plugin-reload rule written into "+path, func() error {
+			_, _, err := herdr.SyncReloadRule(ctx, home, env)
+			return err
+		})
+		if err != nil {
+			return installer.fail(err)
+		}
+	}
+	return nil
+}

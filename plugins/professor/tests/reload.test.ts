@@ -1,5 +1,5 @@
 import { describe as suite, expect, it } from 'vitest';
-import { readSignal, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
+import { readSignal, reloadAction, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
 
 suite('reload signal file', () => {
   it.each([
@@ -95,5 +95,39 @@ suite('reload watch', () => {
     watch.loaded(3500);
     watch.giveBack();
     expect(watch.take(3000)).toBe(undefined);
+  });
+});
+
+suite('reload action', () => {
+  it.each([
+    ['signal', false, false, false, 'reload'],
+    ['signal', true, true, false, 'reload'],
+    ['self', false, true, false, 'reload'],
+    ['signal', false, true, false, 'box'],
+    ['signal', false, true, true, 'box'],
+    ['signal', false, false, true, 'hold'],
+    ['signal', true, true, true, 'hold'],
+    ['self', false, false, true, 'hold'],
+    ['self', false, true, true, 'hold'],
+  ] as const)('a due %s, busy %j, idle %j, off the foot %j: %s', (cause, busy, idle, offFoot, action) => {
+    expect(reloadAction(cause, busy, idle, offFoot)).toBe(action);
+  });
+
+  it.each([
+    [[], false],
+    [[undefined], false],
+    [[{}], false],
+    [[null], false],
+    [[{ agentId: '' }], false],
+    [[{ isScrolledBack: false }], false],
+    [[{ isScrolledBack: true }], true],
+    [[{ agentId: 'a1' }], true],
+    [[{ agentId: 'a1', isScrolledBack: false }], true],
+    [[{ isScrolledBack: true }, { isScrolledBack: false }], false],
+    [[{ isScrolledBack: true }, undefined], false],
+  ])('the views %j leave the main transcript off its foot: %j', (views, offFoot) => {
+    const watch = new ReloadWatch(1000);
+    for (const view of views) watch.seen(view);
+    expect(watch.isOffFoot()).toBe(offFoot);
   });
 });

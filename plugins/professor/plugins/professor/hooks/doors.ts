@@ -91,22 +91,30 @@ export function said(error: unknown): string {
 // can lack that folder. A program found is tried first next time; one that vanishes is forgotten and the others tried.
 export async function runDoor($: EngineInterface, state: DoorsState, argv: (program: string) => string[], timeoutMs = DOOR_TIMEOUT_MS): Promise<DoorResult> {
   const programs = [...new Set([...(state.pfm === undefined ? [] : [state.pfm]), ...doorPrograms(await $.env.get('HOME'))])];
+  const cwd = await doorCwd($, state);
   for (const [at, program] of programs.entries()) {
     try {
-      const result = await $.process.run(argv(program), { timeoutMs });
+      const result = await $.process.run(argv(program), cwd === undefined ? { timeoutMs } : { timeoutMs, cwd });
       state.pfm = program;
       return result;
     } catch (error) {
       const thrown = doorThrown(said(error), programs, timeoutMs);
-      // A spawn from a removed working directory fails ENOENT too: that is no missing pfm.
-      if (thrown.kind === 'missing' && state.sessionCwd !== undefined && await $.fs.stat(state.sessionCwd).then(() => false, (gone) => /\bENOENT\b/.test(message(gone)))) {
-        throw new DoorThrow({ kind: 'failed', cause: `the session directory ${state.sessionCwd} is gone` });
-      }
       if (thrown.kind === 'missing') state.pfm = undefined;
       if (thrown.kind !== 'missing' || at + 1 === programs.length) throw new DoorThrow(thrown);
     }
   }
   throw new Error('no pfm program to run');
+}
+
+// pfm reads its working directory (`pfm ls --menu` leads with that project's chats), so a door runs in the session's;
+// one that is gone (a removed worktree) or cannot be told fails every spawn ENOENT, so the door runs from `/`.
+async function doorCwd($: EngineInterface, state: DoorsState): Promise<'/' | undefined> {
+  try {
+    await $.fs.stat(state.sessionCwd ?? await $.session.cwd());
+    return undefined;
+  } catch {
+    return '/';
+  }
 }
 
 // What failure-screen.ts says for a failure whose row is already written: its lines on screen, a warning row for a hooks

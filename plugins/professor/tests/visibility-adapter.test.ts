@@ -167,6 +167,13 @@ function engine(files: Record<string, string>, options: Options = {}) {
     tool: (tool: string, input: Record<string, unknown> = {}, agentId?: string, signal?: AbortSignal) =>
       call('tool.call', { tool, tool_use_id: 't1', ...input, agentId }, Object.assign(async () => RAN, { signal })),
     startSession: () => call('session.start', {}, async () => ({})),
+    // The band above the prompt, asked of the plugin with the view on screen; resolves to what the hook answered and what its next got.
+    band: async (view?: unknown) => {
+      let passed: unknown;
+      const e = Object.freeze({ component: 'AbovePrompt', plugin: 'professor', props: Object.freeze(view === undefined ? {} : { view }) });
+      const answer = await call('ui.render', e, async (next: unknown) => { passed = next; return 'engine row'; });
+      return { answer, passed: passed === e };
+    },
     endSession: (signal?: AbortSignal) => hooks.has('session.end') ? call('session.end', {}, Object.assign(async () => ({}), { signal })) : Promise.resolve({}),
     // The engine fires these whether or not the plugin hooks them.
     announce: async (event: 'classic.SubagentStart' | 'classic.SubagentStop', id: string, type: string) => {
@@ -1303,7 +1310,7 @@ suite('reload', () => {
   const T0 = 1800000000000;
   const TOOL = 'mcp__professor__reload_plugins';
   const SIGNAL = `${HOME}/.local/state/professor/reload.json`;
-  const SENT = 'Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about 5 seconds, a working chat when its turn ends, this chat when this turn ends; a chat inactive for 5 hours or more gets /reload-plugins typed into its prompt box when the box is empty, and nothing when it holds text.';
+  const SENT = 'Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about 5 seconds, a working chat when its turn ends, this chat when this turn ends; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more gets /reload-plugins typed into its prompt box when the box is empty, and nothing when it holds text.';
   const RELOAD = { command: 'reload-plugins' };
 
   beforeEach(() => {
@@ -1321,7 +1328,7 @@ suite('reload', () => {
     expect(run.registered()[0]).toEqual({
       name: 'reload_plugins',
       description:
-        'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
+        'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
       inputSchema: { type: 'object', properties: { scope: { type: 'string', enum: ['all', 'self'], description: 'Who reloads: `all` when left out.' } } },
     });
     expect(run.registered()).toHaveLength(2);
@@ -1366,7 +1373,7 @@ suite('reload', () => {
     const other = engine(files);
     await caller.startSession();
     await other.startSession();
-    expect(await caller.tool(TOOL, { scope: 'self' })).toEqual({ result: 'This chat reloads its plugins when this turn ends.' });
+    expect(await caller.tool(TOOL, { scope: 'self' })).toEqual({ result: "This chat reloads its plugins when this turn ends, or, scrolled back from the bottom of its transcript or showing an agent's, once it is back at the bottom." });
     for (const chat of [caller, other]) {
       await chat.tick();
       await chat.tick();
@@ -1391,6 +1398,36 @@ suite('reload', () => {
     await caller.tool(TOOL);
     await other.tick();
     expect(other.commands()).toEqual([RELOAD]);
+  });
+
+  it.each([[{}], [{ scope: 'self' }]])('holds a reload asked with %j while scrolled back or in an agent view, and runs it at the next look back at the foot', async (input) => {
+    const files: Record<string, string> = {};
+    const run = engine(files);
+    await run.startSession();
+    const drawn = await run.band({ isScrolledBack: true });
+    vi.setSystemTime(T0 + 1000);
+    await run.tool(TOOL, input);
+    await run.tick();
+    await run.tick();
+    await run.band({ agentId: 'a1', isScrolledBack: false });
+    await run.tick();
+    const held = run.commands();
+    await run.band({ isScrolledBack: false });
+    await run.tick();
+    await run.tick();
+    expect([drawn, held, run.commands(), run.logs]).toEqual([{ answer: 'engine row', passed: true }, [], [RELOAD], []]);
+  });
+
+  it('reloads at the first look on a build whose band carries no view', async () => {
+    const files: Record<string, string> = {};
+    const run = engine(files);
+    await run.startSession();
+    await run.band({ isScrolledBack: true });
+    await run.band();
+    vi.setSystemTime(T0 + 1000);
+    await run.tool(TOOL);
+    await run.tick();
+    expect(run.commands()).toEqual([RELOAD]);
   });
 
   it('refuses a scope it does not know, and a self reload without a running watch', async () => {
@@ -1536,12 +1573,13 @@ suite('reload', () => {
     const events = async (dir: string, level: 'debug' | 'info') => (await logRows(join(dir, 'professor'), level)).map((row) => [row.event, row.msg]);
 
     // The chat loads at T0, may submit at `submitAt`, and meets a signal sent at `now`.
-    const meet = async (opts: Options & { submitAt?: number; now: number; ticks?: number }) => {
+    const meet = async (opts: Options & { submitAt?: number; now: number; ticks?: number; view?: unknown }) => {
       const dir = await logTemp();
-      const { submitAt, now, ticks = 2, ...engineOptions } = opts;
+      const { submitAt, now, ticks = 2, view, ...engineOptions } = opts;
       const files: Record<string, string> = {};
       const run = engine(files, { env: { HOME, PLUGIN_LOG_DIR: dir }, runProcess: realProcess, ...engineOptions });
       await run.startSession();
+      if (view !== undefined) await run.band(view);
       if (submitAt !== undefined) {
         vi.setSystemTime(submitAt);
         await run.activity('prompt.submit');
@@ -1562,6 +1600,11 @@ suite('reload', () => {
     ])('%s: reloads %j, fills %j', async (_name, submitAt, now, commands, fills) => {
       const { run } = await meet({ submitAt, now });
       expect([run.commands(), run.fills()]).toEqual([commands, fills]);
+    });
+
+    it('types into the empty box of a chat scrolled back, as at the foot', async () => {
+      const { run } = await meet({ now: T0 + 6 * HOUR, view: { isScrolledBack: true } });
+      expect([run.commands(), run.fills()]).toEqual([[], FILL]);
     });
 
     it('counts a turn end as activity', async () => {

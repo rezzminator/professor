@@ -14,7 +14,8 @@
 // agent state, session and release render in wire_report.go. The label of
 // the workspace a pane sits in now is pane_workspace.go's. The Claude
 // agent-detection override that keeps a plugin reload from ringing Herdr is
-// reload_rule.go's.
+// reload_rule.go's. Which of a reporter log's torn lines count against a time
+// window is errlog_read.go's.
 package herdr
 
 import (

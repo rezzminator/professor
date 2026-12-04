@@ -1,7 +1,6 @@
 package herdr
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"os"
@@ -135,8 +134,17 @@ func appendReporterLog(dir, session string, at time.Time, level, message string)
 		folded = folded[:cut]
 	}
 	line := at.UTC().Format(time.RFC3339) + "\t" + level + folded + "\n"
-	if _, err := file.WriteString(line); err != nil {
-		return errors.Join(fmt.Errorf("herdr error log: write %s: %w", path, err), file.Close())
+	info, err := file.Stat()
+	if err != nil {
+		return errors.Join(fmt.Errorf("herdr error log: stat %s: %w", path, err), file.Close())
+	}
+	if n, err := file.WriteString(line); err != nil || n != len(line) {
+		// A torn line would stay in the log for good: cut back to the size before the write.
+		writeErr := fmt.Errorf("herdr error log: write %s (%d of %d bytes): %w", path, n, len(line), err)
+		if truncErr := file.Truncate(info.Size()); truncErr != nil {
+			writeErr = errors.Join(writeErr, fmt.Errorf("herdr error log: cut back %s: %w", path, truncErr))
+		}
+		return errors.Join(writeErr, file.Close())
 	}
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("herdr error log: close %s: %w", path, err)
@@ -153,10 +161,11 @@ func recordDiscardedErrors(dir, name string) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errMalformedWatermark) {
 		return err
 	}
-	records, _, err := readReporterLog(dir, name+".1", "", time.Time{})
+	read, err := readReporterLog(dir, name+".1", "", time.Time{})
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	records := read.records
 	for _, record := range records {
 		if record.At.After(newest) {
 			newest = record.At
@@ -198,6 +207,8 @@ func RecentErrors(dir string, since time.Time) (records []ErrorRecord, returnErr
 	}
 	var lostThrough time.Time
 	var unread []string
+	var tails []reporterTail
+	firsts := map[string]reporterStamp{}
 	for _, entry := range entries {
 		name := entry.Name()
 		base := strings.TrimSuffix(strings.TrimSuffix(name, ".1"), ".lost")
@@ -220,62 +231,34 @@ func RecentErrors(dir string, since time.Time) (records []ErrorRecord, returnErr
 			continue
 		}
 		session := strings.TrimSuffix(base, ErrorLogSuffix)
-		found, malformed, err := readReporterLog(dir, name, session, since)
+		read, err := readReporterLog(dir, name, session, since)
 		if err != nil {
 			return nil, err
 		}
-		if malformed > 0 {
-			unread = append(unread, fmt.Sprintf("%s holds %d malformed line(s)", filepath.Join(dir, name), malformed))
+		if read.malformed > 0 {
+			unread = append(
+				unread,
+				fmt.Sprintf("%s holds %d malformed line(s)", filepath.Join(dir, name), read.malformed),
+			)
 		}
-		records = append(records, found...)
+		if read.tail > 0 {
+			tails = append(tails, reporterTail{name: name, base: base, count: read.tail})
+		}
+		firsts[name] = read.first
+		records = append(records, read.records...)
+	}
+	for _, tail := range tails {
+		// A torn line closing the rotated file ages with the first well-formed line after it, in the current file.
+		if tail.name != tail.base {
+			if next := firsts[tail.base]; next.found && next.at.Before(since) {
+				continue
+			}
+		}
+		unread = append(unread, fmt.Sprintf("%s holds %d malformed line(s)", filepath.Join(dir, tail.name), tail.count))
 	}
 	sort.SliceStable(records, func(i, j int) bool { return records[i].At.After(records[j].At) })
 	if !lostThrough.IsZero() || len(unread) > 0 {
 		return records, &ErrorLogIncompleteError{Since: since, Through: lostThrough, Unread: unread}
 	}
 	return records, nil
-}
-
-var errMalformedWatermark = errors.New("holds a malformed retention watermark")
-
-func readLostErrors(dir, name string) (time.Time, error) {
-	records, malformed, err := readReporterLog(dir, name, "", time.Time{})
-	if err != nil {
-		return time.Time{}, err
-	}
-	if malformed > 0 || len(records) != 1 || records[0].Message != "bounded retention discarded errors" {
-		return time.Time{}, fmt.Errorf("herdr error log: %s %w", filepath.Join(dir, name), errMalformedWatermark)
-	}
-	return records[0].At, nil
-}
-
-// readReporterLog returns the file's records at or after since and how many
-// lines it could not parse: a torn line is counted and skipped, never the
-// end of every record after it.
-func readReporterLog(dir, name, session string, since time.Time) ([]ErrorRecord, int, error) {
-	path := filepath.Join(dir, name)
-	file, err := OpenStateFile(dir, name, os.O_RDONLY, "herdr error log")
-	if err != nil {
-		return nil, 0, fmt.Errorf("herdr error log: open %s: %w", path, err)
-	}
-	var records []ErrorRecord
-	malformed := 0
-	scanner := bufio.NewScanner(file)
-	// A torn log can hold one unbroken run as long as the rotation bound.
-	scanner.Buffer(nil, ErrorLogBytes+ErrorMessageBytes+64)
-	for scanner.Scan() {
-		stamp, message, found := strings.Cut(scanner.Text(), "\t")
-		at, parseErr := time.Parse(time.RFC3339, stamp)
-		if !found || parseErr != nil {
-			malformed++
-			continue
-		}
-		if !strings.HasPrefix(message, "INFO\t") && !at.Before(since) {
-			records = append(records, ErrorRecord{Session: session, At: at, Message: message, LogPath: path})
-		}
-	}
-	if err := errors.Join(scanner.Err(), file.Close()); err != nil {
-		return nil, 0, fmt.Errorf("herdr error log: read %s: %w", path, err)
-	}
-	return records, malformed, nil
 }

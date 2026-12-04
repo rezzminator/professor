@@ -637,8 +637,11 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
   const signal = path !== undefined && (await $.fs.exists(path)) ? readSignal(await $.fs.read(path)) : undefined;
   const at = signal !== undefined && 'at' in signal ? signal.at : undefined;
   const cause = cache.reload.watch.take(at);
-  if (cause !== undefined && reloadAction(cause, await chatBusy($), cache.reload.watch.isIdle(Date.now())) === 'box') {
+  const action = cause === undefined ? undefined : reloadAction(cause, await chatBusy($), cache.reload.watch.isIdle(Date.now()), cache.reload.watch.isOffFoot());
+  if (action === 'box') {
     await fillIdleChat($, cache);
+  } else if (action === 'hold') {
+    cache.reload.watch.giveBack();
   } else if (cause !== undefined) {
     let text: string | undefined;
     try {
@@ -688,6 +691,12 @@ function hookFailed($: EngineInterface, cache: Cache, hook: string, failure: Hoo
  * hooks/professor.ts registers and runs visibilityStart, visibilityEnd and visibilityLearn from. */
 export function registerVisibility(on: On, doors: DoorsState, started: { visibility?: VisibilityState }): void {
   const cache: Cache = { missing: new Set(), types: new AgentTypes(), spawns: new SpawnCalls(), log: newLog(), logDrain: Promise.resolve(), reload: { watch: new ReloadWatch(Date.now()), watching: false, failing: false, refusedSaid: false }, doors };
+
+  // Draws nothing: records the view on screen, which a scroll flip or a view switch asks again, for the reload watch to hold by.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    cache.reload.watch.seen(e.props.view);
+    return next(e);
+  });
 
   // Unchanged modules get no session.start on reload. Invalidate after core finishes,
   // even if it fails: a partial reload may already have changed the definitions.

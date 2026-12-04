@@ -276,6 +276,24 @@ func TestReadCountsAFaultForATornTailAndIgnoresUnknownKeys(t *testing.T) {
 	}
 }
 
+func TestAppendAfterATornRowKeepsTheNewRowWhole(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, sessionA+".jsonl")
+	if err := os.WriteFile(file, []byte(`{"request_id":"req_torn","ts":"2026`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Append(dir, row("req_new", JoinLog, micros(9))); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := ForSession(dir, sessionA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ledger.Rows) != 1 || ledger.Rows[0].RequestID != "req_new" || ledger.Faults != 1 {
+		t.Fatalf("rows=%+v faults=%d, want only req_new and 1 fault", ledger.Rows, ledger.Faults)
+	}
+}
+
 func TestReadAMissingLedgerIsNotPresentAndNotAnError(t *testing.T) {
 	for _, dir := range []string{t.TempDir(), filepath.Join(t.TempDir(), "never-created")} {
 		ledger, err := ForSession(dir, sessionA)

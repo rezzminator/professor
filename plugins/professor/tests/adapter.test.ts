@@ -50,6 +50,8 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
   const filters: Array<[string, unknown]> = [];
   const screen: string[] = [];
   const doorRuns: string[][] = [];
+  /** The working directory each pfm door run asked for. */
+  const doorCwds: Array<string | undefined> = [];
   const logRuns: string[][] = [];
   /** The working directory each plugin log run asked for. */
   const logCwds: Array<string | undefined> = [];
@@ -74,7 +76,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
     session: { id: async () => 'sess-1', cwd: async () => SESSION_CWD, info: async () => ({ transcriptPath: TRANSCRIPT }) },
     process: {
       run: async (argv: string[], options?: { cwd?: string }) => {
-        if (argv[0] === 'pfm' || argv[0]!.endsWith('/pfm')) { doorRuns.push(argv); return pfm(argv); }
+        if (argv[0] === 'pfm' || argv[0]!.endsWith('/pfm')) { doorRuns.push(argv); doorCwds.push(options?.cwd); return pfm(argv); }
         logRuns.push(argv);
         logCwds.push(options?.cwd);
         if (logHangs) return new Promise<Run>(() => {});
@@ -115,7 +117,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
   /** The body the hook answers for `agent`'s row. */
   const draw = async (agent: RowAgent, rowIds: string[], columns: number | undefined): Promise<string> => (await dispatch(ROW, $, event(agent, rowIds, columns), pass())).props.body;
   return {
-    clock, filters, screen, doorRuns, logCwds, redraws, sleeps, timers, afters, draw,
+    clock, filters, screen, doorRuns, doorCwds, logCwds, redraws, sleeps, timers, afters, draw,
     /** Every row of the four-agent list, asked at once, as the terminal shows them. */
     drawList: async (columns: number) => (await Promise.all(AGENTS.map((agent) => draw(agent, IDS, columns)))).map(plain),
     /** The body the hook's catch answers after the hook threw `error`. */
@@ -153,7 +155,7 @@ describe('the agent list', () => {
     expect(eng.filters).toEqual([
       ['ui.render', { component: 'Pane', requestId: 'pfm-menu' }], ['ui.message', undefined], ['ui.scroll', undefined], ['ui.close', { id: 'pfm-menu' }],
       ['ui.key', { component: 'Prompt', key: 'return' }], ['command.run', { command: 'chats' }], ['command.run', { command: 'pfm' }],
-      ['command.run', { command: 'reload-plugins' }], ['prompt.submit', undefined], ['turn.complete', undefined], ['classic.SubagentStop', undefined],
+      ['ui.render', { component: 'AbovePrompt' }], ['command.run', { command: 'reload-plugins' }], ['prompt.submit', undefined], ['turn.complete', undefined], ['classic.SubagentStop', undefined],
       ['prompt.attachment', { type: ['agent_listing_delta', 'skill_listing', 'mcp_instructions_delta', 'deferred_tools_delta'] }], ['agent.spawn', undefined], ['tool.call', undefined],
       ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }], ['session.compact', undefined],
       ['classic.SubagentStart', undefined], ['ui.render', { component: 'AgentRow' }], ['session.start', undefined], ['session.end', undefined],
@@ -205,9 +207,14 @@ describe('the agent list', () => {
     expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(refused(cause));
   });
 
-  it('names a removed session directory, not a missing pfm, when the spawn fails ENOENT there', async () => {
-    const eng = engine(() => { throw new Error('professor: $.process.run(pfm) failed: ENOENT'); }, '/u', true);
-    expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(refused(`the session directory ${SESSION_CWD} is gone`));
+  it.each([
+    ['in the session directory while it exists', false, [undefined]],
+    ['from `/` while the session directory is gone', true, ['/']],
+  ] as const)('runs pfm %s and draws its answer', async (_name, cwdGone, cwds) => {
+    const eng = engine(() => ok(ANSWER), '/u', cwdGone);
+    expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(ANSWERED);
+    expect(eng.doorRuns).toEqual([door('a1=claude-opus-9')]);
+    expect(eng.doorCwds).toEqual(cwds);
   });
 
   it('logs a pfm failure once while it lasts, and its return', async () => {

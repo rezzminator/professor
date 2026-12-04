@@ -30,7 +30,7 @@ export type ReloadScope = (typeof RELOAD_SCOPES)[number];
 export const RELOAD_TOOL = {
   name: 'reload_plugins',
   description:
-    'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
+    'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -41,8 +41,8 @@ export const RELOAD_TOOL = {
 
 /** What the tool answers once the reload is on its way. */
 export const RELOAD_ANSWERS: Record<ReloadScope, string> = {
-  all: `Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about ${RELOAD_POLL_MS / 1000} seconds, a working chat when its turn ends, this chat when this turn ends; a chat inactive for 5 hours or more gets /reload-plugins typed into its prompt box when the box is empty, and nothing when it holds text.`,
-  self: 'This chat reloads its plugins when this turn ends.',
+  all: `Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about ${RELOAD_POLL_MS / 1000} seconds, a working chat when its turn ends, this chat when this turn ends; a chat scrolled back from the bottom of its transcript, or showing an agent's, reloads once it is back at the bottom; a chat inactive for 5 hours or more gets /reload-plugins typed into its prompt box when the box is empty, and nothing when it holds text.`,
+  self: "This chat reloads its plugins when this turn ends, or, scrolled back from the bottom of its transcript or showing an agent's, once it is back at the bottom.",
 };
 
 /** The answer when Claude Code aborted the call's check before the reload started: nothing is sent, so no work outlives the abort. */
@@ -80,10 +80,16 @@ export function reloadScope(input: unknown): ReloadScope | { problem: string } {
 /** Why a chat reloads: the signal file, or its own ask. */
 export type ReloadCause = 'signal' | 'self';
 
-/** What a due `cause` does: `reload` the plugins, or look at the prompt box (`box`) because the chat is not working and its last activity is `idle`. The chat's own ask is never idle. */
-export function reloadAction(cause: ReloadCause, busy: boolean, idle: boolean): 'reload' | 'box' {
-  return cause === 'signal' && !busy && idle ? 'box' : 'reload';
+/** What a due `cause` does: look at the prompt box (`box`) because the chat is not working and its last activity is `idle`;
+ * else `hold` it while the main transcript is `offFoot`, or `reload` the plugins. The chat's own ask is never idle. A held
+ * reload is given back to the watch: off its foot a screen reader (Herdr) sees a reload's spinner as a turn, and rings. */
+export function reloadAction(cause: ReloadCause, busy: boolean, idle: boolean, offFoot: boolean): 'reload' | 'box' | 'hold' {
+  if (cause === 'signal' && !busy && idle) return 'box';
+  return offFoot ? 'hold' : 'reload';
 }
+
+/** What a band draw says of the transcript on screen, as Claude Code's `SiteView` carries it; `isScrolledBack` from 2.1.336. */
+export type ReloadView = { agentId?: string; isScrolledBack?: boolean };
 
 /** What an idle chat's prompt box allows: the text typed in, only when the box is exactly empty. */
 export function boxAction(text: string): 'fill' | 'leave' {
@@ -97,6 +103,8 @@ export class ReloadWatch {
   /** The newest prompt or turn end seen or restored; undefined until one is, and then the load time counts. */
   private activity: number | undefined;
   private self = false;
+  /** Whether the latest view seen leaves the main transcript off its foot; false until one is. */
+  private offFoot = false;
   /** What the last `take` answered, so a reload that could not run is given back. */
   private taken: { since: number; self: boolean; after: number } | undefined;
 
@@ -124,6 +132,16 @@ export class ReloadWatch {
   /** The chat reloaded its plugins at `at`, whoever asked: every signal up to then is answered. */
   loaded(at: number): void {
     if (at > this.since) this.since = at;
+  }
+
+  /** The latest view on screen: an agent's transcript, or one scrolled back, is off the foot; no view, or no word on scrolling, is at it. */
+  seen(view: ReloadView | null | undefined): void {
+    this.offFoot = typeof view === 'object' && view !== null && ((typeof view.agentId === 'string' && view.agentId !== '') || view.isScrolledBack === true);
+  }
+
+  /** Whether the latest view seen leaves the main transcript off its foot. */
+  isOffFoot(): boolean {
+    return this.offFoot;
   }
 
   /** The chat asks for its own reload. */

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -196,9 +197,28 @@ func Append(dir string, row Row) error {
 	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
 		return fmt.Errorf("cost ledger: create directory for %s: %w", path, err)
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, fileMode)
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, fileMode)
 	if err != nil {
 		return fmt.Errorf("cost ledger: open %s: %w", path, err)
+	}
+	// The last byte is read under an exclusive flock: unlocked, it can fall inside another appender's row,
+	// which the file size shows before its bytes are all there.
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		return errors.Join(fmt.Errorf("cost ledger: lock %s: %w", path, err), file.Close())
+	}
+	// A short write during a full disk leaves a row without its newline; this row must not glue onto it.
+	info, err := file.Stat()
+	if err != nil {
+		return errors.Join(fmt.Errorf("cost ledger: stat %s: %w", path, err), file.Close())
+	}
+	if info.Size() > 0 {
+		last := make([]byte, 1)
+		if _, err := file.ReadAt(last, info.Size()-1); err != nil {
+			return errors.Join(fmt.Errorf("cost ledger: read last byte of %s: %w", path, err), file.Close())
+		}
+		if last[0] != '\n' {
+			line = append([]byte{'\n'}, line...)
+		}
 	}
 	if n, err := file.Write(line); err != nil || n != len(line) {
 		_ = file.Close()

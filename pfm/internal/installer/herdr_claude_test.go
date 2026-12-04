@@ -503,6 +503,14 @@ func TestInstallHerdrReloadRule(t *testing.T) {
 			"  change  herdr: plugin-reload rule removed from {override}", "",
 		},
 		{
+			"remote manifest without a rules header warns", ModeApply, false, "id = \"claude\"\n", "",
+			"  warn    herdr's Claude manifest cannot take pfm's plugin-reload rule; left {override} as it is: build the Claude override: the remote manifest has no [[rules]] line", "",
+		},
+		{
+			"remote manifest that is no TOML after the splice warns", ModeApply, false, "[[rules]]\nid = \n", "",
+			"  warn    herdr's Claude manifest cannot take pfm's plugin-reload rule; left {override} as it is: build the Claude override: the result is not valid TOML: toml: line 11 (last key \"rules.id\"): expected value but found '\\n' instead", "",
+		},
+		{
 			"uninstall removes ours without a remote manifest", ModeUninstall, false, "", string(stale),
 			"  change  herdr: plugin-reload rule removed from {override}", "",
 		},
@@ -538,9 +546,7 @@ func TestInstallHerdrReloadRule(t *testing.T) {
 					"XDG_CONFIG_HOME": filepath.Join(home, "config"), "XDG_STATE_HOME": filepath.Join(home, "state"),
 				}},
 			}}
-			if err := installer.wireHerdrReloadRule(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			installer.wireHerdrReloadRule(context.Background())
 			if got, want := strings.TrimRight(
 				output.String(),
 				"\n",
@@ -634,9 +640,7 @@ func TestInstallHerdrReloadRuleRefusedReloadWarns(t *testing.T) {
 					"HERDR_SOCKET_PATH": socket,
 				}},
 			}}
-			if err := installer.wireHerdrReloadRule(context.Background()); err != nil {
-				t.Fatalf("a refused reload failed the step: %v", err)
-			}
+			installer.wireHerdrReloadRule(context.Background())
 			rows := strings.Split(strings.TrimRight(output.String(), "\n"), "\n")
 			wantWarn := "  warn    " + override + " is " + tc.wantWarn + " and Herdr " + tc.wantVerb +
 				" it at its next start; telling the running Herdr to reload failed: " +
@@ -648,6 +652,40 @@ func TestInstallHerdrReloadRuleRefusedReloadWarns(t *testing.T) {
 			got, _ := os.ReadFile(override)
 			if string(got) != tc.wantOverride {
 				t.Fatalf("override %s = %q, want %q", override, got, tc.wantOverride)
+			}
+		})
+	}
+}
+
+// An override pfm cannot read (a directory where the file belongs) is a warn row on install and uninstall, never a failure.
+func TestInstallHerdrReloadRuleUnreadableOverrideWarns(t *testing.T) {
+	for _, mode := range []Mode{ModeApply, ModeUninstall} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			home := t.TempDir()
+			override := filepath.Join(home, "config", "herdr", "agent-detection", "claude.toml")
+			remote := filepath.Join(home, "state", "herdr", "agent-detection", "remote", "claude.toml")
+			if err := os.MkdirAll(override, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(remote), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(remote, []byte("[[rules]]\nid = \"a\"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			runner := &deps.FakeRunner{}
+			runner.ScriptLookPath("herdr", fakeHerdrBinary, nil)
+			var output bytes.Buffer
+			installer := &engine{apply: true, options: Options{
+				Mode: mode, Home: home, ProcessRunner: runner, Stdout: &output,
+				Env: &paths.MapEnv{Values: map[string]string{
+					"XDG_CONFIG_HOME": filepath.Join(home, "config"), "XDG_STATE_HOME": filepath.Join(home, "state"),
+				}},
+			}}
+			installer.wireHerdrReloadRule(context.Background())
+			want := "  warn    herdr plugin-reload rule: read Herdr's Claude override " + override + ": read " + override + ": is a directory"
+			if got := strings.TrimRight(output.String(), "\n"); got != want {
+				t.Fatalf("rows = %q, want %q", got, want)
 			}
 		})
 	}

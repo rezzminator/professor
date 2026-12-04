@@ -19,6 +19,9 @@ func printHerdrReloadRuleDoctor(
 	state, path, err := herdr.InspectReloadRule(home, dependencies.Env)
 	const rings = "herdr: plugin reloads ring Herdr: "
 	switch {
+	case state == herdr.ReloadUnsplicable:
+		return filter.warn(stdout, warnHerdrReloadRule,
+			rings+"Herdr's Claude manifest cannot take pfm's rule, so "+path+" cannot be written: "+err.Error(), "")
 	case err != nil:
 		return filter.warn(stdout, warnHerdrReloadRule, "herdr: cannot check the plugin-reload rule: "+err.Error(), "")
 	case state == herdr.ReloadCurrent:
@@ -31,7 +34,7 @@ func printHerdrReloadRuleDoctor(
 		return filter.warn(stdout, warnHerdrReloadRule,
 			rings+path+" is older than Herdr's Claude manifest; run pfm install", "")
 	default:
-		return filter.warn(stdout, warnHerdrReloadRule,
+		return filter.warn(stdout, warnHerdrReloadRuleForeign,
 			"herdr: "+path+" is your own override without pfm's plugin-reload rule, so plugin reloads ring Herdr", "")
 	}
 	return 0

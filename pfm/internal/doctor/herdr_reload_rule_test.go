@@ -26,6 +26,7 @@ func TestHerdrReloadRuleDoctor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const hintForeign = " · don't want this? add \"herdr-reload-rule-foreign\" to doctor.ignoreWarnings in {config}\n"
 	const hint = " · don't want this? add \"herdr-reload-rule\" to doctor.ignoreWarnings in {config}\n"
 	for _, tc := range []struct {
 		name       string
@@ -48,7 +49,11 @@ func TestHerdrReloadRuleDoctor(t *testing.T) {
 		},
 		{
 			"foreign", true, remote, "[[rules]]\nid = \"mine\"\n", false,
-			"herdr: {override} is your own override without pfm's plugin-reload rule, so plugin reloads ring Herdr" + hint, 1,
+			"herdr: {override} is your own override without pfm's plugin-reload rule, so plugin reloads ring Herdr" + hintForeign, 1,
+		},
+		{
+			"unsplicable", true, "id = \"claude\"\n", "", false,
+			"herdr: plugin reloads ring Herdr: Herdr's Claude manifest cannot take pfm's rule, so {override} cannot be written: build the Claude override: the remote manifest has no [[rules]] line" + hint, 1,
 		},
 		{"no remote", true, "", "", false, "herdr: the plugin-reload rule waits for Herdr's Claude manifest\n", 0},
 		{

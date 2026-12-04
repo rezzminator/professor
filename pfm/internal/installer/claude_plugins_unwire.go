@@ -20,9 +20,8 @@ import (
 // Claude settings and plugin records: the professor plugins (unwireClaudePlugins)
 // and pfm's wrapping of Herdr's Claude hook (wireHerdrClaudeIntegration).
 func (installer *engine) unwireClaudeSettings(ctx context.Context) error {
-	return errors.Join(
-		installer.unwireClaudePlugins(), installer.wireHerdrClaudeIntegration(ctx), installer.wireHerdrReloadRule(ctx),
-	)
+	installer.wireHerdrReloadRule(ctx)
+	return errors.Join(installer.unwireClaudePlugins(), installer.wireHerdrClaudeIntegration(ctx))
 }
 
 // unwireClaudePlugins takes back what ensureClaudePlugins wrote, in every Claude

@@ -134,18 +134,20 @@ func (installer *engine) runHerdrClaudeInstall(ctx context.Context, runner deps.
 // plugin-reload rule (herdr.SyncReloadRule), so a /reload-plugins spinner never
 // reads as a working pane. A host without Herdr, one whose Herdr has not
 // fetched its Claude manifest, and an override that is the user's own are left
-// as they are; uninstall removes only pfm's.
-func (installer *engine) wireHerdrReloadRule(ctx context.Context) error {
+// as they are; uninstall removes only pfm's. The rule is optional, so every
+// fault is a warn row and never fails the install or uninstall.
+func (installer *engine) wireHerdrReloadRule(ctx context.Context) {
 	env := installer.env()
 	home := installer.options.Home
 	if installer.options.Mode == ModeUninstall {
 		// Ours goes even when Herdr or its remote manifest is gone since install.
 		owned, path, err := herdr.OwnsReloadOverride(home, env)
 		if err != nil {
-			return installer.fail(fmt.Errorf("herdr plugin-reload rule: %w", err))
+			installer.warn("herdr plugin-reload rule: "+err.Error(), err)
+			return
 		}
 		if !owned {
-			return nil
+			return
 		}
 		// A reload Herdr refuses after the file changed is a warn: the change stands and Herdr picks it up at its next start.
 		var late error
@@ -158,20 +160,31 @@ func (installer *engine) wireHerdrReloadRule(ctx context.Context) error {
 			return err
 		})
 		if err != nil {
-			return installer.fail(err)
+			// The rule is optional: a removal it could not make leaves the uninstall going.
+			installer.warn("herdr plugin-reload rule: "+err.Error(), err)
+			return
 		}
 		if late != nil {
 			installer.warn(late.Error(), late)
 		}
-		return nil
+		return
 	}
 	if !herdr.HostHasHerdr(env.Get, installer.processRunner().LookPath) {
 		installer.skip("herdr plugin-reload rule: herdr absent")
-		return nil
+		return
 	}
 	state, path, err := herdr.InspectReloadRule(home, env)
+	if state == herdr.ReloadUnsplicable {
+		installer.warn(
+			"herdr's Claude manifest cannot take pfm's plugin-reload rule; left "+path+" as it is: "+err.Error(),
+			err,
+		)
+		return
+	}
 	if err != nil {
-		return installer.fail(fmt.Errorf("herdr plugin-reload rule: %w", err))
+		// The rule is optional: an unreadable manifest or override leaves the install going.
+		installer.warn("herdr plugin-reload rule: "+err.Error(), err)
+		return
 	}
 	switch state {
 	case herdr.ReloadNoRemote:
@@ -194,11 +207,12 @@ func (installer *engine) wireHerdrReloadRule(ctx context.Context) error {
 			return err
 		})
 		if err != nil {
-			return installer.fail(err)
+			// The rule is optional: a write it could not make leaves the install going.
+			installer.warn("herdr plugin-reload rule: "+err.Error(), err)
+			return
 		}
 		if late != nil {
 			installer.warn(late.Error(), late)
 		}
 	}
-	return nil
 }

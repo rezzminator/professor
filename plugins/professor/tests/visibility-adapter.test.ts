@@ -34,7 +34,7 @@ const DEFERRED = ['The following deferred tools are now available via ToolSearch
 const TOOLS = ['Bash', 'Read', 'WebFetch', 'mcp__harvester__search_web', 'mcp__harvester__read', 'mcp__chat__ls', 'mcp__chat__call', 'mcp__docs__read', 'mcp__my__srv__read'];
 const RAN = { result: 'ran', text: 'ran' };
 
-type Options = { env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
+type Options = { latency?: number; failReads?: string[]; env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
 
 function engine(files: Record<string, string>, options: Options = {}) {
   const hooks = new Map<string, Hook>();
@@ -50,6 +50,19 @@ function engine(files: Record<string, string>, options: Options = {}) {
   const commands: unknown[] = [];
   const sleeps: Array<{ ms: number; resolve: () => void; reject: (error: Error) => void }> = [];
   let asleep = () => {};
+  // latency: every file call waits this long on the fake clock; `fly` counts the calls waiting now, `peak` the most at once, `total` all.
+  let fly = 0;
+  let peak = 0;
+  let total = 0;
+  const slow = async <T>(call: () => T): Promise<T> => {
+    if (options.latency === undefined) return call();
+    total += 1;
+    fly += 1;
+    peak = Math.max(peak, fly);
+    await new Promise((resolve) => setTimeout(resolve, options.latency));
+    fly -= 1;
+    return call();
+  };
   const under = (path: string) => Object.keys(files).filter((f) => f.startsWith(`${path}/`));
   const $ = {
     env: { get: async (name: string) => { if (options.failEnv || name === options.failEnvName) throw new Error('env unreadable'); return (options.env ?? { HOME })[name]; } },
@@ -63,8 +76,8 @@ function engine(files: Record<string, string>, options: Options = {}) {
     } },
     fs: {
       write: async (path: string, text: string) => { files[path] = text; },
-      exists: async (path: string) => path in files || under(path).length > 0,
-      list: async (path: string) => {
+      exists: (path: string) => slow(async () => path in files || under(path).length > 0),
+      list: (path: string) => slow(async () => {
         lists += 1;
         if (options.failList || path === options.failListAt) throw new Error(`EACCES: permission denied, scandir '${path}'`);
         const names = new Map<string, string>();
@@ -74,15 +87,15 @@ function engine(files: Record<string, string>, options: Options = {}) {
           names.set(first!, rest.includes('/') ? 'dir' : 'file');
         }
         return [...names].map(([name, kind]) => ({ name, kind, size: 1, isLink: false }));
-      },
-      read: async (path: string) => {
+      }),
+      read: (path: string) => slow(async () => {
         reads.push(path);
-        if (path === options.failRead) throw new Error(`EACCES: permission denied, open '${path}'`);
+        if (path === options.failRead || options.failReads?.includes(path)) throw new Error(`EACCES: permission denied, open '${path}'`);
         if (path === options.missingRead) throw new Error(`professor: $.fs.read(${path}) failed: ENOENT`);
         const text = files[path];
         if (text === undefined) throw new Error(`ENOENT: ${path}`);
         return text;
-      },
+      }),
     },
     agent: { list: async () => { if (options.holdAgentList) await options.holdAgentList; if (options.failAgentList) throw new Error('agent list unavailable'); return agents; } },
     tool: {
@@ -110,6 +123,7 @@ function engine(files: Record<string, string>, options: Options = {}) {
     debugs,
     fireTimers: () => timers.splice(0).forEach((fn) => fn()),
     lists: () => lists,
+    calls: () => ({ peak, total }),
     reads: () => [...reads],
     registered: () => [...registered],
     commands: () => [...commands],
@@ -706,6 +720,63 @@ suite('discovery and failure', () => {
     const run = engine({ [`${HOME}/.claude/agents/kid.md`]: md('kid', 'visibility:\n  visible-to:\n    include: [boss]\n'), [path]: md('kid') }, { failRead: path });
     expect(await run.spawn('kid')).toEqual({ model: 'm', agentId: 'new' });
     expect(run.logs.join('\n')).toMatch(/kid\.md.*EACCES/);
+  });
+
+  // A tree of overriding tiers, every kind of definition, and unreadable and missing files: the policy and the rows are what one call after another gave.
+  const OVERRIDING = (): Record<string, string> => ({
+    [`${HOME}/.claude/agents/kid.md`]: md('kid', 'visibility:\n  visible-to:\n    include: [boss]\n'),
+    [`${ROOT}/.claude/agents/kid.md`]: md('kid'),
+    [`${HOME}/.claude/agents/solo.md`]: md('solo', 'visibility:\n  visible-to:\n    include: [boss]\n'),
+    [`${HOME}/.claude/agents/a-locked.md`]: md('a-locked'),
+    [`${HOME}/.claude/agents/b-locked.md`]: md('b-locked'),
+    [`${HOME}/.claude/agents/c-gone.md`]: md('c-gone'),
+    [`${HOME}/.claude/commands/ns/deep.md`]: md('deep', 'visibility:\n  visible-to:\n    include: [boss]\n'),
+    [`${HOME}/.claude/skills/greet/SKILL.md`]: md('greet', 'visibility:\n  visible-to:\n    include: [boss]\n'),
+    [`${HOME}/.claude/skills/locked/SKILL.md`]: md('locked'),
+    [`${ROOT}/.claude/skills/greet/SKILL.md`]: md('greet'),
+    [`${ROOT}/.claude/skills/bad/SKILL.md`]: md('bad', 'visibility:\n  visible-to:\n    only: [boss]\n'),
+    ...SCOPED,
+  });
+
+  it('gives the policy and the rows of one file call after another when the tiers override each other and files fail', async () => {
+    const files = OVERRIDING();
+    const dir = await logTemp();
+    const run = engine(files, { env: { HOME, PLUGIN_LOG_DIR: dir }, runProcess: realProcess, failReads: [`${HOME}/.claude/agents/a-locked.md`, `${HOME}/.claude/agents/b-locked.md`, `${HOME}/.claude/skills/locked/SKILL.md`], missingRead: `${HOME}/.claude/agents/c-gone.md` });
+    expect((await run.spawn('kid')).agentId).toBe('new');
+    expect((await run.spawn('solo')).deny).toContain('admits only boss');
+    expect((await run.tool('Skill', { skill: 'ns:deep' })).deny).toContain('admits only boss');
+    expect(await run.tool('Skill', { skill: 'greet' })).toEqual(RAN);
+    expect((await run.spawn('scope-child')).deny).toContain('scope-parent');
+    const refused = (path: string) => `professor: reading ${path} failed: EACCES: permission denied, open '${path}'`;
+    expect(run.logs).toEqual([
+      `${refused(`${HOME}/.claude/agents/a-locked.md`)}; a-locked has no visibility rule; fix: make the file readable, or remove it`,
+      `${refused(`${HOME}/.claude/agents/b-locked.md`)}; b-locked has no visibility rule; fix: make the file readable, or remove it`,
+      `${refused(`${HOME}/.claude/skills/locked/SKILL.md`)}; locked has no visibility rule; fix: make the file readable, or remove it`,
+      `professor: ${ROOT}/.claude/skills/bad/SKILL.md: visibility.visible-to has an unknown key \"only\"; use include or exclude; that block is ignored`,
+    ]);
+    await run.endSession();
+    const logs = join(dir, 'professor');
+    expect((await logRows(logs, 'debug')).filter((row) => row.event === 'agent-def-missing').map((row) => row.msg)).toEqual([`professor: ${HOME}/.claude/agents/c-gone.md is gone since it was listed (professor: $.fs.read(${HOME}/.claude/agents/c-gone.md) failed: ENOENT); definition is skipped; other definitions are still read`]);
+    expect((await logRows(logs, 'errors')).map((row) => row.event)).toEqual(['agent-def-unreadable', 'agent-def-unreadable', 'agent-def-unreadable', 'frontmatter-problem']);
+  });
+
+  it('keeps its file calls in flight together, never past the bound, and takes far less time than the calls one after another', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const files = OVERRIDING();
+      for (let n = 0; n < 40; n += 1) files[`${HOME}/.claude/agents/bulk-${n}.md`] = md(`bulk-${n}`);
+      for (let n = 0; n < 12; n += 1) files[`${ROOT}/.claude/skills/skill-${n}/SKILL.md`] = md(`skill-${n}`);
+      const DELAY = 100;
+      const run = engine(files, { latency: DELAY });
+      let answered = false;
+      void run.attach('agent_listing_delta', AGENTS).then(() => { answered = true; });
+      let ticks = 0;
+      for (; !answered && ticks < 2000; ticks += 1) await vi.advanceTimersByTimeAsync(DELAY);
+      const { peak, total } = run.calls();
+      expect({ answered, peak, total, ticks }).toEqual({ answered: true, peak: 32, total: 105, ticks: 7 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('skips a missing definition without masking a farther rule or staling the rest of the inventory', async () => {

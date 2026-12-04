@@ -6,7 +6,7 @@ import { MARKER } from '../plugins/professor/src/rules-delivery.ts';
 // the session's agents, and the hooks the module registers, driven the way
 // Claude Code drives them.
 type Hook = (...args: any[]) => any;
-type Options = { env?: Record<string, string>; root?: string; links?: Record<string, string>; agents?: Array<{ id: string; type: string }>; unlistable?: string; rootError?: string; listError?: string; envErrors?: Record<string, number>; engine?: 'names' | 'silent' | 'unreadable'; hold?: Partial<Record<'list' | 'agents' | 'version' | 'run', Promise<void>>> };
+type Options = { latency?: number; unreadable?: string[]; env?: Record<string, string>; root?: string; links?: Record<string, string>; agents?: Array<{ id: string; type: string }>; unlistable?: string; rootError?: string; listError?: string; envErrors?: Record<string, number>; engine?: 'names' | 'silent' | 'unreadable'; hold?: Partial<Record<'list' | 'agents' | 'version' | 'run', Promise<void>>> };
 
 const HOME = '/u';
 const ROOT = '/w/proj';
@@ -53,6 +53,20 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
     }
     return path;
   };
+  // latency: every file call waits this long on the fake clock; `fly` counts the calls waiting now, `peak` the most at once, `total` all.
+  let fly = 0;
+  let peak = 0;
+  let total = 0;
+  // Only the rules' own paths wait and count: the tool visibility feature of the same plugin reads its own definitions through this file system too.
+  const slow = async <T>(path: string, call: () => Promise<T>): Promise<T> => {
+    if (options.latency === undefined || !path.includes('/rules')) return call();
+    total += 1;
+    fly += 1;
+    peak = Math.max(peak, fly);
+    await new Promise((resolve) => setTimeout(resolve, options.latency));
+    fly -= 1;
+    return call();
+  };
   const isDir = (path: string) => Object.keys(files).some((file) => file.startsWith(`${path}/`)) || Object.keys(links).some((link) => link.startsWith(`${path}/`));
   const $ = {
     env: {
@@ -80,7 +94,7 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
     agent: { list: async () => { await hold.agents; if (options.listError !== undefined) throw new Error(options.listError); return options.agents ?? []; } },
     fs: {
       exists: async (path: string) => resolve(path) in files,
-      list: async (dir: string) => {
+      list: (dir: string) => slow(dir, async () => {
         await hold.list;
         if (dir === options.unlistable) throw new Error(`EACCES: permission denied, scandir '${dir}'`);
         const real = resolve(dir);
@@ -92,18 +106,19 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
         for (const link of Object.keys(links).filter((l) => l.startsWith(`${dir}/`) && !l.slice(dir.length + 1).includes('/'))) names.set(link.slice(dir.length + 1), 'link');
         if (names.size === 0) throw enoent('list', dir);
         return [...names].map(([name, kind]) => ({ name, kind: kind === 'link' ? 'other' : kind, size: 1, mtimeMs: 0, isLink: kind === 'link' }));
-      },
-      stat: async (path: string, init?: { resolve?: boolean }) => {
+      }),
+      stat: (path: string, init?: { resolve?: boolean }) => slow(path, async () => {
         const real = resolve(path);
         const kind = real in files ? 'file' : isDir(real) ? 'dir' : undefined;
         if (kind === undefined) throw enoent('stat', path);
         return { kind, size: 1, mtimeMs: 0, isLink: path in links, ...(init?.resolve ? { realPath: real } : {}) };
-      },
-      read: async (path: string) => {
+      }),
+      read: (path: string) => slow(path, async () => {
+        if (options.unreadable?.includes(path)) throw new Error(`EACCES: permission denied, open '${path}'`);
         const text = files[resolve(path)];
         if (text === undefined) throw enoent('read', path);
         return text;
-      },
+      }),
     },
   };
   // The whole plugin registers, as Claude Code loads it: an event's hooks run in registration order, each one's next the
@@ -133,6 +148,7 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
   const start = (agentId: string | undefined) => ({ source: 'compact', ...(agentId !== undefined && (options.engine ?? 'names') === 'names' ? { agent_id: agentId } : {}) });
   return {
     screen,
+    calls: () => ({ peak, total }),
     timers,
     fire,
     caught,
@@ -202,6 +218,49 @@ describe('a session', () => {
     expect(await eng.startAgent('a3', 'Explore')).toEqual({ additionalContext: [expect.stringContaining('NOT-PLANNER')] });
     // A rules directory that is not there is no failure: only the bad frontmatter is said.
     expect(eng.screen).toEqual([`professor: ${RULES}/bad.md: visible-to has an unknown key "only"; use include or exclude; the rule is kept and reaches every loop`]);
+  });
+
+  // Two tiers, a link to a rule the project tier holds, a nested directory, a bad file, an unreadable one and its unreadable alias.
+  const MANY = (): Record<string, string> => {
+    const files: Record<string, string> = {
+      [`${RULES}/a.md`]: rule('visible-to: {include: [main]}', 'RULE-A'),
+      [`${RULES}/b.md`]: rule('visible-to: {include: [main]}', 'RULE-B'),
+      [`${RULES}/c.md`]: rule('visible-to:\n  only: [main]', 'RULE-C'),
+      [`${RULES}/sub/d.md`]: rule('visible-to: {include: [main]}', 'RULE-D'),
+      [`${ROOT}/CLAUDE.md`]: 'Project.\n',
+    };
+    for (let n = 0; n < 40; n += 1) files[`${RULES}/z-${String(n).padStart(2, '0')}.md`] = rule('visible-to: {include: [main]}', `RULE-Z${n}`);
+    return files;
+  };
+  const MANY_LINKS = { '/u/.claude/rules/alias.md': `${RULES}/a.md` };
+  const MANY_TEXT = [`${RULES}/a.md`, `${RULES}/sub/d.md`, ...Array.from({ length: 40 }, (_, n) => `${RULES}/z-${String(n).padStart(2, '0')}.md`)];
+
+  it('finds the rules and writes the rows of one file call after another when links, nested directories and failing files meet', async () => {
+    const eng = engine(MANY(), { links: { ...MANY_LINKS, [`${RULES}/bb.md`]: `${RULES}/b.md` }, unreadable: [`${RULES}/b.md`, `${RULES}/bb.md`] });
+    const main = text(await eng.startMain());
+    const bodies = ['RULE-A', 'RULE-D', ...Array.from({ length: 40 }, (_, n) => `RULE-Z${n}`)];
+    expect(main).toBe([MARKER, 'Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.', ...MANY_TEXT.map((path, n) => `Contents of ${path} (${n === 0 ? "user's private global instructions for all projects" : 'project instructions, checked into the codebase'}):\n\n${bodies[n]}`)].join('\n\n'));
+    expect(eng.screen).toEqual([
+      `professor: reading ${RULES}/b.md failed: EACCES: permission denied, open '${RULES}/b.md'; its visible-to is not read, the rule reaches every loop the engine gives it to`,
+      `professor: reading ${RULES}/bb.md failed: EACCES: permission denied, open '${RULES}/bb.md'; its visible-to is not read, the rule reaches every loop the engine gives it to`,
+      `professor: ${RULES}/c.md: visible-to has an unknown key "only"; use include or exclude; the rule is kept and reaches every loop`,
+    ]);
+  });
+
+  it('keeps its rule-directory calls in flight together, never past the bound, and takes far less time than the calls one after another', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const DELAY = 100;
+      const eng = engine(MANY(), { links: MANY_LINKS, latency: DELAY });
+      let answered = false;
+      void eng.startMain().then(() => { answered = true; });
+      let ticks = 0;
+      for (; !answered && ticks < 2000; ticks += 1) await vi.advanceTimersByTimeAsync(DELAY);
+      const { peak, total } = eng.calls();
+      expect({ answered, peak, total, ticks }).toEqual({ answered: true, peak: 32, total: 95, ticks: 11 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps a rule with bad frontmatter for every loop and logs the file and the problem once', async () => {

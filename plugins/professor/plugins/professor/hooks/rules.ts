@@ -1,6 +1,7 @@
 import type { EngineInterface, HookFailure, On } from 'claude-code';
 import { abortOnly, untilAborted } from '../src/abort';
 import { AgentTypes } from '../src/agent-types';
+import { createLimit, type Limit, type Rows } from '../src/bounded-calls';
 import { causeText } from '../src/failure-screen';
 import type { PluginLogLevel } from '../src/plugin-log';
 import { compactionStart, compactStartNamesLoop } from '../src/rules-compaction';
@@ -89,51 +90,77 @@ function contextLeftWhole(state: State): void {
   state.dropped = new Set();
 }
 
-async function readRuleFile($: EngineInterface, state: State, path: string, real: string, tier: Tier): Promise<Rule | undefined> {
+// `emit` takes its rows: run at once, or held by a concurrent walk until the file's turn.
+async function readRuleFile($: EngineInterface, state: State, path: string, real: string, tier: Tier, emit: (row: () => void) => void = (row) => row()): Promise<Rule | undefined> {
   let text: string;
   try {
     text = await $.fs.read(path);
   } catch (error) {
-    report($, state, 'error', 'rule-unreadable', `${PLUGIN}: reading ${path} failed: ${message(error)}; its visible-to is not read, the rule reaches every loop the engine gives it to`, 'readRuleFile', { error: message(error), path });
+    emit(() => report($, state, 'error', 'rule-unreadable', `${PLUGIN}: reading ${path} failed: ${message(error)}; its visible-to is not read, the rule reaches every loop the engine gives it to`, 'readRuleFile', { error: message(error), path }));
     return undefined;
   }
   const read = readRule(text);
-  if (read.problem !== undefined) report($, state, 'error', 'frontmatter-problem', `${PLUGIN}: ${path}: ${read.problem}; the rule is kept and reaches every loop`, 'readRuleFile', { error: read.problem, path });
+  if (read.problem !== undefined) emit(() => report($, state, 'error', 'frontmatter-problem', `${PLUGIN}: ${path}: ${read.problem}; the rule is kept and reaches every loop`, 'readRuleFile', { error: read.problem, path }));
   return { path: real, tier, ...read };
 }
 
-// Every `*.md` under a rules directory, links followed, each file once by its real path.
-async function walk($: EngineInterface, state: State, dir: string, tier: Tier, snapshot: Snapshot, seen: Set<string>): Promise<void> {
+// One entry of a rules directory, resolved: its kind and real path, or the row saying why it is not read.
+async function resolved($: EngineInterface, state: State, dir: string, entry: { name: string; kind: string }, rows: Rows): Promise<{ path: string; kind: string; real: string } | undefined> {
+  const path = `${dir}/${entry.name}`;
+  try {
+    const stat = await $.fs.stat(path, { resolve: true });
+    return { path, kind: stat.kind, real: stat.realPath ?? path };
+  } catch (error) {
+    rows.push(() => report($, state, 'error', 'rule-unreadable', `${PLUGIN}: resolving ${path} failed: ${message(error)}; it is not read`, 'walk', { error: message(error), path }));
+    return undefined;
+  }
+}
+
+// Every `*.md` under a rules directory, links followed, each file once by its real path. A directory's entries are
+// resolved together and each file is read ahead (its row and its rule held), then the entries are taken in name order:
+// which directory is entered, which file is a known alias and which row comes first are decided in that order, as
+// when one call followed another. A file read ahead that an earlier entry already supplied is dropped with its rows;
+// one an earlier entry could not read is read again by the later entry's own path.
+async function walk($: EngineInterface, state: State, dir: string, tier: Tier, snapshot: Snapshot, seen: Set<string>, limit: Limit): Promise<void> {
   let entries;
   try {
-    entries = await $.fs.list(dir);
+    entries = await limit(() => $.fs.list(dir));
   } catch (error) {
     if (!missing(error)) report($, state, 'error', 'rules-dir-unlisted', `${PLUGIN}: listing ${dir} failed: ${message(error)}; its rules are not read and reach every loop the engine gives them to`, 'walk', { error: message(error), path: dir });
     return;
   }
-  for (const entry of [...entries].sort((a, b) => a.name.localeCompare(b.name))) {
-    const path = `${dir}/${entry.name}`;
-    let kind = entry.kind;
-    let real = path;
-    try {
-      const stat = await $.fs.stat(path, { resolve: true });
-      kind = stat.kind;
-      real = stat.realPath ?? path;
-    } catch (error) {
-      report($, state, 'error', 'rule-unreadable', `${PLUGIN}: resolving ${path} failed: ${message(error)}; it is not read`, 'walk', { error: message(error), path });
-      continue;
-    }
+  const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name));
+  const steps = sorted.map((entry) => {
+    const rows: Rows = [];
+    return { rows, stat: limit(() => resolved($, state, dir, entry, rows)) };
+  });
+  const aheadOf = new Map<string, { path: string; rows: Rows; rule: Promise<Rule | undefined> }>();
+  for (const [index, entry] of sorted.entries()) {
+    const found = await steps[index]!.stat;
+    if (found === undefined || found.kind !== 'file' || !entry.name.endsWith('.md') || snapshot.rules.has(found.real) || aheadOf.has(found.real)) continue;
+    const rows: Rows = [];
+    aheadOf.set(found.real, { path: found.path, rows, rule: limit(() => readRuleFile($, state, found.path, found.real, tier, (row) => { rows.push(row); })) });
+  }
+  for (const [index, entry] of sorted.entries()) {
+    const step = steps[index]!;
+    const found = await step.stat;
+    for (const row of step.rows) row();
+    if (found === undefined) continue;
+    const { path, kind, real } = found;
     if (kind === 'dir') {
       if (seen.has(real)) continue;
       seen.add(real);
-      await walk($, state, path, tier, snapshot, seen);
+      await walk($, state, path, tier, snapshot, seen, limit);
     } else if (kind === 'file' && entry.name.endsWith('.md')) {
       const known = snapshot.rules.get(real);
       if (known !== undefined) {
         snapshot.byAlias.set(path, known);
         continue;
       }
-      const rule = await readRuleFile($, state, path, real, tier);
+      const ahead = aheadOf.get(real)!;
+      // A later alias of a file an earlier entry could not read is read again by its own path, as one call after another did.
+      const rule = ahead.path === path ? await ahead.rule : await limit(() => readRuleFile($, state, path, real, tier));
+      if (ahead.path === path) for (const row of ahead.rows) row();
       if (rule === undefined) continue;
       snapshot.rules.set(real, rule);
       snapshot.byAlias.set(path, rule);
@@ -144,12 +171,13 @@ async function walk($: EngineInterface, state: State, dir: string, tier: Tier, s
 // The user tier (`$CLAUDE_CONFIG_DIR/rules`, else `~/.claude/rules`), then `.claude/rules` in the session root and each directory above it, below home.
 // Fills `snapshot` as it goes, so a failure part way keeps what was found.
 async function discover($: EngineInterface, state: State, snapshot: Snapshot): Promise<Snapshot> {
+  const limit = createLimit();
   const home = (await $.env.get('HOME')) || undefined;
   const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home === undefined ? undefined : `${home.replace(/\/+$/, '')}/.claude`);
   if (config === undefined) report($, state, 'error', 'user-tier-skipped', `${PLUGIN}: neither CLAUDE_CONFIG_DIR nor HOME is set; user rules are not read and reach every loop`, 'discover');
-  else await walk($, state, `${config.replace(/\/+$/, '')}/rules`, 'user', snapshot, new Set());
+  else await walk($, state, `${config.replace(/\/+$/, '')}/rules`, 'user', snapshot, new Set(), limit);
   for (const dir of ancestorDirs(await $.session.root(), home)) {
-    await walk($, state, `${dir === '/' ? '' : dir}/.claude/rules`, 'project', snapshot, new Set());
+    await walk($, state, `${dir === '/' ? '' : dir}/.claude/rules`, 'project', snapshot, new Set(), limit);
   }
   return snapshot;
 }

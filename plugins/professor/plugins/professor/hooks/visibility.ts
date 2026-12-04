@@ -1,6 +1,7 @@
 import type { EngineInterface, HookFailure, On } from 'claude-code';
 import { abortedRow, untilAborted } from '../src/abort';
 import { AgentTypes } from '../src/agent-types';
+import { createLimit, inOrder, type Limit, type Rows } from '../src/bounded-calls';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
 import { readSignal, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_POLL_MS, RELOAD_TOOL, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../src/reload';
 import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
@@ -56,6 +57,10 @@ export type VisibilityState = Cache;
 type Cache = { policy?: Promise<Policy>; missing: Set<string>; types: AgentTypes; spawns: SpawnCalls; log: LogState; logDrain: Promise<void>; reload: Reload; doors: DoorsState };
 type Entry = { name: string; kind: string; isLink?: boolean };
 type Read = { name: string; owned: Owned | null };
+/** One load's reach into the engine: `limit` bounds its file calls in flight; `emit` takes each row it logs, held and run in input order when a step runs concurrently. */
+type Load = { cache: Cache; limit: Limit; emit: (row: () => void) => void };
+/** A step of a concurrent join: the load with its own row holder. */
+const stepOf = (load: Load, rows: Rows): Load => ({ ...load, emit: (row) => { rows.push(row); } });
 
 const FILE = 'visibility.ts';
 
@@ -163,12 +168,12 @@ function claudeDir(dir: string): string {
   return `${dir === '/' ? '' : dir}/.claude`;
 }
 
-async function entriesOf($: EngineInterface, cache: Cache, dir: string): Promise<Entry[]> {
-  if (!(await $.fs.exists(dir))) return [];
+async function entriesOf($: EngineInterface, load: Load, dir: string): Promise<Entry[]> {
+  if (!(await load.limit(() => $.fs.exists(dir)))) return [];
   try {
-    return await $.fs.list(dir);
+    return await load.limit(() => $.fs.list(dir));
   } catch (error) {
-    plog($, cache, 'error', 'agent-dir-unlisted', `${PLUGIN}: listing ${dir} failed: ${message(error)}; the definitions in it are not read`, 'entriesOf', { error: message(error), path: dir });
+    load.emit(() => plog($, load.cache, 'error', 'agent-dir-unlisted', `${PLUGIN}: listing ${dir} failed: ${message(error)}; the definitions in it are not read`, 'entriesOf', { error: message(error), path: dir }));
     return [];
   }
 }
@@ -176,83 +181,81 @@ async function entriesOf($: EngineInterface, cache: Cache, dir: string): Promise
 // A missing definition (removed between its listing and its read, as a deleted worktree's) is skipped with one debug
 // row per path; it must not mask a farther valid one. Other unreadable files still stand for their name with no rule.
 // `namespace` (`plugin:`) prefixes the name of a plugin's definition, as Claude Code names it.
-async function readOwned($: EngineInterface, cache: Cache, path: string, set: 'agents' | 'skills', fallback: string, byPath: boolean, namespace = ''): Promise<Read | null> {
+async function readOwned($: EngineInterface, load: Load, path: string, set: 'agents' | 'skills', fallback: string, byPath: boolean, namespace = ''): Promise<Read | null> {
   let text: string;
   try {
-    text = await $.fs.read(path);
+    text = await load.limit(() => $.fs.read(path));
   } catch (error) {
     if (missingDefinition(error)) {
-      if (!cache.missing.has(path)) {
-        cache.missing.add(path);
-        plog($, cache, 'debug', 'agent-def-missing', `${PLUGIN}: ${path} is gone since it was listed (${message(error)}); definition is skipped; other definitions are still read`, 'readOwned', { error: message(error), path });
-      }
+      // Decided when the row's turn comes, so a path met twice in one load is said once, at its first turn.
+      load.emit(() => {
+        if (load.cache.missing.has(path)) return;
+        load.cache.missing.add(path);
+        plog($, load.cache, 'debug', 'agent-def-missing', `${PLUGIN}: ${path} is gone since it was listed (${message(error)}); definition is skipped; other definitions are still read`, 'readOwned', { error: message(error), path });
+      });
       return null;
     }
-    plog($, cache, 'error', 'agent-def-unreadable', `${PLUGIN}: reading ${path} failed: ${message(error)}; ${fallback} has no visibility rule; fix: make the file readable, or remove it`, 'readOwned', { error: message(error), path });
+    load.emit(() => plog($, load.cache, 'error', 'agent-def-unreadable', `${PLUGIN}: reading ${path} failed: ${message(error)}; ${fallback} has no visibility rule; fix: make the file readable, or remove it`, 'readOwned', { error: message(error), path }));
     return { name: `${namespace}${fallback}`, owned: null };
   }
   const definition = readDefinition(text, fallback);
   const name = `${namespace}${byPath ? fallback : definition.name}`;
-  for (const problem of definition.problems) plog($, cache, 'error', 'frontmatter-problem', `${PLUGIN}: ${path}: ${problem}; that block is ignored`, 'readOwned', { error: problem, path });
+  for (const problem of definition.problems) load.emit(() => plog($, load.cache, 'error', 'frontmatter-problem', `${PLUGIN}: ${path}: ${problem}; that block is ignored`, 'readOwned', { error: problem, path }));
   const visibility = definition.visibility;
   if (visibility === null) return { name, owned: null };
   if (set !== 'agents') {
     for (const viewed of SETS) {
       if (visibility.sets[viewed] !== undefined) {
-        plog($, cache, 'error', 'frontmatter-problem', `${PLUGIN}: ${path}: visibility.${viewed} applies only in agent files; it is ignored here`, 'readOwned', { path });
+        load.emit(() => plog($, load.cache, 'error', 'frontmatter-problem', `${PLUGIN}: ${path}: visibility.${viewed} applies only in agent files; it is ignored here`, 'readOwned', { path }));
       }
     }
   }
   return { name, owned: { set, name, path, visibility } };
 }
 
-async function readAgents($: EngineInterface, cache: Cache, dir: string, namespace = ''): Promise<Read[]> {
-  const read: Read[] = [];
-  for (const entry of await entriesOf($, cache, dir)) {
-    if (!entry.name.endsWith('.md') || entry.kind === 'dir') continue;
-    const definition = await readOwned($, cache, `${dir}/${entry.name}`, 'agents', entry.name.slice(0, -3), false, namespace);
-    if (definition !== null) read.push(definition);
-  }
-  return read;
+// A directory's entries are read together; the definitions come back, and their rows are written, in entry order.
+async function readAgents($: EngineInterface, load: Load, dir: string, namespace = ''): Promise<Read[]> {
+  const entries = (await entriesOf($, load, dir)).filter((entry) => entry.name.endsWith('.md') && entry.kind !== 'dir');
+  const read = await inOrder(entries, load.emit, (entry, rows) => readOwned($, stepOf(load, rows), `${dir}/${entry.name}`, 'agents', entry.name.slice(0, -3), false, namespace));
+  return read.filter((definition): definition is Read => definition !== null);
 }
 
 // A plugin's skill is named by its directory (`plugin:dir`); a user or project skill by its frontmatter name.
-async function readSkills($: EngineInterface, cache: Cache, dir: string, namespace = ''): Promise<Read[]> {
-  const read: Read[] = [];
-  for (const entry of await entriesOf($, cache, dir)) {
-    if (entry.kind === 'file') continue;
+async function readSkills($: EngineInterface, load: Load, dir: string, namespace = ''): Promise<Read[]> {
+  const entries = (await entriesOf($, load, dir)).filter((entry) => entry.kind !== 'file');
+  const read = await inOrder(entries, load.emit, async (entry, rows) => {
     const path = `${dir}/${entry.name}/SKILL.md`;
-    if (await $.fs.exists(path)) {
-      const definition = await readOwned($, cache, path, 'skills', entry.name, namespace !== '', namespace);
-      if (definition !== null) read.push(definition);
-    }
-  }
-  return read;
+    if (!(await load.limit(() => $.fs.exists(path)))) return null;
+    return readOwned($, stepOf(load, rows), path, 'skills', entry.name, namespace !== '', namespace);
+  });
+  return read.filter((definition): definition is Read => definition !== null);
 }
 
 // Commands by file, a subdirectory's named `dir:name` as Claude Code lists them.
-async function readCommands($: EngineInterface, cache: Cache, dir: string, prefix: string, depth: number): Promise<Read[]> {
-  const read: Read[] = [];
-  for (const entry of await entriesOf($, cache, dir)) {
+async function readCommands($: EngineInterface, load: Load, dir: string, prefix: string, depth: number): Promise<Read[]> {
+  const entries = await entriesOf($, load, dir);
+  const read = await inOrder(entries, load.emit, async (entry, rows): Promise<Read[]> => {
+    const step = stepOf(load, rows);
     if (entry.name.endsWith('.md') && entry.kind !== 'dir') {
-      const definition = await readOwned($, cache, `${dir}/${entry.name}`, 'skills', `${prefix}${entry.name.slice(0, -3)}`, true);
-      if (definition !== null) read.push(definition);
-    } else if (entry.kind === 'dir' || entry.isLink === true) {
-      if (depth < COMMAND_DEPTH) read.push(...(await readCommands($, cache, `${dir}/${entry.name}`, `${prefix}${entry.name}:`, depth + 1)));
-      else await reportSkippedCommands($, cache, `${dir}/${entry.name}`);
+      const definition = await readOwned($, step, `${dir}/${entry.name}`, 'skills', `${prefix}${entry.name.slice(0, -3)}`, true);
+      return definition === null ? [] : [definition];
     }
-  }
-  return read;
+    if (entry.kind !== 'dir' && entry.isLink !== true) return [];
+    if (depth < COMMAND_DEPTH) return readCommands($, step, `${dir}/${entry.name}`, `${prefix}${entry.name}:`, depth + 1);
+    await reportSkippedCommands($, step, `${dir}/${entry.name}`);
+    return [];
+  });
+  return read.flat();
 }
 
 // Whether a directory past the read depth holds a command file (the `.md` test readCommands applies), looking
 // at most PROBE_DEPTH levels down; `error` names why the answer is a guess: a directory that would not list, or
 // directories left unlooked at, both count as a loss.
-async function holdsCommand($: EngineInterface, dir: string, left: number): Promise<{ holds: boolean; error?: string }> {
-  if (!(await $.fs.exists(dir))) return { holds: false };
+async function holdsCommand($: EngineInterface, limit: Limit, dir: string, left: number): Promise<{ holds: boolean; error?: string }> {
+  if (!(await limit(() => $.fs.exists(dir)))) return { holds: false };
   let entries: Entry[];
   try {
-    entries = await $.fs.list(dir);
+    entries = await limit(() => $.fs.list(dir));
   } catch (error) {
     return { holds: true, error: `${dir}: ${message(error)}` };
   }
@@ -260,29 +263,29 @@ async function holdsCommand($: EngineInterface, dir: string, left: number): Prom
   const subs = entries.filter((entry) => entry.kind === 'dir' || entry.isLink === true);
   if (subs.length > 0 && left === 0) return { holds: true, error: `${dir}: holds directories more than ${PROBE_DEPTH} levels down, not looked at` };
   for (const sub of subs) {
-    const found = await holdsCommand($, `${dir}/${sub.name}`, left - 1);
+    const found = await holdsCommand($, limit, `${dir}/${sub.name}`, left - 1);
     if (found.holds) return found;
   }
   return { holds: false };
 }
 
 /** A command directory past the read depth is an error only when it holds a command file or could not be checked. */
-async function reportSkippedCommands($: EngineInterface, cache: Cache, path: string): Promise<void> {
-  const { holds, error } = await holdsCommand($, path, PROBE_DEPTH);
-  if (holds) plog($, cache, 'error', 'command-dir-skipped', `${PLUGIN}: ${path} is deeper than ${COMMAND_DEPTH} command directories and is not read; a visibility rule in its commands is not enforced`, 'readCommands', { path, depth: COMMAND_DEPTH, ...(error === undefined ? {} : { error }) });
+async function reportSkippedCommands($: EngineInterface, load: Load, path: string): Promise<void> {
+  const { holds, error } = await holdsCommand($, load.limit, path, PROBE_DEPTH);
+  if (holds) load.emit(() => plog($, load.cache, 'error', 'command-dir-skipped', `${PLUGIN}: ${path} is deeper than ${COMMAND_DEPTH} command directories and is not read; a visibility rule in its commands is not enforced`, 'readCommands', { path, depth: COMMAND_DEPTH, ...(error === undefined ? {} : { error }) }));
 }
 
-async function readScope($: EngineInterface, cache: Cache, path: string): Promise<ScopeFile | null> {
-  if (!(await $.fs.exists(path))) return null;
+async function readScope($: EngineInterface, load: Load, path: string): Promise<ScopeFile | null> {
+  if (!(await load.limit(() => $.fs.exists(path)))) return null;
   let text: string;
   try {
-    text = await $.fs.read(path);
+    text = await load.limit(() => $.fs.read(path));
   } catch (error) {
-    plog($, cache, 'error', 'scope-unreadable', `${PLUGIN}: reading ${path} failed: ${message(error)}; the file is ignored`, 'readScope', { error: message(error), path });
+    load.emit(() => plog($, load.cache, 'error', 'scope-unreadable', `${PLUGIN}: reading ${path} failed: ${message(error)}; the file is ignored`, 'readScope', { error: message(error), path }));
     return null;
   }
   const { scope, problems } = readScopeFile(text);
-  for (const problem of problems) plog($, cache, 'error', 'scope-problem', `${PLUGIN}: ${path}: ${problem}; ${scope === null ? 'the file is ignored' : 'that block is ignored'}`, 'readScope', { error: problem, path });
+  for (const problem of problems) load.emit(() => plog($, load.cache, 'error', 'scope-problem', `${PLUGIN}: ${path}: ${problem}; ${scope === null ? 'the file is ignored' : 'that block is ignored'}`, 'readScope', { error: problem, path }));
   return scope;
 }
 
@@ -363,20 +366,29 @@ async function loadPolicy($: EngineInterface, cache: Cache): Promise<Policy> {
   const agents = new Map<string, Owned | null>();
   const skills = new Map<string, Owned | null>();
   const scopes: Array<{ path: string; scope: ScopeFile }> = [];
+  const load: Load = { cache, limit: createLimit(), emit: (row) => row() };
+  // Every source's directories are read together; their rows and definitions are applied in the order the sources
+  // come, plugins first, then tiers, so the nearest definition of a name still wins.
+  const sources: Array<{ dir: string; prefix: string; scopeFile: boolean }> = [];
   if (user !== undefined) {
-    for (const { plugin, root } of await pluginRoots($, cache, user)) {
-      for (const { name, owned } of await readAgents($, cache, `${root}/agents`, `${plugin}:`)) agents.set(name, owned);
-      for (const { name, owned } of await readCommands($, cache, `${root}/commands`, `${plugin}:`, 0)) skills.set(name, owned);
-      for (const { name, owned } of await readSkills($, cache, `${root}/skills`, `${plugin}:`)) skills.set(name, owned);
-    }
+    for (const { plugin, root } of await pluginRoots($, cache, user)) sources.push({ dir: root, prefix: `${plugin}:`, scopeFile: false });
   }
-  for (const tier of tiers) {
-    for (const { name, owned } of await readAgents($, cache, `${tier}/agents`)) agents.set(name, owned);
-    for (const { name, owned } of await readCommands($, cache, `${tier}/commands`, '', 0)) skills.set(name, owned);
-    for (const { name, owned } of await readSkills($, cache, `${tier}/skills`)) skills.set(name, owned);
-    const path = `${tier}/${SCOPE_FILE}`;
-    const scope = await readScope($, cache, path);
-    if (scope !== null) scopes.push({ path, scope });
+  for (const tier of tiers) sources.push({ dir: tier, prefix: '', scopeFile: true });
+  const read = await inOrder(sources, load.emit, async ({ dir, prefix, scopeFile }, rows) => {
+    const step = stepOf(load, rows);
+    const parts: Array<(part: Load) => Promise<Read[] | ScopeFile | null>> = [
+      (part) => readAgents($, part, `${dir}/agents`, prefix),
+      (part) => readCommands($, part, `${dir}/commands`, prefix, 0),
+      (part) => readSkills($, part, `${dir}/skills`, prefix),
+      (part) => (scopeFile ? readScope($, part, `${dir}/${SCOPE_FILE}`) : Promise.resolve(null)),
+    ];
+    const [agentReads, commandReads, skillReads, scope] = await inOrder(parts, step.emit, (part, partRows) => part(stepOf(load, partRows)));
+    return { dir, agentReads: agentReads as Read[], skillReads: [...(commandReads as Read[]), ...(skillReads as Read[])], scope: scope as ScopeFile | null };
+  });
+  for (const { dir, agentReads, skillReads, scope } of read) {
+    for (const { name, owned } of agentReads) agents.set(name, owned);
+    for (const { name, owned } of skillReads) skills.set(name, owned);
+    if (scope !== null) scopes.push({ path: `${dir}/${SCOPE_FILE}`, scope });
   }
   const owned = [...agents.values(), ...skills.values()].filter((item): item is Owned => item !== null);
   return buildPolicy(owned, mergeScopes(scopes));

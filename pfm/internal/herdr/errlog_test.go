@@ -292,3 +292,30 @@ func TestErrorLogRotatesOnceUnderConcurrentWriters(t *testing.T) {
 		}
 	}
 }
+
+// A log ending in a torn fragment gets the next row on a line of its own.
+func TestErrorLogAppendAfterTornTailKeepsTheRowWhole(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
+	path := filepath.Join(dir, "cc-1"+ErrorLogSuffix)
+	if err := os.WriteFile(path, []byte("2026-10-16T11:59:59Z\tpart"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendError(dir, "cc-1", at, "whole row"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "2026-10-16T11:59:59Z\tpart\n2026-10-16T12:00:00Z\twhole row\n"; string(raw) != want {
+		t.Fatalf("%s = %q, want %q", path, raw, want)
+	}
+	got, err := RecentErrors(dir, at)
+	if err != nil {
+		t.Fatalf("RecentErrors(%s): %v", dir, err)
+	}
+	if len(got) != 1 || got[0].Message != "whole row" || !got[0].At.Equal(at) {
+		t.Fatalf("RecentErrors = %+v, want the one whole row at %s", got, at)
+	}
+}

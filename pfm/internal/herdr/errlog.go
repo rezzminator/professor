@@ -121,7 +121,7 @@ func appendReporterLog(dir, session string, at time.Time, level, message string)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("herdr error log: inspect %s: %w", path, err)
 	}
-	file, err := OpenStateFile(dir, name, os.O_APPEND|os.O_CREATE|os.O_WRONLY, "herdr error log")
+	file, err := OpenStateFile(dir, name, os.O_APPEND|os.O_CREATE|os.O_RDWR, "herdr error log")
 	if err != nil {
 		return fmt.Errorf("herdr error log: open %s: %w", path, err)
 	}
@@ -137,6 +137,16 @@ func appendReporterLog(dir, session string, at time.Time, level, message string)
 	info, err := file.Stat()
 	if err != nil {
 		return errors.Join(fmt.Errorf("herdr error log: stat %s: %w", path, err), file.Close())
+	}
+	// Same torn-tail rule as costledger.Append, kept apart: this writer cuts a failed write back and rotates under its own dir lock.
+	if info.Size() > 0 {
+		last := make([]byte, 1)
+		if _, err := file.ReadAt(last, info.Size()-1); err != nil {
+			return errors.Join(fmt.Errorf("herdr error log: read last byte of %s: %w", path, err), file.Close())
+		}
+		if last[0] != '\n' {
+			line = "\n" + line
+		}
 	}
 	if n, err := file.WriteString(line); err != nil || n != len(line) {
 		// A torn line would stay in the log for good: cut back to the size before the write.
@@ -242,12 +252,16 @@ func RecentErrors(dir string, since time.Time) (records []ErrorRecord, returnErr
 			)
 		}
 		if read.tail > 0 {
-			tails = append(tails, reporterTail{name: name, base: base, count: read.tail})
+			tails = append(tails, reporterTail{name: name, base: base, count: read.tail, written: read.written})
 		}
 		firsts[name] = read.first
 		records = append(records, read.records...)
 	}
 	for _, tail := range tails {
+		// A torn tail of the current log ages out with the file's last write.
+		if tail.name == tail.base && tail.written.Before(since) {
+			continue
+		}
 		// A torn line closing the rotated file ages with the first well-formed line after it, in the current file.
 		if tail.name != tail.base {
 			if next := firsts[tail.base]; next.found && next.at.Before(since) {

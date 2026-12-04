@@ -44,6 +44,19 @@ func TestBuildReloadOverrideGolden(t *testing.T) {
 			t.Fatalf("%s: override:\n%s\nwant:\n%s", tc.name, built, tc.want)
 		}
 	}
+	for _, header := range []string{
+		"[[rules]]", "  [[rules]]", "\t[[rules]]\t", "[[ rules ]]", "[[\trules\t]]", "[[rules]]  ", "[[rules]] # first", "[[rules]]# first",
+		`[["rules"]]`, `[[ "rules" ]]`, `[['rules']]`, "[[\t'rules'\t]] # first",
+	} {
+		remote := "id = \"claude\"\n" + header + "\nid = \"working\"\n"
+		built, err := BuildReloadOverride([]byte(remote))
+		if err != nil {
+			t.Fatalf("header %q: %v", header, err)
+		}
+		if _, after, found := strings.Cut(string(built), reloadRule); !found || after != header+"\nid = \"working\"\n" {
+			t.Fatalf("header %q: rule not inserted right before it, after the rule: %q", header, after)
+		}
+	}
 	if !strings.Contains(
 		reloadRule,
 		`regex = ['(?m)^\s*❯ /reload-plugins\s*\n\s*[\x{002A}\x{00B7}\x{2722}\x{2733}\x{2736}\x{273B}\x{273D}]\s+\S.*…']`,
@@ -53,6 +66,10 @@ func TestBuildReloadOverrideGolden(t *testing.T) {
 	for name, remote := range map[string]string{
 		"no rules":         "id = \"claude\"\n",
 		"invalid manifest": "id = \n[[rules]]\nid = \"x\"\n",
+		"rulesets table":   "id = \"claude\"\n[[rulesets]]\nid = \"x\"\n",
+		"commented header": "id = \"claude\"\n# [[rules]]\n",
+		"header in string": "id = \"claude\"\nnote = \"[[rules]]\"\n",
+		"single bracket":   "id = \"claude\"\n[rules]\nid = \"x\"\n",
 	} {
 		if got, err := BuildReloadOverride([]byte(remote)); err == nil {
 			t.Fatalf("%s: built %q, want an error", name, got)
@@ -178,17 +195,26 @@ func TestSyncReloadRuleWithoutSocketWritesAndSendFailureSaysSo(t *testing.T) {
 	if _, written, err := SyncReloadRule(context.Background(), rig.home, rig.env); err != nil || !written {
 		t.Fatalf("no socket: written=%t err=%v, want a write and no error", written, err)
 	}
-	// A socket file nothing serves: the file is written, the error says so.
+	// A socket file nothing listens on means no Herdr runs: written, no error.
 	rig = newReloadRig(t)
 	writeFile(t, rig.remote, fixtureRemote)
 	dead := filepath.Join(rig.home, "dead.sock")
 	writeFile(t, dead, "")
 	rig.env.Values["HERDR_SOCKET_PATH"] = dead
+	if _, written, err := SyncReloadRule(context.Background(), rig.home, rig.env); err != nil || !written {
+		t.Fatalf("dead socket: written=%t err=%v, want a write and no error", written, err)
+	}
+	// A Herdr that refuses the reload: the file is written, the error says so.
+	rig = newReloadRig(t)
+	writeFile(t, rig.remote, fixtureRemote)
+	refusing := serve(t, func(string) string {
+		return `{"id":"pfm-reload-agent-manifests","error":{"code":"unknown_method","message":"no such method"}}`
+	})
+	rig.env.Values["HERDR_SOCKET_PATH"] = refusing
 	_, written, err := SyncReloadRule(context.Background(), rig.home, rig.env)
 	want := rig.override + " is written and Herdr loads it at its next start; telling the running Herdr to reload failed: " +
-		"herdr socket " + dead + ": dial for server.reload_agent_manifests pfm-reload-agent-manifests: dial unix " + dead +
-		": connect: connection refused"
+		"herdr refused server.reload_agent_manifests pfm-reload-agent-manifests: unknown_method: no such method"
 	if !written || err == nil || err.Error() != want {
-		t.Fatalf("dead socket: written=%t err=%v, want %q", written, err, want)
+		t.Fatalf("refusing herdr: written=%t err=%v, want %q", written, err, want)
 	}
 }

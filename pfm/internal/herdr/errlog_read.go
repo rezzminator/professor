@@ -27,12 +27,14 @@ func readLostErrors(dir, name string) (time.Time, error) {
 // reporterRead is one log file's read: records at or after since; malformed,
 // the torn lines whose next well-formed line is at or after since; tail, the
 // torn lines no well-formed line follows in the file, left to the caller; first,
-// the file's first well-formed stamp.
+// the file's first well-formed stamp; written, the read file's mtime, taken from
+// the open handle so a rename after the read cannot make it unknowable.
 type reporterRead struct {
 	records   []ErrorRecord
 	malformed int
 	tail      int
 	first     reporterStamp
+	written   time.Time
 }
 
 type reporterStamp struct {
@@ -43,6 +45,7 @@ type reporterStamp struct {
 type reporterTail struct {
 	name, base string
 	count      int
+	written    time.Time
 }
 
 // readReporterLog reads one log file: a torn line is counted and skipped, never
@@ -56,6 +59,11 @@ func readReporterLog(dir, name, session string, since time.Time) (reporterRead, 
 		return reporterRead{}, fmt.Errorf("herdr error log: open %s: %w", path, err)
 	}
 	var read reporterRead
+	info, err := file.Stat()
+	if err != nil {
+		return reporterRead{}, errors.Join(fmt.Errorf("herdr error log: stat %s: %w", path, err), file.Close())
+	}
+	read.written = info.ModTime()
 	scanner := bufio.NewScanner(file)
 	// A torn log can hold one unbroken run as long as the rotation bound.
 	scanner.Buffer(nil, ErrorLogBytes+ErrorMessageBytes+64)

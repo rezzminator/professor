@@ -753,6 +753,12 @@ func (installer *engine) ok(message string) {
 	installer.record("ok", message, nil)
 }
 
+// warn reports a step pfm carried on past, with the error behind it when there is one.
+func (installer *engine) warn(message string, err error) {
+	installer.say("  warn    %s", message)
+	installer.record("warn", message, err)
+}
+
 func (installer *engine) skip(message string) {
 	installer.say("  skip    %s", message)
 	installer.report.Skipped++

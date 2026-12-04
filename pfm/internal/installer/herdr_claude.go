@@ -102,8 +102,7 @@ func (installer *engine) wireHerdrClaudeStore(ctx context.Context, runner deps.R
 			"delete all but one, then rerun pfm install",
 		store.Settings, len(store.Hooks), strings.Join(quoted, ", "),
 	)
-	installer.say("  warn    %s", message)
-	installer.record("warn", message, nil)
+	installer.warn(message, nil)
 	return nil
 }
 
@@ -148,12 +147,21 @@ func (installer *engine) wireHerdrReloadRule(ctx context.Context) error {
 		if !owned {
 			return nil
 		}
+		// A reload Herdr refuses after the file changed is a warn: the change stands and Herdr picks it up at its next start.
+		var late error
 		err = installer.change("herdr: plugin-reload rule removed from "+path, func() error {
-			_, err := herdr.RemoveReloadRule(ctx, home, env)
+			removed, err := herdr.RemoveReloadRule(ctx, home, env)
+			if err != nil && removed {
+				late = err
+				return nil
+			}
 			return err
 		})
 		if err != nil {
 			return installer.fail(err)
+		}
+		if late != nil {
+			installer.warn(late.Error(), late)
 		}
 		return nil
 	}
@@ -169,18 +177,27 @@ func (installer *engine) wireHerdrReloadRule(ctx context.Context) error {
 	case herdr.ReloadNoRemote:
 		installer.skip("herdr has not fetched its Claude manifest yet; the next chat start adds the plugin-reload rule")
 	case herdr.ReloadForeign:
-		message := "left your own " + path + " as it is: pfm's plugin-reload rule is not in it, so a plugin reload rings Herdr"
-		installer.say("  warn    %s", message)
-		installer.record("warn", message, nil)
+		installer.skip(
+			"left your own " + path + " as it is: pfm's plugin-reload rule is not in it; pfm doctor names the cost",
+		)
 	case herdr.ReloadCurrent:
 		installer.ok("herdr: plugin-reload rule present in " + path)
 	default:
+		// A reload Herdr refuses after the file changed is a warn: the change stands and Herdr picks it up at its next start.
+		var late error
 		err := installer.change("herdr: plugin-reload rule written into "+path, func() error {
-			_, _, err := herdr.SyncReloadRule(ctx, home, env)
+			_, written, err := herdr.SyncReloadRule(ctx, home, env)
+			if err != nil && written {
+				late = err
+				return nil
+			}
 			return err
 		})
 		if err != nil {
 			return installer.fail(err)
+		}
+		if late != nil {
+			installer.warn(late.Error(), late)
 		}
 	}
 	return nil

@@ -64,25 +64,26 @@ func (state ReloadRuleState) String() string {
 	return [...]string{"no-remote", "missing", "current", "stale", "foreign"}[state]
 }
 
-// BuildReloadOverride is the remote manifest with pfm's rule inserted before its first [[rules]] line, under pfm's marker line.
+// rulesHeader matches a line that is the rules array-of-tables header in any valid TOML spelling: a bare, "basic" or
+// 'literal' key, with spaces or tabs around it and the brackets, and a trailing comment.
+// shortcut: a line inside a multi-line string reading like the header also matches, and an escaped basic key
+// ("\u0072ules") does not; upgrade to a TOML token position when Herdr ships one.
+var rulesHeader = regexp.MustCompile(`(?m)^[ \t]*\[\[[ \t]*(rules|"rules"|'rules')[ \t]*\]\][ \t]*(#.*)?$`)
+
+// BuildReloadOverride is the remote manifest with pfm's rule inserted before its first rules header line, under pfm's marker line.
 // A CRLF manifest is written with LF endings: TOML reads both alike, and the marker keeps the raw manifest's sha256.
 func BuildReloadOverride(remote []byte) ([]byte, error) {
 	sum := sha256.Sum256(remote)
 	remote = bytes.ReplaceAll(remote, []byte("\r\n"), []byte("\n"))
-	at := -1
-	if bytes.HasPrefix(remote, []byte("[[rules]]\n")) {
-		at = 0
-	} else if found := bytes.Index(remote, []byte("\n[[rules]]\n")); found >= 0 {
-		at = found + 1
-	}
-	if at < 0 {
+	loc := rulesHeader.FindIndex(remote)
+	if loc == nil {
 		return nil, errors.New("build the Claude override: the remote manifest has no [[rules]] line")
 	}
 	var out bytes.Buffer
 	out.WriteString(reloadMarkerHead + hex.EncodeToString(sum[:]) + reloadMarkerTail + "\n")
-	out.Write(remote[:at])
+	out.Write(remote[:loc[0]])
 	out.WriteString(reloadRule)
-	out.Write(remote[at:])
+	out.Write(remote[loc[0]:])
 	var parsed map[string]any
 	if _, err := toml.Decode(out.String(), &parsed); err != nil {
 		return nil, fmt.Errorf("build the Claude override: the result is not valid TOML: %w", err)
@@ -136,7 +137,7 @@ func InspectReloadRule(home string, env paths.Env) (ReloadRuleState, string, err
 // The caller's deadline still wins (a SessionStart hook's).
 const reloadManifestsTimeout = 10 * time.Second
 
-// sendReloadManifests asks a running Herdr to reload its manifests when its socket file exists.
+// sendReloadManifests asks a running Herdr to reload its manifests; a socket file nothing listens on means none runs.
 func sendReloadManifests(ctx context.Context, env paths.Env) error {
 	socket, err := paths.HerdrServerSocket(env)
 	if err != nil {
@@ -148,6 +149,9 @@ func sendReloadManifests(ctx context.Context, env paths.Env) error {
 		return fmt.Errorf("inspect Herdr socket %s: %w", socket, err)
 	}
 	_, err = callOneWithin(ctx, socket, []byte(reloadManifests), reloadManifestsTimeout)
+	if SocketGone(err) {
+		return nil
+	}
 	return err
 }
 

@@ -16,6 +16,7 @@ Each `releases/vX.Y.Z.md` is written for the adopter updating onto it. Its secti
 
 ## Releases
 
+- [v0.98.0](releases/v0.98.0.md) — the /pfm chat menu; /exit keeps your shell; tool-visibility-controller and rule-control retired into the professor plugin; a plugin reload no longer rings Herdr; a low-disk alarm in the status line
 - [v0.97.0](releases/v0.97.0.md) — the clone stays clean: price table and research live outside it; herdr waits for new transcripts; forward-compaction applies model and cache changes at once
 - [v0.96.1](releases/v0.96.1.md) — plugins turn on their marketplace's auto-update
 - [v0.96.0](releases/v0.96.0.md) — Plugin doctors: pfm doctor runs each plugin's own doctor

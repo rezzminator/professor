@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -158,6 +159,47 @@ func TestSendReportsEveryTransportFailure(t *testing.T) {
 		err := Send(context.Background(), socket, []byte("x"))
 		if got := strings.ReplaceAll(fmt.Sprint(err), socket, "{socket}"); got != want {
 			t.Errorf("Send = %q, want %q", got, want)
+		}
+	}
+}
+
+// A socket nothing serves reads as gone on both kernels: a missing file, a file
+// that is no socket, a socket file a dead server left; a Herdr that answers is not gone.
+func TestSocketGoneNamesASocketNothingServes(t *testing.T) {
+	dir := t.TempDir()
+	plain := filepath.Join(dir, "plain.sock")
+	if err := os.WriteFile(plain, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, "stale.sock")
+	listener, err := net.Listen("unix", stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.(*net.UnixListener).SetUnlinkOnClose(false)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	refusing := serve(t, func(string) string {
+		return `{"id":"x","error":{"code":"pane_not_found","message":"no pane"}}`
+	})
+	send := func(socket string) error { return Send(context.Background(), socket, []byte(`{"id":"x"}`)) }
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"missing file":   {send(filepath.Join(dir, "missing.sock")), true},
+		"no socket file": {send(plain), true},
+		"stale socket":   {send(stale), true},
+		"no socket file as macOS answers": {
+			&net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", syscall.ENOTSOCK)},
+			true,
+		},
+		"refusing Herdr": {send(refusing), false},
+		"no error":       {nil, false},
+	} {
+		if got := SocketGone(tc.err); got != tc.want {
+			t.Errorf("%s: SocketGone(%v) = %t, want %t", name, tc.err, got, tc.want)
 		}
 	}
 }

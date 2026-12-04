@@ -480,8 +480,9 @@ func RefusedResume(err error) bool {
 
 // SocketGone reports whether err is a dial to a Herdr socket nothing serves:
 // its file is gone, or no server listens on it. No Herdr holds a report there.
+// A file at the path that is no socket is refused on Linux and ENOTSOCK on macOS.
 func SocketGone(err error) bool {
-	return errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED)
+	return errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOTSOCK)
 }
 
 // Send writes each request line to the Herdr socket in turn, one connection

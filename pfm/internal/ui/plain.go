@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -122,6 +124,99 @@ func RenderTSV(snapshot Snapshot) string {
 		output.WriteByte('\n')
 	}
 	return output.String()
+}
+
+// MenuContract numbers the shape of `pfm ls --menu`'s answer by the law of the
+// agents door's AgentsContract: the professor plugin's menu reads no answer
+// under another number. Raise it on every change a reader of the answer sees.
+const MenuContract = 1
+
+// MenuHiddenWindowDays is how far back `pfm ls --menu` lists hidden chats.
+const MenuHiddenWindowDays = 7
+
+// MenuHidden is one chat hidden within the window: its row as the killed view
+// composes it, and when it was hidden in milliseconds since the epoch.
+type MenuHidden struct {
+	Row        compose.Row
+	HiddenAtMS int64
+}
+
+type menuAnswer struct {
+	Contract         int       `json:"contract"`
+	At               int64     `json:"at"`
+	HiddenWindowDays int       `json:"hiddenWindowDays"`
+	Rows             []menuRow `json:"rows"`
+}
+
+type menuRow struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"`
+	Engine   string `json:"engine"`
+	Project  string `json:"project"`
+	CWD      string `json:"cwd"`
+	Name     string `json:"name"`
+	Prompts  int64  `json:"prompts"`
+	Activity int64  `json:"activity"`
+	State    string `json:"state"`
+	HiddenAt int64  `json:"hiddenAt"`
+}
+
+const menuWorking, menuIdle, menuBlocked = "working", "idle", "blocked" // a live row's states
+// menuStates maps Herdr's agent status onto a live row's state ("done": a turn finished unseen), else unknown.
+var menuStates = map[string]string{
+	menuWorking: menuWorking, menuIdle: menuIdle, "done": menuIdle, menuBlocked: menuBlocked,
+}
+
+// RenderMenu is `pfm ls --menu`'s answer: the rows RenderTSV lists, in its
+// order, then each hidden chat not among them, in the order given.
+func RenderMenu(snapshot Snapshot, hidden []MenuHidden) ([]byte, error) {
+	answer := menuAnswer{
+		Contract: MenuContract, At: snapshot.NowNS / 1e6, HiddenWindowDays: MenuHiddenWindowDays, Rows: []menuRow{},
+	}
+	listed := make(map[string]bool)
+	rows := NewModel(snapshot).VisibleRows()
+	for index := range rows {
+		row := &rows[index]
+		kind, state := menuKind(*row)
+		if kind == "" {
+			continue // a workbench error row names no chat to show
+		}
+		listed[row.ID] = row.ID != ""
+		answer.Rows = append(answer.Rows, newMenuRow(*row, kind, state, 0))
+	}
+	for index := range hidden {
+		if chat := &hidden[index]; !listed[chat.Row.ID] {
+			answer.Rows = append(answer.Rows, newMenuRow(chat.Row, "hidden", "", chat.HiddenAtMS))
+		}
+	}
+	body, err := json.Marshal(answer)
+	return append(body, '\n'), err
+}
+
+// menuKind is a listed row's menu kind and a live one's state; a chat at a startup prompt waits on its person.
+func menuKind(row compose.Row) (kind, state string) {
+	switch row.Kind {
+	case compose.Booting:
+		return "live", menuBlocked
+	case compose.LiveClaude, compose.LiveCodex, compose.LiveOpenCode, compose.LiveSplit, compose.Agent:
+		return "live", cmp.Or(menuStates[row.AgentStatus], "unknown")
+	case compose.ResumeClaude, compose.ResumeCodex, compose.ResumeOpenCode:
+		return "resume", ""
+	case compose.NewClaude, compose.NewCodex, compose.NewOpenCode:
+		return "new", ""
+	}
+	return "", ""
+}
+
+func newMenuRow(row compose.Row, kind, state string, hiddenAtMS int64) menuRow {
+	if kind == "new" {
+		row.ID = "" // a new-chat row is no chat yet
+	}
+	return menuRow{
+		ID: row.ID, Kind: kind, Engine: pfmengine.MustLookup(compose.EngineForKind(row.Kind)).LongName,
+		Project: cleanField(row.Project), CWD: cleanField(row.CWD), Name: cleanField(row.Name),
+		Prompts: row.PromptCount, Activity: row.ActivityNS / 1e6, State: state, HiddenAt: hiddenAtMS,
+	}
 }
 
 func tsvField(value string) string {

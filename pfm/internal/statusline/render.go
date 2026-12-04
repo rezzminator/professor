@@ -68,7 +68,10 @@ type input struct {
 		TotalLinesAdded   int64   `json:"total_lines_added"`
 		TotalLinesRemoved int64   `json:"total_lines_removed"`
 	} `json:"cost"`
-	Vim struct {
+	// switchTo is the model name of a switch asked or begun and not yet
+	// answered, set by applyModelSwitch; the payload never carries it.
+	switchTo string
+	Vim      struct {
 		Mode string `json:"mode"`
 	} `json:"vim"`
 	Agent struct {
@@ -220,6 +223,7 @@ func Render(ctx context.Context, raw []byte, runtime Runtime) (string, error) {
 			data.Model.DisplayName = pfmengine.MustLookup(runtime.Engine).Short
 		}
 	}
+	applyModelSwitch(&data, sessionModelSwitch(runtime, data))
 	directory := data.Workspace.CurrentDir
 	if directory == "" {
 		directory = data.CWD
@@ -253,6 +257,7 @@ func Render(ctx context.Context, raw []byte, runtime Runtime) (string, error) {
 		worktree = data.Workspace.GitWorktree
 	}
 	l1 := identityLine(runtime, identityFacts{
+		alarm: diskAlarm(runtime, data),
 		badge: badge, data: data, effort: sessionAutoEffort(runtime, data), directory: directoryName,
 		worktree: worktree, git: gitRead(ctx, runtime, directory), agent: data.Agent.Name, vim: data.Vim.Mode,
 		session: data.SessionName, fleet: fleetSegment(runtime),

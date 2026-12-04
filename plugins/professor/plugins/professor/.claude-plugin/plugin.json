@@ -1,8 +1,11 @@
 {
   "name": "professor",
-  "version": "0.1.1",
-  "description": "Claude Code plugin for Professor's terminal look — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm",
+  "version": "0.2.1",
+  "description": "Professor's Claude Code plugin — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm; a full-window chat menu on bare /pfm; per-agent tool visibility: hide and refuse subagents, skills, MCP and built-in tools per loop; per-loop rule delivery: a rule file names the loops that receive it",
   "license": "MIT",
+  "engines": {
+    "claude-code": ">=2.1.335"
+  },
   "author": {
     "name": "rezzminator · Professor",
     "url": "https://github.com/rezzminator/professor"
@@ -20,6 +23,14 @@
     "statusline",
     "agent-orchestration",
     "multi-agent",
+    "mcp",
+    "mcp-tools",
+    "claude-skills",
+    "tool-permissions",
+    "access-control",
+    "context-engineering",
+    "token-optimization",
+    "claude-code-rules",
     "professor"
   ]
 }

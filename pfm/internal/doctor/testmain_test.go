@@ -13,6 +13,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/ask"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/diskspace"
 	"github.com/rezzminator/professor/pfm/internal/engine"
 	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
 	codexengine "github.com/rezzminator/professor/pfm/internal/engine/codex"
@@ -151,6 +152,10 @@ func registerTestEngines() {
 
 func TestMain(m *testing.M) {
 	registerTestEngines()
+	// The doctor reads a roomy volume, never the machine's real free space.
+	diskspace.Of = func(string) (diskspace.Volume, error) {
+		return diskspace.Volume{Free: 10 * diskspace.Floor, Total: 20 * diskspace.Floor, Device: 1}, nil
+	}
 	DaemonReachabilityOverride = func(config.Runtime) (mcpserv.DaemonStatus, error) {
 		return mcpserv.DaemonStatus{}, fmt.Errorf("%w: jailed test never probes a live daemon", mcpserv.ErrDaemonAbsent)
 	}

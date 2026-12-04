@@ -50,8 +50,8 @@ Flight merges over the prior 60 days averaged 1.42 Go test lines per code line, 
 
 | Member | Kind | Model · effort | Does |
 | --- | --- | --- | --- |
-| `flights:foreman-sonnet` | agent | sonnet · medium | Foreman for a clear path: the pattern is in the code; the same protocol as `flights:foreman`, in its own file |
-| `flights:foreman` | agent | opus · medium | Foreman for design choices, ambiguity, unfamiliar code, an unknown cause, several modules |
+| `flights:foreman-sonnet` | agent | sonnet · medium | The default foreman, for settled work of any size: the pattern is in the code, a rule or the finished core; the same protocol as `flights:foreman`, in its own file |
+| `flights:foreman` | agent | opus · medium | Foreman for work with an open design choice, ambiguity, an unknown cause, or a contract or first pattern others copy |
 | `flights:lander` | agent | opus · medium | Reviews, fixes and gates a worktree change, then returns it for the merge |
 | `flights:speccer` | agent | opus · xhigh | On-demand specification outside the build/land lifecycle; returns a `spec.md` path and token price to its caller |
 | `flights:diff-checker`, `flights:spec-checker`, `flights:usage-checker` | agents | opus · sonnet · haiku | The lander's read-only children ([flights-lander.md](flights-lander.md#the-children)) |
@@ -99,7 +99,7 @@ The main chat chooses at dispatch; a foreman spawns nothing.
 
 | Choice | Decided by | Rule |
 | --- | --- | --- |
-| Foreman tier | difficulty and ambiguity, never size | `flights:foreman-sonnet`: the rest, kept maximal — edits a pattern fixes (existing code, a rule, the finished core), its brief naming that pattern, a large rest split by area · `flights:foreman`: the core, built first — what the rest depends on or copies, each pattern's first instance and every open decision (design choices, ambiguity, unfamiliar code, an unknown cause, several modules) · all judgment or all pattern: one foreman |
+| Foreman tier | open decisions, unknown causes and what others copy; never size, module count, risk or hard-looking cases | `flights:foreman-sonnet`: the rest, kept maximal — edits a pattern fixes (existing code, a rule, the finished core), its brief naming that pattern, a large rest split by area · `flights:foreman`: the core, built first — what the rest depends on or copies, each pattern's first instance, every open decision and unknown cause · all judgment: one `flights:foreman`; all pattern: `flights:foreman-sonnet` alone |
 | Lander children | the lander's inventory PLAN, computed from the diff and the spec files | diff-checkers k = min(4, ceil(production diff lines / 600)) · spec-checkers per spec with 10+ numbered rows · usage-checkers by inventory row ranges |
 
 The lander itself has no tiers: `flights:lander` lands every worktree.
@@ -156,11 +156,11 @@ In the build/land lifecycle:
 
 ## Effort buttons
 
-The `auto-effort` plugin gives an agent whose frontmatter carries `effortControl` three tools, `effort_up`, `effort_down` and `effort_auto` (`mcp__auto-effort__…`), and steers its effort while it works (`plugins/auto-effort/README.md`). `effortControl: on` takes the plugin's default band, floor medium and ceiling xhigh.
+The `auto-effort` plugin gives an agent whose frontmatter carries `effortControl` three tools, `effort_up`, `effort_down` and `effort_auto` (`mcp__auto-effort__…`), and steers its effort while it works (`plugins/auto-effort/README.md`). `effortControl: on` takes the plugin's default band, floor medium and ceiling xhigh. The two foremen take a narrower band, below.
 
 | Agent | `effortControl` |
 | --- | --- |
-| `flights:foreman`, `flights:foreman-sonnet` | floor medium, ceiling xhigh; both start at medium |
+| `flights:foreman`, `flights:foreman-sonnet` | floor medium, ceiling high; both start at medium |
 | `documenter` | `on` |
 
 `pcm` does not carry `effortControl`. `flights:lander` and its children carry no `effortControl` and no buttons. Every steered agent but the two foremen lists the three tools in its own `tools:` line under the `mcp__auto-effort__` prefix; the two foremen carry no effort buttons and a `tools:` line without them. The plugin steers a foreman: one step up at a failing test run, home at the next green ([flights-foreman.md](flights-foreman.md#effort)).

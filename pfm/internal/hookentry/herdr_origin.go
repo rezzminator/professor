@@ -61,6 +61,7 @@ func reportToHerdr(args []string, stdin io.Reader, stderr io.Writer, deps herdrD
 	if reporter.codexSubagent(ctx, payload) {
 		return 0
 	}
+	reporter.syncReloadRule(ctx)
 	if err := reporter.runActivity(ctx, payload); err != nil {
 		reporter.warn("pfm internal herdr-state %s: %v (fail-open)", options.event, err)
 	}

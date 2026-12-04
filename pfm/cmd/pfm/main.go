@@ -1,6 +1,7 @@
 // Command pfm manages live and resumable Claude and Codex chats.
 //
 // namesync_halves.go: name-sync's order, the native Herdr seats before the tmux windows.
+// chat_switch_command.go: `pfm chat switch`, the argv of internal/chat's SwitchTo.
 package main
 
 import (
@@ -19,6 +20,7 @@ import (
 	_ "github.com/rezzminator/professor/pfm/internal/coverflush" // an instrumented build's counter flush
 	"github.com/rezzminator/professor/pfm/internal/doctor"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/exitclose"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
@@ -78,7 +80,7 @@ var topLevelSubcommands = []string{
 var internalSubcommands = []string{
 	"agent-open", "chat-server", "claude-launch", "claude-version", "clear-kill", "clear-name",
 	"codex-launch", "codex-transport", "cost-launch", "cost-sink", "engine-guard", "epic-inject", "schedule-fire",
-	"exit-intercept", "git-guard", "herdr-indicators", "herdr-places", "herdr-shell", "herdr-state",
+	"exit-close", "exit-intercept", "git-guard", "herdr-indicators", "herdr-places", "herdr-shell", "herdr-state",
 	"kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
 	"launcher-repair", "orchestrator-wait", "primary-get", "primary-set", "resume-unkill", "rr-dir",
 	reloadRunCommand, staleCommand, statuslineCommand, "store-guard", thenAction, "tmux-title-renudge",
@@ -516,6 +518,9 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		}
 		return hookentry.CommandIntercept(args[1:], os.Stdin, stdout, stderr, runtime, reloadFront, pfmchat.Space)
 	}
+	if len(args) != 0 && args[0] == "exit-close" {
+		return exitclose.TerminalVerb(args[1:], stderr)
+	}
 	if len(args) != 0 && args[0] == "exit-intercept" {
 		return hookentry.ExitIntercept(os.Stdin, stdout, stderr, runtime, runKill)
 	}
@@ -582,7 +587,7 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check [options]",
+			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check [options]",
 		)
 		return 2
 	}

@@ -23,12 +23,8 @@ func resumeFromPicker(c *harness.Ctx, s State) State {
 	term.WaitScreen("the picker narrowed to "+token, func(screen string) bool {
 		return strings.Contains(screen, "find › "+token)
 	})
-	if !rowIs(selectedRow(term.Screen()), "↻ ", token) {
-		term.Press(harness.Down)
-	}
-	term.WaitScreen("the ended chat "+token+" selected", func(screen string) bool {
-		return rowIs(selectedRow(screen), "↻ ", token)
-	})
+	// The find also lists other branches' chats whose text holds the token's letters in order.
+	pickerSelect(term, "ended chat "+token, func(cells string) bool { return rowIs(cells, "↻ ", token) })
 	term.Press(harness.Enter)
 	// The resume wizard opens in the row on the chat's last cache, its one account taking no step.
 	term.WaitFor("resume · step 1 of 1 · cache")

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Door, DOOR_EVERY_MS, doorArgv, doorPrograms, readDoorAnswer } from '../plugins/professor/src/door.ts';
+import {
+  Door, DOOR_EVERY_MS, doorArgv, doorPrograms, doorThrown, MENU_ACTION_TIMEOUT_MS, menuActionArgv, menuListArgv, readActionAnswer, readDoorAnswer, readMenuAnswer,
+} from '../plugins/professor/src/door.ts';
+import { MENU_ANSWER, MENU_AT, uid } from './menu-scene.ts';
 import { ANSWER, LOOK, NOW, TRANSCRIPT } from './scene.ts';
 
 const ESC = String.fromCharCode(0x1b);
@@ -165,5 +168,83 @@ describe('door state', () => {
     door.drop();
     expect(door.state).toEqual({ state: 'waiting' });
     expect(door.begin(NOW + 1)).toBe(true);
+  });
+});
+
+describe('door call thrown', () => {
+  it.each<[string, number | undefined, ReturnType<typeof doorThrown>]>([
+    ['$.process.run(pfm) failed: ENOENT', undefined, { kind: 'missing', cause: 'not on PATH or at /u/.local/bin/pfm' }],
+    ['$.process.run(pfm) aborted: still running after 8000ms', undefined, { kind: 'slow', cause: 'no answer within 8 s' }],
+    ['$.process.run(pfm) aborted: still running after 30000ms', MENU_ACTION_TIMEOUT_MS, { kind: 'slow', cause: 'no answer within 30 s' }],
+    ['$.process.run(pfm) failed: EACCES', undefined, { kind: 'failed', cause: '$.process.run(pfm) failed: EACCES' }],
+  ])('names a call that threw %j by its kind, the slow one by its own timeout', (said, timeoutMs, thrown) => {
+    expect(doorThrown(said, ['pfm', '/u/.local/bin/pfm'], timeoutMs)).toEqual(thrown);
+  });
+});
+
+describe('menu door', () => {
+  it('runs exactly the five commands the contract names, by the program the lookup found', () => {
+    expect(menuListArgv()).toEqual(['pfm', 'ls', '--menu']);
+    expect(menuListArgv('/u/.local/bin/pfm')).toEqual(['/u/.local/bin/pfm', 'ls', '--menu']);
+    expect(menuActionArgv({ do: 'switch', id: uid(1) })).toEqual(['pfm', 'chat', 'switch', uid(1)]);
+    expect(menuActionArgv({ do: 'hide', id: uid(1) })).toEqual(['pfm', 'chat', 'kill', uid(1)]);
+    expect(menuActionArgv({ do: 'restore', id: uid(1) }, '/u/.local/bin/pfm')).toEqual(['/u/.local/bin/pfm', 'chat', 'unkill', uid(1)]);
+    expect(menuActionArgv({ do: 'new', engine: 'claude', cwd: '/srv/my  shop' })).toEqual(['pfm', 'chat', 'new', '--engine', 'cc', '--cwd', '/srv/my  shop', '--switch']);
+    expect(menuActionArgv({ do: 'new', engine: 'codex', cwd: '/srv/shop' })[4]).toBe('cx');
+    expect(menuActionArgv({ do: 'new', engine: 'opencode', cwd: '/srv/shop' })[4]).toBe('ox');
+  });
+
+  it('reads every row of the answer, a working directory as pfm wrote it', () => {
+    const answer = readMenuAnswer(ok({ ...MENU_ANSWER, rows: [{ ...MENU_ANSWER.rows[0], cwd: '/srv/my  shop', name: `Retry${ESC}[31m  design` }, MENU_ANSWER.rows[5]] }));
+    expect(answer).toEqual({
+      at: MENU_AT, hiddenWindowDays: 7,
+      rows: [
+        { id: uid(1), kind: 'live', engine: 'claude', project: 'shop', cwd: '/srv/my  shop', name: 'Retry design', prompts: 8, activity: MENU_AT - 20_000, state: 'working', hiddenAt: 0 },
+        { id: '', kind: 'new', engine: 'claude', project: 'shop', cwd: '/srv/shop', name: 'New Claude chat', prompts: 0, activity: 0, state: '', hiddenAt: 0 },
+      ],
+    });
+    expect(readMenuAnswer(ok(MENU_ANSWER)).rows.length).toBe(MENU_ANSWER.rows.length);
+  });
+
+  const row = (change: Record<string, unknown>) => ok({ ...MENU_ANSWER, rows: [MENU_ANSWER.rows[0], { ...MENU_ANSWER.rows[1], ...change }] });
+  it.each<[string, { exitCode: number; stdout: string; stderr: string }, string]>([
+    ['an older pfm with no --menu', { exitCode: 2, stdout: '', stderr: 'flag provided but not defined: -menu\nUsage: pfm ls\n' }, 'pfm is older than this plugin — run /pfm:update'],
+    ['an older contract', ok({ ...MENU_ANSWER, contract: 0 }), 'pfm is older than this plugin — run /pfm:update'],
+    ['no contract', ok({ rows: [] }), 'pfm is older than this plugin — run /pfm:update'],
+    ['a newer contract', ok({ ...MENU_ANSWER, contract: 2 }), 'pfm changed since this chat loaded the plugin — type /reload-plugins'],
+    ['pfm\'s own failure', { exitCode: 1, stdout: '', stderr: 'warning: slow disk\npfm ls: open store: permission denied\n' }, 'pfm ls: open store: permission denied'],
+    ['a failure with no word', { exitCode: 3, stdout: '', stderr: '' }, 'pfm exited 3 without a word'],
+    ['nothing', { exitCode: 0, stdout: '', stderr: '' }, 'pfm answered nothing'],
+    ['no JSON', { exitCode: 0, stdout: 'chats:\n', stderr: '' }, 'pfm answered no JSON'],
+    ['a list for an answer', ok([]), "pfm's answer is of the wrong shape: answer is not an object"],
+    ['no rows', ok({ ...MENU_ANSWER, rows: {} }), "pfm's answer is of the wrong shape: answer.rows is not a list"],
+    ['no time', ok({ ...MENU_ANSWER, at: '1' }), "pfm's answer is of the wrong shape: answer.at is not a number"],
+    ['no window', ok({ ...MENU_ANSWER, hiddenWindowDays: null }), "pfm's answer is of the wrong shape: answer.hiddenWindowDays is not a number"],
+    ['an unknown kind', row({ kind: 'dead' }), "pfm's answer is of the wrong shape: answer.rows[1].kind is not live, resume, new or hidden"],
+    ['an unknown engine', row({ engine: 'gemini' }), "pfm's answer is of the wrong shape: answer.rows[1].engine is not claude, codex or opencode"],
+    ['an unknown state', row({ state: 'asleep' }), "pfm's answer is of the wrong shape: answer.rows[1].state is not working, idle, blocked, unknown or empty"],
+    ['an empty id', row({ id: '' }), "pfm's answer is of the wrong shape: answer.rows[1].id is empty"],
+    ['a broken prompt count', row({ prompts: 2.5 }), "pfm's answer is of the wrong shape: answer.rows[1].prompts is not a whole number"],
+    ['a prompt count as text', row({ prompts: '3' }), "pfm's answer is of the wrong shape: answer.rows[1].prompts is not a number"],
+    ['no working directory', row({ cwd: null }), "pfm's answer is of the wrong shape: answer.rows[1].cwd is not text"],
+    ['no hidden time', row({ hiddenAt: undefined }), "pfm's answer is of the wrong shape: answer.rows[1].hiddenAt is not a number"],
+  ])('refuses %s with words the menu draws', (_, result, cause) => {
+    expect(() => readMenuAnswer(result)).toThrow(new Error(cause));
+  });
+
+  it.each<[string, { exitCode: number; stdout: string; stderr: string }, { switched: boolean; text: string }]>([
+    ['a switch', { exitCode: 0, stdout: 'switched to Invoice export\tpane 3 of herdr\n', stderr: '' }, { switched: true, text: 'switched to Invoice export · pane 3 of herdr' }],
+    ['a detached open', { exitCode: 0, stdout: 'opened Invoice export detached\ttmux attach -t inv\n', stderr: '' }, { switched: false, text: 'opened Invoice export detached · tmux attach -t inv' }],
+    ['a hide', { exitCode: 0, stdout: '', stderr: '' }, { switched: false, text: '' }],
+  ])('reads what %s said', (_, result, done) => {
+    expect(readActionAnswer(result)).toEqual(done);
+  });
+
+  it.each<[string, { exitCode: number; stdout: string; stderr: string }, string]>([
+    ['pfm\'s own line', { exitCode: 4, stdout: '', stderr: 'pfm chat switch: no chat matches 00000000\n' }, 'pfm chat switch: no chat matches 00000000'],
+    ['an older pfm with no --switch', { exitCode: 2, stdout: '', stderr: 'flag provided but not defined: -switch\n' }, 'pfm is older than this plugin — run /pfm:update'],
+    ['no word', { exitCode: 1, stdout: '', stderr: '' }, 'pfm exited 1 without a word'],
+  ])('refuses a failed action by %s', (_, result, cause) => {
+    expect(() => readActionAnswer(result)).toThrow(new Error(cause));
   });
 });

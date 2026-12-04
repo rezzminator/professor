@@ -203,8 +203,7 @@ func (installer *engine) herdrRealShell(wrapper string) string {
 		fallback = "/bin/sh"
 	}
 	message := fmt.Sprintf("%v; using %s", lookupErr, fallback)
-	installer.say("  warn    %s", message)
-	installer.record("warn", message, lookupErr)
+	installer.warn(message, lookupErr)
 	return fallback
 }
 

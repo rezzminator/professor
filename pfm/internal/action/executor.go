@@ -224,7 +224,8 @@ func (executor *Executor) Open(
 			// reaches it through this result or not at all.
 			trail.Reach("opened", "detached server created")
 			return OpenResult{
-				Name: request.Row.Name, Socket: plan.ChatServer.Socket, State: "opened", Warnings: warnings,
+				Name: cmp.Or(request.LaunchName, request.Row.Name), Socket: plan.ChatServer.Socket, State: "opened",
+				Warnings: warnings,
 			}, nil
 		}
 		launchnotice.Hold(executor.stderr, "pfm", warnings)
@@ -300,7 +301,7 @@ func (executor *Executor) openHerdr(
 			seat := born.Seat
 			seat.Name = cmp.Or(seat.Name, request.Row.Name)
 			return OpenResult{
-				Name: seat.Name, Socket: seat.HerdrSocket, State: "opened",
+				Name: seat.Name, Socket: seat.HerdrSocket, Pane: seat.HerdrPane, State: "opened",
 				Detail: spawn.HerdrLocation(seat), Warnings: warnings,
 			}, nil
 		}

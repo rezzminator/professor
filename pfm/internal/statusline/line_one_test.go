@@ -54,3 +54,20 @@ func TestIdentityLineGivesUpPartsAsTheTerminalNarrows(t *testing.T) {
 		}
 	}
 }
+
+func TestIdentityLineKeepsTheDiskAlarmAtEveryWidth(t *testing.T) {
+	var data input
+	data.Model.DisplayName = "Fable"
+	facts := identityFacts{alarm: "⚠ disk 18 GB free", badge: "🥈 ", data: data, directory: "professor-workbench"}
+	for _, testcase := range []struct {
+		columns int
+		want    string
+	}{
+		{0, "⚠ disk 18 GB free │ 🥈 ✦ Fable·effort unknown │ professor-workbench"},
+		{1, "⚠ disk 18 GB free│✦ Fable·effort unknown"},
+	} {
+		if got := ansi.Strip(identityLine(Runtime{Columns: testcase.columns}, facts)); got != testcase.want {
+			t.Errorf("line 1 at %d columns = %q, want %q", testcase.columns, got, testcase.want)
+		}
+	}
+}

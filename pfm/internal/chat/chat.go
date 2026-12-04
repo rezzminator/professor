@@ -37,6 +37,8 @@
 //     and picks the writer naming each tab diagnostic (tabDiagnostic).
 //   - herdr_name.go and herdr_name_sync.go name Herdr tabs; herdr_places.go lists the Herdr places.
 //   - space.go moves the calling chat into a named space (`pfm chat space`) and records it per chat.
+//   - switch.go shows a chat to the person and keeps the caller running: `pfm chat switch`;
+//     switch_new.go carries `pfm chat new --switch` to that switch, an unnamed launch as the picker's new-chat row.
 package chat
 
 import (

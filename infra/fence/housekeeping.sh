@@ -72,7 +72,15 @@
 #                   runs after a shared container starts and mounts the caches, so a
 #                   refusal marks the volume ({stamp dir}/{volume}.over-budget) and
 #                   the next container start removes it before its `docker run`
-#                   (fence_cache_budget_pending).
+#                   (fence_cache_budget_pending). The shared container lives for
+#                   hours, so pfm-dev-gocache and pfm-dev-lintcache (their tools
+#                   refresh a cache entry's mtime on use) are instead trimmed in
+#                   place on a refusal, through a throwaway container of the local
+#                   fence image (none: WARN, mark kept): regular files oldest mtime
+#                   first, none modified in the last 60 minutes, until the volume
+#                   is at most 80% of its budget; trimmed to under budget, the mark
+#                   is removed, else the WARN and the mark stay. pfm-dev-gomod is
+#                   only marked: its module files are not mtime-refreshed.
 #   scratch         age: under /tmp/{project}, each live checkout's scratch root
 #                   and each live checkout's repo-local tmp/, an entry with no
 #                   file modified in PFM_FENCE_SCRATCH_DAYS (default 7) days is
@@ -213,6 +221,43 @@ _fence_hk_stamp() { # _fence_hk_stamp <step> <stamp> — a failed write repeats 
     _fence_hk_warn "$1" "the day's stamp $2 could not be written (the step repeats next build): $(_fence_hk_line "$out")"
 }
 
+# One `docker system df -v` volume listing (name TAB size), bounded to PFM_FENCE_DF_TIMEOUT_S where the host has `timeout`.
+_fence_hk_df() {
+  local df=(docker system df -v --format '{{range .Volumes}}{{.Name}}\t{{.Size}}{{println}}{{end}}')
+  command -v timeout >/dev/null 2>&1 && df=(timeout "$PFM_FENCE_DF_TIMEOUT_S" "${df[@]}")
+  "${df[@]}" 2>&1
+}
+
+# One local fence image id, for a throwaway container on a cache volume or scratch; empty when there is none.
+_fence_hk_local_image() { docker image ls --filter label=pfm.fence=1 --filter dangling=false -q 2>/dev/null | head -n 1; }
+
+# _fence_hk_trim <volume> <used MB> <budget MB> <stamp dir>: a mounted cache volume is trimmed in place
+# through a throwaway container of the local fence image (Ubuntu: GNU find and sort): regular files
+# oldest mtime first, none modified in the last 60 minutes, until the volume is at most 80% of its
+# budget. Returns 0 only when df then reports it within budget (its mark is removed and one line said);
+# any other outcome warns and returns 1, the caller keeping its mark.
+_fence_hk_trim() {
+  local v="$1" used="$2" budget="$3" dir="$4" img out after target_kb=$(( $3 * 8 * 1000000 / 10 / 1024 ))
+  img="$(_fence_hk_local_image)"
+  if [ -z "$img" ]; then
+    _fence_hk_warn cache-budget "$v is $used MB > $budget MB and was kept — no local fence image to trim it in place"; return 1
+  fi
+  if ! out="$(docker run --rm --network none --label pfm.fence=1 -e "TARGET_KB=$target_kb" -v "$v:/c" --entrypoint bash "$img" -c '
+    cd /c || exit 1
+    used=$(du -sk . | cut -f1)
+    find . -type f -mmin +60 -printf "%T@ %k %p\0" | sort -z -n | while [ "$used" -gt "$TARGET_KB" ] && IFS= read -r -d "" rec; do
+      rest="${rec#* }"; rm -f -- "${rest#* }" && used=$((used - ${rest%% *}))
+    done' 2>&1)"; then
+    _fence_hk_warn cache-budget "$v is $used MB > $budget MB and was kept — trim in place: $(_fence_hk_line "$out")"; return 1
+  fi
+  out="$(_fence_hk_df)" && after="$(_fence_hk_mb "$(awk -F'\t' -v v="$v" '$1 == v { print $2; exit }' <<<"$out")")" || after=""
+  if [ -z "$after" ] || [ "$after" -gt "$budget" ]; then
+    _fence_hk_warn cache-budget "$v is $used MB > $budget MB and was kept — trim in place left ${after:-an unmeasurable size}"; return 1
+  fi
+  rm -f "$dir/$v.over-budget"
+  _fence_hk_say "trimmed $v in place, $used MB -> $after MB (budget $budget MB): a running fence container holds it"
+}
+
 _fence_hk_cache_budget() {
   local dir stamp out rc v var def budget size used all_ok=1 present="" every="${PFM_FENCE_BUDGET_MINUTES-$(_fence_config_default PFM_FENCE_BUDGET_MINUTES)}"
   if ! _fence_hk_posint "$every"; then
@@ -228,9 +273,7 @@ _fence_hk_cache_budget() {
     fi
   done <<<"$FENCE_CACHE_BUDGETS"
   if [ -n "$present" ]; then
-    local df=(docker system df -v --format '{{range .Volumes}}{{.Name}}\t{{.Size}}{{println}}{{end}}')
-    command -v timeout >/dev/null 2>&1 && df=(timeout "$PFM_FENCE_DF_TIMEOUT_S" "${df[@]}")
-    out="$("${df[@]}" 2>&1)"; rc=$?
+    out="$(_fence_hk_df)"; rc=$?
     if [ "$rc" -ne 0 ]; then
       [ "$rc" -eq 124 ] && out="timed out after $PFM_FENCE_DF_TIMEOUT_S s"
       _fence_hk_warn cache-budget "could not size the cache volumes (docker system df -v): $(_fence_hk_line "$out")"; return
@@ -253,6 +296,10 @@ _fence_hk_cache_budget() {
         rm -f "$dir/$v.over-budget"
         _fence_hk_say "removed $v, $used MB > $budget MB budget, freed $used MB — the next fence run recreates it empty"
       else
+        case "$out:$v" in
+          *"in use"*:pfm-dev-gocache | *"in use"*:pfm-dev-lintcache)
+            _fence_hk_trim "$v" "$used" "$budget" "$dir" && continue ;;
+        esac
         _fence_hk_warn cache-budget "$v is $used MB > $budget MB and was kept — docker volume rm: $(_fence_hk_line "$out")"; all_ok=0
         case "$out" in *"in use"*) : >"$dir/$v.over-budget" || _fence_hk_warn cache-budget "could not mark $v over budget in $dir" ;; esac
       fi
@@ -320,7 +367,7 @@ _fence_hk_rmtree() {
   local step="$1" path="$2" kb out img
   kb="$(_fence_hk_kb "$path")"; kb="${kb:-0}"
   if ! out="$(rm -rf -- "$path" 2>&1)" || [ -e "$path" ]; then
-    img="$(docker image ls --filter label=pfm.fence=1 --filter dangling=false -q 2>/dev/null | head -n 1)"
+    img="$(_fence_hk_local_image)"
     if [ -z "$img" ]; then
       _fence_hk_warn "$step" "$path not removed (no local fence image to remove root-owned files): $(_fence_hk_line "$out")"; return 1
     fi

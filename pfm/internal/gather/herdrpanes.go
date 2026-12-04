@@ -95,16 +95,30 @@ func herdrSeatPane(seat fleetdb.Seat, panes []herdr.Pane) (*herdr.Pane, error) {
 // A seat whose probe failed carries that error (Err) and reads false: its row
 // shows the error, never a state.
 func (row HerdrSeat) Blocked() bool {
+	pane, found := row.pane()
+	return found && paneBlocked(pane)
+}
+
+// AgentStatus is Herdr's whole read of the seat's agent (idle, working,
+// blocked, …) from the same pane.list; "" when the probe failed or listed no
+// such pane.
+func (row HerdrSeat) AgentStatus() string {
+	pane, _ := row.pane()
+	return pane.AgentStatus
+}
+
+// pane is the seat's own pane in the pane.list the probe read.
+func (row HerdrSeat) pane() (herdr.Pane, bool) {
 	if row.Err != nil {
-		return false
+		return herdr.Pane{}, false
 	}
 	panes, err := herdr.ParsePanes(row.snapshot)
 	for index := 0; err == nil && index < len(panes); index++ {
 		if panes[index].PaneID == row.Seat.HerdrPane {
-			return paneBlocked(panes[index])
+			return panes[index], true
 		}
 	}
-	return false
+	return herdr.Pane{}, false
 }
 
 // HerdrBlockedPanes reads one Herdr socket's pane.list and names every pane

@@ -32,11 +32,9 @@
       "cache-live-control",
       "forward-compaction",
       "auto-effort",
-      "tool-visibility-controller",
       "engine-sync",
       "flights",
-      "professor",
-      "rule-control"
+      "professor"
     ],
     "env": {},
     "costLedger": true,

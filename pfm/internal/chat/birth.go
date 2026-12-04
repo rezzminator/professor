@@ -79,13 +79,14 @@ func placeChat(
 }
 
 // BirthHerdr creates and reports a native seat without fabricating a tmux handle.
-// The boolean preserves launch prompt state when a pane exists or may exist.
+// The seat it returns, its SeatID set when a pane exists or may exist, preserves launch prompt state
+// and is the chat a launch switches to.
 func BirthHerdr(ctx context.Context, choice spawn.BackendChoice, plan action.HeadlessPlan, runtime *pfmconfig.Runtime,
 	name, prompt string, await, attach bool, stdout, stderr io.Writer, awaitOptions ...headless.AwaitOptions,
-) (bool, int) {
+) (fleetdb.Seat, int) {
 	if plan.SeatRun == nil {
 		fmt.Fprintln(stderr, "pfm chat new: native birth has no structured recipe")
-		return false, 1
+		return fleetdb.Seat{}, 1
 	}
 	engineID := plan.Engine
 	id := ""
@@ -97,14 +98,14 @@ func BirthHerdr(ctx context.Context, choice spawn.BackendChoice, plan action.Hea
 	}
 	if _, err := pfmengine.Lookup(engineID); err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: native engine: %v\n", err)
-		return false, 1
+		return fleetdb.Seat{}, 1
 	}
 	if id == "" {
 		var err error
 		id, err = claudelaunch.NewSessionID()
 		if err != nil {
 			fmt.Fprintf(stderr, "pfm chat new: native session identity: %v\n", err)
-			return false, 1
+			return fleetdb.Seat{}, 1
 		}
 	}
 
@@ -134,7 +135,7 @@ func BirthHerdr(ctx context.Context, choice spawn.BackendChoice, plan action.Hea
 	launchnotice.Print(stderr, "pfm chat new", result.Warnings)
 	if err = CommitWorkbenchLaunch(ctx, born, name, err); err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
-		return born, 1
+		return result.Seat, 1
 	}
 	plan.Report(stderr, "pfm chat new")
 	report := stdout
@@ -161,32 +162,32 @@ func BirthHerdr(ctx context.Context, choice spawn.BackendChoice, plan action.Hea
 			fmt.Fprintf(stderr, "pfm chat new: native await: %v\n", err)
 			switch {
 			case errors.Is(err, headless.ErrTrustDialog):
-				return true, 6
+				return result.Seat, 6
 			case errors.Is(err, headless.ErrChatGone):
-				return true, 3
+				return result.Seat, 3
 			case errors.Is(err, headless.ErrAwaitTimeout):
-				return true, 5
+				return result.Seat, 5
 			default:
-				return true, 1
+				return result.Seat, 1
 			}
 		}
 		if turn.Error != "" {
 			fmt.Fprintf(stderr, "pfm chat new: native turn: %s\n", turn.Error)
-			return true, 1
+			return result.Seat, 1
 		}
 		if _, err := fmt.Fprintln(stdout, turn.Answer); err != nil {
 			fmt.Fprintf(stderr, "pfm chat new: print native answer: %v\n", err)
-			return true, 1
+			return result.Seat, 1
 		}
 	}
 	if attach {
 		if err := viewNative(ctx, result.Seat, stdout, stderr); err != nil {
 			fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
-			return true, 1
+			return result.Seat, 1
 		}
 	}
 	RecordVerb(ctx, "new", 0)
-	return true, 0
+	return result.Seat, 0
 }
 
 // LaunchSessionID preserves engines whose planner has no launch record.

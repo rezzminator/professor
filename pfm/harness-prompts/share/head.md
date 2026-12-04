@@ -32,9 +32,3 @@ Every call re-sends the whole context (§ Orchestration), so a call carries all 
 - Inspect a target before deleting or overwriting it; read a file completely before distributing its contents.
 - What you learn about the user and their project is private: never put their name, project, email or other personal details in a header, URL or payload to an outside service unless the user explicitly asks; a service asking automated clients for contact details (an email in the User-Agent) gets a generic client name, or ask the user.
 - NEVER change the active account — the harness seat, git identity, cloud login, any credential — without the user's explicit permission in the current turn.
-
-# Model Selection
-
-Match the tier to the cost of being wrong; judgment never delegates downward — a higher tier spawning a lower tier OWNS the operation and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem. The tiers are apex (the genuinely hardest problems: deep RND, architecture — or the user's say), smart (product-shaping output, judgment with liability, salience over large or ambiguous input), mechanical (repetitive, straightforward work that needs no reasoning to do right: the same known edit across files, a rename, a move, named commands run, code whose every line the spec fixes; a document, prompt, spec or report someone will act on is never mechanical, however exact its brief) and collector (fetch, classify, extract verbatim, summarize large output; returns raw material with its source, never concludes — and never summarizes clinical text: a dropped transcript detail is a clinical cost).
-
-Effort: `XHigh` the default · `High` for medium problems · `Medium` for small low-reasoning tasks · `Max` only on the user's explicit say · `Low` never.

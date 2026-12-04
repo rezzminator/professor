@@ -46,32 +46,6 @@
       "keywords": ["claude-code", "claude-code-plugin", "effort", "reasoning-effort", "thinking", "function-hooks", "claude-mods", "token-cost", "prompt-cache", "professor"]
     },
     {
-      "name": "tool-visibility-controller",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/rezzminator/tool-visibility-controller.git",
-        "path": "./plugins/tool-visibility-controller",
-        "ref": "main"
-      },
-      "description": "Claude Code plugin for per-agent tool visibility — hide and refuse subagents, skills, MCP and built-in tools per loop",
-      "homepage": "https://github.com/rezzminator/tool-visibility-controller",
-      "license": "MIT",
-      "keywords": ["claude-code", "subagents", "mcp", "claude-skills", "tool-permissions", "function-hooks", "professor"]
-    },
-    {
-      "name": "rule-control",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/rezzminator/rule-control.git",
-        "path": "./plugins/rule-control",
-        "ref": "main"
-      },
-      "description": "Claude Code plugin for per-loop rule delivery — a rule file names the loops that receive it: the main chat, chosen agent types, or all",
-      "homepage": "https://github.com/rezzminator/rule-control",
-      "license": "MIT",
-      "keywords": ["claude-code", "claude-code-rules", "subagents", "context-engineering", "function-hooks", "professor"]
-    },
-    {
       "name": "flights",
       "source": {
         "source": "git-subdir",
@@ -126,10 +100,10 @@
     {
       "name": "professor",
       "source": "./plugins/professor/plugins/professor",
-      "description": "Claude Code plugin for Professor's terminal look — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm",
+      "description": "Professor's Claude Code plugin — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm; a full-window chat menu on bare /pfm; per-agent tool visibility: hide and refuse subagents, skills, MCP and built-in tools per loop; per-loop rule delivery: a rule file names the loops that receive it",
       "homepage": "https://github.com/rezzminator/professor",
       "license": "MIT",
-      "keywords": ["claude-code", "subagents", "statusline", "function-hooks", "claude-code-mods", "professor"]
+      "keywords": ["claude-code", "subagents", "statusline", "function-hooks", "claude-code-mods", "mcp", "claude-skills", "tool-permissions", "claude-code-rules", "context-engineering", "professor"]
     }
   ]
 }

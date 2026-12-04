@@ -120,6 +120,8 @@ func runChatWithRuntime(
 		return runChatNameContext(ctx, rest, stdout, stderr, runtime)
 	case "kill":
 		return runChatKillContext(ctx, rest, stdout, stderr, runtime)
+	case "switch":
+		return runChatSwitch(ctx, rest, stdout, stderr, runtime)
 	case "unkill":
 		return runChatUnkillContext(ctx, rest, stdout, stderr, runtime)
 	case "end":
@@ -160,6 +162,7 @@ func printChatUsage(w io.Writer) {
 	fmt.Fprintln(w, "commands:")
 	fmt.Fprintln(w, "  new         start a named chat on its own server")
 	fmt.Fprintln(w, "  open        open a chat by name, socket, or id")
+	fmt.Fprintln(w, "  switch      show a chat to the person and keep this one running")
 	fmt.Fprintln(w, "  status      inspect state; --summary recaps the last exchange, --ask reads the live pane")
 	fmt.Fprintln(w, "  last        the chat's last assistant message")
 	fmt.Fprintln(w, "  read        read the chat's transcript")
@@ -208,11 +211,7 @@ func reportTargetError(err error, name string, stdout, stderr io.Writer, asJSON 
 	if errors.Is(err, pfmchat.ErrUnknownChat) {
 		return renderNoSuchChat(name, stdout, stderr, asJSON)
 	}
-	failure := pfmcall.LookupFailed(err)
-	var refusal pfmchat.Refusal
-	if errors.As(pfmchat.TargetRefusal(err, name), &refusal) {
-		failure = refusal
-	}
+	failure := pfmchat.TargetFailure(err, name)
 	fmt.Fprintf(stderr, "pfm chat: %s\n", failure.Message)
 	return failure.Code
 }

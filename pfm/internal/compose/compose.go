@@ -965,10 +965,11 @@ func (current *composer) applyKill(row Row, engine pfmengine.ID) Row {
 	}
 	// A Booting row's ID is the crumbless socket name, not a chat identity —
 	// unlike LiveSplit's empty-ID case, it WOULD pass the id check below, so
-	// it needs its own guard. The socket is reused by the picker's own
-	// kill-eligibility test (ui/model.go's toggleKilled): neither side may let
-	// a kill land on an identity that stops meaning anything the moment the
-	// crumb appears and the row becomes an ordinary live one.
+	// it needs its own guard. The picker's ⌃X keeps the same rule from its
+	// side (ui/deactivate.go's endBooting ends the pane by address with no
+	// id): neither side may let a kill land on an identity that stops meaning
+	// anything the moment the crumb appears and the row becomes an ordinary
+	// live one.
 	// An unidentified live OpenCode row is keyed on its own SOCKET for exactly
 	// the reason Booting is, and needs the same guard: the moment the seat's
 	// session is finally pinned down, a tombstone written against the socket

@@ -47,36 +47,33 @@ func stressRequests(home string) []Request {
 			CWD:  "/work/project",
 		},
 	}
-	requests := make([]Request, 0, len(rows)*2*3*2)
+	requests := make([]Request, 0, len(rows)*3*2)
 	for index := range rows {
 		row := rows[index]
-		for _, bunker := range []bool{false, true} {
-			accounts := []int{1, 2, 3}
-			if row.Kind == compose.NewOpenCode || row.Kind == compose.ResumeOpenCode {
-				accounts = []int{1}
-			}
-			for _, account := range accounts {
-				for _, cache1H := range []bool{false, true} {
-					freshPrefix := "cc"
-					switch row.Kind {
-					case compose.NewCodex, compose.ResumeCodex:
-						freshPrefix = "cx"
-					case compose.NewOpenCode, compose.ResumeOpenCode:
-						freshPrefix = "ox"
-					}
-					requests = append(requests, Request{
-						Row:            row,
-						PrimaryAccount: account,
-						Cache1H:        cache1H,
-						Bunker:         bunker,
-						Home:           home,
-						Config:         machine,
-						FreshSocket: fmt.Sprintf(
-							"%s-1700000001-123-456",
-							freshPrefix,
-						),
-					})
+		accounts := []int{1, 2, 3}
+		if row.Kind == compose.NewOpenCode || row.Kind == compose.ResumeOpenCode {
+			accounts = []int{1}
+		}
+		for _, account := range accounts {
+			for _, cache1H := range []bool{false, true} {
+				freshPrefix := "cc"
+				switch row.Kind {
+				case compose.NewCodex, compose.ResumeCodex:
+					freshPrefix = "cx"
+				case compose.NewOpenCode, compose.ResumeOpenCode:
+					freshPrefix = "ox"
 				}
+				requests = append(requests, Request{
+					Row:            row,
+					PrimaryAccount: account,
+					Cache1H:        cache1H,
+					Home:           home,
+					Config:         machine,
+					FreshSocket: fmt.Sprintf(
+						"%s-1700000001-123-456",
+						freshPrefix,
+					),
+				})
 			}
 		}
 	}

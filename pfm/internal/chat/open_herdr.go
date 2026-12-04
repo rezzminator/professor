@@ -73,17 +73,27 @@ func lockNativeSeat(
 	return current, unlock, nil
 }
 
-func viewNative(ctx context.Context, seat fleetdb.Seat, stdout, stderr io.Writer) error {
+// herdrViewerOn reports whether the caller runs in a pane of the Herdr server
+// at socket, where a chat's pane is shown to it by focus.
+func herdrViewerOn(ctx context.Context, socket string) (bool, error) {
 	identifier, err := resolve.NewWhoami(resolve.WhoamiDependencies{CodexSeats: CodexSeats(nil)})
 	if err != nil {
-		return fmt.Errorf("identify Herdr viewer: %w", err)
+		return false, fmt.Errorf("identify Herdr viewer: %w", err)
 	}
 	caller, callerErr := identifier.Identify(ctx)
 	if callerErr != nil && !errors.Is(callerErr, resolve.ErrNotInChat) &&
 		!errors.Is(callerErr, resolve.ErrNotRegistered) {
-		return fmt.Errorf("identify Herdr viewer: %w", callerErr)
+		return false, fmt.Errorf("identify Herdr viewer: %w", callerErr)
 	}
-	if caller.Backend == spawn.BackendHerdr && caller.SocketPath == seat.HerdrSocket {
+	return caller.Backend == spawn.BackendHerdr && caller.SocketPath == socket, nil
+}
+
+func viewNative(ctx context.Context, seat fleetdb.Seat, stdout, stderr io.Writer) error {
+	here, err := herdrViewerOn(ctx, seat.HerdrSocket)
+	if err != nil {
+		return err
+	}
+	if here {
 		return herdr.FocusPane(ctx, seat.HerdrSocket, seat.HerdrPane)
 	}
 	if err := herdr.Attach(ctx, seat.HerdrSocket, seat.HerdrPane, os.Stdin, stdout, stderr); err != nil {
@@ -352,6 +362,7 @@ func detachedNativeLocked(
 		return action.OpenResult{
 			Name:   seat.Name,
 			Socket: seat.HerdrSocket,
+			Pane:   seat.HerdrPane,
 			State:  liveState,
 			Detail: spawn.HerdrLocation(seat),
 		}, nil
@@ -489,7 +500,7 @@ func reviveNativeTab(
 		Choice: choice, Seat: next, Run: run, Paths: runtime.Paths, Replaces: &seat,
 	})
 	return action.OpenResult{
-		Name: spawned.Seat.Name, Socket: spawned.Seat.HerdrSocket, State: "opened",
+		Name: spawned.Seat.Name, Socket: spawned.Seat.HerdrSocket, Pane: spawned.Seat.HerdrPane, State: "opened",
 		Detail: spawn.HerdrLocation(spawned.Seat), Warnings: spawned.Warnings,
 	}, spawned.Seat, err
 }

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt"
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
@@ -29,8 +30,14 @@ type session struct {
 	emu    *vt.SafeEmulator
 	done   chan struct{} // closed once the shell has exited and been reaped
 
-	mu  sync.Mutex
-	raw []byte
+	// drawing is held by whatever changes the emulator's screen (draw, resize) while it changes it and
+	// shows it; updating, under it, is set while a synchronized update is open.
+	drawing  sync.Mutex
+	updating bool
+
+	mu    sync.Mutex
+	raw   []byte
+	shown string // the emulator's screen as show last took it: every read of the screen
 }
 
 // openSession starts shell as the leader of a new session on a fresh PTY, with env as its whole
@@ -57,6 +64,7 @@ func openSession(name string, shell, env []string) (*session, error) {
 		return nil, errors.Join(err, cmd.Process.Kill(), cmd.Wait())
 	}
 	s := &session{name: name, master: master, cmd: cmd, emu: vt.NewSafeEmulator(Cols, Rows)}
+	s.followUpdates()
 	s.done = make(chan struct{})
 	go s.pumpOut()
 	go func() { _, _ = io.Copy(master, s.emu) }() // the emulator's replies: device attributes, cursor reports
@@ -96,12 +104,69 @@ func (s *session) pumpOut() {
 				s.raw = append([]byte(nil), s.raw[over:]...)
 			}
 			s.mu.Unlock()
-			_, _ = s.emu.Write(buf[:n])
+			s.draw(buf[:n])
 		}
 		if err != nil {
-			return // EIO once the last process holding the terminal end has gone, or the master closed
+			// EIO once the last process holding the terminal end has gone, or the master closed: an
+			// update nothing is left to end is the terminal's last screen.
+			s.drawing.Lock()
+			s.updating = false
+			s.show()
+			s.drawing.Unlock()
+			return
 		}
 	}
+}
+
+// followUpdates has the emulator tell the session when a synchronized update (CSI ? 2026 h, ended by
+// CSI ? 2026 l) opens and ends. A program brackets one redraw of its screen in one, Herdr every frame,
+// and the PTY hands a frame over in several reads (1 KB each on macOS): the screen stays as it was when
+// the update opened until it has ended, so a read never lands on a frame half drawn, the row a key is
+// then pressed on still an older one.
+// shortcut: an update its writer never ends holds the screen until the terminal closes, where a real
+// terminal gives up after a pause; end it on the wait door once a step meets one (Raw holds its bytes).
+func (s *session) followUpdates() {
+	follow := func(open bool) func(ansi.Mode) {
+		return func(mode ansi.Mode) {
+			if mode != ansi.ModeSynchronizedOutput {
+				return
+			}
+			if open {
+				s.show() // what was drawn before it opened; nothing, when one is open already
+			}
+			s.updating = open
+		}
+	}
+	s.emu.SetCallbacks(vt.Callbacks{EnableMode: follow(true), DisableMode: follow(false)})
+}
+
+// draw feeds the emulator out, one read of the PTY, and shows the screen that leaves.
+func (s *session) draw(out []byte) {
+	s.drawing.Lock()
+	defer s.drawing.Unlock()
+	_, _ = s.emu.Write(out)
+	s.show()
+}
+
+// resize gives the emulator its new size and shows the screen that leaves.
+func (s *session) resize(cols, rows int) {
+	s.drawing.Lock()
+	defer s.drawing.Unlock()
+	s.emu.Resize(cols, rows)
+	s.show()
+}
+
+// show makes the emulator's screen the one every read gets, unless a synchronized update is open; its
+// caller holds drawing, the emulator's own callbacks through the write that runs them. String is the
+// one read the emulator leaves outside its own lock, which that write holds.
+func (s *session) show() {
+	if s.updating {
+		return
+	}
+	text := s.emu.String()
+	s.mu.Lock()
+	s.shown = text
+	s.mu.Unlock()
 }
 
 // close hangs the PTY up and waits on the wait door for the session to end; a session still running
@@ -135,7 +200,10 @@ func (s *session) ended(c *Ctx, deadline func() (time.Time, bool)) bool {
 }
 
 func (s *session) screen() string {
-	lines := strings.Split(s.emu.String(), "\n")
+	s.mu.Lock()
+	shown := s.shown
+	s.mu.Unlock()
+	lines := strings.Split(shown, "\n")
 	for i := range lines {
 		lines[i] = strings.TrimRight(lines[i], " ")
 	}

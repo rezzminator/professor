@@ -21,11 +21,9 @@ var doctorPluginIDs = []string{
 	"cache-live-control@professor",
 	"forward-compaction@professor",
 	"auto-effort@professor",
-	"tool-visibility-controller@professor",
 	"engine-sync@professor",
 	"flights@professor",
 	"professor@professor",
-	"rule-control@professor",
 }
 
 var releaseTargets = installer.ClaudePluginTargets(
@@ -243,8 +241,6 @@ func TestClaudePluginsDoctorStore(t *testing.T) {
 					doctorPluginIDs[3],
 					doctorPluginIDs[4],
 					doctorPluginIDs[5],
-					doctorPluginIDs[6],
-					doctorPluginIDs[7],
 				)
 			case "settings unreadable":
 				if err := os.Remove(path); err != nil {
@@ -512,11 +508,9 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 		"cache-live-control",
 		"forward-compaction",
 		"auto-effort",
-		"tool-visibility-controller",
 		"engine-sync",
 		"flights",
 		"professor",
-		"rule-control",
 	}
 	for _, state := range []string{
 		"checkout clean", "checkout retired copy enabled", "checkout copy symlinked", "checkout copy missing", "checkout fallback",

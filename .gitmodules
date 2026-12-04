@@ -1,8 +1,3 @@
-[submodule "tool-visibility-controller"]
-	path = plugins/tool-visibility-controller
-	url = https://github.com/rezzminator/tool-visibility-controller.git
-	branch = develop
-	ignore = dirty
 [submodule "cache-live-control"]
 	path = plugins/cache-live-control
 	url = https://github.com/rezzminator/cache-live-control.git
@@ -36,11 +31,6 @@
 [submodule "plugins/harvester"]
 	path = plugins/harvester
 	url = https://github.com/rezzminator/harvester.git
-	branch = develop
-	ignore = dirty
-[submodule "rule-control"]
-	path = plugins/rule-control
-	url = https://github.com/rezzminator/rule-control.git
 	branch = develop
 	ignore = dirty
 [submodule "flights"]

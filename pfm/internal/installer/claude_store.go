@@ -57,7 +57,7 @@ var StoreEntries = []StoreEntry{
 	{Name: "history.jsonl"},
 	{Name: ".last-cleanup"},
 	{Name: "gh-pr-status-cache.json"},
-	// The tool-visibility-controller plugin's user scope file; a missing file is no rule, so an
+	// The professor plugin's tool-visibility scope file; a missing file is no rule, so an
 	// install without one seeds the empty object, never an empty file, which is not valid JSON.
 	{Name: "tool-visibility-controller.json", Seed: "{}\n"},
 }

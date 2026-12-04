@@ -12,23 +12,35 @@ import (
 )
 
 // RetireHerdrSeat is the one retire path of a dead seat a revive replaced: its
-// old pane (RetireHerdrPane), then its reload schedule record, keyed by its id,
-// which the new seat does not reuse, then its row and recipe. A pane that
-// stays is the returned warning; the chat already lives elsewhere.
+// old pane (RetireHerdrPane), then its records (RetireHerdrSeatRecords); its
+// reload record is keyed by its id, which the new seat does not reuse. A pane
+// that stays is the returned warning; the chat already lives elsewhere.
 func RetireHerdrSeat(ctx context.Context, values paths.Values, seat fleetdb.Seat) (warning string, returnErr error) {
 	warning = RetireHerdrPane(ctx, seat)
-	if err := herdr.RemoveReloadRecord(values.SIDDir, seat.SeatID); err != nil {
-		return warning, fmt.Errorf("retire replaced native seat %s reload record: %w", seat.SeatID, err)
-	}
 	state := fleetdb.OpenSharedState(ctx, values)
 	defer func() { returnErr = errors.Join(returnErr, state.Close()) }()
-	if err := state.DeleteSeat(ctx, seat.SeatID); err != nil {
+	if err := RetireHerdrSeatRecords(ctx, state, values.SIDDir, seat.SeatID); err != nil {
 		return warning, fmt.Errorf("retire replaced native seat %s: %w", seat.SeatID, err)
 	}
-	if err := state.DeleteSeatRun(seat.SeatID); err != nil {
-		return warning, fmt.Errorf("retire replaced native recipe %s: %w", seat.SeatID, err)
-	}
 	return warning, nil
+}
+
+// RetireHerdrSeatRecords removes a Herdr seat's durable state: its reload
+// record first, so a failure leaves the seat retryable, then its run recipe
+// and its row. The caller has settled its pane: a revive closes it
+// (RetireHerdrSeat), an end closes it (chat's endHerdrSteps), a chat ended by
+// a plain /exit leaves it to the user's shell (the seat host).
+func RetireHerdrSeatRecords(ctx context.Context, state *fleetdb.Store, sidDir, seatID string) error {
+	if err := herdr.RemoveReloadRecord(sidDir, seatID); err != nil {
+		return fmt.Errorf("remove ended seat reload record: %w", err)
+	}
+	if err := state.DeleteSeatRun(seatID); err != nil {
+		return fmt.Errorf("remove ended seat recipe: %w", err)
+	}
+	if err := state.DeleteSeat(ctx, seatID); err != nil {
+		return fmt.Errorf("remove ended seat: %w", err)
+	}
+	return nil
 }
 
 // RetireHerdrPane closes the old pane of a dead seat a revive replaced, only

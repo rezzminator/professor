@@ -25,9 +25,9 @@ const (
 	// Booting is a chat still sitting at a startup prompt (folder trust, MCP
 	// approval): its pane and process are live but its statusline has not
 	// written a SID crumb yet, so no transcript identity exists to key an
-	// ordinary live row on. Not killable, not resumable — Enter is the only
-	// live operation it supports (attach), matching the socket-only identity
-	// it carries.
+	// ordinary live row on. Not hideable, not resumable: Enter attaches, and
+	// ⌃X ends its pane by address alone, recording no kill, matching the
+	// socket-only identity it carries.
 	Booting
 	// ResumeOpenCode is one indexed OpenCode session. Appended last ON PURPOSE:
 	// Kind values are compared numerically in golden fixtures, so renumbering
@@ -256,11 +256,13 @@ type Row struct {
 	ScheduleFired bool
 	// Model, Effort, Working and AgentsWorking are read from the chat's transcript tail by the picker
 	// (internal/rowfacts), never by composition: model id and effort ("" when unknown), mid-turn or not, how
-	// many sub-agents are; Blocked is Herdr's read that the chat waits on its owner (gather.HerdrSeat).
+	// many sub-agents are; Blocked is Herdr's read that the chat waits on its owner and AgentStatus Herdr's
+	// whole read of its agent, "" when no Herdr pass read it (gather.HerdrSeat).
 	Model         string
 	Effort        string
 	Working       bool
 	Blocked       bool
+	AgentStatus   string
 	AgentsWorking int
 	Accounts      []int
 	Killed        bool

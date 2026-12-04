@@ -31,11 +31,11 @@ cx() {
   local rc=$?
   (( rc == 3 )) && return 0   # born as a native Herdr seat in its own tab: nothing to attach
   (( rc == 0 )) || return $rc
-  if _pfm_selfswitch "$sock"; then :                          # already inside it → switch, never nest
-  elif _pfm_in_bunker; then TMUX= exec tmux -L "$sock" attach # viewport dies with the tab
-  else
-    TMUX= tmux -L "$sock" attach # a child: the chat ending or detached hands this shell its prompt back
-  fi
+  _pfm_selfswitch "$sock" && return 0 # already inside it → switch, never nest
+  # A child: the chat ending or detached hands this shell its prompt back; a full close (a kill)
+  # takes a terminal the harness owns with it.
+  TMUX= tmux -L "$sock" attach
+  _pfm_own_terminal $?
 }
 
 # _cx_server <sock> <cwd> <run> [codex-arg…] — create the chat's tmux server DETACHED through
@@ -48,11 +48,10 @@ cx() {
 # that does not exist.
 _cx_server() { "$HOME/.local/bin/pfm" internal chat-server "$@"; }
 
-# _pfm_in_bunker — true when this shell IS a vsct bunker pane. Chat opens from a bunker exec
-# INTO the tmux client: the viewport dies with the tab instead of lingering as an orphaned
-# husk that the next fresh terminal adopts (the ORCHESTRATOR ambush). Chats themselves live
-# on their own cc-* servers and are untouched. Never true inside a chat pane or a plain
-# shell — those keep child-spawned clients (a Bash-tool shell must never be exec'd away).
+# _pfm_in_bunker — true when this shell IS a vsct bunker pane. A chat opened from it attaches as
+# this shell's child, so the chat's end hands the pane its prompt back, and a full close ends
+# the shell with it (_pfm_own_terminal). Chats themselves live on their own cc-* servers and are
+# untouched. Never true inside a chat pane or a plain shell.
 _pfm_in_bunker() { [[ "${TMUX%%,*}" == */vsct ]] }
 
 # _pfm_in_herdr_pane — true when this shell is a Herdr pane's own shell: Herdr marks every pane
@@ -60,7 +59,7 @@ _pfm_in_bunker() { [[ "${TMUX%%,*}" == */vsct ]] }
 _pfm_in_herdr_pane() { [[ "${HERDR_ENV:-}" == 1 && -z "${TMUX:-}" ]] }
 
 # _pfm_owns_terminal — true when this shell's terminal exists to hold a harness, so the harness
-# ending may end the shell: an interactive shell on a real tty that is a Herdr pane, where pfm's
+# ending in a full close may end the shell: an interactive shell on a real tty that is a Herdr pane, where pfm's
 # one placement puts every chat typed into it, or a vsct bunker pane. A terminal outside Herdr
 # hosts its chat on tmux as the shell's child and is never closed, replaced or signalled by it;
 # scripts, pipes and shells inside another tmux never qualify.
@@ -70,20 +69,22 @@ _pfm_owns_terminal() {
 }
 
 # _pfm_own_terminal <status> — in a terminal the harness owns (_pfm_owns_terminal), a harness
-# that ENDS takes the terminal with it instead of falling back to a prompt nobody asked for;
-# anywhere else it returns <status> and the shell keeps its prompt. Only a caller that actually
-# ran a harness calls it, so the picker (pfm) still escapes to the prompt on Esc; and a
-# NON-ZERO exit holds the terminal for a keypress first — a crash the pane swallowed is a crash
-# that never happened. zsh's refusal to exit while jobs are suspended is the right refusal, and
-# is left alone.
+# whose end pfm calls a full close (`pfm internal exit-close`: a kill, `/exit d` or `/exit e`)
+# takes the terminal with it, the shell exiting 0 since the close was asked for, so no terminal
+# reports it as a failure; any other end, and anywhere else, returns <status> and the shell
+# keeps its prompt. A kept owned terminal first drains its pending input until 0.1 s of silence:
+# the terminal's late answers to the harness's colour queries would otherwise land on the
+# prompt as typed text (shortcut: keystrokes typed in that window go too). Only a caller that
+# actually ran a harness calls it. zsh's refusal to exit while jobs are suspended is the right
+# refusal, and is left alone.
 _pfm_own_terminal() {
-  local exit_status="${1:-0}"
+  local exit_status="${1:-0}" pending count=0
   _pfm_owns_terminal || return "$exit_status"
-  if (( exit_status )); then
-    print -u2 -- "pfm: harness exited $exit_status — press any key to close this terminal"
-    read -k1 -s
+  if ! "$HOME/.local/bin/pfm" internal exit-close --status "$exit_status"; then
+    while (( count++ < 4096 )) && read -s -t 0.1 -k 1 pending; do :; done
+    return "$exit_status"
   fi
-  exit "$exit_status"
+  exit 0
 }
 
 # _pfm_tui_call — true when these arguments make the harness take over the screen. A print,
@@ -101,8 +102,8 @@ _pfm_tui_call() {
   return 0
 }
 
-# A harness typed into a Herdr pane or a bunker pane closes that pane on exit; typed into any
-# other terminal it hands the prompt back. claude bypasses recursion by calling the managed absolute launcher path, while
+# A harness typed into a Herdr pane or a bunker pane closes that pane on a full close; any other
+# end, and any other terminal, hands the prompt back. claude bypasses recursion by calling the managed absolute launcher path, while
 # codex delegates to the managed launch door, which resolves the real binary,
 # and selects --no-daemon for a TUI without an explicit transport.
 # Only this shell's own typing is affected — pfm, hooks and scripts exec the binary and never
@@ -124,10 +125,10 @@ codex() {
 
 # pfm — the picker typed into a terminal the harness owns (a Herdr pane, a bunker pane) hands
 # that terminal to the chat it opens. With stdout captured, pfm draws the picker on /dev/tty and
-# prints the chosen action as one line (action.Dispatch); this shell runs it, then closes when
-# the chat ends or is detached, so no prompt is left behind to read the terminal's late
-# colour-query replies as typed input. Esc prints nothing and returns to the prompt; a failed
-# pfm returns its status. Anywhere else — a terminal outside Herdr, any argument, a script, a
+# prints the chosen action as one line (action.Dispatch); this shell runs it, gets its prompt
+# back, cleared of the terminal's late replies, when the chat ends or is detached, and closes
+# on a full close (_pfm_own_terminal). Esc
+# prints nothing and returns to the prompt; a failed pfm returns its status. Anywhere else — a terminal outside Herdr, any argument, a script, a
 # shell inside another tmux, a snapshot shell without the helpers — pfm runs as is: on a
 # terminal it attaches the chosen chat as this shell's child, and the prompt comes back when the
 # chat ends or is detached.

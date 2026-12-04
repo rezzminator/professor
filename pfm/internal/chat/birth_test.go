@@ -192,7 +192,7 @@ func TestBirthHerdrAwaitsTranscriptAndAttachesNativePane(t *testing.T) {
 			if strings.HasPrefix(mode, "stale-trust") {
 				options.Poll, options.Settle = time.Millisecond, time.Millisecond
 			}
-			var born bool
+			var born fleetdb.Seat
 			var code int
 			testwait.Drive(t, "native birth to return", fake, func() {
 				born, code = BirthHerdr(
@@ -214,9 +214,9 @@ func TestBirthHerdrAwaitsTranscriptAndAttachesNativePane(t *testing.T) {
 				)
 			})
 			if mode == "trust" {
-				if !born || code != 6 || !strings.Contains(stderr.String(), "folder-trust dialog") ||
+				if born.SeatID == "" || code != 6 || !strings.Contains(stderr.String(), "folder-trust dialog") ||
 					!strings.Contains(stderr.String(), "w6:p9") {
-					t.Fatalf("native trust birth born=%v exit=%d err=%q", born, code, stderr.String())
+					t.Fatalf("native trust birth seat=%q exit=%d err=%q", born.SeatID, code, stderr.String())
 				}
 				return
 			}
@@ -232,8 +232,8 @@ func TestBirthHerdrAwaitsTranscriptAndAttachesNativePane(t *testing.T) {
 				}
 				return
 			}
-			if !born || code != 0 {
-				t.Fatalf("birth born=%t code=%d out=%q err=%q", born, code, stdout.String(), stderr.String())
+			if born.SeatID == "" || code != 0 {
+				t.Fatalf("birth seat=%q code=%d out=%q err=%q", born.SeatID, code, stdout.String(), stderr.String())
 			}
 			if strings.HasPrefix(mode, "codex-") {
 				state := fleetdb.OpenSharedState(ctx, values)

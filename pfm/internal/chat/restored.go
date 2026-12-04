@@ -257,7 +257,7 @@ func restoreNative(
 			fmt.Fprintf(stderr, "pfm chat open: restart loss notification: %v\n", err)
 		}
 	}
-	return action.Dispatch(stdout, "exec pfm internal seat-host "+current.SeatID)
+	return action.Dispatch(stdout, spawn.HerdrSeatHostLine(current.SeatID))
 }
 
 func restoredLossNote(

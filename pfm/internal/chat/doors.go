@@ -73,6 +73,16 @@ func TargetRefusal(err error, name string) error {
 	return err
 }
 
+// TargetFailure is a verb's target failure as one refusal, its code from pfm chat's table: TargetRefusal's
+// refusal, or a scan that could not look as LookupFailed.
+func TargetFailure(err error, name string) Refusal {
+	var refusal Refusal
+	if errors.As(TargetRefusal(err, name), &refusal) {
+		return refusal
+	}
+	return LookupFailed(err)
+}
+
 // ResolveRefusal is a resolve's outcome as both doors answer it, given the call engine's code and candidate detail
 // for name: nil for one target, pfmcall.UnknownChat for none, pfmcall.AmbiguousChat listing the candidates for
 // several; any other code is a resolve that could not run, an error naming it.

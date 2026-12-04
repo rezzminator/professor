@@ -74,6 +74,7 @@ type herdrDeps struct {
 	lookPath func(string) (string, error)
 	lockDir  string
 	spawn    func(argv []string) error
+	herdrReloadDeps
 	// logError appends one reporter error to the session's log; tmux discards
 	// the stderr of a hook it runs, so this is where the error stays visible.
 	logError func(session string, at time.Time, message string) error
@@ -110,7 +111,7 @@ func realHerdrDeps() herdrDeps {
 		getenv: env.Get, tmux: runTmuxForHerdr, listPanes: listTmuxPanesForHerdr, now: clock.Real.Now,
 		lookPath: hostdeps.RealRunner{}.LookPath,
 		procInfo: realProcInfo(procfs), getpid: os.Getpid, cmdline: procfs.Cmdline, environ: procfs.Environ,
-		sidDir: paths.SIDDirFrom(env), spawn: startDetached,
+		sidDir: paths.SIDDirFrom(env), spawn: startDetached, herdrReloadDeps: herdrReloadRuleDeps(env),
 	}
 	if env.Get(paths.EnvProcRoot) == "" {
 		deps.processAlive = gather.ProcessAlive
@@ -392,6 +393,9 @@ func (reporter *herdrReporter) run(ctx context.Context, payload herdrPayload) (r
 		// Durable bookkeeping must not suppress or consume the legacy bridge's deadline.
 		defer func() {
 			returnErr = errors.Join(returnErr, reporter.tmuxSeatLifecycle(ctx, payload))
+		}()
+		defer func() {
+			returnErr = errors.Join(returnErr, reporter.tmuxExitClose(ctx, payload))
 		}()
 	}
 	if handled, err := reporter.nativeSeat(ctx, payload); handled {

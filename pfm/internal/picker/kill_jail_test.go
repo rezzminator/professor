@@ -266,6 +266,59 @@ func jailServerPanes(t *testing.T, tmuxDir, socket string) string {
 	return string(output)
 }
 
+// TestEndingABootingChatClosesItsPaneAndHidesNothing: a chat stuck at a
+// startup prompt has a pane but no session id. ⌃X hands the applier its
+// address with no id; the exit finisher closes the pane and the store records
+// no kill, since nothing could ever unkill one.
+func TestEndingABootingChatClosesItsPaneAndHidesNothing(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Fatalf("tmux is required: %v", err)
+	}
+	root := jailTest(t)
+	tmuxDir := filepath.Join(root, "tmux")
+	const socket = "cc-1800000004-45-10"
+	startJailServer(t, tmuxDir, socket)
+	pane := strings.TrimSpace(jailServerPanes(t, tmuxDir, socket))
+	done := filepath.Join(root, "kill-exit.done")
+	t.Setenv("PFM_PICKER_KILL_EXIT_DONE", done)
+	// The finisher is a real child reading the same store: a file, not memory.
+	testjail.DatabaseFiles(t, root)
+
+	database, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	}()
+	apply, err := killApplier(context.Background(), database, pfmconfig.Runtime{Paths: jailPaths(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(ui.KillChange{
+		Engine: "cc", Killed: true, Socket: socket, PaneID: pane, Live: true, Name: "boot-probe",
+	}); err != nil {
+		t.Fatalf("end a booting chat: %v", err)
+	}
+	testwait.Until(t, "the kill-exit finisher to write "+done, func() (bool, string) {
+		_, err := os.Stat(done)
+		return err == nil, fmt.Sprint(err)
+	})
+	outcome, err := os.ReadFile(done)
+	if err != nil || string(outcome) != "ok" {
+		t.Fatalf("finisher outcome in %s = %q (%v), want %q", done, outcome, err, "ok")
+	}
+	if jailServerAlive(tmuxDir, socket) {
+		t.Fatalf("pane %s on %s still open after the finisher ran", pane, socket)
+	}
+	kills, err := database.KilledChats(context.Background())
+	if err != nil || len(kills) != 0 {
+		t.Fatalf("kill records = %+v (%v), want none: an address-only end hides nothing", kills, err)
+	}
+}
+
 // TestKillingAChatThatIsNotRunningKillsNothing: the kill is scoped to rows the
 // picker saw as live. A resumable row is not live, so killing it touches nothing.
 func TestKillingAChatThatIsNotRunningKillsNothing(t *testing.T) {

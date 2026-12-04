@@ -17,6 +17,8 @@ const ESC = String.fromCharCode(0x1b);
 /** The door command for a list of `ids`. */
 const door = (...ids: string[]) => ['pfm', 'statusline', '--agents', TRANSCRIPT, ...ids];
 const LOGS = '/u/.local/state/professor/logs';
+/** The hook key of the agent row's ui.render. */
+const ROW = 'ui.render {"component":"AgentRow"}';
 const IDS = AGENTS.map((agent) => agent.id);
 /** Each agent of the list with the model its props name; the unstarted one names none. */
 const DOOR = door('a1=claude-opus-9', 'a2=claude-sonnet-9', 'a3=claude-haiku-9', 'a4');
@@ -40,23 +42,30 @@ async function until(what: string, met: () => boolean, ms = 0): Promise<void> {
   throw new Error(`never happened: ${what}`);
 }
 
-function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), home = '/u', cwdGone = false) {
-  const hooks = new Map<string, Hook>();
+function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), home = '/u', cwdGone = false, { refuse = () => false, logHangs = false }: { refuse?: (name: string) => boolean; logHangs?: boolean } = {}) {
+  // Every hook of an event and filter, in registration order: each one's next runs the one after it, as the engine chains a plugin's hooks.
+  const hooks = new Map<string, Hook[]>();
   const catches = new Map<string, Hook>();
-  const filters: Record<string, unknown> = {};
+  /** Each registration, in order: its event and its filter, or none. */
+  const filters: Array<[string, unknown]> = [];
   const screen: string[] = [];
   const doorRuns: string[][] = [];
+  /** The working directory each pfm door run asked for. */
+  const doorCwds: Array<string | undefined> = [];
   const logRuns: string[][] = [];
   /** The working directory each plugin log run asked for. */
   const logCwds: Array<string | undefined> = [];
   const redraws: string[] = [];
   const sleeps: Array<{ ms: number; signal: AbortSignal | undefined; wake: () => void }> = [];
   const timers: Array<{ ms: number; fn: () => void; cancelled: boolean }> = [];
+  // Timers set by $.clock.after, fired by the test.
+  const afters: Array<{ ms: number; fn: () => void }> = [];
   const clock = { now: NOW };
   const $ = {
     clock: {
       now: async () => clock.now,
       sleep: (ms: number, options?: { signal?: AbortSignal }) => new Promise<void>((wake) => { sleeps.push({ ms, signal: options?.signal, wake }); }),
+      after: (ms: number, fn: () => void) => { afters.push({ ms, fn }); return { cancel: () => {} }; },
       every: (ms: number, fn: () => void) => {
         const timer = { ms, fn, cancelled: false };
         timers.push(timer);
@@ -67,9 +76,10 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
     session: { id: async () => 'sess-1', cwd: async () => SESSION_CWD, info: async () => ({ transcriptPath: TRANSCRIPT }) },
     process: {
       run: async (argv: string[], options?: { cwd?: string }) => {
-        if (argv[0] === 'pfm' || argv[0]!.endsWith('/pfm')) { doorRuns.push(argv); return pfm(argv); }
+        if (argv[0] === 'pfm' || argv[0]!.endsWith('/pfm')) { doorRuns.push(argv); doorCwds.push(options?.cwd); return pfm(argv); }
         logRuns.push(argv);
         logCwds.push(options?.cwd);
+        if (logHangs) return new Promise<Run>(() => {});
         return { exitCode: 0, stdout: '', stderr: '' };
       },
     },
@@ -82,46 +92,74 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
       read: async (path: string) => { throw new Error(`$.fs.read(${path}) failed: ENOENT`); },
     },
     // Claude Code puts the plugin's name before each line.
-    ui: { log: (text: string) => { screen.push(`professor: ${text}`); }, invalidate: (event: string) => { redraws.push(event); } },
+    ui: { log: (text: string) => { screen.push(`professor: ${text}`); }, invalidate: (event: string) => { redraws.push(event); }, resolve: () => ({ Text: (props: unknown) => props }) },
   };
   const on = (name: string, filterOrHook: unknown, maybeHook?: Hook) => {
-    hooks.set(name, (maybeHook ?? filterOrHook) as Hook);
-    if (maybeHook) filters[name] = filterOrHook;
-    return { catch: (handler: Hook) => { catches.set(name, handler); } };
+    if (refuse(name)) throw new Error(`on(${name}) is not available in this build`);
+    const key = maybeHook ? `${name} ${JSON.stringify(filterOrHook)}` : name;
+    hooks.set(key, [...(hooks.get(key) ?? []), (maybeHook ?? filterOrHook) as Hook]);
+    filters.push(maybeHook ? [name, filterOrHook] : [name, undefined]);
+    return { catch: (handler: Hook) => { catches.set(key, handler); } };
   };
   register(on as never, {} as never);
+  /** Runs the chain of `key`'s hooks with the engine's `next` last. */
+  const dispatch = (key: string, $$: unknown, e: unknown, last: Hook & { signal?: AbortSignal }): Promise<any> => {
+    const chain = hooks.get(key) ?? [];
+    // A hook that throws is passed over, as the engine fails open past it.
+    const at = (i: number) => async (event: unknown): Promise<any> => {
+      if (i >= chain.length) return last(event);
+      try { return await chain[i]!($$, event, Object.assign(at(i + 1), { signal: last.signal })); } catch { return at(i + 1)(event); }
+    };
+    return at(0)(e);
+  };
   const event = (agent: RowAgent, rowIds: string[], columns: number | undefined) => ({ component: 'AgentRow', props: { ...agent, rowIds, columns, isHidden: false } });
   const pass = () => Object.assign(async (e: { props: { body?: string } }) => e, { signal: new AbortController().signal });
   /** The body the hook answers for `agent`'s row. */
-  const draw = async (agent: RowAgent, rowIds: string[], columns: number | undefined): Promise<string> => (await hooks.get('ui.render')!($, event(agent, rowIds, columns), pass())).props.body;
+  const draw = async (agent: RowAgent, rowIds: string[], columns: number | undefined): Promise<string> => (await dispatch(ROW, $, event(agent, rowIds, columns), pass())).props.body;
   return {
-    clock, filters, screen, doorRuns, logCwds, redraws, sleeps, timers, draw,
+    clock, filters, screen, doorRuns, doorCwds, logCwds, redraws, sleeps, timers, afters, draw,
     /** Every row of the four-agent list, asked at once, as the terminal shows them. */
     drawList: async (columns: number) => (await Promise.all(AGENTS.map((agent) => draw(agent, IDS, columns)))).map(plain),
     /** The body the hook's catch answers after the hook threw `error`. */
     caught: async (agent: RowAgent, error: { kind: string; message?: string }): Promise<string> =>
-      (await catches.get('ui.render')!($, event(agent, [agent.id], undefined), Object.assign(pass(), { error: { ...error, budget: 100 } }))).props.body,
-    end: async () => { await hooks.get('session.end')!($, {}, async () => ({})); },
+      (await catches.get(ROW)!($, event(agent, [agent.id], undefined), Object.assign(pass(), { error: { ...error, budget: 100 } }))).props.body,
+    /** What the catch of hook `key` answers for `e` after the hook failed with `error`, `next` passing the event on. */
+    caughtAt: (key: string, e: unknown, error: { kind: string; message?: string }): Promise<unknown> =>
+      catches.get(key)!($, e, Object.assign(async (event: unknown) => event, { signal: new AbortController().signal, error: { ...error, budget: 100 } })),
+    end: async (signal?: AbortSignal) => { await dispatch('session.end', $, {}, Object.assign(async () => ({}), { signal })); },
+    start: async () => { await dispatch('session.start', $, { source: 'startup' }, async () => ({})); },
     /** Settles the log the way session end does, then every row written, without its time. */
     rows: async () => {
-      await hooks.get('session.end')!($, {}, async () => ({}));
-      return logRuns.flatMap((argv) => {
-        const out: Array<{ file: string; dir: string; row: Record<string, unknown> }> = [];
-        // /bin/sh -c SCRIPT plugin-log DIR PLUGIN EPOCH BATCH OVER, then FILE ROW pairs.
-        for (let at = 9; at < argv.length; at += 2) {
-          const { ts: _ts, ...row } = JSON.parse(argv[at + 1]!);
-          out.push({ dir: argv[4]!, file: argv[at]!, row });
-        }
-        return out;
-      });
+      await dispatch('session.end', $, {}, async () => ({}));
+      return written();
     },
   };
+  function written() {
+    return logRuns.flatMap((argv) => {
+      const out: Array<{ file: string; dir: string; row: Record<string, unknown> }> = [];
+      // /bin/sh -c SCRIPT plugin-log DIR PLUGIN EPOCH BATCH OVER, then FILE ROW pairs.
+      for (let at = 9; at < argv.length; at += 2) {
+        const { ts: _ts, ...row } = JSON.parse(argv[at + 1]!);
+        out.push({ dir: argv[4]!, file: argv[at]!, row });
+      }
+      return out;
+    });
+  }
 }
 
 describe('the agent list', () => {
   it('asks pfm once for every row of a list and draws each from its answer, to the same cells', async () => {
     const eng = engine();
-    expect(eng.filters).toEqual({ 'ui.render': { component: 'AgentRow' } });
+    // The menu's, tool visibility's, the visible-to rules' and the plugin's own: Claude Code takes one hook per plugin on an
+    // event without a matcher, so the events the features share are registered once, by hooks/professor.ts.
+    expect(eng.filters).toEqual([
+      ['ui.render', { component: 'Pane', requestId: 'pfm-menu' }], ['ui.message', undefined], ['ui.scroll', undefined], ['ui.close', { id: 'pfm-menu' }],
+      ['ui.key', { component: 'Prompt', key: 'return' }], ['command.run', { command: 'chats' }], ['command.run', { command: 'pfm' }],
+      ['ui.render', { component: 'AbovePrompt' }], ['command.run', { command: 'reload-plugins' }], ['prompt.submit', undefined], ['turn.complete', undefined], ['classic.SubagentStop', undefined],
+      ['prompt.attachment', { type: ['agent_listing_delta', 'skill_listing', 'mcp_instructions_delta', 'deferred_tools_delta'] }], ['agent.spawn', undefined], ['tool.call', undefined],
+      ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }], ['session.compact', undefined],
+      ['classic.SubagentStart', undefined], ['ui.render', { component: 'AgentRow' }], ['session.start', undefined], ['session.end', undefined],
+    ]);
     expect(await eng.drawList(80)).toEqual([
       '1/3 ▰▱▱▱▱▱▱▱    17%│planner│running 12m04s│2 err│⟲1│Map the parser › Reading le…',
       '    ▰▰▰▰▰▰▰▱    86%│door·flight…│running 1m01s│idle 3m20s│Build the d… › Runnin…',
@@ -169,9 +207,14 @@ describe('the agent list', () => {
     expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(refused(cause));
   });
 
-  it('names a removed session directory, not a missing pfm, when the spawn fails ENOENT there', async () => {
-    const eng = engine(() => { throw new Error('professor: $.process.run(pfm) failed: ENOENT'); }, '/u', true);
-    expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(refused(`the session directory ${SESSION_CWD} is gone`));
+  it.each([
+    ['in the session directory while it exists', false, [undefined]],
+    ['from `/` while the session directory is gone', true, ['/']],
+  ] as const)('runs pfm %s and draws its answer', async (_name, cwdGone, cwds) => {
+    const eng = engine(() => ok(ANSWER), '/u', cwdGone);
+    expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(ANSWERED);
+    expect(eng.doorRuns).toEqual([door('a1=claude-opus-9')]);
+    expect(eng.doorCwds).toEqual(cwds);
   });
 
   it('logs a pfm failure once while it lasts, and its return', async () => {
@@ -304,5 +347,85 @@ describe('a row whose drawing threw', () => {
       'professor: drawing the row of agent a1 failed (throw: boom); the row shows the cause',
       'professor: drawing the row of agent a1 failed (timeout: the engine gave no cause); the row shows the cause',
     ]);
+  });
+});
+
+describe('hooks of every feature failing for one cause', () => {
+  const runaway = (plugin: string) => ({ kind: 'throw', message: `${plugin} ignored its signal 2 times in a row: a runaway plugin in the hooks worker` });
+  const ended = (plugin: string) => `professor: Claude Code ended its hooks worker because ${plugin} ignored its abort signal 2 times in a row; every professor hook in flight failed, each written to errors.jsonl`;
+  // The rows, the menu, the shared sub-agent start, the rules' attachment and tool visibility's call, each failing at once.
+  const failAll = async (eng: ReturnType<typeof engine>, cause: { kind: string; message?: string }) => {
+    for (const id of ['a1', 'a2', 'a3']) await eng.caughtAt(ROW, { component: 'AgentRow', props: { ...PLANNER, id, rowIds: [id], isHidden: false } }, cause);
+    await eng.caughtAt('ui.render {"component":"Pane","requestId":"pfm-menu"}', { props: {} }, cause);
+    await eng.caughtAt('classic.SubagentStart', { agent_id: 'a4', agent_type: 'planner' }, cause);
+    await eng.caughtAt('prompt.attachment {"type":"nested_memory"}', { type: 'nested_memory', text: 'Contents of x:\n\nBody.', agentId: 'a1' }, cause);
+    await eng.caughtAt('tool.call', { tool: 'Bash', agentId: 'a2' }, cause);
+  };
+
+  it('shows one line and one count line for another plugin\'s runaway, logs each failure as no fault of its own, and warns once', async () => {
+    const eng = engine();
+    await failAll(eng, runaway('some-plugin'));
+    const fixed = `${ended('some-plugin')}; fix: update some-plugin, or disable it with /plugin until it is fixed`;
+    expect(eng.screen).toEqual([fixed]);
+    for (const timer of eng.afters.splice(0)) timer.fn();
+    expect(eng.screen).toEqual([fixed, 'professor: 6 more failures of the same cause within 30 s, each written to errors.jsonl (some-plugin ran away in the hooks worker)']);
+    const rows = await eng.rows();
+    // Tool visibility writes through its own queue step, so the order across features is the writers', not the failures'.
+    expect(rows.filter((r) => r.file === 'errors.jsonl').map((r) => [r.row.event, r.row.where]).sort()).toEqual([
+      ['hook-cut-by-runaway', 'hooks/menu.ts#ui.render'],
+      ['hook-cut-by-runaway', 'hooks/professor.ts#ui.render'],
+      ['hook-cut-by-runaway', 'hooks/professor.ts#ui.render'],
+      ['hook-cut-by-runaway', 'hooks/professor.ts#ui.render'],
+      ['hook-cut-by-runaway', 'hooks/rules.ts#classic.SubagentStart'],
+      ['hook-cut-by-runaway', 'hooks/rules.ts#prompt.attachment'],
+      ['hook-cut-by-runaway', 'hooks/visibility.ts#tool.call'],
+    ]);
+    expect(rows.filter((r) => r.row.event === 'hooks-worker-ended').map((r) => [r.file, r.row.msg])).toEqual([['warnings.jsonl', fixed]]);
+  });
+
+  it('shows one line and one count line for its own runaway, each failure a hook-threw row', async () => {
+    const eng = engine();
+    await failAll(eng, runaway('professor'));
+    for (const timer of eng.afters.splice(0)) timer.fn();
+    expect(eng.screen).toEqual([ended('professor'), 'professor: 6 more failures of the same cause within 30 s, each written to errors.jsonl (professor ran away in the hooks worker)']);
+    const rows = await eng.rows();
+    expect(rows.filter((r) => r.file === 'errors.jsonl').map((r) => r.row.event).sort()).toEqual(['hook-threw', 'hook-threw', 'hook-threw', 'hook-threw', 'hook-threw', 'hook-threw', 'menu-draw-failed']);
+    expect(rows.filter((r) => r.row.event === 'hooks-worker-ended')).toEqual([]);
+  });
+});
+
+describe('a feature this build refuses', () => {
+  const info = (event: string, msg: string, error: string) => ({ dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event, msg, where: 'hooks/professor.ts#register', session: 'sess-1', detail: { error } } });
+  it.each([
+    ['tool.call', info('visibility-refused', "professor: this Claude Code build refused tool visibility's hooks (on(tool.call) is not available in this build); every tool, skill and agent stays visible to every loop", 'on(tool.call) is not available in this build')],
+    ['prompt.context', info('rules-refused', "professor: this Claude Code build refused the visible-to rules' hooks (on(prompt.context) is not available in this build); rules reach loops as Claude Code loads them", 'on(prompt.context) is not available in this build')],
+  ])('keeps the other features when %s is refused, and logs the refused one at the session start', async (event, row) => {
+    const eng = engine(() => ok(ANSWER), '/u', false, { refuse: (name) => name === event });
+    await eng.start();
+    expect(await eng.drawList(80)).toEqual([
+      '1/3 ▰▱▱▱▱▱▱▱    17%│planner│running 12m04s│2 err│⟲1│Map the parser › Reading le…',
+      '    ▰▰▰▰▰▰▰▱    86%│door·flight…│running 1m01s│idle 3m20s│Build the d… › Runnin…',
+      '    ▰▱▱▱▱▱▱▱   5%│Explore│done│pfm ✗ open agent-a3.jsonl: pe…│Find the callers',
+      '    ▱▱▱▱▱▱▱▱     ?%│general-pur…│pending│Wait for the build',
+    ]);
+    expect((await eng.rows()).filter((written) => written.row.where === 'hooks/professor.ts#register')).toEqual([row]);
+  });
+
+  it('logs no refusal when every feature registers', async () => {
+    const eng = engine();
+    await eng.start();
+    expect(eng.filters.filter(([name]) => name === 'tool.call' || name === 'prompt.context')).toEqual([['tool.call', undefined], ['prompt.context', undefined]]);
+    expect((await eng.rows()).filter((written) => written.row.where === 'hooks/professor.ts#register')).toEqual([]);
+  });
+});
+
+describe('the session end', () => {
+  it('stops waiting for a log write the engine aborts', async () => {
+    const eng = engine(() => ok(ANSWER), '/u', false, { logHangs: true });
+    await eng.caught(PLANNER, { kind: 'throw', message: 'boom' });
+    const stop = new AbortController();
+    const ended = eng.end(stop.signal);
+    stop.abort();
+    await expect(ended).resolves.toBeUndefined();
   });
 });

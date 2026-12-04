@@ -6,10 +6,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// identityFacts is what line 1 draws, in its order: the account's badge, the
-// model and its effort, the directory, the worktree, the git branch, the
+// identityFacts is what line 1 draws, in its order: the disk alarm, the
+// account's badge, the model and its effort, the directory, the worktree, the git branch, the
 // agent, the vim mode, the session's name and the fleet.
 type identityFacts struct {
+	alarm     string
 	badge     string
 	data      input
 	effort    autoEffortState
@@ -100,8 +101,11 @@ func (facts identityFacts) draw(rank identityRank) string {
 		return cutName(text, identityCells[part])
 	}
 	line := ""
+	if facts.alarm != "" { // never given up at any rank
+		line = facts.alarm + rank.joint
+	}
 	if shown(identityBadge) {
-		line = facts.badge
+		line += facts.badge
 	}
 	line += modelSegment(facts.data, facts.effort, rank.words)
 	add := func(part identityPart, text string) {

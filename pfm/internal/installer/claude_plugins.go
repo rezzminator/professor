@@ -484,8 +484,7 @@ func (installer *engine) refreshClaudePluginMarketplace(
 	run.refreshed[marketplace] = err
 	if err != nil {
 		warning := fmt.Sprintf("claude plugin marketplace %s in %s not refreshed: %v", marketplace, run.dir, err)
-		installer.say("  warn    %s", warning)
-		installer.record("warn", warning, err)
+		installer.warn(warning, err)
 	}
 }
 

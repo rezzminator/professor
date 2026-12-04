@@ -143,8 +143,10 @@ func (model Model) dossierActionAvailable(index int, row compose.Row) bool {
 	case 1:
 		return row.Kind.IsLiveSeat()
 	case 2:
-		return row.ID != "" && !row.NameKilled && row.Kind != compose.Booting &&
-			row.Kind != compose.LiveSplit && !isNoticeKind(row.Kind)
+		if row.Kind == compose.Booting {
+			return bootingEndable(row)
+		}
+		return row.ID != "" && !row.NameKilled && row.Kind != compose.LiveSplit && !isNoticeKind(row.Kind)
 	case 3:
 		return row.Kind.IsLiveSeat() && row.Kind != compose.LiveSplit && row.Socket != ""
 	default:

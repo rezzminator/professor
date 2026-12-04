@@ -17,20 +17,51 @@ plugin_log_fallback() {
 
 # Every error and warning event the plugin writes, one per line: `{event}|{FAIL or WARN}|{fix, or empty}`.
 # FAIL: data loss or a broken plugin; WARN: the operator acts. A warning event not listed is summed into one ok line.
-PLUGIN_EVENTS='door-failed|WARN|install pfm (/pfm:update links it at ~/.local/bin/pfm), or act on the named cause
-hook-threw|WARN|
+PLUGIN_EVENTS='agent-def-unreadable|WARN|make the named definition file readable, or remove it
+agent-dir-unlisted|WARN|make the named directory readable
+agent-list-failed|WARN|
+check-failed|FAIL|read the named cause: tool calls and spawns went through unchecked
+command-dir-skipped|WARN|move the command file at most three directories deep
+compaction-unpaired|WARN|update Claude Code to 2.1.330 or later, whose compaction start names its loop
+context-rewritten|WARN|remove the hook above professor that rewrites the instruction text
+discovery-failed|WARN|
+door-failed|WARN|install pfm (/pfm:update links it at ~/.local/bin/pfm), or act on the named cause
+frontmatter-problem|WARN|correct the named file'"'"'s visibility block or visible-to frontmatter
+hook-cut-by-runaway|WARN|update the runaway plugin the hooks-worker-ended warning names, or disable it with /plugin until it is fixed
+hook-threw|FAIL|read the named cause: that hook'"'"'s work was skipped, a tool visibility hook'"'"'s calls went through unchecked
+hooks-worker-ended|WARN|update the named runaway plugin, or disable it with /plugin until it is fixed
+imports-kept|WARN|inline the files the named rule imports (@path), or drop its visible-to
 log-capped|WARN|lower the row rate; the writer moved the full file aside
+log-clock-unavailable|WARN|
+log-session-unavailable|WARN|
+loop-unresolved|WARN|
+marketplace-auto-update-failed|WARN|read the named cause; the next session start tries again
+menu-draw-failed|FAIL|read the named cause: the chat menu did not draw
+name-unresolved|WARN|restore the sub-agent type announcement; its loop runs unchecked
+nested-header-unread|WARN|
 plugin-log-rows-dropped|FAIL|make the plugin log folder writable and clear a stale lock
-redraw-refused|WARN|'
+plugin-record-unreadable|WARN|correct the named Claude plugin record
+plugin-root-unresolved|WARN|reinstall the named plugin, or turn it off
+redraw-refused|WARN|
+reload-failed|WARN|type /reload-plugins in the chat
+reload-signal-failed|WARN|make ~/.local/state/professor writable
+reload-tool-unregistered|WARN|reload the plugin (/reload-plugins) or restart the session
+rewrite-failed|FAIL|read the named cause: listings went out unfiltered
+rule-unreadable|WARN|make the named rule file readable
+rules-dir-unlisted|WARN|make the named rules directory listable
+scope-problem|WARN|correct the named tool-visibility-controller.json
+scope-unreadable|WARN|make the named tool-visibility-controller.json readable
+skill-unnamed|WARN|
+user-tier-skipped|WARN|set HOME or CLAUDE_CONFIG_DIR for Claude Code'
 
 # Locks beyond `$dir/.lock`, as globs under the log folder; the professor plugin takes none.
 PLUGIN_LOCKS=''
 
 # The plugin's own checks (contract § Checks 6), printed with `say`; $LOG_DIR is the resolved log folder.
 plugin_checks() {
-  # The plugin log writer runs /bin/sh.
-  if [ -x /bin/sh ]; then say ok runtime '/bin/sh runs the log writer'
-  else say FAIL runtime '/bin/sh is missing: the plugin log cannot run' 'restore /bin/sh'; fi
+  # The log writer and the reload signal's move both run /bin/sh tools.
+  if [ -x /bin/sh ]; then say ok runtime '/bin/sh runs the log writer and the reload signal move'
+  else say FAIL runtime '/bin/sh is missing: the plugin log and the reload signal cannot run' 'restore /bin/sh'; fi
 
   # pfm as the hook finds it (src/door.ts doorPrograms): by PATH, else where pfm install links it.
   pfm=$(command -v pfm 2>/dev/null) || pfm=
@@ -39,6 +70,22 @@ plugin_checks() {
     say FAIL pfm "pfm is not on PATH${HOME:+ or at ${HOME%/}/.local/bin/pfm}: the agent rows carry no pfm facts" 'install pfm (/pfm:update links it at ~/.local/bin/pfm)'
   elif said=$("$pfm" version 2>&1); then say ok pfm "$pfm runs ($(first_line "$said"))"
   else say FAIL pfm "$pfm does not run: $(first_line "$said")" 'reinstall pfm (/pfm:update)'; fi
+
+  check_reload_signal
+}
+
+# The reload signal's folder (src/reload.ts reloadSignalPath): absent is fine, present must be writable; a draft left by
+# a failed move is the operator's to remove.
+check_reload_signal() {
+  if [ -z "${HOME:-}" ]; then say WARN reload-signal 'could not resolve the reload signal folder: HOME is not set' 'set HOME for Claude Code'; return; fi
+  d="${HOME%/}/.local/state/$PLUGIN"
+  if [ ! -e "$d" ]; then say ok reload-signal "no reload signal folder yet ($d is made at the first signal)"; return; fi
+  if ! [ -d "$d" ] || ! [ -w "$d" ]; then say FAIL reload-signal "$d is not a writable directory: no chat can send a reload signal" "chmod u+w $d"; return; fi
+  if drafts=$(find "$d" -maxdepth 1 -type f -name 'reload.json.*.tmp' 2>&1); then
+    n=$(count_lines "$drafts")
+    if [ "$n" -gt 0 ]; then say WARN reload-signal "$n reload signal drafts a failed move left in $d" "rm -f $d/reload.json.*.tmp"
+    else say ok reload-signal "$d writable"; fi
+  else say WARN reload-signal "could not list $d: $(first_line "$drafts")"; fi
 }
 
 # ---- shared: identical in every copy below this line ---------------------------------------------------------------

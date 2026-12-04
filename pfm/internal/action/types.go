@@ -53,7 +53,6 @@ type Request struct {
 	Prompt         string
 	PrimaryAccount int
 	Cache1H        bool
-	Bunker         bool
 	Home           string
 	FreshSocket    string
 	CurrentTMUX    string
@@ -81,6 +80,9 @@ type OpenResult struct {
 	// substitution was made). A caller with no terminal never looks at the
 	// chat it started, so a difference like that rides back in the result.
 	Detail string
+	// Pane is the Herdr pane a detached open left the chat in, the one a
+	// caller focuses to show it; empty on every other backend.
+	Pane string
 	// Warnings are what a detached caller must be told about the chat it
 	// opened: it opened anyway. They ride the result because the caller has
 	// no terminal to print them on.

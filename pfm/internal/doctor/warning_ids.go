@@ -47,13 +47,21 @@ const (
 	// warnRemoteControl: claude.remoteControl is on but a settings, managed
 	// policy or launch env blocker keeps Remote Control from starting.
 	warnRemoteControl warningID = "remote-control"
+	// warnDiskFloor: a volume holding a Claude config dir or the home
+	// (never the temp dir) has less than diskspace.Floor free, or could not be sized.
+	warnDiskFloor warningID = "disk-floor"
+	// warnHerdrReloadRule: Herdr's Claude override is missing, older than
+	// Herdr's manifest, the user's own, or unreadable, so a /reload-plugins
+	// spinner reads as a finished turn and rings Herdr.
+	warnHerdrReloadRule warningID = "herdr-reload-rule"
 )
 
 // warningIDs is every ID a doctor warning carries. A doctor.ignoreWarnings
 // entry outside it is itself a warning, so a typo silences nothing.
 var warningIDs = []warningID{
 	warnVSCodeInspect, warnVSCodeLink, warnVSCodeIndex, warnVSCodeSettings, warnVSCodeUnlinked, warnThemeUnowned,
-	warnGitPush, warnLeakTerms, warnHerdrLifetime, warnRemoteControl,
+	warnGitPush, warnLeakTerms, warnHerdrLifetime, warnRemoteControl, warnDiskFloor,
+	warnHerdrReloadRule,
 }
 
 // ignoreWarningsKey is the config key every hint and IGNORED row names.

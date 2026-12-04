@@ -16,6 +16,7 @@
 // optional_deps.go: the deps_since_install row, an optional dependency that appeared since the last install.
 // theme_ownership.go: the theme-unowned warning, a shipped theme install left alone renders no VS Code theme.
 // herdr_keys.go: the herdr-keys row, each pfm Herdr mapping the config lacks.
+// herdr_reload_rule.go: the herdr-reload-rule row, Herdr's Claude override and pfm's plugin-reload rule.
 // claude_statusline.go: the claude.statusLine row, the configured status line command and whether it resolves.
 // system_prompt_checks.go: each Claude account's system prompt mode, warned when the built fleet prompt is not injected.
 package doctor
@@ -346,6 +347,7 @@ func Run(
 	herdrWarnings, herdrFailures := printHerdrDoctor(ctx, stdout, dependencies, resolved.Home, runtime.Config)
 	tally.warnings += herdrWarnings
 	tally.failures += herdrFailures
+	tally.warnings += printHerdrReloadRuleDoctor(stdout, dependencies, resolved.Home, filter)
 	backendWarnings, backendFailures := printSelectedHerdrBackendDoctor(
 		ctx, stdout, dependencies, runtime.Config, herdrLifetimeUnverified, filter,
 	)
@@ -361,7 +363,7 @@ func Run(
 	tally.warnings += printHerdrReporterErrors(stdout, paths.HerdrLockDir(resolved.Home), dependencies.Clock.Now())
 	tally.warnings += printHerdrSeatOwnership(ctx, stdout, resolved)
 	hostWarnings, hostFailures := printHostChecks(stdout, runtime, dependencies.Clock.Now())
-	tally.warnings += hostWarnings
+	tally.warnings += hostWarnings + printDiskDoctor(stdout, filter, runtime)
 	tally.failures += hostFailures + printClaudeStoreChecks(stdout, runtime)
 	cleanupWarnings, cleanupFailures := printManagedCleanupChecks(stdout, runtime)
 	tally.warnings += cleanupWarnings

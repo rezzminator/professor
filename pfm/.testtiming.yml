@@ -40,12 +40,14 @@ suites:
       github.com/rezzminator/professor/pfm/internal/costsink: 2
       github.com/rezzminator/professor/pfm/internal/coverflush: 1
       github.com/rezzminator/professor/pfm/internal/deps: 14
+      github.com/rezzminator/professor/pfm/internal/diskspace: 1
       github.com/rezzminator/professor/pfm/internal/doctor: 30
       github.com/rezzminator/professor/pfm/internal/engine: 4
       github.com/rezzminator/professor/pfm/internal/engine/claude: 2
       github.com/rezzminator/professor/pfm/internal/engine/codex: 2
       github.com/rezzminator/professor/pfm/internal/engine/opencode: 2
       github.com/rezzminator/professor/pfm/internal/enginesync: 2
+      github.com/rezzminator/professor/pfm/internal/exitclose: 2
       github.com/rezzminator/professor/pfm/internal/fleet: 6
       github.com/rezzminator/professor/pfm/internal/fleetdb: 4
       github.com/rezzminator/professor/pfm/internal/gather: 4

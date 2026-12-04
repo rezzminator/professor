@@ -321,6 +321,7 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.deferFailure(installer.wireHerdrKeys(false))
 	installer.deferFailure(installer.wireHerdrSettings())
 	installer.deferFailure(installer.wireHerdrClaudeIntegration(ctx))
+	installer.deferFailure(installer.wireHerdrReloadRule(ctx))
 	installer.deferFailure(installer.retireHerdrShieldPlugin(ctx))
 	installer.deferFailure(installer.convergeHerdrIndicators(ctx))
 	installer.deferFailure(installer.wireVSCode())
@@ -750,6 +751,12 @@ func (installer *engine) ok(message string) {
 	installer.say("  ok      %s", message)
 	installer.report.OK++
 	installer.record("ok", message, nil)
+}
+
+// warn reports a step pfm carried on past, with the error behind it when there is one.
+func (installer *engine) warn(message string, err error) {
+	installer.say("  warn    %s", message)
+	installer.record("warn", message, err)
 }
 
 func (installer *engine) skip(message string) {

@@ -15,7 +15,26 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/retired"
 )
+
+// shippedRetiredPlugins reads the clone's retired lists and keeps their
+// claudePlugins rows by successor, the no-successor key already lifted out.
+func shippedRetiredPlugins(t *testing.T) *retired.Lists {
+	t.Helper()
+	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists, err := retired.ReadLists(repo)
+	if err != nil {
+		t.Fatalf("ReadLists(%s): %v", repo, err)
+	}
+	if len(lists.ClaudePlugins) == 0 {
+		t.Fatalf("%s lists no retired Claude plugin with a successor", filepath.Join(repo, retired.FileRel))
+	}
+	return &retired.Lists{ClaudePlugins: lists.ClaudePlugins}
+}
 
 // TestClaudePluginGapsSparesListedKeys: a plugin enabled under two or more keys
 // is named unless claude.plugins lists every one of them — pfm install would
@@ -132,6 +151,39 @@ func TestEnsureClaudePluginsDisablesARetiredPlugin(t *testing.T) {
 			t.Fatalf("a disabled retired id was edited again:\n%s", out.String())
 		}
 	})
+	t.Run("every id the shipped lists retire ends false, its successor installed", func(t *testing.T) {
+		shipped := shippedRetiredPlugins(t).ClaudePlugins
+		home, binary, first, second := pluginFixture(t)
+		enabled, want := map[string]any{"other@market": true}, map[string]any{"other@market": true}
+		var plugins []pfmconfig.ClaudePlugin
+		for _, successor := range slices.Sorted(maps.Keys(shipped)) {
+			plugins = append(plugins, pfmconfig.ClaudePlugin{ID: successor})
+			for _, id := range shipped[successor] {
+				enabled[id], want[id] = true, false
+			}
+		}
+		raw, err := json.Marshal(map[string]any{"enabledPlugins": enabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFixture(t, filepath.Join(first, "settings.json"), string(raw))
+		runner := &pluginRunner{}
+		var out bytes.Buffer
+		inst := pluginEngine(home, binary, first, second, runner, &out, true)
+		inst.options.retired, inst.options.ClaudePlugins = &retired.Lists{ClaudePlugins: shipped}, plugins
+		if err := inst.ensureClaudePlugins(context.Background()); err != nil {
+			t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
+		}
+		if got := readEnabled(t, first); !reflect.DeepEqual(got, want) {
+			t.Fatalf("enabledPlugins=%v, want %v\n%s", got, want, out.String())
+		}
+		for _, plugin := range plugins {
+			install := "plugin install " + plugin.ID + "@professor -y"
+			if !slices.ContainsFunc(runner.calls, func(call pluginCall) bool { return call.argv == install }) {
+				t.Errorf("no %q among %v", install, runner.calls)
+			}
+		}
+	})
 }
 
 // TestEnsureClaudePluginsRefusesAListedRetiredName: claude.plugins still
@@ -186,6 +238,29 @@ func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 		pfmconfig.KeyClaudePlugins + ", then " + ClaudePluginRepair}
 	if !slices.Contains(gaps, want) || !ClaudePluginGapNames(want.Problem, retired) {
 		t.Fatalf("gaps = %q, want %q among them", gaps, want)
+	}
+	shipped := shippedRetiredPlugins(t)
+	for _, successor := range slices.Sorted(maps.Keys(shipped.ClaudePlugins)) {
+		for _, id := range shipped.ClaudePlugins[successor] {
+			name, _, _ := strings.Cut(id, "@")
+			if name == successor {
+				continue
+			}
+			t.Run("shipped "+id, func(t *testing.T) {
+				home, binary, first, second := pluginFixture(t)
+				var out bytes.Buffer
+				inst := pluginEngine(home, binary, first, second, &pluginRunner{}, &out, true)
+				inst.options.retired = shipped
+				inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: name}, {ID: successor}}
+				err := inst.ensureClaudePlugins(context.Background())
+				wantErr := "claude plugin " + name + "@professor in " + first + ": plugin " + name + " is retired (now " +
+					successor + ") but " + pfmconfig.KeyClaudePlugins + " lists it — replace " + name + " with " + successor +
+					" in " + pfmconfig.KeyClaudePlugins + ", then run pfm install --yes"
+				if err == nil || err.Error() != wantErr {
+					t.Fatalf("err = %v, want %q\n%s", err, wantErr, out.String())
+				}
+			})
+		}
 	}
 }
 

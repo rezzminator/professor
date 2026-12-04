@@ -126,6 +126,16 @@ func (gate paneGate) release(t *testing.T) {
 }
 
 // awaitPaneWords waits until the pane of socket shows words.
+// awaitRemainOnExit waits until the watch has set remain-on-exit on the pane,
+// so a pane the test lets exit next keeps its last screen for the watch to read.
+func awaitRemainOnExit(t *testing.T, read func(...string) (string, error), socket string) {
+	t.Helper()
+	testwait.Until(t, "the watch to set remain-on-exit", func() (bool, string) {
+		remain, err := read("display-message", "-p", "-t", socket+":", "#{remain-on-exit}")
+		return strings.TrimSpace(remain) == "on", fmt.Sprintf("remain-on-exit %q, %v", remain, err)
+	})
+}
+
 func awaitPaneWords(t *testing.T, read func(...string) (string, error), socket, words string) {
 	t.Helper()
 	testwait.Until(t, "the pane to show "+words, func() (bool, string) {
@@ -271,6 +281,8 @@ func TestWatchLaunchOnARealPane(t *testing.T) {
 			watched <- watchResult{warnings, err}
 		}()
 		awaitPaneWords(t, read, socket, "resume refused — earlier words")
+		// The pane exits once the gates open: the watch must hold its screen by then.
+		awaitRemainOnExit(t, read, socket)
 		afterWords.release(t)
 		// The engine's runtime loads on the mock's clock before the fault it prints.
 		if moved := controltest.Next(t, fifo); moved != 500*time.Millisecond {
@@ -310,10 +322,7 @@ func TestWatchLaunchOnARealPane(t *testing.T) {
 			warnings, err := executor.watchLaunch(testwait.Context(t), server, "exit probe", "claude")
 			watched <- watchResult{warnings, err}
 		}()
-		testwait.Until(t, "the watch to set remain-on-exit", func() (bool, string) {
-			remain, err := read("display-message", "-p", "-t", socket+":", "#{remain-on-exit}")
-			return strings.TrimSpace(remain) == "on", fmt.Sprintf("remain-on-exit %q, %v", remain, err)
-		})
+		awaitRemainOnExit(t, read, socket)
 		beforeWords.release(t)
 		awaitPaneWords(t, read, socket, "refusing the double-resume")
 		afterWords.release(t)

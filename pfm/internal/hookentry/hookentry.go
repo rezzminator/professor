@@ -11,14 +11,17 @@
 // herdr_settle_process.go is the detached settle process: the mode a hook hands it and its
 // bounded, backing-off retry of a Herdr state the host's load left undelivered.
 // herdr_state_clock.go gives a Herdr reporter its clock and the deadline context its hook runs under.
+// herdr_reload_rule.go keeps Herdr's Claude override carrying pfm's plugin-reload rule on Claude's SessionStart.
 // herdr_watch_scan.go reads a watch's transcript for Claude's interrupt entry, waiting for one not yet created.
 // prompt_clear.go clears a typed command command-intercept blocked out of the input box Claude Code puts it back
 // into: pfm internal command-intercept clear, started detached.
 // herdr_tmux_seat.go binds and ends a tmux chat's seat on its engine's session start and end.
+// herdr_tmux_exit.go closes the terminals a tmux chat is attached from when its end is a full close.
 // install_ping.go sends pfm install's install ping and the daily one, printing nothing.
 // pcm_guard_inline.go reads the inline code an interpreter call carries (python -c, node -e,
 // --eval) by the paths it names, for pcm-guard.
-// seathost_close.go decides what an ended engine does to its seat: restart the reload it awaits, or close it.
+// seathost_close.go decides what an ended engine does to its seat: restart the reload it awaits, hand its pane to the user's shell, or close it.
+// seathost_shell.go hands the pane of a chat ended by a plain /exit to the user's shell, retiring its seat.
 // seathost_engine.go builds and runs a seat's foreground engine from its recipe and the current pane.
 // seathost_exit.go logs an engine's non-zero exit with the pane's last lines, and judges a resumed start that died.
 // seathost_image.go re-execs a seat-host from the installed pfm when an install replaced its binary,

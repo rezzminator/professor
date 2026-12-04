@@ -85,3 +85,27 @@ func HerdrServerSocket(env Env) (string, error) {
 	}
 	return filepath.Join(directory, "herdr.sock"), nil
 }
+
+// HerdrClaudeRemoteManifest is the Claude agent-detection manifest Herdr
+// fetches: {XDG_STATE_HOME, else home/.local/state}/herdr/agent-detection/remote/claude.toml.
+func HerdrClaudeRemoteManifest(home string, env Env) (string, error) {
+	if home == "" {
+		return "", errors.New("resolve Herdr's Claude manifest: home directory is empty")
+	}
+	state := env.Get("XDG_STATE_HOME")
+	if state == "" {
+		state = filepath.Join(home, ".local", "state")
+	}
+	return filepath.Join(state, "herdr", "agent-detection", "remote", "claude.toml"), nil
+}
+
+// HerdrClaudeOverride is Herdr's local override of its Claude manifest:
+// agent-detection/claude.toml beside the Herdr config file, which replaces the
+// remote manifest whole.
+func HerdrClaudeOverride(home string, env Env) (string, error) {
+	config, err := HerdrConfig(home, env)
+	if err != nil {
+		return "", fmt.Errorf("resolve Herdr's Claude override: %w", err)
+	}
+	return filepath.Join(filepath.Dir(config), "agent-detection", "claude.toml"), nil
+}

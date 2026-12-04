@@ -18,7 +18,8 @@ import (
 
 // seatEngineEnded decides what an engine's end does to seat, whose binding is
 // this supervisor's: a seat awaiting a reload after a clean run restarts with
-// next, anything else closes with closeSeat's code.
+// next, a clean end no close was asked of keeps its pane as the user's shell
+// (seatEndKeepsShell, seatShell), anything else closes with closeSeat's code.
 func seatEngineEnded(
 	ctx context.Context,
 	db *fleetdb.Store,
@@ -36,7 +37,20 @@ func seatEngineEnded(
 	if found && next.ReloadPending && !faulted {
 		return next, true, 0
 	}
+	if found {
+		if run, keep := seatEndKeepsShell(ctx, db, next, status, faulted, stderr, runtime.Paths.Home); keep {
+			if code, kept := seatShell(ctx, db, seat, next, run.CWD, stderr, runtime); kept {
+				return seat, false, code
+			}
+		}
+	}
 	return seat, false, closeSeat(ctx, db, seat, status, stderr, runtime)
+}
+
+// sameSeatHost reports whether stored is still bound to host's supervisor.
+func sameSeatHost(stored, host fleetdb.Seat) bool {
+	return stored.SeatHostPID == host.SeatHostPID && stored.SeatHostStart == host.SeatHostStart &&
+		stored.SeatHostBirth == host.SeatHostBirth
 }
 
 // closeSeat keeps the supervisor alive while an independent worker closes the
@@ -60,8 +74,7 @@ func closeSeat(
 	if !found {
 		return status
 	}
-	if current.SeatHostPID != seat.SeatHostPID || current.SeatHostStart != seat.SeatHostStart ||
-		current.SeatHostBirth != seat.SeatHostBirth {
+	if !sameSeatHost(current, seat) {
 		fmt.Fprintln(stderr, "pfm internal seat-host: ended supervisor binding changed")
 		return 1
 	}

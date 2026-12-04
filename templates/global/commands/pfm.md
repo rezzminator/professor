@@ -10,6 +10,8 @@ $ARGUMENTS
 
 `pfm` is the host binary Professor ships: it manages the chat fleet, the host integration, and this project's template baseline. This file is the map; the flags of any verb are `pfm <verb> --help` — never invent one. Template store `{clone}`: the Professor clone `pfm install` links from, `readlink -f ~/.claude/commands/pfm.md` minus `/templates/global/commands/pfm.md` (`~/.professor` unless installed from elsewhere).
 
+With the professor plugin on, bare `/pfm` typed by the person in a Claude Code terminal session opens that plugin's full-window chat menu instead of this command; `/pfm` with an argument runs this command.
+
 For creating, adopting, modifying or checking a workbench, load `/pfm:workbench`.
 
 For moving this chat into a named Herdr space or back to its project space, load `/pfm:space`.
@@ -20,8 +22,8 @@ For setting Professor up in a new project (`/pfm init [dir]`), Read `{clone}/tem
 
 Operator verbs:
 
-- ls: list or pick fleet chats (`--killed` for the graveyard)
-- chat: operate on one chat — new, open, status, last, read, stream, call, ask, watch, capture, keys, recover, name, kill, unkill, end, reload, find, save, branch, history, resolve, schedule, space
+- ls: list or pick fleet chats (`--killed` for the graveyard, `--menu` the JSON the professor plugin's chat menu reads)
+- chat: operate on one chat — new, open, switch, status, last, read, stream, call, ask, watch, capture, keys, recover, name, kill, unkill, end, reload, find, save, branch, history, resolve, schedule, space
 - headless: run Claude or Codex through one isolated process interface (`pfm headless exec`)
 - index: refresh the transcript index
 - whoami: this chat's own tmux session name

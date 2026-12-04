@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/rezzminator/professor/pfm/internal/compose"
 )
 
 func TestReceiptToneSeparatesRefusalsFromLandedActions(t *testing.T) {
@@ -105,6 +107,26 @@ func TestChatsFooterKeysFollowTheSelectedRow(t *testing.T) {
 	model = selectChat(t, model, "old idea")
 	if _, second = model.chatsFooterKeys(false); footerText(nil, second) != "\n ⌃X  unhide   ⌃O  reboot  " {
 		t.Error("a hidden chat offers unhide")
+	}
+	booting := deckFleet(160, 38)
+	booting.Rows = append(booting.Rows,
+		compose.Row{
+			Kind: compose.Booting, ID: "cc-1800000004-45-10", Socket: "cc-1800000004-45-10", PaneID: "%0",
+			Name: "boot-probe", Project: "atlas",
+		},
+		compose.Row{
+			Kind: compose.Booting, ID: "cc-1800000004-45-11", Socket: "cc-1800000004-45-11",
+			Name: "boot-paneless", Project: "atlas",
+		},
+	)
+	for name, want := range map[string]string{
+		"boot-probe":    "\n ⌃X  end   ⌃O  reboot  ",
+		"boot-paneless": "\n ⌃X  hide   ⌃O  reboot  ",
+	} {
+		_, second = selectChat(t, NewModel(booting), name).chatsFooterKeys(false)
+		if got := footerText(nil, second); got != want {
+			t.Errorf("booting chat %s: footer = %q, want %q", name, got, want)
+		}
 	}
 }
 

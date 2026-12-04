@@ -163,6 +163,7 @@ internal/installer/vscode_theme_jail_test.go 9
 internal/installer/vscode_theme_lock_jail_test.go 3
 internal/kill/spawn_obs_jail_test.go 1
 internal/kill/stress_jail_test.go 1
+internal/kill/tmux_close_jail_test.go 1
 internal/kill/tmux_jail_test.go 2
 internal/mcpserv/herdr_jail_test.go 1
 internal/mcpserv/metadata_identity_jail_test.go 9
@@ -187,7 +188,7 @@ internal/mockengine/opencode_plugin_jail_test.go 1
 internal/mockengine/opencode_serve_jail_test.go 1
 internal/mockengine/session_end_jail_test.go 1
 internal/mockengine/statusline_jail_test.go 1
-internal/picker/kill_jail_test.go 6
+internal/picker/kill_jail_test.go 7
 internal/picker/presence_jail_test.go 3
 internal/picker/reboot_kind_jail_test.go 3
 internal/picker/refresh_codex_clear_retry_jail_test.go 4

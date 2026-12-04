@@ -1,10 +1,12 @@
 package installer
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -438,5 +440,215 @@ func TestInstallHerdrClaudeIntegrationReleaseFailure(t *testing.T) {
 		"  FAIL    herdr claude integration: release pfm's native Claude reports: report lock held\n"
 	if output.String() != want {
 		t.Fatalf("rows:\n%s\nwant:\n%s", output.String(), want)
+	}
+}
+
+// TestInstallHerdrReloadRule is the plugin-reload rule step's table: the row
+// each state of Herdr's Claude override prints, and whether the override is
+// written or removed, in an apply, a dry run and an uninstall.
+func TestInstallHerdrReloadRule(t *testing.T) {
+	const remote = "id = \"claude\"\n\n[[rules]]\nid = \"a\"\nstate = \"idle\"\nregex = ['x']\n"
+	built, err := herdr.BuildReloadOverride([]byte(remote))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const foreign = "[[rules]]\nid = \"mine\"\n"
+	stale, err := herdr.BuildReloadOverride(
+		[]byte("id = \"old\"\n\n[[rules]]\nid = \"b\"\nstate = \"idle\"\nregex = ['y']\n"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name         string
+		mode         Mode
+		absent       bool
+		remote       string
+		override     string // "" leaves none
+		wantRow      string
+		wantOverride string // "" means no file
+	}{
+		{"herdr absent", ModeApply, true, remote, "", "  skip    herdr plugin-reload rule: herdr absent", ""},
+		{
+			"no remote manifest", ModeApply, false, "", "",
+			"  skip    herdr has not fetched its Claude manifest yet; the next chat start adds the plugin-reload rule", "",
+		},
+		{
+			"missing is written", ModeApply, false, remote, "",
+			"  change  herdr: plugin-reload rule written into {override}", string(built),
+		},
+		{
+			"dry run writes nothing", ModeDryRun, false, remote, "",
+			"  change  herdr: plugin-reload rule written into {override}", "",
+		},
+		{
+			"stale is rebuilt", ModeApply, false, remote, string(stale),
+			"  change  herdr: plugin-reload rule written into {override}", string(built),
+		},
+		{
+			"current stays", ModeApply, false, remote, string(built),
+			"  ok      herdr: plugin-reload rule present in {override}", string(built),
+		},
+		{
+			"foreign is left", ModeApply, false, remote, foreign,
+			"  skip    left your own {override} as it is: pfm's plugin-reload rule is not in it; pfm doctor names the cost", foreign,
+		},
+		{
+			"uninstall removes ours", ModeUninstall, false, remote, string(built),
+			"  change  herdr: plugin-reload rule removed from {override}", "",
+		},
+		{"uninstall leaves foreign", ModeUninstall, false, remote, foreign, "", foreign},
+		{
+			"uninstall removes ours without herdr", ModeUninstall, true, remote, string(built),
+			"  change  herdr: plugin-reload rule removed from {override}", "",
+		},
+		{
+			"uninstall removes ours without a remote manifest", ModeUninstall, false, "", string(stale),
+			"  change  herdr: plugin-reload rule removed from {override}", "",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			override := filepath.Join(home, "config", "herdr", "agent-detection", "claude.toml")
+			if tc.remote != "" {
+				path := filepath.Join(home, "state", "herdr", "agent-detection", "remote", "claude.toml")
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(tc.remote), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.override != "" {
+				if err := os.MkdirAll(filepath.Dir(override), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(override, []byte(tc.override), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runner := &deps.FakeRunner{}
+			if !tc.absent {
+				runner.ScriptLookPath("herdr", fakeHerdrBinary, nil)
+			}
+			var output bytes.Buffer
+			installer := &engine{apply: tc.mode != ModeDryRun, options: Options{
+				Mode: tc.mode, Home: home, ProcessRunner: runner, Stdout: &output,
+				Env: &paths.MapEnv{Values: map[string]string{
+					"XDG_CONFIG_HOME": filepath.Join(home, "config"), "XDG_STATE_HOME": filepath.Join(home, "state"),
+				}},
+			}}
+			if err := installer.wireHerdrReloadRule(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := strings.TrimRight(
+				output.String(),
+				"\n",
+			), strings.ReplaceAll(
+				tc.wantRow,
+				"{override}",
+				override,
+			); got != want {
+				t.Fatalf("rows = %q, want %q", got, want)
+			}
+			got, _ := os.ReadFile(override)
+			if string(got) != tc.wantOverride {
+				t.Fatalf("override %s = %q, want %q", override, got, tc.wantOverride)
+			}
+		})
+	}
+}
+
+// A Herdr that refuses the reload after the override file changed leaves the change in place and records a warn row, never a failure.
+func TestInstallHerdrReloadRuleRefusedReloadWarns(t *testing.T) {
+	const remote = "id = \"claude\"\n\n[[rules]]\nid = \"a\"\nstate = \"idle\"\nregex = ['x']\n"
+	built, err := herdr.BuildReloadOverride([]byte(remote))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name         string
+		mode         Mode
+		override     string
+		wantRow      string
+		wantOverride string
+		wantWarn     string
+		wantVerb     string
+	}{
+		{"write", ModeApply, "", "  change  herdr: plugin-reload rule written into {override}", string(built), "written", "loads"},
+		{"remove", ModeUninstall, string(built), "  change  herdr: plugin-reload rule removed from {override}", "", "removed", "drops"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			override := filepath.Join(home, "config", "herdr", "agent-detection", "claude.toml")
+			remotePath := filepath.Join(home, "state", "herdr", "agent-detection", "remote", "claude.toml")
+			for path, content := range map[string]string{remotePath: remote, override: tc.override} {
+				if content == "" {
+					continue
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// A short directory keeps the socket path inside macOS's 104 bytes.
+			dir, err := os.MkdirTemp(paths.TempRoot(), "h")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Errorf("remove %s: %v", dir, err)
+				}
+			})
+			socket := filepath.Join(dir, "h.sock")
+			listener, err := net.Listen("unix", socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = listener.Close() })
+			go func() {
+				for {
+					conn, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					_, _ = bufio.NewReader(conn).ReadString('\n')
+					_, _ = conn.Write(
+						[]byte(
+							`{"id":"pfm-reload-agent-manifests","error":{"code":"unknown_method","message":"no such method"}}` + "\n",
+						),
+					)
+					_ = conn.Close()
+				}
+			}()
+			runner := &deps.FakeRunner{}
+			runner.ScriptLookPath("herdr", fakeHerdrBinary, nil)
+			var output bytes.Buffer
+			installer := &engine{apply: true, options: Options{
+				Mode: tc.mode, Home: home, ProcessRunner: runner, Stdout: &output,
+				Env: &paths.MapEnv{Values: map[string]string{
+					"XDG_CONFIG_HOME": filepath.Join(home, "config"), "XDG_STATE_HOME": filepath.Join(home, "state"),
+					"HERDR_SOCKET_PATH": socket,
+				}},
+			}}
+			if err := installer.wireHerdrReloadRule(context.Background()); err != nil {
+				t.Fatalf("a refused reload failed the step: %v", err)
+			}
+			rows := strings.Split(strings.TrimRight(output.String(), "\n"), "\n")
+			wantWarn := "  warn    " + override + " is " + tc.wantWarn + " and Herdr " + tc.wantVerb +
+				" it at its next start; telling the running Herdr to reload failed: " +
+				"herdr refused server.reload_agent_manifests pfm-reload-agent-manifests: unknown_method: no such method"
+			if len(rows) != 2 || rows[0] != strings.ReplaceAll(tc.wantRow, "{override}", override) ||
+				rows[1] != wantWarn {
+				t.Fatalf("rows = %q, want the change row then %q", rows, wantWarn)
+			}
+			got, _ := os.ReadFile(override)
+			if string(got) != tc.wantOverride {
+				t.Fatalf("override %s = %q, want %q", override, got, tc.wantOverride)
+			}
+		})
 	}
 }

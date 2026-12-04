@@ -363,12 +363,7 @@ func killFromPicker(c *harness.Ctx, s State) State {
 	term.WaitScreen("the picker narrowed to "+s.Name, func(screen string) bool {
 		return strings.Contains(screen, "find › "+s.Name)
 	})
-	if !strings.HasPrefix(selectedRow(term.Screen()), "↻ "+s.Name) {
-		term.Press(harness.Down)
-	}
-	term.WaitScreen("the lost chat "+s.Name+" selected", func(screen string) bool {
-		return strings.HasPrefix(selectedRow(screen), "↻ "+s.Name)
-	})
+	pickerSelect(term, "lost chat "+s.Name, func(cells string) bool { return strings.HasPrefix(cells, "↻ "+s.Name) })
 	term.Press(harness.Ctrl('x'))
 	term.WaitGone("↻ " + s.Name)
 	// The picker lists every branch's chats, and a tmux-hosted one's dossier names tmux: the broken state

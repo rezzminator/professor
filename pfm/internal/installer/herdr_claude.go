@@ -102,8 +102,7 @@ func (installer *engine) wireHerdrClaudeStore(ctx context.Context, runner deps.R
 			"delete all but one, then rerun pfm install",
 		store.Settings, len(store.Hooks), strings.Join(quoted, ", "),
 	)
-	installer.say("  warn    %s", message)
-	installer.record("warn", message, nil)
+	installer.warn(message, nil)
 	return nil
 }
 
@@ -127,6 +126,79 @@ func (installer *engine) runHerdrClaudeInstall(ctx context.Context, runner deps.
 	if err != nil {
 		return fmt.Errorf("herdr claude integration: %s (argv %q): %w; stderr: %q",
 			command, argv, err, strings.TrimSpace(string(result.Stderr)))
+	}
+	return nil
+}
+
+// wireHerdrReloadRule keeps Herdr's local Claude override carrying pfm's
+// plugin-reload rule (herdr.SyncReloadRule), so a /reload-plugins spinner never
+// reads as a working pane. A host without Herdr, one whose Herdr has not
+// fetched its Claude manifest, and an override that is the user's own are left
+// as they are; uninstall removes only pfm's.
+func (installer *engine) wireHerdrReloadRule(ctx context.Context) error {
+	env := installer.env()
+	home := installer.options.Home
+	if installer.options.Mode == ModeUninstall {
+		// Ours goes even when Herdr or its remote manifest is gone since install.
+		owned, path, err := herdr.OwnsReloadOverride(home, env)
+		if err != nil {
+			return installer.fail(fmt.Errorf("herdr plugin-reload rule: %w", err))
+		}
+		if !owned {
+			return nil
+		}
+		// A reload Herdr refuses after the file changed is a warn: the change stands and Herdr picks it up at its next start.
+		var late error
+		err = installer.change("herdr: plugin-reload rule removed from "+path, func() error {
+			removed, err := herdr.RemoveReloadRule(ctx, home, env)
+			if err != nil && removed {
+				late = err
+				return nil
+			}
+			return err
+		})
+		if err != nil {
+			return installer.fail(err)
+		}
+		if late != nil {
+			installer.warn(late.Error(), late)
+		}
+		return nil
+	}
+	if !herdr.HostHasHerdr(env.Get, installer.processRunner().LookPath) {
+		installer.skip("herdr plugin-reload rule: herdr absent")
+		return nil
+	}
+	state, path, err := herdr.InspectReloadRule(home, env)
+	if err != nil {
+		return installer.fail(fmt.Errorf("herdr plugin-reload rule: %w", err))
+	}
+	switch state {
+	case herdr.ReloadNoRemote:
+		installer.skip("herdr has not fetched its Claude manifest yet; the next chat start adds the plugin-reload rule")
+	case herdr.ReloadForeign:
+		installer.skip(
+			"left your own " + path + " as it is: pfm's plugin-reload rule is not in it; pfm doctor names the cost",
+		)
+	case herdr.ReloadCurrent:
+		installer.ok("herdr: plugin-reload rule present in " + path)
+	default:
+		// A reload Herdr refuses after the file changed is a warn: the change stands and Herdr picks it up at its next start.
+		var late error
+		err := installer.change("herdr: plugin-reload rule written into "+path, func() error {
+			_, written, err := herdr.SyncReloadRule(ctx, home, env)
+			if err != nil && written {
+				late = err
+				return nil
+			}
+			return err
+		})
+		if err != nil {
+			return installer.fail(err)
+		}
+		if late != nil {
+			installer.warn(late.Error(), late)
+		}
 	}
 	return nil
 }

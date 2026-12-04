@@ -72,7 +72,7 @@ func TestDispatchPipeGoldenAndTTYExec(t *testing.T) {
 }
 
 func TestDirectTmuxArgumentsPreserveQuotedData(t *testing.T) {
-	line := `TMUX= exec tmux -L 'cc-1'"'"'quoted' new-session -c '/work/a b' 'printf "$HOME;*"!'`
+	line := `TMUX= tmux -L 'cc-1'"'"'quoted' new-session -c '/work/a b' 'printf "$HOME;*"!'`
 	got, direct, err := directTmuxArguments(line)
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func TestDirectTmuxArgumentsPreserveQuotedData(t *testing.T) {
 		t.Fatalf("directTmuxArguments() = %q, %v; want %q, true", got, direct, want)
 	}
 	// An unterminated quote is not the splitter's to refuse: zsh gets the line.
-	got, direct, err = directTmuxArguments(`TMUX= exec tmux -L 'cc-1 attach`)
+	got, direct, err = directTmuxArguments(`TMUX= tmux -L 'cc-1 attach`)
 	if err != nil || direct || got != nil {
 		t.Fatalf("directTmuxArguments(unterminated) = %q, %v, %v; want nil, false, nil", got, direct, err)
 	}
@@ -115,13 +115,13 @@ func TestDispatchRefusesTmuxClientInHerdr(t *testing.T) {
 	for _, terminal := range []bool{false, true} {
 		OutputIsTerminal = func(io.Writer) bool { return terminal }
 		var stdout bytes.Buffer
-		err := Dispatch(&stdout, AttachLine("cc-1-2-3", "live-session", false))
+		err := Dispatch(&stdout, AttachLine("cc-1-2-3", "live-session"))
 		if err == nil || err.Error() != want || stdout.Len() != 0 || len(calls) != 0 {
 			t.Fatalf("terminal=%v: err=%v stdout=%q execs=%v; want %q, nothing printed or run",
 				terminal, err, stdout.String(), calls, want)
 		}
 	}
-	if err := Dispatch(io.Discard, "exec pfm internal seat-host 87caf6bf"); err != nil || len(calls) != 1 {
+	if err := Dispatch(io.Discard, "exec command pfm internal seat-host 87caf6bf"); err != nil || len(calls) != 1 {
 		t.Fatalf("shell line in Herdr: err=%v execs=%v; want it run", err, calls)
 	}
 }

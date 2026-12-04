@@ -168,7 +168,7 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 			if err != nil || !found || seat.UpdatedAt != fakeNow.Unix() || seat.Backend != "herdr" ||
 				seat.HerdrPane != wantPane ||
 				got.Seat.SeatID != "seat1" ||
-				got.Eval != "exec pfm internal seat-host seat1" {
+				got.Eval != "exec command pfm internal seat-host seat1" {
 				t.Fatalf("got=%+v seat=%+v found=%v err=%v", got, seat, found, err)
 			}
 			run, err := state.ReadSeatRun("seat1")

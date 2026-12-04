@@ -3,6 +3,7 @@ package ui
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -659,7 +660,9 @@ func TestRowColumnsHaveIdenticalDisplayPositions(t *testing.T) {
 	}
 }
 
-func TestPlainAndTSVPickersShareRenderers(t *testing.T) {
+// The scripted renderers share the picker's rows: plain and TSV print what
+// their pickers print, and the menu answers the TSV's rows in its order.
+func TestPlainTSVAndMenuRenderersShareRows(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
 	var plain bytes.Buffer
 	outcome, err := (PlainPicker{Writer: &plain}).Pick(
@@ -678,6 +681,67 @@ func TestPlainAndTSVPickersShareRenderers(t *testing.T) {
 	if err != nil || tsv.String() != RenderTSV(snapshot) ||
 		outcome.Kind != OutcomeNone {
 		t.Fatalf("TSV outcome=%#v err=%v", outcome, err)
+	}
+	// The menu answers the TSV's rows in the TSV's order, then each hidden
+	// chat the listing does not already hold.
+	snapshot.Rows[0].AgentStatus = "done"
+	snapshot.Rows[1].AgentStatus = "blocked"
+	snapshot.Rows[3].AgentStatus = "working"
+	hidden := []MenuHidden{
+		{Row: snapshot.Rows[4], HiddenAtMS: 1_799_900_000_000},
+		{Row: compose.Row{
+			Kind: compose.ResumeOpenCode, ID: "ses_hidden", Name: "Echo\ttest", Project: "lab", CWD: "/work/lab",
+			PromptCount: 4, ActivityNS: 1_799_000_000_000_000_000,
+		}, HiddenAtMS: 1_799_800_000_000},
+	}
+	menu, err := RenderMenu(snapshot, hidden)
+	var answer struct {
+		Rows []struct {
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
+		} `json:"rows"`
+	}
+	if err != nil || json.Unmarshal(menu, &answer) != nil {
+		t.Fatalf("RenderMenu() = %s, %v", menu, err)
+	}
+	var tsvIDs, menuIDs []string
+	for _, line := range strings.Split(strings.TrimSuffix(RenderTSV(snapshot), "\n"), "\n")[1:] {
+		tsvIDs = append(tsvIDs, strings.Split(line, "\t")[1])
+	}
+	for _, row := range answer.Rows {
+		menuIDs = append(menuIDs, row.ID)
+	}
+	wantIDs := []string{
+		"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "",
+		"33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444",
+		"55555555-5555-4555-8555-555555555555", "", "",
+	}
+	if !slices.Equal(tsvIDs, wantIDs) || !slices.Equal(menuIDs, append(slices.Clone(wantIDs), "ses_hidden")) {
+		t.Fatalf("ids: tsv %q, menu %q, want %q then ses_hidden", tsvIDs, menuIDs, wantIDs)
+	}
+	const want = `{"contract":1,"at":1800000000000,"hiddenWindowDays":7,"rows":[` +
+		`{"id":"11111111-1111-4111-8111-111111111111","kind":"live","engine":"claude","project":"alpha",` +
+		`"cwd":"/work/alpha","name":"123456789012345678901234567890X","prompts":42,"activity":1799999995000,` +
+		`"state":"idle","hiddenAt":0},` +
+		`{"id":"22222222-2222-4222-8222-222222222222","kind":"live","engine":"codex","project":"alpha",` +
+		`"cwd":"/work/alpha","name":"RR","prompts":9,"activity":1799998800000,"state":"blocked","hiddenAt":0},` +
+		`{"id":"","kind":"live","engine":"claude","project":"alpha","cwd":"/work/alpha",` +
+		`"name":"🚀🧭🛠️📦🧪✨ fleet","prompts":21,"activity":1799992800000,"state":"unknown","hiddenAt":0},` +
+		`{"id":"33333333-3333-4333-8333-333333333333","kind":"live","engine":"claude","project":"beta",` +
+		`"cwd":"/work/beta","name":"Agent 界面 needle 列对齐测试名字","prompts":7,"activity":1799906400000,` +
+		`"state":"working","hiddenAt":0},` +
+		`{"id":"44444444-4444-4444-8444-444444444444","kind":"resume","engine":"claude","project":"beta",` +
+		`"cwd":"/work/beta","name":"Resume Claude","prompts":12,"activity":1799740800000,"state":"","hiddenAt":0},` +
+		`{"id":"55555555-5555-4555-8555-555555555555","kind":"resume","engine":"codex","project":"beta",` +
+		`"cwd":"/work/beta","name":"Resume Codex","prompts":4,"activity":1799654400000,"state":"","hiddenAt":0},` +
+		`{"id":"","kind":"new","engine":"claude","project":"gamma","cwd":"/work/gamma","name":"New Claude chat",` +
+		`"prompts":0,"activity":1799481600000,"state":"","hiddenAt":0},` +
+		`{"id":"","kind":"new","engine":"codex","project":"gamma","cwd":"/work/gamma","name":"New Codex chat",` +
+		`"prompts":0,"activity":1799395200000,"state":"","hiddenAt":0},` +
+		`{"id":"ses_hidden","kind":"hidden","engine":"opencode","project":"lab","cwd":"/work/lab",` +
+		`"name":"Echo test","prompts":4,"activity":1799000000000,"state":"","hiddenAt":1799800000000}]}` + "\n"
+	if string(menu) != want {
+		t.Fatalf("RenderMenu() =\n%s\nwant\n%s", menu, want)
 	}
 }
 

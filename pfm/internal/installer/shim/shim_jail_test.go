@@ -3,12 +3,16 @@
 package shim
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
+
+	"github.com/creack/pty"
 
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
@@ -183,32 +187,45 @@ func TestCxAttachKeepsTheShellOutsideABunker(t *testing.T) {
 	if _, err := exec.LookPath("script"); err != nil {
 		t.Skip("script is not installed")
 	}
-	const createdServer = "#!/bin/sh\nprintf '1\\n'\n"
+	const createdServer = fakeExitClosePFM + "printf '1\\n'\n"
 	cases := []struct {
-		name     string
-		prelude  string
-		pfm      string
-		status   string
-		wantExec bool
-		wantTmux bool
-		want     string
+		name      string
+		prelude   string
+		pfm       string
+		status    string
+		answer    string
+		wantTmux  bool
+		wantAsked string
+		want      string
 	}{
 		{
 			name:     "a terminal outside Herdr attaches as a child and gets its prompt back",
 			prelude:  "unset HERDR_ENV",
 			pfm:      createdServer,
-			status:   "5",
+			status:   "75",
+			answer:   "0",
 			wantTmux: true,
-			want:     "1\nSHELL-CAME-BACK 5\n",
+			want:     "1\nSHELL-CAME-BACK 75\n",
 		},
 		{
-			name:     "a vsct bunker pane execs the attach",
-			prelude:  "export TMUX=/tmp/pfm-shim-test/vsct,1,0",
-			pfm:      createdServer,
-			status:   "0",
-			wantExec: true,
-			wantTmux: true,
-			want:     "1\n",
+			name:      "a vsct bunker pane attaches as a child and keeps its shell when the chat ends",
+			prelude:   "export TMUX=/tmp/pfm-shim-test/vsct,1,0",
+			pfm:       createdServer,
+			status:    "0",
+			answer:    "1",
+			wantTmux:  true,
+			wantAsked: "internal exit-close --status 0\n",
+			want:      "1\nSHELL-CAME-BACK 0\n",
+		},
+		{
+			name:      "a vsct bunker pane closes on a full close",
+			prelude:   "export TMUX=/tmp/pfm-shim-test/vsct,1,0",
+			pfm:       createdServer,
+			status:    "75",
+			answer:    "0",
+			wantTmux:  true,
+			wantAsked: "internal exit-close --status 75\n",
+			want:      "1\n",
 		},
 		{
 			name:    "a Herdr pane attaches nothing and keeps its shell",
@@ -256,10 +273,14 @@ case " $* " in *" attach "*) printf '%s\n' "$$" > "$SHIM_TMUX_PID"; exit "$SHIM_
 				"SHIM_SHELL_PID="+shellPID,
 				"SHIM_TMUX_PID="+tmuxPID,
 				"SHIM_TMUX_STATUS="+testCase.status,
+				"SHIM_CLOSE_ANSWER="+testCase.answer,
 			)
 			output, err := command.CombinedOutput()
 			if err != nil {
 				t.Fatalf("drive interactive shim: %v: %s", err, output)
+			}
+			if asked := exitCloseAsked(t, home); asked != testCase.wantAsked {
+				t.Fatalf("pfm asked %q, want %q", asked, testCase.wantAsked)
 			}
 			shell := strings.TrimSpace(readShimFile(t, shellPID))
 			tmuxBytes, readErr := os.ReadFile(tmuxPID)
@@ -270,8 +291,8 @@ case " $* " in *" attach "*) printf '%s\n' "$$" > "$SHIM_TMUX_PID"; exit "$SHIM_
 			if got := tmux != ""; got != testCase.wantTmux {
 				t.Fatalf("tmux attached=%v (pid %q), want %v", got, tmux, testCase.wantTmux)
 			}
-			if got := tmux == shell; got != testCase.wantExec {
-				t.Fatalf("tmux pid=%s, shell pid=%s: exec'd=%v, want %v", tmux, shell, got, testCase.wantExec)
+			if tmux != "" && tmux == shell {
+				t.Fatalf("tmux pid=%s is the shell's own: the attach replaced the shell", tmux)
 			}
 			if got := strings.ReplaceAll(testjail.PTYOutput(output), "\r\n", "\n"); got != testCase.want {
 				t.Fatalf("output after cx = %q, want %q", got, testCase.want)
@@ -281,11 +302,11 @@ case " $* " in *" attach "*) printf '%s\n' "$$" > "$SHIM_TMUX_PID"; exit "$SHIM_
 }
 
 // TestPfmOwnTerminalClosesOwnedAndPreservesOthers pins `_pfm_own_terminal`
-// itself, not just a caller that happens to reach it: a
-// Herdr pane's own shell and a vsct bunker pane are closed (the process exits,
-// nothing after it runs), while every other shell is preserved and the
-// function returns the exit status: a terminal outside Herdr, a chat's tmux
-// pane inside Herdr, a script.
+// itself, not just a caller that happens to reach it: a Herdr pane's own
+// shell and a vsct bunker pane ask pfm and are closed (the process exits,
+// nothing after it runs) only on its yes; on its no, and in every other shell,
+// the function returns the exit status without asking: a terminal outside
+// Herdr, a chat's tmux pane inside Herdr, a script.
 func TestPfmOwnTerminalClosesOwnedAndPreservesOthers(t *testing.T) {
 	zsh, err := exec.LookPath("zsh")
 	if err != nil {
@@ -294,31 +315,42 @@ func TestPfmOwnTerminalClosesOwnedAndPreservesOthers(t *testing.T) {
 	shimPath := embeddedShimPath(t)
 
 	ttyCases := []struct {
-		name    string
-		prelude string
-		status  string
-		want    string
+		name      string
+		prelude   string
+		status    string
+		answer    string
+		wantAsked bool
+		want      string
 	}{
 		{
-			name:    "keeps a terminal outside Herdr after a clean exit",
+			name:    "keeps a terminal outside Herdr on a full close",
 			prelude: "unset HERDR_ENV",
-			status:  "0",
-			want:    "after=0\n",
+			status:  "75",
+			answer:  "0",
+			want:    "after=75\n",
 		},
 		{
-			name:    "keeps a terminal outside Herdr after a failed exit",
-			prelude: "unset HERDR_ENV",
-			status:  "3",
-			want:    "after=3\n",
+			name: "closes a Herdr pane's shell on pfm's yes", prelude: "export HERDR_ENV=1", status: "75", answer: "0",
+			wantAsked: true, want: "",
 		},
-		{name: "closes a Herdr pane's shell", prelude: "export HERDR_ENV=1", status: "0", want: ""},
+		{
+			name: "keeps a Herdr pane's shell on pfm's no", prelude: "export HERDR_ENV=1", status: "0", answer: "1",
+			wantAsked: true, want: "after=0\n",
+		},
+		{
+			name: "keeps a Herdr pane's shell after a failed harness", prelude: "export HERDR_ENV=1", status: "3",
+			answer: "1", wantAsked: true, want: "after=3\n",
+		},
 		{
 			name:    "keeps a chat's tmux pane inside Herdr",
 			prelude: "export HERDR_ENV=1 TMUX=/tmp/pfm-shim-test/cc-1,1,0",
-			status:  "0",
-			want:    "after=0\n",
+			status:  "75", answer: "0",
+			want: "after=75\n",
 		},
-		{name: "closes a vsct bunker pane", prelude: "export TMUX=/tmp/pfm-shim-test/vsct,1,0", status: "0", want: ""},
+		{
+			name: "closes a vsct bunker pane on pfm's yes", prelude: "export TMUX=/tmp/pfm-shim-test/vsct,1,0",
+			status: "75", answer: "0", wantAsked: true, want: "",
+		},
 	}
 	for _, testCase := range ttyCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -329,7 +361,7 @@ func TestPfmOwnTerminalClosesOwnedAndPreservesOthers(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			writeShimFile(t, filepath.Join(home, ".local", "bin", "pfm"), "#!/bin/sh\nexit 0\n")
+			writeShimFile(t, filepath.Join(home, ".local", "bin", "pfm"), fakeExitClosePFM)
 			driver := filepath.Join(home, "driver.zsh")
 			writeShimFile(t, driver,
 				"source "+quoteZsh(shimPath)+"\n"+
@@ -341,16 +373,77 @@ func TestPfmOwnTerminalClosesOwnedAndPreservesOthers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			command.Env = append(os.Environ(), "HOME="+home, "TMUX=", "HERDR_ENV=", "TERM=dumb")
+			command.Env = append(os.Environ(), "HOME="+home, "TMUX=", "HERDR_ENV=", "TERM=dumb",
+				"SHIM_CLOSE_ANSWER="+testCase.answer)
 			output, err := command.CombinedOutput()
 			if err != nil {
 				t.Fatalf("owned terminal: %v: %s", err, output)
+			}
+			wantAsked := ""
+			if testCase.wantAsked {
+				wantAsked = "internal exit-close --status " + testCase.status + "\n"
+			}
+			if asked := exitCloseAsked(t, home); asked != wantAsked {
+				t.Fatalf("pfm asked %q, want %q", asked, wantAsked)
 			}
 			if got := strings.ReplaceAll(testjail.PTYOutput(output), "\r\n", "\n"); got != testCase.want {
 				t.Fatalf("output after _pfm_own_terminal %s = %q, want %q", testCase.status, got, testCase.want)
 			}
 		})
 	}
+
+	t.Run("drains the terminal's late replies before handing a kept Herdr pane its prompt", func(t *testing.T) {
+		home := t.TempDir()
+		gate := filepath.Join(home, "reply-sent")
+		if err := os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o700); err != nil {
+			t.Fatal(err)
+		} else if err := syscall.Mkfifo(gate, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// pfm answers "keep the shell" only once the terminal's colour reply sits in the tty's input;
+		// the key typed after the prompt came back must be the first thing the shell reads.
+		writeShimFile(t, filepath.Join(home, ".local", "bin", "pfm"),
+			"#!/bin/sh\nexec 3<>"+quoteZsh(gate)+"; read -r _ <&3\nexit 1\n")
+		driver := filepath.Join(home, "driver.zsh")
+		writeShimFile(t, driver, "source "+quoteZsh(shimPath)+"\nexport HERDR_ENV=1\nstty -echo\nprint ready\n"+
+			"_pfm_own_terminal 0; print \"kept=$?\"\nread -s -k 1 next; print -r -- \"next=${(q)next}\"; print end\n")
+		shell := exec.Command(zsh, "-fi", driver)
+		shell.Env = append(os.Environ(), "HOME="+home, "TMUX=", "HERDR_ENV=", "TERM=dumb")
+		terminal, err := pty.Start(shell)
+		if err != nil {
+			t.Fatalf("start the owned terminal: %v", err)
+		}
+		t.Cleanup(func() { _ = shell.Process.Kill(); _ = terminal.Close() })
+		var mu sync.Mutex
+		var output bytes.Buffer
+		go func() {
+			for chunk := make([]byte, 256); ; {
+				n, readErr := terminal.Read(chunk)
+				mu.Lock()
+				output.Write(chunk[:n])
+				mu.Unlock()
+				if readErr != nil {
+					return
+				}
+			}
+		}()
+		seen := func() string { mu.Lock(); defer mu.Unlock(); return strings.ReplaceAll(output.String(), "\r\n", "\n") }
+		send := func(after, input string) {
+			testwait.Until(t, after, func() (bool, string) { return strings.Contains(seen(), after), seen() })
+			if _, err := terminal.WriteString(input); err != nil {
+				t.Fatalf("type %q: %v", input, err)
+			}
+		}
+		send("ready", "\x1b]11;rgb:0000/0000/0000\x1b\\")
+		if err := os.WriteFile(gate, []byte("sent\n"), 0o600); err != nil { // opens once pfm holds the FIFO
+			t.Fatalf("release pfm's answer: %v", err)
+		}
+		send("kept=0", "Z")
+		testwait.Until(t, "end\n", func() (bool, string) { return strings.Contains(seen(), "end\n"), seen() })
+		if got, want := seen(), "ready\nkept=0\nnext=Z\nend\n"; got != want {
+			t.Fatalf("kept Herdr pane output = %q, want %q", got, want)
+		}
+	})
 
 	t.Run("preserves a script or nested-chat shell", func(t *testing.T) {
 		home := t.TempDir()
@@ -624,10 +717,11 @@ func quoteZsh(value string) string {
 // typed into a terminal leaves its shell. Outside Herdr the shim runs pfm as
 // is: pfm attaches the chosen chat as the shell's child, and when the chat ends
 // or is detached the prompt is back. In a Herdr pane the shim runs the action
-// the picker chose and then ENDS the shell, so the pane goes with the chat;
-// Esc (no action line) and a failed pfm keep it. The fake pfm behaves as
-// action.Dispatch does: it execs the attach itself when stdout is a terminal
-// and prints the one-line action otherwise.
+// the picker chose as the shell's child, gets its prompt back when the chat
+// ends, and ENDS the shell only on a full close pfm confirms, so the pane goes
+// with a killed chat; Esc (no action line) and a failed pfm keep it. The fake
+// pfm behaves as action.Dispatch does: it execs the attach itself when stdout
+// is a terminal and prints the one-line action otherwise.
 func TestPickerHandsTheTerminalToTheChatOnlyInAHerdrPane(t *testing.T) {
 	zsh, err := exec.LookPath("zsh")
 	if err != nil {
@@ -636,8 +730,7 @@ func TestPickerHandsTheTerminalToTheChatOnlyInAHerdrPane(t *testing.T) {
 	if _, err := exec.LookPath("script"); err != nil {
 		t.Skip("script is not installed")
 	}
-	const chooser = `#!/bin/sh
-if [ "$#" -ne 0 ]; then exit 64; fi
+	const chooser = fakeExitClosePFM + `if [ "$#" -ne 0 ]; then exit 64; fi
 if [ -t 1 ]; then TMUX= exec tmux -L cc-1-2-3 attach -t cc-1-2-3; fi
 printf '%s\n' 'TMUX= tmux -L cc-1-2-3 attach -t cc-1-2-3'
 `
@@ -645,6 +738,8 @@ printf '%s\n' 'TMUX= tmux -L cc-1-2-3 attach -t cc-1-2-3'
 		name      string
 		pfm       string
 		prelude   string
+		status    string
+		answer    string
 		wantShell bool
 		wantTmux  string
 	}{
@@ -652,12 +747,24 @@ printf '%s\n' 'TMUX= tmux -L cc-1-2-3 attach -t cc-1-2-3'
 			name:      "a chosen chat outside Herdr returns to the prompt",
 			prelude:   "unset HERDR_ENV",
 			pfm:       chooser,
+			status:    "75",
+			answer:    "0",
 			wantShell: true, wantTmux: "tmux -L cc-1-2-3 attach -t cc-1-2-3 TMUX=[]\n",
 		},
 		{
-			name:      "a chosen chat in a Herdr pane ends the shell when the attach returns",
+			name:      "a chosen chat in a Herdr pane returns to the prompt when it ends",
 			prelude:   "export HERDR_ENV=1",
 			pfm:       chooser,
+			status:    "0",
+			answer:    "1",
+			wantShell: true, wantTmux: "tmux -L cc-1-2-3 attach -t cc-1-2-3 TMUX=[]\n",
+		},
+		{
+			name:      "a chosen chat in a Herdr pane ends the shell on a full close",
+			prelude:   "export HERDR_ENV=1",
+			pfm:       chooser,
+			status:    "75",
+			answer:    "0",
 			wantShell: false, wantTmux: "tmux -L cc-1-2-3 attach -t cc-1-2-3 TMUX=[]\n",
 		},
 		{
@@ -686,6 +793,7 @@ printf '%s\n' 'TMUX= tmux -L cc-1-2-3 attach -t cc-1-2-3'
 			tmuxLog := filepath.Join(home, "tmux.log")
 			writeShimFile(t, filepath.Join(fakeBin, "tmux"), `#!/bin/sh
 printf 'tmux %s TMUX=[%s]\n' "$*" "$TMUX" >> "$SHIM_TMUX_LOG"
+exit "${SHIM_TMUX_STATUS:-0}"
 `)
 			driver := filepath.Join(home, "driver.zsh")
 			writeShimFile(t, driver,
@@ -706,6 +814,8 @@ printf 'tmux %s TMUX=[%s]\n' "$*" "$TMUX" >> "$SHIM_TMUX_LOG"
 				"HERDR_ENV=",
 				"TERM=dumb",
 				"SHIM_TMUX_LOG="+tmuxLog,
+				"SHIM_TMUX_STATUS="+testCase.status,
+				"SHIM_CLOSE_ANSWER="+testCase.answer,
 			)
 			output, err := command.CombinedOutput()
 			if err != nil {
@@ -726,6 +836,27 @@ printf 'tmux %s TMUX=[%s]\n' "$*" "$TMUX" >> "$SHIM_TMUX_LOG"
 			}
 		})
 	}
+}
+
+// fakeExitClosePFM opens a fake pfm: it answers `pfm internal exit-close`
+// with $SHIM_CLOSE_ANSWER (0 closes, anything else keeps the shell) and logs
+// the question to $HOME/exit-close.log; every other call falls through to the
+// rest of the script.
+const fakeExitClosePFM = `#!/bin/sh
+if [ "$1 $2" = "internal exit-close" ]; then
+  printf '%s\n' "$*" >> "$HOME/exit-close.log"
+  exit "${SHIM_CLOSE_ANSWER:-1}"
+fi
+`
+
+// exitCloseAsked is every question the shim put to fakeExitClosePFM, or "".
+func exitCloseAsked(t *testing.T, home string) string {
+	t.Helper()
+	asked, err := os.ReadFile(filepath.Join(home, "exit-close.log"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatalf("read the exit-close log: %v", err)
+	}
+	return string(asked)
 }
 
 // fakeShellReporterPFM logs every `pfm internal herdr-shell` call, one argv

@@ -6,6 +6,7 @@
 // and SpawnDetached, the detached cache refreshers a render arms.
 //
 //   - render.go: Render, the main line from its payload, and the 🔖 label's tmux window name.
+//   - disk_alarm.go: line 1's red ⚠ disk alarm when the chat's volume is under diskspace.Floor.
 //   - line_one.go: line 1, the badge, model, effort, places and names, and what a narrow terminal gives up.
 //   - runtime.go: Runtime, a render's paths, engine, environment and seams.
 //   - input_validation.go: out-of-range payload values degraded to unknown, one note each.
@@ -26,6 +27,7 @@
 //   - ledger_spend.go: a session's price from the cost ledger.
 //   - scan_checkpoint.go: checkpoints that resume the whole-transcript folds.
 //   - model_segment.go: the model and effort block.
+//   - model_switch.go: the forward-compaction plugin's model-switch.json read, and the model the main line shows when a switch took or is asked.
 //   - model_label.go: a model's names from its id: modelLabel (the agent row's), modelFamily, modelVersion.
 //   - session_effort.go: RecordSession and ReadSession, the effort the main line last showed.
 //   - palette.go: the 256-colour palette the main line draws in, handed to the agent row through agents_look.go.

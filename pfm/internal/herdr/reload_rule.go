@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -130,6 +131,11 @@ func InspectReloadRule(home string, env paths.Env) (ReloadRuleState, string, err
 	return state, override, err
 }
 
+// reloadManifestsTimeout bounds Herdr's answer to a manifest reload, which re-reads and compiles every agent manifest:
+// on a loaded host it ran past the reporter's 1 s ioTimeout, so the install reported a reload Herdr went on to do.
+// The caller's deadline still wins (a SessionStart hook's).
+const reloadManifestsTimeout = 10 * time.Second
+
 // sendReloadManifests asks a running Herdr to reload its manifests when its socket file exists.
 func sendReloadManifests(ctx context.Context, env paths.Env) error {
 	socket, err := paths.HerdrServerSocket(env)
@@ -141,7 +147,8 @@ func sendReloadManifests(ctx context.Context, env paths.Env) error {
 	} else if err != nil {
 		return fmt.Errorf("inspect Herdr socket %s: %w", socket, err)
 	}
-	return Send(ctx, socket, []byte(reloadManifests))
+	_, err = callOneWithin(ctx, socket, []byte(reloadManifests), reloadManifestsTimeout)
+	return err
 }
 
 // SyncReloadRule writes the override when it is missing or stale and tells Herdr to reload. It returns the state it found.

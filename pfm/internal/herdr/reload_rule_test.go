@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -112,6 +113,8 @@ func TestReloadRuleStatesSyncAndRemove(t *testing.T) {
 		{"foreign", fixtureRemote, "[[rules]]\nid = \"mine\"\n", ReloadForeign, false, false, "[[rules]]\nid = \"mine\"\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// A manifest reload past the 1 s reporter timeout still gets its answer.
+			shiftWall(t, -5*time.Second)
 			rig := newReloadRig(t)
 			if tc.remote != "" {
 				writeFile(t, rig.remote, tc.remote)

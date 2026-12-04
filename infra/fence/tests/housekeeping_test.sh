@@ -41,6 +41,7 @@ HK="$FX/infra/fence/housekeeping.sh"
 # STUB_DOWN=1: every call fails · STUB_PRUNE=ok|busy|fail · STUB_DF=ok|fail ·
 # STUB_MB: the gocache size df reports ("" = none), STUB_GOMOD_MB the
 # gomod size (default 10) · STUB_VOLUME=0: no such volume · STUB_BUILDER=ok|busy|fail ·
+# STUB_MB_AFTER: gocache size after a trim in place · STUB_TRIM=fail: the trim container fails ·
 # $STUB_DIR/fenceimg: the local fence image `docker run` removes root-owned scratch with.
 BIN="$T/bin"
 mkdir -p "$BIN"
@@ -84,7 +85,7 @@ case "$1" in
     esac ;;
   system)
     [ "${STUB_DF:-ok}" = ok ] || { echo "Error response from daemon: df boom" >&2; return 1; }
-    [ -z "${STUB_MB:-}" ] || printf 'acme_pgdata\t9.5GB\npfm-dev-gocache\t%sMB\n' "$STUB_MB"
+    [ -z "${STUB_MB:-}" ] || printf 'acme_pgdata\t9.5GB\npfm-dev-gocache\t%sMB\n' "$([ -f "$S/trimmed" ] && echo "${STUB_MB_AFTER:-$STUB_MB}" || echo "$STUB_MB")"
     printf 'pfm-dev-gomod\t%sMB\npfm-dev-lintcache\t10MB\n' "${STUB_GOMOD_MB:-10}" ;;
   builder)
     case "${STUB_BUILDER:-ok}" in
@@ -92,7 +93,9 @@ case "$1" in
       busy) echo "Error response from daemon: a prune operation is already running" >&2; return 1 ;;
       *) echo "Error response from daemon: builder boom" >&2; return 1 ;;
     esac ;;
-  run) # the pre-fix sizer (`docker run … alpine du -sm /c`) fails with the df probe
+  run) # a trim in place (`--entrypoint bash`) leaves a marker: df then reports STUB_MB_AFTER
+    case "$*" in *"--entrypoint bash"*) [ "${STUB_TRIM:-ok}" = ok ] || { echo "trim boom" >&2; return 1; }; : >"$S/trimmed"; return 0 ;; esac
+    # the pre-fix sizer (`docker run … alpine du -sm /c`) fails with the df probe
     case "$*" in *"--entrypoint rm"*)
       all="$*"; a="${all#*-v }"; a="${a%%:/reap*}"; want="${all##*/reap/}"
       chmod -R u+w "$a/$want" 2>/dev/null; /bin/rm -rf -- "${a:?}/$want"; return 0 ;;
@@ -207,6 +210,22 @@ fresh; printf 'pfm-dev-gocache\n' >"$STUB_DIR/inuse"; STUB_MB=250 hk
 if warned cache-budget && grep -q '250 MB' "$T/err" && grep -q 'in use' "$T/err" && [ ! -f "$STAMP" ] && [ -f "$MARK" ]; then
   ok "budget: a mounted over-budget cache warns with its size and reason, is marked and retried"
 else bad "budget mounted" "$(cat "$T/err")" "$(ls "$PFM_FENCE_STAMP_DIR")"; fi
+
+# 8c — budget: a mounted gocache or lintcache is trimmed in place (budget 100 MB); an unfinished trim,
+#      a failed one and a missing image keep the WARN and the mark; gomod is only marked
+fresh; touch "$MARK"; printf 'pfm-dev-gocache\n' >"$STUB_DIR/inuse"; echo img1 >"$STUB_DIR/fenceimg"; STUB_MB=250 STUB_MB_AFTER=80 hk; r1=0
+grep -q -- '--network none --label pfm.fence=1 .*-v pfm-dev-gocache:/c' "$STUB_DOCKER_LOG" && [ ! -e "$MARK" ] && [ -f "$STAMP" ] && nowarn &&
+  grep -qxF 'fence housekeeping: trimmed pfm-dev-gocache in place, 250 MB -> 80 MB (budget 100 MB): a running fence container holds it' "$T/err" && r1=1
+fresh; printf 'pfm-dev-gocache\n' >"$STUB_DIR/inuse"; echo img1 >"$STUB_DIR/fenceimg"; STUB_MB=250 STUB_MB_AFTER=130 hk; r2=0
+warned cache-budget && grep -q 'trim in place left 130' "$T/err" && [ -f "$MARK" ] && [ ! -f "$STAMP" ] && r2=1
+fresh; printf 'pfm-dev-gocache\n' >"$STUB_DIR/inuse"; echo img1 >"$STUB_DIR/fenceimg"; STUB_MB=250 STUB_TRIM=fail hk; r3=0
+warned cache-budget && grep -q 'trim boom' "$T/err" && [ -f "$MARK" ] && [ ! -f "$STAMP" ] && r3=1
+fresh; printf 'pfm-dev-gocache\n' >"$STUB_DIR/inuse"; STUB_MB=250 hk; r4=0
+warned cache-budget && grep -q 'no local fence image' "$T/err" && [ -f "$MARK" ] && ! grep -q -- '--entrypoint bash' "$STUB_DOCKER_LOG" && r4=1
+fresh; printf 'pfm-dev-gomod\n' >"$STUB_DIR/inuse"; echo img1 >"$STUB_DIR/fenceimg"; STUB_MB=40 STUB_GOMOD_MB=4500 hk; r5=0
+warned cache-budget && [ -f "$PFM_FENCE_STAMP_DIR/pfm-dev-gomod.over-budget" ] && ! grep -q -- '--entrypoint bash' "$STUB_DOCKER_LOG" && r5=1
+if [ "$r1$r2$r3$r4$r5" = 11111 ]; then ok "budget: a mounted gocache is trimmed in place and unmarked; a short, failed or imageless trim and a mounted gomod keep the WARN and the mark"
+else bad "budget trim" "ok=$r1 short=$r2 fail=$r3 noimg=$r4 gomod=$r5" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
 
 # 8b — fence_cache_budget_pending, the container start's half: a marked volume nothing mounts
 #      is removed and unmarked; a still-mounted one stays marked with a WARN; a gone one is

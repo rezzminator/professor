@@ -5,6 +5,24 @@
 /** How often a chat looks at the signal file. */
 export const RELOAD_POLL_MS = 5000;
 
+/** A chat whose last activity is this old or older is not reloaded: `/reload-plugins` is typed into its empty prompt box instead. */
+export const RELOAD_ACTIVE_MS = 5 * 60 * 60 * 1000;
+/** What an idle chat's prompt box is filled with, for its user to run. */
+export const RELOAD_FILL_TEXT = '/reload-plugins';
+
+/** A stored activity this old or older belongs to a chat long gone, and is dropped. */
+export const RELOAD_FORGET_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Whether a stored activity record `value` is RELOAD_FORGET_MS or more before `now`; anything but a finite number is kept. */
+export function reloadRecordForgotten(value: unknown, now: number): boolean {
+  return typeof value === 'number' && Number.isFinite(value) && now - value >= RELOAD_FORGET_MS;
+}
+
+/** The store key of one session's last activity (milliseconds), written per session so chats never overwrite each other. */
+export function reloadActivityKey(session: string): string {
+  return `reloadActivity:${session}`;
+}
+
 export const RELOAD_SCOPES = ['all', 'self'] as const;
 export type ReloadScope = (typeof RELOAD_SCOPES)[number];
 
@@ -12,7 +30,7 @@ export type ReloadScope = (typeof RELOAD_SCOPES)[number];
 export const RELOAD_TOOL = {
   name: 'reload_plugins',
   description:
-    'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
+    'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -23,7 +41,7 @@ export const RELOAD_TOOL = {
 
 /** What the tool answers once the reload is on its way. */
 export const RELOAD_ANSWERS: Record<ReloadScope, string> = {
-  all: `Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about ${RELOAD_POLL_MS / 1000} seconds, a working chat when its turn ends, this chat when this turn ends.`,
+  all: `Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about ${RELOAD_POLL_MS / 1000} seconds, a working chat when its turn ends, this chat when this turn ends; a chat inactive for 5 hours or more gets /reload-plugins typed into its prompt box when the box is empty, and nothing when it holds text.`,
   self: 'This chat reloads its plugins when this turn ends.',
 };
 
@@ -62,9 +80,22 @@ export function reloadScope(input: unknown): ReloadScope | { problem: string } {
 /** Why a chat reloads: the signal file, or its own ask. */
 export type ReloadCause = 'signal' | 'self';
 
+/** What a due `cause` does: `reload` the plugins, or look at the prompt box (`box`) because the chat is not working and its last activity is `idle`. The chat's own ask is never idle. */
+export function reloadAction(cause: ReloadCause, busy: boolean, idle: boolean): 'reload' | 'box' {
+  return cause === 'signal' && !busy && idle ? 'box' : 'reload';
+}
+
+/** What an idle chat's prompt box allows: the text typed in, only when the box is exactly empty. */
+export function boxAction(text: string): 'fill' | 'leave' {
+  return text === '' ? 'fill' : 'leave';
+}
+
 /** One chat's side of the signal: a signal, or the chat's own ask, is due once. */
 export class ReloadWatch {
   private since: number;
+  private readonly loadedAt: number;
+  /** The newest prompt or turn end seen or restored; undefined until one is, and then the load time counts. */
+  private activity: number | undefined;
   private self = false;
   /** What the last `take` answered, so a reload that could not run is given back. */
   private taken: { since: number; self: boolean; after: number } | undefined;
@@ -72,6 +103,22 @@ export class ReloadWatch {
   /** `loadedAt`: when this chat loaded the plugin, so a signal sent before it opened is never due. */
   constructor(loadedAt: number) {
     this.since = loadedAt;
+    this.loadedAt = loadedAt;
+  }
+
+  /** A prompt was submitted or a turn ended at `at`. */
+  touch(at: number): void {
+    if (this.activity === undefined || at > this.activity) this.activity = at;
+  }
+
+  /** The activity the store kept for this session; anything but a finite number is no record. */
+  restore(stored: unknown): void {
+    if (typeof stored === 'number' && Number.isFinite(stored)) this.touch(stored);
+  }
+
+  /** Whether the chat's last activity is RELOAD_ACTIVE_MS or more before `now`. */
+  isIdle(now: number): boolean {
+    return now - (this.activity ?? this.loadedAt) >= RELOAD_ACTIVE_MS;
   }
 
   /** The chat reloaded its plugins at `at`, whoever asked: every signal up to then is answered. */

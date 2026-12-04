@@ -361,7 +361,7 @@ func Run(
 	tally.warnings += printHerdrReporterErrors(stdout, paths.HerdrLockDir(resolved.Home), dependencies.Clock.Now())
 	tally.warnings += printHerdrSeatOwnership(ctx, stdout, resolved)
 	hostWarnings, hostFailures := printHostChecks(stdout, runtime, dependencies.Clock.Now())
-	tally.warnings += hostWarnings
+	tally.warnings += hostWarnings + printDiskDoctor(stdout, filter, runtime)
 	tally.failures += hostFailures + printClaudeStoreChecks(stdout, runtime)
 	cleanupWarnings, cleanupFailures := printManagedCleanupChecks(stdout, runtime)
 	tally.warnings += cleanupWarnings

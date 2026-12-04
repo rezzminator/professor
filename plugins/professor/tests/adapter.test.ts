@@ -153,7 +153,7 @@ describe('the agent list', () => {
     expect(eng.filters).toEqual([
       ['ui.render', { component: 'Pane', requestId: 'pfm-menu' }], ['ui.message', undefined], ['ui.scroll', undefined], ['ui.close', { id: 'pfm-menu' }],
       ['ui.key', { component: 'Prompt', key: 'return' }], ['command.run', { command: 'chats' }], ['command.run', { command: 'pfm' }],
-      ['command.run', { command: 'reload-plugins' }], ['classic.SubagentStop', undefined],
+      ['command.run', { command: 'reload-plugins' }], ['prompt.submit', undefined], ['turn.complete', undefined], ['classic.SubagentStop', undefined],
       ['prompt.attachment', { type: ['agent_listing_delta', 'skill_listing', 'mcp_instructions_delta', 'deferred_tools_delta'] }], ['agent.spawn', undefined], ['tool.call', undefined],
       ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }], ['session.compact', undefined],
       ['classic.SubagentStart', undefined], ['ui.render', { component: 'AgentRow' }], ['session.start', undefined], ['session.end', undefined],

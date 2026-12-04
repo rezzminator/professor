@@ -14,6 +14,7 @@ import (
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/diskspace"
 	"github.com/rezzminator/professor/pfm/internal/doctor"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/installer"
@@ -82,6 +83,11 @@ func TestMain(m *testing.M) {
 	// The same holds for a kill's detached exit finisher: a test that reads
 	// the start replaces this recorder.
 	fleet.KillFinisherRunner = &deps.FakeRunner{}
+	// The status line and the doctor read a roomy volume, never the jail's
+	// capped scratch, which sits under diskspace.Floor.
+	diskspace.Of = func(string) (diskspace.Volume, error) {
+		return diskspace.Volume{Free: 10 * diskspace.Floor, Total: 20 * diskspace.Floor, Device: 1}, nil
+	}
 	doctor.DaemonReachabilityOverride = func(pfmconfig.Runtime) (mcpserv.DaemonStatus, error) {
 		return mcpserv.DaemonStatus{}, fmt.Errorf("%w: jailed test never probes a live daemon", mcpserv.ErrDaemonAbsent)
 	}

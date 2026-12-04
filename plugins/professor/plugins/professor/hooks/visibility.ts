@@ -3,7 +3,7 @@ import { abortedRow, untilAborted } from '../src/abort';
 import { AgentTypes } from '../src/agent-types';
 import { createLimit, inOrder, type Limit, type Rows } from '../src/bounded-calls';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
-import { readSignal, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_POLL_MS, RELOAD_TOOL, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../src/reload';
+import { boxAction, readSignal, reloadAction, reloadActivityKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_FILL_TEXT, RELOAD_POLL_MS, RELOAD_TOOL, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../src/reload';
 import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
 import { readDefinition, SETS, type SetName } from '../src/visibility-frontmatter';
 import { filterDeferredTools, filterEntries, filterMcpInstructions } from '../src/visibility-listings';
@@ -561,6 +561,73 @@ async function answerReload($: EngineInterface, cache: Cache, input: unknown): P
   return { result: RELOAD_ANSWERS[scope] };
 }
 
+// A turn running counts as activity; a session that cannot say is taken as not working, its last activity deciding.
+async function chatBusy($: EngineInterface): Promise<boolean> {
+  try { return (await $.session.info()).state?.status === 'busy'; } catch { return false; }
+}
+
+// An idle chat's signal is answered once, here: the command typed into an empty box, a box with any text left alone.
+// A read or fill that fails or is refused is one debug row, never retried.
+async function fillIdleChat($: EngineInterface, cache: Cache): Promise<void> {
+  try {
+    const box = await $.prompt.read();
+    if (boxAction(box.text) === 'leave') return;
+    const filled = await $.prompt.fill({ text: RELOAD_FILL_TEXT, mode: 'replace' });
+    if (filled.isFilled) {
+      plog($, cache, 'info', 'reload-typed', `${PLUGIN}: this chat was idle, so ${RELOAD_FILL_TEXT} was typed into its prompt box`, 'fillIdleChat');
+      return;
+    }
+    plog($, cache, 'debug', 'reload-fill-refused', `${PLUGIN}: ${RELOAD_FILL_TEXT} was not typed into the prompt box: the box took no text`, 'fillIdleChat', { filled });
+  } catch (error) {
+    plog($, cache, 'debug', 'reload-fill-failed', `${PLUGIN}: ${RELOAD_FILL_TEXT} was not typed into the prompt box: ${message(error)}`, 'fillIdleChat', { error: message(error) });
+  }
+}
+
+// The session's last activity, kept in the store so a plugin reload and a restart keep it.
+async function noteActivity($: EngineInterface, cache: Cache): Promise<void> {
+  const at = Date.now();
+  cache.reload.watch.touch(at);
+  try {
+    await $.store.set(reloadActivityKey(await $.session.id()), at);
+  } catch (error) {
+    plog($, cache, 'debug', 'reload-activity-unkept', `${PLUGIN}: this chat's last activity was not kept in the store: ${message(error)}`, 'noteActivity', { error: message(error) });
+  }
+}
+
+// A chat with no record gets its first-seen time written once (ifVersion 0: a racing hook's write wins, never
+// overwritten); a plugin load never moves the record afterwards.
+async function restoreActivity($: EngineInterface, cache: Cache): Promise<void> {
+  const session = await $.session.id().catch(() => undefined);
+  try {
+    if (session === undefined) throw new Error('the session id is unreadable');
+    const key = reloadActivityKey(session);
+    const stored = await $.store.get(key);
+    cache.reload.watch.restore(stored);
+    if (typeof stored !== 'number' || !Number.isFinite(stored)) {
+      const at = Date.now();
+      cache.reload.watch.touch(at);
+      await $.store.set(key, at, { ifVersion: 0 });
+    }
+  } catch (error) {
+    plog($, cache, 'debug', 'reload-activity-unread', `${PLUGIN}: this chat's last activity could not be read from the store: ${message(error)}; its plugin load time counts`, 'restoreActivity', { error: message(error) });
+  }
+  if (session !== undefined) await forgetActivity($, cache, session);
+}
+
+// Once per session.start: other chats' records 30 days old or older go; this session's own never.
+async function forgetActivity($: EngineInterface, cache: Cache, session: string): Promise<void> {
+  try {
+    const own = reloadActivityKey(session);
+    const now = Date.now();
+    for (const key of await $.store.keys()) {
+      if (key === own || !key.startsWith(reloadActivityKey(''))) continue;
+      if (reloadRecordForgotten(await $.store.get(key), now)) await $.store.delete(key);
+    }
+  } catch (error) {
+    plog($, cache, 'debug', 'reload-activity-unpruned', `${PLUGIN}: old activity records were not dropped from the store: ${message(error)}`, 'forgetActivity', { error: message(error) });
+  }
+}
+
 // One look at the signal file. Claude Code queues the command and runs it once the chat is idle, so a working
 // turn is never interrupted; the wait for it is this watch's own. A due signal is taken before the command
 // runs: one that fails is reported, never retried every period; one a stopped session refuses stays due, so it runs
@@ -570,7 +637,9 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
   const signal = path !== undefined && (await $.fs.exists(path)) ? readSignal(await $.fs.read(path)) : undefined;
   const at = signal !== undefined && 'at' in signal ? signal.at : undefined;
   const cause = cache.reload.watch.take(at);
-  if (cause !== undefined) {
+  if (cause !== undefined && reloadAction(cause, await chatBusy($), cache.reload.watch.isIdle(Date.now())) === 'box') {
+    await fillIdleChat($, cache);
+  } else if (cause !== undefined) {
     let text: string | undefined;
     try {
       ({ text } = await $.command.run({ command: 'reload-plugins' }));
@@ -633,6 +702,16 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
     }
   });
 
+  // The chat's activity: a prompt submitted and a turn ended, whatever answers them.
+  on('prompt.submit', async ($, e, next) => {
+    await noteActivity($, cache);
+    return next(e);
+  });
+  on('turn.complete', async ($, e, next) => {
+    await noteActivity($, cache);
+    return next(e);
+  });
+
   // A sub-agent's start and stop name its type (a teammate's, its name, so the list wins); a workflow's agents are never in $.agent.list(), so this is their only source.
   on('classic.SubagentStop', async ($, e, next) => {
     cache.types.learn(e.agent_id, e.agent_type);
@@ -691,6 +770,7 @@ export async function visibilityStart($: EngineInterface, cache: VisibilityState
   cache.logDrain = Promise.all([cache.logDrain, finishLog($, cache, cache.log)]).then(() => {});
   cache.log = newLog();
   await registerReloadTool($, cache);
+  await restoreActivity($, cache);
   if (!cache.reload.watching) {
     cache.reload.watching = true;
     void watchReloads($, cache);

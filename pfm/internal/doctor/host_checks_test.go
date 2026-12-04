@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/diskspace"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -148,6 +150,73 @@ func TestHostChecksDoctorTallies(t *testing.T) {
 					scenario.code,
 					scenario.summary,
 					stderr.String(),
+				)
+			}
+		})
+	}
+}
+
+func TestPrintDiskDoctorRowsEachVolumeOnce(t *testing.T) {
+	tmp := paths.TempRoot()
+	for _, testcase := range []struct {
+		name         string
+		volumes      map[string]diskspace.Volume
+		errs         map[string]error
+		want         string
+		wantWarnings int
+	}{
+		{
+			name: "one roomy volume holds every path",
+			volumes: map[string]diskspace.Volume{
+				"/acct": {Free: 400 << 30, Total: 900 << 30, Device: 7},
+				"/home": {Free: 400 << 30, Total: 900 << 30, Device: 7},
+				tmp:     {Free: 400 << 30, Total: 900 << 30, Device: 7},
+			},
+			want: "disk: /acct: 400 GB free of 900 GB\n",
+		},
+		{
+			name: "a low volume warns and a roomy one reads ok",
+			volumes: map[string]diskspace.Volume{
+				"/acct": {Free: 18 << 30, Total: 100 << 30, Device: 7},
+				"/home": {Free: 18 << 30, Total: 100 << 30, Device: 7},
+				tmp:     {Free: diskspace.Floor, Total: 50 << 30, Device: 8},
+			},
+			want: "disk: /acct: 18 GB free of 100 GB, under the 25 GB floor; " +
+				"a full disk stops Claude Code saving transcripts" +
+				" · don't want this? add \"disk-floor\" to doctor.ignoreWarnings in /cfg/config.json\n" +
+				"disk: " + tmp + ": 25 GB free of 50 GB\n",
+			wantWarnings: 1,
+		},
+		{
+			name:    "a sizing error is a warning naming the path",
+			volumes: map[string]diskspace.Volume{"/acct": {Free: 400 << 30, Total: 900 << 30, Device: 7}, tmp: {Free: 400 << 30, Total: 900 << 30, Device: 7}},
+			errs:    map[string]error{"/home": errors.New("statfs /home: input/output error")},
+			want: "disk: /acct: 400 GB free of 900 GB\n" +
+				"disk: /home: cannot size its volume: statfs /home: input/output error" +
+				" · don't want this? add \"disk-floor\" to doctor.ignoreWarnings in /cfg/config.json\n",
+			wantWarnings: 1,
+		},
+	} {
+		t.Run(testcase.name, func(t *testing.T) {
+			previous := diskspace.Of
+			diskspace.Of = func(path string) (diskspace.Volume, error) {
+				if err := testcase.errs[path]; err != nil {
+					return diskspace.Volume{}, err
+				}
+				return testcase.volumes[path], nil
+			}
+			t.Cleanup(func() { diskspace.Of = previous })
+			runtime := config.Runtime{Paths: paths.Values{Home: "/home"}}
+			runtime.Config.Accounts = []config.Account{{ID: 1, ConfigDir: "/acct"}}
+			var stdout bytes.Buffer
+			warnings := printDiskDoctor(&stdout, warningFilter{configPath: "/cfg/config.json"}, runtime)
+			if stdout.String() != testcase.want || warnings != testcase.wantWarnings {
+				t.Errorf(
+					"output=%q warnings=%d; want %q warnings=%d",
+					stdout.String(),
+					warnings,
+					testcase.want,
+					testcase.wantWarnings,
 				)
 			}
 		})

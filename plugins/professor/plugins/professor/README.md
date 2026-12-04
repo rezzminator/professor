@@ -125,6 +125,7 @@ After a plugin's files change, each open chat keeps the copy it loaded until `/r
 | `self` | the calling chat only |
 
 - An idle chat reloads within about 5 seconds; a chat in the middle of a turn reloads when the turn ends, never interrupted. Each chat runs its own `/reload-plugins`, shown in its transcript as a command the plugin ran.
+- A chat whose last prompt or turn end is 5 hours or more old is not reloaded: `/reload-plugins` is typed into its prompt box for you to run with Enter, only when the box is empty; a box holding any text, a space included, is left untouched and nothing is typed. The chat's last activity is kept in the plugin's store per session, so a reload of the plugin keeps it.
 - The signal is one file, `$HOME/.local/state/professor/reload.json`, holding when the reload was asked for and by which session. Each chat reads it every 5 seconds and reloads once when it is newer than the chat's last plugin load; a `/reload-plugins` you type counts as that load.
 - The tool answers one line saying who reloads; a failure answers `Nothing reloaded:` and the reason, and sends nothing.
 - It is an MCP tool like any other: a `visibility` block or the scope file keeps it from a loop (`"mcp": { "exclude": ["professor/reload_plugins"] }`).

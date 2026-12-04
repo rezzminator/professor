@@ -342,7 +342,7 @@ func TestDoctorVSCodeWarningsCarryIDsAndHonourIgnoreWarnings(t *testing.T) {
 			want: func(root, settings string) []string {
 				return []string{
 					`doctor: config doctor.ignoreWarnings has unknown warning id "vscode-lnk" in ` + configPath +
-						" — it silences nothing; known ids: git-push, herdr-lifetime, leak-terms, remote-control, theme-unowned, vscode-index, vscode-inspect, vscode-link, vscode-settings, vscode-unlinked\n",
+						" — it silences nothing; known ids: disk-floor, git-push, herdr-lifetime, leak-terms, remote-control, theme-unowned, vscode-index, vscode-inspect, vscode-link, vscode-settings, vscode-unlinked\n",
 					linkRow(root) + " — run pfm install --yes" + hint("vscode-link", configPath),
 					settingsRow(settings) + " — run pfm install --yes --vscode" + hint("vscode-settings", configPath),
 				}

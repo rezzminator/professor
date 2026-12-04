@@ -38,6 +38,19 @@ func schedulerRowWarnings(output string) int {
 	return 0
 }
 
+// diskRowWarnings counts the disk-floor warnings: the e2e home and temp dir
+// sit on whatever volume the runner gives them, a capped fence scratch under
+// diskspace.Floor included, so each warned volume is one more warning.
+func diskRowWarnings(output string) int {
+	count := 0
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "disk: ") && strings.Contains(line, `add "disk-floor" to `) {
+			count++
+		}
+	}
+	return count
+}
+
 // cloneRowWarnings counts the warnings of the professor-clone rows: the e2e
 // source is a fresh copy of the tree, so it lacks the gitignored
 // scripts/leak-terms.txt, and its binaries carry the stamps each test gives
@@ -138,8 +151,8 @@ func (h *e2eHarness) requireInstalledDoctorWarnings(result commandResult, plante
 	}
 	// Warnings exit 1 and print their tally; none (a healthy service manager,
 	// as on macOS) exits 0 and prints clean.
-	warnings := schedulerRowWarnings(output) + cloneRowWarnings(output) + h.hostCheckRowWarnings(output, planted) +
-		h.plantedRowWarnings(output, planted)
+	warnings := schedulerRowWarnings(output) + cloneRowWarnings(output) + diskRowWarnings(output) +
+		h.hostCheckRowWarnings(output, planted) + h.plantedRowWarnings(output, planted)
 	wantSummary := fmt.Sprintf("doctor: warnings=%d", warnings)
 	if warnings == 0 {
 		wantSummary = "doctor: clean"

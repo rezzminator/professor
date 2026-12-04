@@ -47,13 +47,16 @@ const (
 	// warnRemoteControl: claude.remoteControl is on but a settings, managed
 	// policy or launch env blocker keeps Remote Control from starting.
 	warnRemoteControl warningID = "remote-control"
+	// warnDiskFloor: a volume holding a Claude config dir, the home or the
+	// temp dir has less than diskspace.Floor free, or could not be sized.
+	warnDiskFloor warningID = "disk-floor"
 )
 
 // warningIDs is every ID a doctor warning carries. A doctor.ignoreWarnings
 // entry outside it is itself a warning, so a typo silences nothing.
 var warningIDs = []warningID{
 	warnVSCodeInspect, warnVSCodeLink, warnVSCodeIndex, warnVSCodeSettings, warnVSCodeUnlinked, warnThemeUnowned,
-	warnGitPush, warnLeakTerms, warnHerdrLifetime, warnRemoteControl,
+	warnGitPush, warnLeakTerms, warnHerdrLifetime, warnRemoteControl, warnDiskFloor,
 }
 
 // ignoreWarningsKey is the config key every hint and IGNORED row names.

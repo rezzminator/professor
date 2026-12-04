@@ -6,6 +6,7 @@
 // and SpawnDetached, the detached cache refreshers a render arms.
 //
 //   - render.go: Render, the main line from its payload, and the 🔖 label's tmux window name.
+//   - disk_alarm.go: line 1's red ⚠ disk alarm when the chat's volume is under diskspace.Floor.
 //   - line_one.go: line 1, the badge, model, effort, places and names, and what a narrow terminal gives up.
 //   - runtime.go: Runtime, a render's paths, engine, environment and seams.
 //   - input_validation.go: out-of-range payload values degraded to unknown, one note each.

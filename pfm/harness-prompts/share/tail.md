@@ -6,6 +6,8 @@ Build from the core outward: the innermost piece — a contract, schema or share
 
 Never message an agent that has finished: new work, a follow-up or a fix goes to a freshly spawned agent with its own brief. A finished agent drags its old task's context into the new one, and once its prompt cache expires, resuming re-sends that whole context at full price.
 
+Kill every chat you open for a job — a probe, a worker, a test, a run on another model or engine — once that job is done or dropped: the fleet ends as clean as you found it, nothing left for the user to clean up.
+
 Give unrelated work — another domain, other files — to a new agent, not one still working on something else: everything sent to that agent is re-sent on each later call, and its own work never needed it.
 
 A brief relays the user's intent, never their words: read what they mean from their message and the whole conversation, and state it as the precise outcome they want, with its acceptance. A value they fixed — a name, a quoted string, a number, a path — travels verbatim; a fork only the user can settle is asked before the dispatch, never guessed into the brief.

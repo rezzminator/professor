@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code';
 import { DOOR_TIMEOUT_MS, doorPrograms, doorThrown, DoorThrow, type DoorResult } from '../src/door';
 import { FAILURE_WINDOW_MS, FailureScreen, message, runawayCulprit, type FailureCause } from '../src/failure-screen';
+import { VERSION } from '../src/version';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, pluginLogDir, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 
 // The hooks' doors to the engine: the plugin log (one row per distinct problem, errors on screen too) and pfm (by the
@@ -46,10 +47,10 @@ export function logWrite($: EngineInterface, state: DoorsState, level: PluginLog
   const log = state.log;
   log.work = log.work.then(async () => {
     log.session ??= $.session.id().catch(() => undefined);
-    log.held.push(levelRow({ plugin: PLUGIN, level, event, msg, where: `hooks/${file}#${hook}`, session: await log.session, detail }, at));
+    log.held.push(levelRow({ plugin: PLUGIN, version: VERSION, level, event, msg, where: `hooks/${file}#${hook}`, session: await log.session, detail }, at));
     // shortcut: past the hold the oldest held row goes uncounted; count it if a queue ever stays unmakeable for long.
     if (log.held.length > PLUGIN_LOG_HOLD_ROWS) log.held.shift();
-    log.queue ??= new PluginLogQueue(pluginLogDir(await $.env.get('PLUGIN_LOG_DIR'), await $.env.get('HOME'), PLUGIN), PLUGIN);
+    log.queue ??= new PluginLogQueue(pluginLogDir(await $.env.get('PLUGIN_LOG_DIR'), await $.env.get('HOME'), PLUGIN), PLUGIN, VERSION);
     for (const row of log.held.splice(0)) log.queue.add(row);
     const result = await log.queue.flush(logIo($));
     if (result.screen !== undefined) show($, result.screen);

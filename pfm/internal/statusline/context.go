@@ -109,9 +109,10 @@ func transcriptGauge(runtime Runtime, data input, project string, scan *spendSca
 		tokens:   usage.InputTokens + usage.CacheReadInputTokens + usage.CacheCreationInputTokens,
 		cacheHit: -1,
 	}
-	fallback.known = usage.Known || fallback.tokens > 0
-	fallback.percentKnown = !openAIModel(data.Model.ID) &&
-		(data.ContextWindow.PercentageKnown || data.ContextWindow.UsedPercentage > 0)
+	// A zero from the harness is no measurement either (a payload between a
+	// compaction and the next request reports an empty window): it draws ?%.
+	fallback.known = fallback.tokens > 0
+	fallback.percentKnown = !openAIModel(data.Model.ID) && data.ContextWindow.UsedPercentage > 0
 	fallback.window, fallback.capacityState = resolvedContextWindow(runtime, data, transcript.Meta{})
 	if fallback.known && fallback.window > 0 {
 		fallback.percent = gaugePercent(float64(fallback.tokens) * 100 / float64(fallback.window))

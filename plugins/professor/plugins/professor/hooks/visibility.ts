@@ -2,6 +2,7 @@ import type { EngineInterface, HookFailure, On } from 'claude-code';
 import { abortedRow, untilAborted } from '../src/abort';
 import { AgentTypes } from '../src/agent-types';
 import { createLimit, inOrder, type Limit, type Rows } from '../src/bounded-calls';
+import { VERSION } from '../src/version';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
 import { boxAction, readSignal, reloadAction, reloadActivityKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_FILL_TEXT, RELOAD_POLL_MS, RELOAD_TOOL, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../src/reload';
 import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
@@ -77,7 +78,7 @@ async function loggerOf($: EngineInterface, cache: Cache, state: LogState): Prom
     const override = await $.env.get('PLUGIN_LOG_DIR');
     const home = await $.env.get('HOME');
     // One queue for the whole plugin, so its failing streak is said once and one writer serializes every row.
-    cache.doors.log.queue ??= new PluginLogQueue(pluginLogDir(override, home, PLUGIN), PLUGIN);
+    cache.doors.log.queue ??= new PluginLogQueue(pluginLogDir(override, home, PLUGIN), PLUGIN, VERSION);
     let session: string | undefined;
     let warning: string | undefined;
     try { session = await $.session.id(); } catch (error) {
@@ -106,19 +107,19 @@ async function drainLog($: EngineInterface, cache: Cache, state: LogState, final
   try { clock = await $.clock.now(); } catch (error) { clockError = message(error); }
   const now = clock ?? Date.now();
   if (logger.warning !== undefined) {
-    queue.add(levelRow({ plugin: PLUGIN, level: 'warning', event: 'log-session-unavailable', msg: logger.warning, where: 'hooks/visibility.ts#loggerOf' }, now));
+    queue.add(levelRow({ plugin: PLUGIN, version: VERSION, level: 'warning', event: 'log-session-unavailable', msg: logger.warning, where: 'hooks/visibility.ts#loggerOf' }, now));
     logger.warning = undefined;
   }
   if (clockError !== undefined && !state.clockFailing) {
-    queue.add(levelRow({ plugin: PLUGIN, level: 'warning', event: 'log-clock-unavailable', msg: `engine clock unavailable: ${clockError}; rows carry local time`, where: 'hooks/visibility.ts#drainLog', session: logger.session }, now));
+    queue.add(levelRow({ plugin: PLUGIN, version: VERSION, level: 'warning', event: 'log-clock-unavailable', msg: `engine clock unavailable: ${clockError}; rows carry local time`, where: 'hooks/visibility.ts#drainLog', session: logger.session }, now));
   }
   state.clockFailing = clockError !== undefined;
   if (state.lost > 0) {
-    queue.add(levelRow({ plugin: PLUGIN, level: 'error', event: 'plugin-log-rows-dropped', msg: `${state.lost} unwritten ${state.lost === 1 ? 'row was' : 'rows were'} dropped past the ${PLUGIN_LOG_HOLD_ROWS}-row hold`, where: 'hooks/visibility.ts#plog', session: logger.session, detail: { rows: state.lost } }, now));
+    queue.add(levelRow({ plugin: PLUGIN, version: VERSION, level: 'error', event: 'plugin-log-rows-dropped', msg: `${state.lost} unwritten ${state.lost === 1 ? 'row was' : 'rows were'} dropped past the ${PLUGIN_LOG_HOLD_ROWS}-row hold`, where: 'hooks/visibility.ts#plog', session: logger.session, detail: { rows: state.lost } }, now));
     state.lost = 0;
   }
   for (const item of state.pending.splice(0)) {
-    queue.add(levelRow({ plugin: PLUGIN, level: item.level, event: item.event, msg: item.msg, where: `hooks/visibility.ts#${item.hook}`, session: item.carried ? undefined : logger.session, detail: item.detail }, item.carried ? item.at : clock ?? item.at));
+    queue.add(levelRow({ plugin: PLUGIN, version: VERSION, level: item.level, event: item.event, msg: item.msg, where: `hooks/visibility.ts#${item.hook}`, session: item.carried ? undefined : logger.session, detail: item.detail }, item.carried ? item.at : clock ?? item.at));
   }
   const result = await queue.flush(logIo($));
   if (result.screen !== undefined) showOnScreen($, cache, result.screen, 'drainLog');

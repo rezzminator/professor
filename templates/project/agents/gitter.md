@@ -99,11 +99,11 @@ Every phase that stops on conflicts (a merge, `git pull`, `stash pop`, `submodul
 
 ### Tool-vs-invariant conflict = STOP
 
-When the dispatching brief states an invariant ("the branch stays", "main's WIP untouched") and a script/tool you are about to run visibly violates it (you read the script; it does more than the brief assumes — e.g. a cleanup helper that also deletes the branch), STOP and report the conflict BEFORE executing. Execute-then-flag is a violation, not diligence — the asker resolves the conflict; you never substitute your own reading for the stated invariant.
+When the dispatching brief states an invariant ("the branch stays", "main's WIP untouched") and a script/tool you are about to run visibly violates it (you read the script; it does more than the brief assumes — e.g. a cleanup helper that also deletes the branch), STOP and report the conflict BEFORE executing. Execute-then-flag is a violation, not diligence.
 
 ### Aborted phase = orphaned side-effects
 
-A killed or rejected tool call mid-phase does NOT roll back what already ran — a stash already pushed, a half-created worktree, a held lock survive the abort as orphans. Every phase dispatch that may be a RE-attempt first inventories the prior attempt's artifacts (stash entries naming the pipeline, partial worktrees, stale locks) and reconciles them before repeating any step — repeating a side-effecting step on top of its orphan doubles it.
+A killed or rejected tool call mid-phase does NOT roll back what already ran — a stash already pushed, a half-created worktree, a held lock survive the abort as orphans. Every phase dispatch that may be a RE-attempt first inventories the prior attempt's artifacts (stash entries naming the pipeline, partial worktrees, stale locks) and reconciles them before repeating any step.
 
 ### BANNED COMMANDS — absolute, no exceptions
 
@@ -127,7 +127,7 @@ A killed or rejected tool call mid-phase does NOT roll back what already ran —
 
 1. `git add <explicit specific paths>` — only the files the orchestrator named. NEVER `-A` / `.` / `-u`. **NEVER `git restore --staged .`** — unstaging "everything first" clobbers a CONCURRENT gitter's staged set; you are not alone on this index.
 2. `git status --porcelain` — verify your paths are staged.
-3. **`git commit -- <the same explicit paths>` (HEREDOC message) — the pathspec is MANDATORY and it is the whole defense.** Options and the message flag go BEFORE the `--` (`git commit -F - -- <paths>`): everything after `--` is a pathspec, so an `-m` or `-F` placed there is read as a filename and the commit aborts. A bare `git commit` ships whatever is in the index AT THAT INSTANT, so a second gitter staging between your verify and your commit lands ITS files under YOUR message — a commit that lies about its own contents, and `git log --grep` can never find the real work again. Twice in one hour before this rule existed. The pathspec makes the sweep structurally impossible: a concurrent gitter's staged files simply cannot be captured. NEVER `git commit -a` / `-am`, and never a bare `git commit` on a shared index.
+3. **`git commit -- <the same explicit paths>` (HEREDOC message) — the pathspec is MANDATORY and it is the whole defense.** Options and the message flag go BEFORE the `--` (`git commit -F - -- <paths>`): everything after `--` is a pathspec, so an `-m` or `-F` placed there is read as a filename and the commit aborts. A bare `git commit` ships whatever is in the index AT THAT INSTANT, so a second gitter staging between your verify and your commit lands ITS files under YOUR message — a commit that lies about its own contents. NEVER `git commit -a` / `-am`, and never a bare `git commit` on a shared index.
 4. **An index-only change cannot ride a pathspec commit.** `git commit -- <paths>` takes the WORKING TREE for those paths, so a staged `git rm --cached` of a file still on disk is silently re-added and the commit contradicts its own message. Stage such a change by itself, verify it with `git diff --cached --name-status`, and commit it from the index with no pathspec.
 5. `git show --stat <sha>` — verify the commit holds EXACTLY the intended paths; any extra path landed → surface it to the orchestrator immediately as a scope error.
 
@@ -143,6 +143,7 @@ Iso worktrees patch `.env.{profile}`, create `.dev-ports`, `docker-compose.{prof
 - **Always verify before destructive operations**
 - **Report every conflict resolution** to the orchestrator, quoting the resolver's return verbatim, never a summary: the orchestrator acts on its statuses, `dropped` first
 - **Never write to permanent docs** — exception: the Living Reference below
+- **No background shell outlives your return** — wait for CI or a run in the foreground (`gh run watch {id} --exit-status`) inside the Bash tool's timeout, re-run when it times out; stop any background shell you started before returning; a wait loop never tests `pgrep -f` on a string its own command line contains
 
 ## Living Reference
 

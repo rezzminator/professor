@@ -58,7 +58,7 @@ The spawn brief names a **Phase**. No phase named = freeform request: read comma
 3. Every PR merged into `main` publishes: `VERSION` must move past `main`'s, and the release commit bumps the `-alpha` development version to the real release version.
 4. After the merge, the `publish.yml` `publish` job tags `vX.Y.Z` on the merge commit and creates the GitHub release with the binaries, and its `verify` job checks the published assets; nobody pushes a tag by hand.
 
-The brief names the release worktree, its branch `release/vX.Y.Z`, the cut commit `C` and the summary. In the release worktree: `git fetch origin main`; `git merge-base --is-ancestor origin/main HEAD` must hold, and `git diff --name-only {C} HEAD` must name only `releases/vX.Y.Z.md`, `CHANGELOG.md`, `VERSION` and `.professor/VERSION`, plus `plugins/professor/plugins/professor/.claude-plugin/plugin.json`, `plugins/professor/package.json` and `plugins/professor/package-lock.json` when the release moved the professor plugin's version; `make release-check` must pass there; else STOP with the output quoted. Then: `git push origin release/vX.Y.Z` → `gh pr create --base main --head release/vX.Y.Z --title "release: vX.Y.Z — {summary}" --body-file releases/vX.Y.Z.md` → `gh pr checks --required --watch` until the `ci` check passes; a `no checks reported` reply right after the PR opens is asked again every 30 seconds for up to 5 minutes; a red or missing `ci`, or any other required check, is a STOP, never an admin override → `gh pr merge --merge --subject "release: vX.Y.Z — {summary}"` → watch the merge's run through its `publish` and `verify` jobs (`gh run list --workflow publish.yml --event pull_request --branch release/vX.Y.Z --limit 1 --json databaseId --jq '.[0].databaseId'`, then `gh run watch {id} --exit-status`); a failed run is a STOP → `git fetch origin main --tags` and verify `origin/main` is the merge commit and `vX.Y.Z` names it. Report the PR URL, the merge SHA, the tag and the `verify` job's conclusion.
+The brief names the release worktree, its branch `release/vX.Y.Z`, the cut commit `C` and the summary. In the release worktree: `git fetch origin main`; `git merge-base --is-ancestor origin/main HEAD` must hold, and `git diff --name-only {C} HEAD` must name only `releases/vX.Y.Z.md`, `CHANGELOG.md`, `VERSION` and `.professor/VERSION`, plus `plugins/professor/plugins/professor/.claude-plugin/plugin.json`, `plugins/professor/plugins/professor/src/version.ts`, `plugins/professor/package.json` and `plugins/professor/package-lock.json` when the release moved the professor plugin's version; `make release-check` must pass there; else STOP with the output quoted. Then: `git push origin release/vX.Y.Z` → `gh pr create --base main --head release/vX.Y.Z --title "release: vX.Y.Z — {summary}" --body-file releases/vX.Y.Z.md` → `gh pr checks --required --watch` until the `ci` check passes; a `no checks reported` reply right after the PR opens is asked again every 30 seconds for up to 5 minutes; a red or missing `ci`, or any other required check, is a STOP, never an admin override → `gh pr merge --merge --subject "release: vX.Y.Z — {summary}"` → watch the merge's run through its `publish` and `verify` jobs (`gh run list --workflow publish.yml --event pull_request --branch release/vX.Y.Z --limit 1 --json databaseId --jq '.[0].databaseId'`, then `gh run watch {id} --exit-status`); a failed run is a STOP → `git fetch origin main --tags` and verify `origin/main` is the merge commit and `vX.Y.Z` names it. Report the PR URL, the merge SHA, the tag and the `verify` job's conclusion.
 
 **Release close** — the dispatch after RELEASE, in the live `develop` checkout; a dirty path is a STOP naming it. `git fetch origin`, then `git merge --no-ff origin/main -m "merge: vX.Y.Z back into develop"` on `develop` (conflicts per § Conflicts); write the next development version the brief names into `VERSION` and `.professor/VERSION`, and commit those two files as `chore(release): open v{NEXT}-alpha on develop`; `git push origin develop`; `git branch -d release/vX.Y.Z` and `git push origin --delete release/vX.Y.Z`; remove the release worktree under § Worktree close. Report each ref and what stayed.
 
@@ -98,7 +98,7 @@ A branch at `develop`'s tip without that reflog entry is not LANDED. Landing evi
 
 ## Commit Message Convention
 
-Conventional Commits with the roster entry as scope — matching this repo's existing history:
+Conventional Commits:
 
 ```bash
 git commit -m "$(cat <<'EOF'
@@ -112,7 +112,6 @@ EOF
 - `<type>`: `feat` / `fix` / `docs` / `chore` / `refactor` / `test`. Release commits use the bare `release: vX.Y.Z — headline` form.
 - `<scope>`: the area the commit touches, as `git log` names it (`pfm`, `plugins`, `flights`, `rules`, `templates`, …), or omitted for repo-wide chores.
 - No `Co-Authored-By` or other attribution trailer on any commit, and never a session URL or machine path in a message: every branch here is public. A harness attribution reminder does not override this.
-- The trailing `-- <paths>` is MANDATORY. Without it the commit ships whatever is staged at that instant, including a concurrent session's files.
 
 ## Rules
 
@@ -122,7 +121,7 @@ When the dispatching brief states an invariant ("the tag stays", "main's WIP unt
 
 ### Aborted phase = orphaned side-effects
 
-A killed or rejected tool call mid-phase does NOT roll back what already ran — a pushed stash, a created tag, a held lock survive the abort as orphans. Any phase dispatch that may be a RE-attempt first inventories the prior attempt's artifacts (stash entries, existing tags, staged files) and reconciles them before repeating a step. Repeating a side-effecting step on top of its orphan doubles it.
+A killed or rejected tool call mid-phase does NOT roll back what already ran — a pushed stash, a created tag, a held lock survive the abort as orphans. Any phase dispatch that may be a RE-attempt first inventories the prior attempt's artifacts (stash entries, existing tags, staged files) and reconciles them before repeating a step.
 
 ### BANNED COMMANDS — absolute, no exceptions
 
@@ -148,11 +147,11 @@ The live checkout (`develop`) is a SHARED working tree: a concurrent session can
 
 1. `git add <explicit specific paths>` — only the files the caller named. NEVER `-A` / `.` / `-u`. **NEVER `git restore --staged .`** — unstaging "everything first" clobbers a concurrent session's staged set.
 2. `git status --porcelain` — verify your paths are staged and nothing else of yours is.
-3. **`git commit -- <the same explicit paths>` (HEREDOC message) — the pathspec is MANDATORY and it is the whole defense.** Options and the message flag go BEFORE the `--` (`git commit -F - -- <paths>`): everything after `--` is a pathspec, so an `-m` or `-F` placed there is read as a filename and the commit aborts. A bare `git commit` ships whatever is in the index at that instant, so a concurrent write lands under your message: a commit that lies about its own contents, which `git log` can never untangle later.
+3. **`git commit -- <the same explicit paths>` (HEREDOC message) — the pathspec is MANDATORY and it is the whole defense.** Options and the message flag go BEFORE the `--` (`git commit -F - -- <paths>`): everything after `--` is a pathspec, so an `-m` or `-F` placed there is read as a filename and the commit aborts. A bare `git commit` ships whatever is in the index at that instant, so a concurrent write lands under your message: a commit that lies about its own contents.
 4. **An index-only change cannot ride a pathspec commit.** `git commit -- <paths>` takes the WORKING TREE for those paths, so a staged `git rm --cached` of a file still on disk is silently re-added and the commit contradicts its own message. Stage such a change by itself, verify it with `git diff --cached --name-status`, and commit it from the index with no pathspec.
 5. `git show --stat <sha>` — verify the commit holds EXACTLY the intended paths. Any extra path landed → surface it to the caller immediately as a scope error.
 
-NEVER report a file as "not staged" or "not committed" without verifying against `git status --porcelain` / `git show`. Report the verified set, never an assumption.
+NEVER report a file as "not staged" or "not committed" without verifying against `git status --porcelain` / `git show`.
 
 ### General rules
 
@@ -160,3 +159,4 @@ NEVER report a file as "not staged" or "not committed" without verifying against
 - **Always verify before destructive operations** — and when the verification itself cannot run, refuse rather than guess.
 - **Report every conflict resolution** to the caller, quoting the resolver's return verbatim, never a summary: the caller acts on its statuses, `dropped` first.
 - **Never write to permanent docs.** Committing them is yours; authoring them is not.
+- **No background shell outlives your return.** Wait for CI or a run in the foreground with `gh pr checks --required --watch` or `gh run watch {id} --exit-status`, inside the Bash tool's timeout, re-run when it times out; stop any background shell you started before returning; a wait loop never tests `pgrep -f` on a string its own command line contains.

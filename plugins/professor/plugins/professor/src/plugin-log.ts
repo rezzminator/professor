@@ -5,7 +5,7 @@
 // `PluginLogIo`, which also reads the lock and stats the level files.
 
 export type PluginLogLevel = 'error' | 'warning' | 'info' | 'debug';
-export type PluginLogFields = { plugin: string; level: PluginLogLevel; event: string; msg: string; where: string; session?: string; detail?: Record<string, unknown>; /** The row's own time, when it is not the writing time. */ ts?: string };
+export type PluginLogFields = { plugin: string; /** The plugin's own release version, never shortened; `unknown` when the caller cannot tell. */ version: string; level: PluginLogLevel; event: string; msg: string; where: string; session?: string; detail?: Record<string, unknown>; /** The row's own time, when it is not the writing time. */ ts?: string };
 
 /** A level file past this size moves aside to `.1`, older generations shifting up. */
 export const PLUGIN_LOG_CAP_BYTES = 20971520;
@@ -56,14 +56,14 @@ function fitPrefix(text: string, fits: (prefix: string) => boolean): string {
 }
 
 /**
- * One JSONL row, keys in order ts, plugin, level, event, msg, where, session, detail; at most ROW_MAX_BYTES with its
+ * One JSONL row, keys in order ts, plugin, version, level, event, msg, where, session, detail; at most ROW_MAX_BYTES with its
  * newline. An oversized row's detail becomes {truncated, bytes} (bytes: the whole row's), then msg, session, where,
  * event and plugin shorten in that order; it never throws on size.
  */
 export function levelRow(fields: PluginLogFields, nowMs: number): string {
   if (!Object.prototype.hasOwnProperty.call(LEVEL_FILES, fields.level)) throw new Error(`plugin log invalid level: ${String(fields.level)}`);
   const own = fields.ts === undefined ? Number.NaN : Date.parse(fields.ts);
-  const row: Record<string, unknown> = { ts: new Date(Number.isFinite(own) ? own : nowMs).toISOString(), plugin: fields.plugin, level: fields.level, event: fields.event, msg: fields.msg, where: fields.where, ...(fields.session ? { session: fields.session } : {}), ...(fields.detail !== undefined ? { detail: fields.detail } : {}) };
+  const row: Record<string, unknown> = { ts: new Date(Number.isFinite(own) ? own : nowMs).toISOString(), plugin: fields.plugin, version: fields.version, level: fields.level, event: fields.event, msg: fields.msg, where: fields.where, ...(fields.session ? { session: fields.session } : {}), ...(fields.detail !== undefined ? { detail: fields.detail } : {}) };
   const serialize = () => `${JSON.stringify(row)}\n`;
   const bytes = utf8Bytes(serialize());
   if (bytes <= ROW_MAX_BYTES) return serialize();
@@ -181,13 +181,13 @@ unlock() {
 }`;
 
 /**
- * Appends `file row` pairs under the directory's lock, builtins only. Its operands: dir, plugin, epoch, batch, and the
+ * Appends `file row` pairs under the directory's lock, builtins only. Its operands: dir, plugin, version, epoch, batch, and the
  * level files the JS side found over the cap (space-separated); only those are re-measured (`wc -c`) and rotated, under
  * the lock, so two writers never both move a full file aside.
  */
 export const APPEND_SCRIPT = `set -eu
 umask 077
-dir=$1; plugin=$2; epoch=$3; batch=$4; over=$5; shift 5
+dir=$1; plugin=$2; version=$3; epoch=$4; batch=$5; over=$6; shift 6
 fail() { printf '%s: %s\\n' "$1" "$2" >&2; exit 1; }
 # No operand starts with '-': a relative directory is passed as ./dir, so no command reads it as an option.
 case $dir in /*) ;; *) dir=./$dir;; esac
@@ -227,7 +227,7 @@ capped() {
   detail=$(printf '{"file":"%s"}' "$1")
   truncated=false
   while :; do
-    notice=$(printf '{"ts":"%s","plugin":"%s","level":"%s","event":"log-capped","msg":"%s","where":"src/plugin-log.ts#APPEND_SCRIPT"%s,"detail":%s}' "$ts" "$plugin" "$level" "$msg" "$session" "$detail")
+    notice=$(printf '{"ts":"%s","plugin":"%s","version":"%s","level":"%s","event":"log-capped","msg":"%s","where":"src/plugin-log.ts#APPEND_SCRIPT"%s,"detail":%s}' "$ts" "$plugin" "$version" "$level" "$msg" "$session" "$detail")
     # BSD wc pads its count with spaces, which would land in the row: arithmetic expansion drops them.
     bytes=$(printf '%s\\n' "$notice" | wc -c) || exit 1
     bytes=$((bytes))
@@ -269,10 +269,10 @@ function levelFiles(rows: readonly string[]): string[] {
   });
 }
 
-/** The append process for at most `APPEND_BATCH_ROWS` rows: `/bin/sh -c APPEND_SCRIPT plugin-log dir plugin epoch batch over file row…`. */
-export function appendArgv(dir: string, plugin: string, batch: AppendBatch, rows: readonly string[]): string[] {
+/** The append process for at most `APPEND_BATCH_ROWS` rows: `/bin/sh -c APPEND_SCRIPT plugin-log dir plugin version epoch batch over file row…`. */
+export function appendArgv(dir: string, plugin: string, version: string, batch: AppendBatch, rows: readonly string[]): string[] {
   const files = levelFiles(rows);
-  return ['/bin/sh', '-c', APPEND_SCRIPT, 'plugin-log', dir, plugin, String(batch.epoch), batch.id, batch.over.join(' '), ...rows.flatMap((row, at) => [files[at]!, row])];
+  return ['/bin/sh', '-c', APPEND_SCRIPT, 'plugin-log', dir, plugin, version, String(batch.epoch), batch.id, batch.over.join(' '), ...rows.flatMap((row, at) => [files[at]!, row])];
 }
 
 /** The writer's working directory: `/` for an absolute log directory, so a removed session directory never fails the spawn; a relative one keeps the session's. */
@@ -355,7 +355,8 @@ export class PluginLogQueue {
   private lost = 0;
   private readonly dir: string | undefined;
   private readonly plugin: string;
-  constructor(dir: string | undefined, plugin: string) { this.dir = dir; this.plugin = plugin; }
+  private readonly version: string;
+  constructor(dir: string | undefined, plugin: string, version: string) { this.dir = dir; this.plugin = plugin; this.version = version; }
   add(row: string): void { this.rows.push(row); }
   get held(): number { return this.rows.length; }
   flush(io: PluginLogIo): Promise<FlushResult> {
@@ -372,7 +373,7 @@ export class PluginLogQueue {
       const lost = this.lost;
       if (lost > 0) {
         this.lost = 0;
-        rows.unshift(levelRow({ plugin: this.plugin, level: 'error', event: 'plugin-log-rows-dropped', msg: `${lost} unwritten ${lost === 1 ? 'row was' : 'rows were'} dropped past the ${PLUGIN_LOG_HOLD_ROWS}-row hold`, where: 'src/plugin-log.ts#PluginLogQueue', detail: { rows: lost } }, Date.parse(JSON.parse(rows[0]!).ts)));
+        rows.unshift(levelRow({ plugin: this.plugin, version: this.version, level: 'error', event: 'plugin-log-rows-dropped', msg: `${lost} unwritten ${lost === 1 ? 'row was' : 'rows were'} dropped past the ${PLUGIN_LOG_HOLD_ROWS}-row hold`, where: 'src/plugin-log.ts#PluginLogQueue', detail: { rows: lost } }, Date.parse(JSON.parse(rows[0]!).ts)));
       }
       let written = 0;
       let cause: string | undefined;
@@ -383,7 +384,7 @@ export class PluginLogQueue {
         try {
           batch = { epoch: Math.floor(Date.now() / 1000), id: Math.random().toString(36).slice(2, 10) || '0', over: [] };
           batch.over = await overCap(io, dir, levelFiles(chunk));
-          const out = await io.run(appendArgv(dir, this.plugin, batch, chunk), pluginLogCwd(dir));
+          const out = await io.run(appendArgv(dir, this.plugin, this.version, batch, chunk), pluginLogCwd(dir));
           if (out.exitCode !== 0) cause = out.stderr.split('\n')[0]?.trim() || `exit ${out.exitCode}`;
         } catch (error) { cause = error instanceof Error ? error.message : String(error); }
         if (cause === undefined) { written += chunk.length; this.failing = false; this.streak = 0; this.shown = false; continue; }

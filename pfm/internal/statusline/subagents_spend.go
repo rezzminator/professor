@@ -118,7 +118,9 @@ func (scan *spendScan) record(messageID, requestID, model string, usage *transcr
 		// filled, so the zero is read off the counters, never off Billed): it
 		// is no response of its own, and must not erase the real one counted.
 		zeroed := usage.Input+usage.Output+usage.CacheRead+usage.CacheCreation == 0 && len(usage.Iterations) == 0
-		if _, held := scan.Responses[key]; held && zeroed {
+		// A turn a plugin hook answers is the same record under a new key
+		// (msg_hook_…): all-zero usage is no response, held key or not.
+		if zeroed {
 			return
 		}
 		scan.Responses[key] = seen

@@ -267,6 +267,10 @@ func RecentErrors(dir string, since time.Time) (records []ErrorRecord, returnErr
 			if next := firsts[tail.base]; next.found && next.at.Before(since) {
 				continue
 			}
+			// With no well-formed line after it, the rotated file's own last write ages it.
+			if !firsts[tail.base].found && tail.written.Before(since) {
+				continue
+			}
 		}
 		unread = append(unread, fmt.Sprintf("%s holds %d malformed line(s)", filepath.Join(dir, tail.name), tail.count))
 	}

@@ -58,10 +58,13 @@ const (
 	ReloadStale
 	// ReloadForeign: an override that is not pfm's.
 	ReloadForeign
+	// ReloadUnsplicable: the override is missing or stale and the remote manifest cannot take pfm's rule (no
+	// [[rules]] header, or not valid TOML once spliced), so none can be written.
+	ReloadUnsplicable
 )
 
 func (state ReloadRuleState) String() string {
-	return [...]string{"no-remote", "missing", "current", "stale", "foreign"}[state]
+	return [...]string{"no-remote", "missing", "current", "stale", "foreign", "unsplicable"}[state]
 }
 
 // rulesHeader matches a line that is the rules array-of-tables header in any valid TOML spelling: a bare, "basic" or
@@ -126,9 +129,16 @@ func readReloadRule(home string, env paths.Env) (state ReloadRuleState, override
 	return ReloadStale, override, remote, nil
 }
 
-// InspectReloadRule reports the override's state and its path.
+// InspectReloadRule reports the override's state and its path; a missing or stale override whose remote manifest
+// BuildReloadOverride rejects is ReloadUnsplicable, returned with BuildReloadOverride's error, so a caller reads the
+// state before the error.
 func InspectReloadRule(home string, env paths.Env) (ReloadRuleState, string, error) {
-	state, override, _, err := readReloadRule(home, env)
+	state, override, remote, err := readReloadRule(home, env)
+	if err == nil && (state == ReloadMissing || state == ReloadStale) {
+		if _, buildErr := BuildReloadOverride(remote); buildErr != nil {
+			return ReloadUnsplicable, override, buildErr
+		}
+	}
 	return state, override, err
 }
 

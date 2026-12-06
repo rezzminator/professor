@@ -50,7 +50,7 @@ func TestParityMainCurrentContext(t *testing.T) {
 		{"payload", "", "🟢 ▰▰▰▱▱▱▱▱ ··············· 33% 165.0K/500.0K │ ⏳ 0s │ Σ $? · ? in · ? out · ? tools │ 💾–"},
 		{"empty transcript", "{}\n", "🟢 ▰▰▰▱▱▱▱▱ ··············· 33% 165.0K/500.0K │ ⏳ 0s │ Σ $0.00 · 0 in · 0 out · 0 tools │ 💾–"},
 		{"latest transcript", `{"type":"assistant","message":{"model":"gpt-6.1-sol","usage":{"input_tokens":50000,"cache_read_input_tokens":50000}}}` + "\n", "🟢 ▰▰▱▱▱▱▱▱ ··············· 20% 100.0K/500.0K │ ⏳ 0s │ Σ $? · 100.0K in · 0 out · 0 tools API-eq │ 💾∅ 50%"},
-		{"zero transcript", `{"type":"assistant","message":{"model":"gpt-6.1-sol","usage":{"input_tokens":0,"cache_read_input_tokens":0}}}` + "\n", "🟢 ▱▱▱▱▱▱▱▱ ················ 0%      0/500.0K │ ⏳ 0s │ Σ $0.00 · 0 in · 0 out · 0 tools API-eq │ 💾–"},
+		{"all-zero transcript record is no measurement", `{"type":"assistant","message":{"model":"gpt-6.1-sol","usage":{"input_tokens":0,"cache_read_input_tokens":0}}}` + "\n", "🟢 ▰▰▰▱▱▱▱▱ ··············· 33% 165.0K/500.0K │ ⏳ 0s │ Σ $0.00 · 0 in · 0 out · 0 tools API-eq │ 💾–"},
 		{"model switch streaming", `{"type":"assistant","message":{"model":"gpt-6-luna","usage":{"input_tokens":100000}}}` + "\n" + `{"type":"assistant","message":{"model":"gpt-6.1-sol"}}` + "\n", "🟢 ▰▰▰▱▱▱▱▱ ··············· 33% 165.0K/500.0K │ ⏳ 0s │ Σ $? · 0 in · 0 out · 0 tools API-eq │ 💾–"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

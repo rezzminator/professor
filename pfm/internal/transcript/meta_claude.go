@@ -43,8 +43,15 @@ func applyClaudeMeta(meta *Meta, state *metaScanState, parsed *metaRecord) {
 	}
 	// One API response carries one usage, and its first record wins: Claude
 	// Code re-appends the last reply after a compact_boundary under the same
-	// message.id with its usage zeroed, which is no request of its own.
+	// message.id with its usage zeroed, which is no request of its own. A
+	// turn a plugin hook answers is written the same way under a new id
+	// (msg_hook_…): an all-zero usage is no request's measurement, so the
+	// record neither relabels the model nor touches context or compact state.
 	if parsed.Message.ID != "" && parsed.Message.ID == state.claudeUsageID {
+		return
+	}
+	topZero, messageZero := zeroUsage(parsed.Usage), zeroUsage(parsed.Message.Usage)
+	if (topZero || messageZero) && (topZero || len(parsed.Usage) == 0) && (messageZero || len(parsed.Message.Usage) == 0) {
 		return
 	}
 	// "<synthetic>" is the harness's own marker on records it wrote itself
@@ -70,9 +77,28 @@ func applyClaudeMeta(meta *Meta, state *metaScanState, parsed *metaRecord) {
 	}
 }
 
+// zeroUsage reports a usage block present with every counter zero or absent
+// and no iterations.
+func zeroUsage(raw json.RawMessage) bool {
+	var fields struct {
+		Input      int64             `json:"input_tokens"`
+		Read       int64             `json:"cache_read_input_tokens"`
+		Created    int64             `json:"cache_creation_input_tokens"`
+		Output     int64             `json:"output_tokens"`
+		Iterations []json.RawMessage `json:"iterations"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil {
+		return false
+	}
+	return fields.Input <= 0 && fields.Read <= 0 && fields.Created <= 0 && fields.Output <= 0 && len(fields.Iterations) == 0
+}
+
 // usableContext distinguishes an explicitly empty prompt from output-only,
 // synthetic or absent usage. Iteration selection remains pricing's contract.
 func usableContext(raw json.RawMessage) (int64, bool) {
+	if zeroUsage(raw) {
+		return 0, false
+	}
 	var usage pricing.UsageBlock
 	if json.Unmarshal(raw, &usage) != nil {
 		return 0, false

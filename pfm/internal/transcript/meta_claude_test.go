@@ -149,6 +149,15 @@ func TestReadMetaClaudeCompactBoundaryOrdering(t *testing.T) {
 			wantPost:      2336,
 		},
 		{
+			name: "reply a plugin hook answered after the boundary keeps compact state",
+			lines: `{"type":"assistant","message":{"id":"msg_reply","model":"claude-opus-5-5","usage":{"input_tokens":2,"cache_read_input_tokens":134001,"cache_creation_input_tokens":1073,"output_tokens":588}}}
+{"type":"system","subtype":"compact_boundary","compactMetadata":{"postTokens":2336}}
+{"type":"assistant","message":{"id":"msg_hook_90767da9-1125-47b5-ba7d-55a064391b86","model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}}}`,
+			wantTokens:    135076,
+			wantCompacted: true,
+			wantPost:      2336,
+		},
+		{
 			name: "next reply after the replay clears compact state",
 			lines: `{"type":"assistant","message":{"id":"msg_reply","model":"claude-opus-5-5","usage":{"input_tokens":2,"cache_read_input_tokens":134001,"cache_creation_input_tokens":1073,"output_tokens":588}}}
 {"type":"system","subtype":"compact_boundary","compactMetadata":{"postTokens":2336}}

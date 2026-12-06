@@ -432,8 +432,8 @@ func TestMetaUsagePresenceDoesNotManufactureZero(t *testing.T) {
 	)); used != 0 || known {
 		t.Fatalf("advisor-only response became executor occupancy: %d/%v", used, known)
 	}
-	if used, known := usableContext([]byte(`{"input_tokens":0}`)); used != 0 || !known {
-		t.Fatalf("explicit zero prompt lost: %d/%v", used, known)
+	if used, known := usableContext([]byte(`{"input_tokens":0}`)); used != 0 || known {
+		t.Fatalf("all-zero usage became a measurement: %d/%v", used, known)
 	}
 }
 

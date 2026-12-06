@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { VERSION } from '../plugins/professor/src/version.ts';
 import MenuSurface from '../plugins/professor/hooks/menu-surface.ts';
 import { register } from '../plugins/professor/hooks/professor.ts';
 import type { MenuChat } from '../plugins/professor/src/door.ts';
@@ -128,7 +129,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
       await hooks.get('session.end')!($, {}, async () => ({}));
       return logRuns.flatMap((argv) => {
         const out: Array<{ file: string; dir: string; row: Record<string, unknown> }> = [];
-        for (let at = 9; at < argv.length; at += 2) {
+        for (let at = 10; at < argv.length; at += 2) {
           const { ts: _ts, ...row } = JSON.parse(argv[at + 1]!);
           // Tool visibility starts beside the menu in the one plugin; its rows are tests/visibility-adapter.test.ts's.
           if (!String(row.where).startsWith('hooks/visibility.ts#')) out.push({ dir: argv[4]!, file: argv[at]!, row });
@@ -173,10 +174,10 @@ describe('the /pfm command', () => {
     const caught = await failing.command('');
     expect([caught.passed[0] === caught.e, caught.result, failing.opened]).toEqual([true, { text: 'the /pfm command ran' }, []]);
     expect(await failing.rows()).toEqual([
-      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', level: 'warning', event: 'menu-open-failed', msg: 'professor: opening the chat menu failed (throw: store is gone); /pfm ran its command', where: 'hooks/menu.ts#command.run', session: HERE, detail: { kind: 'throw', error: 'store is gone' } } },
+      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', version: VERSION, level: 'warning', event: 'menu-open-failed', msg: 'professor: opening the chat menu failed (throw: store is gone); /pfm ran its command', where: 'hooks/menu.ts#command.run', session: HERE, detail: { kind: 'throw', error: 'store is gone' } } },
     ]);
     expect(await unseated.rows()).toEqual([
-      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'menu-not-placed', msg: 'professor: the engine did not seat the chat menu (no fullscreen seat here); /pfm ran its command', where: 'hooks/menu.ts#command.run', session: HERE, detail: { reason: 'no fullscreen seat here' } } },
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', version: VERSION, level: 'info', event: 'menu-not-placed', msg: 'professor: the engine did not seat the chat menu (no fullscreen seat here); /pfm ran its command', where: 'hooks/menu.ts#command.run', session: HERE, detail: { reason: 'no fullscreen seat here' } } },
     ]);
   });
 
@@ -223,8 +224,8 @@ describe('the /pfm command', () => {
     const late = await eng.enter('/pfm', 'chat:submit', true);
     expect([late.passed[0] === late.e, late.result, eng.prompt.reads, eng.filled.length]).toEqual([true, { passedOn: true }, 1, 1]);
     expect(await eng.rows()).toEqual([
-      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', level: 'warning', event: 'menu-key-failed', msg: 'professor: reading the draft at Enter failed (throw: prompt is gone); the key went on untouched', where: 'hooks/menu.ts#ui.key', session: HERE, detail: { kind: 'throw', error: 'prompt is gone' } } },
-      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'menu-key-late', msg: 'professor: reading the draft at Enter outlasted the key\'s wait; /pfm went on as typed', where: 'hooks/menu.ts#ui.key', session: HERE, detail: {} } },
+      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', version: VERSION, level: 'warning', event: 'menu-key-failed', msg: 'professor: reading the draft at Enter failed (throw: prompt is gone); the key went on untouched', where: 'hooks/menu.ts#ui.key', session: HERE, detail: { kind: 'throw', error: 'prompt is gone' } } },
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', version: VERSION, level: 'info', event: 'menu-key-late', msg: 'professor: reading the draft at Enter outlasted the key\'s wait; /pfm went on as typed', where: 'hooks/menu.ts#ui.key', session: HERE, detail: {} } },
     ]);
   });
 
@@ -236,17 +237,17 @@ describe('the /pfm command', () => {
     const own = await eng.command('', { kind: 'composer' }, 'chats');
     expect([own.passed[0] === own.e, own.result, eng.opened]).toEqual([true, { text: 'the /chats command ran' }, []]);
     expect(await eng.rows()).toEqual([
-      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'menu-command-refused', msg: 'professor: Claude Code refused the /chats command ("/chats" refused: it is the user\'s /chats); bare /pfm opens the chat menu once Claude is idle', where: 'hooks/menu.ts#session.start', session: HERE, detail: { error: '"/chats" refused: it is the user\'s /chats' } } },
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', version: VERSION, level: 'info', event: 'menu-command-refused', msg: 'professor: Claude Code refused the /chats command ("/chats" refused: it is the user\'s /chats); bare /pfm opens the chat menu once Claude is idle', where: 'hooks/menu.ts#session.start', session: HERE, detail: { error: '"/chats" refused: it is the user\'s /chats' } } },
     ]);
   });
 
   it.each<[string, Parameters<typeof engine>[1], string, Array<Record<string, unknown>>]>([
     ['in a session no terminal draws', { surfaces: ['desktop'] }, 'the chat menu opens only from the prompt of a chat drawn in a terminal', []],
     ['when the engine cannot seat the pane', { placed: { isPlaced: false, reason: 'no fullscreen seat here' } }, 'the chat menu could not open: no fullscreen seat here', [
-      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'menu-not-placed', msg: 'professor: the engine did not seat the chat menu (no fullscreen seat here); /chats said so', where: 'hooks/menu.ts#command.run', session: HERE, detail: { reason: 'no fullscreen seat here' } } },
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', version: VERSION, level: 'info', event: 'menu-not-placed', msg: 'professor: the engine did not seat the chat menu (no fullscreen seat here); /chats said so', where: 'hooks/menu.ts#command.run', session: HERE, detail: { reason: 'no fullscreen seat here' } } },
     ]],
     ['when the hook throws', { store: { get: () => { throw new Error('store is gone'); } } as never }, 'the chat menu could not open: throw: store is gone', [
-      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', level: 'warning', event: 'menu-open-failed', msg: 'professor: opening the chat menu failed (throw: store is gone); /chats said so', where: 'hooks/menu.ts#command.run', session: HERE, detail: { kind: 'throw', error: 'store is gone' } } },
+      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', version: VERSION, level: 'warning', event: 'menu-open-failed', msg: 'professor: opening the chat menu failed (throw: store is gone); /chats said so', where: 'hooks/menu.ts#command.run', session: HERE, detail: { kind: 'throw', error: 'store is gone' } } },
     ]],
   ])('answers /chats in one line %s, as no command stands beneath it', async (_, options, text, rows) => {
     const eng = engine(() => answer(), options);
@@ -318,7 +319,7 @@ describe('the chat menu\'s failures', () => {
     const props = await eng.props();
     expect([props.failure, props.wait, props.rows]).toEqual([failure, false, []]);
     expect(await eng.rows()).toEqual([
-      { dir: LOGS, file: `${level === 'info' ? 'info' : 'warnings'}.jsonl`, row: { plugin: 'professor', level, event: 'menu-list-failed', msg: `professor: the chat menu could not list the chats: ${failure}`, where: 'hooks/menu.ts#list', session: HERE, detail: { error: failure } } },
+      { dir: LOGS, file: `${level === 'info' ? 'info' : 'warnings'}.jsonl`, row: { plugin: 'professor', version: VERSION, level, event: 'menu-list-failed', msg: `professor: the chat menu could not list the chats: ${failure}`, where: 'hooks/menu.ts#list', session: HERE, detail: { error: failure } } },
     ]);
     expect(eng.screen).toEqual([]);
   });
@@ -369,7 +370,7 @@ describe('the chat menu\'s actions', () => {
     expect((await eng.props()).outcome).toEqual({ at: MENU_AT, text: `pfm chat switch: no chat matches ${uid(6)}`, bad: true });
     expect(eng.runs.filter((run) => run.argv[1] === 'chat').length).toBe(2);
     expect(await eng.rows()).toEqual([
-      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', level: 'warning', event: 'menu-action-failed', msg: `professor: the chat menu's switch failed: pfm chat switch: no chat matches ${uid(6)}`, where: 'hooks/menu.ts#run', session: HERE, detail: { error: `pfm chat switch: no chat matches ${uid(6)}`, action: 'switch' } } },
+      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', version: VERSION, level: 'warning', event: 'menu-action-failed', msg: `professor: the chat menu's switch failed: pfm chat switch: no chat matches ${uid(6)}`, where: 'hooks/menu.ts#run', session: HERE, detail: { error: `pfm chat switch: no chat matches ${uid(6)}`, action: 'switch' } } },
     ]);
   });
 

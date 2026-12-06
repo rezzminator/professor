@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { VERSION } from '../plugins/professor/src/version.ts';
 import { register } from '../plugins/professor/hooks/professor.ts';
 import type { RowAgent } from '../plugins/professor/src/row.ts';
 import { plain } from '../plugins/professor/src/text.ts';
@@ -138,7 +139,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
     return logRuns.flatMap((argv) => {
       const out: Array<{ file: string; dir: string; row: Record<string, unknown> }> = [];
       // /bin/sh -c SCRIPT plugin-log DIR PLUGIN EPOCH BATCH OVER, then FILE ROW pairs.
-      for (let at = 9; at < argv.length; at += 2) {
+      for (let at = 10; at < argv.length; at += 2) {
         const { ts: _ts, ...row } = JSON.parse(argv[at + 1]!);
         out.push({ dir: argv[4]!, file: argv[at]!, row });
       }
@@ -234,8 +235,8 @@ describe('the agent list', () => {
     const home = ['/u/.local/bin/pfm', ...door('a1=claude-opus-9').slice(1)];
     expect(eng.doorRuns).toEqual([door('a1=claude-opus-9'), home, door('a1=claude-opus-9'), home, door('a1=claude-opus-9')]);
     expect(await eng.rows()).toEqual([
-      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', level: 'warning', event: 'door-failed', msg: 'professor: pfm\'s agent facts failed: not on PATH or at /u/.local/bin/pfm; the rows show the engine\'s own fields and the cause; install pfm: /pfm:update links it at ~/.local/bin/pfm', where: 'hooks/professor.ts#ask', session: 'sess-1', detail: { error: 'not on PATH or at /u/.local/bin/pfm' } } },
-      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'door-answers', msg: 'professor: pfm answers again; the rows carry its facts', where: 'hooks/professor.ts#ask', session: 'sess-1' } },
+      { dir: LOGS, file: 'warnings.jsonl', row: { plugin: 'professor', version: VERSION, level: 'warning', event: 'door-failed', msg: 'professor: pfm\'s agent facts failed: not on PATH or at /u/.local/bin/pfm; the rows show the engine\'s own fields and the cause; install pfm: /pfm:update links it at ~/.local/bin/pfm', where: 'hooks/professor.ts#ask', session: 'sess-1', detail: { error: 'not on PATH or at /u/.local/bin/pfm' } } },
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', version: VERSION, level: 'info', event: 'door-answers', msg: 'professor: pfm answers again; the rows carry its facts', where: 'hooks/professor.ts#ask', session: 'sess-1' } },
     ]);
     expect(eng.screen).toEqual([]);
     // The writer starts in `/`, so a session directory removed under the chat never fails its spawn.
@@ -268,8 +269,8 @@ describe('the agent list', () => {
     await until('the answer redraws the rows', () => eng.redraws.length === 2);
     expect(eng.doorRuns).toEqual([door('a1=claude-opus-9'), door('a1=claude-opus-9')]);
     expect(await eng.rows()).toEqual([
-      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'door-slow', msg: 'professor: pfm gave no agent facts within 8 s, as on a loaded host; the rows show the engine\'s own fields until it answers', where: 'hooks/professor.ts#ask', session: 'sess-1', detail: { error: 'no answer within 8 s' } } },
-      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event: 'door-answers', msg: 'professor: pfm answers again; the rows carry its facts', where: 'hooks/professor.ts#ask', session: 'sess-1' } },
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', version: VERSION, level: 'info', event: 'door-slow', msg: 'professor: pfm gave no agent facts within 8 s, as on a loaded host; the rows show the engine\'s own fields until it answers', where: 'hooks/professor.ts#ask', session: 'sess-1', detail: { error: 'no answer within 8 s' } } },
+      { dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', version: VERSION, level: 'info', event: 'door-answers', msg: 'professor: pfm answers again; the rows carry its facts', where: 'hooks/professor.ts#ask', session: 'sess-1' } },
     ]);
     expect(eng.screen).toEqual([]);
   });
@@ -340,8 +341,8 @@ describe('a row whose drawing threw', () => {
     expect(await eng.caught(PLANNER, { kind: 'throw', message: 'boom' })).toBe(`${ESC}[31mprofessor ✗ throw: boom${ESC}[0m ${ESC}[2m│${ESC}[0m Reading lexer.go`);
     expect(await eng.caught(PLANNER, { kind: 'timeout' })).toBe(`${ESC}[31mprofessor ✗ timeout: the engine gave no cause${ESC}[0m ${ESC}[2m│${ESC}[0m Reading lexer.go`);
     expect(await eng.rows()).toEqual([
-      { dir: LOGS, file: 'errors.jsonl', row: { plugin: 'professor', level: 'error', event: 'hook-threw', msg: 'professor: drawing the row of agent a1 failed (throw: boom); the row shows the cause', where: 'hooks/professor.ts#ui.render', session: 'sess-1', detail: { kind: 'throw', error: 'boom', agentId: 'a1' } } },
-      { dir: LOGS, file: 'errors.jsonl', row: { plugin: 'professor', level: 'error', event: 'hook-threw', msg: 'professor: drawing the row of agent a1 failed (timeout: the engine gave no cause); the row shows the cause', where: 'hooks/professor.ts#ui.render', session: 'sess-1', detail: { kind: 'timeout', agentId: 'a1' } } },
+      { dir: LOGS, file: 'errors.jsonl', row: { plugin: 'professor', version: VERSION, level: 'error', event: 'hook-threw', msg: 'professor: drawing the row of agent a1 failed (throw: boom); the row shows the cause', where: 'hooks/professor.ts#ui.render', session: 'sess-1', detail: { kind: 'throw', error: 'boom', agentId: 'a1' } } },
+      { dir: LOGS, file: 'errors.jsonl', row: { plugin: 'professor', version: VERSION, level: 'error', event: 'hook-threw', msg: 'professor: drawing the row of agent a1 failed (timeout: the engine gave no cause); the row shows the cause', where: 'hooks/professor.ts#ui.render', session: 'sess-1', detail: { kind: 'timeout', agentId: 'a1' } } },
     ]);
     expect(eng.screen).toEqual([
       'professor: drawing the row of agent a1 failed (throw: boom); the row shows the cause',
@@ -395,7 +396,7 @@ describe('hooks of every feature failing for one cause', () => {
 });
 
 describe('a feature this build refuses', () => {
-  const info = (event: string, msg: string, error: string) => ({ dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', level: 'info', event, msg, where: 'hooks/professor.ts#register', session: 'sess-1', detail: { error } } });
+  const info = (event: string, msg: string, error: string) => ({ dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', version: VERSION, level: 'info', event, msg, where: 'hooks/professor.ts#register', session: 'sess-1', detail: { error } } });
   it.each([
     ['tool.call', info('visibility-refused', "professor: this Claude Code build refused tool visibility's hooks (on(tool.call) is not available in this build); every tool, skill and agent stays visible to every loop", 'on(tool.call) is not available in this build')],
     ['prompt.context', info('rules-refused', "professor: this Claude Code build refused the visible-to rules' hooks (on(prompt.context) is not available in this build); rules reach loops as Claude Code loads them", 'on(prompt.context) is not available in this build')],

@@ -12,7 +12,7 @@ const dirs: string[] = [];
 afterEach(async () => { await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))); });
 const fresh = async () => { const dir = await mkdtemp(join(tmpdir(), 'plugin-log-v2-')); dirs.push(dir); return dir; };
 
-const row = (event: string, level: 'error' | 'warning' | 'info' | 'debug' = 'info') => levelRow({ plugin: 'p', level, event, msg: event, where: 'test', session: 's1' }, Date.parse('2026-12-01T10:00:00.000Z'));
+const row = (event: string, level: 'error' | 'warning' | 'info' | 'debug' = 'info') => levelRow({ plugin: 'p', version: '1.2.3', level, event, msg: event, where: 'test', session: 's1' }, Date.parse('2026-12-01T10:00:00.000Z'));
 const nowEpoch = () => Math.floor(Date.now() / 1000);
 const lines = async (path: string) => { try { return (await readFile(path, 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line).event); } catch (error: any) { if (error.code === 'ENOENT') return []; throw error; } };
 
@@ -43,10 +43,15 @@ async function fakeSleep(then: string) {
 }
 
 describe('plugin log writer', () => {
+  it('keys a row ts, plugin, version, level, event, msg, where, session, and keeps version whole when the row shortens', () => {
+    expect(row('one')).toBe('{"ts":"2026-12-01T10:00:00.000Z","plugin":"p","version":"1.2.3","level":"info","event":"one","msg":"one","where":"test","session":"s1"}\n');
+    const long = JSON.parse(levelRow({ plugin: 'p', version: '1.2.3', level: 'info', event: 'e', msg: 'm'.repeat(9000), where: 'test' }, 0));
+    expect([long.version, Object.keys(long)]).toEqual(['1.2.3', ['ts', 'plugin', 'version', 'level', 'event', 'msg', 'where', 'detail']]);
+  });
   it('an uncontended append execs only mv, its release: every other step is a builtin or a fork', async () => {
     const dir = await fresh();
     await writeFile(join(dir, 'info.jsonl'), row('zero'));
-    const argv = appendArgv(dir, 'p', { epoch: nowEpoch(), id: 'b1', over: [] }, [row('one'), row('two', 'warning')]);
+    const argv = appendArgv(dir, 'p', '1.2.3', { epoch: nowEpoch(), id: 'b1', over: [] }, [row('one'), row('two', 'warning')]);
     const { stderr } = await exec('/bin/sh', ['-x', ...argv.slice(1)], { cwd: '/' });
     const words = [...new Set(stderr.split('\n').filter((line) => line.startsWith('+')).map((line) => line.replace(/^\++\s*/, '').split(/\s+/)[0]!).filter((word) => word !== '' && !word.includes('=')))];
     expect(words.length).toBeGreaterThan(5);
@@ -58,15 +63,15 @@ describe('plugin log writer', () => {
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['zero', 'one']);
     expect(await lines(join(dir, 'warnings.jsonl'))).toEqual(['two']);
     expect(await readdir(dir)).toEqual(expect.not.arrayContaining(['.lock']));
-    expect((await readFile(join(dir, '.lock.released'), 'utf8')).replace(/^[0-9]+ /, '')).toBe(`${argv[6]} b1 done\n`);
+    expect((await readFile(join(dir, '.lock.released'), 'utf8')).replace(/^[0-9]+ /, '')).toBe(`${argv[7]} b1 done\n`);
   });
 
   it('runs the writer in / for an absolute directory, the session directory for a relative one', async () => {
     const runs: (string | undefined)[] = [];
     const dir = await fresh();
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     expect(await queue.flush(nodeIo({ runs }))).toEqual({ held: 0, lost: 0 });
-    const relative = new PluginLogQueue('rel-logs', 'p'); relative.add(row('one'));
+    const relative = new PluginLogQueue('rel-logs', 'p', '1.2.3'); relative.add(row('one'));
     await relative.flush({ ...nodeIo({ runs }), run: async (_argv, cwd) => (runs.push(cwd), { exitCode: 0, stdout: '', stderr: '' }) });
     expect(runs).toEqual(['/', undefined]);
   });
@@ -78,13 +83,13 @@ describe('plugin log writer', () => {
     const dir = await fresh();
     const dead = await deadPid();
     const real = nodeIo();
-    const queue = new PluginLogQueue(dir, 'p');
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3');
     queue.add(row('one'));
     const killed: PluginLogIo = {
       ...real,
       run: async (argv, cwd) => {
         if (done) { const out = await real.run(argv, cwd); expect(out.exitCode).toBe(0); }
-        await writeFile(join(dir, '.lock'), `${dead} ${argv[6]} ${argv[7]}${done ? ' done' : ''}\n`);
+        await writeFile(join(dir, '.lock'), `${dead} ${argv[7]} ${argv[8]}${done ? ' done' : ''}\n`);
         throw new Error(TIMEOUT);
       },
     };
@@ -103,8 +108,8 @@ describe('plugin log writer', () => {
     await writeFile(join(stalled, 'mv'), '#!/bin/sh\nexit 0\n'); await chmod(join(stalled, 'mv'), 0o755);
     const real = nodeIo({ path: stalled });
     let token = '';
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
-    const killed: PluginLogIo = { ...real, run: async (argv, cwd) => { expect((await real.run(argv, cwd)).exitCode).toBe(0); token = `${argv[6]} ${argv[7]} done`; throw new Error(TIMEOUT); } };
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
+    const killed: PluginLogIo = { ...real, run: async (argv, cwd) => { expect((await real.run(argv, cwd)).exitCode).toBe(0); token = `${argv[7]} ${argv[8]} done`; throw new Error(TIMEOUT); } };
     expect(await queue.flush(killed)).toEqual({ held: 0, lost: 0 });
     expect((await readFile(join(dir, '.lock'), 'utf8')).replace(/^[0-9]+ /, '')).toBe(`${token}\n`);
     queue.add(row('two'));
@@ -118,9 +123,9 @@ describe('plugin log writer', () => {
     const stalled = await fresh();
     await writeFile(join(stalled, 'mv'), '#!/bin/sh\nexit 0\n'); await chmod(join(stalled, 'mv'), 0o755);
     const real = nodeIo({ path: stalled });
-    const other = new PluginLogQueue(dir, 'p'); other.add(row('two'));
+    const other = new PluginLogQueue(dir, 'p', '1.2.3'); other.add(row('two'));
     let second: unknown;
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     const killed: PluginLogIo = { ...real, run: async (argv, cwd) => {
       expect((await real.run(argv, cwd)).exitCode).toBe(0);
       // Before the killed run's JS looks, another session's writer breaks the dead holder's lock and appends.
@@ -135,7 +140,7 @@ describe('plugin log writer', () => {
   it('a batch whose run is aborted after its release is not queued again: its token reads done in .lock.released', async () => {
     const dir = await fresh();
     const real = nodeIo();
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     const late: PluginLogIo = { ...real, run: async (argv, cwd) => { expect((await real.run(argv, cwd)).exitCode).toBe(0); throw new Error(TIMEOUT); } };
     expect(await queue.flush(late)).toEqual({ held: 0, lost: 0 });
     queue.add(row('two'));
@@ -150,10 +155,10 @@ describe('plugin log writer', () => {
     const failing: PluginLogIo = { ...real, run: async () => { throw new Error('spawn denied'); } };
     const killed: PluginLogIo = { ...real, run: async (argv, cwd) => {
       expect((await real.run(argv, cwd)).exitCode).toBe(0);
-      await writeFile(join(dir, '.lock'), `${dead} ${argv[6]} ${argv[7]} done\n`);
+      await writeFile(join(dir, '.lock'), `${dead} ${argv[7]} ${argv[8]} done\n`);
       throw new Error(TIMEOUT);
     } };
-    const queue = new PluginLogQueue(dir, 'p');
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3');
     queue.add(row('one'));
     expect(await queue.flush(failing)).toEqual({ held: 1, lost: 0, error: 'spawn denied' });
     expect(await queue.flush(killed)).toEqual({ held: 0, lost: 0 });
@@ -164,8 +169,8 @@ describe('plugin log writer', () => {
 
   it('a lock reading another batch done is no proof: the batch is queued again', async () => {
     const dir = await fresh();
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
-    const io: PluginLogIo = { ...nodeIo(), run: async (argv) => { await writeFile(join(dir, '.lock'), `1 ${argv[6]} other done\n`); throw new Error(TIMEOUT); } };
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
+    const io: PluginLogIo = { ...nodeIo(), run: async (argv) => { await writeFile(join(dir, '.lock'), `1 ${argv[7]} other done\n`); throw new Error(TIMEOUT); } };
     expect(await queue.flush(io)).toEqual({ held: 1, lost: 0 });
   });
 
@@ -179,7 +184,7 @@ describe('plugin log writer', () => {
     await writeFile(join(dir, '.lock'), holder === '' ? '' : `${holder}\n`);
     await writeFile(join(dir, `.lock.dead.${await deadPid()}`), 'left over\n');
     const sleep = await fakeSleep(':');
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 0, lost: 0 });
     expect(await sleep.slept()).toBe(sleeps);
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
@@ -190,8 +195,8 @@ describe('plugin log writer', () => {
     const dir = await fresh();
     const big = 'x'.repeat(3_900);
     const writers = Array.from({ length: 8 }, (_, w) => {
-      const queue = new PluginLogQueue(dir, 'p');
-      for (let n = 0; n < 80; n += 1) queue.add(levelRow({ plugin: 'p', level: 'info', event: `w${w}-${n}`, msg: big, where: 'test' }, Date.parse('2026-12-01T10:00:00.000Z')));
+      const queue = new PluginLogQueue(dir, 'p', '1.2.3');
+      for (let n = 0; n < 80; n += 1) queue.add(levelRow({ plugin: 'p', version: '1.2.3', level: 'info', event: `w${w}-${n}`, msg: big, where: 'test' }, Date.parse('2026-12-01T10:00:00.000Z')));
       return queue;
     });
     const results = await Promise.all(writers.map((queue) => queue.flush(nodeIo())));
@@ -219,7 +224,7 @@ describe('plugin log writer', () => {
     const sleep = await fakeSleep(`/bin/rm -f '${lock}'`);
     await writeFile(join(sleep.bin, 'wc'), await readFile(join(bin, 'wc'), 'utf8'));
     await chmod(join(sleep.bin, 'wc'), 0o755);
-    const out = await nodeIo({ path: sleep.bin }).run(appendArgv(dir, 'p', { epoch: nowEpoch(), id: 'b1', over: ['info.jsonl'] }, [row('one'), row('two')]), '/');
+    const out = await nodeIo({ path: sleep.bin }).run(appendArgv(dir, 'p', '1.2.3', { epoch: nowEpoch(), id: 'b1', over: ['info.jsonl'] }, [row('one'), row('two')]), '/');
     expect([out.exitCode, out.stderr]).toEqual([0, '']);
     expect(await sleep.slept()).toBe(1);
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['zero', 'one', 'two']);
@@ -234,7 +239,7 @@ describe('plugin log writer', () => {
     const sleep = await fakeSleep(':');
     await writeFile(join(sleep.bin, 'wc'), `#!/bin/sh\nprintf '%s %s b9\\n' ${process.pid} ${nowEpoch()} > '${lock}'\nexec /usr/bin/wc "$@"\n`);
     await chmod(join(sleep.bin, 'wc'), 0o755);
-    const out = await nodeIo({ path: sleep.bin }).run(appendArgv(dir, 'p', { epoch: nowEpoch(), id: 'b1', over: ['info.jsonl'] }, [row('one'), row('two')]), '/');
+    const out = await nodeIo({ path: sleep.bin }).run(appendArgv(dir, 'p', '1.2.3', { epoch: nowEpoch(), id: 'b1', over: ['info.jsonl'] }, [row('one'), row('two')]), '/');
     expect([out.exitCode, out.stderr]).toEqual([0, '']);
     expect(await sleep.slept()).toBe(200);
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['zero', 'one', 'two']);
@@ -246,7 +251,7 @@ describe('plugin log writer', () => {
     const bin = await fresh();
     await writeFile(join(bin, 'mv'), '#!/bin/sh\necho "mv: cannot stat" >&2\nexit 1\n');
     await chmod(join(bin, 'mv'), 0o755);
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     expect(await queue.flush(nodeIo({ path: bin }))).toEqual({ held: 0, lost: 0 });
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
   });
@@ -257,7 +262,7 @@ describe('plugin log writer', () => {
     await writeFile(lock, `${process.pid} ${nowEpoch() - 30} b0\n`);
     // The holder releases while the writer waits.
     const sleep = await fakeSleep(`/bin/rm -f '${lock}'`);
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 0, lost: 0 });
     expect(await sleep.slept()).toBe(1);
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
@@ -267,7 +272,7 @@ describe('plugin log writer', () => {
     const dir = await fresh();
     await writeFile(join(dir, '.lock'), `${process.pid} ${nowEpoch()} b0\n`);
     const sleep = await fakeSleep(':');
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 1, lost: 0, error: `${dir}/.lock: lock held by another writer` });
     expect(await sleep.slept()).toBe(200);
   });
@@ -277,7 +282,7 @@ describe('plugin log writer', () => {
     const dead = await deadPid();
     await mkdir(join(dir, '.lock')); await writeFile(join(dir, '.lock/pid'), `${dead} ${nowEpoch()}\n`);
     await mkdir(join(dir, `.lock.${dead}`)); await mkdir(join(dir, `.lock.dead.${dead}`));
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     expect(await queue.flush(nodeIo())).toEqual({ held: 0, lost: 0 });
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
     expect((await readdir(dir)).sort()).toEqual(['.lock.released', 'info.jsonl']);
@@ -287,7 +292,7 @@ describe('plugin log writer', () => {
     const dir = await fresh();
     await mkdir(join(dir, '.lock')); await writeFile(join(dir, '.lock/pid'), `${process.pid} ${nowEpoch()}\n`);
     const sleep = await fakeSleep(`/bin/rm -rf '${join(dir, '.lock')}'`);
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 0, lost: 0 });
     expect(await sleep.slept()).toBe(1);
   });
@@ -302,7 +307,7 @@ describe('plugin log writer', () => {
     await writeFile(join(dir, `.lock/pid.claim.${nowEpoch() - age}.${await claimer()}`), `${process.pid} ${nowEpoch()}\n`);
     // The claimer finishes at the 25th wait round, past the 20 rounds an empty lock is given.
     const sleep = await fakeSleep(`[ "$(wc -c < "\${0%/*}/calls")" -lt 25 ] || /bin/rm -rf '${join(dir, '.lock')}'`);
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one'));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
     expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 0, lost: 0 });
     expect(await sleep.slept()).toBe(sleeps);
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
@@ -317,7 +322,7 @@ describe('plugin log writer', () => {
 
   it('a timeout never shows; three non-abort failures in a row show one line; a success re-arms it', async () => {
     const dir = await fresh();
-    const queue = new PluginLogQueue(dir, 'p');
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3');
     const failing = (cause: string): PluginLogIo => ({ ...nodeIo(), run: async () => { throw new Error(cause); } });
     const results = [];
     for (const cause of [TIMEOUT, 'spawn denied', TIMEOUT, 'spawn denied', TIMEOUT, 'spawn denied', 'spawn denied']) { queue.add(row('r')); results.push(await queue.flush(failing(cause))); }
@@ -338,12 +343,13 @@ describe('plugin log writer', () => {
 
   it('rows dropped past the hold show at once, and the next write counts them', async () => {
     const dir = await fresh();
-    const queue = new PluginLogQueue(dir, 'p');
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3');
     for (let at = 0; at < PLUGIN_LOG_HOLD_ROWS + 2; at += 1) queue.add(row('r'));
     const out = await queue.flush({ ...nodeIo(), run: async () => { throw new Error(TIMEOUT); } });
     expect(out).toEqual({ held: PLUGIN_LOG_HOLD_ROWS, lost: 0, screen: `p: plugin log ${dir} failed: ${TIMEOUT}; 2 unwritten rows were dropped past the ${PLUGIN_LOG_HOLD_ROWS}-row hold, ${PLUGIN_LOG_HOLD_ROWS} kept for the next write` });
     expect(await queue.flush(nodeIo())).toEqual({ held: 0, lost: 2 });
     expect(await lines(join(dir, 'errors.jsonl'))).toEqual(['plugin-log-rows-dropped']);
+    expect(JSON.parse(await readFile(join(dir, 'errors.jsonl'), 'utf8')).version).toBe('1.2.3');
   });
 
   it.each([
@@ -355,10 +361,10 @@ describe('plugin log writer', () => {
     const file = `${level}.jsonl`;
     await writeFile(join(dir, file), ''); await truncate(join(dir, file), size);
     await writeFile(join(dir, `${file}.1`), 'gen1\n');
-    const queue = new PluginLogQueue(dir, 'p'); queue.add(row('one', level));
+    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one', level));
     expect(await queue.flush(nodeIo())).toEqual({ held: 0, lost: 0 });
     const names = (await readdir(dir)).filter((name) => name !== '.lock.released').sort();
-    const capRow = (rowLevel: string) => ({ ts: '2026-12-01T10:00:00.000Z', plugin: 'p', level: rowLevel, event: 'log-capped', msg: `level file exceeded ${PLUGIN_LOG_CAP_BYTES} bytes; moved aside`, where: 'src/plugin-log.ts#APPEND_SCRIPT', session: 's1', detail: { file } });
+    const capRow = (rowLevel: string) => ({ ts: '2026-12-01T10:00:00.000Z', plugin: 'p', version: '1.2.3', level: rowLevel, event: 'log-capped', msg: `level file exceeded ${PLUGIN_LOG_CAP_BYTES} bytes; moved aside`, where: 'src/plugin-log.ts#APPEND_SCRIPT', session: 's1', detail: { file } });
     if (moved) {
       expect((await stat(join(dir, `${file}.1`))).size).toBe(size);
       expect(await readFile(join(dir, `${file}.2`), 'utf8')).toBe('gen1\n');

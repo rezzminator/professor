@@ -187,7 +187,7 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
       await fire('session.end', {}, async () => ({}));
       return runs.flatMap((argv) => {
         const out: Array<{ file: string; dir: string; row: Record<string, any> }> = [];
-        for (let i = 9; i < argv.length; i += 2) out.push({ dir: argv[4]!, file: argv[i]!, row: JSON.parse(argv[i + 1]!) });
+        for (let i = 10; i < argv.length; i += 2) out.push({ dir: argv[4]!, file: argv[i]!, row: JSON.parse(argv[i + 1]!) });
         return out;
       });
     },

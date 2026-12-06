@@ -1,5 +1,5 @@
 import { describe as suite, expect, it } from 'vitest';
-import { readSignal, reloadAction, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
+import { readSignal, reloadAction, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
 
 suite('reload signal file', () => {
   it.each([
@@ -129,5 +129,31 @@ suite('reload action', () => {
     const watch = new ReloadWatch(1000);
     for (const view of views) watch.seen(view);
     expect(watch.isOffFoot()).toBe(offFoot);
+  });
+});
+
+suite('reloadOutgrown', () => {
+  const need = (range: string) => ({ plugin: 'professor', version: '0.2.2', range });
+  it.each([
+    ['one below the minimum', '2.1.334', '>=2.1.335', true],
+    ['at the minimum', '2.1.335', '>=2.1.335', false],
+    ['one above the minimum', '2.1.336', '>=2.1.335', false],
+    ['a lower minor', '2.0.999', '>=2.1.335', true],
+    ['a higher major', '3.0.0', '>=2.1.335', false],
+    ['numeric, not text, per segment', '2.1.99', '>=2.1.335', true],
+    ['a dev build below', '2.1.334-dev', '>=2.1.335', true],
+    ['a dev build at the minimum', '2.1.335-dev', '>=2.1.335', false],
+    ['a range form it cannot read', '2.1.1', '^2.1.335', false],
+    ['a bare version range', '2.1.1', '2.1.335', false],
+    ['an unparseable build', 'next', '>=2.1.335', false],
+    ['no build', undefined, '>=2.1.335', false],
+  ])('%s: build %s against %s blocks %s', (_name, base, range, blocked) => {
+    expect(reloadOutgrown(base, [need(range)])).toEqual(blocked ? [need(range)] : []);
+  });
+
+  it('names only the plugins whose minimum is above the build', () => {
+    const old = { plugin: 'a', version: '1.0.0', range: '>=2.1.331' };
+    const high = { plugin: 'b', version: '2.0.0', range: '>=2.1.400' };
+    expect(reloadOutgrown('2.1.335', [old, high])).toEqual([high]);
   });
 });

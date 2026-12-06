@@ -4,7 +4,7 @@ import { AgentTypes } from '../src/agent-types';
 import { createLimit, inOrder, type Limit, type Rows } from '../src/bounded-calls';
 import { VERSION } from '../src/version';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
-import { boxAction, readSignal, reloadAction, reloadActivityKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_FILL_TEXT, RELOAD_POLL_MS, RELOAD_TOOL, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../src/reload';
+import { boxAction, readSignal, reloadAction, reloadActivityKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_FILL_TEXT, RELOAD_POLL_MS, RELOAD_TOOL, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText, type EngineNeed } from '../src/reload';
 import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
 import { readDefinition, SETS, type SetName } from '../src/visibility-frontmatter';
 import { filterDeferredTools, filterEntries, filterMcpInstructions } from '../src/visibility-listings';
@@ -352,15 +352,20 @@ async function pluginRoots($: EngineInterface, cache: Cache, config: string): Pr
   return roots;
 }
 
+// The user config dir: $CLAUDE_CONFIG_DIR, else ~/.claude; undefined when neither is set.
+async function userConfigDir($: EngineInterface, home: string | undefined): Promise<string | undefined> {
+  const config = await $.env.get('CLAUDE_CONFIG_DIR');
+  return config !== undefined && config !== '' ? config : home !== undefined && home !== '' ? `${home}/.claude` : undefined;
+}
+
 // The plugin tier (each enabled plugin's agents, commands and skills as `plugin:name`), the user tier ($CLAUDE_CONFIG_DIR, else ~/.claude), then each project tier
 // from below the home directory (else the filesystem root) down to the session
 // root: the nearest definition of a name wins, and a nearer scope file's key
 // replaces a farther one's.
 async function loadPolicy($: EngineInterface, cache: Cache): Promise<Policy> {
-  const config = await $.env.get('CLAUDE_CONFIG_DIR');
   const home = await $.env.get('HOME');
   const tiers: string[] = [];
-  const user = config !== undefined && config !== '' ? config : home !== undefined && home !== '' ? `${home}/.claude` : undefined;
+  const user = await userConfigDir($, home);
   if (user !== undefined) tiers.push(user);
   else plog($, cache, 'error', 'user-tier-skipped', `${PLUGIN}: neither CLAUDE_CONFIG_DIR nor HOME is set; user definitions and scope file are not read`, 'loadPolicy');
   for (const dir of ancestorDirs(await $.session.root(), home)) tiers.push(claudeDir(dir));
@@ -584,6 +589,40 @@ async function fillIdleChat($: EngineInterface, cache: Cache): Promise<void> {
   }
 }
 
+// Whether a due reload would load plugin code this chat's Claude Code build cannot: the build against each enabled plugin's
+// manifest minimum. Said once on screen and in a warning row; a build or manifest that cannot be read is a debug row, and the
+// reload goes on (cannot tell is not too old).
+async function reloadOutgrownChat($: EngineInterface, cache: Cache): Promise<boolean> {
+  try {
+    const version = await $.session.version();
+    const build = version.base ?? version.version;
+    const home = await $.env.get('HOME');
+    const user = await userConfigDir($, home);
+    const needs: EngineNeed[] = [];
+    if (user === undefined) plog($, cache, 'debug', 'reload-manifest-unread', `${PLUGIN}: neither CLAUDE_CONFIG_DIR nor HOME is set; no plugin is checked against this build`, 'reloadOutgrownChat');
+    for (const { plugin, root } of user === undefined ? [] : await pluginRoots($, cache, user)) {
+      const path = `${root}/.claude-plugin/plugin.json`;
+      try {
+        const manifest = JSON.parse(await $.fs.read(path)) as { version?: unknown; engines?: Record<string, unknown> };
+        const range = manifest.engines?.['claude-code'];
+        if (typeof range === 'string') needs.push({ plugin, version: typeof manifest.version === 'string' ? manifest.version : '', range });
+      } catch (error) {
+        plog($, cache, 'debug', 'reload-manifest-unread', `${PLUGIN}: reading ${path} failed: ${message(error)}; plugin ${plugin} is not checked against this build`, 'reloadOutgrownChat', { error: message(error), path });
+      }
+    }
+    const outgrown = reloadOutgrown(build, needs);
+    if (outgrown.length === 0) return false;
+    const list = outgrown.map((need) => `${need.plugin}${need.version === '' ? '' : ` ${need.version}`} needs ${need.range}`).join(', ');
+    const line = `not reloaded — this chat runs Claude Code ${build} and ${list}; it keeps the plugins it has loaded. Restart this chat to load them.`;
+    plog($, cache, 'warning', 'reload-outgrown', `${PLUGIN}: ${line}`, 'reloadOutgrownChat', { build, plugins: outgrown });
+    showOnScreen($, cache, line, 'reloadOutgrownChat', 'reload-outgrown');
+    return true;
+  } catch (error) {
+    plog($, cache, 'debug', 'reload-build-unread', `${PLUGIN}: reading the Claude Code build failed: ${message(error)}; the reload goes on`, 'reloadOutgrownChat', { error: message(error) });
+    return false;
+  }
+}
+
 // The session's last activity, kept in the store so a plugin reload and a restart keep it.
 async function noteActivity($: EngineInterface, cache: Cache): Promise<void> {
   const at = Date.now();
@@ -639,7 +678,9 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
   const at = signal !== undefined && 'at' in signal ? signal.at : undefined;
   const cause = cache.reload.watch.take(at);
   const action = cause === undefined ? undefined : reloadAction(cause, await chatBusy($), cache.reload.watch.isIdle(Date.now()), cache.reload.watch.isOffFoot());
-  if (action === 'box') {
+  if (cause !== undefined && action !== 'hold' && (await reloadOutgrownChat($, cache))) {
+    // The signal counts as taken: no retry every tick.
+  } else if (action === 'box') {
     await fillIdleChat($, cache);
   } else if (action === 'hold') {
     cache.reload.watch.giveBack();

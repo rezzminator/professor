@@ -35,7 +35,7 @@ const DEFERRED = ['The following deferred tools are now available via ToolSearch
 const TOOLS = ['Bash', 'Read', 'WebFetch', 'mcp__harvester__search_web', 'mcp__harvester__read', 'mcp__chat__ls', 'mcp__chat__call', 'mcp__docs__read', 'mcp__my__srv__read'];
 const RAN = { result: 'ran', text: 'ran' };
 
-type Options = { latency?: number; failReads?: string[]; env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; store?: Map<string, unknown>; busy?: boolean; box?: string; failFill?: boolean; unfilled?: boolean; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
+type Options = { latency?: number; failReads?: string[]; env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; store?: Map<string, unknown>; busy?: boolean; build?: string | null; box?: string; failFill?: boolean; unfilled?: boolean; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
 
 function engine(files: Record<string, string>, options: Options = {}) {
   const hooks = new Map<string, Hook>();
@@ -69,7 +69,7 @@ function engine(files: Record<string, string>, options: Options = {}) {
   const under = (path: string) => Object.keys(files).filter((f) => f.startsWith(`${path}/`));
   const $ = {
     env: { get: async (name: string) => { if (options.failEnv || name === options.failEnvName) throw new Error('env unreadable'); return (options.env ?? { HOME })[name]; } },
-    session: { root: async () => { if (options.holdRoot) await options.holdRoot; if (options.failRoot) throw new Error('policy root unreadable'); return options.root ?? ROOT; }, id: async () => { if (options.failSessionId) throw new Error('session id unreadable'); return '5f0c2a'; }, info: async () => ({ state: { status: options.busy ? 'busy' : 'idle' } }) },
+    session: { root: async () => { if (options.holdRoot) await options.holdRoot; if (options.failRoot) throw new Error('policy root unreadable'); return options.root ?? ROOT; }, version: async () => { if (options.build === null) throw new Error('session.version is not a function'); return { base: options.build ?? '2.1.340', version: `${options.build ?? '2.1.340'}-dev` }; }, id: async () => { if (options.failSessionId) throw new Error('session id unreadable'); return '5f0c2a'; }, info: async () => ({ state: { status: options.busy ? 'busy' : 'idle' } }) },
     store: { get: async (key: string) => stored.get(key), set: async (key: string, value: unknown) => { stored.set(key, value); return { isSet: true, version: 1 }; }, keys: async () => [...stored.keys()], delete: async (key: string) => { stored.delete(key); } },
     prompt: { read: async () => ({ text: options.box ?? '', cursor: 0 }), fill: async (input: unknown) => { fills.push(input); if (options.failFill) throw new Error('fill refused'); return { isFilled: !options.unfilled }; } },
     clock: { now: async () => { if (options.failClock) throw new Error('clock unreadable'); return 1791991231123; }, after: (_ms: number, fn: () => void) => { timers.push(fn); return { cancel: () => {} }; }, sleep: (ms: number) => new Promise<void>((resolve, reject) => { sleeps.push({ ms, resolve, reject }); asleep(); }) },
@@ -1329,7 +1329,7 @@ suite('reload', () => {
     expect(run.registered()[0]).toEqual({
       name: 'reload_plugins',
       description:
-        'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
+        'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text; a chat whose Claude Code build is older than a plugin\'s stated minimum is not reloaded and says so on screen. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
       inputSchema: { type: 'object', properties: { scope: { type: 'string', enum: ['all', 'self'], description: 'Who reloads: `all` when left out.' } } },
     });
     expect(run.registered()).toHaveLength(2);
@@ -1574,10 +1574,10 @@ suite('reload', () => {
     const events = async (dir: string, level: 'debug' | 'info') => (await logRows(join(dir, 'professor'), level)).map((row) => [row.event, row.msg]);
 
     // The chat loads at T0, may submit at `submitAt`, and meets a signal sent at `now`.
-    const meet = async (opts: Options & { submitAt?: number; now: number; ticks?: number; view?: unknown }) => {
+    const meet = async (opts: Options & { submitAt?: number; now: number; ticks?: number; view?: unknown; seed?: Record<string, string> }) => {
       const dir = await logTemp();
-      const { submitAt, now, ticks = 2, view, ...engineOptions } = opts;
-      const files: Record<string, string> = {};
+      const { submitAt, now, ticks = 2, view, seed = {}, ...engineOptions } = opts;
+      const files: Record<string, string> = { ...seed };
       const run = engine(files, { env: { HOME, PLUGIN_LOG_DIR: dir }, runProcess: realProcess, ...engineOptions });
       await run.startSession();
       if (view !== undefined) await run.band(view);
@@ -1641,6 +1641,55 @@ suite('reload', () => {
     ])('a fill that fails (%j) is one debug row and no retry', async (failure, row) => {
       const { run, dir } = await meet({ now: T0 + 6 * HOUR, ticks: 3, ...failure });
       expect([run.commands(), run.fills(), await events(dir, 'debug'), run.logs]).toEqual([[], FILL, [row], []]);
+    });
+
+    suite('a build older than a plugin minimum', () => {
+      const CFG = '/cfg';
+      const manifest = (range: string | undefined) => JSON.stringify({ name: 'professor', version: '0.2.2', ...(range === undefined ? {} : { engines: { 'claude-code': range } }) });
+      const seed = (range: string | undefined): Record<string, string> => ({
+        [`${CFG}/settings.json`]: JSON.stringify({ enabledPlugins: { 'professor@professor': true } }),
+        [`${CFG}/plugins/known_marketplaces.json`]: JSON.stringify({ professor: { source: { source: 'directory', path: '/market' }, installLocation: '/market' } }),
+        '/market/.claude-plugin/marketplace.json': JSON.stringify({ plugins: [{ name: 'professor', source: './plugins/professor' }] }),
+        '/market/plugins/professor/.claude-plugin/plugin.json': manifest(range),
+      });
+      const env = (dir: string) => ({ HOME, CLAUDE_CONFIG_DIR: CFG, PLUGIN_LOG_DIR: dir });
+      const LINE = 'professor: not reloaded — this chat runs Claude Code 2.1.334 and professor 0.2.2 needs >=2.1.335; it keeps the plugins it has loaded. Restart this chat to load them.';
+
+      it.each([
+        ['busy chat (command path)', { busy: true }, { busy: true }],
+        ['idle chat (box path)', { now: T0 + 6 * HOUR }, { now: T0 + 6 * HOUR }],
+      ])('reloads nothing and types nothing on a %s, writes one warning row and one screen line, and asks again never', async (_name, _a, extra) => {
+        const dir = await logTemp();
+        const { run } = await meet({ now: T0 + 1000, ticks: 3, ...extra, env: env(dir), build: '2.1.334', seed: seed('>=2.1.335'), runProcess: realProcess });
+        expect([run.commands(), run.fills(), run.logs]).toEqual([[], [], [LINE]]);
+        expect((await logRows(join(dir, 'professor'), 'warnings')).map((row) => [row.event, row.detail])).toEqual([
+          ['reload-outgrown', { build: '2.1.334', plugins: [{ plugin: 'professor', version: '0.2.2', range: '>=2.1.335' }] }],
+        ]);
+      });
+
+      it('checks nothing while the reload is held off the transcript foot', async () => {
+        const dir = await logTemp();
+        const { run } = await meet({ now: T0 + 1000, busy: true, view: { isScrolledBack: true }, env: env(dir), build: '2.1.334', seed: seed('>=2.1.335'), runProcess: realProcess });
+        expect([run.commands(), run.fills(), run.logs, await logRows(join(dir, 'professor'), 'warnings')]).toEqual([[], [], [], []]);
+      });
+
+      it.each([
+        ['at the minimum', '2.1.335', '>=2.1.335'],
+        ['above it', '2.1.336', '>=2.1.335'],
+        ['a dev build at the minimum', '2.1.335-dev', '>=2.1.335'],
+        ['a range form it cannot read', '2.1.331', '^2.1.335'],
+        ['a manifest with no engines', '2.1.331', undefined],
+      ])('reloads as before on %s', async (_name, build, range) => {
+        const dir = await logTemp();
+        const { run } = await meet({ now: T0 + 1000, env: env(dir), build, seed: seed(range), runProcess: realProcess });
+        expect([run.commands(), run.fills(), run.logs, await logRows(join(dir, 'professor'), 'warnings')]).toEqual([[RELOAD], [], [], []]);
+      });
+
+      it('reloads as before, with one debug row, when the build cannot be read', async () => {
+        const dir = await logTemp();
+        const { run } = await meet({ now: T0 + 1000, env: env(dir), build: null, seed: seed('>=2.1.335'), runProcess: realProcess });
+        expect([run.commands(), run.logs, (await logRows(join(dir, 'professor'), 'debug')).map((row) => row.event)]).toEqual([[RELOAD], [], ['reload-build-unread']]);
+      });
     });
 
     it('reloads a chat that is working, however long since its last activity', async () => {

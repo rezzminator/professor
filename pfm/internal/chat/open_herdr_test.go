@@ -71,6 +71,12 @@ func nativeChatSocketPlaced(
 				defer func() { _ = conn.Close() }()
 				var req nativeChatRequest
 				if err := json.NewDecoder(conn).Decode(&req); err != nil {
+					// A client whose deadline passed before its write hangs up
+					// unheard, as against a real Herdr; the test's own log
+					// assertions judge that call.
+					if errors.Is(err, io.EOF) {
+						return
+					}
 					t.Errorf("decode native request: %v", err)
 					return
 				}

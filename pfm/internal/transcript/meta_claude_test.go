@@ -107,6 +107,7 @@ func TestReadMetaClaudeCompactBoundaryOrdering(t *testing.T) {
 		wantTokens    int64
 		wantCompacted bool
 		wantPost      int64
+		wantModel     string
 	}{
 		{
 			name: "boundary after usage marks stale occupancy",
@@ -158,6 +159,11 @@ func TestReadMetaClaudeCompactBoundaryOrdering(t *testing.T) {
 			wantPost:      2336,
 		},
 		{
+			name:      "a first reply with an empty usage still names the model",
+			lines:     `{"type":"assistant","message":{"model":"claude-opus-5","usage":{}}}`,
+			wantModel: "claude-opus-5",
+		},
+		{
 			name: "next reply after the replay clears compact state",
 			lines: `{"type":"assistant","message":{"id":"msg_reply","model":"claude-opus-5-5","usage":{"input_tokens":2,"cache_read_input_tokens":134001,"cache_creation_input_tokens":1073,"output_tokens":588}}}
 {"type":"system","subtype":"compact_boundary","compactMetadata":{"postTokens":2336}}
@@ -175,13 +181,15 @@ func TestReadMetaClaudeCompactBoundaryOrdering(t *testing.T) {
 			}
 			if meta.ContextTokens != test.wantTokens ||
 				meta.CompactedAfterUsage != test.wantCompacted ||
-				meta.PostCompactTokens != test.wantPost {
+				meta.PostCompactTokens != test.wantPost ||
+				(test.wantModel != "" && meta.Model != test.wantModel) {
 				t.Fatalf(
-					"meta = %#v, want tokens=%d compacted=%t post=%d",
+					"meta = %#v, want tokens=%d compacted=%t post=%d model=%q",
 					meta,
 					test.wantTokens,
 					test.wantCompacted,
 					test.wantPost,
+					test.wantModel,
 				)
 			}
 		})

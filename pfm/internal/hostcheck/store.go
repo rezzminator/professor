@@ -207,84 +207,6 @@ func storeIdentity(env Env) ([]Row, error) {
 	return rows, nil
 }
 
-// strayStateEntries are the Claude state files a launch with the wrong config
-// dir writes: their rows name when the file was born.
-var strayStateEntries = []string{".claude.json", ".claude.json.backup", "backups"}
-
-// strayBirth names when a stray Claude state file was born: its mtime and the
-// firstStartTime it records, or for a dir (backups) its newest file's. A value
-// it cannot read says why, never blank.
-func strayBirth(path string, info os.FileInfo) string {
-	if !info.IsDir() {
-		return fileBirth(path, info)
-	}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return "contents unreadable: " + err.Error()
-	}
-	var newest os.FileInfo
-	for _, entry := range entries {
-		entryInfo, err := entry.Info()
-		if err != nil {
-			return "contents unreadable: " + err.Error()
-		}
-		if entryInfo.Mode().IsRegular() && (newest == nil || entryInfo.ModTime().After(newest.ModTime())) {
-			newest = entryInfo
-		}
-	}
-	if newest == nil {
-		return "holds no file"
-	}
-	return "newest " + newest.Name() + ": " + fileBirth(filepath.Join(path, newest.Name()), newest)
-}
-
-func fileBirth(path string, info os.FileInfo) string {
-	return "mtime " + info.ModTime().UTC().Format(time.RFC3339) + ", firstStartTime " + firstStartTime(path)
-}
-
-// firstStartTime is the firstStartTime Claude recorded in a state file, or
-// why there is none to show.
-func firstStartTime(path string) string {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "unreadable: " + err.Error()
-	}
-	var document map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &document); err != nil {
-		return "unreadable: not JSON (" + err.Error() + ")"
-	}
-	value, found := document["firstStartTime"]
-	if !found {
-		return "absent"
-	}
-	var text string
-	if err := json.Unmarshal(value, &text); err != nil {
-		return "not a string: " + string(value)
-	}
-	return text
-}
-
-// strayAsideDir is the timestamped directory one doctor run's move-aside
-// fixes file stray Claude state under, each at its path below home: nothing
-// is deleted, and the operator compares or restores it from there.
-func strayAsideDir(env Env) string {
-	return filepath.Join(
-		env.Home, ".local", "state", "pfm", "stray-claude-state", env.Now.UTC().Format("20060102-150405"),
-	)
-}
-
-// moveAsideFix moves path into the run's aside dir, refusing to land on
-// anything already there.
-func moveAsideFix(env Env, path string) string {
-	relative, err := filepath.Rel(env.Home, path)
-	if err != nil || strings.HasPrefix(relative, "..") {
-		relative = strings.TrimPrefix(filepath.Clean(path), string(filepath.Separator))
-	}
-	target := filepath.Join(strayAsideDir(env), relative)
-	return "mkdir -m 700 -p " + filepath.Dir(target) + " && [ ! -e " + target + " ] && mv " + path + " " + target +
-		"  # moved aside, never deleted"
-}
-
 func homeStateFile(env Env) ([]Row, error) {
 	var rows []Row
 	path := filepath.Join(env.Home, ".claude.json")
@@ -381,8 +303,34 @@ func accountEntryReal(env Env) ([]Row, error) {
 				},
 			)
 		}
+		// The history fix relinks before it merges, so a failed merge clears the
+		// row above: the kept-aside copy keeps the block standing until merged.
+		aside := filepath.Join(account.ConfigDir, "history.jsonl"+historyAsideSuffix)
+		if inspectPath(&rows, accountEntryRealCheckID, aside) != nil {
+			rows = append(rows, Row{
+				Block,
+				accountEntryRealCheckID,
+				aside,
+				"history.jsonl" + historyAsideSuffix +
+					" is account history a relink kept aside; it is not yet merged into the store",
+				historyMergeFix(filepath.Join(env.Store, "history.jsonl"), aside) +
+					"  # merged in by timestamp, each entry once",
+			})
+		}
 	}
 	return rows, nil
+}
+
+// historyAsideSuffix names the account history the history.jsonl fix keeps
+// aside, by hard link, until its merge into the store succeeds.
+const historyAsideSuffix = ".aside"
+
+// historyMergeFix merges the history at source into the store's target, each
+// entry once and in timestamp order, then deletes source. touch first: a store
+// without a history yet would fail the jq read and leave source unmerged.
+func historyMergeFix(target, source string) string {
+	return "touch " + target + " && jq -c -s 'unique_by(tojson) | sort_by(.timestamp)[]' " + target + " " + source +
+		" > " + target + ".new && mv " + target + ".new " + target + " && rm " + source
 }
 
 // sharedEntryFix is one shell line per entry: its delete is the last link of
@@ -411,8 +359,12 @@ func sharedEntryFix(store, path, name string) string {
 			target + " 2>&1 | grep -v '^Only in " + target + "' && rm -r " + path +
 			"  # union into the store; stops while a file differs"
 	case "history.jsonl":
-		return "jq -c -s 'sort_by(.timestamp)[]' " + target + " " + path + " > " + target + ".new && mv " +
-			target + ".new " + target + " && rm " + path + "  # interleaved by timestamp"
+		// A running chat recreates a missing file at once: a hard link keeps the real
+		// file aside, a rename swaps the link in, and only then is the copy merged.
+		// A merge that fails leaves {path}.aside, which accountEntryReal blocks on.
+		return "ln " + path + " " + path + historyAsideSuffix + " && ln -s " + target + " " + path + ".link && mv -f " +
+			path + ".link " + path + " && " + historyMergeFix(target, path+historyAsideSuffix) +
+			"  # relinked to the store, then merged in by timestamp, each entry once"
 	case "plugins":
 		return "rm -r " + path + "  # the store keeps its copy (reinstallable)"
 	case "settings.json":

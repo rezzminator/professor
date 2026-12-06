@@ -65,4 +65,6 @@ Discard work that is not yours to discard (`reset --hard`, `clean -f`, `checkout
 
 ## Return
 
+No background shell outlives your return: wait for CI or a run in the foreground (`gh pr checks --required --watch`, `gh run watch {id} --exit-status`) inside the Bash tool's timeout, re-run when it times out; stop any background shell you started before returning; a wait loop never tests `pgrep -f` on a string its own command line contains.
+
 The phase, each ref or path you changed with its verified sha, and `git status --short --branch` after. A refusal names the check that stopped you and the one decision that would unblock it.

@@ -51,7 +51,8 @@ func applyClaudeMeta(meta *Meta, state *metaScanState, parsed *metaRecord) {
 		return
 	}
 	topZero, messageZero := zeroUsage(parsed.Usage), zeroUsage(parsed.Message.Usage)
-	if (topZero || messageZero) && (topZero || len(parsed.Usage) == 0) && (messageZero || len(parsed.Message.Usage) == 0) {
+	if (topZero || messageZero) && (topZero || len(parsed.Usage) == 0) &&
+		(messageZero || len(parsed.Message.Usage) == 0) {
 		return
 	}
 	// "<synthetic>" is the harness's own marker on records it wrote itself
@@ -90,24 +91,25 @@ func zeroUsage(raw json.RawMessage) bool {
 	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil {
 		return false
 	}
-	return fields.Input <= 0 && fields.Read <= 0 && fields.Created <= 0 && fields.Output <= 0 && len(fields.Iterations) == 0
+	return fields.Input <= 0 && fields.Read <= 0 && fields.Created <= 0 && fields.Output <= 0 &&
+		len(fields.Iterations) == 0
 }
 
-// usableContext distinguishes an explicitly empty prompt from output-only,
-// synthetic or absent usage. Iteration selection remains pricing's contract.
+// usableContext is the context a usage block measured, known only when it is
+// above zero. Every request Claude answers carries at least its system prompt,
+// so a zero context is never a measurement, whatever wrote the record: a reply
+// replayed after a compaction, a turn a plugin hook answered, an output-only or
+// advisor-only block, or a shape Claude Code has yet to invent. The previous
+// measurement stands instead. Iteration selection remains pricing's contract.
 func usableContext(raw json.RawMessage) (int64, bool) {
-	if zeroUsage(raw) {
-		return 0, false
-	}
 	var usage pricing.UsageBlock
-	if json.Unmarshal(raw, &usage) != nil {
+	if len(raw) == 0 || json.Unmarshal(raw, &usage) != nil {
 		return 0, false
 	}
 	var fields struct {
-		Input      *int64            `json:"input_tokens"`
-		Read       *int64            `json:"cache_read_input_tokens"`
-		Created    *int64            `json:"cache_creation_input_tokens"`
-		Iterations []json.RawMessage `json:"iterations"`
+		Input   *int64 `json:"input_tokens"`
+		Read    *int64 `json:"cache_read_input_tokens"`
+		Created *int64 `json:"cache_creation_input_tokens"`
 	}
 	if json.Unmarshal(raw, &fields) != nil {
 		return 0, false
@@ -117,12 +119,8 @@ func usableContext(raw json.RawMessage) (int64, bool) {
 			return 0, false
 		}
 	}
-	if contextOf(usage) > 0 {
-		return contextOf(usage), true
+	if used := contextOf(usage); used > 0 {
+		return used, true
 	}
-	// Advisor-only iterations describe another model, not an empty executor prompt.
-	if len(fields.Iterations) > 0 && len(usage.Requests()) == 0 {
-		return 0, false
-	}
-	return 0, fields.Input != nil || fields.Read != nil || fields.Created != nil
+	return 0, false
 }

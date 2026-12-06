@@ -432,8 +432,35 @@ func TestMetaUsagePresenceDoesNotManufactureZero(t *testing.T) {
 	)); used != 0 || known {
 		t.Fatalf("advisor-only response became executor occupancy: %d/%v", used, known)
 	}
-	if used, known := usableContext([]byte(`{"input_tokens":0}`)); used != 0 || known {
-		t.Fatalf("all-zero usage became a measurement: %d/%v", used, known)
+	for _, raw := range []string{
+		`{"input_tokens":0}`,
+		`{"input_tokens":0,"output_tokens":12}`,
+		`{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":3}`,
+	} {
+		if used, known := usableContext([]byte(raw)); used != 0 || known {
+			t.Fatalf("zero-context usage %s became a measurement: %d/%v", raw, used, known)
+		}
+	}
+	// Whatever record carries it, a zero context leaves the last measurement standing.
+	for _, line := range []string{
+		`{"type":"assistant","message":{"id":"msg_hook_1","model":"claude-opus-5-5","usage":{"input_tokens":0,"output_tokens":40}}}`,
+		`{"type":"assistant","message":{"id":"msg_new","model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_read_input_tokens":0}}}`,
+	} {
+		meta := Meta{Model: "claude-opus-5-5", ContextTokens: 135076, ContextKnown: true}
+		state := metaScanState{claudeUsageSeen: true, claudeUsageID: "msg_real"}
+		applyMeta(&meta, &state, []byte(line), "cc")
+		if meta.ContextTokens != 135076 || !meta.ContextKnown {
+			t.Fatalf("zero-context record overwrote the measurement 135076: got %d/%v from %s",
+				meta.ContextTokens, meta.ContextKnown, line)
+		}
+	}
+	codex := Meta{ContextTokens: 500, ContextKnown: true}
+	var codexState metaScanState
+	applyMeta(&codex, &codexState, []byte(
+		`{"payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":0}}}}`,
+	), "cx")
+	if codex.ContextTokens != 500 || !codex.ContextKnown {
+		t.Fatalf("zero Codex total overwrote the measurement 500: got %d/%v", codex.ContextTokens, codex.ContextKnown)
 	}
 }
 

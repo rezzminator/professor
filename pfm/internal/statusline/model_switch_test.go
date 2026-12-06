@@ -176,7 +176,7 @@ func TestGaugeFollowsTheAnsweringModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := gauge()
-	const wantBefore = "🟢 ▱▱▱▱▱▱▱▱ ················ 0%      0/1.0M │ ⏳ 0s │ Σ $? · 200.0K in · 0 out · 0 tools"
+	const wantBefore = "🟢 ▱▱▱▱▱▱▱▱ ················ ?%      ?/1.0M │ ⏳ 0s │ Σ $? · 200.0K in · 0 out · 0 tools"
 	const wantAfter = "🟢 ▰▰▱▱▱▱▱▱ ··············· 20% 200.0K/1.0M │ ⏳ 0s │ Σ $? · 200.0K in · 0 out · 0 tools"
 	if before != wantBefore {
 		t.Errorf("gauge without the switch = %q, want %q", before, wantBefore)

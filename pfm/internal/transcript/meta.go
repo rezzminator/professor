@@ -220,8 +220,9 @@ func applyMeta(meta *Meta, state *metaScanState, line []byte, engine string) {
 			if info == nil {
 				return
 			}
+			// A zero total is no request's measurement: the previous one stands.
 			if info.LastTokenUsage != nil && info.LastTokenUsage.TotalTokens != nil &&
-				*info.LastTokenUsage.TotalTokens >= 0 {
+				*info.LastTokenUsage.TotalTokens > 0 {
 				meta.ContextTokens = *info.LastTokenUsage.TotalTokens
 				meta.ContextKnown = true
 			}

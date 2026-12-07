@@ -105,6 +105,9 @@
     "global/commands/design/codebase.md": {
       "curated": true
     },
+    "global/commands/design/ui-runbook.md": {
+      "curated": true
+    },
     "global/commands/law/markdown.md": {
       "curated": true
     },

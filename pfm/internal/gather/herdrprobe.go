@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -541,7 +542,7 @@ func HerdrSupervisorAbsent(proc ProcFS, seat fleetdb.Seat) (bool, error) {
 				if errors.Is(identityErr, fs.ErrNotExist) {
 					continue
 				}
-				if identityErr == nil && identity.EffectiveUID != uint32(os.Geteuid()) {
+				if identityErr == nil && !engineaccount.Owns(os.Geteuid(), int(identity.EffectiveUID)) {
 					continue
 				}
 				err = errors.Join(err, identityErr)

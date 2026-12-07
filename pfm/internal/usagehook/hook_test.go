@@ -5,16 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -716,6 +719,71 @@ func TestEvaluateAgesTheCacheByFetchedAtNotFileMtime(t *testing.T) {
 			}
 			if hits != testcase.wantHits {
 				t.Fatalf("provider requests=%d, want %d", hits, testcase.wantHits)
+			}
+		})
+	}
+}
+
+// TestCacheDirForFollowsTheEngineAccount: the usage cache directory is named
+// for the launching user from either side of an engine account; a third uid
+// keeps its own.
+func TestCacheDirForFollowsTheEngineAccount(t *testing.T) {
+	self := os.Getuid()
+	home := t.TempDir()
+	env := &paths.MapEnv{Values: map[string]string{paths.EnvHome: home}}
+	for _, test := range []struct {
+		name string
+		pair *engineaccount.Pair
+		uid  int
+	}{
+		{"setting empty", nil, self},
+		{"running as the account", &engineaccount.Pair{Account: engineaccount.Account{UID: self, GID: os.Getgid()}, LaunchUID: self + 5}, self + 5},
+		{"running as the launching user", &engineaccount.Pair{Account: engineaccount.Account{UID: self + 5, GID: os.Getgid()}, LaunchUID: self}, self},
+		{"running as a third uid", &engineaccount.Pair{Account: engineaccount.Account{UID: self + 5, GID: os.Getgid()}, LaunchUID: self + 6}, self},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Cleanup(engineaccount.Use(test.pair))
+			want := filepath.Join(home, "tmp", "cc-usage-"+strconv.Itoa(test.uid))
+			if got := CacheDirFor(env); got != want {
+				t.Errorf("CacheDirFor = %q; want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestCacheRecordRoundTripsThroughTheEngineAccountsGroup: under an engine
+// account the cache directory and record are the pair's (2770 and 0660 under
+// the account's group), and a record either of the pair wrote reads back.
+func TestCacheRecordRoundTripsThroughTheEngineAccountsGroup(t *testing.T) {
+	self := os.Getuid()
+	for _, test := range []struct {
+		name          string
+		pair          *engineaccount.Pair
+		dirMode, mode fs.FileMode
+	}{
+		{"setting empty", nil, fs.ModeDir | 0o700, 0o600},
+		{
+			"running as the launching user",
+			&engineaccount.Pair{Account: engineaccount.Account{UID: self + 5, GID: os.Getgid()}, LaunchUID: self},
+			fs.ModeDir | fs.ModeSetgid | 0o770, 0o660,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Cleanup(engineaccount.Use(test.pair))
+			path := filepath.Join(t.TempDir(), "cc-usage-pair", "account.json")
+			want := CacheRecord{ConfigDir: "/opt/fixture/home/.cc/1", Unchanged: 2}
+			if err := WriteCacheRecord(path, want); err != nil {
+				t.Fatalf("WriteCacheRecord(%s): %v", path, err)
+			}
+			got, err := ReadCacheRecord(path)
+			if err != nil || got.ConfigDir != want.ConfigDir || got.Unchanged != want.Unchanged {
+				t.Fatalf("ReadCacheRecord(%s) = %+v, %v; want %+v", path, got, err, want)
+			}
+			dir, dirErr := os.Stat(filepath.Dir(path))
+			file, fileErr := os.Stat(path)
+			if dirErr != nil || fileErr != nil || dir.Mode() != test.dirMode || file.Mode().Perm() != test.mode {
+				t.Fatalf("modes of %s = %v %v (%v %v), want %v %v",
+					path, dir.Mode(), file.Mode().Perm(), dirErr, fileErr, test.dirMode, test.mode)
 			}
 		})
 	}

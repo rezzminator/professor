@@ -8,6 +8,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 )
 
 // OpenStateFile opens name in dir, a lock or marker file pfm keeps for itself:
@@ -40,6 +42,9 @@ func OpenStateFile(dir, name string, flag int, what string) (*os.File, error) {
 	if err := stateFileOwner(file, false, what); err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
+	if err := engineaccount.SharePrivateFile(file); err != nil {
+		return nil, errors.Join(fmt.Errorf("%s: %w", what, err), file.Close())
+	}
 	return file, nil
 }
 
@@ -70,11 +75,11 @@ func stateFileOwner(file *os.File, directory bool, what string) error {
 		return fmt.Errorf("stat %s: %w", what, err)
 	}
 	owner, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || owner.Uid != uint32(os.Geteuid()) {
+	if !ok || !engineaccount.Owns(os.Geteuid(), int(owner.Uid)) {
 		return fmt.Errorf("%s ownership is not the effective user", what)
 	}
 	if directory {
-		if !info.IsDir() || info.Mode().Perm()&0o022 != 0 {
+		if !info.IsDir() || engineaccount.Exposed(info) {
 			return fmt.Errorf("%s directory is not a protected directory", what)
 		}
 	} else if !info.Mode().IsRegular() {

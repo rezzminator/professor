@@ -17,6 +17,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/statusline"
@@ -907,7 +908,7 @@ func writeCodexCacheRecord(path string, record codexCacheRecord) error {
 	if err != nil {
 		return fmt.Errorf("encode codex usage cache %s: %w", path, err)
 	}
-	return atomicfile.Write(path, body, 0o600)
+	return atomicfile.Write(path, body, engineaccount.PrivateFile())
 }
 
 func (sampler *LimitsSampler) fetchCodexForAccount(

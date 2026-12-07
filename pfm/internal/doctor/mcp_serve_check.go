@@ -12,6 +12,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/agentlauncher"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/stale"
@@ -188,7 +189,7 @@ func snapshotMCPServeProcesses(
 				identityErr = err
 			case identity.Zombie:
 				continue
-			case identity.EffectiveUID != effectiveUID || identity.Command != "" && identity.Command != "pfm":
+			case !engineaccount.Owns(int(effectiveUID), int(identity.EffectiveUID)) || identity.Command != "" && identity.Command != "pfm":
 				continue
 			case identity.Command == "":
 				identityErr = errors.New("empty command name")

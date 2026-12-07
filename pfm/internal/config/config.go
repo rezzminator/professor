@@ -236,6 +236,10 @@ type Config struct {
 	// InstallPing is installPing, true when unset: false turns off both of pfm's install pings
 	// (internal/installping). Machine-only: a project file's installPing is warned about, never read.
 	InstallPing bool
+	// EngineAccount is engineAccount, "" when unset: the account every engine runs as (engineaccount).
+	EngineAccount string
+	// engineAccountRefusal is why no engine may start: the file names an engineAccount it failed to load.
+	engineAccountRefusal error
 
 	// Envs and HarnessPrompt are the machine file's envs and harnessPrompt (scope.go), nil when unset.
 	Envs          map[string]string
@@ -282,6 +286,8 @@ type rawConfig struct {
 	Herdr    *rawHerdr     `json:"herdr,omitempty"`
 	// InstallPing is installPing, held raw so a non-boolean is refused with its value.
 	InstallPing json.RawMessage `json:"installPing,omitempty"`
+	// EngineAccount is engineAccount, the account every engine process runs as (machine_keys.go).
+	EngineAccount *string `json:"engineAccount,omitempty"`
 	// Envs and HarnessPrompt are scope keys (scope.go), read at both scopes.
 	Envs          json.RawMessage   `json:"envs,omitempty"`
 	HarnessPrompt *rawHarnessPrompt `json:"harnessPrompt,omitempty"`
@@ -493,6 +499,7 @@ func defaultsWithMCPServers(
 		KeyClaudeStatusLine:                                  SourceDefault,
 		KeyClaudeSettings:                                    SourceDefault,
 		KeyInstallPing:                                       SourceDefault,
+		KeyEngineAccount:                                     SourceDefault,
 		KeyEnvs:                                              SourceDefault,
 		KeyHarnessPrompt:                                     SourceDefault,
 		engineConfigKey(pfmengine.Codex, engineKeyYolo):      SourceDefault,
@@ -881,18 +888,8 @@ func loadWithMCPServers(
 		result.NameSync.Interval = interval
 		result.Sources["nameSync.interval"] = SourceFile
 	}
-	if len(raw.InstallPing) != 0 {
-		var enabled bool
-		if jsonNull(raw.InstallPing) || json.Unmarshal(raw.InstallPing, &enabled) != nil {
-			return Config{}, fmt.Errorf(
-				"config %s: %s must be true or false, got %s",
-				result.Path,
-				KeyInstallPing,
-				raw.InstallPing,
-			)
-		}
-		result.InstallPing = enabled
-		result.Sources[KeyInstallPing] = SourceFile
+	if err := applyMachineKeys(&result, raw); err != nil {
+		return Config{}, err
 	}
 	if err := applyDoctor(&result, raw.Doctor); err != nil {
 		return Config{}, err
@@ -1405,11 +1402,7 @@ func Marshal(config Config, redact bool) ([]byte, error) {
 	if len(config.MCP.ThirdParty) != 0 {
 		value["mcp"].(map[string]any)["thirdParty"] = config.MCP.ThirdParty
 	}
-	// installPing is written only when the file set it or it is off, so `pfm config init` writes a
-	// file a pfm that predates the key still decodes: its loader refuses an unknown key.
-	if config.Source(KeyInstallPing) == SourceFile || !config.InstallPing {
-		value[KeyInstallPing] = config.InstallPing
-	}
+	marshalMachineKeys(config, value)
 	if chat := marshalChat(config); len(chat) != 0 {
 		value["chat"] = chat
 	}

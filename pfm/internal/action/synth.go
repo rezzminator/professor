@@ -11,6 +11,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
@@ -343,6 +344,7 @@ func Synthesize(request Request) (Plan, error) {
 			return Plan{}, err
 		}
 		command.WriteString(personaEnv)
+		command.WriteString(engineaccount.ShellWords())
 		command.WriteByte(' ')
 		command.WriteString(binaryWord(
 			machine.OpenCode.Binary,
@@ -375,6 +377,7 @@ func Synthesize(request Request) (Plan, error) {
 			return Plan{}, err
 		}
 		command.WriteString(personaEnv)
+		command.WriteString(engineaccount.ShellWords())
 		command.WriteByte(' ')
 		command.WriteString(binaryWord(
 			machine.OpenCode.Binary,
@@ -662,6 +665,7 @@ func codexCommandWithAccount(
 		own = append(own, "CODEX_HOME="+selected.Home)
 	}
 	writeAssignments(&command, claudelaunch.WithEnvs(envs, own))
+	command.WriteString(engineaccount.ShellWords())
 	command.WriteByte(' ')
 	command.WriteString(binaryWord(
 		policy.Binary,

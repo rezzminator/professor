@@ -6,7 +6,10 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 )
 
 func TestTempRootFrom(t *testing.T) {
@@ -148,16 +151,39 @@ func TestTempRootsFromNamesEverySpelling(t *testing.T) {
 	}
 }
 
-// TestTmuxDirUnder: the socket directory tmux -L derives from TMUX_TMPDIR,
-// the system temp directory standing in for an empty one.
-func TestTmuxDirUnder(t *testing.T) {
-	uid := strconv.Itoa(os.Getuid())
-	for tmuxTmpDir, want := range map[string]string{
-		"":         "/tmp/tmux-" + uid,
-		"/srv/tmx": "/srv/tmx/tmux-" + uid,
+// TestTempDirFollowsTheEngineAccount: with an engine account the account's
+// pfm shares the launching user's pfm-{uid}, made 0770 and setgid under the
+// account's group so both of the pair reach what either creates; a third uid
+// keeps its own, private 0700.
+func TestTempDirFollowsTheEngineAccount(t *testing.T) {
+	self, group := os.Getuid(), os.Getgid()
+	for _, test := range []struct {
+		name string
+		pair *engineaccount.Pair
+		uid  int
+		mode os.FileMode
+	}{
+		{"running as the account", &engineaccount.Pair{Account: engineaccount.Account{UID: self, GID: group}, LaunchUID: self + 5}, self + 5, 0o770 | os.ModeSetgid},
+		{"running as the launching user", &engineaccount.Pair{Account: engineaccount.Account{UID: self + 5, GID: group}, LaunchUID: self}, self, 0o770 | os.ModeSetgid},
+		{"running as a third uid", &engineaccount.Pair{Account: engineaccount.Account{UID: self + 5, GID: group}, LaunchUID: self + 6}, self, 0o700},
 	} {
-		if got := TmuxDirUnder(tmuxTmpDir); got != want {
-			t.Errorf("TmuxDirUnder(%q) = %q, want %q", tmuxTmpDir, got, want)
+		t.Cleanup(engineaccount.Use(test.pair))
+		root := t.TempDir()
+		got, err := tempDirUnder(root, "seed")
+		want := filepath.Join(root, "pfm-"+strconv.Itoa(test.uid), "seed")
+		if err != nil || got != want {
+			t.Fatalf("%s: tempDirUnder = %q, %v; want %q", test.name, got, err, want)
+		}
+		for _, directory := range []string{filepath.Dir(want), want} {
+			info, err := os.Lstat(directory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			held := info.Mode() & (os.ModePerm | os.ModeSetgid)
+			if held != test.mode || int(info.Sys().(*syscall.Stat_t).Gid) != group {
+				t.Errorf("%s: %s mode %v group %d, want %v group %d",
+					test.name, directory, held, info.Sys().(*syscall.Stat_t).Gid, test.mode, group)
+			}
 		}
 	}
 }

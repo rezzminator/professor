@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 )
 
 func headlessJail(t *testing.T) {
@@ -745,5 +747,40 @@ func TestRunCodexLoginSelection(t *testing.T) {
 				t.Fatalf("logged-out result=%+v error=%v starts=%v", result, err, starts)
 			}
 		})
+	}
+}
+
+// With an engine account the headless engine starts under sudo as the account, its own argv whole
+// after the carried environment; without one it starts as before.
+func TestRunStartsTheEngineAsTheEngineAccount(t *testing.T) {
+	headlessJail(t)
+	parent := t.TempDir()
+	binary := engineBinary(t)
+	start := func() []string {
+		runner := fakeEngine(
+			deps.StartOutput{Stdout: `{"result":"ok","usage":{"input_tokens":1,"output_tokens":1}}` + "\n"},
+		)
+		request := Request{
+			Config: multiClaudeMachine(binary, binary, filepath.Join(parent, "cc-1"), filepath.Join(parent, "cc-2")),
+			Engine: pfmengine.Claude, Account: 2, Prompt: "hello", Runner: runner, Env: hostEnv(),
+		}
+		if _, err := Run(context.Background(), request); err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		return onlyStart(t, runner).Argv
+	}
+	plain := start()
+	if plain[0] != binary {
+		t.Fatalf("without an engine account launched %q, want %q", plain, binary)
+	}
+	t.Cleanup(engineaccount.Use(&engineaccount.Pair{
+		Account:   engineaccount.Account{Name: "pfm-agent", UID: 7002, GID: 7003},
+		LaunchUID: os.Getuid(), Sudo: "/usr/bin/sudo", Pfm: "/opt/fixture/pfm",
+	}))
+	wrapped := start()
+	head := []string{"/usr/bin/sudo", "-n", "-u", "pfm-agent"}
+	if len(wrapped) < len(plain)+5 || !slices.Equal(wrapped[:4], head) ||
+		!slices.Equal(wrapped[len(wrapped)-len(plain):], plain) {
+		t.Fatalf("with an engine account launched %q, want %q … %q", wrapped, head, plain)
 	}
 }

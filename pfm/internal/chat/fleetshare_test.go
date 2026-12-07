@@ -15,6 +15,8 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
+	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -470,5 +472,35 @@ func TestScanSharePublishingSweepsADeadWritersScratch(t *testing.T) {
 	}
 	if _, err := os.Stat(live); err != nil {
 		t.Fatalf("a fresh scratch was swept (stat err = %v): it may be a live writer's", err)
+	}
+}
+
+// TestShareKeyFollowsTheEngineAccount: the key hashes the launching user's
+// uid, so the account's scan and the launching user's agree; the account
+// process (this uid, another launching user) keys apart from a setting
+// empty or a third uid, which keep their own.
+func TestShareKeyFollowsTheEngineAccount(t *testing.T) {
+	self, group := os.Getuid(), os.Getgid()
+	keyUnder := func(pair *engineaccount.Pair) string {
+		t.Cleanup(engineaccount.Use(pair))
+		key, err := shareKey(fleet.Env{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	own := keyUnder(nil)
+	for _, test := range []struct {
+		name string
+		pair *engineaccount.Pair
+		same bool
+	}{
+		{"running as the launching user", &engineaccount.Pair{Account: engineaccount.Account{UID: self + 5, GID: group}, LaunchUID: self}, true},
+		{"running as a third uid", &engineaccount.Pair{Account: engineaccount.Account{UID: self + 5, GID: group}, LaunchUID: self + 6}, true},
+		{"running as the account", &engineaccount.Pair{Account: engineaccount.Account{UID: self, GID: group}, LaunchUID: self + 5}, false},
+	} {
+		if got := keyUnder(test.pair) == own; got != test.same {
+			t.Errorf("%s: key equals the setting-empty key = %v; want %v", test.name, got, test.same)
+		}
 	}
 }

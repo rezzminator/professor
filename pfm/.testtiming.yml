@@ -46,6 +46,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/engine/claude: 2
       github.com/rezzminator/professor/pfm/internal/engine/codex: 2
       github.com/rezzminator/professor/pfm/internal/engine/opencode: 2
+      github.com/rezzminator/professor/pfm/internal/engineaccount: 2
       github.com/rezzminator/professor/pfm/internal/enginesync: 2
       github.com/rezzminator/professor/pfm/internal/exitclose: 2
       github.com/rezzminator/professor/pfm/internal/fleet: 6

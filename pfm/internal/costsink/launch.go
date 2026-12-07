@@ -13,6 +13,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -144,7 +145,11 @@ func RunLaunch(args []string, stderr io.Writer, env paths.Env) int {
 		return 127
 	}
 	environ, _ := PrepareCurrent(os.Environ(), env, true, stderr)
-	if err := launchExec(path, append([]string{path}, args[1:]...), environ); err != nil {
+	execPath, argv, err := gather.WrapEngineStart(path, append([]string{path}, args[1:]...), environ)
+	if err == nil {
+		err = launchExec(execPath, argv, environ)
+	}
+	if err != nil {
 		fmt.Fprintf(stderr, "pfm internal cost-launch: exec %s: %v\n", path, err)
 		return 126
 	}

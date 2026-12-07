@@ -162,7 +162,7 @@ func startOpenCodeServer(
 	if runner == nil {
 		runner = obs.Runner(deps.RealRunner{})
 	}
-	process, err := runner.Start(
+	process, err := deps.EngineRunner(runner).Start(
 		ctx,
 		[]string{request.binaryPath, "serve", "--hostname", "127.0.0.1", "--port", "0"},
 		deps.StartOptions{
@@ -576,7 +576,7 @@ func stopOpenCodeServer(server *openCodeServer) error {
 	if server.done == nil {
 		return errors.New("OpenCode server wait channel is missing")
 	}
-	killErr := server.process.KillGroup()
+	killErr := deps.KillEngineGroup(server.process)
 	waitErr := <-server.done
 	if killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
 		return fmt.Errorf("stop OpenCode server process group: %w", killErr)

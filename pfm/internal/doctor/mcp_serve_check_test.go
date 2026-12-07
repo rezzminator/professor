@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
@@ -456,6 +457,7 @@ func TestMCPServeProcessesDoctorScopesCommandReadsByIdentity(t *testing.T) {
 		wantWarnings int
 		want         []string
 		notWant      string
+		account      bool
 	}{
 		{
 			name:         "confirmed zombie cannot serve MCP",
@@ -475,6 +477,26 @@ func TestMCPServeProcessesDoctorScopesCommandReadsByIdentity(t *testing.T) {
 			wantWarnings: 1,
 			want:         []string{"doctor: mcp-serve UNREAD"},
 			notWant:      "clean",
+		},
+		{
+			name:         "engine account's process is checked",
+			pid:          50000710,
+			identity:     gather.ProcessIdentity{EffectiveUID: currentUID + 1, Command: "pfm"},
+			commandErr:   syscall.EINVAL,
+			account:      true,
+			wantReads:    1,
+			wantWarnings: 1,
+			want:         []string{"doctor: mcp-serve UNREAD"},
+			notWant:      "clean",
+		},
+		{
+			name:       "third owner beside an engine account is excluded",
+			pid:        50000711,
+			identity:   gather.ProcessIdentity{EffectiveUID: currentUID + 2, Command: "pfm"},
+			commandErr: errors.New("permission denied"),
+			account:    true,
+			want:       []string{"doctor: mcp-serve clean checked=0"},
+			notWant:    "pid=50000711",
 		},
 		{
 			name:         "other owner is excluded before command read",
@@ -543,6 +565,12 @@ func TestMCPServeProcessesDoctorScopesCommandReadsByIdentity(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			if test.account {
+				t.Cleanup(engineaccount.Use(&engineaccount.Pair{
+					Account:   engineaccount.Account{Name: "pfm-agent", UID: int(currentUID) + 1, GID: 7003},
+					LaunchUID: int(currentUID),
+				}))
+			}
 			table := &mcpServeIdentityTable{
 				mcpServeProcTable: mcpServeProcTable{
 					pids:       []int{test.pid},

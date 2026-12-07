@@ -14,6 +14,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -38,7 +39,7 @@ func RefreshCodex(ctx context.Context, options CodexOptions) error {
 		if env == nil {
 			env = paths.OSEnv{}
 		}
-		options.CachePath = CodexStatuslineCachePath(env.Get(paths.EnvHome), os.Getuid())
+		options.CachePath = CodexStatuslineCachePath(env.Get(paths.EnvHome), engineaccount.LaunchUID())
 	}
 	defer removeRefreshLock(options.CachePath)
 	if options.ReadRateLimits == nil {
@@ -72,7 +73,7 @@ func RefreshCodex(ctx context.Context, options CodexOptions) error {
 	if err != nil {
 		return err
 	}
-	return atomicfile.Write(options.CachePath, encoded, 0o600)
+	return atomicfile.Write(options.CachePath, encoded, engineaccount.PrivateFile())
 }
 
 func parseCodexRateLimits(body []byte) (map[string]any, error) {
@@ -119,7 +120,7 @@ func takeStatuslineRefreshLock(lockPath string, now time.Time, ttl time.Duration
 	if age := statuslineFileAge(lockPath, now); age <= ttl && age >= -ttl {
 		return false, nil
 	}
-	guard, err := os.OpenFile(lockPath+".guard", os.O_CREATE|os.O_RDWR, 0o600)
+	guard, err := engineaccount.OpenPrivateFile(lockPath+".guard", os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return false, fmt.Errorf("open refresh lock guard: %w", err)
 	}

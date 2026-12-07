@@ -10,7 +10,9 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
 func fakeArm(port int, err error, calls *int) func(ArmOptions) (Armed, error) {
@@ -313,5 +315,63 @@ func TestRunLaunchNamesACommandItCannotFind(t *testing.T) {
 	const want = "pfm internal cost-launch: find nosuchbin: exec: \"nosuchbin\": executable file not found in $PATH\n"
 	if code != 127 || stderr.String() != want {
 		t.Fatalf("RunLaunch = %d, stderr %q; want 127, %q", code, stderr.String(), want)
+	}
+}
+
+// The cost launcher execs the real Claude through the engine account door; a pfm launcher shim is
+// pfm, which passes the door at its own exec, so it execs as it is.
+func TestRunLaunchExecsTheRealClaudeAsTheEngineAccount(t *testing.T) {
+	shim := filepath.Join(t.TempDir(), "claude-shim")
+	if err := testjail.WriteExecutableNeverRun(
+		shim,
+		[]byte("#!/bin/sh\nexec pfm internal claude-launch \"$@\"\n"),
+		0o755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	engine := filepath.Join(filepath.Dir(shim), "claude")
+	if err := testjail.WriteExecutableNeverRun(engine, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner := &deps.FakeRunner{}
+	runner.ScriptLookPath("claude", engine, nil)
+	runner.ScriptLookPath("claude-shim", shim, nil)
+	previousRunner, previousExec := launchRunner, launchExec
+	launchRunner = runner
+	t.Cleanup(func() { launchRunner, launchExec = previousRunner, previousExec })
+	head := []string{"/usr/bin/sudo", "-n", "-u", "pfm-agent"}
+	for _, test := range []struct {
+		name, command string
+		asAccount     bool
+		path          string
+		head, tail    []string
+	}{
+		{"no engine account", "claude", false, engine, []string{engine}, []string{engine, "--resume", "s1"}},
+		{"engine account", "claude", true, "/usr/bin/sudo", head, []string{engine, "--resume", "s1"}},
+		{"launcher shim as the engine account", "claude-shim", true, shim, []string{shim}, []string{shim, "--resume", "s1"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.asAccount {
+				t.Cleanup(engineaccount.Use(&engineaccount.Pair{
+					Account:   engineaccount.Account{Name: "pfm-agent", UID: 7002, GID: 7003},
+					LaunchUID: os.Getuid(), Sudo: "/usr/bin/sudo", Pfm: "/opt/fixture/pfm",
+				}))
+			}
+			var gotPath string
+			var gotArgv []string
+			launchExec = func(path string, argv, _ []string) error {
+				gotPath, gotArgv = path, argv
+				return nil
+			}
+			var stderr strings.Builder
+			if code := RunLaunch([]string{"--", test.command, "--resume", "s1"}, &stderr, &paths.MapEnv{}); code != 0 {
+				t.Fatalf("RunLaunch = %d, stderr %q", code, stderr.String())
+			}
+			if gotPath != test.path || len(gotArgv) < len(test.tail) ||
+				!slices.Equal(gotArgv[:len(test.head)], test.head) ||
+				!slices.Equal(gotArgv[len(gotArgv)-len(test.tail):], test.tail) {
+				t.Fatalf("exec = %q %q, want %q %q … %q", gotPath, gotArgv, test.path, test.head, test.tail)
+			}
+		})
 	}
 }

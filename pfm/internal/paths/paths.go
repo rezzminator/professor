@@ -6,6 +6,7 @@
 // platform.go: Platform, the OS and architecture the binary runs on.
 // forward_compaction.go: ForwardCompactionModelSwitchFile, the forward-compaction plugin's per-session model-switch.json.
 // prices.go: PricesStatePath and PricesStampPath, the refreshed price table and its check stamp.
+// tmux.go: EnsureTmuxDir, TmuxDirUnder and TmuxDirOf, tmux's per-uid socket directory.
 package paths
 
 import (
@@ -14,7 +15,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -193,29 +193,6 @@ func TmuxConfigArguments() []string {
 		return []string{"-f", config}
 	}
 	return nil
-}
-
-// EnsureTmuxDir creates the private socket directory a fresh machine does not
-// have yet. Tmux's explicit -S form creates the socket, but not its parent.
-func EnsureTmuxDir(directory string) error {
-	return EnsurePrivateDir("tmux socket directory", directory)
-}
-
-// TmuxDirUnder is the socket directory tmux itself derives from a
-// TMUX_TMPDIR value — tmux-{uid} beneath it, the system temp directory when
-// it is empty — so a socket named for tmux -L resolves to the path tmux -S
-// takes.
-func TmuxDirUnder(tmuxTmpDir string) string {
-	if tmuxTmpDir == "" {
-		tmuxTmpDir = SystemTempDir()
-	}
-	return TmuxDirOf(tmuxTmpDir, os.Getuid())
-}
-
-// TmuxDirOf is the socket directory tmux keeps for uid under base:
-// tmux-{uid}, the name tmux itself gives it.
-func TmuxDirOf(base string, uid int) string {
-	return filepath.Join(base, "tmux-"+strconv.Itoa(uid))
 }
 
 // Values contains the filesystem locations used by pfm.

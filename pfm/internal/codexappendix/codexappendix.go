@@ -35,13 +35,15 @@ func WithAppServerRunner(ctx context.Context, runner deps.Runner) context.Contex
 }
 
 func appServerRunner(ctx context.Context) deps.Runner {
-	if runner, ok := ctx.Value(runnerKey{}).(deps.Runner); ok && runner != nil {
-		return runner
+	runner, ok := ctx.Value(runnerKey{}).(deps.Runner)
+	if !ok || runner == nil {
+		runner = processRunner
 	}
-	if processRunner != nil {
-		return processRunner
+	if runner == nil {
+		runner = obs.Runner(deps.RealRunner{})
 	}
-	return obs.Runner(deps.RealRunner{})
+	// The app-server is a Codex process: it starts as the engine account when one is set.
+	return deps.EngineRunner(runner)
 }
 
 func receiptRecorded(receipt string) bool {

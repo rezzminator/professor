@@ -18,8 +18,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 	"github.com/rezzminator/professor/pfm/internal/usagehook"
@@ -636,13 +638,16 @@ func writeBreadcrumb(runtime Runtime, transcriptPath string) {
 	if socket == "." || socket == "" {
 		return
 	}
-	if err := os.MkdirAll(runtime.SIDDir, 0o700); err != nil {
+	if err := paths.EnsureSIDDir(runtime.SIDDir); err != nil {
 		return
 	}
-	_ = os.Chmod(runtime.SIDDir, 0o700)
-	_ = atomicfile.Write(filepath.Join(runtime.SIDDir, socket), []byte(transcriptPath), 0o600)
+	if _, group := engineaccount.PrivateDir(); group < 0 {
+		_ = os.Chmod(runtime.SIDDir, 0o700)
+	}
+	mode := engineaccount.PrivateFile()
+	_ = atomicfile.Write(filepath.Join(runtime.SIDDir, socket), []byte(transcriptPath), mode)
 	if pane := identity.TMUXPane; pane != "" {
-		_ = atomicfile.Write(filepath.Join(runtime.SIDDir, socket+"."+pane), []byte(transcriptPath), 0o600)
+		_ = atomicfile.Write(filepath.Join(runtime.SIDDir, socket+"."+pane), []byte(transcriptPath), mode)
 	}
 }
 

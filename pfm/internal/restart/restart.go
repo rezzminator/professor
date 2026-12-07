@@ -19,6 +19,7 @@
 //   - launch.go: the front that launches the detached worker and follows its log.
 //   - live.go: the host's real doors, the fleet scan and the chat verbs among them.
 //   - processes.go: the process table and the stops of the processes found in it.
+//   - process_owner.go: the uid a planned stop expects of its process, the engine account's included.
 //   - services.go: the service managers (systemd, launchd) and their units.
 package restart
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -306,7 +307,7 @@ func writeProbeRecord(path string, record ProbeRecord) error {
 	if err != nil {
 		return fmt.Errorf("encode credential probe gate %s: %w", path, err)
 	}
-	if err := atomicfile.Write(path, body, 0o600); err != nil {
+	if err := atomicfile.Write(path, body, engineaccount.PrivateFile()); err != nil {
 		return fmt.Errorf("write credential probe gate %s: %w", path, err)
 	}
 	return nil

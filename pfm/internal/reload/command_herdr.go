@@ -290,7 +290,7 @@ func nativeReloadLockKey(socket, pane string) string {
 }
 
 func lockNativeReload(ctx context.Context, request Request, options Options) (*os.File, error) {
-	if err := os.MkdirAll(options.SIDDir, 0o700); err != nil {
+	if err := paths.EnsureSIDDir(options.SIDDir); err != nil {
 		return nil, fmt.Errorf("create native reload mutex directory: %w", err)
 	}
 	path := LockPath(options.SIDDir, nativeReloadLockKey(request.SocketPath, request.Pane), "seat")

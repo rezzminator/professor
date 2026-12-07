@@ -27,8 +27,9 @@ func TestClaudeLaunchResolvesAndDelegatesToLaunch(t *testing.T) {
 	}
 
 	for _, test := range []struct {
-		name  string
-		setup func(t *testing.T, home, pathDir string) (configured, want string)
+		name      string
+		asAccount bool
+		setup     func(t *testing.T, home, pathDir string) (configured, want string)
 	}{
 		{
 			name: "configured binary",
@@ -54,8 +55,20 @@ func TestClaudeLaunchResolvesAndDelegatesToLaunch(t *testing.T) {
 				return "", binary
 			},
 		},
+		{
+			name:      "PATH binary as the engine account",
+			asAccount: true,
+			setup: func(t *testing.T, _, pathDir string) (string, string) {
+				binary := filepath.Join(pathDir, "claude")
+				writeClaudeLaunchExecutable(t, binary)
+				return "", binary
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			if test.asAccount {
+				useEngineAccount(t)
+			}
 			home := t.TempDir()
 			pathDir := filepath.Join(home, "path-bin")
 			configured, wantBinary := test.setup(t, home, pathDir)
@@ -75,10 +88,19 @@ func TestClaudeLaunchResolvesAndDelegatesToLaunch(t *testing.T) {
 			if code := ClaudeLaunch(arguments, &bytes.Buffer{}, &stderr, runtime, paths.OSEnv{}); code != 0 {
 				t.Fatalf("ClaudeLaunch() code=%d stderr=%q, want 0", code, stderr.String())
 			}
+			wantArgs := []string{wantBinary, "--resume", "session-id"}
+			if test.asAccount {
+				// The real Claude runs under sudo as the account; the words between are the env it carries.
+				wantSudo := []string{"/usr/bin/sudo", "-n", "-u", "pfm-agent"}
+				if execPath != "/usr/bin/sudo" || len(execArgs) < 7 || !reflect.DeepEqual(execArgs[:4], wantSudo) ||
+					!reflect.DeepEqual(execArgs[len(execArgs)-3:], wantArgs) {
+					t.Fatalf("LaunchExec = %q %q, want /usr/bin/sudo %q … %q", execPath, execArgs, wantSudo, wantArgs)
+				}
+				return
+			}
 			if execPath != wantBinary {
 				t.Fatalf("LaunchExec path=%q, want %q", execPath, wantBinary)
 			}
-			wantArgs := []string{wantBinary, "--resume", "session-id"}
 			if !reflect.DeepEqual(execArgs, wantArgs) {
 				t.Fatalf("LaunchExec args=%q, want %q", execArgs, wantArgs)
 			}

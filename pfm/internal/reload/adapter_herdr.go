@@ -21,6 +21,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -373,26 +374,29 @@ func openSIDLeaf(dir, name string, flags int) (_ *os.File, returnErr error) {
 		return nil, fmt.Errorf("stat SID directory: %w", err)
 	}
 	owner, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || owner.Uid != uint32(os.Geteuid()) || !info.IsDir() || info.Mode().Perm()&0o022 != 0 {
+	if !ok || !engineaccount.Owns(os.Geteuid(), int(owner.Uid)) || !info.IsDir() || engineaccount.Exposed(info) {
 		return nil, fmt.Errorf("SID directory %s is not a protected user directory", dir)
 	}
 	fd, err := unix.Openat(
 		int(directory.Fd()),
 		name,
 		flags|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC,
-		0o600,
+		uint32(engineaccount.PrivateFile()),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", filepath.Join(dir, name), err)
 	}
 	file := os.NewFile(uintptr(fd), filepath.Join(dir, name))
+	if err := engineaccount.SharePrivateFile(file); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
 	info, err = file.Stat()
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("stat %s: %w", file.Name(), err), file.Close())
 	}
 	owner, ok = info.Sys().(*syscall.Stat_t)
-	if !ok || owner.Uid != uint32(os.Geteuid()) || owner.Nlink != 1 || !info.Mode().IsRegular() ||
-		info.Mode().Perm()&0o077 != 0 {
+	if !ok || !engineaccount.Owns(os.Geteuid(), int(owner.Uid)) || owner.Nlink != 1 || !info.Mode().IsRegular() ||
+		engineaccount.Leaks(info) {
 		return nil, errors.Join(
 			fmt.Errorf("%s is not a private single-link regular file", file.Name()),
 			file.Close(),

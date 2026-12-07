@@ -481,17 +481,17 @@ func rpc(parent context.Context, binary, account, method string, params any) (js
 	if err != nil {
 		return nil, fmt.Errorf("start hook trust registration: %w", err)
 	}
+	// The group is killed while the helper is still unreaped, so its id cannot have been reused.
+	end := func() error { return errors.Join(deps.KillEngineGroup(process), process.Wait()) }
 	stdin, err := process.StdinPipe()
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open app-server stdin: %w", err), process.KillGroup(), process.Wait())
+		return nil, errors.Join(fmt.Errorf("open app-server stdin: %w", err), end())
 	}
 	stdout, err := process.StdoutPipe()
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open app-server stdout: %w", err), process.KillGroup(), process.Wait())
+		return nil, errors.Join(fmt.Errorf("open app-server stdout: %w", err), end())
 	}
-	// The group is killed while the helper is still unreaped, so its id cannot
-	// have been reused by the time the signal is sent.
-	defer func() { cancel(); _ = process.KillGroup(); _ = stdin.Close(); _ = stdout.Close(); _ = process.Wait() }()
+	defer func() { cancel(); _ = errors.Join(stdin.Close(), stdout.Close(), end()) }()
 	type result struct {
 		data json.RawMessage
 		err  error

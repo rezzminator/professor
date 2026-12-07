@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/agentlauncher"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
@@ -79,9 +80,9 @@ var topLevelSubcommands = []string{
 // internalSubcommands names each runInternal branch for usage and installer parity.
 var internalSubcommands = []string{
 	"agent-open", "chat-server", "claude-launch", "claude-version", "clear-kill", "clear-name",
-	"codex-launch", "codex-transport", "cost-launch", "cost-sink", "engine-guard", "epic-inject", "schedule-fire",
-	"exit-close", "exit-intercept", "git-guard", "herdr-indicators", "herdr-places", "herdr-shell", "herdr-state",
-	"kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
+	"codex-launch", "codex-transport", "cost-launch", "cost-sink", "engine-exec", "engine-guard", "epic-inject",
+	"schedule-fire", "exit-close", "exit-intercept", "git-guard", "herdr-indicators", "herdr-places", "herdr-shell",
+	"herdr-state", "kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
 	"launcher-repair", "orchestrator-wait", "primary-get", "primary-set", "resume-unkill", "rr-dir",
 	reloadRunCommand, staleCommand, statuslineCommand, "store-guard", thenAction, "tmux-title-renudge",
 	"update-check",
@@ -157,6 +158,7 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 	defer func() { finishLog(exitCode) }()
 	// The one place the machine config reaches a Codex rename's proof.
 	spawn.UseCodexHomes(runtime.Config.CodexHomes())
+	defer runtime.Config.UseEngineAccount(agentlauncher.ExecTarget(runtime.Paths.Home))()
 	if len(args) == 0 {
 		return picker.Run(nil, stdout, stderr, runtime)
 	}
@@ -489,6 +491,9 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 	if len(args) != 0 && args[0] == "pcm-guard" {
 		return hookentry.PcmGuard(os.Stdin, stdout, stderr)
 	}
+	if len(args) != 0 && args[0] == "engine-exec" {
+		return hookentry.EngineExec(args[1:], os.Environ(), stderr, nil)
+	}
 	if len(args) != 0 && args[0] == "engine-guard" {
 		return hookentry.EngineGuard(args[1:], os.Stdin, stdout, stderr)
 	}
@@ -587,7 +592,7 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check [options]",
+			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-exec|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check [options]",
 		)
 		return 2
 	}

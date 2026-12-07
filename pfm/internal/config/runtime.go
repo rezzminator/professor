@@ -240,6 +240,7 @@ func LoadDiagnosticRuntime(configPath string) (Runtime, error) {
 	effective = Defaults(resolved.Home, resolved.Roots[pfmengine.Claude], resolved.FirstRoot(pfmengine.Codex))
 	effective.Path = path
 	effective.Exists = path != ""
+	effective.engineAccountRefusal = engineAccountRefusal(path, configErr)
 	if state, err := loadState(path, resolved.Home); err == nil {
 		effective.State = state
 		applyStatePaths(&resolved, effective, paths.OSEnv{})

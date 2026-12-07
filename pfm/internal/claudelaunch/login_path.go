@@ -14,6 +14,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/loginshell"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
@@ -114,7 +115,7 @@ func probeLoginPATH(parent context.Context, c clock.Clock, fallback string, runn
 	// runs where no login shell will (SHELL unset and the lookup failing), and a
 	// unit test's fake clock owns the shell probe's wait alone.
 	lookupCtx, cancelLookup := context.WithTimeout(parent, loginPATHTimeout)
-	shell, lookupErr := loginshell.Lookup(lookupCtx, runner, os.Getuid())
+	shell, lookupErr := loginshell.Lookup(lookupCtx, runner, engineaccount.LaunchUID())
 	cancelLookup()
 	lookupNote := ""
 	if lookupErr == nil && shell == "" {

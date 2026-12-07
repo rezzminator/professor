@@ -2,6 +2,7 @@ package hookentry
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
@@ -97,6 +99,50 @@ func TestCodexLaunchDropsThePaneOfAChildThatIsNoInteractiveChat(t *testing.T) {
 			}
 		})
 	}
+	t.Run("interactive as the engine account", func(t *testing.T) {
+		useEngineAccount(t)
+		var gotPath string
+		var gotArgv []string
+		LaunchExec = func(path string, argv, _ []string) error {
+			gotPath, gotArgv = path, argv
+			return nil
+		}
+		runtime := config.Runtime{Paths: paths.Values{Home: root, StateDB: filepath.Join(root, "state", "pfm.db")}}
+		var stderr bytes.Buffer
+		if code := CodexLaunchWith([]string{"fix it"}, &stderr, runtime, codex); code != 0 {
+			t.Fatalf("CodexLaunch code=%d stderr=%q", code, stderr.String())
+		}
+		wantSudo := []string{"/usr/bin/sudo", "-n", "-u", "pfm-agent"}
+		wantTail := []string{binary, "--no-daemon", "fix it"}
+		if gotPath != "/usr/bin/sudo" || len(gotArgv) < 7 || !slices.Equal(gotArgv[:4], wantSudo) ||
+			!slices.Equal(gotArgv[len(gotArgv)-3:], wantTail) {
+			t.Fatalf("LaunchExec = %q %q, want /usr/bin/sudo %q … %q", gotPath, gotArgv, wantSudo, wantTail)
+		}
+	})
+	t.Run("an engine account config that does not load", func(t *testing.T) {
+		t.Cleanup(engineaccount.Use(engineaccount.Refusing(
+			errors.New("engineAccount is set but the config does not load"), "/opt/fixture/pfm",
+		)))
+		reached := false
+		LaunchExec = func(string, []string, []string) error {
+			reached = true
+			return nil
+		}
+		runtime := config.Runtime{Paths: paths.Values{Home: root, StateDB: filepath.Join(root, "state", "pfm.db")}}
+		var stderr bytes.Buffer
+		code := CodexLaunchWith([]string{"fix it"}, &stderr, runtime, codex)
+		want := "launch Codex: start " + binary + ": refused, engineAccount names no account to run it as: " +
+			"engineAccount is set but the config does not load\n"
+		if code != 126 || stderr.String() != want || reached {
+			t.Fatalf(
+				"CodexLaunch = %d %q exec reached %t, want 126 %q and no exec",
+				code,
+				stderr.String(),
+				reached,
+				want,
+			)
+		}
+	})
 }
 
 // Every Codex chat pfm starts runs in-process, off the shared app-server daemon, whose hooks reach

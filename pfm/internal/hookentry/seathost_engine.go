@@ -169,7 +169,7 @@ func runSeatEngine(
 	}
 	for _, acknowledge := range onStarted {
 		if err := acknowledge(); err != nil {
-			return 1, false, errors.Join(err, deps.KillEngineGroup(process), process.Wait())
+			return 1, false, errors.Join(err, process.KillGroup(), process.Wait())
 		}
 	}
 	done := make(chan struct{})
@@ -191,7 +191,7 @@ func runSeatEngine(
 	close(done)
 	<-forwarded
 	// The engine owns this group; reap any job it left behind before restoring the tty.
-	groupErr := deps.KillEngineGroup(process)
+	groupErr := process.KillGroup()
 	var exit *exec.ExitError
 	if errors.As(waitErr, &exit) {
 		status := exit.ExitCode()
@@ -210,7 +210,7 @@ func seatForeground(tty, group int) error {
 
 func startSeatEngine(runner deps.Runner, argv []string, options deps.StartOptions) (deps.Process, error) {
 	if options.Argv0 != pfmengine.MustLookup(pfmengine.Claude).Binary {
-		process, err := deps.EngineRunner(obs.Runner(runner)).Start(context.Background(), argv, options)
+		process, err := obs.Runner(runner).Start(context.Background(), argv, options)
 		if err != nil {
 			return nil, fmt.Errorf("start foreground engine: %w", err)
 		}
@@ -220,7 +220,7 @@ func startSeatEngine(runner deps.Runner, argv []string, options deps.StartOption
 	if err != nil {
 		return nil, fmt.Errorf("guard native engine account: %w", err)
 	}
-	process, err := deps.EngineRunner(obs.Runner(runner)).Start(context.Background(), argv, options)
+	process, err := obs.Runner(runner).Start(context.Background(), argv, options)
 	if err != nil {
 		return nil, fmt.Errorf("start foreground engine: %w", errors.Join(err, guard.Abort(), guard.Close()))
 	}
@@ -228,7 +228,7 @@ func startSeatEngine(runner deps.Runner, argv []string, options deps.StartOption
 	if err == nil {
 		return process, nil
 	}
-	killErr := deps.KillEngineGroup(process)
+	killErr := process.KillGroup()
 	waitErr := process.Wait()
 	return nil, fmt.Errorf("record native engine account: %w", errors.Join(err, killErr, waitErr, guard.Abort()))
 }

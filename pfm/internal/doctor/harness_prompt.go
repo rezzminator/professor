@@ -402,7 +402,7 @@ func captureHarnessPrompt(
 	if pathErr != nil {
 		return HarnessCapture{}, fmt.Errorf("resolve harness capture scratch directory: %w", pathErr)
 	}
-	if err := paths.EnsureSIDDir(resolvedPaths.SIDDir); err != nil {
+	if err := os.MkdirAll(resolvedPaths.SIDDir, 0o700); err != nil {
 		return HarnessCapture{}, fmt.Errorf("create harness capture scratch base %s: %w", resolvedPaths.SIDDir, err)
 	}
 	configDir, err := os.MkdirTemp(resolvedPaths.SIDDir, paths.SIDHarnessConfigDirPrefix)

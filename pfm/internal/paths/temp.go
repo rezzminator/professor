@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 )
 
 const (
@@ -82,7 +80,7 @@ func tempDirUnder(root, purpose string) (string, error) {
 	if purpose == "" || purpose == "." || purpose == ".." || purpose != filepath.Base(purpose) {
 		return "", fmt.Errorf("temp directory purpose %q is not a single path element", purpose)
 	}
-	owner := filepath.Join(root, "pfm-"+strconv.Itoa(engineaccount.LaunchUID()))
+	owner := filepath.Join(root, "pfm-"+strconv.Itoa(os.Getuid()))
 	if err := EnsurePrivateDir("temp directory", owner); err != nil {
 		return "", err
 	}
@@ -126,16 +124,6 @@ func TempRootsFrom(env Env) []string {
 	return roots
 }
 
-// EnsureSIDDir creates the SID directory: 0700 by MkdirAll with no engine
-// account pair, as it always was; for a process of the pair, EnsurePrivateDir,
-// so the engine account's hooks and statusline reach it too.
-func EnsureSIDDir(directory string) error {
-	if _, group := engineaccount.PrivateDir(); group < 0 {
-		return os.MkdirAll(directory, 0o700)
-	}
-	return EnsurePrivateDir("SID directory", directory)
-}
-
 // ErrNotRealDirectory is EnsurePrivateDir's refusal of a path that is a
 // symlink or not a directory, so a caller can attach its own remedy.
 var ErrNotRealDirectory = errors.New("is not a real directory")
@@ -170,24 +158,11 @@ func EnsurePrivateDir(label, directory string) error {
 	if !ok {
 		return fmt.Errorf("%s has no owner to check", subject)
 	}
-	if !engineaccount.Trusted(int(stat.Uid)) {
+	if int(stat.Uid) != os.Getuid() {
 		return fmt.Errorf("%s is owned by uid %d, not %d", subject, stat.Uid, os.Getuid())
 	}
-	// With an engine account the directory is the pair's: the account's group,
-	// setgid so what either creates inside keeps that group.
-	mode, group := engineaccount.PrivateDir()
-	held := info.Mode().Perm()
-	if group >= 0 {
-		mode |= os.ModeSetgid
-		held = info.Mode() & (os.ModePerm | os.ModeSetgid)
-		if int(stat.Gid) != group {
-			if err := os.Lchown(directory, -1, group); err != nil {
-				return fmt.Errorf("share %s with group %d: %w", subject, group, err)
-			}
-		}
-	}
-	if held != mode {
-		if err := os.Chmod(directory, mode); err != nil {
+	if info.Mode().Perm() != 0o700 {
+		if err := os.Chmod(directory, 0o700); err != nil {
 			return fmt.Errorf("secure %s: %w", subject, err)
 		}
 	}

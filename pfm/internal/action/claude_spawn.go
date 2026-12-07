@@ -13,7 +13,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -107,9 +106,6 @@ func (spawn ClaudeSpawn) ShellCommand() (string, error) {
 	writeAssignments(&command, env)
 	command.WriteString(pathWords)
 	words := append(append(append([]string(nil), launch.Wrapper...), launch.Binary), launch.Argv...)
-	if len(launch.Wrapper) == 0 { // the cost launcher passes the engine account door at its exec
-		command.WriteString(engineaccount.ShellWords())
-	}
 	for _, word := range words {
 		command.WriteByte(' ')
 		command.WriteString(cmdparse.Quote(word))
@@ -139,14 +135,16 @@ func (spawn ClaudeSpawn) Command(ctx context.Context) (*ProcessCommand, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve Claude binary %q: %w", launch.Binary, err)
 	}
-	args := append(append(append([]string{}, launch.Wrapper...), path), launch.Argv...)
-	env := claudelaunch.RunEnvironment(os.Environ(), launch)
+	args := append(append([]string{}, launch.Wrapper...), path)
+	args = append(args, launch.Argv...)
 	if len(launch.Wrapper) != 0 {
-		path = launch.Wrapper[0] // the cost launcher passes the engine account door at its exec
-	} else if path, args, err = gather.WrapEngineStart(path, args, env); err != nil {
-		return nil, err
+		path = launch.Wrapper[0]
 	}
-	return &ProcessCommand{ctx: ctx, runner: spawn.runner(), Path: path, Args: args, Env: env}, nil
+	return &ProcessCommand{
+		ctx: ctx, runner: spawn.runner(), Path: path,
+		Args: args,
+		Env:  claudelaunch.RunEnvironment(os.Environ(), launch),
+	}, nil
 }
 
 func (spawn ClaudeSpawn) runner() deps.Runner {
@@ -168,7 +166,7 @@ func (command *ProcessCommand) start(stdout, stderr io.Writer) (deps.Process, er
 		return nil, errors.Join(startErr, guard.Abort(), guard.Close())
 	}
 	if err := guard.Record(process.Pid()); err != nil {
-		killErr := deps.KillEngineGroup(process)
+		killErr := process.KillGroup()
 		if killErr == nil {
 			waitErr := process.Wait()
 			return nil, errors.Join(err, waitErr, guard.Abort(), guard.Close())

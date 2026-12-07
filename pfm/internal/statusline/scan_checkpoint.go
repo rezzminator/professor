@@ -17,7 +17,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
@@ -78,7 +77,7 @@ func newTranscriptScans(cacheDir string, warn io.Writer) transcriptScans {
 	}
 	now := clock.Real.Now()
 	scans := transcriptScans{deadline: now.Add(scanBudget), warn: warn}
-	dir := filepath.Join(cacheDir, scanCheckpointDir+"-"+strconv.Itoa(engineaccount.LaunchUID()))
+	dir := filepath.Join(cacheDir, scanCheckpointDir+"-"+strconv.Itoa(os.Getuid()))
 	if err := paths.EnsurePrivateDir("scan checkpoint directory", dir); err != nil {
 		fmt.Fprintf(warn, "statusline: scan checkpoint directory refused (reading transcripts from the top): %v\n", err)
 		return scans
@@ -101,7 +100,7 @@ func pruneStaleFiles(dir string, now time.Time, maxAge time.Duration, maxBytes i
 		fmt.Fprintf(warn, "statusline: stat prune stamp %s: %v\n", stamp, err)
 		return
 	}
-	if err := atomicfile.Write(stamp, nil, engineaccount.PrivateFile()); err != nil {
+	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
 		fmt.Fprintf(warn, "statusline: write prune stamp %s: %v\n", stamp, err)
 		return
 	}
@@ -285,7 +284,7 @@ func (scans transcriptScans) keep(
 		fmt.Fprintf(scans.warn, "statusline: encode scan checkpoint %s: %v\n", checkpointPath, err)
 		return
 	}
-	if err := atomicfile.Write(checkpointPath, raw, engineaccount.PrivateFile()); err != nil {
+	if err := atomicfile.Write(checkpointPath, raw, 0o600); err != nil {
 		fmt.Fprintf(scans.warn, "statusline: write scan checkpoint %s: %v\n", checkpointPath, err)
 	}
 }

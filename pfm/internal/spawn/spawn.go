@@ -4,7 +4,6 @@
 // retires a replaced seat), as backend.go chooses;
 // launcher.go and rename_proof.go drive an engine's start and name, trust_dialog.go and untrusted_folder.go its
 // folder trust prompt, service_scope_command.go moves a chat server out of the user service that asked for it.
-// account_share.go lets an engine account pair into a born chat server and Herdr.
 package spawn
 
 import (

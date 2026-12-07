@@ -66,15 +66,6 @@ func (config Config) InstallPingSummary() string {
 	return fmt.Sprintf("config %s=%t (%s)\n", KeyInstallPing, config.InstallPing, config.Source(KeyInstallPing))
 }
 
-// KeyEngineAccount is the machine-wide local account every engine process (Claude Code, Codex, OpenCode)
-// runs as, pfm itself staying the launching user (internal/engineaccount); empty runs the engine as pfm's user.
-const KeyEngineAccount = "engineAccount"
-
-// EngineAccountSummary is the `pfm config show` line of engineAccount: its value and source.
-func (config Config) EngineAccountSummary() string {
-	return fmt.Sprintf("config %s=%s (%s)\n", KeyEngineAccount, config.EngineAccount, config.Source(KeyEngineAccount))
-}
-
 // KeyDefault describes a machine-config leaf and the value shown by the
 // tracked example when the key is unset. Roster arrays are intentionally
 // absent: accounts are discovered from the local machine.
@@ -116,7 +107,6 @@ func Keys() []KeyDefault {
 		{KeyEnvs, map[string]any{}},
 		{KeyHarnessPrompt, nil},
 		{KeyInstallPing, true},
-		{KeyEngineAccount, ""},
 		{"codex.yolo", true},
 		{"codex.binary", pfmengine.MustLookup(pfmengine.Codex).Binary},
 		{"opencode.binary", pfmengine.MustLookup(pfmengine.OpenCode).Binary},

@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/modelglyph"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -259,7 +258,7 @@ func processOurs(proc gather.ProcFS, alive func(int) (bool, error), pid int) (bo
 		}
 		return false, err
 	}
-	return !who.Zombie && engineaccount.Owns(os.Geteuid(), int(who.EffectiveUID)), nil
+	return !who.Zombie && who.EffectiveUID == uint32(os.Geteuid()), nil
 }
 
 // processGone re-probes pid after a failed read: true only when alive proves it

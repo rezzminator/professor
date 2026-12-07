@@ -101,7 +101,7 @@ func runChatReloadWithRuntime(
 			return 2
 		}
 	}
-	if err := paths.EnsureSIDDir(resolved.SIDDir); err != nil {
+	if err := os.MkdirAll(resolved.SIDDir, 0o700); err != nil {
 		fmt.Fprintf(stderr, "pfm chat reload: create worker log directory: %v\n", err)
 		return 1
 	}

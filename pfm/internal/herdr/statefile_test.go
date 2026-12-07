@@ -7,8 +7,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 )
 
 // OpenStateFile opens only a regular file of the effective user in a
@@ -150,34 +148,4 @@ func protected(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return dir
-}
-
-// TestOpenStateFileSharesWithTheEngineAccount: with an engine account the
-// pair shares state files through the account's group, so a group-writable
-// directory is protected enough and a created file is 0660 whatever the umask
-// cut; with none the same directory is refused (TestOpenStateFile).
-func TestOpenStateFileSharesWithTheEngineAccount(t *testing.T) {
-	t.Cleanup(engineaccount.Use(&engineaccount.Pair{
-		Account: engineaccount.Account{UID: os.Getuid() + 5, GID: os.Getgid()}, LaunchUID: os.Getuid(),
-	}))
-	previous := syscall.Umask(0o022)
-	t.Cleanup(func() { syscall.Umask(previous) })
-	dir := protected(t, t.TempDir())
-	if err := os.Chmod(dir, 0o770); err != nil {
-		t.Fatal(err)
-	}
-	file, err := OpenStateFile(dir, "state.lock", os.O_CREATE|os.O_RDWR, "test file")
-	if err != nil {
-		t.Fatalf("OpenStateFile in a 0770 directory of the pair = %v, want the file", err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Lstat(filepath.Join(dir, "state.lock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o660 {
-		t.Fatalf("created %s mode %v, want 0660", filepath.Join(dir, "state.lock"), info.Mode().Perm())
-	}
 }

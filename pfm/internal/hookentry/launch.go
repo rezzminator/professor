@@ -239,9 +239,9 @@ func LaunchWith(
 				return 1
 			}
 		}
-		if err := execEngine(*realBinary, append([]string{*realBinary}, arguments...), environment); err != nil {
+		if err := LaunchExec(*realBinary, append([]string{*realBinary}, arguments...), environment); err != nil {
 			fmt.Fprintf(stderr, "pfm internal launch: exec real Claude: %v\n", errors.Join(err, guard.Abort()))
-			return refusedStatus(err, 1)
+			return 1
 		}
 		return 0
 	}
@@ -359,7 +359,7 @@ func LaunchWith(
 	gateRun := startWait + " && exec " + realRun
 	statusPath := ""
 	if !interactive {
-		if err := paths.EnsureSIDDir(runtime.Paths.SIDDir); err != nil {
+		if err := os.MkdirAll(runtime.Paths.SIDDir, 0o700); err != nil {
 			fmt.Fprintf(stderr, "pfm internal launch: create status directory: %v\n", err)
 			return 1
 		}

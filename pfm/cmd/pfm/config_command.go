@@ -142,7 +142,7 @@ func printResolvedConfig(stdout io.Writer, runtime commandRuntime) {
 		config.Source(versionCommand),
 	)
 	fmt.Fprintf(stdout, "config theme=%s (%s)\n", config.Theme, config.Source("theme"))
-	fmt.Fprint(stdout, config.InstallPingSummary(), config.EngineAccountSummary())
+	fmt.Fprint(stdout, config.InstallPingSummary())
 	fmt.Fprint(stdout, config.ChatSummary())
 	fmt.Fprint(stdout, config.HerdrSummary())
 	for index, value := range []string{runtime.Paths.StateDB, runtime.Paths.CacheDB} {

@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 )
 
@@ -21,7 +20,6 @@ type keepwarmProcFixture struct {
 	argvErr     error
 	zombie      bool
 	foreign     bool
-	third       bool
 	identityErr error
 	born        int64
 	birthErr    error
@@ -33,9 +31,6 @@ func (proc keepwarmProcFixture) ProcessIdentity(int) (gather.ProcessIdentity, er
 	if proc.foreign {
 		uid++
 	}
-	if proc.third {
-		uid += 2
-	}
 	return gather.ProcessIdentity{Zombie: proc.zombie, EffectiveUID: uid}, proc.identityErr
 }
 func (proc keepwarmProcFixture) Birth(int) (int64, error) { return proc.born, proc.birthErr }
@@ -43,20 +38,18 @@ func (proc keepwarmProcFixture) Birth(int) (int64, error) { return proc.born, pr
 // Probe failures differ from negative liveness: unreadable is ERR, never ?.
 func TestKeepwarmProbe(t *testing.T) {
 	for _, tc := range []struct {
-		name                                                 string
-		aliveErr, argvErr, identityErr, birthErr             error
-		born                                                 int64
-		argv                                                 []string
-		gone, foreign, third, account, zombie, live, wantErr bool
-		exitDuringRead                                       bool
+		name                                     string
+		aliveErr, argvErr, identityErr, birthErr error
+		born                                     int64
+		argv                                     []string
+		gone, foreign, zombie, live, wantErr     bool
+		exitDuringRead                           bool
 	}{
 		{name: "Claude", argv: []string{"claude"}, live: true},
 		{name: "native version", argv: []string{"/state/versions/2.1.302"}, live: true},
 		{name: "other program", argv: []string{"bash"}},
 		{name: "gone", gone: true},
 		{name: "another user", argv: []string{"claude"}, foreign: true},
-		{name: "engine account's process", argv: []string{"claude"}, foreign: true, account: true, live: true},
-		{name: "third user beside an engine account", argv: []string{"claude"}, third: true, account: true},
 		{name: "probe failure", aliveErr: syscall.EIO, wantErr: true},
 		{name: "zombie", argv: []string{"claude"}, zombie: true},
 		{name: "argv unreadable", argvErr: syscall.EIO, wantErr: true},
@@ -68,18 +61,11 @@ func TestKeepwarmProbe(t *testing.T) {
 		{name: "exit during start time read", argv: []string{"claude"}, birthErr: os.ErrNotExist, exitDuringRead: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if tc.account {
-				t.Cleanup(engineaccount.Use(&engineaccount.Pair{
-					Account:   engineaccount.Account{Name: "pfm-agent", UID: os.Geteuid() + 1, GID: 7003},
-					LaunchUID: os.Geteuid(),
-				}))
-			}
 			proc := keepwarmProcFixture{
 				argv:        tc.argv,
 				argvErr:     tc.argvErr,
 				zombie:      tc.zombie,
 				foreign:     tc.foreign,
-				third:       tc.third,
 				identityErr: tc.identityErr,
 				born:        tc.born,
 				birthErr:    tc.birthErr,

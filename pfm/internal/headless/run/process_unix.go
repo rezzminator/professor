@@ -29,12 +29,12 @@ func runProcess(
 	if err != nil {
 		return err
 	}
-	process, err := deps.EngineRunner(runner).Start(ctx, argv, options)
+	process, err := runner.Start(ctx, argv, options)
 	if err != nil {
 		return errors.Join(err, guard.Abort(), guard.Close())
 	}
 	if err := guard.Record(process.Pid()); err != nil {
-		killErr := deps.KillEngineGroup(process)
+		killErr := process.KillGroup()
 		if killErr == nil {
 			return errors.Join(err, process.Wait(), guard.Abort(), guard.Close())
 		}
@@ -50,7 +50,7 @@ func runProcess(
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		killErr := deps.KillEngineGroup(process)
+		killErr := process.KillGroup()
 		// RealRunner maps options.WaitDelay to exec.Cmd.WaitDelay. Waiting for
 		// the command here is deliberate: the command closes inherited pipes
 		// before Wait returns, so callers can read their buffers without racing

@@ -12,7 +12,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 )
 
@@ -111,8 +110,7 @@ func (finder *discoverer) skippable(pid int, readErr error) bool {
 	if errors.Is(err, fs.ErrNotExist) {
 		return true
 	}
-	return err == nil &&
-		(identity.Zombie || !engineaccount.Owns(int(finder.deps.EffectiveUID), int(identity.EffectiveUID)))
+	return err == nil && (identity.Zombie || identity.EffectiveUID != finder.deps.EffectiveUID)
 }
 
 // pfmArgs returns a pfm process's arguments after its global --config flag,
@@ -178,7 +176,7 @@ func (finder *discoverer) daemonIdentityState(proc process) (daemonOwnership, er
 	if identity.Zombie {
 		return daemonGone, nil
 	}
-	if !engineaccount.Owns(int(finder.deps.EffectiveUID), int(identity.EffectiveUID)) {
+	if identity.EffectiveUID != finder.deps.EffectiveUID {
 		return daemonForeign, nil
 	}
 	return daemonOwned, nil
@@ -261,7 +259,7 @@ func (stopper processStopper) stop(ctx context.Context, proc process) (string, e
 // so the door's re-read of start, owner and argv keeps them.
 func (stopper processStopper) target(proc process) gather.Target {
 	target := gather.Target{
-		Identity: gather.Identity{PID: proc.PID, Start: proc.Start, UID: stopper.ownerUID(proc.PID), Argv: proc.Argv},
+		Identity: gather.Identity{PID: proc.PID, Start: proc.Start, UID: stopper.door.UID, Argv: proc.Argv},
 	}
 	if stopper.owner != nil {
 		owner, procs := *stopper.owner, stopper.door.Procs
@@ -307,7 +305,7 @@ func (stopper processStopper) same(proc process) (bool, error) {
 			if identity.Zombie {
 				return false, nil
 			}
-			if !engineaccount.Owns(int(stopper.door.UID), int(identity.EffectiveUID)) {
+			if identity.EffectiveUID != stopper.door.UID {
 				return false, fmt.Errorf("pid %d identity changed before signal", proc.PID)
 			}
 		}

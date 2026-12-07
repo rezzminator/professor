@@ -18,7 +18,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
@@ -459,29 +458,26 @@ func openEndWorkerLog(path, name string) (_ *os.File, returnErr error) {
 		return nil, fmt.Errorf("stat end worker log directory: %w", err)
 	}
 	owner, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !engineaccount.Owns(os.Geteuid(), int(owner.Uid)) || !info.IsDir() || engineaccount.Exposed(info) {
+	if !ok || owner.Uid != uint32(os.Geteuid()) || !info.IsDir() || info.Mode().Perm()&0o022 != 0 {
 		return nil, errors.New("end worker log directory is not a protected user directory")
 	}
 	fd, err := unix.Openat(
 		int(directory.Fd()),
 		name,
 		unix.O_CREAT|unix.O_WRONLY|unix.O_APPEND|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC,
-		uint32(engineaccount.PrivateFile()),
+		0o600,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("open end worker log leaf: %w", err)
 	}
 	log := os.NewFile(uintptr(fd), name)
-	if err := engineaccount.SharePrivateFile(log); err != nil {
-		return nil, errors.Join(err, log.Close())
-	}
 	info, err = log.Stat()
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("stat end worker log: %w", err), log.Close())
 	}
 	owner, ok = info.Sys().(*syscall.Stat_t)
-	if !ok || !engineaccount.Owns(os.Geteuid(), int(owner.Uid)) || owner.Nlink != 1 || !info.Mode().IsRegular() ||
-		engineaccount.Leaks(info) {
+	if !ok || owner.Uid != uint32(os.Geteuid()) || owner.Nlink != 1 || !info.Mode().IsRegular() ||
+		info.Mode().Perm()&0o077 != 0 {
 		return nil, errors.Join(errors.New("end worker log is not a private single-link regular file"), log.Close())
 	}
 	return log, nil
@@ -557,7 +553,7 @@ func endWorkerLogLink(directory *os.File, name string) (string, error) {
 	if err := unix.Fstat(int(directory.Fd()), &parent); err != nil {
 		return "", fmt.Errorf("stat log alias parent: %w", err)
 	}
-	trusted := func(uid uint32) bool { return uid == 0 || engineaccount.Owns(os.Geteuid(), int(uid)) }
+	trusted := func(uid uint32) bool { return uid == 0 || uid == uint32(os.Geteuid()) }
 	if !trusted(parent.Uid) || parent.Mode&0o022 != 0 {
 		return "", errors.New("log alias parent is not protected")
 	}

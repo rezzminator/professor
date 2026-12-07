@@ -4,7 +4,6 @@
   "envs": {},
   "harnessPrompt": null,
   "installPing": true,
-  "engineAccount": "",
   "chat": {
     "backend": "auto",
     "herdrTabStatus": "emoji"

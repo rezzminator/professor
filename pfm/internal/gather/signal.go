@@ -12,7 +12,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/agentlauncher"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -165,7 +164,7 @@ func (door Door) refuse(id Identity) error {
 		return fmt.Errorf("pid %d: %w: this process", id.PID, ErrRefused)
 	case id.Start == 0:
 		return fmt.Errorf("pid %d: %w: no start time to tell its generation", id.PID, ErrRefused)
-	case !engineaccount.Owns(int(door.UID), int(id.UID)):
+	case id.UID != door.UID:
 		return fmt.Errorf("pid %d: %w: runs as uid %d, not %d", id.PID, ErrRefused, id.UID, door.UID)
 	}
 	return nil
@@ -229,7 +228,7 @@ func (door Door) Signal(target Target, sig syscall.Signal) (Outcome, error) {
 			return OutcomeChanged, nil
 		}
 	}
-	if err := door.send(handle, target.Identity, sig); err != nil {
+	if err := handle.Signal(sig); err != nil {
 		if errors.Is(err, syscall.ESRCH) {
 			return OutcomeGone, nil
 		}

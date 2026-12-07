@@ -32,15 +32,6 @@ func TestStartSeatEngineStartsThroughItsRunner(t *testing.T) {
 		!slices.Equal(starts[0].Opts.Env, []string{"KEEP=engine"}) {
 		t.Fatalf("runner starts = %+v, want one start of %q in /fixture/work with KEEP=engine", starts, argv)
 	}
-	// As the engine account the seat's engine starts under sudo, which keeps its own name.
-	useEngineAccount(t)
-	if _, err := startSeatEngine(fake, argv, options); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"/usr/bin/sudo", "-n", "-u", "pfm-agent", "--preserve-env=KEEP", "/fixture/codex", "--no-daemon"}
-	if starts := fake.Starts(); len(starts) != 2 || !slices.Equal(starts[1].Argv, want) || starts[1].Opts.Argv0 != "" {
-		t.Fatalf("runner starts as the engine account = %+v, want %q with no argv0", starts, want)
-	}
 }
 
 // The seat host's door: a recipe over the host's own environment, the pane's

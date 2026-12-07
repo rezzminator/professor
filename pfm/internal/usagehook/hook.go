@@ -19,7 +19,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -319,7 +318,7 @@ func Evaluate(ctx context.Context, options Options) (string, error) {
 		return "", nil
 	}
 	// Without the flag the next recovery goes unannounced; the warning still goes out.
-	if err := atomicfile.Write(flagPath, []byte(options.ConfigDir), engineaccount.PrivateFile()); err != nil {
+	if err := atomicfile.Write(flagPath, []byte(options.ConfigDir), 0o600); err != nil {
 		fmt.Fprintf(options.Log, "pfm usage-hook: record warned flag %s: %v\n", flagPath, err)
 	}
 	parts := make([]string, 0, 4)
@@ -464,7 +463,7 @@ func CacheDirFor(env paths.Env) string {
 }
 
 func cacheDirForEnv(env paths.Env) string {
-	return UsageCacheDir(paths.TempBase(env.Get(paths.EnvHome)), engineaccount.LaunchUID())
+	return UsageCacheDir(paths.TempBase(env.Get(paths.EnvHome)), os.Getuid())
 }
 
 // CredentialPath is the one filesystem rule for an account's OAuth credential
@@ -563,7 +562,7 @@ func ReadCacheRecordWithMtime(path string) (CacheRecord, time.Time, error) {
 		return CacheRecord{}, time.Time{}, err
 	}
 	stat, owned := info.Sys().(*syscall.Stat_t)
-	if !info.IsDir() || !owned || !engineaccount.Owns(os.Getuid(), int(stat.Uid)) || engineaccount.Exposed(info) {
+	if !info.IsDir() || !owned || int(stat.Uid) != os.Getuid() || info.Mode().Perm()&0o022 != 0 {
 		return CacheRecord{}, time.Time{}, fmt.Errorf("usage cache directory %s is not a private owned directory", dir)
 	}
 	root, err := os.OpenRoot(dir)
@@ -606,8 +605,7 @@ func readCacheRecordFile(file *os.File) (CacheRecord, time.Time, error) {
 		return CacheRecord{}, time.Time{}, fmt.Errorf("stat usage cache %s: %w", file.Name(), err)
 	}
 	stat, owned := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || !owned || !engineaccount.Owns(os.Getuid(), int(stat.Uid)) ||
-		engineaccount.Exposed(info) {
+	if !info.Mode().IsRegular() || !owned || int(stat.Uid) != os.Getuid() || info.Mode().Perm()&0o022 != 0 {
 		return CacheRecord{}, time.Time{}, fmt.Errorf("usage cache %s is not an owned regular file", file.Name())
 	}
 	const maxCacheBytes = 1 << 20
@@ -637,7 +635,7 @@ func WriteCacheRecord(path string, record CacheRecord) error {
 	if err != nil {
 		return fmt.Errorf("encode usage cache %s: %w", path, err)
 	}
-	return atomicfile.Write(path, body, engineaccount.PrivateFile())
+	return atomicfile.Write(path, body, 0o600)
 }
 
 // RateLimitError reports an HTTP 429 from a usage endpoint. RetryAfter is

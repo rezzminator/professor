@@ -173,7 +173,6 @@ func (tmux TmuxSpawner) NewSession(
 		return errors.Join(tmux.terminateUnrecorded(ctx, guard, spec.Socket, createErr), launch.Discard())
 	}
 	started = true
-	tmux.shareWithAccount(ctx, spec.Socket)
 	if guard != nil {
 		// A freshly born pane can answer once with nothing: ask again before ending the server.
 		var (

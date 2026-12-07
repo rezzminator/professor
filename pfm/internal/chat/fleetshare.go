@@ -21,7 +21,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -124,7 +123,7 @@ func shareKey(env fleet.Env) (string, error) {
 	}
 	hash := sha256.New()
 	fmt.Fprintf(hash, "format=%d\nbinary=%s %d %d\nuid=%d\ncwd=%s\nsocket=%s\nprimary=%d\n",
-		shareFormat, executable, info.Size(), info.ModTime().UnixNano(), engineaccount.LaunchUID(),
+		shareFormat, executable, info.Size(), info.ModTime().UnixNano(), os.Getuid(),
 		env.CurrentDir, fleet.CurrentSocket(), env.Primary)
 	hash.Write(machine)
 	return hex.EncodeToString(hash.Sum(nil)), nil
@@ -306,7 +305,7 @@ func (share *ScanShare) publish(start time.Time, result FleetScan) error {
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.Write(share.path, content, engineaccount.PrivateFile()); err != nil {
+	if err := atomicfile.Write(share.path, content, 0o600); err != nil {
 		return err
 	}
 	return share.sweepScratch()
@@ -340,7 +339,7 @@ func (share *ScanShare) openLock() (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(share.lock), 0o700); err != nil {
 		return nil, fmt.Errorf("watch snapshot: create %s: %w", filepath.Dir(share.lock), err)
 	}
-	lock, err := engineaccount.OpenPrivateFile(share.lock, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW)
+	lock, err := os.OpenFile(share.lock, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("watch snapshot: open %s: %w", share.lock, err)
 	}
@@ -446,10 +445,10 @@ func readSnapshot(path string, limit int64) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("read %s: not a regular file (%s)", path, info.Mode().Type())
 	}
-	if engineaccount.Exposed(info) {
+	if info.Mode().Perm()&0o022 != 0 {
 		return nil, fmt.Errorf("read %s: writable by others (%s)", path, info.Mode().Perm())
 	}
-	if system, ok := info.Sys().(*syscall.Stat_t); !ok || !engineaccount.Owns(os.Getuid(), int(system.Uid)) {
+	if system, ok := info.Sys().(*syscall.Stat_t); !ok || int(system.Uid) != os.Getuid() {
 		return nil, fmt.Errorf("read %s: not owned by this user", path)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))

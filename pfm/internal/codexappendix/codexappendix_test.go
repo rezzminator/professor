@@ -1,16 +1,11 @@
 package codexappendix
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 )
 
 func TestOfflineUnregisterPreservesPersonalConfigAndSymlink(t *testing.T) {
@@ -61,37 +56,5 @@ func TestNullReceiptFailsWithoutPanic(t *testing.T) {
 	}
 	if _, err := os.Stat(hookReceiptPath(account)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("null receipt survived cleanup: %v", err)
-	}
-}
-
-// The app-server is a Codex process: with an engine account it starts under sudo as the account.
-func TestAppServerRunnerStartsCodexThroughTheEngineAccountDoor(t *testing.T) {
-	argv := []string{"/opt/fixture/codex", "app-server"}
-	env := []string{"CODEX_HOME=/opt/fixture/home/.codex"}
-	for _, test := range []struct {
-		name      string
-		asAccount bool
-		want      []string
-	}{
-		{"no engine account", false, argv},
-		{"engine account", true, []string{"/usr/bin/sudo", "-n", "-u", "pfm-agent", "--preserve-env=CODEX_HOME", "/opt/fixture/codex", "app-server"}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if test.asAccount {
-				t.Cleanup(engineaccount.Use(&engineaccount.Pair{
-					Account:   engineaccount.Account{Name: "pfm-agent", UID: 7002, GID: 7003},
-					LaunchUID: os.Getuid(), Sudo: "/usr/bin/sudo", Pfm: "/opt/fixture/pfm",
-				}))
-			}
-			fake := &deps.FakeRunner{}
-			fake.ScriptStart(nil, 4242, nil, nil)
-			ctx := WithAppServerRunner(context.Background(), fake)
-			if _, err := appServerRunner(ctx).Start(ctx, argv, deps.StartOptions{Env: env}); err != nil {
-				t.Fatal(err)
-			}
-			if starts := fake.Starts(); len(starts) != 1 || !reflect.DeepEqual(starts[0].Argv, test.want) {
-				t.Fatalf("app-server starts = %+v, want %q", starts, test.want)
-			}
-		})
 	}
 }

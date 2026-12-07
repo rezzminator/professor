@@ -16,7 +16,6 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/pricing"
@@ -139,7 +138,7 @@ func DefaultRuntime(id pfmengine.ID) (Runtime, error) {
 	} else if configDir == "" {
 		configDir = filepath.Join(resolved.Home, ".claude")
 	}
-	cacheDir := filepath.Dir(CodexStatuslineCachePath(env.Get(paths.EnvHome), engineaccount.LaunchUID()))
+	cacheDir := filepath.Dir(CodexStatuslineCachePath(env.Get(paths.EnvHome), os.Getuid()))
 	rateDir := usagehook.ClaudeRateLimitDir(env.Get(paths.EnvHome))
 	return Runtime{
 		Now:          clock.Real.Now,
@@ -151,7 +150,7 @@ func DefaultRuntime(id pfmengine.ID) (Runtime, error) {
 		TmuxDir:      resolved.TmuxDir,
 		ProcRoot:     resolved.ProcRoot,
 		Columns:      columns,
-		UID:          engineaccount.LaunchUID(),
+		UID:          os.Getuid(),
 		Engine:       id,
 		Command:      commandRunner{},
 	}, nil

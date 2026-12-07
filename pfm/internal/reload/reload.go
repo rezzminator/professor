@@ -218,9 +218,12 @@ func Run(
 		stderr = io.Discard
 	}
 	lockPath := LockPath(options.SIDDir, filepath.Base(request.SocketPath), request.Pane)
-	lock, err := openPaneMutex(options.SIDDir, lockPath)
+	if err := os.MkdirAll(options.SIDDir, 0o700); err != nil {
+		return Result{}, fmt.Errorf("create reload lock directory: %w", err)
+	}
+	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return Result{}, err
+		return Result{}, fmt.Errorf("open reload lock: %w", err)
 	}
 	defer func() {
 		if err := lock.Close(); err != nil {

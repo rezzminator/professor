@@ -152,27 +152,22 @@ const (
 
 // isPfmClaudeShim reports whether path is a pfm Claude launcher shim, whichever
 // home owns it: it resolves to a managed launcher path under any home, or it is
-// a small script that execs pfm's claude-launch subcommand; one that stats but cannot be read counts as one.
+// a small script that execs pfm's claude-launch subcommand.
+// A candidate that stats but cannot be read counts as a shim: the loop guard fails closed.
 func isPfmClaudeShim(path string) bool {
-	shim, read := readsAsPfmClaudeShim(path)
-	return shim || !read
-}
-
-// readsAsPfmClaudeShim is isPfmClaudeShim's answer and whether it read one (false: stats, unreadable).
-func readsAsPfmClaudeShim(path string) (shim, read bool) {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil &&
 		strings.HasSuffix(resolved, string(filepath.Separator)+ManagedClaudeLauncher("")) {
-		return true, true
+		return true
 	}
 	info, err := os.Stat(path)
 	if err != nil || info.Size() > claudeShimMaxBytes {
-		return false, true
+		return false
 	}
 	body, err := readClaudeShim(path)
 	if err != nil {
-		return false, false
+		return true
 	}
-	return strings.HasPrefix(string(body), "#!") && strings.Contains(string(body), claudeShimMarker), true
+	return strings.HasPrefix(string(body), "#!") && strings.Contains(string(body), claudeShimMarker)
 }
 
 // ClaudeVersion is one build under ~/.local/share/claude/versions.

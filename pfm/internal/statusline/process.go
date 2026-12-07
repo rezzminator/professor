@@ -14,7 +14,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
@@ -76,28 +75,13 @@ func ReadCodexRateLimitsWithBinaryAtHome(ctx context.Context, binary, codexHome 
 	}
 	child, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	command, err := appServerCommand(child, path, codexHome, os.Environ())
-	if err != nil {
-		return nil, err
+	command := exec.CommandContext(child, path, "app-server")
+	// The App Server runs no turn: it is never the chat bound to the parent's Herdr pane.
+	command.Env = herdr.StripPane(os.Environ())
+	if codexHome != "" {
+		command.Env = replaceCommandEnv(command.Env, "CODEX_HOME", codexHome)
 	}
 	return readCodexRateLimitsCommand(child, command)
-}
-
-// appServerCommand is the Codex App Server child at path over environ, through the engine account
-// door: it is a Codex process.
-func appServerCommand(ctx context.Context, path, codexHome string, environ []string) (*exec.Cmd, error) {
-	// The App Server runs no turn: it is never the chat bound to the parent's Herdr pane.
-	env := herdr.StripPane(environ)
-	if codexHome != "" {
-		env = replaceCommandEnv(env, "CODEX_HOME", codexHome)
-	}
-	argv, err := engineaccount.Argv([]string{path, "app-server"}, env)
-	if err != nil {
-		return nil, fmt.Errorf("start Codex App Server: %w", err)
-	}
-	command := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	command.Env = env
-	return command, nil
 }
 
 func replaceCommandEnv(environment []string, name, value string) []string {

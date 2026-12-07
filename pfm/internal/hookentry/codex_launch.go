@@ -180,9 +180,9 @@ func CodexLaunchWith(args []string, stderr io.Writer, runtime config.Runtime, ru
 		// not find the parent's Herdr pane, by Herdr name or by tmux pane.
 		env = herdr.StripReporter(env)
 	}
-	if err := execEngine(binary, argv, env); err != nil {
+	if err := LaunchExec(binary, argv, env); err != nil {
 		fmt.Fprintf(stderr, "launch Codex: %v\n", err)
-		return refusedStatus(err, 1)
+		return 1
 	}
 	return 0
 }

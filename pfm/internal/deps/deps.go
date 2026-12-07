@@ -21,6 +21,4 @@
 //   - commit_gate.go: the commit section a deadline may not interrupt once it starts.
 //   - environment.go: the child environments: one key set once, git's repository variables dropped.
 //   - dial.go: the unix socket client door.
-//   - engine_account.go: EngineRunner, SignalAsAccount and KillEngineGroup, an engine process run
-//     and signalled as the engine account.
 package deps

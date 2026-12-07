@@ -9,27 +9,12 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // LockPath is the persistent pane mutex; its flock spans the whole reboot.
 func LockPath(sidDir, socketName, pane string) string {
 	return filepath.Join(sidDir, "."+socketName+"."+pane+".reloadlock")
-}
-
-// openPaneMutex opens the pane mutex at path, creating it and the SID directory sidDir
-// so both of an engine account's pair can take it.
-func openPaneMutex(sidDir, path string) (*os.File, error) {
-	if err := paths.EnsureSIDDir(sidDir); err != nil {
-		return nil, fmt.Errorf("create reload lock directory: %w", err)
-	}
-	lock, err := engineaccount.OpenPrivateFile(path, os.O_CREATE|os.O_RDWR)
-	if err != nil {
-		return nil, fmt.Errorf("open reload lock: %w", err)
-	}
-	return lock, nil
 }
 
 // ExitMarkPath is the file a reload writes right before it types its own

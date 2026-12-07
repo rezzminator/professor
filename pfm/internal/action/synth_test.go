@@ -15,7 +15,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
@@ -705,72 +704,6 @@ func TestSynthesizeRawNativeRecipesRetainTypedLaunch(t *testing.T) {
 				lastEnvironmentValueNative(plan.SeatRun.Env, "CLAUDE_CODE_SSE_PORT") != "" ||
 				!slices.Contains(plan.SeatRun.Args, "--prompt") {
 				t.Fatalf("OpenCode native recipe=%+v", plan.SeatRun)
-			}
-		})
-	}
-}
-
-// With an engine account a generated engine line re-enters pfm's engine-exec right before the
-// engine's word, so the engine starts through the door with the environment the line built;
-// without one the line is as before.
-func TestEngineLinesReenterTheEngineAccountDoor(t *testing.T) {
-	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(home, "cc"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	codexLine := func(*testing.T) string { return codexCommandWithAccount("", testMachineConfig(home), 0, nil, "fix it") }
-	openCodeLine := func(t *testing.T) string {
-		plan, err := Synthesize(Request{
-			Row: compose.Row{Kind: compose.NewOpenCode, CWD: "/work/nuts"}, PrimaryAccount: 1, FreshSocket: "ox-1-2-4",
-			Config: pfmconfig.Config{
-				Version:          pfmconfig.Version,
-				OpenCodeAccounts: []pfmconfig.OpenCodeAccount{{ID: 1, Home: "/opencode"}},
-				OpenCode:         pfmconfig.OpenCode{Binary: "/opt/opencode"},
-				Sources:          map[string]pfmconfig.Source{"opencode.binary": pfmconfig.SourceFile},
-			},
-		})
-		if err != nil {
-			t.Fatalf("synthesize OpenCode: %v", err)
-		}
-		return plan.Run
-	}
-	claudeLine := func(t *testing.T) string {
-		line, err := ClaudeSpawn{
-			Purpose: PurposeLauncher, Home: home, binary: "/opt/claude", explicitConfigDir: home + "/cc",
-		}.ShellCommand()
-		if err != nil {
-			t.Fatalf("Claude shell command: %v", err)
-		}
-		return line
-	}
-	const door = " '/opt/fixture/pfm' internal engine-exec --"
-	for _, test := range []struct {
-		name, engineWord string
-		line             func(*testing.T) string
-	}{
-		{"Codex", " codex ", codexLine},
-		{"OpenCode", " '/opt/opencode' ", openCodeLine},
-		{"Claude", " '/opt/claude' ", claudeLine},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			plain := test.line(t)
-			restore := engineaccount.Use(&engineaccount.Pair{
-				Account:   engineaccount.Account{Name: "pfm-agent", UID: 7002, GID: 7003},
-				LaunchUID: os.Getuid(), Sudo: "/usr/bin/sudo", Pfm: "/opt/fixture/pfm",
-			})
-			wrapped := test.line(t)
-			restore()
-			if strings.Count(plain, test.engineWord) != 1 || strings.Contains(plain, door) {
-				t.Fatalf(
-					"plain line holds %q %d times or the door: %q",
-					test.engineWord,
-					strings.Count(plain, test.engineWord),
-					plain,
-				)
-			}
-			want := strings.Replace(plain, test.engineWord, door+test.engineWord, 1)
-			if wrapped != want {
-				t.Fatalf("line with an engine account =\n%q\nwant\n%q", wrapped, want)
 			}
 		})
 	}

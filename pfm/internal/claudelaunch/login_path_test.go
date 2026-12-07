@@ -13,7 +13,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/loginshell"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
@@ -333,39 +332,5 @@ func TestLoginPATHInATestProcessRunsNoShell(t *testing.T) {
 	}
 	if records := recorder.Records(); len(records) != 0 {
 		t.Fatalf("activity log = %v, want nothing warned", records)
-	}
-}
-
-// TestLoginPATHAsksTheLaunchingUsersShell: the engine account's pfm runs with
-// the launching user's HOME, so it probes the launching user's login shell; the
-// launching user and a third uid ask their own.
-func TestLoginPATHAsksTheLaunchingUsersShell(t *testing.T) {
-	self := os.Getuid()
-	for _, test := range []struct {
-		name string
-		pair *engineaccount.Pair
-		uid  int
-	}{
-		{"no engine account", nil, self},
-		{"running as the account", &engineaccount.Pair{Account: engineaccount.Account{UID: self}, LaunchUID: self + 5}, self + 5},
-		{"running as the launching user", &engineaccount.Pair{Account: engineaccount.Account{UID: self + 5}, LaunchUID: self}, self},
-		{"running as a third uid", &engineaccount.Pair{Account: engineaccount.Account{UID: self + 5}, LaunchUID: self + 6}, self},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Cleanup(engineaccount.Use(test.pair))
-			runner := &deps.FakeRunner{}
-			lookup := loginshell.ScriptAccount(runner, test.uid, "/login/bin/zsh", nil)
-			runner.Script([]string{"/login/bin/zsh", "-l", "-i", "-c", loginPATHScript}, deps.RunResult{}, nil)
-			probeLoginPATH(context.Background(), clock.NewFake(time.Unix(0, 0)), "", runner)
-			var asked [][]string
-			for _, call := range runner.Calls() {
-				if call.Argv[0] == lookup[0][0] {
-					asked = append(asked, call.Argv)
-				}
-			}
-			if !slices.EqualFunc(asked, lookup, slices.Equal[[]string]) {
-				t.Fatalf("login shell lookups = %q, want %q", asked, lookup)
-			}
-		})
 	}
 }

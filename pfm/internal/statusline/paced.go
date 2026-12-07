@@ -20,7 +20,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/engineaccount"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
@@ -146,7 +145,7 @@ func (paced Paced) serve(raw []byte) (pacedLine, error) {
 	}
 	pruneStaleFiles(dir, paced.Now(), pacedMaxAge, math.MaxInt64, paced.Warn)
 	base := filepath.Join(dir, paced.Key)
-	if err := atomicfile.Write(base+".input", raw, engineaccount.PrivateFile()); err != nil {
+	if err := atomicfile.Write(base+".input", raw, 0o600); err != nil {
 		return pacedLine{}, fmt.Errorf("write paced input %s: %w", base+".input", err)
 	}
 	if err := paced.ensureWorker(base + ".lock"); err != nil {
@@ -272,7 +271,7 @@ func (paced Paced) normalized() Paced {
 
 // dir is the chat files' private directory, made when absent.
 func (paced Paced) dir() (string, error) {
-	dir := filepath.Join(paced.CacheDir, pacedDir+"-"+strconv.Itoa(engineaccount.LaunchUID()))
+	dir := filepath.Join(paced.CacheDir, pacedDir+"-"+strconv.Itoa(os.Getuid()))
 	if err := paths.EnsurePrivateDir("paced directory", dir); err != nil {
 		return "", fmt.Errorf("paced directory refused: %w", err)
 	}
@@ -292,7 +291,7 @@ func (paced Paced) render(raw []byte) pacedLine {
 // takePacedLock takes path's flock without waiting; held=false with a nil
 // error means a live worker holds it. Closing the file releases it.
 func takePacedLock(path string) (*os.File, bool, error) {
-	lock, err := engineaccount.OpenPrivateFile(path, os.O_CREATE|os.O_RDWR)
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, false, fmt.Errorf("open paced lock %s: %w", path, err)
 	}
@@ -334,7 +333,7 @@ func writePacedLine(path string, line pacedLine) error {
 	if err != nil {
 		return fmt.Errorf("encode paced line %s: %w", path, err)
 	}
-	if err := atomicfile.Write(path, body, engineaccount.PrivateFile()); err != nil {
+	if err := atomicfile.Write(path, body, 0o600); err != nil {
 		return fmt.Errorf("write paced line %s: %w", path, err)
 	}
 	return nil

@@ -7,6 +7,7 @@ var carouselActions = []struct{ Glyph, Label string }{
 	{"⚡", "reboot"},
 	{"✖", "kill"},
 	{"⏸", "deactive"},
+	{"✓", "dismiss"},
 }
 
 // carouselCompact is the one-action form for a row with no dossier beside it:

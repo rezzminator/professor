@@ -196,6 +196,7 @@ type Model struct {
 	// took, and the row's return on the next open reads as data loss.
 	applyKill          func(KillChange) error
 	applyDeactivate    func(compose.Row) error
+	dismissal          dismissal
 	deactivatedSockets map[string]bool
 	// deactivatedRows holds, per deactivated live seat, the resumable row it
 	// became: a refresh whose snapshot still lists the seat live (the stop has
@@ -252,6 +253,7 @@ func NewModel(snapshot Snapshot) Model {
 		killChanges:         make(map[string]KillChange),
 		applyKill:           snapshot.ApplyKill,
 		applyDeactivate:     snapshot.ApplyDeactivate,
+		dismissal:           dismissal{apply: snapshot.ApplyDismiss},
 		deactivatedSockets:  make(map[string]bool),
 		deactivatedRows:     make(map[string]compose.Row),
 		nativeEndSeats:      make(map[string]bool),
@@ -543,6 +545,8 @@ func (model Model) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 					model.killStatus = "deactive refused — " + row.Name + " is not running"
 				}
 				return model, nil
+			case 4:
+				return model.dismissed(row), nil
 			default:
 				if model.nativeEndPending(row) {
 					model.killStatus = "resume refused — " + row.Name + " is still ending; resume once its pane has closed"
@@ -1027,7 +1031,7 @@ func (model *Model) applyRefresh(snapshot Snapshot) {
 			rows = append([]compose.Row{model.rows[previous]}, rows...)
 		}
 	}
-	rows, rowsAdjusted := model.settleDeactivated(rows)
+	rows, rowsAdjusted := model.settleDeactivated(model.settleDismissed(rows, snapshot.SchedulesReadNS))
 	if model.skyEnabled {
 		before := trackedChatSockets(model.rows)
 		after := trackedChatSockets(rows)

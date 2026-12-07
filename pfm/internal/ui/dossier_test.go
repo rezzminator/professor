@@ -82,42 +82,47 @@ func TestDossierActionsDimWhatTheRowWouldRefuse(t *testing.T) {
 	cases := []struct {
 		name string
 		row  compose.Row
-		want [4]bool
+		want [5]bool
 	}{
 		{
 			"live claude",
 			compose.Row{Kind: compose.LiveClaude, ID: "x", Socket: "s"},
-			[4]bool{true, true, true, true},
+			[5]bool{true, true, true, true, false},
 		},
-		{"live split", compose.Row{Kind: compose.LiveSplit, Socket: "s"}, [4]bool{true, true, false, false}},
-		{"resumable", compose.Row{Kind: compose.ResumeClaude, ID: "x"}, [4]bool{true, false, true, false}},
-		{"booting", compose.Row{Kind: compose.Booting}, [4]bool{true, false, false, false}},
+		{"live split", compose.Row{Kind: compose.LiveSplit, Socket: "s"}, [5]bool{true, true, false, false, false}},
+		{"resumable", compose.Row{Kind: compose.ResumeClaude, ID: "x"}, [5]bool{true, false, true, false, false}},
+		{"booting", compose.Row{Kind: compose.Booting}, [5]bool{true, false, false, false, false}},
 		{
 			"booting with a pane",
 			compose.Row{Kind: compose.Booting, ID: "cc-1800000004-45-10", Socket: "cc-1800000004-45-10", PaneID: "%0"},
-			[4]bool{true, false, true, false},
+			[5]bool{true, false, true, false, false},
 		},
 		{
 			"booting without a pane",
 			compose.Row{Kind: compose.Booting, ID: "cc-1800000004-45-10", Socket: "cc-1800000004-45-10"},
-			[4]bool{true, false, false, false},
+			[5]bool{true, false, false, false, false},
 		},
 		{
 			"herdr booting",
 			compose.Row{Kind: compose.Booting, Backend: "herdr", Socket: "/fixture/herdr.sock", PaneID: "w1:p1"},
-			[4]bool{true, false, false, false},
+			[5]bool{true, false, false, false, false},
 		},
 		{
 			"killed by label",
 			compose.Row{Kind: compose.ResumeClaude, ID: "x", NameKilled: true},
-			[4]bool{true, false, false, false},
+			[5]bool{true, false, false, false, false},
 		},
 		{
 			"live without a socket",
 			compose.Row{Kind: compose.LiveCodex, ID: "x"},
-			[4]bool{true, true, true, false},
+			[5]bool{true, true, true, false, false},
 		},
-		{"update failed", compose.Row{Kind: compose.ProfessorUpdateFailed}, [4]bool{false, false, false, false}},
+		{"update failed", compose.Row{Kind: compose.ProfessorUpdateFailed}, [5]bool{false, false, false, false, false}},
+		{
+			"fired schedule",
+			compose.Row{Kind: compose.ResumeClaude, ID: "x", ScheduleFired: true},
+			[5]bool{true, false, true, false, true},
+		},
 	}
 	for _, test := range cases {
 		for index, want := range test.want {

@@ -20,7 +20,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/heal"
 	"github.com/rezzminator/professor/pfm/internal/kill"
 	"github.com/rezzminator/professor/pfm/internal/launchnotice"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -468,31 +467,6 @@ func openRowReplacing(
 		}
 	}
 	return 0
-}
-
-// markSchedulesSeen clears the unseen-schedule flag of a chat a human is now
-// opening. A failed clear is reported and the open proceeds: the chat is
-// already open, and the flag stays visible as a still-marked row.
-func markSchedulesSeen(ctx context.Context, values paths.Values, row *compose.Row, stderr io.Writer) {
-	// A continued native seat's schedules were carried onto its newest segment.
-	ids := []string{row.ID, compose.ContinuedSegment(row)}
-	if ids[0] == "" && ids[1] == "" {
-		return
-	}
-	state := fleetdb.OpenSharedState(ctx, values)
-	defer func() {
-		if err := state.Close(); err != nil {
-			fmt.Fprintf(stderr, "pfm chat open: close shared state: %v\n", err)
-		}
-	}()
-	for _, id := range ids {
-		if id == "" {
-			continue
-		}
-		if _, err := state.ClearScheduleUnseen(ctx, id); err != nil {
-			fmt.Fprintf(stderr, "pfm chat open: clear schedule flag of %s: %v\n", id, err)
-		}
-	}
 }
 
 // newOpenExecutor is action.New, the one executor constructor both open doors

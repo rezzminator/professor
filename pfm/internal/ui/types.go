@@ -118,9 +118,9 @@ type Snapshot struct {
 	// builds files by it (Model.placeFleet).
 	Spaces          map[string]string
 	InitialCursorID string
-	// ScheduleError is a failed read of the unseen-schedule flags, shown in
-	// the Chats header so a broken read never renders as "no schedules".
-	ScheduleError string
+	// ScheduleError is a failed read of the unseen-schedule flags, shown in the Chats header, never as "no schedules".
+	ScheduleError   string
+	SchedulesReadNS int64 // wall clock (unix ns) taken before a good flags read; a facts reread keeps its pass's
 	// FactsError is the first failure met reading the rows' model, effort and
 	// working state (internal/rowfacts), shown in the header: rows with no
 	// facts must read as "could not look", never as "nothing to show".
@@ -142,6 +142,7 @@ type Snapshot struct {
 	// ApplyDeactivate ends one selected live chat while the picker remains open.
 	// Nil makes the action unavailable; the model reports that refusal in-frame.
 	ApplyDeactivate func(compose.Row) error
+	ApplyDismiss    func(compose.Row) error // clears a chat's fired-schedule flag unopened; nil refuses
 	StatsSampler    StatsSampler
 	// SamplingContext bounds provider workers to the interactive picker's life.
 	SamplingContext context.Context

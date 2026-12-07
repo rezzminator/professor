@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -47,11 +48,16 @@ func buildSnapshot(
 	}
 	rows := output.Rows
 	scheduleError := ""
+	var schedulesReadNS int64
 	if request.Schedules != nil {
+		// Wall clock, stamped before the read: the picker's dismiss compares it
+		// with its own wall-clock stamp (ui.Snapshot.SchedulesReadNS).
+		readAt := clock.Real.Now().UnixNano()
 		unseen, err := request.Schedules.UnseenScheduleSessionIDs(ctx)
 		if err != nil {
 			scheduleError = fmt.Errorf("read schedule flags: %w", err).Error()
 		} else {
+			schedulesReadNS = readAt
 			// Clone: output.Rows is shared with scanResult.Output.
 			rows = slices.Clone(output.Rows)
 			for index := range rows {
@@ -74,6 +80,7 @@ func buildSnapshot(
 		ThemeError:             themeError,
 		Rows:                   rows,
 		ScheduleError:          scheduleError,
+		SchedulesReadNS:        schedulesReadNS,
 		FactsError:             factsError,
 		View:                   request.View,
 		KilledCount:            output.KilledCount,

@@ -87,6 +87,9 @@
     "global/commands/pfm/workbench.md": {
       "curated": true
     },
+    "global/commands/secret.md": {
+      "curated": true
+    },
     "global/commands/token-saving-mode.md": {
       "curated": true
     },

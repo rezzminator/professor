@@ -18,7 +18,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	hostdeps "github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -219,17 +218,7 @@ func engineIndex(ancestry []herdrHookProcess) int {
 // hook's process group spares it, and no stdio, so the engine waiting on the
 // hook's output does not wait on it.
 func startDetached(argv []string) error {
-	self, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("find the pfm binary: %w", err)
-	}
-	command := append([]string{self}, argv...)
-	if _, err := (hostdeps.RealRunner{}).Start(
-		context.Background(), command, hostdeps.StartOptions{Detach: true},
-	); err != nil {
-		return fmt.Errorf("start %s: %w", strings.Join(command, " "), err)
-	}
-	return nil
+	return startDetachedWith(argv)
 }
 
 // herdrWatch is one transcript watch: the session it reports for, the seq

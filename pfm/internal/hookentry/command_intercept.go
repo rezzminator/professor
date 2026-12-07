@@ -3,7 +3,6 @@ package hookentry
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -63,14 +62,19 @@ func commandInterceptBody(
 ) int {
 	step("read hook payload")
 	var payload struct {
-		Prompt string `json:"prompt"`
+		Prompt    string `json:"prompt"`
+		SessionID string `json:"session_id"`
 	}
-	if err := json.NewDecoder(stdin).Decode(&payload); err != nil {
-		fmt.Fprintf(stderr, "pfm internal command-intercept: decode hook payload: %v\n", err)
-		return 0
+	if code, ok := decodeInterceptPayload(stdin, stderr, &payload); !ok {
+		return code
 	}
 	trimmed := strings.TrimSpace(payload.Prompt)
+	if !interceptedPrompt(trimmed) && secretPendingNotice(stdout, stderr, runtime, payload.SessionID) {
+		return 0
+	}
 	switch {
+	case isSecretPrompt(trimmed):
+		return secretInterceptBody(ctx, step, trimmed, stdout, runtime, payload.SessionID)
 	case isCommandPrompt(trimmed, reloadCommand):
 		return reloadInterceptBody(ctx, step, trimmed, stdout, runtime, reload)
 	case isCommandPrompt(trimmed, spaceCommand):

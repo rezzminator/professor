@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"reflect"
 	"testing"
 
@@ -97,14 +98,20 @@ func TestClearTypedPromptNamesAnUnreadableBox(t *testing.T) {
 }
 
 // command-intercept with `clear` is the detached clear, never the hook: a
-// clear without its pane is refused with its usage before any read.
+// clear without its pane is refused with its usage before any read, and the
+// prompt it took from its environment is gone before it could start a child.
 func TestCommandInterceptClearRefusesAClearWithoutItsPane(t *testing.T) {
+	t.Setenv("PFM_PROMPT_CLEAR", "/secret hunter2")
 	var stdout, stderr bytes.Buffer
-	code := CommandIntercept([]string{"clear", "--socket", "/fixture/herdr.sock", "--", "/pfm:space"},
+	code := CommandIntercept([]string{"clear", "--socket", "/fixture/herdr.sock"},
 		bytes.NewReader(nil), &stdout, &stderr, config.Runtime{}, nil, nil)
-	want := "usage: pfm internal command-intercept clear --backend tmux|herdr --socket path --pane id [--seat id] -- prompt\n"
+	want := "usage: PFM_PROMPT_CLEAR=prompt pfm internal command-intercept clear " +
+		"--backend tmux|herdr --socket path --pane id [--seat id]\n"
 	if code != 2 || stdout.String() != "" || stderr.String() != want {
 		t.Fatalf("clear without a pane = exit %d, stdout %q, stderr %q; want exit 2 and the usage %q",
 			code, stdout.String(), stderr.String(), want)
+	}
+	if left, set := os.LookupEnv("PFM_PROMPT_CLEAR"); set {
+		t.Fatalf("PFM_PROMPT_CLEAR = %q after the clear, want unset", left)
 	}
 }

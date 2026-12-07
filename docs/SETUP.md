@@ -205,7 +205,7 @@ Claude takes your answers and:
 | `/law:agent` | Command `templates/global/commands/law/agent.md` — host-global, linked by `pfm install` | None |
 | `/improve:iterative` | Command `templates/global/commands/improve/iterative.md` — host-global, linked by `pfm install` | None |
 | `/law:markdown` | Command `templates/global/commands/law/markdown.md`, config `templates/project/rumdl-policy.toml` → adopter `.rumdl.toml` | None |
-| `/design:codebase`, `/design:test-suite` | Commands `templates/global/commands/design/{codebase,test-suite}.md` — host-global, linked by `pfm install` | None |
+| `/design:codebase`, `/design:test-suite`, `/design:ui-runbook` | Commands `templates/global/commands/design/{codebase,test-suite,ui-runbook}.md` — host-global, linked by `pfm install` | None |
 | `/audit:code-hygiene` | Command `templates/project/commands/audit/code-hygiene.md` | Hydrated by RR (Phase 2.5) |
 | `/audit:security` | Command `templates/project/commands/audit/security.md` | Hydrated by RR (Phase 2.5) |
 

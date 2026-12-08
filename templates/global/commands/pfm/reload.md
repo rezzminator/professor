@@ -1,16 +1,21 @@
 ---
 # professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: pfm:reload
-description: 'USER-ONLY — the user types /pfm:reload; never run this without the user''s permission. usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then "prompt"] [--sock socket] with no --sock, the calling chat''s own pane is detected automatically; --hide (with --new) hides the conversation left behind from the picker'
+description: 'USER-ONLY — never run this without the user''s permission. usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then "prompt"] [--sock socket]; --hide (with --new) hides the conversation left behind from the picker; --force reboots over running sub-agents and background shells, stopping them'
 ---
 
-# `/pfm:reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then "<prompt>"]` — reboot this chat in place
+# `/pfm:reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then "<prompt>"]` — reboot this chat in place
 
 Run this ONCE via the Bash tool — and make it your LAST action, the chat is about to exit:
 
 ```
-~/.local/bin/pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then "<prompt>"]
+~/.local/bin/pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then "<prompt>"]
 ```
+
+**Never reload while a sub-agent is running.** The reboot stops every sub-agent, workflow and
+background shell in flight, with no recovery; scheduled tasks ride along. The reload refuses by
+itself while such work runs. Wait until every sub-agent has returned; pass `--force` only when the
+user has explicitly told you to kill them.
 
 **Every setting has a flag. There are no positional arguments.** Whatever words the request
 used, map them to a flag first:
@@ -25,6 +30,7 @@ used, map them to a flag first:
 | "high effort", "think harder", "low effort" | `--effort high` / `--effort low` |
 | "fresh", "new conversation", "start over here" | `--new` |
 | "fresh and hide the old one", "replace this chat" | `--new --hide` |
+| "kill everything", "force", "even with agents running" | `--force` |
 | nothing in particular | no flags at all |
 
 On a seat whose tools include `forward_compaction`, a model change asked in chat ("change the
@@ -53,12 +59,14 @@ it once, marked `PFM RELOAD FOLLOW-UP NOT TYPED`.
 
 After running it, reply with ONE short line and END YOUR TURN immediately. The worker types `/exit`
 only once your turn has ended (it holds up to two minutes for the pane to go idle, then refuses
-without typing), confirms Claude Code's "background work is running" exit dialog itself, and if
-the chat still has not exited after 20s it takes back whatever it put on the screen — the dialog
-or the typed `/exit` — leaves the chat running, and says so in its log: `reload-<socket>.log` for a
+without typing). When `/exit` opens Claude Code's background-work exit dialog, the worker confirms
+it if it lists only scheduled tasks; if it lists sub-agents, background shells, workflows or other
+work the reboot would stop, the worker dismisses it (Esc), leaves the chat running and discards a
+`--then` prompt unsent — `--force` confirms it instead, stopping that work. If the chat still has
+not exited after 20s, the worker takes back whatever it put on the screen — the dialog or the typed
+`/exit` — and leaves the chat running. Either way its log says why: `reload-<socket>.log` for a
 tmux chat, `reload-herdr-<seat>.log` for a native Herdr chat (beside its `reload-herdr-<seat>.pid`
-schedule record; ending the chat removes the record and keeps the log). In-flight sub-agents, background shells, and
-session crons die with the reboot.
+schedule record; ending the chat removes the record and keeps the log).
 
 ## Cache-only reboot — `/pfm:reload --cache 1h|5m`
 
@@ -93,8 +101,8 @@ requested identically whether it is being born or rebooted.
 When the user sends you to another account because the current one's usage limit is nearly
 exhausted and work remains:
 
-1. **Land in-flight work first** — sub-agents, workflows, and background tasks do NOT survive the
-   reboot. Finish or checkpoint them; never reload mid-flight.
+1. **Land in-flight work first**: every sub-agent returned, every workflow and background task
+   finished or checkpointed.
 2. **Pick a different configured account for the current engine** from `pfm config show`.
 3. **Reload with a baton prompt**:
    `~/.local/bin/pfm chat reload --account <other-n> --then "Continue: <what you were doing + the next concrete step>"`

@@ -121,11 +121,11 @@ The standard cures are the join used here or one batched lookup of every id; a q
 ```markdown
 No: the import still drops rows, and my first fix was wrong.
 
-It handled the 3 files with a missing header; the other 9 fail on a date format I have not read yet.
+It handled the 3 files with a missing header; the other 9 write dates day-first, like `31/01/2026`, and the parser reads the month first.
 
-This one bites back, and I like it: all 12 failed files are in `/srv/shop/imports/failed/`, and I read every one before the next attempt.
+This one bites back, and I like it: I read all 12 failed files in `/srv/shop/imports/failed/`, and day-first dates are the only fault left.
 
-**Verdict:** the import still fails on 9 of 12 files — I read all 12, then fix the date parsing.
+**Verdict:** the import still fails on 9 of 12 files, all on day-first dates — I fix the date parsing and rerun all 12.
 ```
 
 **User:** "how's it going?", with two threads open: a checkout bug you fixed, an invoice export a foreman is building.

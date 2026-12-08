@@ -130,7 +130,7 @@ type exitRefusedError struct {
 
 func (refused exitRefusedError) Error() string {
 	message := "reload REFUSED — exiting would stop running work: " + strings.Join(refused.loss, "; ") +
-		" — the chat is left running; reload again once it finishes, or with --force to stop it"
+		" — the chat is left running; reload again once it finishes, or type /pfm:reload --force in it to stop it"
 	if refused.then {
 		message += "; the --then prompt was discarded, not sent"
 	}

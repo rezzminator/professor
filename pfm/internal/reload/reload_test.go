@@ -799,7 +799,7 @@ func countKey(keys []string, want string) int {
 // shell refuses the reload — dismissed with Esc, never confirmed, the chat
 // left running — unless --force; scheduled tasks alone ride the reboot.
 func TestRunAnswersTheBackgroundWorkExitDialog(t *testing.T) {
-	const refusedTail = " — the chat is left running; reload again once it finishes, or with --force to stop it"
+	const refusedTail = " — the chat is left running; reload again once it finishes, or type /pfm:reload --force in it to stop it"
 	const dismissed = "\ndid not confirm the exit dialog; dismissed it (Esc)"
 	for _, test := range []struct {
 		name, screen, then, want string

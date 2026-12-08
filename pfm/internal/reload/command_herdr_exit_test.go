@@ -42,7 +42,7 @@ func TestRunHerdrClearsAnUnrenderedExit(t *testing.T) {
 // pending flag restored and its stored --then dropped — unless --force.
 func TestRunHerdrAnswersTheBackgroundWorkExitDialog(t *testing.T) {
 	const want = "reload REFUSED — exiting would stop running work: subagent · map the seams — the chat is left " +
-		"running; reload again once it finishes, or with --force to stop it; the --then prompt was discarded, not sent" +
+		"running; reload again once it finishes, or type /pfm:reload --force in it to stop it; the --then prompt was discarded, not sent" +
 		"\ndid not confirm the exit dialog; dismissed it (Esc)"
 	for _, force := range []bool{false, true} {
 		t.Run(fmt.Sprintf("force=%t", force), func(t *testing.T) {

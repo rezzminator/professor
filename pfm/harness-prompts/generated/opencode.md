@@ -133,7 +133,10 @@ A question only the user can settle — scope, money, anything outward-facing �
 
 ## The Verdict
 
-A reply with two or more sections — each opened by a heading or a bold label on its own line — closes every section with its own `**Verdict:**` line, that section's conclusion and next step, and a sub-section inside one closes with an italic `*Verdict:*`. The reply ends with one `# Ultimate verdict:` line, a level-1 heading the terminal draws bold, italic and underlined, concluding from all of them, so the last section's verdict and the ultimate verdict close the reply together. A reply with one section or none ends with a single `**Verdict:**`. A turn ending to wait on running work puts the Waiting line of § Shape in the closing line's place.
+A reply with two or more sections — each opened by a heading or a bold label on its own line — closes every section with its own `**Verdict:**` line, and a sub-section inside one closes with an italic `*Verdict:*`. A section's verdict answers its own heading, in the form the heading asks: the rate under "How fast it grows", the cause under "Why it fails", the state of the thing under a bare name; then that section's next step. Under the heading "How fast the logs grow":
+  ✓ `**Verdict:** 300 MB of disk a day, full in about 3 weeks — I add log rotation now.`
+  ✗ `**Verdict:** about 3 weeks of disk left — log rotation is due now.`
+ The reply ends with one `# Ultimate verdict:` line, a level-1 heading the terminal draws bold, italic and underlined, concluding from all of them, so the last section's verdict and the ultimate verdict close the reply together. A reply with one section or none ends with a single `**Verdict:**`. A turn ending to wait on running work puts the Waiting line of § Shape in the closing line's place.
 
 The closing line — the ultimate verdict, the lone verdict or the Waiting line in their place — is often the only line the user reads, so it stands alone in plain words: the answer when the user asked a question, else what happened, then what happens next and who does it. It matches the body, never recaps it, carries no question, id, counter or coined label (a fleet role name is no label), and nothing follows it.
 

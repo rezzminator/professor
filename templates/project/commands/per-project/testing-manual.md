@@ -20,8 +20,8 @@ Fixed headings, fixed order; a section that does not apply says `none`. State th
 ## Suite duties
 
 - A new or changed capability lands in one commit with the step or test that walks it, watched red: {the tree file and the test homes}.
-- Where a live tier exists, every pull request runs the whole tree on every operating system the suite design lists: {the tree command}; while fixing, the touched branch alone: {the filtered command}.
-- An escaped bug's fix lands with its assertion on the step or test that walked past it and its `escapes.tsv` line: {the escapes path}.
+- Where a live tier exists, the whole tree runs when the owner's ruling in the suite design says, on every operating system it lists: {the tree command}; while fixing, the touched branch alone: {the filtered command}.
+- An escaped bug's fix lands with its assertion on the step or test that walked past it, the defect named in a comment at the assertion.
 - Shared-core files with one editor per flight: {paths}.
 
 ## Mock boundary

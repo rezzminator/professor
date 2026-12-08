@@ -1,6 +1,7 @@
 package reload
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -743,21 +744,29 @@ const exitDialog = "   Background work is running\n" +
 	"     2. Stay\n" +
 	"   Enter to confirm · Esc to cancel\n"
 
+// exitDialogWith is Claude Code's background-work exit dialog listing items.
+func exitDialogWith(items ...string) string {
+	return "   Background work is running\n   The following will stop when you exit:\n   " +
+		strings.Join(items, "\n   ") +
+		"\n   ❯ 1. Exit and stop tasks\n     2. Stay\n   Enter to confirm · Esc to cancel\n"
+}
+
 // exitDialogTmux is the incident pane: Enter on the typed /exit does not exit,
-// it opens Claude Code's background-work confirmation with "Exit and stop
-// tasks" preselected, and only a second Enter — on the dialog — kills the
-// chat. With confirms=false the dialog swallows every Enter, the way it does
-// once Escape is the only key it still takes.
+// it opens Claude Code's background-work confirmation (screen, exitDialog when
+// empty) with "Exit and stop tasks" preselected, and only a second Enter — on
+// the dialog — kills the chat. With confirms=false the dialog swallows every
+// Enter, the way it does once Escape is the only key it still takes.
 type exitDialogTmux struct {
 	fakeReloadTmux
 	confirms bool
 	dialog   bool
+	screen   string
 	keys     []string
 }
 
 func (tmux *exitDialogTmux) CaptureScreen(context.Context, pfmcall.Target) (string, error) {
 	if tmux.dialog {
-		return "Claude\n" + exitDialog, nil
+		return "Claude\n" + cmp.Or(tmux.screen, exitDialog), nil
 	}
 	return "Claude\n❯ " + tmux.literal, nil
 }
@@ -786,33 +795,80 @@ func countKey(keys []string, want string) int {
 	return count
 }
 
-func TestRunConfirmsTheBackgroundWorkExitDialog(t *testing.T) {
-	tmux := &exitDialogTmux{confirms: true}
-	_, err := runOnFake(t,
-		context.Background(),
-		reloadIdleWaitRequest("/tmp/tmux-1000/probe-reload-dialog"),
-		Options{SIDDir: t.TempDir(), Delay: -1, Poll: -1, ExitTries: 3},
-		tmux,
-		nil,
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("exit dialog was not confirmed: %v (keys %v)", err, tmux.keys)
-	}
-	if countKey(tmux.keys, "Enter") != 2 || tmux.respawn == "" {
-		t.Fatalf(
-			"want exactly one submit Enter plus one confirm Enter, got keys %v respawn=%q",
-			tmux.keys,
-			tmux.respawn,
-		)
+// The exit dialog lists what dies with the chat: a sub-agent or a background
+// shell refuses the reload — dismissed with Esc, never confirmed, the chat
+// left running — unless --force; scheduled tasks alone ride the reboot.
+func TestRunAnswersTheBackgroundWorkExitDialog(t *testing.T) {
+	const refusedTail = " — the chat is left running; reload again once it finishes, or with --force to stop it"
+	const dismissed = "\ndid not confirm the exit dialog; dismissed it (Esc)"
+	for _, test := range []struct {
+		name, screen, then, want string
+		force                    bool
+	}{
+		{
+			name: "sub-agent refuses", screen: exitDialogWith("subagent · map the seams"),
+			want: "reload REFUSED — exiting would stop running work: subagent · map the seams" + refusedTail + dismissed,
+		},
+		{
+			name: "background shell refuses", screen: exitDialog,
+			want: "reload REFUSED — exiting would stop running work: shell · sleep 25 && echo done" + refusedTail + dismissed,
+		},
+		{
+			name: "refusal discards the then prompt", screen: exitDialogWith("subagent · map the seams"), then: "go on",
+			want: "reload REFUSED — exiting would stop running work: subagent · map the seams" + refusedTail +
+				"; the --then prompt was discarded, not sent" + dismissed,
+		},
+		{
+			name:   "scheduled tasks alone confirm",
+			screen: exitDialogWith("scheduled task · wakes in 5m · heartbeat"),
+		},
+		{name: "force confirms over a sub-agent", screen: exitDialogWith("subagent · map the seams"), force: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tmux := &exitDialogTmux{confirms: true, screen: test.screen}
+			request := reloadIdleWaitRequest("/tmp/tmux-1000/probe-reload-dialog")
+			request.Force, request.Then = test.force, test.then
+			var stderr strings.Builder
+			_, err := runOnFake(t,
+				context.Background(),
+				request,
+				Options{SIDDir: t.TempDir(), Delay: -1, Poll: -1, ExitTries: 3, ThenTries: 1},
+				tmux,
+				nil,
+				&stderr,
+			)
+			if test.want != "" {
+				if err == nil || err.Error() != test.want {
+					t.Fatalf("error=%v\nwant  %s", err, test.want)
+				}
+				if countKey(tmux.keys, "Enter") != 1 || countKey(tmux.keys, "Escape") != 1 || tmux.dialog ||
+					tmux.dead || tmux.respawn != "" {
+					t.Fatalf("refusal: keys=%v dialogOpen=%t dead=%t respawn=%q, want one submit Enter, one Esc, "+
+						"the dialog closed and the chat running", tmux.keys, tmux.dialog, tmux.dead, tmux.respawn)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("exit dialog was not confirmed: %v (keys %v)", err, tmux.keys)
+			}
+			if countKey(tmux.keys, "Enter") != 2 || tmux.respawn == "" {
+				t.Fatalf(
+					"want one submit Enter plus one confirm Enter, got keys %v respawn=%q",
+					tmux.keys,
+					tmux.respawn,
+				)
+			}
+		})
 	}
 }
 
 func TestRunDismissesAnExitDialogThatWillNotConfirm(t *testing.T) {
 	tmux := &exitDialogTmux{confirms: false}
+	request := reloadIdleWaitRequest("/tmp/tmux-1000/probe-reload-dialog-stuck")
+	request.Force = true
 	_, err := runOnFake(t,
 		context.Background(),
-		reloadIdleWaitRequest("/tmp/tmux-1000/probe-reload-dialog-stuck"),
+		request,
 		Options{SIDDir: t.TempDir(), Delay: -1, Poll: -1, ExitTries: 2},
 		tmux,
 		nil,

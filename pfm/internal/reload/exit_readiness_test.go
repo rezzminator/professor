@@ -2,6 +2,7 @@ package reload
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -206,6 +207,44 @@ func TestRunWaitsOutAnExitAlreadyInFlight(t *testing.T) {
 			}
 			if tmux.polls != test.wantPolls {
 				t.Fatalf("exit polls = %d, want %d", tmux.polls, test.wantPolls)
+			}
+		})
+	}
+}
+
+// exitDialogLoss reads Claude Code's exit dialog: every listed item but a
+// scheduled task is work the reboot kills, and a list it cannot read whole
+// counts as loss.
+func TestExitDialogLoss(t *testing.T) {
+	const unlisted = "background work the dialog does not list"
+	for _, test := range []struct {
+		name, capture string
+		want          []string
+	}{
+		{name: "sub-agent", capture: exitDialogWith("subagent · map the seams"), want: []string{"subagent · map the seams"}},
+		{name: "background shell", capture: exitDialog, want: []string{"shell · sleep 25 && echo done"}},
+		{name: "scheduled tasks alone", capture: exitDialogWith(
+			"scheduled task · wakes in 5m · heartbeat", "scheduled task · runs once in 2h · report")},
+		{name: "scheduled task beside a sub-agent", capture: exitDialogWith(
+			"subagent · tracer", "scheduled task · wakes in 5m · heartbeat"), want: []string{"subagent · tracer"}},
+		{
+			name:    "boxed rows",
+			capture: "│ The following will stop when you exit: │\n│ subagent · tracer │\n│ ❯ 1. Exit and stop tasks │\n",
+			want:    []string{"subagent · tracer"},
+		},
+		{
+			name: "a row without a kind", capture: exitDialogWith("scheduled task · wakes in 5m · heartbeat", "+3 more items"),
+			want: []string{"+3 more items"},
+		},
+		{name: "no subtitle", capture: "   ❯ 1. Exit and stop tasks\n     2. Stay\n", want: []string{unlisted}},
+		{
+			name: "no items", capture: "   The following will stop when you exit:\n   ❯ 1. Exit and stop tasks\n",
+			want: []string{unlisted},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := exitDialogLoss(test.capture); !slices.Equal(got, test.want) {
+				t.Fatalf("exitDialogLoss(%q) = %q, want %q", test.capture, got, test.want)
 			}
 		})
 	}

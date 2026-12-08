@@ -44,9 +44,10 @@ import (
 //
 // The typed /pfm:reload shows it when the chat reload front refuses its words,
 // so the human reads exactly the flags this package's Run understands.
-const Usage = "usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then \"prompt\"] [--sock socket]\n" +
+const Usage = "usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n" +
 	"       with no --sock, the calling chat's own pane is detected automatically;\n" +
-	"       --hide (with --new) hides the conversation left behind from the picker"
+	"       --hide (with --new) hides the conversation left behind from the picker;\n" +
+	"       --force reboots over running sub-agents and background shells, stopping them"
 
 type Pane struct {
 	ID          string
@@ -80,6 +81,7 @@ type Request struct {
 	SocketPath   string
 	Pane         string
 	New          bool
+	Force        bool // --force: confirm an exit dialog listing work the reboot kills
 	AccountGiven bool
 	CacheGiven   bool
 	LeftBehind   string
@@ -349,18 +351,11 @@ func Run(
 		case captureErr != nil:
 			fmt.Fprintf(stderr, "pfm chat reload: confirm /exit submission (try %d): %v\n", tries+1, captureErr)
 		case pfmcall.ExitDialogOpen(capture):
-			// Claude Code answers /exit with a confirmation whenever the chat
-			// has background work — a scheduled task, a background shell, a
-			// sub-agent — with "Exit and stop tasks" preselected. Nothing the
-			// composer shows says /exit any more, so this dialog, not the
-			// composer, is what the retry has to press Enter on. The reboot
-			// IS the answer: everything in-flight dies with the pane anyway.
-			if !dialogSeen {
-				dialogSeen = true
-				fmt.Fprintln(
-					stderr,
-					"pfm chat reload: confirming the exit dialog — background work stops with the chat",
-				)
+			// /exit over background work opens Claude Code's confirmation,
+			// "Exit and stop tasks" preselected; answerExitDialog refuses one
+			// listing work the reboot would kill, unless --force.
+			if err := answerExitDialog(ctx, pane, capture, request, &dialogSeen, stderr); err != nil {
+				return Result{}, err
 			}
 			if err := tmux.SendKey(ctx, request.target(), "Enter"); err != nil {
 				return Result{}, fmt.Errorf("confirm exit dialog: %w", err)

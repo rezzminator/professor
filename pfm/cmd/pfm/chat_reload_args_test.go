@@ -18,14 +18,14 @@ func TestReloadRejectsProseAndNamesTheRightFlag(t *testing.T) {
 		args []string
 		want string
 	}{
-		{args: []string{"cache", "off"}, want: "\"cache\" is not a reload argument — did you mean --cache 1h|5m?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker"},
-		{args: []string{"1h"}, want: "\"1h\" is not a reload argument — did you mean --cache 1h|5m?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker"},
-		{args: []string{"ttl"}, want: "\"ttl\" is not a reload argument — did you mean --cache 1h|5m?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker"},
+		{args: []string{"cache", "off"}, want: "\"cache\" is not a reload argument — did you mean --cache 1h|5m?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
+		{args: []string{"1h"}, want: "\"1h\" is not a reload argument — did you mean --cache 1h|5m?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
+		{args: []string{"ttl"}, want: "\"ttl\" is not a reload argument — did you mean --cache 1h|5m?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
 		{args: []string{"--cache", "weekly"}, want: "--cache must be 1h|5m"},
-		{args: []string{"account", "2"}, want: "\"account\" is not a reload argument — did you mean --account N?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker"},
-		{args: []string{"then", "keep going"}, want: "\"then\" is not a reload argument — did you mean --then \"prompt\"?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker"},
-		{args: []string{"socket"}, want: "\"socket\" is not a reload argument — did you mean --sock socket? (omit it and the calling chat is detected automatically)\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker"},
-		{args: []string{"nonsense"}, want: "\"nonsense\" is not a reload argument — an account is passed as --account N, and every other setting has its own flag\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker"},
+		{args: []string{"account", "2"}, want: "\"account\" is not a reload argument — did you mean --account N?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
+		{args: []string{"then", "keep going"}, want: "\"then\" is not a reload argument — did you mean --then \"prompt\"?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
+		{args: []string{"socket"}, want: "\"socket\" is not a reload argument — did you mean --sock socket? (omit it and the calling chat is detected automatically)\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
+		{args: []string{"nonsense"}, want: "\"nonsense\" is not a reload argument — an account is passed as --account N, and every other setting has its own flag\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
 	} {
 		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
 			if got := fmt.Sprint(validateReloadArgs(test.args)); got != test.want {
@@ -92,18 +92,20 @@ func TestReloadNewFlag(t *testing.T) {
 		[]string{"fresh"},
 	); err == nil ||
 		err.Error() != `"fresh" is not a reload argument — did you mean --new?
-usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then "prompt"] [--sock socket]
+usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then "prompt"] [--sock socket]
        with no --sock, the calling chat's own pane is detected automatically;
-       --hide (with --new) hides the conversation left behind from the picker` {
+       --hide (with --new) hides the conversation left behind from the picker;
+       --force reboots over running sub-agents and background shells, stopping them` {
 		t.Fatalf("bare word \"fresh\" error=%v, want the --new hint", err)
 	}
 	if err := validateReloadArgs(
 		[]string{"--fresh"},
 	); err == nil ||
 		err.Error() != `"--fresh" is not a reload argument — did you mean --new?
-usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then "prompt"] [--sock socket]
+usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then "prompt"] [--sock socket]
        with no --sock, the calling chat's own pane is detected automatically;
-       --hide (with --new) hides the conversation left behind from the picker` {
+       --hide (with --new) hides the conversation left behind from the picker;
+       --force reboots over running sub-agents and background shells, stopping them` {
 		t.Fatalf("retired --fresh error=%v, want it refused by name and pointed at --new", err)
 	}
 }
@@ -136,9 +138,10 @@ func TestReloadHideFlag(t *testing.T) {
 		[]string{"--new", "hide"},
 	); err == nil ||
 		err.Error() != `"hide" is not a reload argument — did you mean --hide? (beside --new: hides the conversation left behind)
-usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then "prompt"] [--sock socket]
+usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then "prompt"] [--sock socket]
        with no --sock, the calling chat's own pane is detected automatically;
-       --hide (with --new) hides the conversation left behind from the picker` {
+       --hide (with --new) hides the conversation left behind from the picker;
+       --force reboots over running sub-agents and background shells, stopping them` {
 		t.Fatalf("bare word \"hide\" error=%v, want the --hide hint", err)
 	}
 }
@@ -165,5 +168,15 @@ func TestReloadAcceptsNormalizedCacheSpellings(t *testing.T) {
 				t.Fatalf("normalized %q refused: %v", args, err)
 			}
 		})
+	}
+}
+
+// --force is a bare switch taken once: twice is refused like --new twice.
+func TestReloadForceFlag(t *testing.T) {
+	if err := validateReloadArgs([]string{"--force"}); err != nil {
+		t.Fatalf("--force rejected: %v", err)
+	}
+	if err := validateReloadArgs([]string{"--force", "--force"}); err == nil || err.Error() != "force specified twice" {
+		t.Fatalf("--force --force error=%v, want it to say \"force specified twice\"", err)
 	}
 }

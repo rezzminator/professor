@@ -11,20 +11,14 @@ import (
 
 func validateReloadArgs(args []string) error {
 	account := false
-	newSeat := false
-	hide := false
+	switches := map[string]bool{}
 	for index := 0; index < len(args); index++ {
 		switch args[index] {
-		case reloadNewFlag:
-			if newSeat {
-				return errors.New("new specified twice")
+		case reloadNewFlag, reloadHideFlag, reload.ArgumentForce:
+			if switches[args[index]] {
+				return fmt.Errorf("%s specified twice", strings.TrimPrefix(args[index], "--"))
 			}
-			newSeat = true
-		case reloadHideFlag:
-			if hide {
-				return errors.New("hide specified twice")
-			}
-			hide = true
+			switches[args[index]] = true
 		case reloadThenFlag, reloadSocketFlag, reloadPaneFlag, reloadModelFlag, reloadEffortFlag:
 			// --pane is worker-only plumbing (see reloadTarget): accepted here
 			// because this same validator runs on the worker's expanded argv,
@@ -65,7 +59,7 @@ func validateReloadArgs(args []string) error {
 			account = true
 		}
 	}
-	if hide && !newSeat {
+	if switches[reloadHideFlag] && !switches[reloadNewFlag] {
 		return errors.New("--hide needs --new — a reload that resumes the same conversation cannot hide it")
 	}
 	return nil

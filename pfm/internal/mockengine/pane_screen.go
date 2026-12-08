@@ -77,6 +77,13 @@ func (screen *pane) render() string {
 	}
 	if screen.menu != nil {
 		out.WriteString("\r\n")
+		if screen.menu.Name == exitMenuName {
+			// Claude Code's dialog lists what stops, one "{kind} · {detail}" row each.
+			out.WriteString("Background work is running\r\nThe following will stop when you exit:\r\n")
+			for _, agent := range screen.agents.rows {
+				out.WriteString("subagent · " + agent.name + "\r\n")
+			}
+		}
 		for index, option := range screen.menu.Options {
 			marker := "  "
 			if index+1 == screen.selected {

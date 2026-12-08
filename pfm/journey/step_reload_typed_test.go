@@ -9,16 +9,16 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// reloadTyped: the owner types /pfm:reload in the branch's chat; the chat comes back in the same pane with the same
+// reloadTyped: the owner types typed (/pfm:reload and its flags) in the branch's chat, pfm's hook answering scheduled; the chat comes back in the same pane with the same
 // seat and session under a new engine process, still the only live chat. The step ends once pfm's
 // reload run has confirmed the new engine and exited: an /exit typed while it still polls is swallowed
 // for its whole bound (product defect, phase-1 report § 7).
-func reloadTyped(c *harness.Ctx, s State) State {
+func reloadTyped(c *harness.Ctx, s State, typed, scheduled string) State {
 	term := c.Terminal(s.Term)
-	term.Type("/pfm:reload\r")
+	term.Type(typed + "\r")
 	// pfm's hook blocks the typed prompt and says why: the reboot is scheduled, not refused.
 	term.WaitScreen("the hook's scheduled-reload row", func(screen string) bool {
-		return strings.Contains(unwrapped(screen), reloadScheduled)
+		return strings.Contains(unwrapped(screen), scheduled)
 	})
 	before := s.Chat.Engine
 	c.Poll("a new engine for session "+s.Chat.Session, func() (bool, string) {

@@ -377,6 +377,7 @@ func runChatReloadWorkerWithRuntime(
 			SocketPath:    socketPath,
 			Pane:          pane,
 			New:           newSeat,
+			Force:         parsed.Force,
 			AccountGiven:  !kept,
 			CacheGiven:    cacheOverride != "",
 			LeftBehind:    leftBehind,

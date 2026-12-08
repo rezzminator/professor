@@ -41,8 +41,11 @@ type reloadHerdrFixture struct {
 	submitted bool
 	processes int
 	// badReads counts the version-named rows without argv served before /exit.
-	badReads  int
-	mode      string
+	badReads int
+	mode     string
+	// dialog, when set, is the exit dialog the first Enter on /exit opens
+	// over background work; Enter on it exits, Escape closes it.
+	dialog    string
 	canonical string
 	terminal  string
 	values    paths.Values
@@ -422,8 +425,17 @@ func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage
 				if len(f.text) > len(f.composer()) {
 					f.text = f.text[:len(f.text)-1]
 				}
+			case "Escape":
+				if f.dialog != "" && f.text == f.dialog {
+					f.text = f.composer()
+				}
 			case "Enter":
-				if f.text == f.composer()+"/exit" || strings.Contains(f.text, "press Enter to retry") {
+				if f.dialog != "" && f.text == f.composer()+"/exit" {
+					f.text = f.dialog
+					break
+				}
+				if f.text == f.composer()+"/exit" || f.dialog != "" && f.text == f.dialog ||
+					strings.Contains(f.text, "press Enter to retry") {
 					current, found, err := f.db.Seat(context.Background(), f.seat.SeatID)
 					if err != nil || !found || !current.ReloadPending {
 						return nil, fmt.Sprintf(

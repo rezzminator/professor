@@ -1,6 +1,6 @@
 {
   "name": "professor",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Professor's Claude Code plugin — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm; a full-window chat menu on bare /pfm; per-agent tool visibility: hide and refuse subagents, skills, MCP and built-in tools per loop; per-loop rule delivery: a rule file names the loops that receive it",
   "license": "MIT",
   "engines": {

@@ -18,6 +18,7 @@
 //   - last.go reads a chat's last answer; read.go its transcript entries; find.go searches transcripts.
 //   - names.go resolves a chat's name; workbench_name.go reserves workbench names.
 //   - open.go, open_herdr.go, restored.go, native_reboot.go and kill_server.go open, exit, kill and reboot chats.
+//   - schedule_seen.go clears a chat's unseen-schedule flag, for an open and for the picker's dismiss.
 //   - restored_resume.go rebinds a dead native seat to the Herdr pane whose `claude --resume` resumes it,
 //     and resumes a restored pane's own seat when Herdr's saved line names an older conversation.
 //   - restored_recipe.go builds the resume recipe of a chat no seat holds.

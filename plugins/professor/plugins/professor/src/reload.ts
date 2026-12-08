@@ -30,7 +30,7 @@ export type ReloadScope = (typeof RELOAD_SCOPES)[number];
 export const RELOAD_TOOL = {
   name: 'reload_plugins',
   description:
-    'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
+    'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text; a chat whose Claude Code build is older than a plugin\'s stated minimum is not reloaded and says so on screen. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -169,4 +169,23 @@ export class ReloadWatch {
     if (this.since === taken.after) this.since = taken.since;
     this.self ||= taken.self;
   }
+}
+
+/** One plugin's stated Claude Code minimum, as its manifest's `engines["claude-code"]` gives it. */
+export type EngineNeed = { plugin: string; version: string; range: string };
+
+/** The plugins whose `range` the running build `base` (`2.1.331`, `2.1.331-dev`) does not satisfy.
+ * shortcut: only the `>=X.Y.Z` form is read; any other range or an unparseable base blocks nothing, upgrade when a plugin states another form. */
+export function reloadOutgrown(base: string | undefined, needs: EngineNeed[]): EngineNeed[] {
+  const build = /^(\d+)\.(\d+)\.(\d+)/.exec(base ?? '');
+  if (build === null) return [];
+  return needs.filter((need) => {
+    const min = /^>=\s*(\d+)\.(\d+)\.(\d+)$/.exec(need.range.trim());
+    if (min === null) return false;
+    for (let at = 1; at <= 3; at++) {
+      const diff = Number(build[at]) - Number(min[at]);
+      if (diff !== 0) return diff < 0;
+    }
+    return false;
+  });
 }

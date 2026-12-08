@@ -196,8 +196,11 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 			writeFile(t, path, `{"account":1,"both":{"k":2}}`)
 			writeFile(t, target, `{"both":{"k":2},"store":3}`)
 		case entry.Name == "history.jsonl":
-			writeFile(t, path, `{"timestamp":1}`+"\n")
-			writeFile(t, target, `{"timestamp":2}`+"\n")
+			// A near-copy of the store: shared entries, one only each side holds.
+			writeFile(t, path, `{"timestamp":1,"display":"a"}`+"\n"+`{"timestamp":2,"display":"account"}`+"\n"+
+				`{"timestamp":3,"display":"c"}`+"\n")
+			writeFile(t, target, `{"timestamp":1,"display":"a"}`+"\n"+`{"timestamp":3,"display":"c"}`+"\n"+
+				`{"timestamp":4,"display":"store"}`+"\n")
 		default:
 			writeFile(t, path, "account\n")
 			writeFile(t, target, "store\n")
@@ -228,7 +231,17 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 	assertRows(t, detect(t, "account-entry-real", env))
 	for _, entry := range installer.StoreEntries {
 		path, target := filepath.Join(acct, entry.Name), filepath.Join(env.Store, entry.Name)
-		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		if entry.Name == "history.jsonl" {
+			// A running chat writes it at once, so the fix leaves the link behind.
+			if link, err := os.Readlink(path); err != nil || link != target {
+				t.Errorf("%s -> %q %v, want a link to %s", path, link, err, target)
+			}
+			for _, aside := range []string{path + ".aside", path + ".link"} {
+				if _, err := os.Lstat(aside); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("%s left in the account: %v", aside, err)
+				}
+			}
+		} else if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s left in the account: %v", path, err)
 		}
 		want := map[string]string{target: "store\n"}
@@ -250,7 +263,8 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 			}
 			continue
 		case entry.Name == "history.jsonl":
-			want[target] = `{"timestamp":1}` + "\n" + `{"timestamp":2}` + "\n"
+			want[target] = `{"timestamp":1,"display":"a"}` + "\n" + `{"timestamp":2,"display":"account"}` + "\n" +
+				`{"timestamp":3,"display":"c"}` + "\n" + `{"timestamp":4,"display":"store"}` + "\n"
 		case entry.Name == "CLAUDE.md":
 			want[target] = "store\naccount\n"
 		}
@@ -283,6 +297,45 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 			}
 		})
 	}
+	// The history fix relinks before it merges: a merge that fails leaves the
+	// account history kept aside, and the block stands on it until its own fix merges it.
+	t.Run("history.jsonl-failed-merge-keeps-the-block", func(t *testing.T) {
+		env := fixtureEnv(t)
+		path := filepath.Join(env.Accounts[0].ConfigDir, "history.jsonl")
+		target := filepath.Join(env.Store, "history.jsonl")
+		aside := path + ".aside"
+		writeFile(t, path, "not json\n")
+		writeFile(t, target, `{"timestamp":2,"display":"store"}`+"\n")
+		rows := detect(t, "account-entry-real", env)
+		if len(rows) != 1 {
+			t.Fatalf("rows=%+v", rows)
+		}
+		if err := exec.Command("sh", "-c", rows[0].Fix).Run(); err == nil {
+			t.Fatalf("fix %q merged a line that is not JSON", rows[0].Fix)
+		}
+		if link, err := os.Readlink(path); err != nil || link != target {
+			t.Fatalf("%s -> %q %v, want a link to %s", path, link, err, target)
+		}
+		assertRows(t, detect(t, "account-entry-real", env), Row{
+			Block,
+			"account-entry-real",
+			aside,
+			"history.jsonl.aside is account history a relink kept aside; it is not yet merged into the store",
+			"touch " + target + " && jq -c -s 'unique_by(tojson) | sort_by(.timestamp)[]' " + target + " " + aside +
+				" > " + target + ".new && mv " + target + ".new " + target + " && rm " + aside +
+				"  # merged in by timestamp, each entry once",
+		})
+		writeFile(t, aside, `{"timestamp":1,"display":"account"}`+"\n")
+		asideFix := detect(t, "account-entry-real", env)[0].Fix
+		if output, err := exec.Command("sh", "-c", asideFix).CombinedOutput(); err != nil {
+			t.Fatalf("aside fix: %v: %s", err, output)
+		}
+		assertRows(t, detect(t, "account-entry-real", env))
+		want := `{"timestamp":1,"display":"account"}` + "\n" + `{"timestamp":2,"display":"store"}` + "\n"
+		if raw, err := os.ReadFile(target); err != nil || string(raw) != want {
+			t.Fatalf("%s=%q %v, want %q", target, raw, err, want)
+		}
+	})
 	// A plugin user's rules live in each account dir (CLAUDE_CONFIG_DIR) and the store has no copy yet:
 	// the printed fixes, run in turn, move them into the store whole, so install is unblocked.
 	t.Run("tool-visibility-controller.json-adopts-into-a-missing-store", func(t *testing.T) {

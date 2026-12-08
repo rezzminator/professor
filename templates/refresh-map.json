@@ -87,6 +87,9 @@
     "global/commands/pfm/workbench.md": {
       "curated": true
     },
+    "global/commands/secret.md": {
+      "curated": true
+    },
     "global/commands/token-saving-mode.md": {
       "curated": true
     },
@@ -103,6 +106,9 @@
       "curated": true
     },
     "global/commands/design/codebase.md": {
+      "curated": true
+    },
+    "global/commands/design/ui-runbook.md": {
       "curated": true
     },
     "global/commands/law/markdown.md": {
@@ -127,6 +133,9 @@
       "curated": true
     },
     "global/skills/chatlog/SKILL.md": {
+      "curated": true
+    },
+    "global/skills/chat-experiment/SKILL.md": {
       "curated": true
     },
     "global/skills/close-out/SKILL.md": {

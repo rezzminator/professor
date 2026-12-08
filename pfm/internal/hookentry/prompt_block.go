@@ -81,7 +81,8 @@ func isExitPrompt(prompt string) bool {
 // interceptedPrompt reports whether command-intercept or exit-intercept blocks
 // prompt — on success and on refusal alike — so it never starts a turn.
 func interceptedPrompt(prompt string) bool {
-	return isCommandPrompt(prompt, reloadCommand) || isCommandPrompt(prompt, spaceCommand) || isExitPrompt(prompt)
+	return isCommandPrompt(prompt, reloadCommand) || isCommandPrompt(prompt, spaceCommand) ||
+		isSecretPrompt(prompt) || isExitPrompt(prompt)
 }
 
 // interceptedSubmit reports whether a Claude prompt submission is one its
@@ -98,6 +99,9 @@ func interceptedSubmit(engine pfmengine.ID, payload herdrPayload) bool {
 // user's screen, and the detached clear has none, so this record is what a
 // reader finds.
 func recordTypedCommand(event, prompt, reason string) {
+	if isSecretPrompt(prompt) { // a /secret value never reaches a log
+		prompt = secretCommand
+	}
 	ctx := obs.Component(context.Background(), "hooks")
 	obs.Logger(ctx).LogAttrs(ctx, slog.LevelWarn, event,
 		slog.String("prompt", prompt),

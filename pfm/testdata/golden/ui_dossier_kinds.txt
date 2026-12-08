@@ -119,6 +119,7 @@ session  …000-4000-8000-000000000001
   ⚡ reboot                     ⌃O  
   ✖ kill                        ⌃X  
   ⏸ deactive                        
+  ✓ dismiss                         
 ## P:BUILDER height 9
  LIVE   Claude  🥇
 P:BUILDER                           

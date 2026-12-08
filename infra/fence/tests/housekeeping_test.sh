@@ -30,7 +30,7 @@ FX="$T/.$FXNAME"
 SECOND="$T/hkwt-$$"
 mkdir -p "$FX/infra/fence"
 cp "$SUT" "$FX/infra/fence/housekeeping.sh"
-cp "$FENCE/shared.sh" "$FENCE/mkdir-lock.sh" "$FX/infra/fence/"
+cp "$FENCE/shared.sh" "$FENCE/mkdir-lock.sh" "$FENCE/gate-history.sh" "$FX/infra/fence/"
 (cd "$FX" && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm fixture && git worktree add -q "$SECOND" 2>/dev/null) ||
   { echo "housekeeping_test: the fixture repo could not be built" >&2; exit 2; }
 HK="$FX/infra/fence/housekeeping.sh"
@@ -411,6 +411,34 @@ fresh; touch "$STAMP"; printf '%s\n' pfm-sim-harvest-other-clone-123 >"$STUB_DIR
 if ! grep -q '^volume rm' "$STUB_DOCKER_LOG" && warned checkouts && warned scratch; then
   ok "checkouts: a failed worktree listing removes nothing and warns"
 else bad "checkouts listing failure" "$(cat "$T/err")"; fi
+# 18b — checkouts: fence/shared/<name> of a gone worktree goes once a day old (its timing
+#       ingested first, a failed ingest keeps it); live names, young dirs and
+#       a failed listing keep theirs; .runs/<id> goes by the same age.
+SH="$PFM_FENCE_STAMP_DIR/shared"; LIVEWT="$(basename "$SECOND")"; LEDGER="$T/ghist/$(basename "$FX" | sed 's/^\.//')/ledger.tsv"
+export PFM_GATE_HISTORY_DIR="$T/ghist"
+shared_fixture() {
+  fresh; touch "$STAMP"
+  mkdir -p "$SH/deadold/timing/run.1" "$SH/$LIVEWT/timing" "$SH/deadyoung/timing" "$SH/.runs/oldrun" "$SH/.runs/liverun"
+  : >"$SH/deadold/key"; : >"$SH/$LIVEWT/key"; : >"$SH/.runs/oldrun/pid"
+  find "$SH/deadold" "$SH/$LIVEWT" "$SH/.runs/oldrun" -exec touch -d '2 days ago' {} +
+}
+shared_fixture; hk
+if [ ! -e "$SH/deadold" ] && grep -q "removed $SH/deadold, freed" "$T/err" && [ -f "$LEDGER" ] &&
+  [ -d "$SH/$LIVEWT/timing" ] && [ -d "$SH/deadyoung/timing" ] && nowarn; then
+  ok "checkouts: a gone worktree's old shared dir is ingested and removed; live and young ones stay"
+else bad "checkouts shared dead" "$(cat "$T/err")"; fi
+if [ ! -e "$SH/.runs/oldrun" ] && grep -q "removed $SH/.runs/oldrun, freed" "$T/err" && [ -d "$SH/.runs/liverun" ]; then
+  ok "checkouts: an old .runs entry is removed, a young one kept"
+else bad "checkouts shared runs" "$(cat "$T/err")"; fi
+shared_fixture; PFM_GATE_HISTORY_DIR="$T/ghist-file"; : >"$PFM_GATE_HISTORY_DIR"; hk
+if [ -d "$SH/deadold/timing/run.1" ] && warned checkouts && grep -q "kept $SH/deadold — gate-history ingest" "$T/err"; then
+  ok "checkouts: a failed ingest keeps the gone worktree's shared dir and warns"
+else bad "checkouts shared ingest failure" "$(cat "$T/err")"; fi
+export PFM_GATE_HISTORY_DIR="$T/ghist"
+shared_fixture; STUB_GIT_FAIL=1 hk
+if [ -d "$SH/deadold" ] && [ -d "$SH/.runs/oldrun" ] && warned checkouts; then
+  ok "checkouts: a failed worktree listing removes no shared dir"
+else bad "checkouts shared listing failure" "$(cat "$T/err")"; fi
 VICTIM="$T/victim"; DOTROOT="/tmp/.hkdot-$$"; mkdir -p "$VICTIM/keep" "$DOTROOT" "$R3/timing"
 shtest_clean_also "$DOTROOT"
 fresh; touch "$STAMP"

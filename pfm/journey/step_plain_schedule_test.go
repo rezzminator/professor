@@ -4,6 +4,7 @@ package journey
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -85,6 +86,47 @@ func scheduleDelivered(c *harness.Ctx, s State) {
 				" the firing tick %s; the seat's pane:\n%s", seats, delivered, answer, history.Code, history.Stderr, tick, pane)
 	})
 }
+
+// scheduleDismissed: the woken chat's schedule fired and nobody has looked, so the picker pins its row on
+// top. The owner opens the picker in a terminal of his own, steps to the row (its dossier names its session),
+// arms the carousel's last action (one Left from open) and presses Enter: the picker stays drawn saying the
+// row is dismissed, the chat is not opened in it, and its fired one-time schedule is gone from state as an
+// open would leave it.
+func scheduleDismissed(c *harness.Ctx, s State) State {
+	session := s.Chat.Session
+	fired := "select count(*) from schedules where session_id = '" + session + "' and unseen = 1"
+	if got := strings.TrimSpace(stateSQL(c, fired)); got != "1" {
+		c.Failf("unseen fired schedules of %s before the dismiss = %s, want 1", session, got)
+	}
+	term := c.Terminal("schedule-dismiss")
+	term.WaitFor(prompt)
+	term.Type("pfm\r")
+	term.WaitFor("New chat")
+	// The dossier beside the selected row ends its session id; a row's name is the chat's prompt, shared by
+	// the day's other chats.
+	tail := session[len(session)-12:]
+	pickerSelect(term, "fired chat "+session, func(string) bool {
+		return strings.Contains(term.Screen(), tail)
+	})
+	term.Press(harness.Left)
+	term.WaitScreen("the dismiss action armed", func(screen string) bool { return enterDismisses.MatchString(screen) })
+	term.Press(harness.Enter)
+	term.WaitScreen("the picker drawn, saying the row is dismissed", func(screen string) bool {
+		return strings.Contains(screen, "dismissed — ") && strings.Contains(screen, tail) &&
+			!strings.Contains(screen, prompt)
+	})
+	all := "select count(*) from schedules where session_id = '" + session + "'"
+	if got := strings.TrimSpace(stateSQL(c, all)); got != "0" {
+		c.Failf("schedules of %s after the dismiss = %s, want 0: the fired one-time schedule is done once seen",
+			session, got)
+	}
+	term.Press(harness.Esc)
+	promptBack(term, "the prompt back under the closed picker")
+	return s
+}
+
+// enterDismisses matches the picker's footer key cap naming dismiss as what Enter does.
+var enterDismisses = regexp.MustCompile(`⏎\s+dismiss\s`)
 
 // hiddenRows counts the killed rows of session.
 func hiddenRows(c *harness.Ctx, session string) string {

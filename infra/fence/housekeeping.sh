@@ -52,7 +52,14 @@
 #                   while its root is nonempty or its sim volume needs retry.
 #                   Unrecorded roots and volumes are never touched; malformed
 #                   rows are dropped with a WARN and no removal. A failing
-#                   listing removes nothing.
+#                   listing removes nothing. The same ledger of live checkouts
+#                   guards {stamp dir}/shared (infra/fence/shared.sh): a
+#                   shared/<name> directory (name = the checkout's basename minus a
+#                   leading dot) matching no live checkout, and a shared/.runs/<id>
+#                   entry, go once nothing in them was modified for 1 day. A
+#                   <name>/timing holding runs is first ingested by gate-history.sh
+#                   (dev.sh ingests at gate end, but a failed or skipped ingest
+#                   leaves runs behind); a failed ingest keeps the directory, WARN.
 #   build-cache     at most once a day, `docker builder prune --filter until=`
 #                   PFM_FENCE_BUILDCACHE_HOURS (default 168) h: build cache no
 #                   build has used for a week, any builder's. BuildKit's until is
@@ -404,6 +411,30 @@ _fence_hk_age_reap() {
   done
 }
 
+# _fence_hk_shared <live checkouts> <shared dir>: dead worktrees' fence/shared/<name> and stale .runs/<id>.
+_fence_hk_shared() {
+  local list="$1" shared="$2" live="" c wt e out
+  [ -d "$shared" ] && [ ! -L "$shared" ] || return 0
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    wt="$(basename -- "$c")"; live="$live"$'\n'"${wt#.}" # shared.sh's FENCE_SH_WT rule
+  done <<<"$list"
+  for e in "$shared"/*; do
+    [ -d "$e" ] && [ ! -L "$e" ] || continue
+    _fence_hk_has_line "$live" "${e##*/}" && continue
+    _fence_hk_stale "$e" 1 || continue
+    if [ -d "$e/timing" ] && [ -n "$(find "$e/timing" -maxdepth 1 -name 'run.*' -print -quit 2>/dev/null)" ] &&
+      ! out="$(cd -- "$FENCE_HK_DIR/../.." && bash "$FENCE_HK_DIR/gate-history.sh" ingest "$e/timing" 2>&1)"; then
+      _fence_hk_warn checkouts "kept $e — gate-history ingest of its timing failed: $(_fence_hk_line "$out")"; continue
+    fi
+    _fence_hk_rmtree checkouts "$e"
+  done
+  for e in "$shared"/.runs/*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    _fence_hk_stale "$e" 1 && _fence_hk_rmtree checkouts "$e"
+  done
+}
+
 _fence_hk_checkouts() {
   local list dir ledger live_keys="" live_roots="" live_rows="" c root v row out project kept="" bad
   local rows="" names volumes_ok=1 pending purpose contents
@@ -418,6 +449,7 @@ _fence_hk_checkouts() {
     live_roots="$live_roots"$'\n'"$root"
     live_rows="$live_rows"$'\n'"$c"$'\t'"$root"$'\t'"$v"
   done <<<"$list"
+  _fence_hk_shared "$list" "$dir/shared"
   if ! out="$(mkdir -p -- "$dir" 2>&1)"; then _fence_hk_warn checkouts "ledger dir $dir: $(_fence_hk_line "$out")"; return; fi
   if [ -e "$ledger" ] || [ -L "$ledger" ]; then
     if ! rows="$(cat -- "$ledger" 2>&1)"; then

@@ -183,14 +183,18 @@ gone both "$S"
 
 # An interrupt cancels the run and deletes the branches; so does the wait bound.
 : >"$S/gh.log"
+# A terminal's foreground job takes INT at its default; this shell's may be ignored (the parallel gate starts
+# each step as `( … ) &`, which ignores INT, and an ignored-on-entry INT cannot be trapped, even after set -m),
+# so run.sh is started with INT reset to its default.
 set -m
-FAKE_GH_HANG=1 JOURNEY_CI_POLL_S=1 bash "$S/main/infra/fence/journey/run.sh" --ci-linux >"$S/int.out" 2>&1 &
+FAKE_GH_HANG=1 JOURNEY_CI_POLL_S=1 python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+  bash "$S/main/infra/fence/journey/run.sh" --ci-linux >"$S/int.out" 2>&1 &
 pid=$!
 set +m
 shtest_wait_until 'run.sh makes its first status poll' grep -q '^run view' "$S/gh.log"
 kill -INT "$pid"
-# run.sh ends on the INT; one that ignores it (INT ignored on entry: no trap can catch it) polls a hung run
-# forever, so past the door's hung-only limit its process group is KILLed and named
+# run.sh ends on the INT; one that ignores it polls a hung run forever, so past the door's hung-only limit its
+# process group is KILLed and named
 if ! shtest_wait_gone 'run.sh ends on its INT' "$pid"; then
   kill -KILL -- "-$pid" 2>/dev/null
   echo "ci-run_test: run.sh still running at the hung-only limit after its INT (was INT ignored on its entry?) — KILLed" >>"$S/int.out"

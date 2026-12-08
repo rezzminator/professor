@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	hostdeps "github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 )
 
@@ -47,10 +50,27 @@ var startPromptClear = func(ctx context.Context, prompt string) error {
 	}
 	// The seat id, not the pane, names a Herdr chat: a /pfm:space move gives
 	// its pane a new id, which the clear's capture proves from the seat.
-	return startDetached([]string{
+	return startDetachedWith([]string{
 		internalCommand, "command-intercept", promptClearCommand, "--backend", identity.Backend,
-		"--socket", identity.SocketPath, "--pane", identity.Pane, "--seat", identity.SeatID, "--", prompt,
-	})
+		"--socket", identity.SocketPath, "--pane", identity.Pane, "--seat", identity.SeatID,
+	}, paths.EnvPromptClear+"="+prompt)
+}
+
+// startDetachedWith is startDetached with env added to this process's
+// environment: a secret travels there, never in argv, which is world-readable
+// through ps and quoted in the start's error text.
+func startDetachedWith(argv []string, env ...string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find the pfm binary: %w", err)
+	}
+	command := append([]string{self}, argv...)
+	if _, err := (hostdeps.RealRunner{}).Start(
+		context.Background(), command, hostdeps.StartOptions{Detach: true, Env: append(os.Environ(), env...)},
+	); err != nil {
+		return fmt.Errorf("start %s: %w", strings.Join(command, " "), err)
+	}
+	return nil
 }
 
 // blockTypedCommand blocks a typed command's prompt with reason and clears
@@ -66,13 +86,19 @@ func blockTypedCommand(ctx context.Context, stdout io.Writer, prompt, reason str
 }
 
 // PromptClear is `pfm internal command-intercept clear --backend B --socket S --pane P
-// [--seat ID] -- prompt`: it clears the chat's input box once the box holds
-// exactly prompt (clearTypedPrompt). It runs detached, so a failure is logged
-// as prompt.clear_failed, never printed.
+// [--seat ID]` with the prompt in PFM_PROMPT_CLEAR: it clears the chat's input
+// box once the box holds exactly prompt (clearTypedPrompt). It runs detached,
+// so a failure is logged as prompt.clear_failed, never printed.
 func PromptClear(args []string, stderr io.Writer) int {
+	prompt := (paths.OSEnv{}).Get(paths.EnvPromptClear)
+	// The children the clear starts (tmux, Herdr) never inherit the prompt.
+	if err := os.Unsetenv(paths.EnvPromptClear); err != nil {
+		recordTypedCommand("prompt.clear_failed", prompt, "unset "+paths.EnvPromptClear+": "+err.Error())
+		return 1
+	}
 	flags := cli.NewFlagSet(
 		"internal command-intercept "+promptClearCommand,
-		"usage: pfm internal command-intercept clear --backend tmux|herdr --socket path --pane id [--seat id] -- prompt",
+		"usage: "+paths.EnvPromptClear+"=prompt pfm internal command-intercept clear --backend tmux|herdr --socket path --pane id [--seat id]",
 		stderr,
 	)
 	var target pfmcall.Target
@@ -83,11 +109,10 @@ func PromptClear(args []string, stderr io.Writer) int {
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code
 	}
-	if flags.NArg() != 1 || target.SocketPath == "" || target.Pane == "" {
+	if flags.NArg() != 0 || prompt == "" || target.SocketPath == "" || target.Pane == "" {
 		flags.Usage()
 		return 2
 	}
-	prompt := flags.Arg(0)
 	screen, err := pfmcall.New(pfmcall.Dependencies{WarningWriter: io.Discard})
 	if err == nil {
 		wait := func(ctx context.Context) error { return clock.Real.Sleep(ctx, promptClearPoll) }
@@ -137,7 +162,7 @@ func clearTypedPrompt(
 		// the command; a few milliseconds, as for every key pfm sends a box.
 		for _, key := range []string{"C-e", "C-u"} {
 			if err := screen.SendKey(ctx, target, key); err != nil {
-				return false, fmt.Errorf("clear %q from the input box of pane %s: %w", want, target.Pane, err)
+				return false, fmt.Errorf("clear the input box of pane %s: %w", target.Pane, err)
 			}
 		}
 		return true, nil

@@ -115,6 +115,10 @@ const (
 	// ":faulted" appended when its run failed; that image closes the seat, or
 	// starts the reload it awaits, never the ended engine again.
 	EnvSeatHostEnd = "PFM_SEAT_HOST_END"
+	// EnvPromptClear carries a blocked typed prompt to the detached clear
+	// (hookentry.PromptClear): a /secret prompt holds a secret, and an argv
+	// is readable by every local user.
+	EnvPromptClear = "PFM_PROMPT_CLEAR"
 	EnvClaudeRoots = "PFM_CLAUDE_ROOTS"
 	EnvCodexHome   = "PFM_CODEX_ROOT"
 	// EnvOpenCodeRoot jails OpenCode's data home (~/.local/share/opencode),

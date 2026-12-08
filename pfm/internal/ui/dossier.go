@@ -149,6 +149,8 @@ func (model Model) dossierActionAvailable(index int, row compose.Row) bool {
 		return row.ID != "" && !row.NameKilled && row.Kind != compose.LiveSplit && !isNoticeKind(row.Kind)
 	case 3:
 		return row.Kind.IsLiveSeat() && row.Kind != compose.LiveSplit && row.Socket != ""
+	case 4:
+		return row.ScheduleFired
 	default:
 		return !isLaunchFailureNotice(row.Kind)
 	}
@@ -186,7 +188,7 @@ func isNoticeKind(kind compose.Kind) bool {
 // the ones this row would refuse dimmed.
 func (model Model) dossierActions(row compose.Row, inner int) []dossierLine {
 	palette := configuredPalette
-	hints := []string{"⏎", "⌃O", "⌃X", ""}
+	hints := []string{"⏎", "⌃O", "⌃X", "", ""}
 	lines := make([]dossierLine, 0, len(carouselActions))
 	for index, action := range carouselActions {
 		label := action.Label

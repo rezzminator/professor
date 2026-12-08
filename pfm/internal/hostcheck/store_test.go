@@ -265,9 +265,11 @@ func TestAccountEntryReal(t *testing.T) {
 	for _, name := range strings.Fields(".last-cleanup gh-pr-status-cache.json") {
 		fixes[name] = "rm {path}  # a cache"
 	}
-	fixes["history.jsonl"] = "jq -c -s 'sort_by(.timestamp)[]' {store}/history.jsonl {path} > " +
-		"{store}/history.jsonl.new && mv {store}/history.jsonl.new {store}/history.jsonl && " +
-		"rm {path}  # interleaved by timestamp"
+	fixes["history.jsonl"] = "ln {path} {path}.aside && ln -s {store}/history.jsonl {path}.link && " +
+		"mv -f {path}.link {path} && touch {store}/history.jsonl && " +
+		"jq -c -s 'unique_by(tojson) | sort_by(.timestamp)[]' {store}/history.jsonl " +
+		"{path}.aside > {store}/history.jsonl.new && mv {store}/history.jsonl.new {store}/history.jsonl && " +
+		"rm {path}.aside  # relinked to the store, then merged in by timestamp, each entry once"
 	fixes["plugins"] = "rm -r {path}  # the store keeps its copy (reinstallable)"
 	fixes["settings.json"] = "jq -e -s '.[0] as $s | .[1] | to_entries | all(.key as $k | ($s | has($k) | not) or " +
 		"$s[$k] == .value)' {store}/{entry} {path} > /dev/null && " +

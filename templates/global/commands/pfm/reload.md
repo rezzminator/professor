@@ -21,11 +21,15 @@ used, map them to a flag first:
 | "cache on", "1h cache", "long cache" | `--cache 1h` |
 | "account 2", "switch seats", "other account" | `--account 2` |
 | "then continue with X" | `--then "X"` |
-| "on opus", "switch to sonnet", "reload as <model>" | `--model <model>` |
+| "reload as <model>", "reload on opus" | `--model <model>` |
 | "high effort", "think harder", "low effort" | `--effort high` / `--effort low` |
 | "fresh", "new conversation", "start over here" | `--new` |
 | "fresh and hide the old one", "replace this chat" | `--new --hide` |
 | nothing in particular | no flags at all |
+
+On a seat whose tools include `forward_compaction`, a model change asked in chat ("change the
+model", "jump into opus", "switch to sonnet") is no reload: it is a `forward_compaction` call with
+`model`, which switches without a reboot; `--model` is for a reload the user asked for itself.
 
 `pfm chat reload cache off` is not a call — `cache` is not an argument, and the command will
 refuse it. If a rejection ever comes back, read the flag it names rather than reshuffling the

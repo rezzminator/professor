@@ -1,5 +1,6 @@
 // Package hookentry holds the body of every pfm internal <entry>: the harness hooks (store-guard, pcm-guard, epic-inject, command-intercept, exit-intercept, resume-unkill, prompt block) and the entries the installer wires as units and shim calls (launch, then, chat-server, claude-version, clear-kill, agent-open, codex-launch, launcher-repair, update-check). Argv and stdin in, exit code out — the harness's own contract.
 //
+// secret_intercept.go stores a typed /secret value in a private file the model never sees and tells the model its path on the next prompt.
 // epic_inject_manifest.go finds the epic manifest a chat's window names and records it injected once per session.
 // epic_inject_then.go hands epic-inject the --then message a native reload stored and could not type.
 // herdr_background.go counts the background work a Claude Stop hook lists and names it for the pane.

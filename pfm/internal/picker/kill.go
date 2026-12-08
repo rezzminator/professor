@@ -78,6 +78,14 @@ func killApplier(
 	}, nil
 }
 
+// dismissApplier clears a fired schedule's flag through the one door chat open
+// uses, leaving the chat closed.
+func dismissApplier(ctx context.Context, resolved paths.Values) func(compose.Row) error {
+	return func(row compose.Row) error {
+		return pfmchat.ClearSchedulesSeen(ctx, resolved, &row)
+	}
+}
+
 func deactivateApplier(
 	ctx context.Context,
 	resolved paths.Values,

@@ -140,11 +140,12 @@ When the install finishes, [verify it](#verify-the-install).
 
 ### What every Claude launch carries
 
-A chat pfm starts carries shipped launch defaults; the machine config `pfm.config.json` in the source clone overrides them (`example.pfm.config.json` beside it lists every key). Three of them change what you see:
+A chat pfm starts carries shipped launch defaults; the machine config `pfm.config.json` in the source clone overrides them (`example.pfm.config.json` beside it lists every key). Four of them change what you see:
 
 - **The fleet prompt.** `claude.systemPrompt` unset or `null` means `professor`: every launch but a one-shot query carries Professor's main-chat system layer, `pfm/harness-prompts/generated/claude.md`, which `pfm install` builds in the clone. The default needs that clone: on a host with no Professor clone recorded (the binary install), an unset `claude.systemPrompt` launches with Claude Code's own prompt and no warning, while an explicit `"professor"` warns at every launch that the file is missing. Only `"production"` opts out, to Claude Code's own prompt; `pfm doctor`'s `system-prompt` row warns when a production account leaves a built fleet prompt unused, or a professor account has none to carry.
 - **The terminal's own cursor.** `claude.settings.env.CLAUDE_CODE_NATIVE_CURSOR` is `"1"`, so the prompt blinks the cursor your terminal draws, with the shape and blink you set there (in VS Code, `terminal.integrated.cursorStyle` and `terminal.integrated.cursorBlinking`). Themes colour the cursor; its shape and blink stay the terminal's.
 - **The fullscreen renderer.** `claude.settings.tui` is `"fullscreen"`, which removes the empty rows under the prompt; a chat carrying it also gets `CLAUDE_CODE_NO_FLICKER`.
+- **God speed's band in the theme's colour.** `claude.settings.env.GOD_SPEED_COLOR` is `"claude"`, so the god-speed plugin's band wears the active theme's signature colour and follows a theme flip; another theme colour name or a hex such as `"#ffb000"` changes it, and `null` leaves the plugin's own gold.
 
 A `null` for any key in `claude.settings` removes that shipped default; `"tui": "default"` also turns fullscreen off:
 

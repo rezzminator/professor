@@ -23,7 +23,7 @@ func TestGoldenRowScenarios(t *testing.T) {
 		{name: "all", input: fixtureInput(AllView)},
 		{name: "killed", input: fixtureInput(KilledView)},
 		{name: "split-and-multiserver", input: splitFixtureInput()},
-		{name: "caps-overflow", input: capsFixtureInput()},
+		{name: "many-resumes", input: capsFixtureInput()},
 	}
 	for _, scenario := range scenarios {
 		renderScenario(&rendered, scenario.name, Compose(scenario.input))

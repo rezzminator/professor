@@ -22,7 +22,10 @@ func TestComposeStress(t *testing.T) {
 	_ = Compose(input)
 
 	allOutput := Compose(input)
-	const expectedRows = 60 + ClaudeResumeCap + 1
+	// 60 live rows, every eligible resumable chat (the 200 transcripts the
+	// panes claim, the 50 killed and the 49 background ones of the rest
+	// left out) and the new row.
+	const expectedRows = 60 + 49700 + 1
 	if len(allOutput.Rows) != expectedRows {
 		t.Fatalf("50k compose rows = %d, want %d", len(allOutput.Rows), expectedRows)
 	}
@@ -85,8 +88,8 @@ func TestCodexLineageStress(t *testing.T) {
 	input := codexLineageStressInput()
 	rollouts := input.Rollouts
 	output := Compose(input)
-	if len(output.Rows) != CodexResumeCap {
-		t.Fatalf("lineage stress rows = %d, want %d", len(output.Rows), CodexResumeCap)
+	if len(output.Rows) != lineageStressCount {
+		t.Fatalf("lineage stress rows = %d, want %d", len(output.Rows), lineageStressCount)
 	}
 	seen := make(map[string]struct{})
 	for _, row := range output.Rows {
@@ -101,8 +104,8 @@ func TestCodexLineageStress(t *testing.T) {
 			t.Fatalf("lineage %q prompts = %d", row.ID, row.PromptCount)
 		}
 	}
-	if len(seen) != CodexResumeCap {
-		t.Fatalf("lineage stress Codex rows = %d, want %d", len(seen), CodexResumeCap)
+	if len(seen) != lineageStressCount {
+		t.Fatalf("lineage stress Codex rows = %d, want %d", len(seen), lineageStressCount)
 	}
 	t.Logf(
 		"STRESS lineage files=%d roots=%d rows=%d",

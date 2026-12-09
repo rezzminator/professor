@@ -315,39 +315,6 @@ func TestBGAndEmptySuppressionNeverKillsAgent(t *testing.T) {
 	}
 }
 
-func TestResumeCapsApplyAfterFiltering(t *testing.T) {
-	input := capsFixtureInput()
-	defaultOutput := Compose(input)
-	if got := len(rowsByKind(defaultOutput.Rows, ResumeClaude)); got != 30 {
-		t.Fatalf("default Claude resumes = %d, want 30", got)
-	}
-	if got := len(rowsByKind(defaultOutput.Rows, ResumeCodex)); got != 15 {
-		t.Fatalf("default Codex resumes = %d, want 15", got)
-	}
-	if defaultOutput.KilledCount != 0 || defaultOutput.SuppressedCount != 10 {
-		t.Fatalf(
-			"killed/suppressed = %d/%d, want 0/10 capped rows",
-			defaultOutput.KilledCount,
-			defaultOutput.SuppressedCount,
-		)
-	}
-	if _, found := rowByID(defaultOutput.Rows, "claude-00"); found {
-		t.Fatal("oldest capped Claude row was retained")
-	}
-	if _, found := rowByID(defaultOutput.Rows, "codex-00"); found {
-		t.Fatal("oldest capped Codex row was retained")
-	}
-
-	input.Options.View = AllView
-	allOutput := Compose(input)
-	if got := len(rowsByKind(allOutput.Rows, ResumeClaude)); got != 35 {
-		t.Fatalf("-a Claude resumes = %d, want 35", got)
-	}
-	if got := len(rowsByKind(allOutput.Rows, ResumeCodex)); got != 20 {
-		t.Fatalf("-a Codex resumes = %d, want 20", got)
-	}
-}
-
 // TestBootingRowSurfacesFromCrumblessLiveAndResistsHiding is the compose-level
 // half of the booting-chat fix: a crumbless-live entry gather emits must turn
 // into exactly one Booting row, visible in DefaultView (unlike an ordinary
@@ -442,6 +409,15 @@ func capsFixtureInput() Input {
 			int64(index+1),
 		))
 	}
+	// Beside 35 eligible chats, one of each kind the default view hides:
+	// killed (newest of all), background, never used.
+	place, work := testjail.Place("/accounts/1/projects/caps/"), testjail.Place("/work/caps")
+	bg := transcript("claude-bg", place+"claude-bg.jsonl", work, "Background", 100, 1, 0)
+	bg.IsBG = true
+	input.Transcripts = append(input.Transcripts, bg,
+		transcript("claude-killed", place+"claude-killed.jsonl", work, "Killed", 100, 1, 100),
+		transcript("claude-empty", place+"claude-empty.jsonl", work, "", 0, 0, 0))
+	input.Killed = []store.Killed{{ID: "claude-killed", Engine: pfmengine.Claude}}
 	for index := 0; index < 20; index++ {
 		input.Rollouts = append(input.Rollouts, store.Rollout{
 			ID:          idNumber("codex", index),

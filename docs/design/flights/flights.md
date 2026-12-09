@@ -99,7 +99,7 @@ The main chat chooses at dispatch; a foreman spawns nothing.
 
 | Choice | Decided by | Rule |
 | --- | --- | --- |
-| Foreman tier | open decisions, unknown causes and what others copy; never size, module count, risk or hard-looking cases | `flights:foreman-sonnet`: the rest, kept maximal — edits a pattern fixes (existing code, a rule, the finished core), its brief naming that pattern, a large rest split by area · `flights:foreman`: the core, built first — what the rest depends on or copies, each pattern's first instance, every open decision and unknown cause · all judgment: one `flights:foreman`; all pattern: `flights:foreman-sonnet` alone |
+| Foreman tier | open decisions, unknown causes and what others copy; never size, module count, risk or hard-looking cases | `flights:foreman-sonnet`: the rest, kept maximal — edits a pattern fixes (existing code, a rule, the finished core), its brief naming that pattern, a large rest split by area · `flights:foreman`: the core, built first — what the rest depends on or copies, each pattern's first instance, every open decision and unknown cause, its brief ending at its last open decision · before either, the laziest rung that reaches the whole acceptance: what exists, small work by hand, judgment-free toil to a `haiku` agent, else `sonnet` |
 | Lander children | the lander's inventory PLAN, computed from the diff and the spec files | diff-checkers k = min(4, ceil(production diff lines / 600)) · spec-checkers per spec with 10+ numbered rows · usage-checkers by inventory row ranges |
 
 The lander itself has no tiers: `flights:lander` lands every worktree.

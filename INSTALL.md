@@ -161,7 +161,7 @@ A `null` for any key in `claude.settings` removes that shipped default; `"tui": 
 
 `pfm config validate` checks the file. `pfm config claude` prints the value each launch knob resolves to and where it came from, then an `extra claude.settings:` section listing every other `claude.settings` key a launch carries. An edit reaches each chat started after it, chats started through the `chat-professor` MCP server included; a running chat keeps its launch until it is reloaded.
 
-`claude.plugins` unset is the default list: cache-live-control, forward-compaction, auto-effort, engine-sync, flights and professor, each enabled. Set the key to choose another set; a plugin you disable by hand while the list names it is enabled again at the next install. Under `"claude.pluginSource": "checkout"` (default `"release"`), every other plugin in the clone's marketplace is installed and kept disabled. The full plugin rules are in the [plugins guide](docs/guide/plugins.md#plugins).
+`claude.plugins` unset is the default list: cache-live-control, forward-compaction, auto-effort, god-speed, engine-sync, flights and professor, each enabled. Set the key to choose another set; a plugin you disable by hand while the list names it is enabled again at the next install. Under `"claude.pluginSource": "checkout"` (default `"release"`), every other plugin in the clone's marketplace is installed and kept disabled. The full plugin rules are in the [plugins guide](docs/guide/plugins.md#plugins).
 
 ### First install on a host that already used Claude
 

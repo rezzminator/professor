@@ -45,6 +45,7 @@ func (installer *engine) retireDeadRegistryLinks() error {
 		}
 		scan.Plan, err = PlanRegistryLinks(
 			installer.options.Home, installer.options.ConfigDir, clone, installer.options.ThemeReleaseURL,
+			installer.options.ClaudePlugins,
 		)
 		if errors.Is(err, errPlanSkillSources) {
 			installer.skip("registry-ownership check skipped: " + err.Error())

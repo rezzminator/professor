@@ -21,6 +21,7 @@ var doctorPluginIDs = []string{
 	"cache-live-control@professor",
 	"forward-compaction@professor",
 	"auto-effort@professor",
+	"god-speed@professor",
 	"engine-sync@professor",
 	"flights@professor",
 	"professor@professor",
@@ -241,6 +242,7 @@ func TestClaudePluginsDoctorStore(t *testing.T) {
 					doctorPluginIDs[3],
 					doctorPluginIDs[4],
 					doctorPluginIDs[5],
+					doctorPluginIDs[6],
 				)
 			case "settings unreadable":
 				if err := os.Remove(path); err != nil {
@@ -508,6 +510,7 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 		"cache-live-control",
 		"forward-compaction",
 		"auto-effort",
+		"god-speed",
 		"engine-sync",
 		"flights",
 		"professor",

@@ -334,7 +334,7 @@ func Run(
 		enginesync.HostCapabilities(runtime.Config.Claude.GptAgents),
 		runtime.Config.ClaudeConfigDirs(),
 		update.RetiredRegistryNames(retiredLists.Names),
-		runtime.Config.CodexHomes(), nil,
+		runtime.Config.CodexHomes(), nil, runtime.Config.Claude.Plugins,
 	)
 	tally.warnings += globalAgentsWarnings
 	tally.failures += globalAgentsFailures

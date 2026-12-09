@@ -109,6 +109,7 @@ func TestClaudePluginTargets(t *testing.T) {
 	writePluginCheckout(t, partial, table[3].Name)
 	writePluginCheckout(t, partial, table[4].Name)
 	writePluginCheckout(t, partial, table[5].Name)
+	writePluginCheckout(t, partial, table[6].Name)
 	// github is a release target; with a fallback, an -alpha one with no
 	// checkout, which has no source: one professor marketplace has one source.
 	github := func(p testPlugin, fallback string) ClaudePluginTarget {
@@ -151,7 +152,7 @@ func TestClaudePluginTargets(t *testing.T) {
 		writePluginCheckout(t, cloneRoot, p.Name)
 	}
 	partialClone := t.TempDir()
-	for _, index := range []int{0, 2, 3, 4, 5} {
+	for _, index := range []int{0, 2, 3, 4, 5, 6} {
 		writePluginCheckout(t, filepath.Join(partialClone, "plugins"), table[index].Name)
 	}
 	cloneMissing := filepath.Join(
@@ -168,6 +169,7 @@ func TestClaudePluginTargets(t *testing.T) {
 		}, pro(
 			github(table[0], ""), github(table[1], ""), github(table[2], ""), github(table[3], ""), github(table[4], ""),
 			github(table[5], ""),
+			github(table[6], ""),
 		)},
 		{"checkout source without the key or a source clone", ClaudePluginBuild{
 			FromCheckout: true, Home: home, Plugins: defaults,
@@ -178,6 +180,7 @@ func TestClaudePluginTargets(t *testing.T) {
 			github(table[3], "claude.pluginCheckoutRoot unset and no source clone"),
 			github(table[4], "claude.pluginCheckoutRoot unset and no source clone"),
 			github(table[5], "claude.pluginCheckoutRoot unset and no source clone"),
+			github(table[6], "claude.pluginCheckoutRoot unset and no source clone"),
 		)},
 		{"checkout source without the key installs from the source clone", ClaudePluginBuild{
 			FromCheckout: true, Home: home, SourceRepo: clone, Plugins: defaults,
@@ -185,6 +188,7 @@ func TestClaudePluginTargets(t *testing.T) {
 			local(table[0], cloneRoot), local(table[1], cloneRoot), local(table[2], cloneRoot), local(table[3], cloneRoot),
 			local(table[4], cloneRoot),
 			local(table[5], cloneRoot),
+			local(table[6], cloneRoot),
 		)},
 		{"the key wins over the source clone", ClaudePluginBuild{
 			FromCheckout: true, Home: home, CheckoutRoot: root, SourceRepo: clone, Plugins: defaults,
@@ -192,6 +196,7 @@ func TestClaudePluginTargets(t *testing.T) {
 			local(table[0], root), local(table[1], root), local(table[2], root), local(table[3], root),
 			local(table[4], root),
 			local(table[5], root),
+			local(table[6], root),
 		)},
 		{"a source clone missing a checkout", ClaudePluginBuild{
 			FromCheckout: true, Home: home, SourceRepo: partialClone, Plugins: defaults,
@@ -203,6 +208,7 @@ func TestClaudePluginTargets(t *testing.T) {
 			local(table[3], filepath.Join(partialClone, "plugins")),
 			local(table[4], filepath.Join(partialClone, "plugins")),
 			local(table[5], filepath.Join(partialClone, "plugins")),
+			local(table[6], filepath.Join(partialClone, "plugins")),
 		)},
 		{"an unresolved source clone leaves the copy undecided", ClaudePluginBuild{
 			FromCheckout: true, Home: home, SourceRepoErr: unresolved, Plugins: defaults[:1],
@@ -216,11 +222,13 @@ func TestClaudePluginTargets(t *testing.T) {
 			local(table[3], partial),
 			local(table[4], partial),
 			local(table[5], partial),
+			local(table[6], partial),
 		)},
 		{"checkout source with every checkout", ClaudePluginBuild{FromCheckout: true, Home: home, CheckoutRoot: root, Plugins: defaults}, pro(
 			local(table[0], root), local(table[1], root), local(table[2], root), local(table[3], root),
 			local(table[4], root),
 			local(table[5], root),
+			local(table[6], root),
 		)},
 		{"the list decides which bare names", ClaudePluginBuild{
 			Home: home, CheckoutRoot: root, Plugins: []pfmconfig.ClaudePlugin{{ID: extra.Name}, {ID: table[2].Name}},
@@ -437,7 +445,7 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 	}{
 		{
 			"checkout source without the key or a clone at the default path", true, false, false, nil,
-			[]bool{false, false, false, false, false, false},
+			[]bool{false, false, false, false, false, false, false},
 			func(_, home string, p testPlugin) string {
 				return "no checkout at " + filepath.Join(home, ".professor", "plugins", p.Name, "plugins", p.Name,
 					".claude-plugin", "plugin.json") + " (the source clone's plugins/; claude.pluginCheckoutRoot unset)"
@@ -446,15 +454,15 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 		},
 		{
 			"checkout source without the key installs from the source clone", true, false, true,
-			[]int{0, 1, 2, 3, 4, 5},
-			[]bool{true, true, true, true, true, true},
+			[]int{0, 1, 2, 3, 4, 5, 6},
+			[]bool{true, true, true, true, true, true, true},
 			nil,
 			nil,
 		},
 		{
 			"checkout source from the source clone with a submodule never initialised", true, false, true,
-			[]int{0, 2, 3, 4, 5},
-			[]bool{true, false, true, true, true, true},
+			[]int{0, 2, 3, 4, 5, 6},
+			[]bool{true, false, true, true, true, true, true},
 			func(root, _ string, p testPlugin) string {
 				return "submodule plugins/" + p.Name + " is not initialised in " + root +
 					": run git submodule update --init plugins/" + p.Name + " there"
@@ -463,15 +471,15 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 		},
 		{
 			"checkout source with a checkout missing", true, true, false,
-			[]int{0, 2, 3, 4, 5},
-			[]bool{true, false, true, true, true, true},
+			[]int{0, 2, 3, 4, 5, 6},
+			[]bool{true, false, true, true, true, true, true},
 			func(root, _ string, p testPlugin) string {
 				return "no checkout at " + filepath.Join(root, p.Name, "plugins", p.Name, ".claude-plugin", "plugin.json") +
 					" (claude.pluginCheckoutRoot)"
 			},
 			nil,
 		},
-		{"release", false, true, false, []int{0, 1, 2, 3, 4, 5}, []bool{false, false, false, false, false, false}, nil, nil},
+		{"release", false, true, false, []int{0, 1, 2, 3, 4, 5, 6}, []bool{false, false, false, false, false, false, false}, nil, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()

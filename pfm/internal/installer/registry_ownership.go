@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -71,10 +72,13 @@ var errPlanSkillSources = errors.New("plan registry source-fetched skills")
 // PlanRegistryLinks computes what pfm install --yes would link into the store
 // and ~/.agents/skills now, from the install's own enumerations: the clone's
 // commands, its skill directories carrying a SKILL.md, the registered
-// source-fetched skills that do not clash with a template skill, and the
+// source-fetched skills that do not clash with a template skill (one an
+// enabled Claude plugin of its name withholds into ~/.agents/skills alone), and the
 // embedded command and skill assets. A source it cannot read is an error,
 // never an empty plan.
-func PlanRegistryLinks(home, store, clone, releaseURL string) (RegistryPlan, error) {
+func PlanRegistryLinks(
+	home, store, clone, releaseURL string, plugins []pfmconfig.ClaudePlugin,
+) (RegistryPlan, error) {
 	plan := RegistryPlan{
 		AgentDirs: []string{
 			filepath.Join(clone, "templates", "global", "agents"),
@@ -123,11 +127,14 @@ func PlanRegistryLinks(home, store, clone, releaseURL string) (RegistryPlan, err
 	if err != nil {
 		return RegistryPlan{}, fmt.Errorf("%w: %w", errPlanSkillSources, err)
 	}
+	withheld := claudePluginNames(plugins)
 	for _, source := range sources {
 		if strings.HasPrefix(source.Problem, "SKILL-SOURCE-CLASH ") {
 			continue
 		}
-		plan.Links[filepath.Join(store, globalSkillsRegistry, source.Name)] = true
+		if !withheld[source.Name] {
+			plan.Links[filepath.Join(store, globalSkillsRegistry, source.Name)] = true
+		}
 		plan.Links[filepath.Join(home, ".agents", globalSkillsRegistry, source.Name)] = true
 	}
 	return plan, nil
@@ -136,7 +143,9 @@ func PlanRegistryLinks(home, store, clone, releaseURL string) (RegistryPlan, err
 // ScanRegistryOwnership runs the scan for a caller with no installer options
 // (pfm doctor, --stale): the clone is the one the install anchors on, the
 // fallback ~/.professor an owned root too, the plan computed from the clone.
-func ScanRegistryOwnership(home, store string, retired RetiredRegistryNames) (RegistryOwnership, error) {
+func ScanRegistryOwnership(
+	home, store string, retired RetiredRegistryNames, plugins []pfmconfig.ClaudePlugin,
+) (RegistryOwnership, error) {
 	clone, err := paths.GlobalSourceRepo(home)
 	if err != nil {
 		return RegistryOwnership{}, err
@@ -145,7 +154,7 @@ func ScanRegistryOwnership(home, store string, retired RetiredRegistryNames) (Re
 	if fallback := filepath.Join(home, ".professor"); clone != fallback {
 		roots = append(roots, fallback)
 	}
-	plan, err := PlanRegistryLinks(home, store, clone, ThemeReleaseURL(""))
+	plan, err := PlanRegistryLinks(home, store, clone, ThemeReleaseURL(""), plugins)
 	if err != nil {
 		return RegistryOwnership{}, err
 	}

@@ -137,7 +137,7 @@ func loadSkillSources(sourceRepo, releaseURL string) (sources []skillSource, pre
 }
 
 // wireSourceFetchedSkills fetches registered skills into managed storage and links
-// them into {ConfigDir}/skills and ~/.agents/skills.
+// them into {ConfigDir}/skills and ~/.agents/skills (a withheld one into the latter alone).
 func (installer *engine) wireSourceFetchedSkills(sourceRepo string) error {
 	registry := filepath.Join(sourceRepo, filepath.FromSlash(skillSourcesRelative))
 	sources, present, notes, err := loadSkillSources(sourceRepo, installer.options.ThemeReleaseURL)
@@ -201,9 +201,7 @@ func (installer *engine) wireSourceFetchedSkills(sourceRepo string) error {
 		if failed = errors.Join(failed, err); err != nil || !linkable {
 			continue
 		}
-		for _, target := range installer.skillSourceLinkTargets(source.Name) {
-			failed = errors.Join(failed, installer.wireSkillSourceLink(store, target, storeRoot))
-		}
+		failed = errors.Join(failed, installer.linkSourceFetchedSkill(source.Name, store, storeRoot))
 	}
 	if rootExists {
 		dirs := installer.skillSourceLinkDirs()
@@ -667,10 +665,7 @@ func shortCommit(commit string) string {
 // skillSourceLinkDirs names {ConfigDir}/skills (the store's, or the
 // --config-dir dir) and ~/.agents/skills.
 func (installer *engine) skillSourceLinkDirs() []string {
-	return []string{
-		filepath.Join(installer.options.ConfigDir, "skills"),
-		filepath.Join(installer.options.Home, ".agents", "skills"),
-	}
+	return []string{filepath.Join(installer.options.ConfigDir, "skills"), agentsSkillDir(installer.options.Home)}
 }
 
 // retireSkillSources removes every link resolving into the skill store whose
@@ -703,10 +698,11 @@ func (installer *engine) retireSkillSources(active map[string]bool) error {
 				return fmt.Errorf("resolve skill link %s -> %s: %w", path, target, err)
 			}
 			name := strings.SplitN(relative, string(filepath.Separator), 2)[0]
-			if active[name] {
+			reason := installer.sourceSkillLinkRetirement(dir, name, active)
+			if reason == "" {
 				continue
 			}
-			if err := installer.retire(path, "unregistered source-fetched skill "+name); err != nil {
+			if err := installer.retire(path, reason); err != nil {
 				return err
 			}
 		}

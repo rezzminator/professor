@@ -57,7 +57,7 @@ func TestInspectSkillSourcesNamesEveryState(t *testing.T) {
 	}
 
 	states := map[string]SkillSourceStatus{}
-	for _, status := range InspectSkillSources(home, false) {
+	for _, status := range InspectSkillSources(home, false, nil) {
 		states[status.Name] = status
 	}
 	for name, want := range map[string]SkillSourceState{
@@ -82,13 +82,13 @@ func TestInspectSkillSourcesNamesEveryState(t *testing.T) {
 		!strings.Contains(row, `hint="run pfm install --yes"`) {
 		t.Fatalf("COPY row does not name the copy and the install that relinks it: %s", row)
 	}
-	for _, status := range InspectSkillSources(home, true) {
+	for _, status := range InspectSkillSources(home, true, nil) {
 		if status.Name == "unfetched" && status.State != SkillSourceOffline {
 			t.Fatalf("offline unfetched state=%s want OFFLINE", status.State)
 		}
 	}
 	var report bytes.Buffer
-	warnings, failures := ReportSkillSources(&report, home, false)
+	warnings, failures := ReportSkillSources(&report, home, false, nil)
 	if warnings != 4 || failures != 1 {
 		t.Fatalf(
 			"warnings=%d failures=%d, want 4 (conflict, copy, unfetched, odd) and 1 (missing)\n%s",
@@ -99,7 +99,7 @@ func TestInspectSkillSourcesNamesEveryState(t *testing.T) {
 	}
 
 	writeFixture(t, registry, "{broken")
-	statuses := InspectSkillSources(home, false)
+	statuses := InspectSkillSources(home, false, nil)
 	if len(statuses) != 1 || statuses[0].State != SkillSourceCheckFailed ||
 		!strings.Contains(statuses[0].Error, registry) {
 		t.Fatalf("an unreadable registry did not report CHECK-FAILED naming %s: %+v", registry, statuses)
@@ -107,7 +107,7 @@ func TestInspectSkillSourcesNamesEveryState(t *testing.T) {
 	if err := os.Remove(registry); err != nil {
 		t.Fatal(err)
 	}
-	if statuses := InspectSkillSources(home, false); len(statuses) != 1 ||
+	if statuses := InspectSkillSources(home, false, nil); len(statuses) != 1 ||
 		statuses[0].State != SkillSourceNoRegistry {
 		t.Fatalf("an absent registry state=%+v, want NO-REGISTRY", statuses)
 	}
@@ -127,7 +127,7 @@ func TestInspectSkillSourcesCarriesTheRegistryNotes(t *testing.T) {
 		Error: "SKILL-SOURCES-OWNER decode " + manifest + ": unexpected end of JSON input; " +
 			"{GH_USER} resolved from the release theme URL instead",
 	}
-	statuses := InspectSkillSources(home, false)
+	statuses := InspectSkillSources(home, false, nil)
 	unfetched := SkillSourceStatus{
 		Name:  "x",
 		Path:  filepath.Join(skillStoreRoot(home), "x"),
@@ -137,7 +137,7 @@ func TestInspectSkillSourcesCarriesTheRegistryNotes(t *testing.T) {
 		t.Fatalf("statuses = %+v; want the unfetched skill, then %+v", statuses, want)
 	}
 	var report strings.Builder
-	if warnings, failures := ReportSkillSources(&report, home, false); warnings != 2 || failures != 0 {
+	if warnings, failures := ReportSkillSources(&report, home, false, nil); warnings != 2 || failures != 0 {
 		t.Fatalf("ReportSkillSources = %d warnings, %d failures; want 2, 0:\n%s", warnings, failures, report.String())
 	}
 }
@@ -169,7 +169,7 @@ func TestInspectSkillSourcesRecordedCloneGoneIsAFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	var report bytes.Buffer
-	warnings, failures := ReportSkillSources(&report, home, false)
+	warnings, failures := ReportSkillSources(&report, home, false, nil)
 	want := "doctor: skill-source registry=" + home + " state=CHECK-FAILED error=inspect recorded source repository " +
 		gone + ": recorded source repository is unusable: stat " + gone + ": no such file or directory" +
 		" hint=\"run pfm install --yes\"\n"
@@ -189,7 +189,7 @@ func TestInspectSkillSourcesResolvesTheOwnerLikeInstall(t *testing.T) {
 		home,
 		skillRegistryJSON(map[string]string{"god-speed": "https://github.com/{GH_USER}/god-speed"}),
 	)
-	statuses := InspectSkillSources(home, false)
+	statuses := InspectSkillSources(home, false, nil)
 	if len(statuses) != 1 || statuses[0].Name != "god-speed" || statuses[0].State != SkillSourceNotFetched {
 		t.Fatalf("doctor did not resolve {GH_USER} the way install does: %+v", statuses)
 	}
@@ -214,7 +214,7 @@ func TestReportGlobalRegistriesReadsOfflineFromTheInjectedEnv(t *testing.T) {
 		},
 	} {
 		var report bytes.Buffer
-		ReportGlobalRegistries(&report, home, false, tc.env, nil, nil, RetiredRegistryNames{}, nil, nil)
+		ReportGlobalRegistries(&report, home, false, tc.env, nil, nil, RetiredRegistryNames{}, nil, nil, nil)
 		if row := skillSourceRow(t, report.String(), "god-speed"); row != tc.want {
 			t.Fatalf("env %v: row %q, want %q", tc.env.Values, row, tc.want)
 		}
@@ -234,7 +234,7 @@ func TestReportGlobalRegistriesChecksStoreLinksWithoutClaude(t *testing.T) {
 	}
 
 	var report bytes.Buffer
-	ReportGlobalRegistries(&report, home, true, &paths.MapEnv{}, nil, nil, RetiredRegistryNames{}, nil, nil)
+	ReportGlobalRegistries(&report, home, true, &paths.MapEnv{}, nil, nil, RetiredRegistryNames{}, nil, nil, nil)
 	want := "doctor: skill-source name=god-speed store=" + filepath.Join(skillStoreRoot(home), "god-speed") +
 		" state=MISSING missing=" + link + ` hint="run pfm install --yes"`
 	if row := skillSourceRow(t, report.String(), "god-speed"); row != want {
@@ -251,7 +251,7 @@ func TestInspectSkillSourcesNonDirectoryStoreNamesTheRemedy(t *testing.T) {
 	writeSkillRegistry(t, home, skillRegistryJSON(map[string]string{"god-speed": "file:///nowhere/god-speed"}))
 	store := filepath.Join(skillStoreRoot(home), "god-speed")
 	writeFixture(t, store, "stray\n")
-	statuses := InspectSkillSources(home, false)
+	statuses := InspectSkillSources(home, false, nil)
 	if len(statuses) != 1 || statuses[0].State != SkillSourceConflict ||
 		len(statuses[0].Conflicts) != 1 || statuses[0].Conflicts[0] != store {
 		t.Fatalf("a non-directory store: %+v", statuses)
@@ -276,7 +276,7 @@ func TestInspectSkillSourcesRefuseASymlinkedStoreRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	statuses := InspectSkillSources(home, false)
+	statuses := InspectSkillSources(home, false, nil)
 
 	if len(statuses) != 1 || statuses[0].State != SkillSourceConflict ||
 		len(statuses[0].Conflicts) != 1 || statuses[0].Conflicts[0] != storeRoot {
@@ -306,7 +306,7 @@ func TestSkillFileStatesReadApartOnBothSurfaces(t *testing.T) {
 	wantOutputLines(t, output, []string{"  skip    SKILL-SOURCE-INVALID gs: " + invalid}, "SKILL-SOURCE-")
 
 	var report bytes.Buffer
-	warnings, failures := ReportSkillSources(&report, home, false)
+	warnings, failures := ReportSkillSources(&report, home, false, nil)
 	want := "doctor: skill-source name=gs store=" + filepath.Dir(skill) + " state=SKIPPED error=" + invalid
 	if row := skillSourceRow(t, report.String(), "gs"); row != want || warnings != 1 || failures != 0 {
 		t.Fatalf("doctor: warnings=%d failures=%d row %q, want one SKIPPED warning", warnings, failures, row)
@@ -331,7 +331,7 @@ func TestInspectSkillSourcesChecksTheStoreInstallWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	statuses := InspectSkillSources(home, false)
+	statuses := InspectSkillSources(home, false, nil)
 
 	if len(statuses) != 1 || statuses[0].State != SkillSourceMissing ||
 		len(statuses[0].Missing) != 1 || statuses[0].Missing[0] != link {
@@ -362,7 +362,7 @@ func TestSkillFileThroughARegularFile(t *testing.T) {
 		t.Errorf("offline install missing %q:\n%s", want, output)
 	}
 	var report bytes.Buffer
-	warnings, failures := ReportSkillSources(&report, home, false)
+	warnings, failures := ReportSkillSources(&report, home, false, nil)
 	row := skillSourceRow(t, report.String(), "god-speed")
 	wantRow := "doctor: skill-source name=god-speed store=" + store + " state=SKIPPED error=" + err.Error()
 	if row != wantRow || strings.Contains(row, "hint=") || warnings != 1 || failures != 0 {
@@ -415,7 +415,7 @@ func TestInspectSkillSourcesConfiguredLinkDirs(t *testing.T) {
 				}
 				wantState = SkillSourceMissing
 			}
-			statuses := InspectSkillSources(home, false)
+			statuses := InspectSkillSources(home, false, nil)
 			if len(statuses) != 1 || statuses[0].State != wantState {
 				t.Fatalf("configured link state = %+v, want %s", statuses, wantState)
 			}
@@ -423,7 +423,7 @@ func TestInspectSkillSourcesConfiguredLinkDirs(t *testing.T) {
 				t.Fatalf("missing configured link = %v, want %s", statuses[0].Missing, link)
 			}
 			var report bytes.Buffer
-			warnings, failures := ReportSkillSources(&report, home, false)
+			warnings, failures := ReportSkillSources(&report, home, false, nil)
 			wantFailures := 0
 			if removed {
 				wantFailures = 1
@@ -454,13 +454,13 @@ func TestInspectSkillSourcesLegacyLinkDirs(t *testing.T) {
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
-	statuses := InspectSkillSources(home, false)
+	statuses := InspectSkillSources(home, false, nil)
 	if len(statuses) != 1 || statuses[0].State != SkillSourceMissing ||
 		!reflect.DeepEqual(statuses[0].Missing, []string{link}) {
 		t.Fatalf("legacy missing link = %+v, want %s", statuses, link)
 	}
 	var report bytes.Buffer
-	if warnings, failures := ReportSkillSources(&report, home, false); warnings != 0 || failures != 1 {
+	if warnings, failures := ReportSkillSources(&report, home, false, nil); warnings != 0 || failures != 1 {
 		t.Fatalf("legacy missing link warnings=%d failures=%d\n%s", warnings, failures, report.String())
 	}
 }
@@ -485,14 +485,14 @@ func TestInspectSkillSourcesLinkLedgerFailure(t *testing.T) {
 			} else {
 				writeFixture(t, ledger, tc.content)
 			}
-			statuses := InspectSkillSources(home, false)
+			statuses := InspectSkillSources(home, false, nil)
 			if len(statuses) != 1 || statuses[0].Path != ledger || statuses[0].State != SkillSourceCheckFailed ||
 				!strings.Contains(statuses[0].Error, "skill link ledger "+ledger+": ") ||
 				!strings.Contains(statuses[0].Error, tc.cause) {
 				t.Fatalf("unreadable ledger = %+v, want CHECK-FAILED naming %s and %q", statuses, ledger, tc.cause)
 			}
 			var report bytes.Buffer
-			if warnings, failures := ReportSkillSources(&report, home, false); warnings != 0 || failures != 1 {
+			if warnings, failures := ReportSkillSources(&report, home, false, nil); warnings != 0 || failures != 1 {
 				t.Fatalf("ledger failure warnings=%d failures=%d\n%s", warnings, failures, report.String())
 			}
 		})

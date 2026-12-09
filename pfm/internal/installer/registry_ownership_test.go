@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/enginesync"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -23,7 +24,10 @@ var ownershipRetired = RetiredRegistryNames{
 	Skills:   map[string]bool{"wave-builder": true},
 }
 
-type ownershipHome struct{ home, store, clone string }
+type ownershipHome struct {
+	home, store, clone string
+	plugins            []pfmconfig.ClaudePlugin
+}
 
 func newOwnershipHome(t *testing.T) ownershipHome {
 	t.Helper()
@@ -33,7 +37,7 @@ func newOwnershipHome(t *testing.T) ownershipHome {
 
 func (h ownershipHome) input(t *testing.T) RegistryScan {
 	t.Helper()
-	plan, err := PlanRegistryLinks(h.home, h.store, h.clone, "")
+	plan, err := PlanRegistryLinks(h.home, h.store, h.clone, "", h.plugins)
 	if err != nil {
 		t.Fatalf("plan registry links: %v", err)
 	}
@@ -56,6 +60,8 @@ func (h ownershipHome) classes(result RegistryOwnership) []string {
 	return rows
 }
 
+// A source-fetched skill an enabled Claude plugin of its name withholds is
+// planned into ~/.agents/skills alone; a template skill is never withheld.
 func TestPlanTemplateSkillsIncludesBothRegistries(t *testing.T) {
 	t.Parallel()
 	for _, config := range []string{".claude", "custom-store"} {
@@ -63,13 +69,23 @@ func TestPlanTemplateSkillsIncludesBothRegistries(t *testing.T) {
 			t.Parallel()
 			h := newOwnershipHome(t)
 			h.store = filepath.Join(h.home, config)
+			h.plugins = []pfmconfig.ClaudePlugin{{ID: "hearth@fixture-market"}, {ID: "tpl"}}
 			skills := filepath.Join(h.clone, "templates", "global", "skills")
 			writeFixture(t, filepath.Join(skills, "tpl", "SKILL.md"), "template")
 			writeFixture(t, filepath.Join(skills, "nomd", "notes.md"), "not a skill")
-			writeFixture(t, filepath.Join(skills, "sources.json"), `{"source_fetched":{}}`)
+			writeFixture(t, filepath.Join(skills, "sources.json"), skillRegistryJSON(map[string]string{
+				"hearth": "file:///fixture/hearth", "kiln": "file:///fixture/kiln",
+			}))
 			plan := h.input(t).Plan
-			for _, registry := range []string{filepath.Join(h.store, "skills"), filepath.Join(h.home, ".agents", "skills")} {
-				for name, want := range map[string]bool{"tpl": true, "nomd": false, "sources.json": false} {
+			for registry, wants := range map[string]map[string]bool{
+				filepath.Join(h.store, "skills"): {
+					"tpl": true, "nomd": false, "sources.json": false, "hearth": false, "kiln": true,
+				},
+				filepath.Join(h.home, ".agents", "skills"): {
+					"tpl": true, "nomd": false, "sources.json": false, "hearth": true, "kiln": true,
+				},
+			} {
+				for name, want := range wants {
 					path := filepath.Join(registry, name)
 					if got := plan.Links[path]; got != want {
 						t.Errorf("plan.Links[%s] = %t, want %t", path, got, want)
@@ -356,7 +372,7 @@ func reportRegistries(h ownershipHome) (rows []string, warnings, failures int) {
 	warnings, failures = ReportGlobalRegistries(
 		&output, h.home, true,
 		&paths.MapEnv{Values: map[string]string{enginesync.EnvBin: testjail.EngineSyncBin()}},
-		nil, nil, ownershipRetired, nil, nil,
+		nil, nil, ownershipRetired, nil, nil, nil,
 	)
 	return registryRows(output.String()), warnings, failures
 }
@@ -497,7 +513,7 @@ func TestRulesDoctorRows(t *testing.T) {
 		warnings, failures = ReportGlobalRegistries(
 			&output, h.home, true,
 			&paths.MapEnv{Values: map[string]string{enginesync.EnvBin: testjail.EngineSyncBin()}},
-			nil, nil, ownershipRetired, nil, nil,
+			nil, nil, ownershipRetired, nil, nil, nil,
 		)
 		return rulesRows(output.String()), warnings, failures
 	}
@@ -538,7 +554,7 @@ func TestRulesDoctorRows(t *testing.T) {
 	warnings, failures = ReportGlobalRegistries(
 		&output, h.home, true,
 		&paths.MapEnv{Values: map[string]string{enginesync.EnvBin: testjail.EngineSyncBin()}},
-		nil, nil, ownershipRetired, nil, nil,
+		nil, nil, ownershipRetired, nil, nil, nil,
 	)
 	rows, registry := rulesRows(output.String()), registryRows(output.String())
 	if !reflect.DeepEqual(rows, []string{"doctor: rules ok (2 linked)"}) ||

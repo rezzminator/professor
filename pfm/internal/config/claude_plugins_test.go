@@ -27,6 +27,7 @@ func TestClaudePluginsKey(t *testing.T) {
 				{ID: "cache-live-control"},
 				{ID: "forward-compaction"},
 				{ID: "auto-effort"},
+				{ID: "god-speed"},
 				{ID: "engine-sync"},
 				{ID: "flights"},
 				{ID: "professor"},

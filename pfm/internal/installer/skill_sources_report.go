@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/globallink"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -70,6 +70,7 @@ const (
 	SkillSourceLinked      SkillSourceState = "linked"
 	SkillSourceMissing     SkillSourceState = "MISSING"
 	SkillSourceConflict    SkillSourceState = "CONFLICT"
+	SkillSourceOrphan      SkillSourceState = "ORPHAN"
 	SkillSourceCopy        SkillSourceState = "COPY"
 	SkillSourceNotFetched  SkillSourceState = "NOT-FETCHED"
 	SkillSourceOffline     SkillSourceState = "OFFLINE"
@@ -89,7 +90,10 @@ type SkillSourceStatus struct {
 	Missing   []string
 	Conflicts []string
 	Copies    []string
+	Orphans   []string
 	Error     string
+	// Withheld: an enabled Claude plugin carries the skill's name, so it links into ~/.agents/skills alone.
+	Withheld bool
 }
 
 // Describe renders the row after "doctor: skill-source ".
@@ -108,11 +112,19 @@ func (status SkillSourceStatus) Describe() string {
 	if len(status.Copies) != 0 {
 		line += " copy=" + strings.Join(status.Copies, ",")
 	}
+	if len(status.Orphans) != 0 {
+		line += " orphan=" + strings.Join(status.Orphans, ",")
+	}
 	if status.Error != "" {
 		line += " error=" + status.Error
 	}
 	switch status.State {
-	case SkillSourceLinked, SkillSourceNoRegistry:
+	case SkillSourceLinked:
+		if status.Withheld {
+			return line + ` note="` + withheldSkillNote(status.Name) + `"`
+		}
+		return line
+	case SkillSourceNoRegistry:
 		return line
 	case SkillSourceNoClone:
 		return line + ` note="no Professor clone recorded or at the default path — source-fetched skills install from a clone's registry"`
@@ -130,7 +142,7 @@ func (status SkillSourceStatus) Describe() string {
 // InspectSkillSources classifies each registered skill once against its managed
 // storage and the recorded link dirs, falling back to the default store's
 // skills registry and ~/.agents/skills when there is no link ledger.
-func InspectSkillSources(home string, offline bool) []SkillSourceStatus {
+func InspectSkillSources(home string, offline bool, plugins []pfmconfig.ClaudePlugin) []SkillSourceStatus {
 	repo, err := paths.GlobalSourceRepo(home)
 	if err != nil {
 		return []SkillSourceStatus{{Path: home, State: SkillSourceCheckFailed, Error: err.Error()}}
@@ -154,12 +166,13 @@ func InspectSkillSources(home string, offline bool) []SkillSourceStatus {
 		return []SkillSourceStatus{{Path: skillLinkLedgerPath(home), State: SkillSourceCheckFailed, Error: err.Error()}}
 	}
 	if !recorded {
-		linkDirs = []string{filepath.Join(ClaudeStore(home), "skills"), filepath.Join(home, ".agents", "skills")}
+		linkDirs = []string{filepath.Join(ClaudeStore(home), "skills"), agentsSkillDir(home)}
 	}
 	statuses := make([]SkillSourceStatus, 0, len(sources))
 	for _, source := range sources {
 		store := filepath.Join(storeRoot, source.Name)
-		statuses = append(statuses, inspectSkillSource(source, storeRoot, store, linkDirs, offline))
+		withheld := claudePluginNames(plugins)[source.Name]
+		statuses = append(statuses, inspectSkillSource(source, home, storeRoot, store, linkDirs, offline, withheld))
 	}
 	// What install prints as a skip line (an owner resolved past a broken manifest) is a warning here.
 	for _, note := range notes {
@@ -173,7 +186,7 @@ func InspectSkillSources(home string, offline bool) []SkillSourceStatus {
 // anything else), its root SKILL.md usable (checkSkillFile: an unusable one is
 // SKIPPED, as install skips linking it), and every target linked.
 func inspectSkillSource(
-	source skillSource, storeRoot, store string, linkDirs []string, offline bool,
+	source skillSource, home, storeRoot, store string, linkDirs []string, offline, withheld bool,
 ) SkillSourceStatus {
 	status := SkillSourceStatus{Name: source.Name, Path: store, State: SkillSourceLinked}
 	if source.Problem != "" {
@@ -202,32 +215,7 @@ func inspectSkillSource(
 		status.State, status.Error = SkillSourceCheckFailed, err.Error()
 		return status
 	}
-	for _, dir := range linkDirs {
-		target := filepath.Join(dir, source.Name)
-		state, _, err := globallink.ClassifyLink(target, store, storeRoot, globallink.Dir)
-		if err != nil {
-			status.State, status.Error = SkillSourceCheckFailed, err.Error()
-			return status
-		}
-		switch state {
-		case globallink.Correct:
-		case globallink.Copy:
-			// A proven byte-equal copy: pfm install replaces it with the link itself.
-			status.Copies = append(status.Copies, target)
-		case globallink.Conflict:
-			status.Conflicts = append(status.Conflicts, target)
-		default:
-			status.Missing = append(status.Missing, target)
-		}
-	}
-	switch {
-	case len(status.Missing) != 0:
-		status.State = SkillSourceMissing
-	case len(status.Conflicts) != 0:
-		status.State = SkillSourceConflict
-	case len(status.Copies) != 0:
-		status.State = SkillSourceCopy
-	}
+	inspectSkillLinks(&status, home, storeRoot, store, linkDirs, withheld)
 	return status
 }
 
@@ -243,9 +231,10 @@ func ReportGlobalRegistries(
 	retired RetiredRegistryNames,
 	codexHomes []string,
 	runner deps.Runner,
+	plugins []pfmconfig.ClaudePlugin,
 ) (warnings, failures int) {
 	warnings, failures = ReportGlobalAgents(w, home, claudeAbsent, env, capabilities, accountDirs, codexHomes, runner)
-	skillWarnings, skillFailures := ReportSkillSources(w, home, paths.SkillSourcesOfflineIn(env))
+	skillWarnings, skillFailures := ReportSkillSources(w, home, paths.SkillSourcesOfflineIn(env), plugins)
 	warnings += skillWarnings
 	failures += skillFailures
 	ruleWarnings, ruleFailures := ReportGlobalRules(w, home)
@@ -254,7 +243,7 @@ func ReportGlobalRegistries(
 	hostWarnings, hostFailures := ReportEngineSyncHost(w, home, env)
 	warnings += hostWarnings
 	failures += hostFailures
-	result, err := ScanRegistryOwnership(home, ClaudeStore(home), retired)
+	result, err := ScanRegistryOwnership(home, ClaudeStore(home), retired, plugins)
 	if err != nil {
 		fmt.Fprintf(w, "doctor: registry-ownership check failed: %s\n", err)
 		return warnings, failures + 1
@@ -288,7 +277,7 @@ func ReportGlobalRegistries(
 
 // ReportSkillSources prints one "doctor: skill-source" line per registered
 // skill (or one for the registry when it could not be read), then one per
-// registry note. MISSING and CHECK-FAILED are failures — a state pfm install
+// registry note. MISSING, ORPHAN and CHECK-FAILED are failures — a state pfm install
 // --yes owns, or a check that did not run; NOT-FETCHED, CONFLICT, SKIPPED and
 // NOTE are warnings; linked,
 // OFFLINE, NO-CLONE and NO-REGISTRY count neither.
@@ -296,12 +285,15 @@ func ReportSkillSources(
 	w io.Writer,
 	home string,
 	offline bool,
+	plugins []pfmconfig.ClaudePlugin,
 ) (warnings, failures int) {
-	for _, status := range InspectSkillSources(home, offline) {
+	statuses := InspectSkillSources(home, offline, plugins)
+	for index := range statuses {
+		status := &statuses[index]
 		fmt.Fprintf(w, "doctor: skill-source %s\n", status.Describe())
 		switch status.State {
 		case SkillSourceLinked, SkillSourceOffline, SkillSourceNoClone, SkillSourceNoRegistry:
-		case SkillSourceMissing, SkillSourceCheckFailed:
+		case SkillSourceMissing, SkillSourceOrphan, SkillSourceCheckFailed:
 			failures++
 		default:
 			warnings++

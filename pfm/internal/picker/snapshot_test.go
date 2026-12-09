@@ -407,7 +407,7 @@ func TestSendRefreshReportsNativeReadFailure(t *testing.T) {
 	}
 }
 
-func TestNativeSnapshotsRetainCappedBackgroundMetadata(t *testing.T) {
+func TestNativeSnapshotsRetainDefaultBackgroundMetadata(t *testing.T) {
 	testjail.Fleet(t)
 	ctx := context.Background()
 	values, err := config.ResolvePaths()
@@ -470,7 +470,7 @@ func TestNativeSnapshotsRetainCappedBackgroundMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(data.Transcripts) != 1 {
-		t.Fatalf("capped fixture=%+v, want one foreground candidate", data.Transcripts)
+		t.Fatalf("default fixture=%+v, want one foreground candidate", data.Transcripts)
 	}
 	check := func(t *testing.T, rows []compose.Row) {
 		t.Helper()
@@ -491,48 +491,6 @@ func TestNativeSnapshotsRetainCappedBackgroundMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(t, result.Output.Rows)
-	})
-
-	// A chat indexed after the capped read is among the default view's newest
-	// resumable chats: the refresh's refill around the native seats' claims
-	// lists it beside the canonical native rows.
-	t.Run("native enrichment refills capped candidates", func(t *testing.T) {
-		if err := db.UpsertTranscript(
-			ctx,
-			store.Transcript{
-				UUID:        "unrelated",
-				Path:        filepath.Join(values.Home, "unrelated.jsonl"),
-				Size:        42,
-				PromptCount: 1,
-			},
-		); err != nil {
-			t.Fatal(err)
-		}
-		updates := make(chan ui.Snapshot, 1)
-		last, ok := sendRefresh(
-			ctx,
-			db,
-			environment,
-			scanRequest{View: compose.DefaultView},
-			data,
-			gather.Snapshot{},
-			false,
-			updates,
-		)
-		if !ok || last.failed {
-			t.Fatalf("native refresh failed: %+v", last)
-		}
-		snapshot := <-updates
-		check(t, snapshot.Rows)
-		var refilled []compose.Kind
-		for _, row := range snapshot.Rows {
-			if row.ID == "unrelated" {
-				refilled = append(refilled, row.Kind)
-			}
-		}
-		if want := []compose.Kind{compose.ResumeClaude}; !reflect.DeepEqual(refilled, want) {
-			t.Fatalf("rows of the chat indexed after the capped read = %v, want %v", refilled, want)
-		}
 	})
 
 	for _, refreshing := range []bool{true, false} {

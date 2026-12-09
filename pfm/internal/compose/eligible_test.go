@@ -1,6 +1,9 @@
 package compose
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestDefaultEligibleSuppressesOnlyAnUnusedResumableClaudeRow(t *testing.T) {
 	tests := []struct {
@@ -36,4 +39,54 @@ func TestDefaultEligibleSuppressesOnlyAnUnusedResumableClaudeRow(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDefaultViewListsEveryEligibleResume pins that the default view has no
+// count cap: every unhidden resumable chat is listed however many there are,
+// while killed, never-used and background chats stay hidden beside them.
+func TestDefaultViewListsEveryEligibleResume(t *testing.T) {
+	tests := []struct {
+		view                       View
+		wantClaude, wantCodex      []string
+		wantKilled, wantSuppressed int
+	}{
+		{
+			view:       DefaultView,
+			wantClaude: idNumbers("claude", 35),
+			wantCodex:  idNumbers("codex", 20),
+			wantKilled: 1, wantSuppressed: 2,
+		},
+		{
+			view:       AllView,
+			wantClaude: append(idNumbers("claude", 35), "claude-bg", "claude-empty", "claude-killed"),
+			wantCodex:  idNumbers("codex", 20),
+			wantKilled: 1, wantSuppressed: 2,
+		},
+	}
+	for _, test := range tests {
+		input := capsFixtureInput()
+		input.Options.View = test.view
+		output := Compose(input)
+		if got := rowIDs(rowsByKind(output.Rows, ResumeClaude)); !reflect.DeepEqual(got, test.wantClaude) {
+			t.Errorf("view %v Claude resumes =\n%v\nwant\n%v", test.view, got, test.wantClaude)
+		}
+		if got := rowIDs(rowsByKind(output.Rows, ResumeCodex)); !reflect.DeepEqual(got, test.wantCodex) {
+			t.Errorf("view %v Codex resumes =\n%v\nwant\n%v", test.view, got, test.wantCodex)
+		}
+		if output.KilledCount != test.wantKilled || output.SuppressedCount != test.wantSuppressed {
+			t.Errorf(
+				"view %v killed/suppressed = %d/%d, want %d/%d",
+				test.view, output.KilledCount, output.SuppressedCount, test.wantKilled, test.wantSuppressed,
+			)
+		}
+	}
+}
+
+// idNumbers names prefix-00 up to prefix-(count-1), sorted as rowIDs sorts.
+func idNumbers(prefix string, count int) []string {
+	ids := make([]string, 0, count)
+	for index := range count {
+		ids = append(ids, idNumber(prefix, index))
+	}
+	return ids
 }

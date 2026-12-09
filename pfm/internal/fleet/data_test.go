@@ -51,18 +51,17 @@ func TestEnrichLiveLeavesCompleteDataUntouched(t *testing.T) {
 	}
 }
 
-// TestCappedLoadListsTheResumableChatsOfAFullLoad pins the picker's two
-// frames of one pass to the same rows: the capped default load (each pass's
-// first frame, and ScanCached's) must list every resumable chat and the same
-// omitted counts the full load lists. A live agent still zero bytes long, a
-// live Codex pane and one native seat per engine sit among the newest chats,
-// the Codex seat on a fork, which makes its whole lineage live as a live
-// Codex process does; none may take a resume slot or be counted as omitted,
-// so the capped read reaches past them to the oldest chats the caps still
-// hold, and never further. A Codex process no pane holds is no live row, so
-// its chat stays resumable; an empty OpenCode session is counted in both
-// frames.
-func TestCappedLoadListsTheResumableChatsOfAFullLoad(t *testing.T) {
+// TestDefaultLoadListsTheResumableChatsOfAFullLoad pins the picker's two
+// frames of one pass to the same rows: the default load (each pass's first
+// frame, and ScanCached's) must list every resumable chat, more than 30 Claude
+// and 15 Codex ones, and the same omitted counts the full load lists. A live
+// agent still zero bytes long, a live Codex pane and one native seat per
+// engine sit among the newest chats, the Codex seat on a fork, which makes its
+// whole lineage live as a live Codex process does; none is listed as
+// resumable or counted as omitted. A Codex process no pane holds is no live
+// row, so its chat stays resumable; an empty OpenCode session is counted in
+// both frames.
+func TestDefaultLoadListsTheResumableChatsOfAFullLoad(t *testing.T) {
 	database, err := store.OpenMemory()
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +91,7 @@ func TestCappedLoadListsTheResumableChatsOfAFullLoad(t *testing.T) {
 	}
 	// Two label-killed chats, the newest of all: one under the legacy "_HIDE"
 	// prefix, one under "_KILL" lowercased. Both are hidden in both frames,
-	// never a resumable candidate nor an eligible chat past the cap.
+	// never a resumable candidate.
 	for index, title := range []string{"_HIDE worker 1", "_kill worker 2"} {
 		uuid := fmt.Sprintf("cc-%02d", 34+index)
 		if err := database.UpsertTranscript(ctx, store.Transcript{
@@ -154,12 +153,12 @@ func TestCappedLoadListsTheResumableChatsOfAFullLoad(t *testing.T) {
 		{Seat: fleetdb.Seat{SeatID: "seat-cx", SessionID: "cx-19", Engine: "cx", Backend: "herdr", State: "live"}},
 	}
 	var wantClaude, wantCodex []string
-	for index := 2; index <= 32; index++ {
+	for index := 0; index <= 32; index++ {
 		if index != 20 {
 			wantClaude = append(wantClaude, fmt.Sprintf("cc-%02d", index))
 		}
 	}
-	for index := 2; index <= 18; index++ {
+	for index := 0; index <= 18; index++ {
 		if index != 10 && index != 16 {
 			wantCodex = append(wantCodex, fmt.Sprintf("cx-%02d", index))
 		}
@@ -173,7 +172,7 @@ func TestCappedLoadListsTheResumableChatsOfAFullLoad(t *testing.T) {
 		load func(context.Context, *store.Store) (Data, error)
 	}{
 		{name: "full", load: LoadData},
-		{name: "capped", load: LoadDefaultData},
+		{name: "default", load: LoadDefaultData},
 	} {
 		t.Run(loader.name, func(t *testing.T) {
 			output := composeLoaded(t, database, loader.load, compose.DefaultView, live, native...)
@@ -195,9 +194,9 @@ func TestCappedLoadListsTheResumableChatsOfAFullLoad(t *testing.T) {
 			if !reflect.DeepEqual(codex, wantCodex) {
 				t.Errorf("resumable Codex chats =\n%v\nwant\n%v", codex, wantCodex)
 			}
-			if output.KilledCount != 2 || output.SuppressedCount != 5 {
+			if output.KilledCount != 2 || output.SuppressedCount != 1 {
 				t.Errorf(
-					"killed, suppressed = %d, %d, want 2, 5 (cc-34 _HIDE, cc-35 _kill; cc-00, cc-01, cx-00, cx-01 past the caps, oc-empty)",
+					"killed, suppressed = %d, %d, want 2, 1 (cc-34 _HIDE, cc-35 _kill; oc-empty)",
 					output.KilledCount,
 					output.SuppressedCount,
 				)
@@ -206,39 +205,6 @@ func TestCappedLoadListsTheResumableChatsOfAFullLoad(t *testing.T) {
 				t.Errorf("live claims = %v, want %v", claims, wantClaims)
 			}
 		})
-	}
-	// The re-read around the claims stays inside the caps: the two oldest
-	// chats of each engine are never read.
-	data, err := LoadDefaultData(ctx, database)
-	if err != nil {
-		t.Fatalf("LoadDefaultData() = %v", err)
-	}
-	data, err = EnrichLive(ctx, database, data, live)
-	if err != nil {
-		t.Fatalf("EnrichLive() = %v", err)
-	}
-	data, err = refillDefault(ctx, database, data, wantClaims)
-	if err != nil {
-		t.Fatalf("refillDefault() = %v", err)
-	}
-	var read, wantRead []string
-	for index := range data.Transcripts {
-		read = append(read, data.Transcripts[index].UUID)
-	}
-	for index := range data.Rollouts {
-		read = append(read, data.Rollouts[index].ID)
-	}
-	for index := 2; index <= 33; index++ {
-		wantRead = append(wantRead, fmt.Sprintf("cc-%02d", index))
-	}
-	for index := 2; index <= 19; index++ {
-		if index != 10 {
-			wantRead = append(wantRead, fmt.Sprintf("cx-%02d", index))
-		}
-	}
-	slices.Sort(read)
-	if !slices.Equal(read, wantRead) {
-		t.Errorf("refilled candidates =\n%v\nwant\n%v", read, wantRead)
 	}
 }
 

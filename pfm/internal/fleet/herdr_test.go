@@ -337,7 +337,7 @@ func TestNativeReadFailurePreservesLiveTmuxSnapshot(t *testing.T) {
 
 // One seat whose store read fails must cost only that seat's enrichment: the
 // loaded rows and every other seat survive, and the error names the seat; a
-// refill that cannot read is named too, and the first composition stays.
+// recount that cannot read is named too, and the first composition stays.
 func TestComposeNativeKeepsTheRowsPastAnUnreadableSeat(t *testing.T) {
 	testjail.Fleet(t)
 	database, err := store.Open()
@@ -369,7 +369,7 @@ func TestComposeNativeKeepsTheRowsPastAnUnreadableSeat(t *testing.T) {
 		native,
 	)
 	want := `native seat seat-codex rollout: query rollout "codex-thread": sql: database is closed` + "\n" +
-		`refill default candidates: query shared kills: sql: database is closed`
+		`recount default totals: count cached transcripts: sql: database is closed`
 	if err == nil || err.Error() != want {
 		t.Fatalf("ComposeNative() error = %v, want %q", err, want)
 	}

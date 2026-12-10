@@ -25,6 +25,9 @@ func ClearHook(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime
 	if args[0] == "clear-kill" {
 		return ClearKill(args[1:], stdin, stderr, runtime)
 	}
+	if args[0] == clearCloseCommand {
+		return ClearClose(args[1:], stderr, runtime, kill)
+	}
 	if args[0] == "resume-unkill" {
 		return ResumeUnkill(args[1:], stdin, stderr, runtime)
 	}
@@ -61,7 +64,7 @@ func ClearName(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime
 }
 
 // ClearNameWith is ClearName with the kill front that ends a chat whose /clear
-// was typed as `/clear d` or `/clear e` (clearClose); nil never ends one.
+// was typed as `/clear d` or `/clear e` (clearCloseHandOff); nil never ends one.
 func ClearNameWith(
 	args []string,
 	stdin io.Reader,
@@ -110,14 +113,14 @@ func ClearNameWith(
 		}
 		fmt.Fprintf(stderr, "pfm internal clear-name: successor %s NOT named/titled (fail-open): %v\n",
 			payload.SessionID, err)
-		clearClose(payload, stderr, runtime, kill)
+		clearCloseHandOff(payload, stderr, runtime, kill)
 		return 0
 	}
 	if payload.Event == clearNameStartEvent {
 		// Hooks run concurrently. Re-report AFTER our durable decision, so an
 		// earlier herdr-start cannot leave the pane carrying the inherited name.
 		code := HerdrState([]string{"start"}, strings.NewReader(string(raw)), stderr)
-		clearClose(payload, stderr, runtime, kill)
+		clearCloseHandOff(payload, stderr, runtime, kill)
 		return code
 	}
 	return 0

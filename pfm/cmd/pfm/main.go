@@ -78,7 +78,7 @@ var topLevelSubcommands = []string{
 
 // internalSubcommands names each runInternal branch for usage and installer parity.
 var internalSubcommands = []string{
-	"agent-open", "chat-server", "claude-launch", "claude-version", "clear-kill", "clear-name",
+	"agent-open", "chat-server", "claude-launch", "claude-version", "clear-kill", "clear-name", "clear-close",
 	"codex-launch", "codex-transport", "cost-launch", "cost-sink", "engine-guard", "epic-inject", "schedule-fire",
 	"exit-close", "exit-intercept", "git-guard", "herdr-indicators", "herdr-places", "herdr-shell", "herdr-state",
 	"kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
@@ -450,7 +450,8 @@ func runInternal(args []string, stdout, stderr io.Writer, runtime commandRuntime
 
 // runInternalEntry dispatches one `pfm internal` subcommand inside runInternal's obs record.
 func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRuntime) (exitCode int) {
-	if len(args) != 0 && (args[0] == "clear-kill" || args[0] == "clear-name" || args[0] == "resume-unkill") {
+	if len(args) != 0 &&
+		(args[0] == "clear-kill" || args[0] == "clear-name" || args[0] == "clear-close" || args[0] == "resume-unkill") {
 		return hookentry.ClearHook(args, os.Stdin, stdout, stderr, runtime, runKill)
 	}
 	if len(args) != 0 && args[0] == "agent-open" {
@@ -587,7 +588,7 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check [options]",
+			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check [options]",
 		)
 		return 2
 	}

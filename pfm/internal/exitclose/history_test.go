@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +121,55 @@ func TestHistoryAsksClearClose(t *testing.T) {
 				t.Fatalf("HistoryAsksClearClose(%s) = %t, %v; want %t, %v", dir, got, err, tc.want, tc.wantErr)
 			}
 		})
+	}
+}
+
+// TestHistoryTypedClearClose: any chat's `/clear d` or `/clear e` typed at or
+// after since opens the gate; one typed before it, a plain /clear and an
+// /exit e do not, nor does a config dir that has no history yet; an
+// unreadable file is an error, never a shut gate.
+func TestHistoryTypedClearClose(t *testing.T) {
+	const ours, other = "d1039c44-3ec0-4979-98a0-6ee155e39071", "5f0c2b7e-0000-4000-8000-000000000002"
+	since := time.UnixMilli(1796324028550)
+	typed := func(display, session string, at time.Time) string {
+		return strings.Replace(historyLine(display, session), "1796324028550", strconv.FormatInt(at.UnixMilli(), 10), 1)
+	}
+	for _, tc := range []struct {
+		name    string
+		content string
+		want    bool
+	}{
+		{name: "clear e at since opens", content: typed("/clear e", ours, since), want: true},
+		{
+			name:    "another chat's clear d under a later prompt opens",
+			content: typed("/clear d", other, since.Add(time.Second)) + typed("hello", ours, since.Add(2*time.Second)),
+			want:    true,
+		},
+		{name: "clear e a millisecond before since stays shut", content: typed("/clear e", ours, since.Add(-time.Millisecond))},
+		{name: "plain clear stays shut", content: typed("/clear", ours, since)},
+		{name: "exit e stays shut", content: typed("/exit e", ours, since)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, historyFile), []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := HistoryTypedClearClose(dir, since)
+			if got != tc.want || err != nil {
+				t.Fatalf("HistoryTypedClearClose(%s) = %t, %v; want %t, nil", dir, got, err, tc.want)
+			}
+		})
+	}
+	missing := t.TempDir()
+	if got, err := HistoryTypedClearClose(missing, since); got || err != nil {
+		t.Fatalf("HistoryTypedClearClose(%s) = %t, %v; want false, nil", missing, got, err)
+	}
+	unreadable := t.TempDir()
+	if err := os.Mkdir(filepath.Join(unreadable, historyFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := HistoryTypedClearClose(unreadable, since); got || err == nil {
+		t.Fatalf("HistoryTypedClearClose(%s) = %t, %v; want false, a read error", unreadable, got, err)
 	}
 }
 

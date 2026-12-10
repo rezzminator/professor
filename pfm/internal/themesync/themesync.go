@@ -10,6 +10,8 @@
 //
 // clock.go: the time seams (flip latency, backup stamps) and the read of clock.Real at the call.
 // vscode_pick.go: vscode-pick.json, the VS Code window whose Color Theme pick made a generation; the contract's pick.
+// herdr_session.go: UseHerdrSessionTheme, a named Herdr session's theme of its own; its Herdr text and its window's contract entry.
+// herdr_server.go: herdrReloadServers, every Herdr server reloaded by its own socket, a session of its own while config.toml holds its text; a session server restarted since, by its socket stamp.
 // herdr_table.go: HerdrTableSpan, where a Herdr config holds a table; the theme block and install's keys block both place through it.
 package themesync
 

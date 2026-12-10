@@ -72,8 +72,9 @@ type vscodeContract struct {
 	// Chrome is the frame, written to Global and every window's Workspace
 	// colorCustomizations by the extension running on this machine: a local
 	// window's, or a Remote-SSH window's whose remote host this is.
-	Chrome map[string]string `json:"chrome"`
-	Pick   string            `json:"pick,omitempty"` // the window scope whose pick made it: vscode_pick.go
+	Chrome  map[string]string               `json:"chrome"`
+	Pick    string                          `json:"pick,omitempty"`    // the window scope whose pick made it: vscode_pick.go
+	Windows map[string]vscodeWindowContract `json:"windows,omitempty"` // by scope: herdr_session.go
 }
 
 // vscodeAck is vscode-ack.json, written by the extension after it applies a generation.

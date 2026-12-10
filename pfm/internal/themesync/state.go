@@ -41,8 +41,11 @@ type themeState struct {
 	Herdr      *herdrSnapshot    `json:"herdr,omitempty"`
 	VSCode     map[string]string `json:"vscode,omitempty"`
 	// VSCodePick is the VS Code scope whose pick made this generation (vscode_pick.go).
-	VSCodePick string          `json:"vscodePick,omitempty"`
-	Due        map[string]bool `json:"due,omitempty"`
+	VSCodePick string `json:"vscodePick,omitempty"`
+	// HerdrSessions are the named Herdr sessions with a theme of their own
+	// (herdr_session.go); every other session follows Applied.
+	HerdrSessions map[string]herdrSessionPick `json:"herdrSessions,omitempty"`
+	Due           map[string]bool             `json:"due,omitempty"`
 	// OffPending marks an off that left a surface unrestored, a tmux server or
 	// the follower among them, which keep no snapshot here to show it.
 	OffPending bool `json:"offPending,omitempty"`

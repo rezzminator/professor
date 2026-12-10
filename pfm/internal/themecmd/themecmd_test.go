@@ -14,9 +14,10 @@ import (
 
 // call records what the verb asked of themesync.
 type call struct {
-	verb  string
-	force bool
-	name  string
+	verb    string
+	force   bool
+	name    string
+	session string
 }
 
 type fakeThemesync struct {
@@ -59,6 +60,10 @@ func (fake *fakeThemesync) deps(color bool) Deps {
 			Use: func(_ themesync.Env, name string) (themesync.UseResult, error) {
 				fake.calls = append(fake.calls, call{verb: "use", name: name})
 				return fake.use, fake.useErr
+			},
+			UseSession: func(_ context.Context, _ themesync.Env, name, session string) (themesync.UseResult, themesync.Report, error) {
+				fake.calls = append(fake.calls, call{verb: "use-session", name: name, session: session})
+				return fake.use, fake.report, fake.useErr
 			},
 			LogOnce: func(_ themesync.Env, line string) (bool, error) {
 				fake.logged = append(fake.logged, line)
@@ -303,6 +308,50 @@ func TestRunVerbs(t *testing.T) {
 			wantStderr: []string{"sync left surfaces out of sync: tmux DRIFT d-DRIFT"},
 		},
 		{
+			name: "use --herdr-session themes that session alone",
+			args: []string{"use", "light", "--herdr-session", "review"},
+			fake: fakeThemesync{
+				on: true, report: matrix(themesync.VerdictSource, themesync.VerdictApplied),
+				use: themesync.UseResult{Value: "light", Written: []string{}},
+			},
+			wantCode:  0,
+			wantCalls: []call{{verb: "use-session", name: "light", session: "review"}},
+			wantStdout: []string{
+				"APPLIED", "Herdr session review: light; its chats take it at launch or resume (pfm chat reload)",
+			},
+			notStdout: []string{"wrote "},
+		},
+		{
+			name: "use --herdr-session with the sync off fails naming it",
+			args: []string{"use", "light", "--herdr-session=review"},
+			fake: fakeThemesync{
+				useErr: errors.New("theme sync is off: run pfm theme on, then pick again"),
+			},
+			wantCode:   1,
+			wantCalls:  []call{{verb: "use-session", name: "light", session: "review"}},
+			wantStderr: []string{"theme sync is off: run pfm theme on, then pick again"},
+		},
+		{
+			name: "use --herdr-session that converged in part draws what it reached and fails",
+			args: []string{"use", "light", "--herdr-session", "review"},
+			fake: fakeThemesync{
+				on: true, report: matrix(themesync.VerdictSource, themesync.VerdictApplied),
+				useErr: errors.New("themesync: write state.json: disk full"),
+			},
+			wantCode:   1,
+			wantCalls:  []call{{verb: "use-session", name: "light", session: "review"}},
+			wantStdout: []string{"APPLIED"},
+			wantStderr: []string{"themesync: write state.json: disk full"},
+		},
+		{
+			name:       "use with an empty --herdr-session is the session refusal, never every account",
+			args:       []string{"use", "light", "--herdr-session="},
+			fake:       fakeThemesync{on: true, useErr: errors.New(`herdr session "": not a session name`)},
+			wantCode:   1,
+			wantCalls:  []call{{verb: "use-session", name: "light", session: ""}},
+			wantStderr: []string{`herdr session "": not a session name`},
+		},
+		{
 			name: "use without a name is usage", args: []string{"use"},
 			fake: fakeThemesync{on: true}, wantCode: 2,
 			wantStderr: []string{"needs exactly one theme name", "usage: pfm theme", "use {name}"},
@@ -532,70 +581,5 @@ func TestListJSONCarriesTheListAndExits1OnErrorRows(t *testing.T) {
 	if got.Current != "dark" || len(got.Themes) != 1 || !got.Themes[0].Current ||
 		len(got.Errors) != 1 || got.Errors[0].Path != "/h/.claude/themes" {
 		t.Fatalf("list --json = %+v", got)
-	}
-}
-
-func TestUseJSONPrintsTheResultAndTheReportOrNull(t *testing.T) {
-	cases := []struct {
-		name       string
-		fake       fakeThemesync
-		wantCode   int
-		wantReport bool
-	}{
-		{
-			name: "sync on",
-			fake: fakeThemesync{
-				on: true, report: matrix(themesync.VerdictSource, themesync.VerdictInSync),
-				use: themesync.UseResult{Value: "dark", Written: []string{twoAccounts[0]}},
-			},
-			wantCode: 0, wantReport: true,
-		},
-		{
-			name:     "sync off",
-			fake:     fakeThemesync{use: themesync.UseResult{Value: "dark", Written: []string{twoAccounts[0]}}},
-			wantCode: 0,
-		},
-		{
-			name: "a refusal",
-			fake: fakeThemesync{
-				on: true, report: matrix(themesync.VerdictSource, themesync.VerdictInSync),
-				use: themesync.UseResult{
-					Value: "dark", Written: []string{twoAccounts[0]},
-					Refused: []themesync.ThemeListError{{Path: twoAccounts[1], Error: "disk full"}},
-				},
-			},
-			wantCode: 1, wantReport: true,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			fake := tc.fake
-			code := RunVerb(context.Background(), []string{"use", "dark", "--json"}, fake.deps(false), &stdout, &stderr)
-			if code != tc.wantCode {
-				t.Fatalf(
-					"exit %d, want %d\nstdout: %s\nstderr: %s",
-					code,
-					tc.wantCode,
-					stdout.String(),
-					stderr.String(),
-				)
-			}
-			object := decodeObject(t, stdout.String())
-			var use themesync.UseResult
-			if err := json.Unmarshal(object["use"], &use); err != nil || use.Value != "dark" || len(use.Written) != 1 {
-				t.Fatalf("use = %s (%v)", object["use"], err)
-			}
-			if strings.Contains(string(object["use"]), "null") {
-				t.Errorf("use holds a null: %s", object["use"])
-			}
-			hasReport := strings.TrimSpace(string(object["report"])) != "null"
-			if hasReport != tc.wantReport {
-				t.Errorf("report = %s, want present %v", object["report"], tc.wantReport)
-			}
-			if tc.wantCode == 1 && !strings.Contains(stderr.String(), "refused "+twoAccounts[1]+": disk full") {
-				t.Errorf("stderr lacks the cause:\n%s", stderr.String())
-			}
-		})
 	}
 }

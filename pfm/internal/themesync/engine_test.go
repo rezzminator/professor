@@ -113,8 +113,10 @@ type harness struct {
 	appearanceOut  string // "Dark" or "" (missing key)
 	appearanceFail string
 	herdrReload    deps.RunResult
-	herdrLink      deps.RunResult
-	herdrUnlink    deps.RunResult
+	// herdrReloadHandle, when set, answers each reload in place of herdrReload.
+	herdrReloadHandle func(context.Context, deps.RunCall) (deps.RunResult, error)
+	herdrLink         deps.RunResult
+	herdrUnlink       deps.RunResult
 	// processes are the argvs of the process table the vscode row reads.
 	processes          [][]string
 	herdrOnPath        bool
@@ -201,7 +203,11 @@ func (h *harness) rearm() {
 	}
 	if h.herdrOnPath {
 		runner.ScriptLookPath("herdr", herdrBinary, nil)
-		runner.Script([]string{herdrBinary, "server", "reload-config"}, h.herdrReload, nil)
+		if h.herdrReloadHandle != nil {
+			runner.Handle([]string{herdrBinary, "server", "reload-config"}, h.herdrReloadHandle)
+		} else {
+			runner.Script([]string{herdrBinary, "server", "reload-config"}, h.herdrReload, nil)
+		}
 		runner.Script([]string{herdrBinary, "plugin", "link"}, h.herdrLink, nil)
 		runner.Script([]string{herdrBinary, "plugin", "unlink"}, h.herdrUnlink, nil)
 	}

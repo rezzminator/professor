@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/call"
-	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -216,33 +215,14 @@ func (s *session) herdrPath() (string, error) {
 	return paths.HerdrConfig(s.env.Home, paths.OSEnv{})
 }
 
-// herdrReload asks a running Herdr server to reread its config; a server that
-// is not up is the "applies when Herdr starts" case, anything else an error.
-func (s *session) herdrReload(ctx context.Context) (string, error) {
+// herdrReload reloads every running Herdr server (herdr_server.go); a
+// missing binary is the "applies when Herdr starts" case.
+func (s *session) herdrReload(ctx context.Context, own map[string]string) (string, error) {
 	binary, err := s.env.Runner.LookPath("herdr")
 	if err != nil {
 		return "herdr not on PATH; " + herdrDeferred, nil //nolint:nilerr // absence of the binary is the deferred case, not a failure
 	}
-	path, err := s.herdrPath()
-	if err != nil {
-		return "", err
-	}
-	result, err := s.env.Runner.Run(
-		ctx,
-		[]string{binary, "server", "reload-config"},
-		deps.RunOptions{Env: deps.EnvironmentWith("HERDR_CONFIG_PATH", path)},
-	)
-	if err != nil {
-		return "", fmt.Errorf("themesync: herdr server reload-config: %w", err)
-	}
-	if result.ExitCode == 0 {
-		return herdrReloadAcknowledgement(result.Stdout, result.Stderr)
-	}
-	text := strings.TrimSpace(string(result.Stderr) + " " + string(result.Stdout))
-	if herdr.ServerNotRunning(text) {
-		return herdrDeferred, nil
-	}
-	return "", fmt.Errorf("themesync: herdr server reload-config exited %d: %s", result.ExitCode, text)
+	return s.herdrReloadServers(ctx, binary, own)
 }
 
 func (s *session) applyHerdr(ctx context.Context) SurfaceResult {
@@ -279,7 +259,7 @@ func (s *session) applyHerdr(ctx context.Context) SurfaceResult {
 		}
 	}
 	var rowNotes []string
-	if updated, rowNotes, err = herdrRowsStyled(updated, s.herdrHues()); err != nil {
+	if updated, rowNotes, err = herdrRowsStyled(updated, herdrHues(s.theme(), s.state.Appearance)); err != nil {
 		return s.failed(surfaceHerdr, path, err)
 	}
 	changed := updated != string(original) || missing
@@ -291,8 +271,17 @@ func (s *session) applyHerdr(ctx context.Context) SurfaceResult {
 	// The reload runs before the plugin step, so a plugin failure never
 	// withholds a due reload; a failed reload stays due either way.
 	reloadNote, reloadErr := "", error(nil)
-	if s.reloadDue(surfaceHerdr, changed) {
-		reloadNote, reloadErr = s.herdrReload(ctx)
+	restarted, err := s.herdrSessionsRestarted()
+	if err != nil {
+		return s.failed(surfaceHerdr, path, err)
+	}
+	if s.reloadDue(surfaceHerdr, changed || len(restarted) > 0) {
+		own, ownErr := s.herdrSessionContents(updated)
+		if ownErr == nil {
+			reloadNote, reloadErr = s.herdrReload(ctx, own)
+		} else {
+			reloadErr = ownErr
+		}
 		s.setDue(surfaceHerdr, reloadErr != nil)
 	}
 	pluginNote, pluginErr := s.applyHerdrPlugin(ctx)
@@ -307,8 +296,8 @@ func (s *session) applyHerdr(ctx context.Context) SurfaceResult {
 // applied theme's state hues on the side the appearance shows, so a light
 // auto theme gets its light-lifted hues. A missing hue is left empty, which
 // herdrRowsStyled reports only when a row names that token.
-func (s *session) herdrHues() map[string]string {
-	state := s.theme().variant(s.state.Appearance).State
+func herdrHues(applied Applied, appearance Appearance) map[string]string {
+	state := applied.variant(appearance).State
 	return map[string]string{
 		herdr.IndicatorWorking: state.Working, herdr.IndicatorBlocked: state.Blocked,
 		herdr.IndicatorDone: state.Done, herdr.IndicatorUnknown: state.Unknown,
@@ -346,7 +335,7 @@ func (s *session) readHerdr(_ context.Context) SurfaceResult {
 			generation,
 		)
 	}
-	styled, rowNotes, err := herdrRowsStyled(string(content), s.herdrHues())
+	styled, rowNotes, err := herdrRowsStyled(string(content), herdrHues(s.theme(), s.state.Appearance))
 	if err != nil {
 		return s.failed(surfaceHerdr, path, err)
 	}
@@ -358,6 +347,14 @@ func (s *session) readHerdr(_ context.Context) SurfaceResult {
 			"sidebar row pfm token styles differ from the theme's hues",
 			generation,
 		)
+	}
+	restarted, err := s.herdrSessionsRestarted()
+	if err != nil {
+		return s.failed(surfaceHerdr, path, err)
+	}
+	if len(restarted) > 0 {
+		return s.in(surfaceHerdr, VerdictDrift, path,
+			"Herdr session "+strings.Join(restarted, ", ")+" started since its own theme was applied", generation)
 	}
 	drift, err := s.readHerdrPlugin()
 	if err != nil {
@@ -416,7 +413,7 @@ func (s *session) restoreHerdr(ctx context.Context) SurfaceResult {
 		return s.failed(surfaceHerdr, path, fmt.Errorf("themesync: clear the herdr indicators: %w", err))
 	}
 	detail = strings.TrimSpace(detail + " " + pluginNote)
-	if note, err := s.herdrReload(ctx); err != nil {
+	if note, err := s.herdrReload(ctx, nil); err != nil {
 		s.setDue(surfaceHerdr, true)
 		return s.failed(surfaceHerdr, path, err)
 	} else if note != "" {

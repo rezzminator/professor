@@ -20,6 +20,10 @@
 //   window's alone. Every other window keeps its own colorTheme, chrome and terminal colours, now
 //   and at every later start, and only acknowledges it (theme.js pickedElsewhere); local windows
 //   share one scope, `global`, as they share the Global layer.
+//   A window whose integrated terminal runs a herdr client attached to a named Herdr session
+//   (windowHerdrSession) runs `pfm theme use {value} --herdr-session {name}` instead: that session's
+//   Herdr and chats take the theme, the accounts and every other session keep theirs, and the
+//   contract's windows entry for this scope paints this window (theme.js windowContract).
 // - pfm → native: the contract's palette changes from anywhere else (`pfm theme use` typed, Claude
 //   Code's /theme followed by pfm's follower), naming no pick; local windows set Global
 //   workbench.colorTheme; each remote workspace independently sets its Workspace layer. A palette
@@ -36,7 +40,8 @@
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
-const { settingsTarget, withLock, windowScope, pickedElsewhere, writeJSONAtomic } = require('./theme');
+const childProcess = require('child_process');
+const { settingsTarget, withLock, windowScope, pickedElsewhere, windowContract, writeJSONAtomic } = require('./theme');
 
 const INDEX = path.join(__dirname, 'themes', 'index.json');
 const RECORD = 'vscode-native.json';
@@ -114,6 +119,70 @@ function currentContract(dir) {
   }
 }
 
+// herdrClientSession is the Herdr session a process attaches to when it is a herdr client: its
+// --session, `herdr session attach {name}`'s name, else its HERDR_SESSION ('' the default session);
+// null for any other process, a herdr subcommand (server, workspace, …) or an attach through
+// --remote or --machine, whose server is another host's.
+function herdrClientSession(pid, args) {
+  const words = args.trim().split(/\s+/);
+  if (path.basename(words[0] || '') !== 'herdr') return null;
+  if (words[1] === 'session' && words[2] === 'attach' && words[3]) return words[3];
+  let session = null;
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i];
+    if (word === '--session') session = words[++i] ?? '';
+    else if (word.startsWith('--session=')) session = word.slice('--session='.length);
+    else if (word !== '--handoff') return null;
+  }
+  if (session !== null) return session;
+  try {
+    const entry = fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find((e) => e.startsWith('HERDR_SESSION='));
+    return entry ? entry.slice('HERDR_SESSION='.length) : '';
+  } catch {
+    return ''; // no /proc (macOS) or not readable: the flags said no session
+  }
+}
+
+// windowHerdrSession is the named Herdr session a herdr client under one of this window's integrated
+// terminals attaches to, the active terminal's first; '' for none or the default session, whose
+// pick stays devbox-wide. A process table ps cannot give is said in the console and read as none.
+async function windowHerdrSession() {
+  const terminals = vscode.window.terminals || [];
+  const ordered = [vscode.window.activeTerminal, ...terminals].filter(Boolean);
+  const roots = (await Promise.all(ordered.map((terminal) => terminal.processId))).filter(Number.isInteger);
+  if (!roots.length) return '';
+  let table;
+  try {
+    table = await new Promise((resolve, reject) => childProcess.execFile(
+      'ps', ['-A', '-ww', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+      (err, stdout) => (err ? reject(err) : resolve(stdout))));
+  } catch (err) {
+    console.error(`Professor: ps for this window's Herdr session failed, the pick is devbox-wide: ${err?.message ?? err}`);
+    return '';
+  }
+  const children = new Map();
+  const argsOf = new Map();
+  for (const line of table.split('\n')) {
+    const match = /^\s*(\d+)\s+(\d+)\s(.*)$/.exec(line);
+    if (!match) continue;
+    const [pid, ppid] = [Number(match[1]), Number(match[2])];
+    argsOf.set(pid, match[3]);
+    children.set(ppid, [...(children.get(ppid) || []), pid]);
+  }
+  for (const root of roots) {
+    const seen = new Set();
+    for (const queue = [root]; queue.length;) {
+      const pid = queue.shift();
+      if (seen.has(pid)) continue;
+      seen.add(pid);
+      const session = argsOf.has(pid) ? herdrClientSession(pid, argsOf.get(pid)) : null;
+      if (session !== null) return session;
+      queue.push(...(children.get(pid) || []));
+    }
+  }
+  return '';
+}
+
 // startNativeThemes wires both directions for the state dir and the pfm runner choose.js uses;
 // here() says whether this window is pfm's (choose.js pfmHere), whyNot() why not (choose.js notHere).
 // follow(contract) is pfm → native, called by theme.js after every applied contract; the returned
@@ -171,9 +240,12 @@ function startNativeThemes({ dir, runPfm, why, here, whyNot, index = loadIndex()
       writeRecord(dir, record);
       return { prior, scope };
     });
-    const contract = currentContract(dir);
-    // Already this window's: the contract names the palette and no other window's pick.
-    if (contract && contract.enabled && contract.palette === theme.value && !pickedElsewhere(contract)) return;
+    const contract = windowContract(currentContract(dir));
+    const session = await windowHerdrSession();
+    // Already this window's: the contract names the palette and no other window's pick, and on a
+    // named session it is that session's own entry (a shared palette leaves the session's own pick).
+    const sessionsOwn = !session || contract?.windows?.[saved.scope]?.herdrSession === session;
+    if (contract && contract.enabled && contract.palette === theme.value && !pickedElsewhere(contract) && sessionsOwn) return;
     const pickPath = path.join(dir, PICK);
     const pick = { value: theme.value, scope: saved.scope };
     writeJSONAtomic(pickPath, pick);
@@ -192,13 +264,16 @@ function startNativeThemes({ dir, runPfm, why, here, whyNot, index = loadIndex()
     try {
       // Never hold the settings lock across pfm's run: every window's apply of the contract it
       // writes waits on that lock.
-      result = await runPfm(['theme', 'use', theme.value], USE_TIMEOUT_MS);
+      const args = ['theme', 'use', theme.value];
+      if (session) args.push('--herdr-session', session);
+      result = await runPfm(args, USE_TIMEOUT_MS);
     } catch (err) {
       await rollback();
       throw new Error(`run pfm for ${theme.label}: ${err?.message ?? err}`);
     }
     if (result.ok) {
-      vscode.window.setStatusBarMessage(`Professor: ${theme.label} on every surface`, STATUS_MS);
+      const where = session ? `this window and Herdr session ${session}` : 'every surface';
+      vscode.window.setStatusBarMessage(`Professor: ${theme.label} on ${where}`, STATUS_MS);
     } else {
       await rollback();
       vscode.window.showErrorMessage(`Professor: could not switch every surface to ${theme.label} — ${why(result, USE_TIMEOUT_MS)}`);

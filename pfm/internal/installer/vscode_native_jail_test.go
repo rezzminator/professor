@@ -124,6 +124,12 @@ const vscodeStub = {
   },
   window: {
     state: { focused: scenario.unfocused !== true },
+    // The active window's integrated terminals: their shell pids, the roots of the process table
+    // the fake ps prints.
+    get terminals() {
+      return ((scenario.terminalPids || {})[activeWindow] || []).map((pid) => ({ processId: Promise.resolve(pid) }));
+    },
+    activeTerminal: undefined,
     onDidOpenTerminal: () => ({ dispose() {} }),
     registerTerminalProfileProvider: () => ({ dispose() {} }),
     showErrorMessage: (message) => { messages.push({ kind: 'error', message }); return Promise.resolve(); },
@@ -252,14 +258,18 @@ type nativeScenario struct {
 	RemoteName string `json:"remoteName,omitempty"`
 	// ExtensionKind is where the extension host runs (1 UI, 2 Workspace:
 	// vscode.ExtensionKind), 0 left unset.
-	ExtensionKind  int          `json:"extensionKind,omitempty"`
-	NoPfm          bool         `json:"-"`
-	Unfocused      bool         `json:"unfocused,omitempty"`
-	RefuseUpdate   bool         `json:"refuseUpdate,omitempty"`
-	FireOnUpdate   bool         `json:"fireOnUpdate,omitempty"`
-	MoveContractTo string       `json:"moveContractTo,omitempty"`
-	StateMissing   bool         `json:"-"`
-	Steps          []nativeStep `json:"steps"`
+	ExtensionKind  int    `json:"extensionKind,omitempty"`
+	NoPfm          bool   `json:"-"`
+	Unfocused      bool   `json:"unfocused,omitempty"`
+	RefuseUpdate   bool   `json:"refuseUpdate,omitempty"`
+	FireOnUpdate   bool   `json:"fireOnUpdate,omitempty"`
+	MoveContractTo string `json:"moveContractTo,omitempty"`
+	StateMissing   bool   `json:"-"`
+	// TerminalPids are each window's integrated terminal shell pids; ProcessTable is what the fake
+	// ps on PATH prints for `ps -A -ww -o pid=,ppid=,args=`.
+	TerminalPids map[string][]int `json:"terminalPids,omitempty"`
+	ProcessTable string           `json:"-"`
+	Steps        []nativeStep     `json:"steps"`
 }
 
 type nativeSnapshot struct {
@@ -319,7 +329,9 @@ func pick(id string) *string { return &id }
 // pfm at ~/.local/bin/pfm — `theme use {value}` logs its arguments and, like
 // the real one, writes a contract naming that palette at the next generation,
 // terminal background #202020, picked by the scope of the vscode-pick.json
-// naming that value, which it consumes,
+// naming that value, which it consumes; `theme use {value} --herdr-session
+// {name}` keeps the contract's palette and adds the picking scope's windows
+// entry, {name} and {value} at terminal background #404040 —
 // or fails with useStderr when useExit is not zero — and walks scenario.
 // With StateMissing the state dir does not exist yet; with NoPfm the host
 // has no ~/.local/bin/pfm.
@@ -351,6 +363,11 @@ generation=$(( $(sed -n 's/.*"generation": *\([0-9]*\).*/\1/p' %[3]q/current.jso
 scope=
 if grep -q "\"value\": \"$3\"" %[3]q/vscode-pick.json 2>/dev/null; then scope=$(sed -n 's/.*"scope": *"\([^"]*\)".*/\1/p' %[3]q/vscode-pick.json); fi
 rm -f %[3]q/vscode-pick.json
+if [ "$4" = "--herdr-session" ]; then
+  shared=$(grep -o '"palette": *"[^"]*"' %[3]q/current.json | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+  printf '{"enabled": true, "generation": %%d, "palette": "%%s", "pick": "%%s", "colors": {"terminal.background": "#202020"}, "chrome": {}, "windows": {"%%s": {"herdrSession": "%%s", "palette": "%%s", "colors": {"terminal.background": "#404040"}, "chrome": {}}}}\n' "$generation" "$shared" "$scope" "$scope" "$5" "$3" > %[3]q/current.json
+  exit 0
+fi
 printf '{"enabled": true, "generation": %%d, "palette": "%%s", "pick": "%%s", "colors": {"terminal.background": "#202020"}, "chrome": {}}\n' "$generation" "$3" "$scope" > %[3]q/current.json
 `, useExit, useExit, stateDir)
 	bin := filepath.Join(home, ".local", "bin")
@@ -370,8 +387,18 @@ printf '{"enabled": true, "generation": %%d, "palette": "%%s", "pick": "%%s", "c
 	if err := os.WriteFile(driver, []byte(vscodeNativeDriverJS), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	fakeBin := filepath.Join(home, "fake-ps")
+	writeFixture(t, filepath.Join(fakeBin, "table"), scenario.ProcessTable)
+	psScript := `#!/bin/sh
+if [ "$*" != "-A -ww -o pid=,ppid=,args=" ]; then echo "fake ps: unexpected arguments: $*" >&2; exit 64; fi
+cat "$HOME/fake-ps/table"
+`
+	if err := testjail.WriteExecutable(filepath.Join(fakeBin, "ps"), []byte(psScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	command := exec.Command(node, driver, filepath.Join(extension, "extension.js"), stateDir)
-	command.Env = append(os.Environ(), "HOME="+home, "PFM_NATIVE_SCENARIO="+string(encoded))
+	command.Env = append(os.Environ(), "HOME="+home, "PFM_NATIVE_SCENARIO="+string(encoded),
+		"PATH="+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	output, err := command.Output()
 	if err != nil {
 		var stderr []byte
@@ -424,6 +451,9 @@ func TestNativeHistoryFailurePreservesEvidenceAndRecovers(t *testing.T) {
 // TestNativeRemoteWorkspacesFollowIndependently: each Remote-SSH workspace
 // keeps its own Color Theme and colours; a Professor theme picked in one
 // repaints that window alone, a contract change from anywhere else every window.
+// The first window's terminal runs a herdr client on the default session, so
+// its pick is devbox-wide; once the second window's terminal runs one on a
+// named session, its pick is that session's and paints its windows entry.
 func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 	t.Parallel()
 	cliContract := nativeContract(5, "custom:lagoon")
@@ -432,6 +462,15 @@ func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 		a, b := order[0], order[1]
 		steps := runVSCodeNative(t, nativeScenario{
 			ColorTheme: "Sonar", RemoteName: "ssh-remote", ExtensionKind: 2,
+			TerminalPids: map[string][]int{a: {5000}, b: {4242}},
+			// The bare herdr's pid is past Linux's pid_max: no real /proc entry can lend it a HERDR_SESSION.
+			ProcessTable: `    1     0 /sbin/init
+ 4242     1 -zsh
+ 4300  4242 /usr/local/bin/herdr --session review
+ 5000     1 -zsh
+9999999  5000 herdr
+ 5200     1 herdr server
+`,
 			FireOnUpdate: true, Steps: []nativeStep{
 				{Name: "seed-first", Window: a, Contract: nativeContract(1, "custom:lagoon")},
 				{Name: "seed-second", Window: b},
@@ -445,6 +484,10 @@ func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 				{Name: "pick-skip-second-reloaded", Window: b, Reload: true},
 				{Name: "cli-first", Window: a, Contract: cliContract},
 				{Name: "cli-second", Window: b},
+				{Name: "session-pick-shared-second", Window: b, Pick: pick("professor-lagoon")},
+				{Name: "session-pick-second", Window: b, Pick: pick("professor-ultrafunk")},
+				{Name: "session-paint-second", Window: b},
+				{Name: "session-skip-first", Window: a},
 			},
 		}, 0, "")
 		if len(steps[0].Updates) != 0 || len(steps[1].Updates) != 0 {
@@ -489,6 +532,51 @@ func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 		for _, update := range last.Updates {
 			if update.Target != 2 {
 				t.Errorf("remote native write used non-Workspace target: %+v", update)
+			}
+		}
+		// A window on a named Herdr session picks for that session and paints its own entry; the
+		// other window keeps the command line's colours.
+		calls := []string{
+			"theme use custom:lagoon", "theme use custom:lagoon --herdr-session review",
+			"theme use custom:ultrafunk --herdr-session review",
+		}
+		session := map[string]string{"terminal.background": "#404040"}
+		// The shared palette picked on a session with no theme of its own is still that session's pick.
+		if shared := steps[12]; !slices.Equal(shared.Calls, calls[:2]) || shared.ColorTheme != "professor-lagoon" {
+			t.Errorf("order %v: %s: calls %q theme %s; want calls %q theme professor-lagoon",
+				order, shared.Step, shared.Calls, shared.ColorTheme, calls[:2])
+		}
+		for _, want := range []struct {
+			step   nativeSnapshot
+			theme  string
+			colors map[string]string
+			status string
+		}{
+			{steps[13], "professor-ultrafunk", cli, "Professor: Professor · Ultrafunk on this window and Herdr session review"},
+			{steps[14], "professor-ultrafunk", session, ""},
+			{steps[15], "professor-lagoon", cli, ""},
+		} {
+			status := ""
+			for _, message := range want.step.Messages {
+				if message.Kind == "status" {
+					status = message.Message
+				}
+			}
+			if !slices.Equal(want.step.Calls, calls) || want.step.ColorTheme != want.theme ||
+				!reflect.DeepEqual(want.step.Colors, want.colors) || (want.status != "" && status != want.status) {
+				t.Errorf(
+					"order %v: %s: calls %q theme %s colors %v status %q; want calls %q theme %s colors %v status %q",
+					order,
+					want.step.Step,
+					want.step.Calls,
+					want.step.ColorTheme,
+					want.step.Colors,
+					status,
+					calls,
+					want.theme,
+					want.colors,
+					want.status,
+				)
 			}
 		}
 	}

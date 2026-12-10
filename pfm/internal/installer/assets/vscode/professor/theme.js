@@ -90,6 +90,16 @@ function pickedElsewhere(contract) {
     contract.pick !== windowScope();
 }
 
+// windowContract is contract as this window paints it: a window whose Herdr session has a theme of
+// its own (contract.windows, by windowScope; pfm's herdr_session.go) takes that theme's palette,
+// colours and frame in place of the shared ones.
+function windowContract(contract) {
+  const own = contract?.windows?.[windowScope()];
+  if (!own || typeof own !== 'object') return contract;
+  const { palette, title, mode, appearance, colors, chrome } = own;
+  return { ...contract, palette, title, mode, appearance, colors, chrome };
+}
+
 // peacockUnlisted names the wanted chrome keys Peacock would overwrite or delete at the next window
 // start: with Peacock installed, every key outside the merged peacock.excludedSettings.
 function peacockUnlisted(wantChrome) {
@@ -358,6 +368,7 @@ async function applyContract(dir) {
       const kind = contract === null ? 'null' : Array.isArray(contract) ? 'an array' : `a ${typeof contract}`;
       throw new Error(`holds ${kind}, not a contract object`);
     }
+    contract = windowContract(contract);
   } catch (err) {
     if (err.code === 'ENOENT') return;
     const broken = { generation: null, appliedAt: '', keys: [], error: `read ${contractPath}: ${err.message}` };
@@ -449,5 +460,5 @@ function startThemeSync(dir = stateDir(), onApplied = () => {}, refusal = '') {
 
 module.exports = {
   startThemeSync, stateDir, planColors, chromeTarget, settingsTarget, withLock, windowScope, pickedElsewhere,
-  writeJSONAtomic,
+  windowContract, writeJSONAtomic,
 };

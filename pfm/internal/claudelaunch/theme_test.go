@@ -1,6 +1,7 @@
 package claudelaunch
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -19,7 +20,8 @@ func TestRefreshThemePin(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(statePath, []byte(`{"enabled":true}`), 0o600); err != nil {
+	state := `{"enabled":true,"herdrSessions":{"review":{"value":"custom:prism"}}}`
+	if err := os.WriteFile(statePath, []byte(state), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -27,27 +29,49 @@ func TestRefreshThemePin(t *testing.T) {
 		args    []string
 		want    string
 		wantErr bool
+		session string
 	}{
 		{"separate", []string{
 			flagSettings, `{"theme":"caller"}`, flagSettings,
 			`{"theme":"dark","counter":9007199254740993}`,
-		}, `{"counter":9007199254740993}`, false},
+		}, `{"counter":9007199254740993}`, false, ""},
 		{
 			"inline",
 			[]string{flagSettings + `={"theme":"dark","counter":9007199254740993}`},
-			flagSettings + `={"counter":9007199254740993}`, false,
+			flagSettings + `={"counter":9007199254740993}`, false, "",
 		},
-		{"file", []string{flagSettings, "caller.json"}, "caller.json", false},
+		{"file", []string{flagSettings, "caller.json"}, "caller.json", false, ""},
 		{
 			"unpinned",
 			[]string{flagSettings, `{"counter":9007199254740993}`},
-			`{"counter":9007199254740993}`, false,
+			`{"counter":9007199254740993}`, false, "",
 		},
-		{"malformed", []string{flagSettings, `{`}, "", true},
-		{"missing value", []string{flagSettings}, "", true},
-		{"no settings", []string{"--resume", "saved"}, "saved", false},
+		{"malformed", []string{flagSettings, `{`}, "", true, ""},
+		{"missing value", []string{flagSettings}, "", true, ""},
+		{"no settings", []string{"--resume", "saved"}, "saved", false, ""},
+		{
+			"session pin replaced",
+			[]string{flagSettings, `{"theme":"dark","counter":9007199254740993}`},
+			`{"counter":9007199254740993,"theme":"custom:prism"}`, false, "review",
+		},
+		{
+			"session pin added",
+			[]string{flagSettings + `={"counter":9007199254740993}`},
+			flagSettings + `={"counter":9007199254740993,"theme":"custom:prism"}`, false, "review",
+		},
+		{
+			"session pin current",
+			[]string{flagSettings, `{"theme":"custom:prism","counter":9007199254740993}`},
+			`{"theme":"custom:prism","counter":9007199254740993}`, false, "review",
+		},
+		{
+			"session without its own theme",
+			[]string{flagSettings, `{"theme":"dark","counter":9007199254740993}`},
+			`{"counter":9007199254740993}`, false, "notes",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HERDR_SESSION", tc.session)
 			original := append([]string(nil), tc.args...)
 			got, err := RefreshThemePin(tc.args)
 			if (err != nil) != tc.wantErr {
@@ -72,14 +96,25 @@ func TestRenderThemeSyncOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name, state        string
 		synced, unreadable bool
+		// session is the launching process's HERDR_SESSION; sessionPin the theme it pins.
+		session, sessionPin string
 	}{
 		{name: "missing"},
 		{name: "disabled", state: `{"enabled":false}`},
 		{name: "enabled", state: `{"enabled":true}`, synced: true},
 		{name: "malformed", state: `{`, unreadable: true},
 		{name: "unreadable", unreadable: true},
+		{
+			name: "session theme", session: "review", sessionPin: "custom:prism",
+			state: `{"enabled":true,"herdrSessions":{"review":{"value":"custom:prism"}}}`,
+		},
+		{
+			name: "session without its own theme", session: "notes", synced: true,
+			state: `{"enabled":true,"herdrSessions":{"review":{"value":"custom:prism"}}}`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HERDR_SESSION", tc.session)
 			home, machine := renderMachine(t)
 			t.Setenv(paths.EnvHome, home)
 			installHome := t.TempDir()
@@ -104,8 +139,9 @@ func TestRenderThemeSyncOwnership(t *testing.T) {
 			check := func(settings map[string]any) {
 				t.Helper()
 				value, carried := settings["theme"]
-				if carried == tc.synced || (carried && value != "custom:launch-pin") {
-					t.Errorf("theme=%v carried=%t, want carried=%t", value, carried, !tc.synced)
+				want := cmp.Or(tc.sessionPin, "custom:launch-pin")
+				if carried == tc.synced || (carried && value != want) {
+					t.Errorf("theme=%v carried=%t, want carried=%t (%s)", value, carried, !tc.synced, want)
 				}
 			}
 			for _, purpose := range []Purpose{PurposeInteractive, PurposeResume, PurposeLauncher, PurposeQuery} {
@@ -130,8 +166,12 @@ func TestRenderThemeSyncOwnership(t *testing.T) {
 				if tc.synced && (row.Value != "unset" || row.Won != "theme sync owns it") {
 					t.Errorf("sync-owned theme row=%#v", row)
 				}
-				if !tc.synced && row.Value != "custom:launch-pin" {
-					t.Errorf("pinned theme row=%#v", row)
+				if want := cmp.Or(tc.sessionPin, "custom:launch-pin"); !tc.synced && row.Value != want {
+					t.Errorf("pinned theme row=%#v, want value %s", row, want)
+				}
+				if want := " (Herdr session review's own theme)"; tc.sessionPin != "" &&
+					!strings.HasSuffix(row.Won, want) {
+					t.Errorf("session theme row=%#v, want Won ending %q", row, want)
 				}
 				if tc.unreadable && !strings.Contains(row.Won, "theme sync state unreadable") {
 					t.Errorf("unreadable state not reported in theme row=%#v", row)

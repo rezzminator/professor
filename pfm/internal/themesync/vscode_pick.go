@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -60,6 +61,8 @@ func (s *session) takeVSCodePick(value string, changed bool) bool {
 	s.state.VSCodePick = ""
 	if picked {
 		s.state.VSCodePick = pick.Scope
+		s.state.HerdrSessions = maps.Clone(s.state.HerdrSessions)
+		s.state.clearWindowScope(pick.Scope)
 	}
 	if repick {
 		// A re-pick moves no source and no appearance: no flip to time.
@@ -69,11 +72,47 @@ func (s *session) takeVSCodePick(value string, changed bool) bool {
 	return repick
 }
 
+// takeVSCodePickOf consumes a pending pick of value and returns its scope; a
+// pick of another value stays pending, and none (or an unreadable one) is no window's.
+func takeVSCodePickOf(stateDir, value string) (string, error) {
+	path := filepath.Join(stateDir, vscodePickFile)
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("themesync: read %s: %w", path, err)
+	}
+	var pick vscodePick
+	if json.Unmarshal(raw, &pick) != nil || pick.Value != value {
+		return "", nil
+	}
+	if err := os.Remove(path); err != nil {
+		return "", fmt.Errorf("themesync: consume %s: %w", path, err)
+	}
+	return pick.Scope, nil
+}
+
 // vscodeContractNow is the contract in force: the render of the state's
-// theme, named by the pick that made its generation.
+// theme, named by the pick that made its generation, and the theme of each
+// window whose Herdr session has one of its own.
 func (s *session) vscodeContractNow() vscodeContract {
 	contract := s.theme().vscodeContract(s.state.Appearance, s.state.Generation)
 	contract.Pick = s.state.VSCodePick
+	for name := range s.state.HerdrSessions {
+		pick := s.state.HerdrSessions[name]
+		if pick.Scope == "" {
+			continue
+		}
+		own := pick.Applied.vscodeContract(s.state.Appearance, s.state.Generation)
+		if contract.Windows == nil {
+			contract.Windows = map[string]vscodeWindowContract{}
+		}
+		contract.Windows[pick.Scope] = vscodeWindowContract{
+			HerdrSession: name, Palette: own.Palette, Title: own.Title, Mode: own.Mode,
+			Appearance: own.Appearance, Colors: own.Colors, Chrome: own.Chrome,
+		}
+	}
 	return contract
 }
 

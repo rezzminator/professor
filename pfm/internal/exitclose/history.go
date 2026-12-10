@@ -41,8 +41,8 @@ func HistoryAsksClose(configDir, sessionID string, since time.Time) (bool, error
 }
 
 // HistoryAsksClearClose reports whether the last prompt sessionID typed is
-// `/clear d` or `/clear e`. Read at the SessionEnd a /clear fires, that last
-// prompt is the /clear itself: Claude Code appends it before the hook runs.
+// `/clear d` or `/clear e`. Read for the session a /clear ended, that last
+// prompt is the /clear itself: Claude Code appends it before the session ends.
 func HistoryAsksClearClose(configDir, sessionID string) (bool, error) {
 	return historyTailAsks(
 		filepath.Join(configDir, historyFile),

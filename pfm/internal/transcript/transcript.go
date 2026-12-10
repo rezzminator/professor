@@ -7,6 +7,8 @@
 //
 // meta.go folds a transcript into the run's own facts (ReadMeta, MetaFold);
 // meta_claude.go folds a Claude record's prompts, model and usage into them.
+// derived.go reads the session a /clear successor was cleared from
+// (FileClearedFrom).
 package transcript
 
 import (

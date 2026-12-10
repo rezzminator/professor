@@ -23,12 +23,12 @@ import (
 // ClearHook shares one dispatch door for the two halves of Claude's /clear lifecycle.
 func ClearHook(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime config.Runtime, kill KillFront) int {
 	if args[0] == "clear-kill" {
-		return ClearKill(args[1:], stdin, stderr, kill, runtime)
+		return ClearKill(args[1:], stdin, stderr, runtime)
 	}
 	if args[0] == "resume-unkill" {
 		return ResumeUnkill(args[1:], stdin, stderr, runtime)
 	}
-	return ClearName(args[1:], stdin, stdout, stderr, runtime)
+	return ClearNameWith(args[1:], stdin, stdout, stderr, runtime, kill)
 }
 
 const clearNameStartEvent = "SessionStart"
@@ -57,6 +57,18 @@ var clearNameStore *store.Store
 // ClearName names pfm and Herdr immediately, then gives Claude its title on
 // the first prompt. SessionStart sessionTitle does not support source=clear.
 func ClearName(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime config.Runtime) int {
+	return ClearNameWith(args, stdin, stdout, stderr, runtime, nil)
+}
+
+// ClearNameWith is ClearName with the kill front that ends a chat whose /clear
+// was typed as `/clear d` or `/clear e` (clearClose); nil never ends one.
+func ClearNameWith(
+	args []string,
+	stdin io.Reader,
+	stdout, stderr io.Writer,
+	runtime config.Runtime,
+	kill KillFront,
+) int {
 	flags := cli.NewFlagSet("internal clear-name", "usage: pfm internal clear-name < hook-payload.json", stderr)
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code
@@ -94,16 +106,19 @@ func ClearName(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime
 		if payload.Event == claudelaunch.HookEventUserPromptSubmit {
 			fmt.Fprintf(stderr, "pfm internal clear-name: session %s pending title check failed (fail-open): %v\n",
 				payload.SessionID, err)
-		} else {
-			fmt.Fprintf(stderr, "pfm internal clear-name: successor %s NOT named/titled (fail-open): %v\n",
-				payload.SessionID, err)
+			return 0
 		}
+		fmt.Fprintf(stderr, "pfm internal clear-name: successor %s NOT named/titled (fail-open): %v\n",
+			payload.SessionID, err)
+		clearClose(payload, stderr, runtime, kill)
 		return 0
 	}
 	if payload.Event == clearNameStartEvent {
 		// Hooks run concurrently. Re-report AFTER our durable decision, so an
 		// earlier herdr-start cannot leave the pane carrying the inherited name.
-		return HerdrState([]string{"start"}, strings.NewReader(string(raw)), stderr)
+		code := HerdrState([]string{"start"}, strings.NewReader(string(raw)), stderr)
+		clearClose(payload, stderr, runtime, kill)
+		return code
 	}
 	return 0
 }

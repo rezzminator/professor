@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -31,7 +29,7 @@ func (failingReader) Read([]byte) (int, error) { return 0, errors.New("simulated
 // (fail-open): %v" voice; ClearKill now does too.
 func TestClearKillLogsAMalformedPayloadInsteadOfSwallowingIt(t *testing.T) {
 	var stderr bytes.Buffer
-	code := ClearKill(nil, strings.NewReader("{not json"), &stderr, nil)
+	code := ClearKill(nil, strings.NewReader("{not json"), &stderr)
 	if code != 0 {
 		t.Fatalf("ClearKill() = %d, want 0 (fail-open)", code)
 	}
@@ -44,7 +42,7 @@ func TestClearKillLogsAMalformedPayloadInsteadOfSwallowingIt(t *testing.T) {
 // contract for a stdin read error, not just a decode error.
 func TestClearKillReadFailureIsLoggedToo(t *testing.T) {
 	var stderr bytes.Buffer
-	code := ClearKill(nil, failingReader{}, &stderr, nil)
+	code := ClearKill(nil, failingReader{}, &stderr)
 	if code != 0 {
 		t.Fatalf("ClearKill() = %d, want 0 (fail-open)", code)
 	}
@@ -58,7 +56,7 @@ func TestClearKillReadFailureIsLoggedToo(t *testing.T) {
 // error — it must not be logged.
 func TestClearKillEmptySessionIDStaysSilent(t *testing.T) {
 	var stderr bytes.Buffer
-	code := ClearKill(nil, strings.NewReader(`{"hook_event_name":"SessionEnd","reason":"clear"}`), &stderr, nil)
+	code := ClearKill(nil, strings.NewReader(`{"hook_event_name":"SessionEnd","reason":"clear"}`), &stderr)
 	if code != 0 {
 		t.Fatalf("ClearKill() = %d, want 0", code)
 	}
@@ -68,77 +66,31 @@ func TestClearKillEmptySessionIDStaysSilent(t *testing.T) {
 }
 
 // A chat /cleared before any index pass saw it is indexed from the hook's own
-// cwd and recorded as killed, never left listed as live. A /clear typed as
-// `/clear e` ends the chat through the kill front instead, as the e word does;
-// a kill that refuses leaves the plain clear's record and says so.
+// cwd and recorded as killed, never left listed as live.
 func TestClearKillRecordsAChatClearedBeforeItsFirstIndexPass(t *testing.T) {
+	root := testjail.Fleet(t)
 	const id = "33333333-3333-4333-8333-333333333333"
-	for _, tc := range []struct {
-		name       string
-		typed      string
-		killCode   int
-		wantKill   []string
-		wantStderr string
-		wantRecord bool
-	}{
-		{name: "plain clear hides the chat", typed: "/clear", wantRecord: true},
-		{name: "clear e ends the chat", typed: "/clear e", wantKill: []string{"--self", "--exit"}},
-		{name: "clear d ends the chat", typed: "/clear d", wantKill: []string{"--self", "--exit"}},
-		{
-			name: "a refused kill still clears", typed: "/clear e", killCode: 1,
-			wantKill:   []string{"--self", "--exit"},
-			wantStderr: "pfm internal clear-kill: /clear e did not end the chat, only cleared it (fail-open): no pane\n",
-			wantRecord: true,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := testjail.Fleet(t)
-			cwd := filepath.Join(root, "work", "desk")
-			project := filepath.Join(
-				root,
-				pfmengine.MustLookup(pfmengine.Claude).LongName,
-				strings.ReplaceAll(cwd, "/", "-"),
-			)
-			if err := os.MkdirAll(project, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			record := `{"type":"user","cwd":"` + cwd + `","sessionId":"` + id + `","message":{"content":"hello"}}` + "\n"
-			if err := os.WriteFile(filepath.Join(project, id+".jsonl"), []byte(record), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			configDir := t.TempDir()
-			t.Setenv("CLAUDE_CONFIG_DIR", configDir)
-			history := `{"display":"` + tc.typed + `","timestamp":1796324028550,"sessionId":"` + id + `"}` + "\n"
-			if err := os.WriteFile(filepath.Join(configDir, "history.jsonl"), []byte(history), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			var killArgs []string
-			kill := func(_ context.Context, args []string, stdout, _ io.Writer, _ ...config.Runtime) int {
-				killArgs = args
-				if tc.killCode != 0 {
-					_, _ = io.WriteString(stdout, "no pane\n")
-				}
-				return tc.killCode
-			}
-			payload := `{"hook_event_name":"SessionEnd","reason":"clear","session_id":"` + id + `","cwd":"` + cwd + `"}`
-			var stderr bytes.Buffer
-			if code := ClearKill(nil, strings.NewReader(payload), &stderr, kill); code != 0 ||
-				stderr.String() != tc.wantStderr {
-				t.Fatalf("ClearKill() = %d stderr=%q, want 0 and %q", code, stderr.String(), tc.wantStderr)
-			}
-			if strings.Join(killArgs, " ") != strings.Join(tc.wantKill, " ") {
-				t.Fatalf("kill front args = %q, want %q", killArgs, tc.wantKill)
-			}
-			database, err := store.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = database.Close() }()
-			killed, found, err := database.Killed(context.Background(), id)
-			if err != nil || found != tc.wantRecord || (found && killed.ID != id) {
-				t.Fatalf("kill record = %+v found=%v err=%v, want found=%v for session %s",
-					killed, found, err, tc.wantRecord, id)
-			}
-		})
+	cwd := filepath.Join(root, "work", "desk")
+	project := filepath.Join(root, pfmengine.MustLookup(pfmengine.Claude).LongName, strings.ReplaceAll(cwd, "/", "-"))
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := `{"type":"user","cwd":"` + cwd + `","sessionId":"` + id + `","message":{"content":"hello"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(project, id+".jsonl"), []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"hook_event_name":"SessionEnd","reason":"clear","session_id":"` + id + `","cwd":"` + cwd + `"}`
+	var stderr bytes.Buffer
+	if code := ClearKill(nil, strings.NewReader(payload), &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("ClearKill() = %d stderr=%q, want 0 and silence", code, stderr.String())
+	}
+	database, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	killed, found, err := database.Killed(context.Background(), id)
+	if err != nil || !found || killed.ID != id {
+		t.Fatalf("kill record = %+v found=%v err=%v, want session %s killed", killed, found, err, id)
 	}
 }

@@ -308,6 +308,7 @@ func themeFileProblem(dir, stem string) string {
 // dirs are the installer's; themesync only reads them), and an account whose
 // edit fails is refused with the failure while the run goes on. The result
 // comes back with every refusal even when the error says nothing was written.
+// Before any write it marks the use as no VS Code window's pick (markVSCodeUse).
 func UseTheme(env Env, name string, edit SettingsEdit) (UseResult, error) {
 	scan, err := scanThemes(env)
 	if err != nil {
@@ -315,6 +316,9 @@ func UseTheme(env Env, name string, edit SettingsEdit) (UseResult, error) {
 	}
 	choice, err := chooseByName(scan.choices, name)
 	if err != nil {
+		return UseResult{}, err
+	}
+	if err := markVSCodeUse(env.withStateDir().StateDir, choice.Value); err != nil {
 		return UseResult{}, err
 	}
 	result := UseResult{Value: choice.Value, Written: []string{}, Refused: []ThemeListError{}}

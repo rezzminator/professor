@@ -9,6 +9,7 @@
 // file: every door other packages call is a no-op without it.
 //
 // clock.go: the time seams (flip latency, backup stamps) and the read of clock.Real at the call.
+// vscode_pick.go: vscode-pick.json, the VS Code window whose Color Theme pick made a generation; the contract's pick.
 // herdr_table.go: HerdrTableSpan, where a Herdr config holds a table; the theme block and install's keys block both place through it.
 package themesync
 

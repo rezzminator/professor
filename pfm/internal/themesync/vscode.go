@@ -73,6 +73,7 @@ type vscodeContract struct {
 	// colorCustomizations by the extension running on this machine: a local
 	// window's, or a Remote-SSH window's whose remote host this is.
 	Chrome map[string]string `json:"chrome"`
+	Pick   string            `json:"pick,omitempty"` // the window scope whose pick made it: vscode_pick.go
 }
 
 // vscodeAck is vscode-ack.json, written by the extension after it applies a generation.
@@ -420,7 +421,7 @@ func (s *session) applyVscode(_ context.Context) SurfaceResult {
 	if err != nil {
 		return s.failed(surfaceVscode, failedPath, err)
 	}
-	contract := s.theme().vscodeContract(s.state.Appearance, s.state.Generation)
+	contract := s.vscodeContractNow()
 	if err := s.writeVscodeContract(contract); err != nil {
 		return s.failed(surfaceVscode, s.vscodeContractPath(), err)
 	}
@@ -447,7 +448,7 @@ func (s *session) readVscode(_ context.Context) SurfaceResult {
 		return s.failed(surfaceVscode, path, fmt.Errorf("themesync: read %s: %w", vscodeContractFile, err))
 	}
 	var current vscodeContract
-	want := s.theme().vscodeContract(s.state.Appearance, s.state.Generation)
+	want := s.vscodeContractNow()
 	if err := json.Unmarshal(content, &current); err != nil || fmt.Sprint(current) != fmt.Sprint(want) {
 		return s.in(surfaceVscode, VerdictDrift, path, vscodeContractFile+" differs from the render", 0)
 	}

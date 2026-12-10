@@ -3,6 +3,12 @@
 // ["workspace"]); a remote window served from the client's side paints nothing. Terminal colours
 // and the frame go into Global settings; Workspace chrome overrides old workspace/Peacock colours,
 // including folder-only and remote windows.
+// Every window paints every generation but one a Color Theme pick in another window made (the
+// contract's `pick`, native.js picked): that one stays the picking window's own, and each other
+// window keeps its colours, at once and at every later start, while still acknowledging it. A
+// change from anywhere else (`pfm theme use` typed, Claude Code's /theme, on/off) names no pick
+// and repaints every window. Local windows share the Global layer, so they share one scope,
+// `global`: a pick in one repaints every local window, as the Global settings do anyway.
 // Owned keys (also inside existing [Theme] blocks) retain their prior values for theme off.
 // Windows serialize settings and records under vscode-apply.lock, acknowledgements under
 // vscode-ack.lock (also when applying failed). Locks are never evicted by age.
@@ -67,6 +73,21 @@ function chromeTarget() {
 function settingsTarget() {
   return vscode.env.remoteName === undefined
     ? vscode.ConfigurationTarget.Global : vscode.ConfigurationTarget.Workspace;
+}
+
+// windowScope is this window's settings scope, the key native.js records its Color Theme under and
+// the contract's `pick` names: `global` for a local window, `workspace:{target}` for a remote one,
+// null for a remote window without a workspace.
+function windowScope() {
+  if (vscode.env.remoteName === undefined) return 'global';
+  const target = chromeTarget();
+  return target ? `workspace:${target}` : null;
+}
+
+// pickedElsewhere is whether contract is a generation another window's Color Theme pick made.
+function pickedElsewhere(contract) {
+  return !!contract?.enabled && typeof contract.pick === 'string' && contract.pick !== '' &&
+    contract.pick !== windowScope();
 }
 
 // peacockUnlisted names the wanted chrome keys Peacock would overwrite or delete at the next window
@@ -349,6 +370,11 @@ async function applyContract(dir) {
   const ack = { generation, appliedAt: '', keys: Object.keys(want).sort(), error: '' };
   const target = chromeTarget();
   const chromeEntry = { generation, keys: Object.keys(wantChrome).sort(), error: '' };
+  if (pickedElsewhere(contract)) {
+    // Another window's pick: acknowledged, so pfm theme reads it applied, and painted nowhere here.
+    await writeAck(dir, { ...ack, keys: [] }, target || 'global', { generation, keys: [], error: '' });
+    return contract;
+  }
   let entry = null;
   try {
     await withLock(dir, async () => {
@@ -421,4 +447,7 @@ function startThemeSync(dir = stateDir(), onApplied = () => {}, refusal = '') {
   };
 }
 
-module.exports = { startThemeSync, stateDir, planColors, chromeTarget, settingsTarget, withLock };
+module.exports = {
+  startThemeSync, stateDir, planColors, chromeTarget, settingsTarget, withLock, windowScope, pickedElsewhere,
+  writeJSONAtomic,
+};

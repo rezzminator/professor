@@ -40,7 +40,9 @@ type themeState struct {
 	LastLog    string            `json:"lastLog,omitempty"`
 	Herdr      *herdrSnapshot    `json:"herdr,omitempty"`
 	VSCode     map[string]string `json:"vscode,omitempty"`
-	Due        map[string]bool   `json:"due,omitempty"`
+	// VSCodePick is the VS Code scope whose pick made this generation (vscode_pick.go).
+	VSCodePick string          `json:"vscodePick,omitempty"`
+	Due        map[string]bool `json:"due,omitempty"`
 	// OffPending marks an off that left a surface unrestored, a tmux server or
 	// the follower among them, which keep no snapshot here to show it.
 	OffPending bool `json:"offPending,omitempty"`

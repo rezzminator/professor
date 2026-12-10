@@ -80,9 +80,44 @@ func TestHistoryAsksClose(t *testing.T) {
 			if tail == 0 {
 				tail = historyTail
 			}
-			got, err := historyTailAsksClose(path, ours, tc.since, tail)
+			got, err := historyTailAsks(path, ours, tc.since, tail, closeDisplays)
 			if got != tc.want || !errors.Is(err, tc.wantErr) || (tc.wantErr == nil) != (err == nil) {
-				t.Fatalf("historyTailAsksClose(%s) = %t, %v; want %t, %v", path, got, err, tc.want, tc.wantErr)
+				t.Fatalf("historyTailAsks(%s) = %t, %v; want %t, %v", path, got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestHistoryAsksClearClose: the /clear that ended the session asks a full
+// close only as `/clear d` or `/clear e`; a plain /clear, another word, an
+// earlier prompt or another session's /clear e asks nothing.
+func TestHistoryAsksClearClose(t *testing.T) {
+	const ours, other = "d1039c44-3ec0-4979-98a0-6ee155e39071", "5f0c2b7e-0000-4000-8000-000000000002"
+	for _, tc := range []struct {
+		name    string
+		content string
+		want    bool
+		wantErr error
+	}{
+		{name: "clear e closes", content: historyLine("hello", ours) + historyLine("/clear e", ours), want: true},
+		{name: "clear d closes", content: historyLine("/clear d", ours), want: true},
+		{name: "plain clear keeps the chat", content: historyLine("/clear e", ours) + historyLine("/clear", ours)},
+		{name: "clear with another word keeps the chat", content: historyLine("/clear x", ours)},
+		{name: "exit e is no clear", content: historyLine("/exit e", ours)},
+		{
+			name:    "another session's clear e after ours keeps the chat",
+			content: historyLine("/clear", ours) + historyLine("/clear e", other),
+		},
+		{name: "no prompt of the session", content: historyLine("/clear e", other), wantErr: errNoPrompt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, historyFile), []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := HistoryAsksClearClose(dir, ours)
+			if got != tc.want || !errors.Is(err, tc.wantErr) || (tc.wantErr == nil) != (err == nil) {
+				t.Fatalf("HistoryAsksClearClose(%s) = %t, %v; want %t, %v", dir, got, err, tc.want, tc.wantErr)
 			}
 		})
 	}

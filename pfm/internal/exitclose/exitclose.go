@@ -6,6 +6,8 @@
 //
 // Entry points:
 //   - Closes: the decision for one ended session.
+//   - ClearCloses: whether a /clear was typed as `/clear d` or `/clear e`,
+//     which ends the chat with a full close instead.
 //   - CloseStatus, TerminalCloses: the exit status a terminal's harness returns
 //     on a full close, and whether a status is one.
 //   - TerminalVerb: `pfm internal exit-close --status N`, the shim asking it.
@@ -119,6 +121,19 @@ func Closes(
 	closes, err := HistoryAsksClose(configDir, sessionID, since)
 	if err != nil {
 		obs.Logger(ctx).Warn("exit-close: prompt history unread; the shell stays",
+			obs.FieldChat, sessionID, obs.FieldErr, err)
+		return false
+	}
+	return closes
+}
+
+// ClearCloses reports whether the /clear that ended sessionID was typed as
+// `/clear d` or `/clear e`, read from configDir's prompt history. A history it
+// cannot read is logged and asks nothing: the /clear stays a plain clear.
+func ClearCloses(ctx context.Context, configDir, sessionID string) bool {
+	closes, err := HistoryAsksClearClose(configDir, sessionID)
+	if err != nil {
+		obs.Logger(ctx).Warn("exit-close: prompt history unread; the /clear stays a plain clear",
 			obs.FieldChat, sessionID, obs.FieldErr, err)
 		return false
 	}

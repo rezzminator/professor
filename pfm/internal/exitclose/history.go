@@ -24,6 +24,10 @@ const historyTail = 1 << 20
 // closeDisplays are the typed prompts that end a chat with a full close.
 var closeDisplays = map[string]bool{"/exit d": true, "/exit e": true}
 
+// clearCloseDisplays are the typed /clear prompts that end the chat with a
+// full close instead of starting its successor.
+var clearCloseDisplays = map[string]bool{"/clear d": true, "/clear e": true}
+
 // errNoPrompt is a history tail holding no prompt of the session.
 var errNoPrompt = errors.New("no prompt of the session in the history tail")
 
@@ -33,10 +37,28 @@ var errNoPrompt = errors.New("no prompt of the session in the history tail")
 // session and asks nothing. A missing or unreadable file, or a tail without
 // the session's prompt, is an error.
 func HistoryAsksClose(configDir, sessionID string, since time.Time) (bool, error) {
-	return historyTailAsksClose(filepath.Join(configDir, historyFile), sessionID, since, historyTail)
+	return historyTailAsks(filepath.Join(configDir, historyFile), sessionID, since, historyTail, closeDisplays)
 }
 
-func historyTailAsksClose(path, sessionID string, since time.Time, tail int64) (closes bool, returnErr error) {
+// HistoryAsksClearClose reports whether the last prompt sessionID typed is
+// `/clear d` or `/clear e`. Read at the SessionEnd a /clear fires, that last
+// prompt is the /clear itself: Claude Code appends it before the hook runs.
+func HistoryAsksClearClose(configDir, sessionID string) (bool, error) {
+	return historyTailAsks(
+		filepath.Join(configDir, historyFile),
+		sessionID,
+		time.Time{},
+		historyTail,
+		clearCloseDisplays,
+	)
+}
+
+func historyTailAsks(
+	path, sessionID string,
+	since time.Time,
+	tail int64,
+	displays map[string]bool,
+) (closes bool, returnErr error) {
 	if sessionID == "" {
 		return false, fmt.Errorf("read prompt history %s: no session id", path)
 	}
@@ -76,7 +98,7 @@ func historyTailAsksClose(path, sessionID string, since time.Time, tail int64) (
 		if !since.IsZero() && entry.Timestamp < since.UnixMilli() {
 			return false, nil
 		}
-		return closeDisplays[strings.TrimSpace(entry.Display)], nil
+		return displays[strings.TrimSpace(entry.Display)], nil
 	}
 	return false, fmt.Errorf("%w %s: last %d bytes of %s", errNoPrompt, sessionID, tail, path)
 }

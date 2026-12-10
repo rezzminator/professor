@@ -21,9 +21,9 @@ import (
 )
 
 // ClearHook shares one dispatch door for the two halves of Claude's /clear lifecycle.
-func ClearHook(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime config.Runtime) int {
+func ClearHook(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime config.Runtime, kill KillFront) int {
 	if args[0] == "clear-kill" {
-		return ClearKill(args[1:], stdin, stderr, runtime)
+		return ClearKill(args[1:], stdin, stderr, kill, runtime)
 	}
 	if args[0] == "resume-unkill" {
 		return ResumeUnkill(args[1:], stdin, stderr, runtime)

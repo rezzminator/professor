@@ -1,24 +1,36 @@
 package hookentry
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
 
+	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/exitclose"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/index"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // ClearKill is the fail-open /clear hook for Claude's SessionEnd event: it
 // hides the fleet session a /clear ends behind a prompt baseline, named or not.
 // The successor carries its own `{base} #N` name (clear-name), so the hidden
 // conversation keeps its name to itself; a resume or a later prompt brings it
-// back (resume-unkill, the baseline).
-func ClearKill(args []string, stdin io.Reader, stderr io.Writer, runtimes ...config.Runtime) (exitCode int) {
+// back (resume-unkill, the baseline). A /clear typed as `/clear d` or
+// `/clear e` instead ends the chat through kill, as the e word does
+// (ExitIntercept): the pane and terminal close, the conversation is killed.
+func ClearKill(
+	args []string,
+	stdin io.Reader,
+	stderr io.Writer,
+	kill KillFront,
+	runtimes ...config.Runtime,
+) (exitCode int) {
 	flags := cli.NewFlagSet("internal clear-kill", "usage: pfm internal clear-kill < hook-payload.json", stderr)
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code
@@ -88,6 +100,15 @@ func ClearKill(args []string, stdin io.Reader, stderr io.Writer, runtimes ...con
 	); err != nil {
 		fmt.Fprintf(stderr, "pfm internal clear-kill: refresh transcript baseline (fail-open): %v\n", err)
 		return 0
+	}
+	if kill != nil &&
+		exitclose.ClearCloses(ctx, claudeplugin.ConfigDirIn(paths.OSEnv{}, runtime.Paths.Home), hook.SessionID) {
+		var captured bytes.Buffer
+		if kill(ctx, []string{"--self", "--exit"}, &captured, &captured, runtime) == 0 {
+			return 0
+		}
+		fmt.Fprintf(stderr, "pfm internal clear-kill: /clear e did not end the chat, only cleared it (fail-open): %s\n",
+			bytes.TrimSpace(captured.Bytes()))
 	}
 	if _, _, err := manager.KillCleared(ctx, hook.SessionID); err != nil {
 		fmt.Fprintf(stderr, "pfm internal clear-kill: record kill (fail-open): %v\n", err)

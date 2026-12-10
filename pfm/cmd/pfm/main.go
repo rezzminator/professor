@@ -451,7 +451,7 @@ func runInternal(args []string, stdout, stderr io.Writer, runtime commandRuntime
 // runInternalEntry dispatches one `pfm internal` subcommand inside runInternal's obs record.
 func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRuntime) (exitCode int) {
 	if len(args) != 0 && (args[0] == "clear-kill" || args[0] == "clear-name" || args[0] == "resume-unkill") {
-		return hookentry.ClearHook(args, os.Stdin, stdout, stderr, runtime)
+		return hookentry.ClearHook(args, os.Stdin, stdout, stderr, runtime, runKill)
 	}
 	if len(args) != 0 && args[0] == "agent-open" {
 		return hookentry.AgentOpen(args[1:], stderr, runtime)

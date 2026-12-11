@@ -198,7 +198,7 @@ type NewInput struct {
 	Name      string `json:"name,omitempty" jsonschema:"chat label (seat: prefix reserved, case-insensitive); inside a workbench, empty takes its next {name}:{n}"`
 	Engine    string `json:"engine,omitempty" jsonschema:"cc/claude, cx/codex or ox/opencode; the caller's engine when empty"`
 	CWD       string `json:"cwd,omitempty" jsonschema:"working directory, relative to the caller's; the caller's directory when empty"`
-	Account   int    `json:"account,omitempty" jsonschema:"account number to launch on; pfm picks when 0"`
+	Account   int    `json:"account,omitempty" jsonschema:"account number to launch on; 0 = the calling chat's account on its engine, else pfm picks"`
 	Cache     string `json:"cache,omitempty" jsonschema:"prompt cache for this launch: 1h or 5m"`
 	Model     string `json:"model,omitempty" jsonschema:"model alias or full id, e.g. claude-sonnet-5-5; the engine's default when empty"`
 	Effort    string `json:"effort,omitempty" jsonschema:"reasoning effort, e.g. high or xhigh; the engine's default when empty"`

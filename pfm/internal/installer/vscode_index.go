@@ -471,17 +471,16 @@ func (installer *engine) mergeVSCodeClaudeEnvironment(
 	if index >= 0 {
 		value = entries[index].(map[string]any)["value"].(string)
 	}
-	if record.EnvOwned && (index < 0 || value != record.EnvValue) {
-		record.EnvOwned = false
-		record.HadEnv = false
-		record.PreviousEnv = ""
-		record.EnvKeyAdded = false
+	want := installer.vscodeClaudeConfigDir()
+	// A value already equal to want is pfm's own, written by a concurrent
+	// sync whose ledger record this read predates, never an operator edit.
+	if record.EnvOwned && (index < 0 || value != record.EnvValue && (want == "" || value != want)) {
+		record.EnvOwned, record.HadEnv, record.PreviousEnv, record.EnvKeyAdded = false, false, "", false
 		// Keep the last written value as the relinquishment marker on later installs.
 		if !installer.options.VSCode {
 			return entries, record, false, nil
 		}
 	}
-	want := installer.options.PrimaryConfigDir
 	if want == "" {
 		return entries, record, false, nil
 	}

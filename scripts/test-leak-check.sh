@@ -8,6 +8,7 @@ mkdir -p "$T/bin" "$T/repo/.githooks" "$T/repo/fixtures/ignore"
 
 cat > "$T/terms" <<'EOF'
 syntheticsecret
+account-4
 !ignore-path fixtures/ignore/*
 !ignore-token syntheticsecret-public
 !identity t@t
@@ -477,7 +478,7 @@ fi
 
 # A commit's author, committer and message reach the remote beside its diff. An author or committer address no
 # !identity line names fails the push; a private term in a message fails it, a structural pattern there (a
-# mailbox) does not, and an ignore token strips a public string as it does in a diff line. With no !identity
+# mailbox) does not, and an ignore token or a benign token strips a public string as it does in a diff line. With no !identity
 # line the push is refused. Addresses are assembled so this suite stays clean.
 meta_from="$(pgit rev-parse HEAD)"
 private_address="x.syntheticsecret@example.invalid"
@@ -491,14 +492,16 @@ pgit add meta-2.txt && pgit commit -q -m 'mentions syntheticsecret in its messag
 message_sha="$(pgit rev-parse --short=12 HEAD)"
 printf 'clean\n' > "$pushed/meta-3.txt"
 pgit add meta-3.txt && pgit commit -q -m "reaches t@g""mail.com about syntheticsecret-public only"
+printf 'clean\n' > "$pushed/meta-4.txt"
+pgit add meta-4.txt && pgit commit -q -m 'cites the benign /home/account-42 path'
 real_range "$meta_from" HEAD
 expected="LEAK commit $message_sha: mentions syntheticsecret in its message
 LEAK commit $author_sha: author t <$private_address> — no !identity line names this address
 LEAK commit $author_sha: committer t <$private_address> — no !identity line names this address"
-if [[ "$rc" -eq 1 && "$out" == "$expected" && "$err" == *'author and committer of 3 commit(s) against 1 !identity address(es)'* ]]; then
-  ok 'a pushed commit under an address no !identity names, or with a private term in its message, is blocked; a mailbox and an ignored token in a message are not'
+if [[ "$rc" -eq 1 && "$out" == "$expected" && "$err" == *'author and committer of 4 commit(s) against 1 !identity address(es)'* ]]; then
+  ok 'a pushed commit under an address no !identity names, or with a private term in its message, is blocked; a mailbox, an ignored token and a benign token in a message are not'
 else
-  bad 'a pushed commit under an address no !identity names, or with a private term in its message, is blocked; a mailbox and an ignored token in a message are not' "rc=$rc; expected=$expected; out=$out; err=$err"
+  bad 'a pushed commit under an address no !identity names, or with a private term in its message, is blocked; a mailbox, an ignored token and a benign token in a message are not' "rc=$rc; expected=$expected; out=$out; err=$err"
 fi
 grep -v '^!identity' "$T/terms" > "$T/terms-no-identity"
 TERMS="$T/terms-no-identity" real_range "$message_sha" HEAD

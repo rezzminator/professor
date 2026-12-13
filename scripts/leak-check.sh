@@ -71,6 +71,13 @@ STRUCTURAL_COUNT=$(( $(printf '%s' "$STRUCTURAL_PATTERN" | tr -cd '|' | wc -c) +
 #                     research reports; a private term that is a substring of it must not fail them
 BENIGN_TOKENS='(/home/account-42|~/work/professor|alirezarezvani|mreza0100|/home/tester|~/work/alpha|/home/test|~/work/Foo|/home/me|/home/x)'
 
+# The one door for the benign-token replacement, stdin to stdout, one line per input line: each line must end in
+# the space the token's trailing-character match needs, and that space is removed again, so a term anchored with
+# '$' still sees the line's own end.
+benign_strip() {
+  sed -E -e "s#${BENIGN_TOKENS}([^A-Za-z0-9_-])#<BENIGN>\2#g" -e 's# $##'
+}
+
 # The one door for a grep that matches PATTERN: UTF-8 locale for that command only, binary files read as text.
 match_grep() {
   LC_ALL="$match_locale" grep --binary-files=text "$@"
@@ -110,7 +117,7 @@ clean_grep() {
 # was never judged (the matcher disagrees with itself): rc 2, the caller's SCAN-ERROR, never a suppression.
 line_is_real_hit() {
   local line tok rc
-  line="$(printf '%s ' "$1" | sed -E -e "s#${BENIGN_TOKENS}([^A-Za-z0-9_-])#<BENIGN>\2#g" -e 's# $##')" || return 2
+  line="$(printf '%s ' "$1" | benign_strip)" || return 2
   if (( ${#ignore_tokens[@]} > 0 )); then
     line="$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')" || return 2
     for tok in "${ignore_tokens[@]}"; do
@@ -572,7 +579,7 @@ range_diff_stream() {
 # address once passed a clean diff scan. Each author and committer address must match one `!identity` regex
 # of the terms file (the addresses the owner publishes commits under), whole and case-insensitively; with no
 # `!identity` line the push is refused, never waved through. Each message line is judged against the
-# private terms, ignore tokens applied as in line_is_real_hit; the structural patterns stay out, as they
+# private terms, benign and ignore tokens applied as in line_is_real_hit; the structural patterns stay out, as they
 # match every gmail identity's own trailers. Prints one `LEAK commit {sha12}: …` per hit; rc 1 when a
 # commit could not be read or judged, or no `!identity` is configured, never a pass.
 scan_commit_metadata() {
@@ -605,7 +612,7 @@ scan_commit_metadata() {
           continue
           ;;
       esac
-      judged="$line"
+      judged="$(printf '%s ' "$line" | benign_strip)" || return 1
       for tok in ${ignore_tokens[@]+"${ignore_tokens[@]}"}; do
         judged="$(printf '%s' "$judged" | tr '[:upper:]' '[:lower:]' | sed -E "s#${tok}#<IGNORED>#g")" || return 1
       done
@@ -734,7 +741,7 @@ case "$mode" in
           # Apply line_is_real_hit's substitutions to the candidate lines together;
           # forking its sed and grep pipeline per line dominates a whole-tree scan.
           printf '%s \n' "${matched_contents[@]}" \
-            | sed -E -e "s#${BENIGN_TOKENS}([^A-Za-z0-9_-])#<BENIGN>\2#g" -e 's# $##' > "$stripped_file"
+            | benign_strip > "$stripped_file"
           if (( ${#ignore_tokens[@]} > 0 )); then
             tr '[:upper:]' '[:lower:]' < "$stripped_file" > "$lower_file"
             sed_args=()

@@ -67,7 +67,9 @@ STRUCTURAL_COUNT=$(( $(printf '%s' "$STRUCTURAL_PATTERN" | tr -cd '|' | wc -c) +
 #   ~/work/professor — this repo's own public name, quoted in a historical release note
 #   mreza0100       — this repo's former GitHub owner, still quoted by historical release
 #                     notes; a private term that is a substring of it must not fail them
-BENIGN_TOKENS='(/home/account-42|~/work/professor|mreza0100|/home/tester|~/work/alpha|/home/test|~/work/Foo|/home/me|/home/x)'
+#   alirezarezvani  — a third-party GitHub owner (alirezarezvani/claude-skills) quoted by saved
+#                     research reports; a private term that is a substring of it must not fail them
+BENIGN_TOKENS='(/home/account-42|~/work/professor|alirezarezvani|mreza0100|/home/tester|~/work/alpha|/home/test|~/work/Foo|/home/me|/home/x)'
 
 # The one door for a grep that matches PATTERN: UTF-8 locale for that command only, binary files read as text.
 match_grep() {

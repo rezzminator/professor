@@ -78,6 +78,9 @@
     "global/commands/pfm.md": {
       "curated": true
     },
+    "global/commands/pfm/init.md": {
+      "curated": true
+    },
     "global/commands/pfm/schedule.md": {
       "curated": true
     },
@@ -324,6 +327,9 @@
       "curated": true
     },
     "global/pcm/audit-scopes.md": {
+      "curated": true
+    },
+    "global/pcm/init.md": {
       "curated": true
     },
     "global/plugin-ci/README.md": {

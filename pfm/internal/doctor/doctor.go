@@ -263,7 +263,8 @@ func Run(
 		}
 	}
 	primary, _ := runtime.Config.AccountByID(primaryAccount)
-	tally.warnings += printIgnorableDoctor(stdout, filter, resolved.Home, primary.ConfigDir, dependencies.Env)
+	vscodeWant := vscodeWantDir(runtime)
+	tally.warnings += printIgnorableDoctor(stdout, filter, resolved.Home, vscodeWant, dependencies.Env)
 	claudeVersionsWarnings, claudeVersionsFailures := printClaudeVersionsDoctor(
 		stdout,
 		resolved.Home,

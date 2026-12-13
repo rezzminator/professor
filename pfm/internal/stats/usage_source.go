@@ -96,11 +96,11 @@ func FetchClaude(ctx context.Context, account LimitAccount) (AccountLimits, erro
 		if sampler.tryAck(ctx, account) == nil {
 			usage, confirmedAt, fetchErr = sampler.fetchClaudeAfterCredentialRefresh(ctx, account)
 		}
-	} else if fetchErr != nil && !usagehook.IsCredentialUnavailable(fetchErr) {
-		// An expired access token can come back as a 429 instead of a 401, its
-		// Retry-After renewed at every expiry, so waiting never repairs it: the
-		// local expiresAt sends it through the same gated probe, and the
-		// refreshed token lifts the recorded backoff (usagehook cacheView.answer).
+	} else if fetchErr != nil && !usagehook.IsCredentialUnavailable(fetchErr) &&
+		!errors.Is(fetchErr, usagehook.ErrUsageOffline) {
+		// An expired access token can come back as a 429 instead of a 401, its Retry-After renewed at every
+		// expiry, so waiting never repairs it: the local expiresAt sends it through the same gated probe, and
+		// the refreshed token lifts the recorded backoff (usagehook cacheView.answer); offline asks nothing.
 		expired, expiryErr := usagehook.CredentialExpired(ctx, account.ConfigDir, now)
 		switch {
 		case expiryErr != nil:

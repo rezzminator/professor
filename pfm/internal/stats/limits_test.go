@@ -150,31 +150,44 @@ func TestLimitsSamplerMapsCanonicalAndScopedWindowsAndCaches(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	five, seven := 12.0, 34.0
 	var calls int
-	sampler := NewLimitsSampler([]LimitAccount{{ID: 2, Emoji: "🔹", Engine: pfmengine.Claude, ConfigDir: "config"}})
+	sampler := NewLimitsSampler([]LimitAccount{
+		{ID: 2, Emoji: "🔹", Engine: pfmengine.Claude, ConfigDir: "config"},
+		{ID: 3, Engine: pfmengine.Claude, ConfigDir: "config-3"},
+	})
 	sampler.Now = func() time.Time { return now }
-	sampler.Fetch = func(context.Context, LimitAccount) (usagehook.Usage, error) {
+	sampler.Fetch = func(_ context.Context, account LimitAccount) (usagehook.Usage, error) {
 		calls++
-		return usagehook.Usage{
+		usage := usagehook.Usage{
 			FiveHour: usagehook.Window{Utilization: &five, ResetsAt: now.Add(5 * time.Hour).Format(time.RFC3339)},
 			SevenDay: usagehook.Window{Utilization: &seven, ResetsAt: now.Add(7 * 24 * time.Hour).Format(time.RFC3339)},
 			Limits: []usagehook.ScopedLimit{
 				testScopedLimit("weekly_scoped", "Fable", 23, now.Add(6*24*time.Hour), true),
 			},
-		}, nil
+		}
+		if account.ID == 3 {
+			// A plan with no 5-hour window: the endpoint sends five_hour null.
+			usage.FiveHour = usagehook.Window{}
+		}
+		return usage, nil
 	}
 	first, warnings := sampler.Sample(context.Background())
-	if len(warnings) != 0 || len(first) != 1 || calls != 1 || !first[0].ConfirmedAt.Equal(now) {
+	if len(warnings) != 0 || len(first) != 2 || calls != 2 || !first[0].ConfirmedAt.Equal(now) {
 		t.Fatalf("first limits=%#v warnings=%v calls=%d", first, warnings, calls)
 	}
-	if len(first[0].Windows) != 3 || first[0].Windows[0].Name != "5h" || first[0].Windows[1].Name != "7d" ||
-		first[0].Windows[2].Name != "7d-fable" {
-		t.Fatalf("windows=%#v", first[0].Windows)
+	for index, want := range [][]string{{"5h", "7d", "7d-fable"}, {"7d", "7d-fable"}} {
+		var names []string
+		for _, window := range first[index].Windows {
+			names = append(names, window.Name)
+		}
+		if strings.Join(names, ",") != strings.Join(want, ",") {
+			t.Fatalf("account %d windows=%v, want %v", first[index].Account, names, want)
+		}
 	}
-	if _, warnings = sampler.Sample(context.Background()); len(warnings) != 0 || calls != 1 {
+	if _, warnings = sampler.Sample(context.Background()); len(warnings) != 0 || calls != 2 {
 		t.Fatalf("cache warnings=%v calls=%d", warnings, calls)
 	}
-	if strings.TrimSpace(first[0].Windows[0].ResetAt.Format(time.RFC3339)) == "" {
-		t.Fatalf("reset=%s", first[0].Windows[0].ResetAt)
+	if got := first[0].Windows[0]; got.UsedPct != 12 || !got.ResetAt.Equal(now.Add(5*time.Hour)) {
+		t.Fatalf("5h window=%#v, want 12%% resetting at %s", got, now.Add(5*time.Hour))
 	}
 }
 

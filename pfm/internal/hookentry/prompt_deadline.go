@@ -8,7 +8,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/accounts"
+	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/usagehook"
 )
 
@@ -104,17 +107,32 @@ func RunPromptHook(name string, stdout, stderr io.Writer, failCode int, body Pro
 }
 
 // UsageHook is the usage UserPromptSubmit hook: it names the account's usage
-// on stdout and fails open, so an evaluation that errors or outlives the
-// prompt-hook deadline lets the prompt through. Its log is stderr, while
-// stdout stays the prompt text alone.
-func UsageHook(stdout, stderr io.Writer, options usagehook.Options) int {
-	return usageHookWith(stdout, stderr, options, usagehook.Evaluate)
+// on stdout, then points VS Code's Claude at the best account, and fails open,
+// so an evaluation or a VS Code write that errors or outlives the prompt-hook
+// deadline lets the prompt through. Its log is stderr, while stdout stays the
+// prompt text alone.
+func UsageHook(stdout, stderr io.Writer, options usagehook.Options, runtime config.Runtime) int {
+	return usageHookWith(stdout, stderr, options, usagehook.Evaluate, func(ctx context.Context) ([]string, error) {
+		return syncVSCodeAccount(ctx, runtime)
+	})
+}
+
+// syncVSCodeAccount rewrites VS Code's CLAUDE_CONFIG_DIR to the best account
+// (accounts.Rank over the usage cache, no request) on a host with a roster.
+func syncVSCodeAccount(ctx context.Context, runtime config.Runtime) ([]string, error) {
+	if len(runtime.Config.Accounts) == 0 {
+		return nil, nil
+	}
+	return installer.SyncVSCodeClaudeConfigDir(ctx, runtime.Paths.Home, func() (string, error) {
+		return accounts.BestConfigDir(ctx, runtime)
+	})
 }
 
 func usageHookWith(
 	stdout, stderr io.Writer,
 	options usagehook.Options,
 	evaluate func(context.Context, usagehook.Options) (string, error),
+	syncVSCode func(context.Context) ([]string, error),
 ) int {
 	return RunPromptHook("pfm usage-hook", stdout, stderr, 0,
 		func(ctx context.Context, step func(string), stdout, stderr io.Writer) int {
@@ -123,10 +141,16 @@ func usageHookWith(
 			message, err := evaluate(ctx, options)
 			if err != nil {
 				fmt.Fprintf(stderr, "pfm usage-hook: evaluate (fail-open): %v\n", err)
-				return 0
-			}
-			if _, err := io.WriteString(stdout, message); err != nil {
+			} else if _, err := io.WriteString(stdout, message); err != nil {
 				fmt.Fprintf(stderr, "pfm usage-hook: write output (fail-open): %v\n", err)
+			}
+			step("point VS Code at the best account")
+			rewritten, err := syncVSCode(ctx)
+			if err != nil {
+				fmt.Fprintf(stderr, "pfm usage-hook: VS Code account (fail-open): %v\n", err)
+			}
+			for _, path := range rewritten {
+				fmt.Fprintf(stderr, "pfm usage-hook: VS Code CLAUDE_CONFIG_DIR moved to the best account in %s\n", path)
 			}
 			return 0
 		})

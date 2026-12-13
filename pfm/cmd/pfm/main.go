@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/accounts"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
@@ -73,7 +74,7 @@ var topLevelSubcommands = []string{
 	configCommand, "reap", archiveCommand, "heal", "name-sync", statuslineCommand,
 	usageHookCommand, installCommand, "uninstall", "generate", updateCommand, initCommand, whoamiCommand,
 	mcpCommand, internalCommand, "log",
-	"model-cost", "tokens", transcriptCommand, "theme", restartCommand,
+	"model-cost", "tokens", transcriptCommand, "theme", restartCommand, "accounts",
 }
 
 // internalSubcommands names each runInternal branch for usage and installer parity.
@@ -177,6 +178,8 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 		return modelcostcmd.ModelCost(args[1:], stdout, stderr, runtime)
 	case "tokens":
 		return tokens.Main(args[1:], stdout, stderr, runtime)
+	case "accounts":
+		return accounts.Main(args[1:], stdout, stderr, runtime)
 	case "theme":
 		return themecmd.Main(args[1:], stdout, stderr, runtime.Paths)
 	case "transcript":
@@ -242,6 +245,7 @@ func printUsage(w io.Writer) {
 		"  headless  run Claude or OpenCode through one isolated process interface",
 		"  index     refresh the transcript index",
 		"  whoami    print this chat's own tmux session name",
+		"  accounts  rank the Claude accounts by limit left: --json --best; prefer N sets the primary",
 		"  reap      classify the socket graveyard; --apply reclaims it",
 		"  archive   move killed chats and old subagent transcripts out of sight, reversibly",
 		"  heal      report or repair wedged Codex history projections",

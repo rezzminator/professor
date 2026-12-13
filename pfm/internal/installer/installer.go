@@ -23,6 +23,7 @@
 // herdr_config_insert.go: the one door adding keys to a Herdr config.toml as text, every other byte kept.
 // themes_unowned.go: shipped themes install left alone as the user's, and the stale copies it adopts instead.
 // skill_sources_claude.go: a source-fetched skill withheld from Claude config dirs while an enabled plugin carries its name.
+// vscode_account.go: VS Code's CLAUDE_CONFIG_DIR kept on the best account, by install and on every prompt.
 // vscode_presence.go: the VS Code product roots present on the host, and the window-reload line install --vscode ends on.
 package installer
 

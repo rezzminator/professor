@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/accounts"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
@@ -277,6 +278,7 @@ func newInstallerOptions(
 				}
 				account, _ := runtime.Config.AccountByID(id)
 				options.PrimaryConfigDir = account.ConfigDir
+				options.VSCodeClaudeConfigDir = accounts.Cached(context.Background(), runtime, id).BestConfigDir
 			}
 		}
 	}

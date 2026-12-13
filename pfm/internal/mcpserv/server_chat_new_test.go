@@ -271,6 +271,7 @@ func TestChatNewWorkbench(t *testing.T) {
 								Socket:      socket,
 								PaneID:      "%0",
 								CWD:         callerCWD,
+								Account:     2,
 							},
 						},
 						Matched: 1,
@@ -288,7 +289,18 @@ func TestChatNewWorkbench(t *testing.T) {
 					},
 				}
 				if name != "caller disabled" {
-					want = []string{"chat", "new", "--name", "_SCRIBE:1", "--engine", "cc", "--cwd", dir}
+					want = []string{
+						"chat",
+						"new",
+						"--name",
+						"_SCRIBE:1",
+						"--engine",
+						"cc",
+						"--cwd",
+						dir,
+						"--account",
+						"2",
+					}
 				}
 				switch name {
 				case "caller cwd":
@@ -307,7 +319,7 @@ func TestChatNewWorkbench(t *testing.T) {
 						t.Fatal(err)
 					}
 					input.Name = "child"
-					want = []string{"chat", "new", "--name", "child", "--engine", "cc", "--cwd", dir}
+					want = []string{"chat", "new", "--name", "child", "--engine", "cc", "--cwd", dir, "--account", "2"}
 				}
 			case "roster error":
 				blocker := filepath.Join(root, "blocker")

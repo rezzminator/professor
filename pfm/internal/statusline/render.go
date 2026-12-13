@@ -176,7 +176,8 @@ func (limits rateLimits) windowsAt(
 	// A reported window stands, even at zero, unless another seat or the usage
 	// cache holds a newer reading of it. A payload that reports a plain window
 	// answers for both, and an explicit scoped array for Fable: a window such an
-	// answer leaves out is off the plan and hidden. A window no answer spoke
+	// answer leaves out is off the plan and hidden, save a five_hour the usage
+	// cache still carries (fillCachedRateWindows). A window no answer spoke
 	// about is missing, and the usage cache decides it.
 	_, fiveReported := windows[fiveHourCacheKey]
 	_, weekReported := windows[sevenDayCacheKey]

@@ -58,6 +58,11 @@ func TestMissingMainWindowsUseUsageCacheWithoutReconfirmingIt(t *testing.T) {
 		{"padded resets", "", "padded-resets", "10%", "78%", "0%"},
 		{"codex foreign unreadable cache", mainRates(now), "codex-unreadable", "11%", "31%", "—"},
 		{"backoff controls", "", "backoff-controls", "ERR", "ERR", "ERR"},
+		{"weekly-only payload, cache carries five_hour", weeklyRates(now), "fresh", "10%", "31%", "0%"},
+		{"weekly-only payload, cache without five_hour", weeklyRates(now), "no-five", "", "31%", "0%"},
+		{"weekly-only payload, stale cache", weeklyRates(now), "stale", "", "31%", "—"},
+		{"weekly-only payload, expired cached five_hour", weeklyRates(now), "expired", "", "31%", "0%"},
+		{"weekly-only payload, backoff", weeklyRates(now), "backoff", "", "31%", "ERR"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runtime := fableRuntime(t.TempDir(), 2, now)
@@ -116,6 +121,8 @@ func TestMissingMainWindowsUseUsageCacheWithoutReconfirmingIt(t *testing.T) {
 				}
 			case "invalid":
 				record.FiveHour.ResetsAt = "not-a-time"
+			case "no-five":
+				record.FiveHour = usagehook.Window{}
 			}
 			if tc.state != "missing" {
 				writeFableCacheRecord(t, runtime.CacheDir, runtime.UID, 2, record)
@@ -237,11 +244,25 @@ func TestMissingMainWindowsUseUsageCacheWithoutReconfirmingIt(t *testing.T) {
 					usage.SevenDay.Utilization == nil || *usage.SevenDay.Utilization != 31 || len(usage.Limits) != 0 {
 					t.Fatalf("snapshot must contain exactly harness 11/31, got found=%v usage=%+v", found, usage)
 				}
+			case strings.HasPrefix(tc.name, "weekly-only"):
+				if !found || usage.FiveHour.Utilization != nil ||
+					usage.SevenDay.Utilization == nil || *usage.SevenDay.Utilization != 31 || len(usage.Limits) != 0 {
+					t.Fatalf("snapshot must contain exactly harness seven_day=31, got found=%v usage=%+v", found, usage)
+				}
 			case found:
 				t.Fatalf("cache-only draw created a freshly confirmed snapshot: %+v", usage)
 			}
 		})
 	}
+}
+
+// weeklyRates is a harness payload carrying seven_day alone, as Claude Code
+// sends for an account whose usage answer still holds a five-hour window.
+func weeklyRates(now time.Time) string {
+	return fmt.Sprintf(
+		`,"rate_limits":{"seven_day":{"used_percentage":31,"resets_at":%d}}`,
+		now.Add(6*24*time.Hour+time.Hour).Unix(),
+	)
 }
 
 // mainRates retains the harness-provided main windows in the cache-state cases:

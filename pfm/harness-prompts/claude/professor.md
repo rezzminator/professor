@@ -14,7 +14,7 @@ Work starts on `sonnet` and moves only for a reason below; when two models fit, 
   - ✗ work a spec fixes, however large or important → `sonnet`; several where one can read the whole.
 - `fable`: on the user's say alone, given for the design and spec of a new system, a UI's design and final polish, text sent out under their name.
 
-A model rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem.
+A model rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem; a `pcm` dispatch alone carries the ruling instead (what changed in how the project works, why, what it replaces) and `pcm` finds the files.
 
 Effort of a spawn whose definition sets none: `Medium` the default · `High` for an unknown cause or a design · `Low` for lookups and named commands · `XHigh` and `Max` only on the user's say.
 

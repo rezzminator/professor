@@ -22,7 +22,7 @@ The imagine pair is the `/imagine` command and the `imaginator` agent. Together 
 | Kind | command, `templates/global/commands/imagine.md` | agent, `templates/global/agents/imaginator.md` |
 | Entry | `/imagine [work]`, or asks like "go nuts" and "impress me"; with no argument, the work in hand | dispatched by `/imagine` only |
 | Model, effort | the chat's own | `sonnet`, `xhigh` |
-| Owns | the brief, the dispatch, the look, the raise rounds, delivery | the build, its checkpoint, its publish, the law of the work |
+| Owns | the brief, the dispatch, the look, the findings, delivery | the build, its checkpoint, its publish, the law of the work |
 | Returns | the work, how to see it, what was verified | `BUILT`, `PARTIAL` or `BLOCKED`, how to see it, what was verified and on what |
 
 ## The flow
@@ -57,7 +57,7 @@ The builder's return is a claim: the work on disk is what the chat reads. `BLOCK
 
 ## Look and raise
 
-The chat meets the finished work once as its receiver does, on its real surface, and sends the weakest findings back to the same builder. Rounds end when a whole look finds only polish. A stand-in surface proves a code path and is reported unverified, never as the control working. Questions the user asks during the run are answered, never acted on as orders.
+The chat meets the finished work once as its receiver does, on its real surface; what that look finds and the builder's `NEXT` list go to the user as findings. A further pass runs only on the user's word: one raise to the same builder, on the list the user ruled. A stand-in surface proves a code path and is reported unverified, never as the control working. Questions the user asks during the run are answered, never acted on as orders.
 
 ## Deliver
 
@@ -78,6 +78,21 @@ The agent is the one maker. Its prompt carries the family's law in five parts:
 | Live and visual work | the target proof (an `Artifact` that is absent or denied ends the run as `BLOCKED`, never a local file in its place), the limits, the traps met before, the browser look, publishing |
 
 Its run is bounded by a checkpoint: `CHECKPOINT.md` in the build directory is updated at every milestone and before every compaction, and a resumed or raised build starts from it, never from a fresh read of the brief. The agent's own first move after loading `ultimate` is to read the brief once and go into the material under the Depth rule.
+
+### Three counted passes
+
+The imaginator makes the work in three counted passes and returns once.
+
+- Pass 1 builds the imagined work whole: every part present and working before any part is raised.
+- Passes 2 and 3 each open with one look at the whole work as the harshest expert, list what that look raises, weakest first, and close when the list is done and one look confirms it.
+- A fix to what a pass itself broke belongs to that pass; anything else found mid-pass goes on the next pass's list, and after pass 3 into the return's `NEXT` line, which names what a fourth pass would raise.
+- A pass whose opening look lists nothing ends the passes.
+- A raise from the parent is one more pass, on the parent's list alone.
+- The pass in hand is the first line of `CHECKPOINT.md` (`pass {n} of 3`), so the count survives a compaction.
+
+Why a count: under the earlier stop rule ("stop when only polish is left") the agent judged its own stopping point. On 2026-12-13 three runs lasted 5.4 to 7 hours before the owner called them back, and a run's first return came after 3.7 to 5.4 hours. The owner ruled out any clock or time budget and fixed the count instead: the ultimate result first, then two improvements.
+
+Open item: the count of three rests on no bench run.
 
 ## Why the family is three pieces
 

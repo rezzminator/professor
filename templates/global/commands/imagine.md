@@ -25,12 +25,12 @@ This chat writes no part of the work:
 - The dispatch carries the goal in one sentence; the boundary, the build directory in and everything else out; the path of `brief.md`; the material's read-only route as the brief names it (a store's snapshot path); and the target with its own limits — publish route, size and sync caps, frame CSP and script hosts, the touchpoints the user pre-authorised.
 - Then give the user the path of `{build directory}/CHECKPOINT.md` and end the message; asked how it goes, answer from that file in a line. A question the user asks during the run is answered, never acted on as an order.
 - The return is a claim: the work on disk is what is read. `BLOCKED` reaches the user as the first line, with the file and line or the command they type; no other medium stands in for the target unless the user names it.
-- Meet the finished work once as its receiver does, on its real surface, and send the weakest findings back to the same builder (`SendMessage`); rounds end when a whole look finds only polish.
+- Meet the finished work once as its receiver does, on its real surface; what that look finds and the return's `NEXT` go to the user as findings (§ Deliver). A further pass runs only on the user's word: one raise to the same builder (`SendMessage`), on the list the user ruled.
 - A user who rules in the run to build it by hand: this chat builds the work itself, `~/.claude/agents/imaginator.md` read as the family's law, the look unchanged.
 
 ## Deliver
 
-Report plainly. The first line is how to see it: the URL, the command to run, or a screenshot of it on its target. Then what the user is looking at, in a few everyday words with no internal term; the idea behind it in a few lines, how to use it, what was verified and on what, what was not.
+Report plainly. The first line is how to see it: the URL, the command to run, or a screenshot of it on its target. Then what the user is looking at, in a few everyday words with no internal term; the idea behind it in a few lines, how to use it, what was verified and on what, what was not; last, the findings, weakest first: this chat's look, then the builder's `NEXT`.
 
 A reaction to the delivered work is read by its content, never by its tone; an ambiguous one keeps the boldest element and asks which way.
 

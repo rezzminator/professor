@@ -16,6 +16,7 @@ Each `releases/vX.Y.Z.md` is written for the adopter updating onto it. Its secti
 
 ## Releases
 
+- [v0.100.0](releases/v0.100.0.md) — pfm accounts ranks accounts by limit left, god-speed ships as a default plugin, and /pfm:init sets projects up through pcm
 - [v0.99.0](releases/v0.99.0.md) — /secret keeps typed values from the model, /design:ui-runbook, live chat experiments
 - [v0.98.1](releases/v0.98.1.md) — every plugin log row names the plugin version that wrote it, and the statusline never shows a zero context
 - [v0.98.0](releases/v0.98.0.md) — the /pfm chat menu; /exit keeps your shell; tool-visibility-controller and rule-control retired into the professor plugin; a plugin reload no longer rings Herdr; a low-disk alarm in the status line

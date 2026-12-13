@@ -29,6 +29,8 @@ const (
 	sevenDayKey      = "seven_day"
 	sevenDayOpusKey  = "seven_day_opus"
 	sevenDayFableKey = "seven_day_fable"
+	// FableWindowLabel names the weekly Fable window wherever a window is shown.
+	FableWindowLabel = "7d-fable"
 )
 
 // Options is the complete, jail-replaceable hook environment.
@@ -118,7 +120,7 @@ type NamedWindow struct {
 var knownWindowDescriptors = []WindowDescriptor{
 	{Key: fiveHourKey, Label: "5h", Known: true},
 	{Key: sevenDayKey, Label: "7d", Known: true},
-	{Key: sevenDayFableKey, Label: "7d-fable", Known: true},
+	{Key: sevenDayFableKey, Label: FableWindowLabel, Known: true},
 }
 
 // AllWindows returns canonical windows, including absent ones, so renderers

@@ -348,8 +348,8 @@ func ResolveEnv(request Request) (Env, error) {
 }
 
 // ComposeFleet classifies, merges and sorts one view's rows from the loaded
-// data and the live snapshot. It never writes. Capped data whose live rows
-// claim a chat composes through ComposeNative, which re-reads around them.
+// data and the live snapshot. It never writes. Default data whose live rows
+// claim a chat composes through ComposeNative, which recounts around them.
 func ComposeFleet(
 	env Env,
 	view compose.View,

@@ -13,6 +13,7 @@ const (
 	ArgumentCache   = "--cache"
 	ArgumentNew     = "--new"
 	ArgumentHide    = "--hide"
+	ArgumentForce   = "--force"
 	ArgumentThen    = "--then"
 	ArgumentSocket  = "--sock"
 	ArgumentPane    = "--pane"
@@ -66,7 +67,7 @@ func NormalizeArguments(args []string) []string {
 // followed by a value.
 var argumentFlags = map[string]bool{
 	"account": true, "model": true, "effort": true, "cache": true, "then": true, "sock": true, "pane": true,
-	"new": false, "hide": false,
+	"new": false, "hide": false, "force": false,
 }
 
 // splitArgumentSpellings rewrites `--name=value`, `name=value` and a bare
@@ -97,7 +98,7 @@ func splitArgumentSpellings(args []string) []string {
 // WorkerArguments carries the validated CLI values to a backend-specific request.
 type WorkerArguments struct {
 	Account, Cache, Socket, Pane, Then, Model, Effort string
-	New, Hide                                         bool
+	New, Hide, Force                                  bool
 }
 
 // ParseWorkerArguments decodes values after the CLI's product validation.
@@ -118,6 +119,8 @@ func ParseWorkerArguments(args []string) (WorkerArguments, error) {
 			parsed.New = true
 		case ArgumentHide:
 			parsed.Hide = true
+		case ArgumentForce:
+			parsed.Force = true
 		default:
 			if dest, ok := values[args[index]]; ok {
 				if index+1 >= len(args) {

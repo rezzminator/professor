@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -184,5 +185,47 @@ func TestStatuslineFallbackKeepsItsWindowsBesideASkippedSnapshotFile(t *testing.
 		limits[0].Windows[1].UsedPct != 47 || !limits[0].ConfirmedAt.Equal(confirmed) ||
 		limits[0].Status != "statusline quota partly unreadable" {
 		t.Fatalf("limits = %#v, want the 31/47 windows confirmed at %s", limits, confirmed)
+	}
+}
+
+// An offline sampler (paths.EnvUsageOffline, or the cache-only ranking the
+// prompt hook runs) answers a stale cache record from the cache alone: an
+// expired access token beside it sends no credential probe, since no request
+// would follow it.
+func TestOfflineStaleCacheSendsNoCredentialProbe(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(paths.EnvHome, home)
+	configDir := filepath.Join(home, ".claude2")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	credential := `{"claudeAiOauth":{"accessToken":"token","expiresAt":` +
+		strconv.FormatInt(now.Add(-time.Hour).UnixMilli(), 10) + `}}`
+	if err := os.WriteFile(usagehook.CredentialPath(configDir), []byte(credential), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fetched, used := now.Add(-30*time.Minute), 42.0 // past the TTL, inside the stale horizon
+	record := usagehook.CacheRecord{
+		Usage: usagehook.Usage{FiveHour: usagehook.Window{
+			Utilization: &used, ResetsAt: now.Add(2 * time.Hour).Format(time.RFC3339),
+		}},
+		ConfigDir: configDir, FetchedAt: &fetched,
+	}
+	if err := usagehook.WriteCacheRecord(usagehook.CachePath(usagehook.DefaultCacheDir(), 2), record); err != nil {
+		t.Fatal(err)
+	}
+	sampler := NewLimitsSampler(
+		[]LimitAccount{{ID: 2, Engine: pfmengine.Claude, Label: "account 2", ConfigDir: configDir}},
+	)
+	sampler.Now, sampler.Offline = func() time.Time { return now }, true
+	sampler.Ack = func(context.Context, LimitAccount) error {
+		t.Error("credential probe must not run offline: no request follows it")
+		return nil
+	}
+	limits, _ := sampler.Sample(context.Background())
+	if len(limits) != 1 || len(limits[0].Windows) != 1 || limits[0].Windows[0].UsedPct != 42 ||
+		!limits[0].ConfirmedAt.Equal(fetched) {
+		t.Fatalf("limits = %#v, want the cached 42%% 5h window confirmed at %s", limits, fetched)
 	}
 }

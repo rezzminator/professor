@@ -658,6 +658,11 @@ checks_templates_worktree_script() {
   else
     fail_step "worktree.sh lifecycle regression FAILED — dirty removal, prune registration, provisioning failure handling, land or the header/case verb agreement broke (see output)"
   fi
+  if bash "$REPO_ROOT/scripts/test-alloc-ports.sh"; then
+    ok "alloc-ports.sh allocates past lsof's network-mount warning, skips a listened port and stops on a real lsof failure"
+  else
+    fail_step "alloc-ports.sh regression FAILED — host occupancy through lsof broke (see output)"
+  fi
   if bash "$REPO_ROOT/scripts/test-worktree-local.sh"; then
     ok "this repo's worktree.sh populates plugins, lands only a fast-forward of develop, and keeps plugin work on remove"
   else

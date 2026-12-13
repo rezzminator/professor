@@ -29,6 +29,7 @@ func TestNormalizeArgumentsSpellings(t *testing.T) {
 		{args: []string{"model", "opus", "--effort=high", "account=2", "new", "cache=on"}, want: []string{"--model", "opus", "--effort", "high", "--account", "2", "--new", "--cache", "1h"}},
 		{args: []string{"--then", "effort=high", "Model=sonnet"}, want: []string{"--then", "effort=high", "--model", "sonnet"}},
 		{args: []string{"2"}, want: []string{"2"}},
+		{args: []string{"force", "--new"}, want: []string{"--force", "--new"}},
 	} {
 		t.Run(strings.Join(test.args, " "), func(t *testing.T) {
 			got := NormalizeArguments(test.args)

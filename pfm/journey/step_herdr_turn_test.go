@@ -45,7 +45,7 @@ func herdrTurn(c *harness.Ctx, s State) State {
 
 // reloadTypedDrawn is reloadTyped, then the reloaded chat's status line drawn under its box.
 func reloadTypedDrawn(c *harness.Ctx, s State) State {
-	s = reloadTyped(c, s)
+	s = reloadTyped(c, s, "/pfm:reload", reloadScheduled)
 	requireStatusRow(c, s)
 	return s
 }

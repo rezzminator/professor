@@ -22,6 +22,8 @@
 // herdr_settings.go: pfm's shipped Herdr settings, herdr.settings over them, each added where config.toml lacks it.
 // herdr_config_insert.go: the one door adding keys to a Herdr config.toml as text, every other byte kept.
 // themes_unowned.go: shipped themes install left alone as the user's, and the stale copies it adopts instead.
+// skill_sources_claude.go: a source-fetched skill withheld from a Claude config dir whose installed and enabled plugin carries its name.
+// vscode_account.go: VS Code's CLAUDE_CONFIG_DIR kept on the best account, by install and on every prompt.
 // vscode_presence.go: the VS Code product roots present on the host, and the window-reload line install --vscode ends on.
 package installer
 
@@ -280,6 +282,14 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.deferFailure(installer.wireGlobalCommands())
 	installer.deferFailure(installer.wireGlobalRules())
 	installer.deferFailure(installer.retireDeadRegistryLinks())
+	// A failed plugin install is reported at once and fails the run only
+	// after every later step has landed. It runs before engine-sync global,
+	// which builds the plugin agents' Codex and OpenCode twins from the plugin
+	// copies this step refreshes, and before the global skills, which withhold
+	// a source-fetched skill from a Claude dir by the plugin state this step
+	// leaves, so one install converges.
+	installer.deferFailure(installer.retireClaudePlugins())
+	installer.deferFailure(installer.ensureClaudePlugins(ctx))
 	installer.deferFailure(installer.wireGlobalSkills())
 	installer.deferFailure(installer.retireStaleLinkStages())
 	// The periodic name-sync has one job and two schedulers: systemd units or
@@ -287,12 +297,6 @@ func (installer *engine) install(ctx context.Context) error {
 	// scheduler's files would leave an operator with a ~/.config/systemd/user
 	// full of units nothing will ever read.
 	installer.options.jobScheduler().wire(ctx, installer, systemdAssetChanged)
-	// A failed plugin install is reported at once and fails the run only
-	// after every later step has landed. It runs before engine-sync global,
-	// which builds the plugin agents' Codex and OpenCode twins from the plugin
-	// copies this step refreshes.
-	installer.deferFailure(installer.retireClaudePlugins())
-	installer.deferFailure(installer.ensureClaudePlugins(ctx))
 	// The global file first: engine-sync global unions its targets'
 	// capabilities with the flags, so a stale list would keep an opted-out
 	// agent linked, and without it engine-sync refuses to start beside the

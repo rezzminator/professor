@@ -45,8 +45,8 @@ func Run(
 	)
 	var all bool
 	var killed bool
-	flags.BoolVar(&all, "a", false, "include killed, background, and uncapped rows")
-	flags.BoolVar(&all, "all", false, "include killed, background, and uncapped rows")
+	flags.BoolVar(&all, "a", false, "include killed, background, and empty rows")
+	flags.BoolVar(&all, "all", false, "include killed, background, and empty rows")
 	flags.BoolVar(&killed, "K", false, "list the killed ledger")
 	flags.BoolVar(&killed, "killed", false, "list the killed ledger")
 	plain := flags.Bool("plain", false, "render a noninteractive list")

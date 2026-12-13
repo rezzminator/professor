@@ -109,7 +109,7 @@ func indexParkedChat(t *testing.T) (*store.Store, string) {
 	return database, predecessorPath
 }
 
-// composeParked runs the picker's own data path — the capped default load
+// composeParked runs the picker's own data path — the default load
 // or the full load, enriched with the live snapshot — and composes it.
 func composeParked(
 	t *testing.T,

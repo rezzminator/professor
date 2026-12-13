@@ -415,6 +415,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 				"cache-live-control@professor": true,
 				"forward-compaction@professor": true,
 				"auto-effort@professor":        true,
+				"god-speed@professor":          true,
 				"engine-sync@professor":        true,
 				"flights@professor":            true,
 				"professor@professor":          true,

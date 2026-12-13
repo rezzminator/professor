@@ -168,6 +168,10 @@ func TestParseRoundTripEveryKnob(t *testing.T) {
 				if parsed.SettingsEnv["ENABLE_TOOL_SEARCH"] != "true" {
 					t.Errorf("ENABLE_TOOL_SEARCH=%q, want true", parsed.SettingsEnv["ENABLE_TOOL_SEARCH"])
 				}
+			case "env.GOD_SPEED_COLOR":
+				if parsed.SettingsEnv["GOD_SPEED_COLOR"] != "claude" {
+					t.Errorf("GOD_SPEED_COLOR=%q, want claude", parsed.SettingsEnv["GOD_SPEED_COLOR"])
+				}
 			case "tui":
 				if parsed.Settings["tui"] != "fullscreen" {
 					t.Errorf("tui=%#v, want fullscreen", parsed.Settings["tui"])

@@ -38,3 +38,8 @@
 	url = https://github.com/rezzminator/flights.git
 	branch = develop
 	ignore = dirty
+[submodule "god-speed"]
+	path = plugins/god-speed
+	url = https://github.com/rezzminator/god-speed.git
+	branch = develop
+	ignore = dirty

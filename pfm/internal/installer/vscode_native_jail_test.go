@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -91,7 +92,9 @@ const vscodeStub = {
       if (section === 'workbench') {
         return {
           get: (key) => (key === 'colorTheme' ? colorTheme : undefined),
-          inspect: (key) => (key === 'colorCustomizations' ? { globalValue: colors } : undefined),
+          // A remote window's colours are its own Workspace layer, a local one's the Global layer.
+          inspect: (key) => (key !== 'colorCustomizations' ? undefined
+            : scenario.remoteName ? { globalValue: {}, workspaceValue: colors } : { globalValue: colors }),
           update: (key, value, target) => {
             if (key === 'colorCustomizations') {
               colors = value;
@@ -121,6 +124,12 @@ const vscodeStub = {
   },
   window: {
     state: { focused: scenario.unfocused !== true },
+    // The active window's integrated terminals: their shell pids, the roots of the process table
+    // the fake ps prints.
+    get terminals() {
+      return ((scenario.terminalPids || {})[activeWindow] || []).map((pid) => ({ processId: Promise.resolve(pid) }));
+    },
+    activeTerminal: undefined,
     onDidOpenTerminal: () => ({ dispose() {} }),
     registerTerminalProfileProvider: () => ({ dispose() {} }),
     showErrorMessage: (message) => { messages.push({ kind: 'error', message }); return Promise.resolve(); },
@@ -157,19 +166,23 @@ const context = {
 };
 let api = require(extensionPath).activate(context);
 const switchWindow = (name) => {
-  windows.set(activeWindow, { api, colorTheme, listeners });
+  windows.set(activeWindow, { api, colorTheme, colors, listeners });
   activeWindow = name;
   const prior = windows.get(name);
   colorTheme = prior ? prior.colorTheme : scenario.colorTheme;
+  colors = prior ? prior.colors : {};
   listeners = prior ? prior.listeners : [];
   if (prior) api = prior.api;
-  else {
-    for (const file of Object.keys(require.cache)) {
-      if (file.startsWith(path.dirname(extensionPath) + path.sep)) delete require.cache[file];
-    }
-    api = require(extensionPath).activate(context);
-  }
+  else activate();
 };
+// activate starts a fresh extension host for the active window, as a reload does: its settings stay.
+function activate() {
+  listeners = [];
+  for (const file of Object.keys(require.cache)) {
+    if (file.startsWith(path.dirname(extensionPath) + path.sep)) delete require.cache[file];
+  }
+  api = require(extensionPath).activate(context);
+}
 const hop = () => new Promise((resolve) => setImmediate(resolve));
 // A fired change reaches the extension's own listener, which queues its pick; the pick is idle
 // once no pfm run is in flight for a few event-loop turns in a row. A run in flight is waited
@@ -195,6 +208,7 @@ const calls = () => (fs.readFileSync(path.join(process.env.HOME, 'fake-pfm', 'ca
   for (const step of scenario.steps) {
     historyUnreadable = !!step.historyUnreadable;
     if (step.window) switchWindow(step.window);
+    if (step.reload) activate();
     if (step.recordBody !== undefined) fs.writeFileSync(path.join(stateDir, 'vscode-native.json'), step.recordBody);
     if (step.allowUpdate) scenario.refuseUpdate = false;
     if (step.contract) fs.writeFileSync(path.join(stateDir, 'current.json'), JSON.stringify(step.contract));
@@ -218,6 +232,7 @@ const calls = () => (fs.readFileSync(path.join(process.env.HOME, 'fake-pfm', 'ca
     out.push({
       step: step.name, colorTheme, updates: JSON.parse(JSON.stringify(updates)), calls: calls(),
       messages: [...messages], record: valid ? scoped : null, recordRaw,
+      colors: JSON.parse(JSON.stringify(colors)), ack: readJSON(path.join(stateDir, 'vscode-ack.json')),
     });
   }
   process.stdout.write(JSON.stringify(out));
@@ -234,6 +249,8 @@ type nativeStep struct {
 	RecordBody        *string        `json:"recordBody,omitempty"`
 	AllowUpdate       bool           `json:"allowUpdate,omitempty"`
 	HistoryUnreadable bool           `json:"historyUnreadable,omitempty"`
+	// Reload restarts the window's extension host, its settings kept.
+	Reload bool `json:"reload,omitempty"`
 }
 
 type nativeScenario struct {
@@ -241,14 +258,18 @@ type nativeScenario struct {
 	RemoteName string `json:"remoteName,omitempty"`
 	// ExtensionKind is where the extension host runs (1 UI, 2 Workspace:
 	// vscode.ExtensionKind), 0 left unset.
-	ExtensionKind  int          `json:"extensionKind,omitempty"`
-	NoPfm          bool         `json:"-"`
-	Unfocused      bool         `json:"unfocused,omitempty"`
-	RefuseUpdate   bool         `json:"refuseUpdate,omitempty"`
-	FireOnUpdate   bool         `json:"fireOnUpdate,omitempty"`
-	MoveContractTo string       `json:"moveContractTo,omitempty"`
-	StateMissing   bool         `json:"-"`
-	Steps          []nativeStep `json:"steps"`
+	ExtensionKind  int    `json:"extensionKind,omitempty"`
+	NoPfm          bool   `json:"-"`
+	Unfocused      bool   `json:"unfocused,omitempty"`
+	RefuseUpdate   bool   `json:"refuseUpdate,omitempty"`
+	FireOnUpdate   bool   `json:"fireOnUpdate,omitempty"`
+	MoveContractTo string `json:"moveContractTo,omitempty"`
+	StateMissing   bool   `json:"-"`
+	// TerminalPids are each window's integrated terminal shell pids; ProcessTable is what the fake
+	// ps on PATH prints for `ps -A -ww -o pid=,ppid=,args=`.
+	TerminalPids map[string][]int `json:"terminalPids,omitempty"`
+	ProcessTable string           `json:"-"`
+	Steps        []nativeStep     `json:"steps"`
 }
 
 type nativeSnapshot struct {
@@ -269,6 +290,16 @@ type nativeSnapshot struct {
 		Palette string  `json:"palette"`
 		ID      *string `json:"id"`
 	} `json:"record"`
+	// Colors is the window's colorCustomizations, Ack the vscode-ack.json every window shares.
+	Colors map[string]string `json:"colors"`
+	Ack    *struct {
+		Generation int `json:"generation"`
+		Chrome     map[string]struct {
+			Generation int      `json:"generation"`
+			Keys       []string `json:"keys"`
+			Error      string   `json:"error"`
+		} `json:"chrome"`
+	} `json:"ack"`
 }
 
 // nativeIndex is the themes/index.json pfm install writes beside the
@@ -297,6 +328,10 @@ func pick(id string) *string { return &id }
 // runVSCodeNative copies the embedded extension beside an index, puts a fake
 // pfm at ~/.local/bin/pfm — `theme use {value}` logs its arguments and, like
 // the real one, writes a contract naming that palette at the next generation,
+// terminal background #202020, picked by the scope of the vscode-pick.json
+// naming that value, which it consumes; `theme use {value} --herdr-session
+// {name}` keeps the contract's palette and adds the picking scope's windows
+// entry, {name} and {value} at terminal background #404040 —
 // or fails with useStderr when useExit is not zero — and walks scenario.
 // With StateMissing the state dir does not exist yet; with NoPfm the host
 // has no ~/.local/bin/pfm.
@@ -324,9 +359,17 @@ func runVSCodeNative(t *testing.T, scenario nativeScenario, useExit int, useStde
 printf '%%s\n' "$*" >> "$HOME/fake-pfm/calls.log"
 if [ "$1 $2" != "theme use" ]; then echo "fake pfm: unexpected arguments: $*" >&2; exit 64; fi
 if [ %d -ne 0 ]; then cat "$HOME/fake-pfm/use.err" >&2; exit %d; fi
-generation=$(( $(sed -n 's/.*"generation": *\([0-9]*\).*/\1/p' %q/current.json) + 1 ))
-printf '{"enabled": true, "generation": %%d, "palette": "%%s", "colors": {}, "chrome": {}}\n' "$generation" "$3" > %q/current.json
-`, useExit, useExit, stateDir, stateDir)
+generation=$(( $(sed -n 's/.*"generation": *\([0-9]*\).*/\1/p' %[3]q/current.json) + 1 ))
+scope=
+if grep -q "\"value\": \"$3\"" %[3]q/vscode-pick.json 2>/dev/null; then scope=$(sed -n 's/.*"scope": *"\([^"]*\)".*/\1/p' %[3]q/vscode-pick.json); fi
+rm -f %[3]q/vscode-pick.json
+if [ "$4" = "--herdr-session" ]; then
+  shared=$(grep -o '"palette": *"[^"]*"' %[3]q/current.json | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')
+  printf '{"enabled": true, "generation": %%d, "palette": "%%s", "pick": "%%s", "colors": {"terminal.background": "#202020"}, "chrome": {}, "windows": {"%%s": {"herdrSession": "%%s", "palette": "%%s", "colors": {"terminal.background": "#404040"}, "chrome": {}}}}\n' "$generation" "$shared" "$scope" "$scope" "$5" "$3" > %[3]q/current.json
+  exit 0
+fi
+printf '{"enabled": true, "generation": %%d, "palette": "%%s", "pick": "%%s", "colors": {"terminal.background": "#202020"}, "chrome": {}}\n' "$generation" "$3" "$scope" > %[3]q/current.json
+`, useExit, useExit, stateDir)
 	bin := filepath.Join(home, ".local", "bin")
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatalf("mkdir fake pfm bin %s: %v", bin, err)
@@ -344,8 +387,18 @@ printf '{"enabled": true, "generation": %%d, "palette": "%%s", "colors": {}, "ch
 	if err := os.WriteFile(driver, []byte(vscodeNativeDriverJS), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	fakeBin := filepath.Join(home, "fake-ps")
+	writeFixture(t, filepath.Join(fakeBin, "table"), scenario.ProcessTable)
+	psScript := `#!/bin/sh
+if [ "$*" != "-A -ww -o pid=,ppid=,args=" ]; then echo "fake ps: unexpected arguments: $*" >&2; exit 64; fi
+cat "$HOME/fake-ps/table"
+`
+	if err := testjail.WriteExecutable(filepath.Join(fakeBin, "ps"), []byte(psScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	command := exec.Command(node, driver, filepath.Join(extension, "extension.js"), stateDir)
-	command.Env = append(os.Environ(), "HOME="+home, "PFM_NATIVE_SCENARIO="+string(encoded))
+	command.Env = append(os.Environ(), "HOME="+home, "PFM_NATIVE_SCENARIO="+string(encoded),
+		"PATH="+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	output, err := command.Output()
 	if err != nil {
 		var stderr []byte
@@ -395,12 +448,29 @@ func TestNativeHistoryFailurePreservesEvidenceAndRecovers(t *testing.T) {
 	}
 }
 
+// TestNativeRemoteWorkspacesFollowIndependently: each Remote-SSH workspace
+// keeps its own Color Theme and colours; a Professor theme picked in one
+// repaints that window alone, a contract change from anywhere else every window.
+// The first window's terminal runs a herdr client on the default session, so
+// its pick is devbox-wide; once the second window's terminal runs one on a
+// named session, its pick is that session's and paints its windows entry.
 func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 	t.Parallel()
+	cliContract := nativeContract(5, "custom:lagoon")
+	cliContract["colors"] = map[string]string{"terminal.background": "#303030"}
 	for _, order := range [][]string{{"A", "B"}, {"B", "A"}} {
 		a, b := order[0], order[1]
 		steps := runVSCodeNative(t, nativeScenario{
 			ColorTheme: "Sonar", RemoteName: "ssh-remote", ExtensionKind: 2,
+			TerminalPids: map[string][]int{a: {5000}, b: {4242}},
+			// The bare herdr's pid is past Linux's pid_max: no real /proc entry can lend it a HERDR_SESSION.
+			ProcessTable: `    1     0 /sbin/init
+ 4242     1 -zsh
+ 4300  4242 /usr/local/bin/herdr --session review
+ 5000     1 -zsh
+9999999  5000 herdr
+ 5200     1 herdr server
+`,
 			FireOnUpdate: true, Steps: []nativeStep{
 				{Name: "seed-first", Window: a, Contract: nativeContract(1, "custom:lagoon")},
 				{Name: "seed-second", Window: b},
@@ -409,7 +479,15 @@ func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 				{Name: "override", Pick: pick("Sonar")},
 				{Name: "resync", Contract: nativeContract(3, "custom:ultrafunk")},
 				{Name: "pick-first", Window: a, Pick: pick("professor-lagoon")},
-				{Name: "pick-follow-second", Window: b},
+				{Name: "pick-paint-first", Window: a},
+				{Name: "pick-skip-second", Window: b},
+				{Name: "pick-skip-second-reloaded", Window: b, Reload: true},
+				{Name: "cli-first", Window: a, Contract: cliContract},
+				{Name: "cli-second", Window: b},
+				{Name: "session-pick-shared-second", Window: b, Pick: pick("professor-lagoon")},
+				{Name: "session-pick-second", Window: b, Pick: pick("professor-ultrafunk")},
+				{Name: "session-paint-second", Window: b},
+				{Name: "session-skip-first", Window: a},
 			},
 		}, 0, "")
 		if len(steps[0].Updates) != 0 || len(steps[1].Updates) != 0 {
@@ -423,14 +501,82 @@ func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 		if steps[5].ColorTheme != "Sonar" || len(steps[5].Updates) != 2 {
 			t.Errorf("same-palette resync overwrote deliberate override: %+v", steps[5])
 		}
-		last := steps[7]
-		if last.ColorTheme != "professor-lagoon" || len(last.Updates) != 3 ||
-			!slices.Equal(last.Calls, []string{"theme use custom:lagoon"}) {
-			t.Errorf("a pick must not certify another workspace or feed back: %+v", last)
+		picked := map[string]string{"terminal.background": "#202020"}
+		paint := steps[7]
+		if paint.ColorTheme != "professor-lagoon" || len(paint.Updates) != 2 ||
+			!reflect.DeepEqual(paint.Colors, picked) ||
+			!slices.Equal(paint.Calls, []string{"theme use custom:lagoon"}) {
+			t.Errorf("order %v: the picking window takes its pick's colours, run once: %+v", order, paint)
+		}
+		// The other window keeps its own Color Theme and colours, now and after a reload, and still
+		// acknowledges the pick's generation, so pfm theme reads in sync.
+		own := map[string]string{"terminal.background": "#101010"}
+		for _, skip := range steps[8:10] {
+			entry := skip.Ack.Chrome["vscode-remote://ssh-remote+fixture/"+b]
+			if skip.ColorTheme != "Sonar" || len(skip.Updates) != 2 || !reflect.DeepEqual(skip.Colors, own) ||
+				recordPalette(skip) != "custom:ultrafunk" || skip.Ack.Generation != 4 || entry.Generation != 4 ||
+				entry.Error != "" || len(entry.Keys) != 0 {
+				t.Errorf("order %v: %s: another window's pick repainted this one or went unacknowledged: %+v",
+					order, skip.Step, skip)
+			}
+		}
+		// A command-line change is every window's.
+		cli := map[string]string{"terminal.background": "#303030"}
+		if first := steps[10]; first.ColorTheme != "professor-lagoon" || !reflect.DeepEqual(first.Colors, cli) {
+			t.Errorf("order %v: the picking window must follow the command line: %+v", order, first)
+		}
+		last := steps[11]
+		if last.ColorTheme != "professor-lagoon" || len(last.Updates) != 3 || !reflect.DeepEqual(last.Colors, cli) {
+			t.Errorf("order %v: the other window must follow the command line: %+v", order, last)
 		}
 		for _, update := range last.Updates {
 			if update.Target != 2 {
 				t.Errorf("remote native write used non-Workspace target: %+v", update)
+			}
+		}
+		// A window on a named Herdr session picks for that session and paints its own entry; the
+		// other window keeps the command line's colours.
+		calls := []string{
+			"theme use custom:lagoon", "theme use custom:lagoon --herdr-session review",
+			"theme use custom:ultrafunk --herdr-session review",
+		}
+		session := map[string]string{"terminal.background": "#404040"}
+		// The shared palette picked on a session with no theme of its own is still that session's pick.
+		if shared := steps[12]; !slices.Equal(shared.Calls, calls[:2]) || shared.ColorTheme != "professor-lagoon" {
+			t.Errorf("order %v: %s: calls %q theme %s; want calls %q theme professor-lagoon",
+				order, shared.Step, shared.Calls, shared.ColorTheme, calls[:2])
+		}
+		for _, want := range []struct {
+			step   nativeSnapshot
+			theme  string
+			colors map[string]string
+			status string
+		}{
+			{steps[13], "professor-ultrafunk", cli, "Professor: Professor · Ultrafunk on this window and Herdr session review"},
+			{steps[14], "professor-ultrafunk", session, ""},
+			{steps[15], "professor-lagoon", cli, ""},
+		} {
+			status := ""
+			for _, message := range want.step.Messages {
+				if message.Kind == "status" {
+					status = message.Message
+				}
+			}
+			if !slices.Equal(want.step.Calls, calls) || want.step.ColorTheme != want.theme ||
+				!reflect.DeepEqual(want.step.Colors, want.colors) || (want.status != "" && status != want.status) {
+				t.Errorf(
+					"order %v: %s: calls %q theme %s colors %v status %q; want calls %q theme %s colors %v status %q",
+					order,
+					want.step.Step,
+					want.step.Calls,
+					want.step.ColorTheme,
+					want.step.Colors,
+					status,
+					calls,
+					want.theme,
+					want.colors,
+					want.status,
+				)
 			}
 		}
 	}

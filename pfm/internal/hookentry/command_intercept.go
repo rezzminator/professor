@@ -198,6 +198,9 @@ func reloadAskedSettings(words []string) []string {
 	if parsed.Hide {
 		settings = append(settings, "old conversation hidden")
 	}
+	if parsed.Force {
+		settings = append(settings, "running work stopped")
+	}
 	if parsed.Then != "" {
 		settings = append(settings, fmt.Sprintf("then %q", parsed.Then))
 	}

@@ -168,9 +168,10 @@ func (reloadTargetTmux) Display(context.Context, string, string, string) error {
 func (reloadTargetTmux) KillPane(context.Context, string, string) error        { return nil }
 
 func TestReloadUsageIsCanonical(t *testing.T) {
-	if reload.Usage != `usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--then "prompt"] [--sock socket]
+	if reload.Usage != `usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then "prompt"] [--sock socket]
        with no --sock, the calling chat's own pane is detected automatically;
-       --hide (with --new) hides the conversation left behind from the picker` {
+       --hide (with --new) hides the conversation left behind from the picker;
+       --force reboots over running sub-agents and background shells, stopping them` {
 		t.Fatalf("reload usage=%q", reload.Usage)
 	}
 }

@@ -51,6 +51,11 @@ func TestRunCommandInterceptReload(t *testing.T) {
 				reset + "\n" + restarts + "\n" + logLine,
 		},
 		{
+			name: "force is passed through and named back", prompt: "/pfm:reload --force",
+			frontOutput: frontLine + "\n", frontWanted: true, wantArgs: []string{"--force"},
+			wantReason: green + bold + "↻ Reloading — running work stopped" + reset + "\n" + restarts + "\n" + logLine,
+		},
+		{
 			name: "backslash inside double quotes stays as the shell keeps it", prompt: `/pfm:reload --then "C:\dir \"x\" a\\b"`,
 			frontOutput: frontLine + "\n", frontWanted: true, wantArgs: []string{"--then", `C:\dir "x" a\b`},
 			wantReason: green + bold + `↻ Reloading — then "C:\\dir \"x\" a\\b"` + reset + "\n" + restarts + "\n" + logLine,

@@ -339,15 +339,16 @@ func TestCachedFirstPaintWhileIndexRefreshIsSlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cached.Snapshot.Rows) != 31 ||
+	// Every seeded chat plus the new row: the default view lists them all.
+	if len(cached.Snapshot.Rows) != rows+1 ||
 		cached.Snapshot.KilledCount != 0 ||
-		cached.Snapshot.SuppressedCount != rows-30 {
+		cached.Snapshot.SuppressedCount != 0 {
 		t.Fatalf(
-			"cached snapshot rows/killed/empty=%d/%d/%d, want 31/0/%d",
+			"cached snapshot rows/killed/empty=%d/%d/%d, want %d/0/0",
 			len(cached.Snapshot.Rows),
 			cached.Snapshot.KilledCount,
 			cached.Snapshot.SuppressedCount,
-			rows-30,
+			rows+1,
 		)
 	}
 	model := ui.NewModel(cached.Snapshot)

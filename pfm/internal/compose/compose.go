@@ -102,8 +102,6 @@ func Compose(input Input) Output {
 		}
 	}
 
-	claudeResume := make([]Row, 0)
-	claudeEligible := 0
 	for index := range input.Transcripts {
 		transcript := input.Transcripts[index]
 		if _, live := current.liveTranscripts[transcript.UUID]; live {
@@ -112,34 +110,10 @@ func Compose(input Input) Output {
 		row := current.transcriptRow(transcript, ResumeClaude)
 		row = current.applyKill(row, pfmengine.Claude)
 		countOmitted(row, resumeKilled, resumeSuppressed)
-		if input.Options.View == DefaultView {
-			if defaultEligible(row) {
-				claudeEligible++
-				claudeResume = insertTopRow(
-					claudeResume,
-					row,
-					ClaudeResumeCap,
-				)
-			}
-		} else {
-			claudeResume = append(claudeResume, row)
-		}
-	}
-	if input.Options.View == DefaultView {
-		if claudeEligible > ClaudeResumeCap {
-			*resumeSuppressed += claudeEligible - ClaudeResumeCap
-		}
-		for index := range claudeResume {
-			row := claudeResume[index]
+		if visibleInView(row, input.Options.View) {
 			output.Rows = append(output.Rows, current.finalize(row))
 		}
-	} else {
-		output.Rows = append(
-			output.Rows,
-			current.selectResumeRows(claudeResume, ClaudeResumeCap, resumeSuppressed)...)
 	}
-	codexResume := make([]Row, 0)
-	codexEligible := 0
 	for index := range current.codexLineages {
 		lineage := current.codexLineages[index]
 		if _, live := current.liveRollouts[lineage.RootID]; live {
@@ -148,35 +122,10 @@ func Compose(input Input) Output {
 		row := current.rolloutRow(lineage.Newest, ResumeCodex)
 		row = current.applyKill(row, pfmengine.Codex)
 		countOmitted(row, resumeKilled, resumeSuppressed)
-		if input.Options.View == DefaultView {
-			if defaultEligible(row) {
-				codexEligible++
-				codexResume = insertTopRow(
-					codexResume,
-					row,
-					CodexResumeCap,
-				)
-			}
-		} else {
-			codexResume = append(codexResume, row)
-		}
-	}
-	if input.Options.View == DefaultView {
-		if codexEligible > CodexResumeCap {
-			*resumeSuppressed += codexEligible - CodexResumeCap
-		}
-		for index := range codexResume {
-			row := codexResume[index]
+		if visibleInView(row, input.Options.View) {
 			output.Rows = append(output.Rows, current.finalize(row))
 		}
-	} else {
-		output.Rows = append(
-			output.Rows,
-			current.selectResumeRows(codexResume, CodexResumeCap, resumeSuppressed)...)
 	}
-
-	openCodeResume := make([]Row, 0)
-	openCodeEligible := 0
 	for index := range input.OpenCodeSessions {
 		session := input.OpenCodeSessions[index]
 		// Subagent children and archived sessions never earn rows: a child is
@@ -193,32 +142,9 @@ func Compose(input Input) Output {
 		row := current.openCodeSessionRow(session)
 		row = current.applyKill(row, EngineForKind(row.Kind))
 		countOmitted(row, &output.KilledCount, &output.SuppressedCount)
-		if input.Options.View == DefaultView {
-			if defaultEligible(row) {
-				openCodeEligible++
-				openCodeResume = insertTopRow(openCodeResume, row, openCodeResumeCap)
-			}
-		} else {
-			openCodeResume = append(openCodeResume, row)
-		}
-	}
-	if input.Options.View == DefaultView {
-		if openCodeEligible > openCodeResumeCap {
-			output.SuppressedCount += openCodeEligible - openCodeResumeCap
-		}
-		for index := range openCodeResume {
-			row := openCodeResume[index]
+		if visibleInView(row, input.Options.View) {
 			output.Rows = append(output.Rows, current.finalize(row))
 		}
-	} else {
-		output.Rows = append(
-			output.Rows,
-			current.selectResumeRows(
-				openCodeResume,
-				openCodeResumeCap,
-				&output.SuppressedCount,
-			)...,
-		)
 	}
 
 	output.liveClaims = store.LiveClaims{Transcripts: current.liveTranscripts, Rollouts: current.liveRollouts}
@@ -1035,41 +961,6 @@ func killMatchesID(
 	return killed.BaselinePrompts == nil || promptCount <= *killed.BaselinePrompts
 }
 
-func (current *composer) selectResumeRows(
-	rows []Row,
-	capacity int,
-	suppressedCount *int,
-) []Row {
-	switch current.input.Options.View {
-	case AllView:
-		selected := make([]Row, 0, len(rows))
-		for index := range rows {
-			row := rows[index]
-			selected = append(selected, current.finalize(row))
-		}
-		defaultRows := defaultEligibleCount(rows)
-		if defaultRows > capacity {
-			*suppressedCount += defaultRows - capacity
-		}
-		return selected
-	case KilledView:
-		selected := make([]Row, 0)
-		for index := range rows {
-			row := rows[index]
-			if row.Killed {
-				selected = append(selected, current.finalize(row))
-			}
-		}
-		defaultRows := defaultEligibleCount(rows)
-		if defaultRows > capacity {
-			*suppressedCount += defaultRows - capacity
-		}
-		return selected
-	default:
-		panic("default resume rows are selected while scanning")
-	}
-}
-
 func countOmitted(row Row, killedCount, suppressedCount *int) {
 	if row.Killed {
 		*killedCount++
@@ -1218,22 +1109,6 @@ func rowComesBefore(left, right Row) bool {
 		return left.Socket < right.Socket
 	}
 	return left.Kind < right.Kind
-}
-
-func insertTopRow(rows []Row, row Row, capacity int) []Row {
-	insert := sort.Search(len(rows), func(position int) bool {
-		return rowComesBefore(row, rows[position])
-	})
-	if insert >= capacity {
-		return rows
-	}
-	rows = append(rows, Row{})
-	copy(rows[insert+1:], rows[insert:])
-	rows[insert] = row
-	if len(rows) > capacity {
-		rows = rows[:capacity]
-	}
-	return rows
 }
 
 func cleanPath(path string) string {

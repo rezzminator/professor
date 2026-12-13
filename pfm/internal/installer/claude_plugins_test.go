@@ -28,6 +28,7 @@ var testPlugins = []testPlugin{
 	{Name: "cache-live-control", Source: "rezzminator/professor", ID: "cache-live-control@professor"},
 	{Name: "forward-compaction", Source: "rezzminator/professor", ID: "forward-compaction@professor"},
 	{Name: "auto-effort", Source: "rezzminator/professor", ID: "auto-effort@professor"},
+	{Name: "god-speed", Source: "rezzminator/professor", ID: "god-speed@professor"},
 	{Name: "engine-sync", Source: "rezzminator/professor", ID: "engine-sync@professor"},
 	{Name: "flights", Source: "rezzminator/professor", ID: "flights@professor"},
 	{Name: "professor", Source: "rezzminator/professor", ID: "professor@professor"},
@@ -264,7 +265,7 @@ func TestClaudePluginCommandDropsTheLoginDefaultSentinel(t *testing.T) {
 func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
-		`"forward-compaction@professor":true,"auto-effort@professor":true,` +
+		`"forward-compaction@professor":true,"auto-effort@professor":true,"god-speed@professor":true,` +
 		`"engine-sync@professor":true,"flights@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
 	writeInstalledPlugins(
@@ -276,6 +277,7 @@ func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 		testPlugins[3].ID,
 		testPlugins[4].ID,
 		testPlugins[5].ID,
+		testPlugins[6].ID,
 	)
 	runner := &pluginRunner{}
 	var out bytes.Buffer
@@ -509,7 +511,7 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 func TestEnsureClaudePluginsInstallsWhereEnabledButNotInstalled(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
-		`"forward-compaction@professor":true,"auto-effort@professor":true,` +
+		`"forward-compaction@professor":true,"auto-effort@professor":true,"god-speed@professor":true,` +
 		`"engine-sync@professor":true,"flights@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
 	writeFixture(t, filepath.Join(second, "settings.json"), enabled)
@@ -522,6 +524,7 @@ func TestEnsureClaudePluginsInstallsWhereEnabledButNotInstalled(t *testing.T) {
 		testPlugins[3].ID,
 		testPlugins[4].ID,
 		testPlugins[5].ID,
+		testPlugins[6].ID,
 	)
 	runner := &pluginRunner{}
 	var out bytes.Buffer
@@ -559,6 +562,7 @@ func TestClaudePluginsNotInstalledReadsTheAccountRecord(t *testing.T) {
 		testPlugins[3].ID,
 		testPlugins[4].ID,
 		testPlugins[5].ID,
+		testPlugins[6].ID,
 	}
 	for _, test := range []struct {
 		name    string

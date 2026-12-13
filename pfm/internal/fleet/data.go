@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
@@ -23,8 +22,8 @@ type Data struct {
 	// (`pfm chat space`, store.Store.ChatSpaces).
 	Spaces map[string]string
 	// CachedCounts, when set, carries the default view's killed/suppressed
-	// totals — LoadDefaultData reads capped candidates, so compose cannot
-	// count them from the rows it was given.
+	// totals — LoadDefaultData reads only the default view's candidates, so
+	// compose cannot count the hidden chats from the rows it was given.
 	CachedCounts *store.CachedCounts
 }
 
@@ -64,20 +63,15 @@ func LoadData(ctx context.Context, database *store.Store) (Data, error) {
 	}, nil
 }
 
-// LoadDefaultData reads the default view's capped resume candidates.
+// LoadDefaultData reads the default view's resume candidates: every chat
+// not killed, empty or background, the hidden ones only counted.
 func LoadDefaultData(ctx context.Context, database *store.Store) (Data, error) {
-	transcripts, rollouts, counts, err := database.DefaultCandidates(
-		ctx,
-		compose.ClaudeResumeCap,
-		compose.CodexResumeCap,
-		store.LiveClaims{},
-	)
+	transcripts, rollouts, counts, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		return Data{}, err
 	}
-	// The default view caps resume rows per engine; the OpenCode mirror is a
-	// full read (it has no per-file delta machinery), so it bypasses
-	// DefaultCandidates by design and compose applies openCodeResumeCap itself.
+	// The OpenCode mirror is a full read (it has no per-file delta machinery),
+	// so it bypasses DefaultCandidates by design and compose filters it itself.
 	openCodeSessions, err := database.OpenCodeSessions(ctx)
 	if err != nil {
 		return Data{}, err
@@ -105,7 +99,7 @@ func LoadDefaultData(ctx context.Context, database *store.Store) (Data, error) {
 	}, nil
 }
 
-// EnrichLive adds the index rows a capped load left out but a live chat
+// EnrichLive adds the index rows a default load left out but a live chat
 // needs: the transcript behind every crumb and agent, and the whole rollout
 // lineage behind every live Codex process.
 func EnrichLive(

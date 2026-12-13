@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/usagehook"
 )
 
 // TestDoctorReportsEachVSCodeProductLinkAndIndexState pins issue #24 9b: no
@@ -389,5 +391,80 @@ func TestDoctorVSCodeWarningsCarryIDsAndHonourIgnoreWarnings(t *testing.T) {
 				t.Fatalf("warnings = %d, want %d:\n%s", warnings, test.warnings, output)
 			}
 		})
+	}
+}
+
+// TestDoctorVSCodeWantsTheBestAccount: doctor's VS Code row wants the best
+// account, so a full primary's directory reads as drift toward the account
+// with room; an unreadable primary wants nothing, as the prompt hook then
+// moves nothing.
+func TestDoctorVSCodeWantsTheBestAccount(t *testing.T) {
+	for _, tc := range []struct{ name, primaryMirror, wantRow string }{
+		{name: "the best account", wantRow: "best"},
+		{name: "an unreadable primary", primaryMirror: "not-a-number"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { doctorVSCodeWant(t, tc.primaryMirror, tc.wantRow) })
+	}
+}
+
+func doctorVSCodeWant(t *testing.T, primaryMirror, wantRow string) {
+	runtime := buildCleanDoctorHome(t)
+	home := runtime.Paths.Home
+	primaryDir, roomDir := config.DefaultAccountDir(home, 1), config.DefaultAccountDir(home, 2)
+	runtime.Config.Accounts = append(runtime.Config.Accounts, config.Account{ID: 2, ConfigDir: roomDir})
+	now := time.Now()
+	for id, used := range map[int]float64{1: 100, 2: 40} {
+		used := used
+		account, _ := runtime.Config.AccountByID(id)
+		record := usagehook.CacheRecord{
+			Usage: usagehook.Usage{FiveHour: usagehook.Window{
+				Utilization: &used, ResetsAt: now.Add(2 * time.Hour).Format(time.RFC3339),
+			}},
+			ConfigDir: account.ConfigDir, FetchedAt: &now,
+		}
+		if err := usagehook.WriteCacheRecord(usagehook.CachePath(usagehook.DefaultCacheDir(), id), record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settings := filepath.Join(home, "vscode-user", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := `{"claudeCode.environmentVariables":[{"name":"CLAUDE_CONFIG_DIR","value":"` + primaryDir + `"}]}`
+	if err := os.WriteFile(settings, []byte(env), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, ".local", "share", "pfm", "install")
+	ledger, _ := json.Marshal(map[string]any{"version": 1, "files": []map[string]any{
+		{"path": settings, "platform": "linux", "envOwned": true, "envValue": primaryDir},
+	}})
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "vscode-ownership.json"), ledger, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if primaryMirror != "" {
+		if err := os.WriteFile(filepath.Join(home, ".claude-primary"), []byte(primaryMirror), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	runDoctor(nil, &stdout, &stderr, runtime)
+	prefix := "doctor: vscode settings=" + settings + " CLAUDE_CONFIG_DIR="
+	var want []string
+	if wantRow != "" {
+		want = []string{prefix + primaryDir + ", want " + roomDir}
+	}
+	var rows []string
+	ranVSCode := false
+	for _, line := range strings.Split(stdout.String(), "\n") {
+		ranVSCode = ranVSCode || strings.HasPrefix(line, "doctor: vscode ")
+		if strings.HasPrefix(line, prefix) {
+			rows = append(rows, strings.SplitN(line, " — ", 2)[0])
+		}
+	}
+	if !ranVSCode || strings.Join(rows, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("vscode rows ran=%v CLAUDE_CONFIG_DIR rows=%q, want %q\n%s", ranVSCode, rows, want, stdout.String())
 	}
 }

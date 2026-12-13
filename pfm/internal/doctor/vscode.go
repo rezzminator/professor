@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/accounts"
+	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -26,7 +29,19 @@ const missingState = "missing"
 // state the installer did not derive the same way. Every warning row carries
 // a warningID and prints through filter, so doctor.ignoreWarnings can
 // silence it (warning_ids.go).
-func printVSCodeDoctor(stdout io.Writer, home, primaryDir string, env paths.Env, filter warningFilter) int {
+// vscodeWantDir is the account directory VS Code's Claude should run on: the
+// best account over the usage cache, through the prompt hook's own door
+// (accounts.BestConfigDir); an unreadable primary wants nothing, as the hook
+// then moves nothing.
+func vscodeWantDir(runtime config.Runtime) string {
+	dir, err := accounts.BestConfigDir(context.Background(), runtime)
+	if err != nil {
+		return ""
+	}
+	return dir
+}
+
+func printVSCodeDoctor(stdout io.Writer, home, wantDir string, env paths.Env, filter warningFilter) int {
 	const installFix, vscodeFix = "run pfm install --yes", "run pfm install --yes --vscode"
 	report, err := installer.InspectVSCode(home)
 	if err != nil {
@@ -129,7 +144,7 @@ func printVSCodeDoctor(stdout io.Writer, home, primaryDir string, env paths.Env,
 					"doctor: vscode settings="+settings.Path+" claudeCode.environmentVariables unreadable error="+settings.EnvError,
 					"",
 				)
-			} else if primaryDir != "" {
+			} else if wantDir != "" {
 				suffix := ""
 				if settings.EnvRelinquished {
 					suffix = " (pfm relinquished it after an operator edit)"
@@ -142,7 +157,7 @@ func printVSCodeDoctor(stdout io.Writer, home, primaryDir string, env paths.Env,
 						"doctor: vscode settings="+settings.Path+" CLAUDE_CONFIG_DIR missing"+suffix,
 						settingsFix,
 					)
-				case settings.ClaudeConfigDir != primaryDir:
+				case settings.ClaudeConfigDir != wantDir:
 					warnings += filter.warn(
 						stdout,
 						warnVSCodeSettings,
@@ -150,7 +165,7 @@ func printVSCodeDoctor(stdout io.Writer, home, primaryDir string, env paths.Env,
 							"doctor: vscode settings=%s CLAUDE_CONFIG_DIR=%s, want %s%s",
 							settings.Path,
 							settings.ClaudeConfigDir,
-							primaryDir,
+							wantDir,
 							suffix,
 						),
 						settingsFix,

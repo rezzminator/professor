@@ -17,7 +17,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
-	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
 const chatCommand = "chat"
@@ -204,28 +203,8 @@ func (service *Service) chatNew(
 		}()
 	}
 	args := []string{chatCommand, "new", "--name", input.Name}
-	benchNote := ""
-	if input.Engine != "" {
-		args = append(args, "--engine", input.Engine)
-	} else if caller.valid && caller.row.Engine != "" {
-		bench, found, err := workbench.Nearest(directory)
-		if err != nil {
-			benchNote = fmt.Sprintf(
-				"workbench lookup failed, so the caller's engine %s was kept: %v",
-				caller.row.Engine,
-				err,
-			)
-		}
-		if err != nil || !found || bench.Err != nil || bench.Enables(caller.row.Engine) {
-			args = append(args, "--engine", string(caller.row.Engine))
-		}
-	}
-	if strings.TrimSpace(directory) != "" {
-		args = append(args, "--cwd", directory)
-	}
-	if input.Account != 0 {
-		args = append(args, "--account", fmt.Sprint(input.Account))
-	}
+	launch, benchNote := newLaunchArgs(input, caller, directory)
+	args = append(args, launch...)
 	if input.Cache != "" {
 		if input.Cache != "1h" && input.Cache != "5m" {
 			return nil, ActionOutput{}, fmt.Errorf("new: cache must be 1h|5m")

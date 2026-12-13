@@ -86,7 +86,8 @@ case "$1" in
   system)
     [ "${STUB_DF:-ok}" = ok ] || { echo "Error response from daemon: df boom" >&2; return 1; }
     [ -z "${STUB_MB:-}" ] || printf 'acme_pgdata\t9.5GB\npfm-dev-gocache\t%sMB\n' "$([ -f "$S/trimmed" ] && echo "${STUB_MB_AFTER:-$STUB_MB}" || echo "$STUB_MB")"
-    printf 'pfm-dev-gomod\t%sMB\npfm-dev-lintcache\t10MB\n' "${STUB_GOMOD_MB:-10}" ;;
+    printf 'pfm-dev-gomod\t%sMB\npfm-dev-lintcache\t10MB\n' "${STUB_GOMOD_MB:-10}"
+    printf 'pfm-journey-gocache\t%sMB\npfm-journey-gomod\t10MB\n' "${STUB_JOURNEY_MB:-10}" ;;
   builder)
     case "${STUB_BUILDER:-ok}" in
       ok) echo "Total reclaimed space: 1.5GB" ;;
@@ -265,7 +266,7 @@ fresh; STUB_VOLUME=0 STUB_MB=250 hk
 if ! grep -q '^system df\|^volume rm pfm-dev-gocache' "$STUB_DOCKER_LOG" && nowarn; then ok "budget: an absent volume is a no-op"
 else bad "budget absent" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
 
-# 12 — budget: an invalid PFM_FENCE_GOCACHE_MB warns and the 15000 default applies
+# 12 — budget: an invalid PFM_FENCE_GOCACHE_MB warns and the 8000 default applies
 fresh; PFM_FENCE_GOCACHE_MB=15G STUB_MB=250 hk; invalid_rc=$?
 if [[ $invalid_rc != 0 ]] && grep -q 'PFM_FENCE_GOCACHE_MB' "$T/err" && [[ ! -s "$STUB_DOCKER_LOG" ]]; then
   ok "budget: PFM_FENCE_GOCACHE_MB=15G is refused without sizing or removal"
@@ -497,11 +498,14 @@ if [ "$r1$r2$r3$r4$r5" = 11111 ]; then ok "build cache: daily prune of cache unu
 else bad "build cache" "prune=$r1 daily=$r2 fail=$r3 busy=$r4 invalid=$r5" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
 
 # 21 — cache budget: every shared volume has one; gomod over its 4000 MB goes,
-#      gocache under its 15000 MB stays, from one df call
-fresh; STUB_MB=40 STUB_GOMOD_MB=4500 hk
-if logged 'volume rm pfm-dev-gomod' && ! grep -q '^volume rm pfm-dev-gocache' "$STUB_DOCKER_LOG" &&
-  [ "$(grep -c '^system df' "$STUB_DOCKER_LOG")" = 1 ] && grep -q 'removed pfm-dev-gomod, 4500 MB > 4000 MB budget, freed 4500 MB' "$T/err" && [ -f "$STAMP" ] && nowarn; then
-  ok "cache budget: gomod over 4000 MB removed, gocache under 15000 MB kept, one sizing call"
+#      the journey Go cache over the shared gocache budget (100 MB here) goes,
+#      gocache under it stays, from one df call
+fresh; STUB_MB=40 STUB_GOMOD_MB=4500 STUB_JOURNEY_MB=150 hk
+if logged 'volume rm pfm-dev-gomod' && logged 'volume rm pfm-journey-gocache' && ! grep -q '^volume rm pfm-dev-gocache' "$STUB_DOCKER_LOG" &&
+  ! grep -q '^volume rm pfm-journey-gomod' "$STUB_DOCKER_LOG" &&
+  [ "$(grep -c '^system df' "$STUB_DOCKER_LOG")" = 1 ] && grep -q 'removed pfm-dev-gomod, 4500 MB > 4000 MB budget, freed 4500 MB' "$T/err" &&
+  grep -q 'removed pfm-journey-gocache, 150 MB > 100 MB budget, freed 150 MB' "$T/err" && [ -f "$STAMP" ] && nowarn; then
+  ok "cache budget: gomod over 4000 MB and journey gocache over 100 MB removed, gocache and journey gomod under budget kept, one sizing call"
 else bad "cache budget all volumes" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
 
 shtest_end

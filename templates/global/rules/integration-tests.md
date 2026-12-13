@@ -19,7 +19,7 @@ Suite design or restructuring runs `/design:test-suite`; these laws bind every t
 - Boot the production entry point from the build output as its own process on production's config path; the live tier installs the product as the owner does.
 - Each external dependency gets one scripted mock speaking its real protocol both ways (replies, and the events and hooks it sends) from a scenario file recorded from the real dependency, re-recorded when a bug traces to a shape it lacked.
 - An unscripted request fails the test by name.
-- The commit gate holds no credential and calls nothing paid or live; the live tree runs on every pull request on every OS the suite design lists.
+- The commit gate holds no credential and calls nothing paid or live; the live tree runs when the owner's ruling in the suite design says, on every OS it lists.
 - The live tier is one tree file plus one small file per step; a step chains under another only when it needs what that one left, else it forks.
 - A failed step blocks only its descendants.
 - Concurrent branches each own what they create under a run-unique name, read only that, and stop what they started when their subtree ends, failed or not.

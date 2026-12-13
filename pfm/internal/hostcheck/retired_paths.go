@@ -91,7 +91,8 @@ func staleStateBackups(env Env) ([]Row, error) {
 // staleDeadRegistryLinks lists the DEAD class of install's registry-ownership
 // scan; STORE and ORPHAN links are doctor's failure rows and install retires them.
 func staleDeadRegistryLinks(env Env) ([]Row, error) {
-	result, err := installer.ScanRegistryOwnership(env.Home, env.Store, installer.RetiredRegistryNames{})
+	// No plugin set: the enabled plugins move only ORPHAN rows, never a DEAD one.
+	result, err := installer.ScanRegistryOwnership(env.Home, env.Store, installer.RetiredRegistryNames{}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("inspect dead registry links: %w", err)
 	}

@@ -2,7 +2,7 @@
 // binary's cache (schema.sql, migration_v*.sql, migrated here) and the fleet's
 // shared state (internal/fleetdb).
 //
-// candidates.go: DefaultCandidates and LiveClaims, the capped resume candidates of the default first frame.
+// candidates.go: DefaultCandidates, DefaultCounts and LiveClaims, the default view's candidates and hidden totals.
 // clearname.go: ReserveClearName and SeedClearTranscript, a /clear successor's name across both databases.
 // codexstate.go: CodexThread, a conversation read from the Codex CLI's own SQLite state store.
 // continuation.go: CarryContinuedSchedules and ContinuationTail, schedules that follow a continued chat.

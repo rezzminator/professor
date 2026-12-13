@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/accounts"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
@@ -73,12 +74,12 @@ var topLevelSubcommands = []string{
 	configCommand, "reap", archiveCommand, "heal", "name-sync", statuslineCommand,
 	usageHookCommand, installCommand, "uninstall", "generate", updateCommand, initCommand, whoamiCommand,
 	mcpCommand, internalCommand, "log",
-	"model-cost", "tokens", transcriptCommand, "theme", restartCommand,
+	"model-cost", "tokens", transcriptCommand, "theme", restartCommand, "accounts",
 }
 
 // internalSubcommands names each runInternal branch for usage and installer parity.
 var internalSubcommands = []string{
-	"agent-open", "chat-server", "claude-launch", "claude-version", "clear-kill", "clear-name",
+	"agent-open", "chat-server", "claude-launch", "claude-version", "clear-kill", "clear-name", "clear-close",
 	"codex-launch", "codex-transport", "cost-launch", "cost-sink", "engine-guard", "epic-inject", "schedule-fire",
 	"exit-close", "exit-intercept", "git-guard", "herdr-indicators", "herdr-places", "herdr-shell", "herdr-state",
 	"kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
@@ -177,6 +178,8 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 		return modelcostcmd.ModelCost(args[1:], stdout, stderr, runtime)
 	case "tokens":
 		return tokens.Main(args[1:], stdout, stderr, runtime)
+	case "accounts":
+		return accounts.Main(args[1:], stdout, stderr, runtime)
 	case "theme":
 		return themecmd.Main(args[1:], stdout, stderr, runtime.Paths)
 	case "transcript":
@@ -242,6 +245,7 @@ func printUsage(w io.Writer) {
 		"  headless  run Claude or OpenCode through one isolated process interface",
 		"  index     refresh the transcript index",
 		"  whoami    print this chat's own tmux session name",
+		"  accounts  rank the Claude accounts by limit left: --json --best; prefer N sets the primary",
 		"  reap      classify the socket graveyard; --apply reclaims it",
 		"  archive   move killed chats and old subagent transcripts out of sight, reversibly",
 		"  heal      report or repair wedged Codex history projections",
@@ -450,8 +454,9 @@ func runInternal(args []string, stdout, stderr io.Writer, runtime commandRuntime
 
 // runInternalEntry dispatches one `pfm internal` subcommand inside runInternal's obs record.
 func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRuntime) (exitCode int) {
-	if len(args) != 0 && (args[0] == "clear-kill" || args[0] == "clear-name" || args[0] == "resume-unkill") {
-		return hookentry.ClearHook(args, os.Stdin, stdout, stderr, runtime)
+	if len(args) != 0 &&
+		(args[0] == "clear-kill" || args[0] == "clear-name" || args[0] == "clear-close" || args[0] == "resume-unkill") {
+		return hookentry.ClearHook(args, os.Stdin, stdout, stderr, runtime, runKill)
 	}
 	if len(args) != 0 && args[0] == "agent-open" {
 		return hookentry.AgentOpen(args[1:], stderr, runtime)
@@ -587,7 +592,7 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check [options]",
+			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check [options]",
 		)
 		return 2
 	}

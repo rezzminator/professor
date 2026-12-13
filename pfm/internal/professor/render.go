@@ -10,17 +10,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
-
-// installTimeTokenPattern matches an ALL-CAPS brace metavariable — the same
-// pattern the template token gate (dev.sh verify templates) enforces.
-var installTimeTokenPattern = regexp.MustCompile(`\{[A-Z][A-Z0-9_]+\}`)
 
 // renderManifest reads only the tokens object; interview and every other
 // manifest field are none of pfm init --render's business.
@@ -208,14 +203,6 @@ func loadRenderRegistry(storeRoot string) (installTime, runtimeSet map[string]bo
 	return installTime, runtimeSet, nil
 }
 
-func tokenSet(text string) map[string]bool {
-	set := make(map[string]bool)
-	for _, match := range installTimeTokenPattern.FindAllString(text, -1) {
-		set[strings.Trim(match, "{}")] = true
-	}
-	return set
-}
-
 // loadRenderAnswers reads the interview's answers, keyed by token name
 // without braces, from the target's .professor/manifest.json.
 func loadRenderAnswers(target string) (map[string]interface{}, error) {
@@ -300,51 +287,4 @@ func invalidReason(
 		return "value carries a registered token", false
 	}
 	return value, true
-}
-
-func carriesRegisteredToken(value string, installTime, runtimeSet map[string]bool) bool {
-	for _, match := range installTimeTokenPattern.FindAllString(value, -1) {
-		token := strings.Trim(match, "{}")
-		if installTime[token] || runtimeSet[token] {
-			return true
-		}
-	}
-	return false
-}
-
-// substituteTokens replaces every {KEY} of every supplied key with its
-// value in one pass over the original bytes, and returns the substitution count.
-func substituteTokens(raw []byte, values map[string]string) ([]byte, int) {
-	text := string(raw)
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	replacements := make([]string, 0, 2*len(keys))
-	total := 0
-	for _, key := range keys {
-		token := "{" + key + "}"
-		total += strings.Count(text, token)
-		replacements = append(replacements, token, values[key])
-	}
-	return []byte(strings.NewReplacer(replacements...).Replace(text)), total
-}
-
-// leftoverTokens names every install-time token still present in content,
-// sorted and unique — the interview's remaining work.
-func leftoverTokens(content []byte, installTime map[string]bool) []string {
-	seen := make(map[string]bool)
-	for _, match := range installTimeTokenPattern.FindAllString(string(content), -1) {
-		token := strings.Trim(match, "{}")
-		if installTime[token] {
-			seen[token] = true
-		}
-	}
-	tokens := make([]string, 0, len(seen))
-	for token := range seen {
-		tokens = append(tokens, "{"+token+"}")
-	}
-	sort.Strings(tokens)
-	return tokens
 }

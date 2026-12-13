@@ -85,7 +85,7 @@ type Output struct {
 
 // LiveClaims names the Claude sessions and Codex lineage roots this output
 // draws as live rows, which it never draws as resumable: the claims
-// store.DefaultCandidates reads the capped resume candidates around.
+// store.DefaultCounts counts the default view's hidden chats around.
 func (output Output) LiveClaims() store.LiveClaims {
 	return output.liveClaims
 }

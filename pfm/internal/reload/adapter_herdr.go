@@ -221,6 +221,7 @@ func NativeRequest(runtime pfmconfig.Runtime, seat fleetdb.Seat, args WorkerArgu
 		SessionID:    seat.SessionID,
 		LeftBehind:   seat.SessionID,
 		New:          args.New,
+		Force:        args.Force,
 		AccountGiven: args.Account != "",
 		CacheGiven:   args.Cache != "",
 		Cache1H:      args.Cache == "1h",

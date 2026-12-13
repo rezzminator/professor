@@ -1,18 +1,12 @@
 package compose
 
-// The default view's resume caps; fleet.LoadDefaultData reads with the same two.
-const (
-	ClaudeResumeCap   = 30
-	CodexResumeCap    = 15
-	openCodeResumeCap = 10
-)
-
 // resumeCounters returns the counters the Claude and Codex resume candidates
-// count their killed and omitted rows into. Capped candidates
-// (Input.CachedCounts) are not every resumable Claude and Codex chat: the
-// store's totals stand in for counting them, added to output here, and the
-// candidates count into discarded scratch, so a capped frame's counts equal
-// the full frame's.
+// count their killed and omitted rows into. Default candidates
+// (Input.CachedCounts) hold only the default view's resumable Claude and Codex
+// chats: the store's totals of the killed, empty and background ones it left
+// out stand in for counting them, added to output here, and the candidates
+// count into discarded scratch, so a default frame's counts equal the full
+// frame's.
 func resumeCounters(input Input, output *Output) (killed, suppressed *int) {
 	if input.CachedCounts == nil {
 		return &output.KilledCount, &output.SuppressedCount
@@ -101,15 +95,4 @@ func visibleInView(row Row, view View) bool {
 	default:
 		return defaultEligible(row)
 	}
-}
-
-func defaultEligibleCount(rows []Row) int {
-	count := 0
-	for index := range rows {
-		row := rows[index]
-		if defaultEligible(row) {
-			count++
-		}
-	}
-	return count
 }

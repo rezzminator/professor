@@ -9,20 +9,16 @@ import (
 )
 
 // CachedCounts separates explicit kills from rows omitted because
-// they are empty, background, or beyond the default resume caps; compose adds
-// them to the counts of the rows it builds (compose.Input.CachedCounts).
+// they are empty or background; compose adds them to the counts of the rows
+// it builds (compose.Input.CachedCounts).
 type CachedCounts struct {
 	Killed     int
 	Suppressed int
 }
 
 // LiveClaims names the chats compose shows as live rows
-// (compose.Output.LiveClaims), which it never draws as resumable. A claimed
-// chat never takes one of the default view's resume slots, else every live
-// chat among the newest pushes the oldest resumable chat out of the capped
-// frame the full frame shows; nor is it counted, since compose counts its
-// live row itself. Every claimed Codex conversation and each claimed Claude
-// chat inside the read window is still returned for compose to match.
+// (compose.Output.LiveClaims), which it never draws as resumable; nor are
+// they counted, since compose counts their live rows itself.
 type LiveClaims struct {
 	// Transcripts holds Claude session ids.
 	Transcripts map[string]struct{}
@@ -32,42 +28,34 @@ type LiveClaims struct {
 }
 
 // DefaultCandidates reads only the rows capable of appearing in the default
-// cached first frame: up to transcriptLimit resumable Claude chats and
-// rolloutLimit resumable Codex conversations beside the claimed ones read,
-// and the killed and suppressed totals of every unclaimed chat of the two.
-// SQL applies the same kill and empty/background predicates as compose,
-// avoiding a full corpus decode before the TUI opens.
-func (s *Store) DefaultCandidates(
-	ctx context.Context,
-	transcriptLimit, rolloutLimit int,
-	claims LiveClaims,
-) ([]Transcript, []Rollout, CachedCounts, error) {
-	// One refill for all three queries below: they run back to back on the
+// view: every resumable Claude chat and Codex conversation that is not
+// killed, empty or background, and the killed and suppressed totals of the
+// rest with no chat claimed live (DefaultCounts). SQL applies the same kill
+// and empty/background predicates as compose, so the hidden rows are never
+// decoded.
+func (s *Store) DefaultCandidates(ctx context.Context) ([]Transcript, []Rollout, CachedCounts, error) {
+	// One refill for all three reads below: they run back to back on the
 	// same connection, and re-reading the shared store between them could only
 	// make the frame disagree with itself.
 	if err := s.syncEffectiveKilled(ctx); err != nil {
 		return nil, nil, CachedCounts{}, err
 	}
-	transcripts, err := s.defaultTranscripts(ctx, transcriptLimit, claims.Transcripts)
+	transcripts, err := s.defaultTranscripts(ctx)
 	if err != nil {
 		return nil, nil, CachedCounts{}, err
 	}
-	rollouts, err := s.defaultRollouts(ctx, rolloutLimit, claims.Rollouts)
+	rollouts, err := s.defaultRollouts(ctx)
 	if err != nil {
 		return nil, nil, CachedCounts{}, err
 	}
-	counts, err := s.defaultCounts(ctx, transcriptLimit, rolloutLimit, claims)
+	counts, err := s.DefaultCounts(ctx, LiveClaims{})
 	if err != nil {
 		return nil, nil, CachedCounts{}, err
 	}
 	return transcripts, rollouts, counts, nil
 }
 
-func (s *Store) defaultTranscripts(
-	ctx context.Context,
-	limit int,
-	claimed map[string]struct{},
-) (transcripts []Transcript, returnErr error) {
+func (s *Store) defaultTranscripts(ctx context.Context) (transcripts []Transcript, returnErr error) {
 	rows, err := s.logged().QueryContext(ctx, `
 SELECT `+transcriptColumns+`
 FROM transcripts AS t
@@ -75,8 +63,7 @@ LEFT JOIN `+effectiveKilled+` AS h ON h.uuid=t.uuid
 WHERE t.is_bg=0 AND t.size>0 AND t.prompt_count>0 AND h.uuid IS NULL
   AND NOT `+labelKilledSQL+`
   AND NOT `+transcriptSupersededSQL+`
-ORDER BY CASE WHEN t.activity_ns>0 THEN t.activity_ns ELSE t.mtime_ns END DESC, t.uuid
-LIMIT ?`, limit+len(claimed))
+ORDER BY CASE WHEN t.activity_ns>0 THEN t.activity_ns ELSE t.mtime_ns END DESC, t.uuid`)
 	if err != nil {
 		return nil, fmt.Errorf("query cached transcript candidates: %w", err)
 	}
@@ -85,20 +72,10 @@ LIMIT ?`, limit+len(claimed))
 			returnErr = errors.Join(returnErr, fmt.Errorf("close cached transcript rows: %w", err))
 		}
 	}()
-	// The window above holds limit resumable rows however many of its newest
-	// rows are claimed; a claimed row past it is one the live load reads.
-	transcripts = make([]Transcript, 0, limit+len(claimed))
-	resumable := 0
 	for rows.Next() {
 		transcript, err := scanTranscript(rows)
 		if err != nil {
 			return nil, fmt.Errorf("scan cached transcript: %w", err)
-		}
-		if _, live := claimed[transcript.UUID]; !live {
-			if resumable == limit {
-				continue
-			}
-			resumable++
 		}
 		transcripts = append(transcripts, transcript)
 	}
@@ -108,31 +85,18 @@ LIMIT ?`, limit+len(claimed))
 	return s.clearNames(ctx, transcripts), nil
 }
 
-func (s *Store) defaultRollouts(
-	ctx context.Context,
-	limit int,
-	claimed map[string]struct{},
-) ([]Rollout, error) {
+func (s *Store) defaultRollouts(ctx context.Context) ([]Rollout, error) {
 	lineages, killedByID, cxNames, err := s.codexLineageRows(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rollouts := make([]Rollout, 0, min(limit+len(claimed), len(lineages)))
-	resumable := 0
+	rollouts := make([]Rollout, 0, len(lineages))
 	for index := range lineages {
 		lineage := &lineages[index]
 		if codexLineageKilled(*lineage, killedByID) ||
-			codexLineageLabelKilled(*lineage, cxNames) {
+			codexLineageLabelKilled(*lineage, cxNames) ||
+			codexLineageSuppressed(*lineage) {
 			continue
-		}
-		if codexLineageSuppressed(*lineage) {
-			continue
-		}
-		if !codexLineageClaimed(*lineage, claimed) {
-			if resumable == limit {
-				continue
-			}
-			resumable++
 		}
 		rollouts = append(rollouts, lineage.Newest)
 	}
@@ -170,13 +134,11 @@ func transcriptClaimedSQL(claimed map[string]struct{}) (string, []any) {
 	return "t.uuid IN (?" + strings.Repeat(",?", len(ids)-1) + ")", args
 }
 
-func (s *Store) defaultCounts(
-	ctx context.Context,
-	transcriptLimit, rolloutLimit int,
-	claims LiveClaims,
-) (CachedCounts, error) {
+// DefaultCounts counts the Claude and Codex chats the default view hides,
+// killed apart from empty or background, leaving out every chat claims names:
+// compose counts a live row itself.
+func (s *Store) DefaultCounts(ctx context.Context, claims LiveClaims) (CachedCounts, error) {
 	var counts CachedCounts
-	var claudeEligible, codexEligible int
 	claimedSQL, claimedArgs := transcriptClaimedSQL(claims.Transcripts)
 	// A label-killed row counts as HIDDEN, not suppressed, and never as
 	// eligible — compose's countOmitted tests row.Killed first for the same
@@ -191,16 +153,12 @@ SELECT
   COALESCE(SUM(CASE
     WHEN h.uuid IS NULL AND NOT `+labelKilledSQL+` AND NOT `+transcriptSupersededSQL+`
       AND (t.is_bg!=0 OR t.size<=0 OR t.prompt_count<=0)
-    THEN 1 ELSE 0 END), 0),
-  COALESCE(SUM(CASE
-    WHEN h.uuid IS NULL AND NOT `+labelKilledSQL+` AND NOT `+transcriptSupersededSQL+`
-      AND t.is_bg=0 AND t.size>0 AND t.prompt_count>0
     THEN 1 ELSE 0 END), 0)
 FROM transcripts AS t
 LEFT JOIN `+effectiveKilled+` AS h ON h.uuid=t.uuid
 WHERE NOT `+claimedSQL,
 		claimedArgs...,
-	).Scan(&counts.Killed, &counts.Suppressed, &claudeEligible)
+	).Scan(&counts.Killed, &counts.Suppressed)
 	if err != nil {
 		return CachedCounts{}, fmt.Errorf("count cached transcripts: %w", err)
 	}
@@ -221,17 +179,9 @@ WHERE NOT `+claimedSQL,
 		}
 		if codexLineageSuppressed(*lineage) {
 			codexSuppressed++
-			continue
 		}
-		codexEligible++
 	}
 	counts.Killed += codexKilled
 	counts.Suppressed += codexSuppressed
-	if claudeEligible > transcriptLimit {
-		counts.Suppressed += claudeEligible - transcriptLimit
-	}
-	if codexEligible > rolloutLimit {
-		counts.Suppressed += codexEligible - rolloutLimit
-	}
 	return counts, nil
 }

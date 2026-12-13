@@ -223,8 +223,10 @@ func RunHerdr(
 	submitted, stored := false, false
 	defer func() {
 		// After an Enter attempt the engine may already have exited even if its
-		// acknowledgement was lost. Never revoke the supervisor's durable work.
-		if !submitted && returnErr != nil {
+		// acknowledgement was lost. Never revoke the supervisor's durable work —
+		// unless the exit dialog refused the reload: the old engine runs on.
+		refused := errors.As(returnErr, new(exitRefusedError))
+		if (!submitted || refused) && returnErr != nil {
 			cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			returnErr = errors.Join(returnErr, n.rollback(cleanup, seat, pending, old, oldPID, retry))
@@ -234,7 +236,7 @@ func RunHerdr(
 		}
 		// Past /exit a failed reload keeps the --then message for the reborn
 		// chat's first prompt, whichever step failed.
-		if submitted && stored && returnErr != nil {
+		if submitted && !refused && stored && returnErr != nil {
 			fmt.Fprintf(stderr, "pfm chat reload: the --then message is kept in %s for the chat's first prompt\n",
 				ThenBackstopPath(n.options.SIDDir, seat.SeatID))
 		}
@@ -252,15 +254,21 @@ func RunHerdr(
 	} else {
 		submitted, err = typeExit(ctx, n.pane(), n.options.Clock, stderr)
 	}
-	if submitted {
-		// Past Enter the seat host starts the published recipe: the chat runs
-		// on its account from here, whatever the startup wait reports.
+	// Past Enter the seat host starts the published recipe: the chat runs on
+	// its account from here, whatever the startup wait reports — unless the
+	// exit dialog refused the reload, which booted nothing and leaves the
+	// launch record as it was.
+	if err != nil {
+		if submitted {
+			recordReloadLaunch(ctx, n.request, stderr)
+		}
+		return Result{}, err
+	}
+	err = n.wait(ctx, seat.SeatID, oldPID, run, stderr)
+	if !errors.As(err, new(exitRefusedError)) {
 		recordReloadLaunch(ctx, n.request, stderr)
 	}
 	if err != nil {
-		return Result{}, err
-	}
-	if err := n.wait(ctx, seat.SeatID, oldPID, run); err != nil {
 		return Result{}, err
 	}
 	n.claimSession(ctx, stderr)
@@ -532,8 +540,9 @@ func (n *nativeReload) engine(ctx context.Context) (int, []herdr.Process, error)
 	}
 }
 
-func (n *nativeReload) wait(ctx context.Context, id string, oldPID int, run fleetdb.SeatRun) error {
+func (n *nativeReload) wait(ctx context.Context, id string, oldPID int, run fleetdb.SeatRun, stderr io.Writer) error {
 	var unprovable error
+	dialogSeen := false
 	for attempt := 0; attempt < n.options.ExitTries+n.options.ExitGraceTries; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -574,6 +583,11 @@ func (n *nativeReload) wait(ctx context.Context, id string, oldPID int, run flee
 			screen, err := n.pane().capture(ctx)
 			if err != nil {
 				return err
+			}
+			if pfmcall.ExitDialogOpen(screen) {
+				if err := answerExitDialog(ctx, n.pane(), screen, n.request, &dialogSeen, stderr); err != nil {
+					return err
+				}
 			}
 			if pfmcall.ExitDialogOpen(screen) || composerShowsExit(screen) {
 				if err := n.pane().key(ctx, "Enter"); err != nil {

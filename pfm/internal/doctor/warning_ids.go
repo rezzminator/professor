@@ -80,8 +80,8 @@ type warningFilter struct {
 // doctor.ignoreWarnings filter of the run, and returns the warnings they
 // count. A check that adopts IDs takes the run's filter: here, or
 // printProfessorCloneDoctor.
-func printIgnorableDoctor(stdout io.Writer, filter warningFilter, home, primaryDir string, env paths.Env) int {
-	return printVSCodeDoctor(stdout, home, primaryDir, env, filter) + printThemeOwnershipDoctor(stdout, home, filter)
+func printIgnorableDoctor(stdout io.Writer, filter warningFilter, home, vscodeWant string, env paths.Env) int {
+	return printVSCodeDoctor(stdout, home, vscodeWant, env, filter) + printThemeOwnershipDoctor(stdout, home, filter)
 }
 
 // newWarningFilter reads doctor.ignoreWarnings from the loaded machine config

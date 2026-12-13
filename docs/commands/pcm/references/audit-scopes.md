@@ -78,3 +78,11 @@ Catches what no single-domain audit can see. Reads across ALL domains simultaneo
 - **Invariant spot-check:** sample 3 critical invariants from the `pcm` agent § Critical invariants → verify they hold in the actual files
 - **Co-loaded duplication sweep:** the same rule stated in two co-loaded files (pcm.md ↔ root CLAUDE.md ↔ `/law:prompt`; child CLAUDE.md ↔ root; a command ↔ its reference cards) — each rule lives in exactly ONE canonical home, others carry at most a pointer (`/law:prompt` anti-patterns 3 & 11)
 - **Claims ↔ code:** spot-check factual claims (paths, mechanisms, configs, counts) in root + child CLAUDE.md against the code — a claim wrong in the reassuring direction is CRITICAL, never INFO
+
+## `conflicts` — Read each situation's files together
+
+Files: `CLAUDE.md`, `pfm/CLAUDE.md`, `.claude/{agents,commands,rules,skills}/**`, `templates/global/{agents,commands,rules,skills}/**` (this host's machine-global set), `plugins/flights/plugins/flights/rules/`; every manual, card or doc those files tell an agent to read
+
+- **Situations:** enumerate the situations an agent meets (the main chat at each command, each agent at its spawn, each manual's reader) and, per situation, the files it loads
+- **Meaning conflicts:** read each situation's files together as that agent; two telling it different things in the same situation (a field required in one, forbidden in another; a step one demands, another skips; two owners of one file) → `FAIL: {situation} — {path:line} says X; {path:line} says Y`
+- **Coverage:** name every situation read; a situation with a file left unread is a WARN, never a PASS

@@ -478,6 +478,7 @@ func converge(ctx context.Context, env Env, store stateStore, state themeState, 
 			}
 		}
 	}
+	changed = sess.takeVSCodePick(source.applied.Value, changed) || changed
 	if changed || mode == convergeOn || mode == convergeForce {
 		if err := sess.persist(); err != nil {
 			return Report{}, err
@@ -625,6 +626,7 @@ func Off(ctx context.Context, env Env) (report Report, err error) {
 	rows := sess.restoreAll(ctx)
 	sess.state.Due, sess.state.OffPending = nil, false
 	sess.state.Source, sess.state.Accounts, sess.state.Applied, sess.state.LastFlip = nil, nil, nil, nil
+	sess.state.VSCodePick = ""
 	for _, row := range rows {
 		sess.state.OffPending = sess.state.OffPending || row.Verdict == VerdictError
 	}

@@ -16,7 +16,8 @@
       "CLAUDE_CODE_STOP_HOOK_BLOCK_CAP": "2",
       "CLAUDE_CODE_TMUX_TRUECOLOR": "1",
       "CLAUDE_DISABLE_ADOPT": "1",
-      "ENABLE_TOOL_SEARCH": "true"
+      "ENABLE_TOOL_SEARCH": "true",
+      "GOD_SPEED_COLOR": "claude"
     },
     "outputStyle": "default",
     "showThinkingSummaries": true,
@@ -48,6 +49,7 @@
     "settings.env.CLAUDE_CODE_TMUX_TRUECOLOR": "Preserve color under tmux.",
     "settings.env.CLAUDE_DISABLE_ADOPT": "Drop the exit dialog's offer to move the session into a Claude Code background worker, which would carry a pfm chat on outside its pane.",
     "settings.env.ENABLE_TOOL_SEARCH": "Keep deferred tools behind ToolSearch in every conversation: unset, Claude Code holds tool search off for a resumed conversation that has run tools without it.",
+    "settings.env.GOD_SPEED_COLOR": "Draw the god-speed plugin's band in the theme's signature colour, the one Claude Code's themes name claude, which follows a theme flip live; without it the band is the plugin's own gold.",
     "settings.outputStyle": "Use the managed output style.",
     "settings.showThinkingSummaries": "Show the model's thinking summaries.",
     "settings.skipAutoPermissionPrompt": "Skip the auto mode entry warning, a dialog that blocks an unattended chat.",

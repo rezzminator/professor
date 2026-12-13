@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -93,7 +94,7 @@ func TestPromptHooksAnswerWithinTheirDeadline(t *testing.T) {
 					block()
 					return "late output\n", nil
 				}
-				return usageHookWith(stdout, stderr, usagehook.Options{}, evaluate)
+				return usageHookWith(stdout, stderr, usagehook.Options{}, evaluate, noVSCodeSync)
 			},
 		},
 	}
@@ -199,6 +200,44 @@ func TestPromptHookPassesTheBodyAnswerThroughWithinTheDeadline(t *testing.T) {
 		})
 	if code != 0 || stdout.String() != "{\"decision\":\"block\"}\n" || stderr.String() != "note\n" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+}
+
+func noVSCodeSync(context.Context) ([]string, error) { return nil, nil }
+
+// TestUsageHookPointsVSCodeFailOpen: the usage hook keeps its message and
+// exit 0 whatever VS Code's account sync answers, logging a failure and each
+// settings file it moved.
+func TestUsageHookPointsVSCodeFailOpen(t *testing.T) {
+	evaluate := func(context.Context, usagehook.Options) (string, error) { return "usage note\n", nil }
+	for _, tc := range []struct {
+		name, wantStderr string
+		sync             func(context.Context) ([]string, error)
+	}{
+		{"nothing to move", "", noVSCodeSync},
+		{
+			"moved", "pfm usage-hook: VS Code CLAUDE_CONFIG_DIR moved to the best account in /vs/settings.json\n",
+			func(context.Context) ([]string, error) { return []string{"/vs/settings.json"}, nil },
+		},
+		{
+			"failed", "pfm usage-hook: VS Code account (fail-open): read VS Code ownership: denied\n",
+			func(context.Context) ([]string, error) { return nil, errors.New("read VS Code ownership: denied") },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := usageHookWith(&stdout, &stderr, usagehook.Options{}, evaluate, tc.sync)
+			if code != 0 || stdout.String() != "usage note\n" || stderr.String() != tc.wantStderr {
+				t.Fatalf(
+					"code=%d stdout=%q stderr=%q, want 0, %q, %q",
+					code,
+					stdout.String(),
+					stderr.String(),
+					"usage note\n",
+					tc.wantStderr,
+				)
+			}
+		})
 	}
 }
 

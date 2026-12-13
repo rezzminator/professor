@@ -163,9 +163,9 @@ func TestResolveEnvRefusesAnUnreadableClock(t *testing.T) {
 	}
 }
 
-// TestComposeCarriesTheDefaultViewsCachedCounts pins that a capped load's
-// totals survive compose: the default view reads capped candidates, so the
-// killed and suppressed counts can only come from the load.
+// TestComposeCarriesTheDefaultViewsCachedCounts pins that a default load's
+// totals survive compose: the default view reads only its own candidates, so
+// the killed and suppressed counts can only come from the load.
 func TestComposeCarriesTheDefaultViewsCachedCounts(t *testing.T) {
 	output := ComposeFleet(
 		Env{Config: pfmconfig.Defaults(t.TempDir(), nil)},

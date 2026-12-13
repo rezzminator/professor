@@ -1,6 +1,6 @@
 ---
 name: pfm
-description: Operates the fleet CLI — `pfm` verb map, `/pfm init [dir]` sets Professor up in a new project, adopter updates (`pfm doctor --project-updates`, `pfm update adopt|pin|ignore|drop|accept`), `pfm install --yes`, `pfm doctor`, chat MCP; load for any `pfm` verb or question. Not for editing framework files → the `pcm` agent.
+description: Operates the fleet CLI — `pfm` verb map, adopter updates (`pfm doctor --project-updates`, `pfm update adopt|pin|ignore|drop|accept`), `pfm install --yes`, `pfm doctor`, chat MCP; load for any `pfm` verb or question. Not for editing framework files → the `pcm` agent; setting a project up → /pfm:init.
 argument-hint: [verb|question]
 ---
 
@@ -16,7 +16,7 @@ For creating, adopting, modifying or checking a workbench, load `/pfm:workbench`
 
 For moving this chat into a named Herdr space or back to its project space, load `/pfm:space`.
 
-For setting Professor up in a new project (`/pfm init [dir]`), Read `{clone}/templates/global/pfm/init.md` and follow it.
+For setting Professor up in a new project, load `/pfm:init`.
 
 ## Verb map
 
@@ -37,6 +37,7 @@ Operator verbs:
 - init: scaffold project templates once and pin their baselines (`pfm init [dir] [--force]`); `pfm init --render [dir]` fills install-time tokens once from `.professor/manifest.json`
 - restart: end every chat, then restart Herdr and every pfm service that was running before, each verified up; a unit found stopped stays stopped, named; `--dry-run` prints the ordered plan and changes nothing
 - config: `init | show | validate` machine configuration
+- accounts: Claude accounts ranked by limit left, Fable ignored — `--json` for tools, `--best` the account number alone; best is the primary account until one of its windows is full; `prefer <account>` sets the primary; VS Code's Claude follows best, rewritten by the usage hook when it changes
 - doctor: fleet database and jail health — exit 0 machine checks clean (`project_updates` rows advisory), 1 warnings, 3 failures
 - log: read this home's activity log (`--since --level --chat --cmd --follow`)
 - model-cost: the model price table, USD per million tokens (`MODEL_ID | --all | --check`)

@@ -282,7 +282,7 @@ func TestSourceFetchedSkillsAcceptALinkInsideTheTree(t *testing.T) {
 		t.Fatalf("an in-tree SKILL.md link was not up to date on the next install:\n%s", second)
 	}
 
-	if statuses := InspectSkillSources(home, false); len(statuses) != 1 ||
+	if statuses := InspectSkillSources(home, false, nil); len(statuses) != 1 ||
 		statuses[0].State != SkillSourceLinked {
 		t.Fatalf("doctor did not read an in-tree SKILL.md link as linked: %+v", statuses)
 	}

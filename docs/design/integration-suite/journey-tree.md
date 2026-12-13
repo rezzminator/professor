@@ -39,7 +39,7 @@ The trunk goes where the defects cluster, so the escapes are read before anythin
 
 ## The harness
 
-The language's own test runner already walks a tree: nested subtests are the nesting, parallel subtests are the together node, a name filter runs one path with its ancestors, and its machine-readable output is the record. A runner of its own would re-implement all four and add a scheduler to maintain. The harness adds only what the runner lacks: the state value handed down by value (a branch can never see a sibling's), the block-descendants rule with its `BLOCKED` line, the terminal or browser driver, bounded polls, run-unique names, teardown, the timeline and the budget.
+The language's own test runner already walks a tree: nested subtests are the nesting, parallel subtests are the together node, a name filter runs one path with its ancestors, and its machine-readable output is the record. A runner of its own would re-implement all four and add a scheduler to maintain. The harness adds only what the runner lacks: the state value handed down by value (a branch can never see a sibling's), the block-descendants rule with its `BLOCKED` line, the terminal or browser driver, bounded polls, run-unique names, teardown, the timeline and the time warning.
 
 The terminal is a kernel pseudo-terminal running the owner's login shell, read through a screen emulator, because multiplexers and full-screen programs query the terminal and draw with cursor movement: a pipe sees neither. Its environment is a fresh login's, so no test variable reaches the product through it, and the product meets the terminal the owner has. Evidence is kept only on a failure: every screen as text and raw bytes, the log slice, the product's listing and the process table, enough to read the failure without rerunning it.
 
@@ -61,7 +61,7 @@ Host-placement edges are played with the owner's own hands: with a tmux server s
 
 ## Speed
 
-A budget is measured, never priced. Paper estimates per assertion summed to a figure nobody checked, while the run itself grew past it. The trunk's first green run sets the tree's budget before a second branch is written, the runner fails any run over it with the measured and allowed seconds, and a trunk over its target re-cuts the tree before more is built. Short enough to run on every pull request is the target that matters: a slow suite runs on demand, and a suite run on demand is skipped under pressure.
+Time is measured, never priced and never judged. Paper estimates per assertion summed to a figure nobody checked, while the run itself grew past it. The trunk's first green run sets the tree's target before a second branch is written, the runner prints measured and target seconds with the machine's load and warns over it, and a trunk over its target re-cuts the tree before more is built. The rule and its evidence: [field-lessons.md](field-lessons.md) § Time is measured, never judged.
 
 ## Retiring an old suite
 
@@ -71,7 +71,7 @@ An old suite is a list of claims, read and never copied: its fixtures and expect
 
 The owner ruled on 2026-11-11 to replace the lane method: lanes in a fixed sequence over one shared environment, a `need` prelude and checkpoint snapshot per lane, a landscape and map of every capability, a ledger row, a recorded mutation and a paper cost per assertion, a known-gap list, a retirement ledger, and a checks script whose rows policed those ledgers. Followed to the letter for this repository's own engine, it produced a serial chain of nine lanes priced at 110 minutes, of which seven never ran green; one red step reported as one failure and over a hundred blocked; checkpoint images filled the disk; and one process per assertion. Most of the effort went into proving the tests instead of writing them, and the defects kept escaping because nothing that slow ran on every change.
 
-Still held, for their reasoning: [laws.md](laws.md) § Law 1 to Law 5, Law 10 to Law 13, Law 15 to Law 18, Law 33 and Law 34; [validity.md](validity.md) § Law 21 to Law 23, Law 25 to Law 31, Law 35 and § The refused shapes; [integration-suite.md](integration-suite.md) § 3. Doors, § 4. Research and § The threat model. Every other section of those files describes the replaced method, and where any of them differs from the command, the command governs.
+Still held, for their reasoning: [laws.md](laws.md) § Law 1 to Law 5, Law 10 to Law 13, Law 15 to Law 18, Law 33 and Law 34; [validity.md](validity.md) § Law 21 to Law 23, Law 25 to Law 31, Law 35 and § The refused shapes; [integration-suite.md](integration-suite.md) § 3. Doors, § 4. Research and § The threat model. Every other section of those files describes the replaced method, and where any of them differs from the command, the command governs; [field-lessons.md](field-lessons.md) governs where it differs from them.
 
 Reading the held sections, the old words map to the new:
 
@@ -85,5 +85,5 @@ Reading the held sections, the old words map to the new:
 | landscape row, map row, run ledger | the tree and the runner's own output |
 | bite | watched red |
 | `gaps.tsv`, `known`, `skip-because` | Not covered |
-| `budgets.tsv`, `cost_ms` | the measured budget the runner enforces |
+| `budgets.tsv`, `cost_ms` | the measured time the runner prints, a warning over target |
 | `retired.tsv` | the retiring change's named claims |

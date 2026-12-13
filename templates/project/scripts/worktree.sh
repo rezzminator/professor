@@ -495,9 +495,11 @@ cmd_land() {
   fi
   # The env files create provisioned hold this worktree's ports: never committed, never dirt.
   provisioned_env_paths
-  local -a provisioned=()
+  local -a provisioned=() stage_excludes=()
   for path in "${PROVISIONED_ENV_FILES[@]}"; do
     provisioned+=(":(exclude,literal)$path")
+    # git add refuses any pathspec naming an ignored file, an exclude too; add -A never stages one anyway.
+    git -C "$worktree_dir" check-ignore -q -- "$path" || stage_excludes+=(":(exclude,literal)$path")
   done
   if ! status="$(land_status "$worktree_dir" "${provisioned[@]}")"; then
     echo "Error: could not inspect $worktree_dir; nothing landed" >&2; return 1
@@ -506,7 +508,7 @@ cmd_land() {
     if [[ -z "$msg" ]]; then
       echo "Error: $worktree_dir has uncommitted changes; pass -m <message> to commit them; nothing landed" >&2; return 1
     fi
-    if ! git -C "$worktree_dir" add -A -- . "${provisioned[@]}"; then
+    if ! git -C "$worktree_dir" add -A -- . "${stage_excludes[@]+"${stage_excludes[@]}"}"; then
       echo "Error: could not stage the changes in $worktree_dir; nothing landed" >&2; return 1
     fi
     if ! git -C "$worktree_dir" diff --cached --quiet && ! git -C "$worktree_dir" commit -q -m "$msg"; then

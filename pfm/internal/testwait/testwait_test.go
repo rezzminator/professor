@@ -347,9 +347,12 @@ func TestDriveAdvancesTheFakeThroughEachWaitUntilTheCallReturns(t *testing.T) {
 	}{
 		{"no wait", 0, false, testwait.HungLimit, epoch, ""},
 		{"three hour-long sleeps", 3, false, testwait.HungLimit, epoch.Add(3 * time.Hour), ""},
+		// The bound outlasts the call goroutine's start, so the last look
+		// finds it parked on release even on a loaded host: a zero bound
+		// could look while it was still runnable and report it working.
 		{
-			"a call blocked off the clock", 0, true, 0, epoch,
-			"testwait: the poller to give up: not met within the hung-only limit (0s); " +
+			"a call blocked off the clock", 0, true, 250 * time.Millisecond, epoch,
+			"testwait: the poller to give up: not met within the hung-only limit (250ms); " +
 				"last state: call still running; clock.Fake(now=2026-01-01 00:00:00 +0000 UTC, pending=0)",
 		},
 	}

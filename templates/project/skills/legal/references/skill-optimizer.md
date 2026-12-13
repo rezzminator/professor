@@ -16,7 +16,7 @@ Use after a legal-drafting or compliance session to capture what was learned and
    - **Precise** — two readers understand it identically ("flag non-competes over 12 months as high risk", not "be more thorough").
    - **Atomic** — one instruction, one requirement (split "check governing law, jurisdiction, and arbitration" into three).
    - **Stable** — version- or date-anchored if it references a standard ("under policy X dated 2024-12-12", not "latest market standards").
-4. **Propose the change** — the exact instruction to add, with the source quote from the session. Route it through the `pcm` agent to apply (infra discipline) rather than editing the reference inline.
+4. **Hand it to the `pcm` agent** — what the user corrected, why (the source quote from the session) and what it replaces, the drafted instruction riding along as a hint; `pcm` decides where it lands, rather than you editing the reference inline.
 
 ## Principles
 

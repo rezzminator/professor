@@ -77,7 +77,8 @@ func adoptSiblingReadings(now time.Time, runtime Runtime, account int, windows m
 
 // fillCachedRateWindows reads only the existing cache: rendering never requests
 // provider data. It fills a missing window and replaces a reported one the
-// cache holds a newer reading of (usagehook.NewerReading). The record's latest
+// cache holds a newer reading of (usagehook.NewerReading), and a five_hour a
+// seven_day-only payload left unsaid when its record carries one. The record's latest
 // answer decides which windows exist: one it left out is hidden, steadily, on
 // either side of a backoff and of the stale horizon. A record whose latest
 // request failed marks ERR on the missing windows its last success carried
@@ -137,7 +138,11 @@ func fillCachedRateWindows(
 	for _, descriptor := range usagehook.AllWindows() {
 		key := descriptor.Key
 		current, present := windows[key]
-		if !missing[key] && (!present || current.Failure || current.Absent || record.Backoff != nil) {
+		// Claude Code's rate_limits can carry seven_day alone for an account
+		// whose usage answer still holds a five-hour window, so a payload's
+		// silence on five_hour hides it only when this record carries none.
+		unsaidFive := key == fiveHourCacheKey && current.Absent && record.Backoff == nil
+		if !missing[key] && !unsaidFive && (!present || current.Failure || current.Absent || record.Backoff != nil) {
 			continue
 		}
 		var window usagehook.Window
@@ -154,6 +159,8 @@ func fillCachedRateWindows(
 			window, _, windowErr = record.FableWindowAt(now)
 		}
 		switch {
+		case unsaidFive && !carried:
+			continue
 		case missing[key] && knowsShape && !carried:
 			windows[key] = rateWindow{Absent: true}
 			continue
@@ -178,7 +185,7 @@ func fillCachedRateWindows(
 		if cached.ResetsAt != 0 && cached.ResetsAt <= now.Unix() {
 			continue
 		}
-		if missing[key] ||
+		if missing[key] || unsaidFive ||
 			usagehook.NewerReading(cached.UsedPercentage, cached.ResetsAt, current.UsedPercentage, current.ResetsAt) {
 			windows[key] = cached
 		}

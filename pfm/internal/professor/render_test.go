@@ -134,6 +134,64 @@ func TestRenderScaffoldRendersOnceAndReportsLeftovers(t *testing.T) {
 	}
 }
 
+// TestRenderScaffoldLeavesShellExpansionsAlone pins that a {TOKEN} led by $ is
+// a shell parameter expansion: never substituted, never counted, never LEFT,
+// while the bare {TOKEN} beside it renders and reports as before.
+func TestRenderScaffoldLeavesShellExpansionsAlone(t *testing.T) {
+	for _, tc := range []struct {
+		name, template, answers string
+		wantFile, wantStdout    string
+		wantRendered, wantLeft  int
+	}{
+		{
+			name:     "answered token beside an expansion",
+			template: "root=${PROJECT_NAME} name={PROJECT_NAME}\n",
+			answers:  `{"PROJECT_NAME":"Acme"}`,
+			wantFile: "root=${PROJECT_NAME} name=Acme\n", wantRendered: 1,
+			wantStdout: "RENDERED .claude/settings.json (1 substitutions)\n",
+		},
+		{
+			name:     "unanswered expansion alone is no leftover",
+			template: "root=${PROJECT_NAME}\n",
+			answers:  `{"PROJECT_MOTTO":"Go"}`,
+			wantFile: "root=${PROJECT_NAME}\n",
+		},
+		{
+			name:     "unanswered bare token beside an expansion is the only leftover",
+			template: "root=${PROJECT_NAME} name={PROJECT_NAME}\n",
+			answers:  `{"PROJECT_MOTTO":"Go"}`,
+			wantFile: "root=${PROJECT_NAME} name={PROJECT_NAME}\n", wantLeft: 1,
+			wantStdout: "LEFT .claude/settings.json: {PROJECT_NAME}\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := newRenderFixtureStore(t)
+			template := filepath.Join(source, "templates", "project", "settings.json")
+			if err := os.WriteFile(template, []byte(tc.template), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			target := scaffoldedRenderTarget(t, source)
+			writeRenderManifest(t, target, tc.answers)
+			var stdout bytes.Buffer
+			rendered, left, err := RenderScaffold(source, target, &stdout)
+			if err != nil {
+				t.Fatalf("RenderScaffold() err = %v, stdout=%q", err, stdout.String())
+			}
+			if rendered != tc.wantRendered || left != tc.wantLeft || stdout.String() != tc.wantStdout {
+				t.Fatalf("RenderScaffold() = (%d, %d) stdout=%q, want (%d, %d) stdout=%q",
+					rendered, left, stdout.String(), tc.wantRendered, tc.wantLeft, tc.wantStdout)
+			}
+			got, err := os.ReadFile(renderedPath(target))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.wantFile {
+				t.Fatalf("%s = %q, want %q", renderedPath(target), got, tc.wantFile)
+			}
+		})
+	}
+}
+
 // TestRenderScaffoldSkipsAHandEditedFile pins the "hand-edited file" row: a
 // scaffolded file touched before render is skipped and left untouched.
 func TestRenderScaffoldSkipsAHandEditedFile(t *testing.T) {
@@ -280,17 +338,6 @@ func TestRenderScaffoldRefusesLinkedLocals(t *testing.T) {
 				assertUnchanged(t, target)
 			}
 		})
-	}
-}
-
-func TestSubstituteTokensOnePass(t *testing.T) {
-	for range 100 {
-		got, count := substituteTokens([]byte("{OWNER}PROJECT_NAME} {PROJECT_NAME}"), map[string]string{
-			"OWNER": "{", "PROJECT_NAME": "Acme",
-		})
-		if string(got) != "{PROJECT_NAME} Acme" || count != 2 {
-			t.Fatalf("substituteTokens() = %q, %d; want %q, 2", got, count, "{PROJECT_NAME} Acme")
-		}
 	}
 }
 

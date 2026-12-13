@@ -152,7 +152,8 @@ cmd_alloc() {
     fi
 
     if command -v lsof >/dev/null 2>&1; then
-      if output=$(lsof -nP -iTCP:"${port}" -sTCP:LISTEN 2>&1); then
+      # -b keeps lsof off kernel calls that block on an unreachable network mount, -w drops its warnings about such mounts, which would otherwise read as a failed inspection.
+      if output=$(lsof -b -w -nP -iTCP:"${port}" -sTCP:LISTEN 2>&1); then
         return 1
       else
         status=$?

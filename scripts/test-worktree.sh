@@ -353,6 +353,7 @@ export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid GIT_COMM
 # land_fixture <name>: a script-created worktree holding one committed change; tip is its branch's commit.
 land_fixture() {
   fixture
+  [[ -z "${LAND_PREP:-}" ]] || "$LAND_PREP"
   invoke create "$1"
   [[ "$rc" -eq 0 ]] || { echo "test-worktree: setup failure: create $1 failed: $out" >&2; exit 2; }
   w="$repo/.worktrees/$1"
@@ -384,6 +385,21 @@ invoke land moved-land
 if [[ "$rc" -ne 0 && "$(fgit "$repo" rev-parse main)" == "$moved" && "$(fgit "$repo" rev-parse pipeline/moved-land)" == "$tip" && -d "$w" && "$out" == 'Error: main has commits pipeline/moved-land lacks; gitter syncs it (Phase MERGE); pipeline/moved-land keeps its commits; nothing landed' ]]; then
   ok 'land: a base that moved refuses in one line, keeping the branch, its commit and the worktree'
 else bad 'land: a base that moved refuses in one line, keeping the branch, its commit and the worktree' "rc=$rc; out=$out"; fi
+# An env file the repo git-ignores is refused by git add as an exclude pathspec; one it does not ignore needs the exclude.
+land_prep_env_ignored() {
+  printf '.env.test\n.env.ports\n' > "$repo/.gitignore"; fgit "$repo" add .gitignore && fgit "$repo" commit -q -m ignored || exit 2
+  printf 'PORT=1\n' > "$repo/.env.test"
+}
+land_prep_env_untracked() { printf 'PORT=1\n' > "$repo/.env.test"; }
+for kind in ignored untracked; do
+  ENV_FILES=.env.test LAND_PREP="land_prep_env_$kind" land_fixture "env-$kind-land"
+  [[ -f "$w/.env.test" && -f "$w/.env.ports" ]] || { echo "test-worktree: setup failure: create did not provision the env files: $out" >&2; exit 2; }
+  printf 'leftover\n' > "$w/base.txt"
+  invoke land "env-$kind-land" -m 'leftover work'
+  if [[ "$rc" -eq 0 && "$(fgit "$repo" log -1 --format=%s main)" == 'leftover work' && "$(fgit "$repo" show main:base.txt)" == leftover && "$(fgit "$repo" show --name-only --format= main)" == base.txt && "$(fgit "$repo" ls-tree -r --name-only main | grep -c '^\.env')" == 0 && ! -d "$w" ]] && ! has_branch "env-$kind-land"; then
+    ok "land: -m lands the dirty work with its provisioned env files $kind, committing neither"
+  else bad "land: -m lands the dirty work with its provisioned env files $kind, committing neither" "rc=$rc; out=$out"; fi
+done
 land_fixture locked-land
 /usr/bin/git -C "$repo" worktree lock --reason 'post-merge gate running' "$w" || exit 2
 invoke land locked-land

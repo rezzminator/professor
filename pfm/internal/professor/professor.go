@@ -8,6 +8,7 @@
 // project_open.go: OpenProjectRows, the rows a project's report still holds open.
 // project_updates.go: RunProjectUpdates, each UPDATED row's diff and the commits since its pin.
 // render.go: RenderScaffold, filling a scaffold's tokens from the manifest answers.
+// render_tokens.go: finding, substituting and reporting install-time tokens, a shell ${NAME} left alone.
 // scaffold.go: Scaffold, deploying the store's mapped templates into a project once.
 // source_repo.go: DiscoverSourceRepo and IsSourceRepo, finding the source clone without git.
 // store.go: ResolveStore and InspectStore, the template store, its SHA and its git calls.

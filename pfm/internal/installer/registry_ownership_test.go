@@ -60,8 +60,9 @@ func (h ownershipHome) classes(result RegistryOwnership) []string {
 	return rows
 }
 
-// A source-fetched skill an enabled Claude plugin of its name withholds is
-// planned into ~/.agents/skills alone; a template skill is never withheld.
+// A source-fetched skill a plugin of its name installed and enabled in the
+// store withholds is planned into ~/.agents/skills alone; a listed plugin not
+// installed withholds nothing; a template skill is never withheld.
 func TestPlanTemplateSkillsIncludesBothRegistries(t *testing.T) {
 	t.Parallel()
 	for _, config := range []string{".claude", "custom-store"} {
@@ -69,7 +70,8 @@ func TestPlanTemplateSkillsIncludesBothRegistries(t *testing.T) {
 			t.Parallel()
 			h := newOwnershipHome(t)
 			h.store = filepath.Join(h.home, config)
-			h.plugins = []pfmconfig.ClaudePlugin{{ID: "hearth@fixture-market"}, {ID: "tpl"}}
+			h.plugins = []pfmconfig.ClaudePlugin{{ID: "hearth@fixture-market"}, {ID: "kiln"}, {ID: "tpl"}}
+			writeClaudePluginState(t, h.store, "hearth@fixture-market", true)
 			skills := filepath.Join(h.clone, "templates", "global", "skills")
 			writeFixture(t, filepath.Join(skills, "tpl", "SKILL.md"), "template")
 			writeFixture(t, filepath.Join(skills, "nomd", "notes.md"), "not a skill")

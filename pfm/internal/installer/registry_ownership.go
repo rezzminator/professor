@@ -72,8 +72,8 @@ var errPlanSkillSources = errors.New("plan registry source-fetched skills")
 // PlanRegistryLinks computes what pfm install --yes would link into the store
 // and ~/.agents/skills now, from the install's own enumerations: the clone's
 // commands, its skill directories carrying a SKILL.md, the registered
-// source-fetched skills that do not clash with a template skill (one an
-// enabled Claude plugin of its name withholds into ~/.agents/skills alone), and the
+// source-fetched skills that do not clash with a template skill (one the
+// store withholds, claudePluginWithholding, into ~/.agents/skills alone), and the
 // embedded command and skill assets. A source it cannot read is an error,
 // never an empty plan.
 func PlanRegistryLinks(
@@ -127,12 +127,16 @@ func PlanRegistryLinks(
 	if err != nil {
 		return RegistryPlan{}, fmt.Errorf("%w: %w", errPlanSkillSources, err)
 	}
-	withheld := claudePluginNames(plugins)
 	for _, source := range sources {
 		if strings.HasPrefix(source.Problem, "SKILL-SOURCE-CLASH ") {
 			continue
 		}
-		if !withheld[source.Name] {
+		note, err := claudePluginWithholding(store, source.Name, plugins)
+		if err != nil {
+			return RegistryPlan{}, fmt.Errorf(
+				"%w: skill %s: plugin state unknown: %w", errPlanSkillSources, source.Name, err)
+		}
+		if note == "" {
 			plan.Links[filepath.Join(store, globalSkillsRegistry, source.Name)] = true
 		}
 		plan.Links[filepath.Join(home, ".agents", globalSkillsRegistry, source.Name)] = true

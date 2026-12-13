@@ -698,7 +698,10 @@ func (installer *engine) retireSkillSources(active map[string]bool) error {
 				return fmt.Errorf("resolve skill link %s -> %s: %w", path, target, err)
 			}
 			name := strings.SplitN(relative, string(filepath.Separator), 2)[0]
-			reason := installer.sourceSkillLinkRetirement(dir, name, active)
+			reason, err := installer.sourceSkillLinkRetirement(dir, name, active)
+			if err != nil {
+				return fmt.Errorf("skill link %s: plugin state unknown: %w", path, err)
+			}
 			if reason == "" {
 				continue
 			}

@@ -92,8 +92,9 @@ type SkillSourceStatus struct {
 	Copies    []string
 	Orphans   []string
 	Error     string
-	// Withheld: an enabled Claude plugin carries the skill's name, so it links into ~/.agents/skills alone.
-	Withheld bool
+	// Withheld: one note per Claude config dir whose installed and enabled
+	// plugin of the skill's name withholds it there.
+	Withheld []string
 }
 
 // Describe renders the row after "doctor: skill-source ".
@@ -120,8 +121,8 @@ func (status SkillSourceStatus) Describe() string {
 	}
 	switch status.State {
 	case SkillSourceLinked:
-		if status.Withheld {
-			return line + ` note="` + withheldSkillNote(status.Name) + `"`
+		if len(status.Withheld) != 0 {
+			return line + ` note="` + strings.Join(status.Withheld, "; ") + `"`
 		}
 		return line
 	case SkillSourceNoRegistry:
@@ -171,8 +172,7 @@ func InspectSkillSources(home string, offline bool, plugins []pfmconfig.ClaudePl
 	statuses := make([]SkillSourceStatus, 0, len(sources))
 	for _, source := range sources {
 		store := filepath.Join(storeRoot, source.Name)
-		withheld := claudePluginNames(plugins)[source.Name]
-		statuses = append(statuses, inspectSkillSource(source, home, storeRoot, store, linkDirs, offline, withheld))
+		statuses = append(statuses, inspectSkillSource(source, home, storeRoot, store, linkDirs, offline, plugins))
 	}
 	// What install prints as a skip line (an owner resolved past a broken manifest) is a warning here.
 	for _, note := range notes {
@@ -186,7 +186,8 @@ func InspectSkillSources(home string, offline bool, plugins []pfmconfig.ClaudePl
 // anything else), its root SKILL.md usable (checkSkillFile: an unusable one is
 // SKIPPED, as install skips linking it), and every target linked.
 func inspectSkillSource(
-	source skillSource, home, storeRoot, store string, linkDirs []string, offline, withheld bool,
+	source skillSource, home, storeRoot, store string, linkDirs []string, offline bool,
+	plugins []pfmconfig.ClaudePlugin,
 ) SkillSourceStatus {
 	status := SkillSourceStatus{Name: source.Name, Path: store, State: SkillSourceLinked}
 	if source.Problem != "" {
@@ -215,7 +216,7 @@ func inspectSkillSource(
 		status.State, status.Error = SkillSourceCheckFailed, err.Error()
 		return status
 	}
-	inspectSkillLinks(&status, home, storeRoot, store, linkDirs, withheld)
+	inspectSkillLinks(&status, home, storeRoot, store, linkDirs, plugins)
 	return status
 }
 

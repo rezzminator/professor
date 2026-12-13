@@ -465,6 +465,20 @@ func TestCheckModelRefusesAModelItsEngineCannotRunByName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	codex, err := pfmengine.Lookup(pfmengine.Codex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexModel := ""
+	for _, row := range table.Rows {
+		if row.Engine == codex.LongName {
+			codexModel = row.Key
+			break
+		}
+	}
+	if codexModel == "" {
+		t.Fatalf("the embedded price table lists no %s row: %+v", codex.LongName, table.Rows)
+	}
 	refusedClaude := ` is not a claude model: name an alias (fable, opus, sonnet, haiku) or a model id the price table lists`
 	for _, testCase := range []struct {
 		engine pfmengine.ID
@@ -476,8 +490,8 @@ func TestCheckModelRefusesAModelItsEngineCannotRunByName(t *testing.T) {
 		{pfmengine.Claude, " Sonnet ", "sonnet", ""},
 		{pfmengine.Claude, "sonnet[1m]", "sonnet[1m]", ""},
 		{pfmengine.Claude, "claude-haiku-4-5", "claude-haiku-4-5", ""},
-		{pfmengine.Codex, "gpt-5", "gpt-5", ""},
-		{pfmengine.Claude, "gpt-5", "", `model "gpt-5"` + refusedClaude},
+		{pfmengine.Codex, codexModel, codexModel, ""},
+		{pfmengine.Claude, codexModel, "", `model "` + codexModel + `"` + refusedClaude},
 		{pfmengine.Claude, "claude-nonexistent-9", "", `model "claude-nonexistent-9"` + refusedClaude},
 		{pfmengine.Claude, "haiku[2m]", "", `model "haiku[2m]"` + refusedClaude},
 		{pfmengine.Codex, "haiku", "", `model "haiku" is not a codex model: name a model id the price table lists`},

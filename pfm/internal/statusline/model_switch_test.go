@@ -140,16 +140,16 @@ func TestModelBlockFollowsTheModelSwitch(t *testing.T) {
 		{
 			name: "state.json over 4 MB", model: opus, state: true, want: "◆ Opus 5.5",
 			file: `{"modelSwitch":{"active":{"model":"sonnet","from":"` + opus + `","took":true,"answered":"` + sonnet + `"}},"kept":["` + strings.Repeat("x", 4<<20) + `"]}`,
-			warn: `statusline: model switch {home}/.local/state/forward-compaction/professor/sess-1/state.json (model shows Claude Code's): read: larger than 4194304 bytes` + "\n",
+			warn: `statusline: model switch {home}/.local/state/handoff-compaction/professor/sess-1/state.json (model shows Claude Code's): read: larger than 4194304 bytes` + "\n",
 		},
 		{name: "empty model id", model: "", file: `{"pending":{"model":"sonnet"}}`, want: "◆ Opus 5.5"},
 		{
 			name: "wrong-shaped part", model: opus, file: `{"active":{"model":7,"from":"` + opus + `"}}`, want: "◆ Opus 5.5",
-			warn: `statusline: model switch {home}/.local/state/forward-compaction/professor/sess-1/model-switch.json (model shows Claude Code's): parse "{\"active\":{\"model\":7,\"from\":\"claude-opus-5-5\"}}": json: cannot unmarshal number into Go struct field modelSwitchRecord.active.model of type string` + "\n",
+			warn: `statusline: model switch {home}/.local/state/handoff-compaction/professor/sess-1/model-switch.json (model shows Claude Code's): parse "{\"active\":{\"model\":7,\"from\":\"claude-opus-5-5\"}}": json: cannot unmarshal number into Go struct field modelSwitchRecord.active.model of type string` + "\n",
 		},
 		{
 			name: "torn file", model: opus, file: `{"act`, want: "◆ Opus 5.5",
-			warn: `statusline: model switch {home}/.local/state/forward-compaction/professor/sess-1/model-switch.json (model shows Claude Code's): parse "{\"act": unexpected end of JSON input` + "\n",
+			warn: `statusline: model switch {home}/.local/state/handoff-compaction/professor/sess-1/model-switch.json (model shows Claude Code's): parse "{\"act": unexpected end of JSON input` + "\n",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -158,7 +158,7 @@ func TestModelBlockFollowsTheModelSwitch(t *testing.T) {
 				t.Fatal(err)
 			}
 			if test.file != "" {
-				folder := filepath.Join(home, ".local", "state", "forward-compaction", "professor", "sess-1")
+				folder := filepath.Join(home, ".local", "state", "handoff-compaction", "professor", "sess-1")
 				path := filepath.Join(folder, "model-switch.json")
 				if test.state {
 					path = filepath.Join(folder, "state.json")
@@ -192,7 +192,7 @@ func TestGaugeFollowsTheAnsweringModel(t *testing.T) {
 	if err := os.WriteFile(transcript, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(home, ".local", "state", "forward-compaction", "professor", "sess-1", "model-switch.json")
+	path := filepath.Join(home, ".local", "state", "handoff-compaction", "professor", "sess-1", "model-switch.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}

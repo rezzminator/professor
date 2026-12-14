@@ -26,7 +26,7 @@ type testPlugin struct{ Name, Source, ID string }
 // testPlugins is claude.plugins' default as these tests spell it out.
 var testPlugins = []testPlugin{
 	{Name: "cache-live-control", Source: "rezzminator/professor", ID: "cache-live-control@professor"},
-	{Name: "forward-compaction", Source: "rezzminator/professor", ID: "forward-compaction@professor"},
+	{Name: "handoff-compaction", Source: "rezzminator/professor", ID: "handoff-compaction@professor"},
 	{Name: "auto-effort", Source: "rezzminator/professor", ID: "auto-effort@professor"},
 	{Name: "god-speed", Source: "rezzminator/professor", ID: "god-speed@professor"},
 	{Name: "engine-sync", Source: "rezzminator/professor", ID: "engine-sync@professor"},
@@ -43,7 +43,7 @@ var testRetiredPlugins = map[string][]string{
 		"old-effort@professor",
 		"auto-effort@old-market",
 	},
-	"forward-compaction": {"old-compact@old-compact", "old-compact@old-compact-dev", "old-compact@professor"},
+	"handoff-compaction": {"old-compact@old-compact", "old-compact@old-compact-dev", "old-compact@professor"},
 }
 
 // pluginCall is one argv the fake runner saw, with the account it ran for.
@@ -265,7 +265,7 @@ func TestClaudePluginCommandDropsTheLoginDefaultSentinel(t *testing.T) {
 func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
-		`"forward-compaction@professor":true,"auto-effort@professor":true,"god-speed@professor":true,` +
+		`"handoff-compaction@professor":true,"auto-effort@professor":true,"god-speed@professor":true,` +
 		`"engine-sync@professor":true,"flights@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
 	writeInstalledPlugins(
@@ -292,7 +292,7 @@ func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 			t.Fatalf("already-enabled account ran %v\n%s", call, out.String())
 		}
 	}
-	wantOK := "ok      claude plugin forward-compaction@professor installed and enabled in " + first
+	wantOK := "ok      claude plugin handoff-compaction@professor installed and enabled in " + first
 	if !strings.Contains(out.String(), wantOK) {
 		t.Fatalf("no ok line for the enabled account:\n%s", out.String())
 	}
@@ -511,7 +511,7 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 func TestEnsureClaudePluginsInstallsWhereEnabledButNotInstalled(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
-		`"forward-compaction@professor":true,"auto-effort@professor":true,"god-speed@professor":true,` +
+		`"handoff-compaction@professor":true,"auto-effort@professor":true,"god-speed@professor":true,` +
 		`"engine-sync@professor":true,"flights@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
 	writeFixture(t, filepath.Join(second, "settings.json"), enabled)
@@ -605,24 +605,24 @@ func TestEnsureClaudePluginsFailureNamesThePluginAndOthersContinue(t *testing.T)
 	home, binary, first, second := pluginFixture(t)
 	runner := &pluginRunner{fail: map[string]string{
 		first + " plugin marketplace add rezzminator/professor":   "marketplace unreachable",
-		first + " plugin install forward-compaction@professor -y": "plugin not found",
+		first + " plugin install handoff-compaction@professor -y": "plugin not found",
 	}}
 	var out bytes.Buffer
 	err := pluginEngine(home, binary, first, second, runner, &out, true).ensureClaudePlugins(context.Background())
 	if err == nil || !strings.Contains(err.Error(), first) {
 		t.Fatalf("err=%v, want a failure naming %s\n%s", err, first, out.String())
 	}
-	wantLine := "FAIL    claude plugin forward-compaction@professor in " + first
+	wantLine := "FAIL    claude plugin handoff-compaction@professor in " + first
 	if !strings.Contains(out.String(), wantLine) || !strings.Contains(out.String(), "plugin not found") {
 		t.Fatalf("output missing %q with stderr:\n%s", wantLine, out.String())
 	}
 	// A bare name that fails to install names the entry, the repository pfm
 	// tried and the repair, in the install's own FAIL line.
 	for _, want := range []string{
-		`claude.plugins entry "forward-compaction"`,
+		`claude.plugins entry "handoff-compaction"`,
 		"github.com/rezzminator/professor",
 		"fix or remove the entry in claude.plugins if that marketplace does not list it",
-		BareClaudePluginRepair("forward-compaction"),
+		BareClaudePluginRepair("handoff-compaction"),
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("FAIL line lacks %q:\n%s", want, out.String())
@@ -821,9 +821,9 @@ func TestClaudePluginGapsNamesEnabledRetiredPlugins(t *testing.T) {
 		{"old-effort@professor", true, true, "auto-effort"},
 		{"auto-effort@old-market", true, true, "auto-effort"},
 		{"auto-effort@professor", true, false, "auto-effort"},
-		{"old-compact@old-compact-dev", true, true, "forward-compaction"},
-		{"old-compact@old-compact-dev", false, false, "forward-compaction"},
-		{"forward-compaction@professor", true, false, "forward-compaction"},
+		{"old-compact@old-compact-dev", true, true, "handoff-compaction"},
+		{"old-compact@old-compact-dev", false, false, "handoff-compaction"},
+		{"handoff-compaction@professor", true, false, "handoff-compaction"},
 	} {
 		t.Run(fmt.Sprintf("%s enabled=%v", row.id, row.enabled), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")

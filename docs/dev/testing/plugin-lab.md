@@ -116,7 +116,7 @@ Header:
 | `LAB_GAP_IF_NOT_INDUCED` | the reason a fault-inducing scenario reads GAP when the fault did not happen |
 | `LAB_LOGGER` | `yes` adds the vitals; `no` skips them |
 | `LAB_DECISIONS` | the decision log the decision verbs read, when an option moves it; `{run}`, `{plugin}` and `{sid}` expand; default `{run}/logs/{plugin}/decisions/{sid}.jsonl` |
-| `lab_options` | the options JSON of a plugin that declares options, written to `pluginConfigs.{plugin}@inline.options`; `{run}` expands. `forward-compaction` reads none: its options are `FORWARD_COMPACTION_*` variables in `LAB_ENV`, and `vital/options-ignored` fails a run whose settings still carry a JSON option. A `LAB_ENV` variable named in the plugin's own prefix (its name upper snake, then `_`) that no file of the plugin names stops the run before launch, `ERROR option-unknown` |
+| `lab_options` | the options JSON of a plugin that declares options, written to `pluginConfigs.{plugin}@inline.options`; `{run}` expands. `handoff-compaction` reads none: its options are `HANDOFF_COMPACTION_*` variables in `LAB_ENV`, and `vital/options-ignored` fails a run whose settings still carry a JSON option. A `LAB_ENV` variable named in the plugin's own prefix (its name upper snake, then `_`) that no file of the plugin names stops the run before launch, `ERROR option-unknown` |
 
 Beats: `beat {slug} [--row R] [--needs slug]... -- {verb} [args]`. Slugs are unique in a scenario. The body may use only verbs plus `for`, `if`, `local`, `((` and plain assignments; `tests/scenarios_test.sh` enforces that, the header, and that the caps of all scenarios sum to at most USD 10.
 

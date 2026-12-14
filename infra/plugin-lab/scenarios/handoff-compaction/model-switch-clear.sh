@@ -2,7 +2,7 @@
 # compaction behind (R7n). Opus 5.5 and Sonnet 5.5 are 1M on Claude Code 2.1.300 (probe-window,
 # probe-opus-window), so the 200k model is Sonnet 4.5.
 # shellcheck shell=bash disable=SC2034
-LAB_PLUGIN=forward-compaction
+LAB_PLUGIN=handoff-compaction
 LAB_ROWS=(R7n)
 LAB_MODEL=sonnet
 LAB_CAP_USD=1.00
@@ -23,7 +23,7 @@ lab_scenario() {
   beat fill --needs after-switch -- read_turns block 01 05 67000
   beat clear --needs fill -- slash '/clear' SessionStart 60
   beat clear-source --needs clear -- mark_has 'select(.event == "SessionStart" and .source == "clear")'
-  beat cleared-row --needs clear -- jsonl_has "{run}/logs/forward-compaction/decisions/$LAB_SID_PREV.jsonl" 'select(.event == "cleared" and .reason == "clear")'
+  beat cleared-row --needs clear -- jsonl_has "{run}/logs/handoff-compaction/decisions/$LAB_SID_PREV.jsonl" 'select(.event == "cleared" and .reason == "clear")'
   beat after-clear --needs clear -- turn 'Reply READY.' 300
   beat no-unseen-after-clear --needs after-clear -- decision_lacks 'select(.event == "unseen-compaction")'
 }

@@ -9,7 +9,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 - flights: the flights family (`flights:*` agents, `/flights:{spec|doctor}`), its coding, testing and life-cycle rules, linked at SessionStart as `~/.claude/rules/flights-{stem}.md`, plus a codebase map, ponytail's symbol map ported: one line per source folder naming its exported functions, classes and types, within 2,000 characters, cached per commit, given to the main chat at SessionStart and to the flights foremen and lander at SubagentStart; in a flight worktree it lists only the folders that flight changed · `flights/`
 - cache-live-control: `/cache` sets the prompt-cache TTL of the main chat and its sub-agents, and the plugin keeps that cache warm for the main chat and waiting sub-agents through background waits with visible pokes, capped per wait and each admitted by a budget against the rewrite it saves · `cache-live-control/`
 - callmeter: records every tool call, request, agent and turn into SQLite through a Go binary behind every hook · `callmeter/`
-- forward-compaction: compaction where the model writes its own frontier — the main chat and every sub-agent through one tool — installed with the user's standing orders and the newest messages after the call that fit, verbatim · `forward-compaction/`
+- handoff-compaction: compaction where the model writes its own frontier — the main chat and every sub-agent through one tool — installed with the user's standing orders and the newest messages after the call that fit, verbatim · `handoff-compaction/`
 - engine-sync: the Codex and OpenCode mirror writer pfm execs · `engine-sync/`
 - harvester: shared engine MCP daemon and one-shot web/document CLI; its own plugin registers the MCP server `harvester` (`mcp__plugin_harvester_harvester__*` in Claude Code), pfm none · `harvester/`
 - gpt-gateway: a local passthrough between Claude Code and the Anthropic API, with a middleware hook API and an opt-in ChatGPT route; a tracked submodule the marketplace does not list · `gpt-gateway/`
@@ -34,7 +34,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 - A `"checkout"` `pfm install` installs every plugin `.claude-plugin/marketplace.json` lists as `{name}@professor`, copied from `{name}/plugins/{name}` here (or under `claude.pluginCheckoutRoot` when set) into `~/.local/share/professor-dev/plugins/{name}`, a directory marketplace also named `professor`, and moves its older `{name}@{name}` and `{name}@{name}-dev` ids to it. It installs each checkout's working tree as it sits on disk, released or not — unpushed commits, uncommitted edits, no alpha tag — and no plugin's local state stops `/pfm:update`, which moves a gitlink only by a clean fast-forward of a clean checkout.
 - Under `"checkout"`, `claude.plugins` in `pfm.config.json` is the enabled set, `DefaultClaudePlugins` (`pfm/internal/config/claude_plugins.go`) when unset; a plugin it leaves out installs disabled; a full `name@marketplace` id there is installed as named, never copied.
 - A plugin option is also an environment variable `{PLUGIN}_{OPTION}`, both names upper snake (`AUTO_EFFORT_FLOOR`): variable > the plugin's own option (`pluginConfigs`, `/config`, callmeter's `config.json`) > default; each plugin's README lists its settings.
-- forward-compaction declares no `userConfig`: it takes its options only from its `FORWARD_COMPACTION_*` variables, set from `claude.env`.
+- handoff-compaction declares no `userConfig`: it takes its options only from its `HANDOFF_COMPACTION_*` variables, set from `claude.env`.
 - `pfm install` writes `claude.env` from `pfm.config.json` into the primary seat's `settings.json` `env`, which every seat shares, owning only the keys it wrote (ledger `~/.local/share/pfm/install/claude-env-ownership.json`); `pfm doctor` reports a key changed or dropped by hand.
 - Under `"checkout"`, pfm builds callmeter from its source checkout into its versioned binary home before refreshing its plugin copy.
 - `pfm install` copies no engine-sync binary, its plugin copy carrying only the wrapper: `make -C pfm host-install` builds one from `engine-sync/` on disk into `{engine-sync home}/versions/{version}/engine-sync` and points the stable link `bin/engine-sync`, which pfm execs, at it (`pfm/scripts/install-engine-sync.sh`); the wrapper the hooks run downloads its plugin version's checksum-verified release binary on first run, runs that, and links the stable path only when no newer version holds it; `ENGINE_SYNC_BIN` points pfm and the hooks at a local build; the fence builds its own from `engine-sync/`.
@@ -55,7 +55,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 
 ## Native first
 
-- A plugin uses the native APIs and utilities of Claude Code's plugin system and reimplements none of them: a context's token count is read from Claude Code's own report; the plugin counts none and decides on no estimate, forward-compaction's card `≈` after-size being display only until measured.
+- A plugin uses the native APIs and utilities of Claude Code's plugin system and reimplements none of them: a context's token count is read from Claude Code's own report; the plugin counts none and decides on no estimate, handoff-compaction's card `≈` after-size being display only until measured.
 
 ## Logging
 
@@ -64,7 +64,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 - Level files `errors.jsonl`, `warnings.jsonl`, `info.jsonl`, `debug.jsonl`, directory 0700, files 0600.
 - Row: one JSON line, keys in order `ts`, `plugin`, `version`, `level`, `event`, `msg`, `where`, `session` when known, `detail`; at most 4096 bytes with its newline, shortened to fit; `version` is the plugin's release version as its running code knows it (its manifest `version`; gpt-gateway's `VERSION` file), `unknown` when it cannot tell, and a plugin's other JSON operation logs (a decision log) carry it right after `ts`.
 - A level file past 20971520 bytes (20 MiB) moves to `.1`, older generations shifting up to `.5`, and a `log-capped` row goes to `warnings.jsonl`; `debug.jsonl` is a bounded ring: its `log-capped` row goes at debug level into the new `debug.jsonl` instead, and a plugin doctor's log-size check skips it.
-- The screen shows only errors and one line per failing streak saying the log is off or failing, re-armed by the next success; warning, info and debug rows go to their files, or nowhere when the log cannot be written. The one exception: forward-compaction's model switch says its begin, each end and a refused name on screen at info or warning level, as Claude Code's header keeps showing the earlier model.
+- The screen shows only errors and one line per failing streak saying the log is off or failing, re-armed by the next success; warning, info and debug rows go to their files, or nowhere when the log cannot be written. The one exception: handoff-compaction's model switch says its begin, each end and a refused name on screen at info or warning level, as Claude Code's header keeps showing the earlier model.
 
 ## Git
 

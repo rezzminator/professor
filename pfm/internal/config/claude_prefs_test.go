@@ -242,10 +242,10 @@ func TestMarshalClaudeKeysAddedSinceTheLastReleaseAreWrittenOnlyWhenSet(t *testi
 		{
 			"keys the user set to their defaults",
 			`{"version":2,"claude":{"costLedger":true,"pluginSource":"release",` +
-				`"plugins":["cache-live-control","forward-compaction","auto-effort","engine-sync"]}}`,
+				`"plugins":["cache-live-control","handoff-compaction","auto-effort","engine-sync"]}}`,
 			map[string]any{
 				"costLedger": true, "pluginSource": "release",
-				"plugins": []any{"cache-live-control", "forward-compaction", "auto-effort", "engine-sync"},
+				"plugins": []any{"cache-live-control", "handoff-compaction", "auto-effort", "engine-sync"},
 			},
 		},
 		{"an explicitly empty list", `{"version":2,"claude":{"plugins":[]}}`, map[string]any{"plugins": []any{}}},

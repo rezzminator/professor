@@ -132,7 +132,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 - Before hand-setting a host flag, a user-ordered one too: would a fresh `pfm install` break or block without it? Yes → a pfm default in `pfm/internal/claudelaunch/defaults.json`, `templates/global/codex/config.toml` or `pfm.config.json`'s `herdr` section, mirrored in `example.pfm.config.json`, routed by install or launch, test-held; no → the user's config — a live-file edit is lost on the next machine.
 - Template, doc, prompt and config-file changes are non-code work, placed by the flights life-cycle rule.
 - Once a fenced flight merges, the main chat runs the host mirror build under § Host.
-- At every milestone, checkpoint the plan to a file and store the frontier with `forward_compaction`, which works mid-turn.
+- At every milestone, checkpoint the plan to a file and store the frontier with `handoff_compaction`, which works mid-turn.
 - AskUserQuestion is the user's whole screen: context travels inside the question text; each round simpler and more concrete, never a rephrase.
 
 ## Testing

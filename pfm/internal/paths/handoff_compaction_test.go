@@ -9,9 +9,9 @@ import (
 )
 
 // The session's state.json (model-switch.json before plugin v2.14.0) is looked up under every project folder of
-// forward-compaction's state, the session id through the plugin's `segment`
+// handoff-compaction's state, the session id through the plugin's `segment`
 // (src/disk.ts), the most recently modified file winning.
-func TestForwardCompactionStateFile(t *testing.T) {
+func TestHandoffCompactionStateFile(t *testing.T) {
 	type file struct {
 		project, session, name string // name "" is state.json
 		age                    time.Duration
@@ -36,7 +36,7 @@ func TestForwardCompactionStateFile(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), test.homeName)
-			root := filepath.Join(home, ".local", "state", "forward-compaction")
+			root := filepath.Join(home, ".local", "state", "handoff-compaction")
 			if !test.noRoot {
 				if err := os.MkdirAll(root, 0o700); err != nil {
 					t.Fatal(err)
@@ -59,7 +59,7 @@ func TestForwardCompactionStateFile(t *testing.T) {
 			if test.want != "" {
 				want = filepath.Join(root, filepath.FromSlash(test.want))
 			}
-			if got, legacy, err := ForwardCompactionStateFile(
+			if got, legacy, err := HandoffCompactionStateFile(
 				home,
 				test.session,
 			); err != nil || got != want ||
@@ -69,10 +69,10 @@ func TestForwardCompactionStateFile(t *testing.T) {
 		})
 	}
 	for _, test := range []struct{ home, session, wantErr string }{
-		{"/h", "", "forward-compaction state file: empty session id"},
-		{"", "s", "forward-compaction state file: the home directory is unknown"},
+		{"/h", "", "handoff-compaction state file: empty session id"},
+		{"", "s", "handoff-compaction state file: the home directory is unknown"},
 	} {
-		got, _, err := ForwardCompactionStateFile(test.home, test.session)
+		got, _, err := HandoffCompactionStateFile(test.home, test.session)
 		if err == nil || err.Error() != test.wantErr {
 			t.Errorf("home %q session %q: = %q, %v; want error %q", test.home, test.session, got, err, test.wantErr)
 		}

@@ -33,8 +33,8 @@ used, map them to a flag first:
 | "kill everything", "force", "even with agents running" | `--force` |
 | nothing in particular | no flags at all |
 
-On a seat whose tools include `forward_compaction`, a model change asked in chat ("change the
-model", "jump into opus", "switch to sonnet") is no reload: it is a `forward_compaction` call with
+On a seat whose tools include `handoff_compaction`, a model change asked in chat ("change the
+model", "jump into opus", "switch to sonnet") is no reload: it is a `handoff_compaction` call with
 `model`, which switches without a reboot; `--model` is for a reload the user asked for itself.
 
 `pfm chat reload cache off` is not a call — `cache` is not an argument, and the command will

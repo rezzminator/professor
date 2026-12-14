@@ -48,7 +48,7 @@ As in [flights-foreman-bench.md](flights-foreman-bench.md) § Price table: dolla
 | --- | --- |
 | installed | the lander before this change: `min(4, ceil(lines / 600))` diff-checker clusters, review, fixes, tests, gate |
 | the review cut by area | diff-checker clusters by directory of about 600 changed lines, 12 at most, a `PLAN OWN` row, a diff-checker that returns `CONTRACTS` |
-| the shed | the installed lander plus one `forward_compaction` call between the report and the tests |
+| the shed | the installed lander plus one `handoff_compaction` call between the report and the tests |
 | the review cut by area plus the shed | both, the shed before the fixes |
 | Sonnet readers | the review cut by area with the diff-checkers on Sonnet at effort medium, and at effort high |
 | ship form | the review cut by area, the shed before the fixes, 270 s waits |
@@ -104,7 +104,7 @@ A Sonnet reader costs $0.12 (medium) or $0.30 (high) against $0.56 for Opus; the
 | 5,480 lines | the review cut by area plus the shed | 7.73 | 3.23, 69 (peak 167k, 34-57k after the shed) | 8.4 | FIXED | 30 | 9/4/1 |
 | 2,200 lines, slow gate | ship form | 4.78 | 3.25, 73 | 14.1 (gate 6) | FIXED | 11 | 5/3/1 |
 
-- All landed trees build. The ship-form row adds 2 diff-checkers $1.12, 4 usage-checkers $0.40 and a relay chat $0.15; its mechanics as written: exactly the `PLAN` rows in one message, one `forward_compaction` call (144k to 34k), the manual opened after it, the gate in the background with two waits (270 s and 250 s) and none longer.
+- All landed trees build. The ship-form row adds 2 diff-checkers $1.12, 4 usage-checkers $0.40 and a relay chat $0.15; its mechanics as written: exactly the `PLAN` rows in one message, one `handoff_compaction` call (144k to 34k), the manual opened after it, the gate in the background with two waits (270 s and 250 s) and none longer.
 - The shed works live: a 1,866-character frontier with the report in `load_files` stored at 121.5k, the next request installed it (123k to 31k), and the lander ran its tests and the gate and returned in 6 more requests at 31-41k; its 8 code edits came before the shed. The lab gate is far cheaper than a real one, so the live saving there is small ($0.18 of own); its size is the replay's.
 - The review cut by area plus the shed fixes 30 findings against 16 and leaves 1 planted defect against 3, for $2.27 (+42%) and 2.4 minutes more. Its shed fired at request 52 of 69: the lander spent 48 requests verifying about 40 candidates at 41k to 161k tokens before it, so only 17 requests were left to cheapen.
 

@@ -13,9 +13,9 @@
 	url = https://github.com/rezzminator/engine-sync.git
 	branch = develop
 	ignore = dirty
-[submodule "forward-compaction"]
-	path = plugins/forward-compaction
-	url = https://github.com/rezzminator/forward-compaction.git
+[submodule "plugins/handoff-compaction"]
+	path = plugins/handoff-compaction
+	url = https://github.com/rezzminator/handoff-compaction.git
 	branch = develop
 	ignore = dirty
 [submodule "auto-effort"]

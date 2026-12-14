@@ -4,7 +4,7 @@ description: INTERACTION-FAULTS-ONLY merges synonym factor names — spawned by 
 visibility:
   visible-to:
     include: [interaction-faults]
-tools: Read, Write, mcp__forward-compaction__forward_compaction, mcp__forward-compaction__look_back
+tools: Read, Write, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
 model: sonnet
 effort: medium
 ---

@@ -9,27 +9,27 @@ import (
 	"strings"
 )
 
-// forwardCompactionStateDir is where the forward-compaction plugin keeps every
+// handoffCompactionStateDir is where the handoff-compaction plugin keeps every
 // session's folder, under the home (STATE_DIR in the plugin's src/disk.ts).
-const forwardCompactionStateDir = ".local/state/forward-compaction"
+const handoffCompactionStateDir = ".local/state/handoff-compaction"
 
-// forwardCompactionUnsafe is what the plugin's `segment` rewrites: a run of
+// handoffCompactionUnsafe is what the plugin's `segment` rewrites: a run of
 // characters outside [A-Za-z0-9._-] becomes one `-`.
-var forwardCompactionUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+var handoffCompactionUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// forwardCompactionSegment is the plugin's `segment`: a name safe as one path
+// handoffCompactionSegment is the plugin's `segment`: a name safe as one path
 // segment, leading dots dropped, "unknown" when nothing is left.
-func forwardCompactionSegment(name string) string {
-	name = strings.TrimLeft(forwardCompactionUnsafe.ReplaceAllString(name, "-"), ".")
+func handoffCompactionSegment(name string) string {
+	name = strings.TrimLeft(handoffCompactionUnsafe.ReplaceAllString(name, "-"), ".")
 	if name == "" {
 		return "unknown"
 	}
 	return name
 }
 
-// ForwardCompactionStateFile is the forward-compaction plugin's state file for
+// HandoffCompactionStateFile is the handoff-compaction plugin's state file for
 // one session (partyRoot in its src/disk.ts):
-// {home}/.local/state/forward-compaction/{project}/{session}/. Its state.json
+// {home}/.local/state/handoff-compaction/{project}/{session}/. Its state.json
 // holds the model switch under the `modelSwitch` key; a plugin build before
 // v2.14.0 kept it in model-switch.json, which is the candidate (legacy true)
 // only where the folder has no state.json. The plugin names {project} from the
@@ -37,22 +37,22 @@ func forwardCompactionSegment(name string) string {
 // payload cannot tell, so the session's folder is looked up under every
 // project folder and the most recently modified candidate wins. "" with no
 // error means no such file; a folder that cannot be read is an error.
-func ForwardCompactionStateFile(home, sessionID string) (path string, legacy bool, err error) {
+func HandoffCompactionStateFile(home, sessionID string) (path string, legacy bool, err error) {
 	if sessionID == "" {
-		return "", false, errors.New("forward-compaction state file: empty session id")
+		return "", false, errors.New("handoff-compaction state file: empty session id")
 	}
 	if home == "" {
-		return "", false, errors.New("forward-compaction state file: the home directory is unknown")
+		return "", false, errors.New("handoff-compaction state file: the home directory is unknown")
 	}
-	root := filepath.Join(home, filepath.FromSlash(forwardCompactionStateDir))
+	root := filepath.Join(home, filepath.FromSlash(handoffCompactionStateDir))
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("forward-compaction state file: %w", err)
+		return "", false, fmt.Errorf("handoff-compaction state file: %w", err)
 	}
-	session := forwardCompactionSegment(sessionID)
+	session := handoffCompactionSegment(sessionID)
 	newestTime := int64(0)
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -69,7 +69,7 @@ func ForwardCompactionStateFile(home, sessionID string) (path string, legacy boo
 			continue
 		}
 		if err != nil {
-			return "", false, fmt.Errorf("forward-compaction state file: %w", err)
+			return "", false, fmt.Errorf("handoff-compaction state file: %w", err)
 		}
 		if stamp := info.ModTime().UnixNano(); path == "" || stamp > newestTime {
 			path, legacy, newestTime = candidate, candidateLegacy, stamp

@@ -30,7 +30,7 @@
     "pluginSource": "release",
     "plugins": [
       "cache-live-control",
-      "forward-compaction",
+      "handoff-compaction",
       "auto-effort",
       "god-speed",
       "engine-sync",

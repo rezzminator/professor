@@ -7,15 +7,15 @@
   },
   "plugins": [
     {
-      "name": "forward-compaction",
+      "name": "handoff-compaction",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/rezzminator/forward-compaction.git",
-        "path": "./plugins/forward-compaction",
+        "url": "https://github.com/rezzminator/handoff-compaction.git",
+        "path": "./plugins/handoff-compaction",
         "ref": "main"
       },
       "description": "The model writes its own handoff through one tool and the plugin installs it at Claude Code's compaction, with facts recorded from typed events and every later message kept verbatim.",
-      "homepage": "https://github.com/rezzminator/forward-compaction",
+      "homepage": "https://github.com/rezzminator/handoff-compaction",
       "license": "MIT",
       "keywords": ["claude-code", "compaction", "context-window", "handoff", "function-hooks", "professor"]
     },

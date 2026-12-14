@@ -170,7 +170,7 @@
     "globalServers": [
       "auto-effort",
       "chat-professor",
-      "forward-compaction",
+      "handoff-compaction",
       "harvester"
     ],
     "renamed": {

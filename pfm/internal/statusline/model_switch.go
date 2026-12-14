@@ -20,7 +20,7 @@ const (
 	modelSwitchActive                         // begun: took says whether a request went out on it
 )
 
-// modelSwitch is what forward-compaction's switch record says about the
+// modelSwitch is what handoff-compaction's switch record says about the
 // session's main chat, or err for a file that cannot be read or has a part of
 // the wrong shape. from is "" when the plugin did not record Claude Code's
 // model at the ask; answered is "" in a file written before the plugin
@@ -57,9 +57,9 @@ type modelSwitchStateFile struct {
 	ModelSwitch *modelSwitchRecord `json:"modelSwitch"`
 }
 
-// forwardCompactionStateMaxBytes caps the state.json read: the file also holds
+// handoffCompactionStateMaxBytes caps the state.json read: the file also holds
 // the plugin's growing rounds and kept data, 88 KB in a live session.
-const forwardCompactionStateMaxBytes = 4 << 20
+const handoffCompactionStateMaxBytes = 4 << 20
 
 // parseModelSwitch reads and validates the file at path: model-switch.json
 // (legacy) is the record itself, state.json holds it under `modelSwitch`, an
@@ -136,7 +136,7 @@ func sessionModelSwitch(runtime Runtime, data input) modelSwitch {
 	if sessionID == "" {
 		return modelSwitch{}
 	}
-	path, legacy, err := paths.ForwardCompactionStateFile(runtime.Home, sessionID)
+	path, legacy, err := paths.HandoffCompactionStateFile(runtime.Home, sessionID)
 	if err != nil {
 		fmt.Fprintf(runtime.Warn, "statusline: model switch: %v (model shows Claude Code's)\n", err)
 		return modelSwitch{}
@@ -145,7 +145,7 @@ func sessionModelSwitch(runtime Runtime, data input) modelSwitch {
 		return modelSwitch{}
 	}
 	state := parseModelSwitch(path, legacy, func(path string) ([]byte, error) {
-		return readCapped(path, forwardCompactionStateMaxBytes)
+		return readCapped(path, handoffCompactionStateMaxBytes)
 	})
 	if state.err != nil {
 		fmt.Fprintf(runtime.Warn, "statusline: model switch %s (model shows Claude Code's): %v\n", path, state.err)

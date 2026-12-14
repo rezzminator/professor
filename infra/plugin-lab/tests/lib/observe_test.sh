@@ -81,8 +81,8 @@ expect_eq 'a sub-agent witness reads only its own party rows' "$rc $LAB_EV" '0 P
 LAB_TRANSCRIPT=$T/none.jsonl reply_has READY; rc=$?
 expect_eq 'an unreadable transcript has no reply' "$rc $LAB_EV" "2 transcript-unreadable $T/none.jsonl"
 
-printf 'x\n2026 [DEBUG] forward-compaction: session.compact bypassed by cc-plugin-sec-default (tier user)\ny\n' > "$T/debug.txt"
-expect_eq 'bypass lines quoted' "$(lab_bypass_lines "$T/debug.txt")" '2026 [DEBUG] forward-compaction: session.compact bypassed by cc-plugin-sec-default (tier user)'
+printf 'x\n2026 [DEBUG] handoff-compaction: session.compact bypassed by cc-plugin-sec-default (tier user)\ny\n' > "$T/debug.txt"
+expect_eq 'bypass lines quoted' "$(lab_bypass_lines "$T/debug.txt")" '2026 [DEBUG] handoff-compaction: session.compact bypassed by cc-plugin-sec-default (tier user)'
 out=$(lab_bypass_lines "$T/none.txt" 2>&1); rc=$?
 expect_eq 'debug file absent' "$rc $out" '2 ERROR could-not-look'
 expect_eq 'ps env keys after the argv' "$(lab_ps_env_keys '/x/claude --model haiku HOME=/h CLAUDE_CODE_OAUTH_SCOPES=a b TERM=x' '/x/claude --model haiku' | tr '\n' ' ')" 'CLAUDE_CODE_OAUTH_SCOPES HOME TERM '
@@ -111,7 +111,7 @@ printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"
 fill_until_boundary slip 02 02 >/dev/null; rc=$?
 expect_eq 'fill_until_boundary without the Read is no fill' "$rc $LAB_EV" '2 fill-not-read slip-02: no tool named it'
 # a declared bypass never induced is a GAP, boundary or none: unseated, the plugin answers the ask itself (S8)
-LAB_EXPECT_BYPASS=('forward-compaction: session.compact bypassed by') LAB_GAP_IF_NOT_INDUCED='seat absent'
+LAB_EXPECT_BYPASS=('handoff-compaction: session.compact bypassed by') LAB_GAP_IF_NOT_INDUCED='seat absent'
 fill_until_boundary slip 01 01 >/dev/null; rc=$?
 expect_eq 'no debug log is could-not-look, never a GAP' "$rc $LAB_EV" "2 could-not-look $LAB_RUN/debug.txt"
 printf '2026 [DEBUG] fake boot\n' > "$LAB_RUN/debug.txt"

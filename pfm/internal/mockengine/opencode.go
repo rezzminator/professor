@@ -304,9 +304,10 @@ func (session *openCodeSession) start(bool) (returnErr error) {
 	); err != nil {
 		return fmt.Errorf("upsert session: %w", err)
 	}
-	if err := database.QueryRowContext(ctx, "SELECT title FROM session WHERE id = ?", session.id).
-		Scan(&session.title); err != nil {
-		return fmt.Errorf("read session title: %w", err)
+	lastMessage := "(SELECT COALESCE(MAX(time_created), 0) FROM message WHERE session_id = session.id)"
+	if err := database.QueryRowContext(ctx, "SELECT title, "+lastMessage+" FROM session WHERE id = ?", session.id).
+		Scan(&session.title, &session.lastMessageMS); err != nil { // a resumed run's messages sort after the last
+		return fmt.Errorf("read session title and last message time: %w", err)
 	}
 	session.database = database
 	if session.call.subcommand != "run" {

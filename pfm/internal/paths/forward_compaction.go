@@ -27,45 +27,53 @@ func forwardCompactionSegment(name string) string {
 	return name
 }
 
-// ForwardCompactionModelSwitchFile is the forward-compaction plugin's
-// model-switch.json for one session (partyRoot in its src/disk.ts):
-// {home}/.local/state/forward-compaction/{project}/{session}/. The plugin names
-// {project} from the session's root as it stood when the plugin loaded, which a
-// status-line payload cannot tell, so the session's folder is looked up under
-// every project folder and the most recently modified file wins. "" with no
+// ForwardCompactionStateFile is the forward-compaction plugin's state file for
+// one session (partyRoot in its src/disk.ts):
+// {home}/.local/state/forward-compaction/{project}/{session}/. Its state.json
+// holds the model switch under the `modelSwitch` key; a plugin build before
+// v2.14.0 kept it in model-switch.json, which is the candidate (legacy true)
+// only where the folder has no state.json. The plugin names {project} from the
+// session's root as it stood when the plugin loaded, which a status-line
+// payload cannot tell, so the session's folder is looked up under every
+// project folder and the most recently modified candidate wins. "" with no
 // error means no such file; a folder that cannot be read is an error.
-func ForwardCompactionModelSwitchFile(home, sessionID string) (string, error) {
+func ForwardCompactionStateFile(home, sessionID string) (path string, legacy bool, err error) {
 	if sessionID == "" {
-		return "", errors.New("forward-compaction model switch file: empty session id")
+		return "", false, errors.New("forward-compaction state file: empty session id")
 	}
 	if home == "" {
-		return "", errors.New("forward-compaction model switch file: the home directory is unknown")
+		return "", false, errors.New("forward-compaction state file: the home directory is unknown")
 	}
 	root := filepath.Join(home, filepath.FromSlash(forwardCompactionStateDir))
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return "", false, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("forward-compaction model switch file: %w", err)
+		return "", false, fmt.Errorf("forward-compaction state file: %w", err)
 	}
 	session := forwardCompactionSegment(sessionID)
-	newest, newestTime := "", int64(0)
+	newestTime := int64(0)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		path := filepath.Join(root, entry.Name(), session, "model-switch.json")
-		info, err := os.Stat(path)
+		folder := filepath.Join(root, entry.Name(), session)
+		candidate, candidateLegacy := filepath.Join(folder, "state.json"), false
+		info, err := os.Stat(candidate)
+		if errors.Is(err, os.ErrNotExist) {
+			candidate, candidateLegacy = filepath.Join(folder, "model-switch.json"), true
+			info, err = os.Stat(candidate)
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return "", fmt.Errorf("forward-compaction model switch file: %w", err)
+			return "", false, fmt.Errorf("forward-compaction state file: %w", err)
 		}
-		if stamp := info.ModTime().UnixNano(); newest == "" || stamp > newestTime {
-			newest, newestTime = path, stamp
+		if stamp := info.ModTime().UnixNano(); path == "" || stamp > newestTime {
+			path, legacy, newestTime = candidate, candidateLegacy, stamp
 		}
 	}
-	return newest, nil
+	return path, legacy, nil
 }

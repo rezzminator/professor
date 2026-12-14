@@ -20,7 +20,7 @@ const (
 	modelSwitchActive                         // begun: took says whether a request went out on it
 )
 
-// modelSwitch is what forward-compaction's model-switch.json says about the
+// modelSwitch is what forward-compaction's switch record says about the
 // session's main chat, or err for a file that cannot be read or has a part of
 // the wrong shape. from is "" when the plugin did not record Claude Code's
 // model at the ask; answered is "" in a file written before the plugin
@@ -46,10 +46,21 @@ type modelSwitchRecord struct {
 	} `json:"active"`
 }
 
-// parseModelSwitch reads and validates the file at path. The plugin rewrites
+// modelSwitchStateFile is the plugin's state.json: the switch sits under one key.
+type modelSwitchStateFile struct {
+	ModelSwitch *modelSwitchRecord `json:"modelSwitch"`
+}
+
+// forwardCompactionStateMaxBytes caps the state.json read: the file also holds
+// the plugin's growing rounds and kept data, 88 KB in a live session.
+const forwardCompactionStateMaxBytes = 4 << 20
+
+// parseModelSwitch reads and validates the file at path: model-switch.json
+// (legacy) is the record itself, state.json holds it under `modelSwitch`, an
+// absent or null key being no switch. The plugin rewrites
 // it in place, so a read that does not parse is read once more before the file
 // counts as broken. Active wins over pending when a file holds both.
-func parseModelSwitch(path string, read func(string) ([]byte, error)) modelSwitch {
+func parseModelSwitch(path string, legacy bool, read func(string) ([]byte, error)) modelSwitch {
 	var record modelSwitchRecord
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -62,7 +73,15 @@ func parseModelSwitch(path string, read func(string) ([]byte, error)) modelSwitc
 		if err != nil {
 			return modelSwitch{err: fmt.Errorf("read: %w", err)}
 		}
-		if err = json.Unmarshal(raw, &record); err == nil {
+		if legacy {
+			err = json.Unmarshal(raw, &record)
+		} else {
+			var file modelSwitchStateFile
+			if err = json.Unmarshal(raw, &file); err == nil && file.ModelSwitch != nil {
+				record = *file.ModelSwitch
+			}
+		}
+		if err == nil {
 			break
 		}
 		err = fmt.Errorf("parse %q: %w", clipForWarn(strings.TrimSpace(string(raw))), err)
@@ -101,7 +120,7 @@ func sessionModelSwitch(runtime Runtime, data input) modelSwitch {
 	if sessionID == "" {
 		return modelSwitch{}
 	}
-	path, err := paths.ForwardCompactionModelSwitchFile(runtime.Home, sessionID)
+	path, legacy, err := paths.ForwardCompactionStateFile(runtime.Home, sessionID)
 	if err != nil {
 		fmt.Fprintf(runtime.Warn, "statusline: model switch: %v (model shows Claude Code's)\n", err)
 		return modelSwitch{}
@@ -109,7 +128,9 @@ func sessionModelSwitch(runtime Runtime, data input) modelSwitch {
 	if path == "" {
 		return modelSwitch{}
 	}
-	state := parseModelSwitch(path, readCapped)
+	state := parseModelSwitch(path, legacy, func(path string) ([]byte, error) {
+		return readCapped(path, forwardCompactionStateMaxBytes)
+	})
 	if state.err != nil {
 		fmt.Fprintf(runtime.Warn, "statusline: model switch %s (model shows Claude Code's): %v\n", path, state.err)
 		return modelSwitch{}

@@ -13,7 +13,7 @@
 	url = https://github.com/rezzminator/engine-sync.git
 	branch = develop
 	ignore = dirty
-[submodule "plugins/handoff-compaction"]
+[submodule "handoff-compaction"]
 	path = plugins/handoff-compaction
 	url = https://github.com/rezzminator/handoff-compaction.git
 	branch = develop

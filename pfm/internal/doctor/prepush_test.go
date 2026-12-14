@@ -8,8 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testjail/fakegit"
 )
 
 // scriptHooksPathRead scripts a repository at the working directory, then
@@ -83,5 +87,54 @@ func TestDoctorPrePushAcceptsEquivalentHooksPaths(t *testing.T) {
 				t.Fatalf("gate=%+v; want %s", gate, tc.state)
 			}
 		})
+	}
+}
+
+func TestDoctorPluginPrePushRowsPerRepository(t *testing.T) {
+	git := &fakegit.Runner{}
+	home, clone := t.TempDir(), t.TempDir()
+	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name string) string {
+		dir := filepath.Join(clone, "plugins", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git.Must(t, dir, "init", "-q")
+		return filepath.Join(dir, ".git", "hooks")
+	}
+	write := func(hooks, content string) {
+		if err := os.MkdirAll(hooks, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := testjail.WriteExecutableNeverRun(
+			filepath.Join(hooks, "pre-push"),
+			[]byte(content),
+			0o755,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	armedHooks := mk("armed")
+	write(armedHooks, string(installer.PluginPrePushHook(clone)))
+	mk("unwired")
+	write(mk("foreign"), "#!/bin/sh\n")
+	checkout, release := config.Config{}, config.Config{}
+	checkout.Claude.PluginSource = config.PluginSourceCheckout
+	release.Claude.PluginSource = config.PluginSourceRelease
+
+	var out strings.Builder
+	warnings := printPluginPrePushDoctor(context.Background(), &out, home, checkout, git)
+	want := "doctor: pre-push gate=armed plugin=armed hook=" + filepath.Join(armedHooks, "pre-push") + "\n" +
+		"doctor: pre-push gate=foreign plugin=foreign a pre-push hook pfm does not own — left as it is\n" +
+		"doctor: pre-push gate=UNWIRED plugin=unwired no pre-push hook — run pfm install --yes\n"
+	if out.String() != want || warnings != 1 {
+		t.Fatalf("checkout host: warnings=%d out=%q, want 1 and %q", warnings, out.String(), want)
+	}
+	out.Reset()
+	warnings = printPluginPrePushDoctor(context.Background(), &out, home, release, git)
+	if warnings != 0 || out.String() != "" {
+		t.Fatalf("release host: warnings=%d out=%q, want none", warnings, out.String())
 	}
 }

@@ -7,16 +7,30 @@ set -euo pipefail
 zero_sha="0000000000000000000000000000000000000000"
 
 repo_root="$(git rev-parse --show-toplevel)"
-effective_hooks_path="$(git config --get core.hooksPath 2>/dev/null || true)"
-case "$effective_hooks_path" in
-  .githooks) ;;
-  "$repo_root/.githooks") ;;
-  *)
-    echo "PUSH BLOCKED: pre-push ran with unexpected core.hooksPath=${effective_hooks_path:-\(unset\)} (want .githooks)" >&2
-    exit 1
-    ;;
-esac
-echo "pre-push: gate=armed core.hooksPath=$effective_hooks_path" >&2
+# A plugin checkout's pfm-owned hook (pfm install) execs this file with
+# PFM_LEAK_CHECK_ROOT naming the clone that holds scripts/leak-check.sh and its
+# terms; the leak scan then runs over the plugin repository, and the checks
+# that belong to the clone alone (hooksPath, release-only main, architecture) do not.
+# A repository that ships this hook is a Professor checkout: the variable never
+# lifts its own checks, whoever set it.
+plugin_mode=0
+leak_root="$repo_root"
+if [[ -n "${PFM_LEAK_CHECK_ROOT:-}" && ! -e "$repo_root/.githooks/pre-push" ]]; then
+  plugin_mode=1
+  leak_root="$PFM_LEAK_CHECK_ROOT"
+  echo "pre-push: gate=armed leak-check from $leak_root" >&2
+else
+  effective_hooks_path="$(git config --get core.hooksPath 2>/dev/null || true)"
+  case "$effective_hooks_path" in
+    .githooks) ;;
+    "$repo_root/.githooks") ;;
+    *)
+      echo "PUSH BLOCKED: pre-push ran with unexpected core.hooksPath=${effective_hooks_path:-\(unset\)} (want .githooks)" >&2
+      exit 1
+      ;;
+  esac
+  echo "pre-push: gate=armed core.hooksPath=$effective_hooks_path" >&2
+fi
 
 # git hands the hook the name of the remote being pushed to (or its URL) as $1.
 remote_name="${1:-}"
@@ -27,12 +41,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [[ "$local_sha" == "$zero_sha" ]]; then
     continue
   fi
-  if [[ "$remote_ref" == refs/heads/develop ]]; then arch_tip="$local_sha"; fi
+  if [[ "$plugin_mode" -eq 0 && "$remote_ref" == refs/heads/develop ]]; then arch_tip="$local_sha"; fi
 
   # main is release-only: it moves when a release PR into main merges
   # (gitter Phase RELEASE), never by a direct push. GitHub's ruleset refuses
   # this too; failing here is faster and names the road to take.
-  if [[ "$remote_ref" == refs/heads/main ]]; then
+  if [[ "$plugin_mode" -eq 0 && "$remote_ref" == refs/heads/main ]]; then
     echo "PUSH BLOCKED: refs/heads/main is release-only — push develop and merge the release PR (gh pr merge), never push main directly" >&2
     exit 1
   fi
@@ -54,7 +68,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 
   remote_args=()
   if [[ -n "$remote_name" ]]; then remote_args=(--remote "$remote_name"); fi
-  if ! "$repo_root/scripts/leak-check.sh" --range "$old" "$local_sha" ${remote_args[@]+"${remote_args[@]}"}; then
+  if ! "$leak_root/scripts/leak-check.sh" --range "$old" "$local_sha" ${remote_args[@]+"${remote_args[@]}"}; then
     failed=1
   fi
 done

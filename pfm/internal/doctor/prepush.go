@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 const (
@@ -31,6 +33,23 @@ type PrePushGate struct {
 // checkout that runs them. Production leaves it nil; the dedicated pre-push
 // tests clear the test default and exercise inspectPrePushGateWithRunner end to end.
 var PrePushGateProbeOverride func(context.Context) PrePushGate
+
+// printPrePushDoctor prints the clone's gate row, then one row per plugin checkout.
+func printPrePushDoctor(
+	ctx context.Context, stdout io.Writer, home string, config pfmconfig.Config, runner deps.Runner,
+) int {
+	return printPrePushDoctorWithRunner(
+		ctx,
+		stdout,
+		runner,
+	) + printPluginPrePushDoctor(
+		ctx,
+		stdout,
+		home,
+		config,
+		runner,
+	)
+}
 
 func printPrePushDoctorWithRunner(ctx context.Context, stdout io.Writer, runner deps.Runner) int {
 	var gate PrePushGate
@@ -72,6 +91,49 @@ func printPrePushDoctorWithRunner(ctx context.Context, stdout io.Writer, runner 
 		fmt.Fprintf(stdout, "doctor: pre-push gate=UNREADABLE error=%v\n", gate.Error)
 		return 1
 	}
+}
+
+// printPluginPrePushDoctor prints one pre-push row per plugin checkout of the
+// clone, on a checkout host only (a release host wires none, so claims none):
+// armed, unwired, foreign or unresolved, the states install's step reads
+// through the same installer.InspectPluginPrePush. It returns the warnings.
+func printPluginPrePushDoctor(
+	ctx context.Context, stdout io.Writer, home string, config pfmconfig.Config, runner deps.Runner,
+) int {
+	if !config.Claude.PluginsFromCheckout() {
+		return 0
+	}
+	clone, err := paths.GlobalSourceRepo(home)
+	if err != nil {
+		fmt.Fprintf(stdout, "doctor: pre-push gate plugins=UNREADABLE error=resolve source clone: %v\n", err)
+		return 1
+	}
+	gates, err := installer.InspectPluginPrePush(ctx, runner, clone)
+	if err != nil {
+		fmt.Fprintf(stdout, "doctor: pre-push gate plugins=UNREADABLE error=%v\n", err)
+		return 1
+	}
+	warnings := 0
+	for _, gate := range gates {
+		switch gate.State {
+		case installer.PluginGateArmed:
+			fmt.Fprintf(stdout, "doctor: pre-push gate=armed plugin=%s hook=%s\n", gate.Name, gate.Hook)
+		case installer.PluginGateForeign:
+			fmt.Fprintf(stdout, "doctor: pre-push gate=foreign plugin=%s %s — left as it is\n", gate.Name, gate.Detail)
+		case installer.PluginGateUnwired:
+			warnings++
+			fmt.Fprintf(
+				stdout,
+				"doctor: pre-push gate=UNWIRED plugin=%s %s — run pfm install --yes\n",
+				gate.Name,
+				gate.Detail,
+			)
+		default:
+			warnings++
+			fmt.Fprintf(stdout, "doctor: pre-push gate=UNREADABLE plugin=%s error=%s\n", gate.Name, gate.Detail)
+		}
+	}
+	return warnings
 }
 
 func inspectPrePushGateWithRunner(ctx context.Context, runner deps.Runner) PrePushGate {

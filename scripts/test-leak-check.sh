@@ -846,4 +846,55 @@ else
   bad 'a linked worktree is refused when neither checkout holds a denylist' "rc=$rc; out=$out; err=$err"
 fi
 
+# Plugin checkout, real push: the hook pfm install writes there (PFM_LEAK_CHECK_ROOT naming this clone) refuses a
+# commit whose author no !identity line names and lets one it names through, over the plugin repository.
+plug="$T/plug"
+git init -q "$plug" && git init -q --bare "$T/plug-remote.git" && git -C "$plug" remote add origin "$T/plug-remote.git"
+printf '#!/usr/bin/env bash\n# pfm-owned: pre-push leak gate for a plugin checkout (pfm install rewrites this file)\nPFM_LEAK_CHECK_ROOT=%q exec %q/.githooks/pre-push "$@"\n' "$ROOT" "$ROOT" > "$plug/.git/hooks/pre-push"
+chmod +x "$plug/.git/hooks/pre-push"
+git -C "$plug" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q --allow-empty -m base
+plug_push() { # plug_push <author address>: commit under it, push a new branch through the installed hook
+  printf '%s\n' "$1" > "$plug/f-$1.txt"
+  git -C "$plug" add . && git -C "$plug" -c user.name=t -c "user.email=$1" -c commit.gpgsign=false commit -q -m "by $1"
+  out="$(cd "$plug" && env -u PFM_DEV_REPO_GIT_DIR -u PFM_DEV_REPO_WORK_TREE LEAK_TERMS="$T/terms" LC_ALL=C.UTF-8 \
+    git push origin "HEAD:refs/heads/b-${1%%@*}" 2>&1)"
+  rc=$?
+}
+plug_push 'other@example.invalid'
+if [[ "$rc" -ne 0 && "$out" == *'LEAK commit '*'author t <other@example.invalid> — no !identity line names this address'* &&
+      "$out" == *'PUSH BLOCKED: leak-check failed'* && -z "$(git -C "$T/plug-remote.git" branch --list 'b-other')" ]]; then
+  ok 'a plugin checkout push under an address no !identity names is refused by the installed hook'
+else
+  bad 'a plugin checkout push under an address no !identity names is refused by the installed hook' "rc=$rc; out=$out"
+fi
+git -C "$plug" reset -q --hard HEAD~1
+plug_push 't@t'
+if [[ "$rc" -eq 0 && -n "$(git -C "$T/plug-remote.git" branch --list 'b-t')" ]]; then
+  ok 'a plugin checkout push under an !identity address passes the installed hook and lands'
+else
+  bad 'a plugin checkout push under an !identity address passes the installed hook and lands' "rc=$rc; out=$out"
+fi
+
+# A missing terms file behind the clone the plugin hook names stays the gate's hard failure: the push is refused, loudly.
+printf 'x\n' > "$plug/f-terms.txt"
+git -C "$plug" add . && git -C "$plug" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m terms
+out="$(cd "$plug" && env -u PFM_DEV_REPO_GIT_DIR -u PFM_DEV_REPO_WORK_TREE LEAK_TERMS="$T/no-such-terms" LC_ALL=C.UTF-8 \
+  git push origin HEAD:refs/heads/b-noterms 2>&1)"
+rc=$?
+if [[ "$rc" -ne 0 && "$out" == *"leak-check: FAILED — terms file not found: $T/no-such-terms"* &&
+      "$out" == *'PUSH BLOCKED: leak-check failed'* && -z "$(git -C "$T/plug-remote.git" branch --list 'b-noterms')" ]]; then
+  ok 'a plugin checkout push with no terms file behind the installed hook is refused'
+else
+  bad 'a plugin checkout push with no terms file behind the installed hook is refused' "rc=$rc; out=$out"
+fi
+
+# PFM_LEAK_CHECK_ROOT never lifts a Professor checkout's own checks: a main push from the clone stays blocked.
+printf 'refs/heads/main %s refs/heads/main %s\n' "$hook_sha" 0000000000000000000000000000000000000000 \
+  | (cd "$hook_repo" && PFM_LEAK_CHECK_ROOT="$ROOT" bash .githooks/pre-push origin > /dev/null 2> "$T/hook-err")
+rc=$?
+if [[ "$rc" -ne 0 && "$(cat "$T/hook-err")" == *'PUSH BLOCKED: refs/heads/main is release-only'* ]]; then
+  ok 'PFM_LEAK_CHECK_ROOT set on a clone push keeps the release-only main block'
+else
+  bad 'PFM_LEAK_CHECK_ROOT set on a clone push keeps the release-only main block' "rc=$rc; err=$(cat "$T/hook-err")"
+fi
 shtest_end

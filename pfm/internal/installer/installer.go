@@ -14,6 +14,7 @@
 // claude_registry_keys.go: byte-preserving splices of one top-level key in a .claude.json.
 // install_config_seed.go: the config a first install seeds, less the new keys an older pfm refuses.
 // claude_plugins_submodule.go: whether a plugin's checkout is a submodule the source clone never initialised.
+// prepush_plugins.go: the pfm-owned pre-push leak gate in each plugin checkout of the clone, install's step and doctor's read.
 // claude_plugins_marketplace_entry.go: the professor marketplace's settings entry pointed at the configured source before an add.
 // optional_deps.go: the record of the optional dependencies the last install found, which pfm doctor compares.
 // herdr_keys.go: pfm's Herdr keymap block (space walk, new chat in this space), adopting an identical hand-written table.
@@ -290,6 +291,7 @@ func (installer *engine) install(ctx context.Context) error {
 	// leaves, so one install converges.
 	installer.deferFailure(installer.retireClaudePlugins())
 	installer.deferFailure(installer.ensureClaudePlugins(ctx))
+	installer.deferFailure(installer.wirePluginPrePushGates(ctx))
 	installer.deferFailure(installer.wireGlobalSkills())
 	installer.deferFailure(installer.retireStaleLinkStages())
 	// The periodic name-sync has one job and two schedulers: systemd units or

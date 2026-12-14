@@ -145,6 +145,9 @@ func (installer *engine) armSourceRepoPrePushGate(repo string) error {
 		)
 		return nil
 	}
+	if installer.skipOtherHooksPath(repo, actual) {
+		return nil
+	}
 	return installer.change("arm pre-push gate core.hooksPath=.githooks in "+repo, func() error {
 		out, err := reader.Output(context.Background(), "git", gitArgs("config", "core.hooksPath", ".githooks")...)
 		if err != nil {
@@ -152,24 +155,6 @@ func (installer *engine) armSourceRepoPrePushGate(repo string) error {
 		}
 		return nil
 	})
-}
-
-// PrePushGateArmed reports whether a recorded core.hooksPath value resolves
-// to repository's shipped .githooks directory — a relative spelling
-// (git's own default reading) and its absolute equivalent are the same
-// armed state. Both the install-time arm step (armSourceRepoPrePushGate,
-// above) and `pfm doctor`'s inspectPrePushGateWithRunner compare through this one
-// function, so a clone armed with either spelling is recognised the same
-// way by both and install never rewrites an already-armed clone.
-func PrePushGateArmed(repository, actual string) bool {
-	if actual == "" {
-		return false
-	}
-	configured := actual
-	if !filepath.IsAbs(configured) {
-		configured = filepath.Join(repository, configured)
-	}
-	return filepath.Clean(configured) == filepath.Join(repository, ".githooks")
 }
 
 func binaryOwnershipPath(home string) string {

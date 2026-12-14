@@ -310,7 +310,8 @@ func TestEngineGuardEngineFlag(t *testing.T) {
 }
 
 // A script the engine could not have changed runs whatever the guard cannot
-// read in it: a framework file, or a file git tracks unchanged from HEAD.
+// read in it: a framework file (a plugin copy pfm install made among them), or a file git tracks
+// unchanged from HEAD.
 // What such a script plainly writes, and any changed or untracked script it
 // runs, is still judged in full.
 func TestEngineGuardTrustsUnchangedScripts(t *testing.T) {
@@ -349,6 +350,24 @@ func TestEngineGuardTrustsUnchangedScripts(t *testing.T) {
 	write(".claude/scripts/writes.sh", "echo y > AGENTS.md\n")
 	write(".claude/scripts/runs-ack.sh", "bash untracked-ack.sh \"$1\"\n")
 	write("untracked-ack.sh", "f() { cp AGENTS.md \"$1\"; }\nf \"$1\"\n")
+	// A plugin program pfm install copied: its ".git" strings are a skip-list and a name compare, and its
+	// one write is computed; the same bytes planted where the engine may write are read in full.
+	kit := "SKIP_DIRS = {\".git\", \"node_modules\"}\nimport os, sys\n" +
+		"print([n for n in os.listdir('.') if n != \".git\"])\n" +
+		"open(os.path.join(sys.argv[1], 'run', 'q.md'), 'w').write('x')\n"
+	plugin := filepath.Join(f.home, ".local", "share", "professor-dev", "plugins", "flights", "skills", "kit")
+	planted := filepath.Join(f.project, "planted")
+	for path, body := range map[string]string{
+		filepath.Join(plugin, "kit.py"): kit, filepath.Join(planted, "kit.py"): kit,
+		filepath.Join(plugin, "writes.py"): "open('CLAUDE.md', 'w').write('x')\nopen('.git/HEAD', 'w').write('x')\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	blindDeny := func(command string) string {
 		return "engine-guard blocked `" + command + "`: " + engineGuardBlindLine
 	}
@@ -356,6 +375,13 @@ func TestEngineGuardTrustsUnchangedScripts(t *testing.T) {
 		return "engine-guard blocked a write to " + strings.Join(paths, ", ") + ". " + engineGuardFileBan
 	}
 	for _, row := range []struct{ command, want string }{
+		{"python3 " + filepath.Join(plugin, "kit.py") + " /tmp/r", ""},
+		{"python3 " + filepath.Join(planted, "kit.py") + " /tmp/r", fileDeny(filepath.Join(repo, ".git"))},
+		{
+			"python3 " + filepath.Join(plugin, "writes.py"),
+			fileDeny(filepath.Join(repo, "CLAUDE.md"), filepath.Join(repo, ".git", "HEAD")),
+		},
+		{"cp gate.sh " + filepath.Join(plugin, "kit.py"), fileDeny(filepath.Join(plugin, "kit.py"))},
 		{"bash gate.sh x", ""},
 		{"bash changed.sh x", blindDeny("node --test $@")},
 		{"bash untracked.sh x", blindDeny("node --test $@")},

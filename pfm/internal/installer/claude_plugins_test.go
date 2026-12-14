@@ -502,7 +502,7 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 	}
 	for _, argv := range pluginArgvs(runner) {
 		if !strings.Contains(argv, "auto-effort") &&
-			argv != "plugin marketplace add "+professorDevMarketplace(home) {
+			argv != "plugin marketplace add "+ProfessorDevMarketplace(home) {
 			t.Fatalf("a command touched an unlisted plugin: %q", argv)
 		}
 	}

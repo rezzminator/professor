@@ -15,14 +15,14 @@ import (
 )
 
 // retiredDevCopy is id's copy in the local professor marketplace a checkout
-// host installs from (professorDevMarketplace) and that marketplace's
+// host installs from (ProfessorDevMarketplace) and that marketplace's
 // manifest; both "" for an id of another marketplace or with no home.
 func retiredDevCopy(home, id string) (copyPath, manifestPath string) {
 	name, marketplace, _ := strings.Cut(id, "@") // validated by retired.ParseLists
 	if home == "" || marketplace != pfmconfig.ProfessorMarketplace {
 		return "", ""
 	}
-	root := professorDevMarketplace(home)
+	root := ProfessorDevMarketplace(home)
 	return filepath.Join(root, "plugins", name), filepath.Join(root, ".claude-plugin", "marketplace.json")
 }
 

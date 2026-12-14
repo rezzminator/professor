@@ -32,13 +32,12 @@ If any of these appear staged and aren't gitignored, warn and skip them:
 
 ## 3. Commit
 
-If no `$MESSAGE` provided, generate one from `git diff --stat` (format `<type>: <concise description>`). On `main` — follow core § Scoped-commit discipline: clear the index, stage only the named files (never `-A`, never the dangerous patterns above), verify the staged set, commit, verify the commit:
+If no `$MESSAGE` provided, generate one from `git diff --stat` (format `<type>: <concise description>`). On `main` — follow core § Scoped-commit discipline: stage only the named files (never `-A`, never the dangerous patterns above), verify they are staged, commit them by pathspec so anything else staged stays out, verify the commit:
 
 ```bash
-git restore --staged .
 git add <explicit files>  # only intended paths; NEVER -A — dangerous files stay out
-git status --porcelain    # verify ONLY intended paths are staged
-git diff --cached --quiet || { git commit -m "$MESSAGE"; git show --stat HEAD; }
+git status --porcelain    # verify the intended paths are staged
+git diff --cached --quiet -- <explicit files> || { printf '%s\n' "$MESSAGE" | git commit -F - -- <explicit files>; git show --stat HEAD; }
 ```
 
 ## 4. Push

@@ -10,6 +10,11 @@ import (
 	"strings"
 )
 
+// herdrSessionNames are the named sessions with a theme of their own, sorted.
+func (s *session) herdrSessionNames() []string {
+	return slices.Sorted(maps.Keys(s.state.HerdrSessions))
+}
+
 // herdrSessionPick is a named Herdr session's theme of its own: the value,
 // its derived theme, and the VS Code window scope whose pick it was ("" for a
 // typed `pfm theme use --herdr-session`). A window scope names one session at
@@ -23,6 +28,10 @@ type herdrSessionPick struct {
 	// and reads config.toml's shared block, so a stamp that differs makes the
 	// reload due again.
 	Served string `json:"served,omitempty"`
+	// Client is the session client's last start line (herdrClientStart) at
+	// that reload, "" while that client had not attached: a client started
+	// since reads config.toml's shared block.
+	Client string `json:"client,omitempty"`
 }
 
 // vscodeWindowContract is one window's own theme: herdr_session.go.

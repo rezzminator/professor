@@ -275,7 +275,7 @@ func (s *session) applyHerdr(ctx context.Context) SurfaceResult {
 	if err != nil {
 		return s.failed(surfaceHerdr, path, err)
 	}
-	if s.reloadDue(surfaceHerdr, changed || len(restarted) > 0) {
+	if s.reloadDue(surfaceHerdr, changed || len(restarted) > 0 || s.force) {
 		own, ownErr := s.herdrSessionContents(updated)
 		if ownErr == nil {
 			reloadNote, reloadErr = s.herdrReload(ctx, own)
@@ -353,8 +353,9 @@ func (s *session) readHerdr(_ context.Context) SurfaceResult {
 		return s.failed(surfaceHerdr, path, err)
 	}
 	if len(restarted) > 0 {
+		names := strings.Join(restarted, ", ")
 		return s.in(surfaceHerdr, VerdictDrift, path,
-			"Herdr session "+strings.Join(restarted, ", ")+" started since its own theme was applied", generation)
+			"Herdr session "+names+" server or client started since its own theme was applied", generation)
 	}
 	drift, err := s.readHerdrPlugin()
 	if err != nil {

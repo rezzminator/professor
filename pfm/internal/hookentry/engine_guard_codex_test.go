@@ -1,0 +1,153 @@
+package hookentry
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/testjail"
+)
+
+// TestEngineGuardCodexMainChatRunsTheCommittedWorktreeScript holds the worktree script to a Codex
+// main chat, told by its rollout's session_meta, while git tracks the script unchanged; every
+// sub-agent, unread or unknown thread, OpenCode and every other git write stay denied.
+func TestEngineGuardCodexMainChatRunsTheCommittedWorktreeScript(t *testing.T) {
+	engineGuardFixture(t)
+	committed, edited := gitGuardScriptRepo(t, true, false, false), gitGuardScriptRepo(t, true, true, false)
+	script := filepath.Join(committed, gitGuardWorktreeSh)
+	editedScript := filepath.Join(edited, gitGuardWorktreeSh)
+	// copied is the committed script's bytes at the same relative path outside any repo.
+	copied := filepath.Join(t.TempDir(), gitGuardWorktreeSh)
+	body, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(copied), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := testjail.WriteExecutableNeverRun(copied, body, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rollouts := t.TempDir()
+	rollout := func(name, body string) string {
+		t.Helper()
+		path := filepath.Join(rollouts, name+".jsonl")
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	meta := func(payload string) string { return `{"type":"session_meta","payload":` + payload + "}\n" }
+	main := rollout("main", meta(`{"id":"main","session_id":"main","source":"cli","thread_source":"user"}`))
+	fork := rollout("fork", meta(`{"id":"fork","session_id":"fork","forked_from_id":"main",`+
+		`"source":"cli","thread_source":"user"}`))
+	sub := rollout("sub", meta(`{"id":"sub","session_id":"sub","source":{"subagent":{"thread_spawn":`+
+		`{"parent_thread_id":"main","agent_path":"/root/fix"}}}}`))
+	unknown := rollout("unknown", meta(`{"id":"odd","session_id":"odd"}`))
+	malformed := rollout("malformed", "{not json\n")
+	noMeta := rollout("nometa", `{"type":"response_item","payload":{}}`+"\n")
+	missing := filepath.Join(rollouts, "gone.jsonl")
+	denied := func(command string, hint bool) string {
+		want := "git-guard blocked `" + command + "`.\n" + engineGuardGitBan
+		if hint {
+			want += "\n" + engineGuardCodexScriptHint
+		}
+		return want
+	}
+	for _, row := range []struct {
+		name, engine, command, cwd, session, transcript, agentType, want string
+	}{
+		{name: "main chat create", command: "bash " + script + " create x", session: "main", transcript: main},
+		{name: "main chat land", command: script + " land x -m wip", session: "main", transcript: main},
+		{name: "main chat remove", command: script + " remove x --delete-branch", session: "main", transcript: main},
+		{name: "main chat list", command: script + " list", session: "main", transcript: main},
+		{name: "main chat prune", command: script + " prune", session: "main", transcript: main},
+		{name: "main chat sync", command: script + " sync x", session: "main", transcript: main},
+		{
+			name: "main chat relative script", command: "bash .claude/scripts/worktree.sh land x", cwd: committed,
+			session: "main", transcript: main,
+		},
+		{name: "forked main chat land", command: script + " land x", session: "fork", transcript: fork},
+		{
+			name: "sub-agent land", command: script + " land x", session: "sub", transcript: sub, agentType: "worker",
+			want: denied(script+" land x", true),
+		},
+		{
+			name: "unknown thread source", command: script + " land x", session: "odd", transcript: unknown,
+			want: denied(script+" land x", true),
+		},
+		{
+			name: "malformed rollout", command: script + " land x", session: "main", transcript: malformed,
+			want: denied(script+" land x", true),
+		},
+		{
+			name: "rollout without session_meta", command: script + " land x", session: "main", transcript: noMeta,
+			want: denied(script+" land x", true),
+		},
+		{
+			name: "missing rollout", command: script + " land x", session: "main", transcript: missing,
+			want: denied(script+" land x", true),
+		},
+		{
+			name: "no transcript_path", command: script + " land x", session: "main",
+			want: denied(script+" land x", true),
+		},
+		{
+			name: "relative transcript_path", command: script + " land x", session: "main", transcript: "main.jsonl",
+			want: denied(script+" land x", true),
+		},
+		{
+			name: "session_id of another thread", command: script + " land x", session: "sub", transcript: main,
+			want: denied(script+" land x", true),
+		},
+		{
+			name: "no session_id", command: script + " land x", transcript: main,
+			want: denied(script+" land x", true),
+		},
+		{
+			name: "main chat edited script", command: editedScript + " land x", session: "main", transcript: main,
+			want: denied(editedScript+" land x", true),
+		},
+		{
+			name: "main chat land chained to a push", command: script + " land x && git push", session: "main",
+			transcript: main, want: denied("git push", false),
+		},
+		{
+			name: "main chat script copied out of the repo", command: "bash " + copied + " land x", session: "main",
+			transcript: main, want: denied("bash "+copied+" land x", true),
+		},
+		{
+			name: "main chat git commit", command: "git commit -m x", session: "main", transcript: main,
+			want: denied("git commit -m x", false),
+		},
+		{
+			name: "main chat git worktree add", command: "git worktree add ../w", session: "main", transcript: main,
+			want: denied("git worktree add ../w", false),
+		},
+		{
+			name: "opencode main payload", engine: "opencode", command: script + " land x", session: "main",
+			transcript: main, want: denied(script+" land x", false),
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			engine := row.engine
+			if engine == "" {
+				engine = "codex"
+			}
+			cwd := row.cwd
+			if cwd == "" {
+				cwd = committed
+			}
+			payload := engineGuardShellCall(engine, row.command, cwd)
+			delete(payload, "agent_type")
+			for key, value := range map[string]string{
+				"session_id": row.session, "transcript_path": row.transcript, "agent_type": row.agentType,
+			} {
+				if value != "" {
+					payload[key] = value
+				}
+			}
+			requireEngineGuard(t, engine, payload, row.want)
+		})
+	}
+}

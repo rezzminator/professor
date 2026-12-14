@@ -3,6 +3,7 @@
 // secret_intercept.go stores a typed /secret value in a private file the model never sees and tells the model its path on the next prompt.
 // epic_inject_manifest.go finds the epic manifest a chat's window names and records it injected once per session.
 // epic_inject_then.go hands epic-inject the --then message a native reload stored and could not type.
+// engine_guard_codex.go tells a Codex main chat from a sub-agent by its rollout, for the worktree script.
 // herdr_background.go counts the background work a Claude Stop hook lists and names it for the pane.
 // herdr_activity_record.go keeps each Claude session's Herdr activity record and hands the
 // native Claude panes an older build reported under herdr:claude back to Herdr (pfm install's cutover).

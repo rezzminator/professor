@@ -142,8 +142,11 @@ func TestEngineGuardGit(t *testing.T) {
 	}
 	for _, engine := range []string{"codex", "opencode"} {
 		for _, command := range denied {
-			requireEngineGuard(t, engine, engineGuardShellCall(engine, command, f.project),
-				"git-guard blocked `"+command+"`.\n"+engineGuardGitBan)
+			want := "git-guard blocked `" + command + "`.\n" + engineGuardGitBan
+			if engine == "codex" && strings.Contains(command, gitGuardWorktreeSh) {
+				want += "\n" + engineGuardCodexScriptHint
+			}
+			requireEngineGuard(t, engine, engineGuardShellCall(engine, command, f.project), want)
 		}
 		for _, command := range allowed {
 			requireEngineGuard(t, engine, engineGuardShellCall(engine, command, f.project), "")

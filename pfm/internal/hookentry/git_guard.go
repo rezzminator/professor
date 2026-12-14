@@ -157,7 +157,7 @@ func GitGuardWith(input io.Reader, stdout, stderr io.Writer, git deps.Runner) in
 // gitGuardCheck judges one Bash command run in cwd and returns its deny
 // reason, "" to allow. engine is the Codex and OpenCode reading
 // (EngineGuard): a whole stash is a write too, and the reason names no
-// gitter, since no git writer runs there. mainChat is a Claude main chat,
+// gitter, since no git writer runs there. mainChat is a main chat (a Codex one through engineGuardGit),
 // which gitGuardPart lets run the committed worktree script, found from the
 // directory the command's cd parts lead to. A parser error is fail-open to
 // stderr.
@@ -238,7 +238,7 @@ func gitGuardWordByte(b byte) bool {
 
 // gitGuardPart decides one parsed part: a git call, or a run of a repo's
 // worktree script, as the program or under a shell, with any verb or none.
-// The script is a Claude main chat's alone, and only while it and its
+// The script is a main chat's alone (Claude, or Codex), only while it and its
 // worktree/ helpers are committed unchanged (gitGuardScriptCommitted), so no
 // caller can widen it by editing it first; every other caller goes to gitter.
 // dir is the directory the part runs in; lost, when set, the directory
@@ -259,11 +259,11 @@ func gitGuardPart(
 	if script != "" {
 		found := filepath.IsAbs(script) || lost == ""
 		abs := gitGuardJoin(dir, script)
-		if mainChat && !engine && found && filepath.IsAbs(abs) && gitGuardScriptCommitted(abs, git) {
+		if mainChat && found && filepath.IsAbs(abs) && gitGuardScriptCommitted(abs, git) {
 			return gitGuardBlock{}, false
 		}
 		block := gitGuardBlock{command: written, worktree: true, repoDir: dir}
-		if mainChat && !engine && !found {
+		if mainChat && !found {
 			block.lost = lost
 		}
 		return block, true

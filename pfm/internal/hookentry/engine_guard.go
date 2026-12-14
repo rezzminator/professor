@@ -121,9 +121,9 @@ var (
 	engineGuardGitReflogReads = []string{"", gitGuardVerbShow, "exists"}
 )
 
-// EngineGuard is the PreToolUse hook of a Codex or OpenCode chat, main loop
-// and every sub-agent alike: it denies every git write (gitGuardCheck in
-// engine mode: no gitter, no stash but list and show) and every write to a
+// EngineGuard is the PreToolUse hook of a Codex or OpenCode chat: it denies
+// every git write (engineGuardGit: no gitter, no stash but list and show, the
+// worktree script a Codex main chat's alone) and every write to a
 // framework file (the pcm-guard judge in engine mode: no pcm or themer).
 // Only Claude, under git-guard and pcm-guard, changes either. A read or
 // decode failure and a parser error are fail-open to stderr, as on Claude.
@@ -173,7 +173,7 @@ func EngineGuardWith(args []string, input io.Reader, stdout, stderr io.Writer, g
 		if workdir := hook.ToolInput.Workdir; workdir != "" {
 			cwd = gitGuardJoin(cwd, workdir)
 		}
-		reasons = append(reasons, gitGuardCheck(command, cwd, true, false, stderr, git))
+		reasons = append(reasons, engineGuardGit(id, raw, command, cwd, stderr, git))
 		if err := judge.bash(command, cwd, cmdparse.Script{}, 0); err != nil {
 			fmt.Fprintf(stderr, "pfm internal engine-guard: parse command (fail-open): %v\n", err)
 		}

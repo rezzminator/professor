@@ -34,6 +34,7 @@ node_modules/
 /plugins/AGENTS.md
 .codex/agents/
 .codex/skills/
+.codex/hooks.json
 .opencode/agent/
 .opencode/command/
 .opencode/LICENSE

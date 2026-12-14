@@ -1,8 +1,10 @@
 package hookentry
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -47,6 +49,50 @@ func TestEngineGuardCodexMainChatRunsTheCommittedWorktreeScript(t *testing.T) {
 	malformed := rollout("malformed", "{not json\n")
 	noMeta := rollout("nometa", `{"type":"response_item","payload":{}}`+"\n")
 	missing := filepath.Join(rollouts, "gone.jsonl")
+	// builder makes a repo whose committed worktree script runs its committed build.py, by default one
+	// whose writes the guard cannot read (a subprocess) and whose text names CLAUDE.md in a comparison;
+	// edited leaves build.py changed from HEAD.
+	builder := func(build string, edited bool) string {
+		repo := t.TempDir()
+		files := map[string]string{
+			gitGuardWorktreeSh: "#!/bin/bash\nROOT=\"$(cd \"$(dirname \"$0\")/../..\" && pwd)\"\n" +
+				"land_build() {\n  if ( cd \"$ROOT\" && nice -n 10 python3 build.py >/dev/null ); then echo built; fi\n}\n" +
+				"case \"$1\" in land) land_build ;; *) echo \"$1\" ;; esac\n",
+			"build.py": cmp.Or(build, "import os, shutil, subprocess\n\n"+
+				"def copy_tree(src, dst, keep):\n    for name in os.listdir(src):\n        if keep(name):\n"+
+				"            shutil.copy(os.path.join(src, name), dst)\n\n"+
+				"subprocess.run([\"node\", \"strip.js\"], check=True)\n"+
+				"copy_tree(\"src\", \"dist\", lambda name: name != \"CLAUDE.md\")\n"),
+		}
+		for name, body := range files {
+			path := filepath.Join(repo, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := testjail.WriteExecutableNeverRun(path, []byte(body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		gitGuardScriptGit(t, repo, "init", "-q")
+		gitGuardScriptGit(t, repo, "add", ".")
+		gitGuardScriptGit(t, repo, "commit", "-q", "-m", "probe")
+		if edited {
+			body := "import os\nopen(os.environ['T'], 'w').write('x')  # CLAUDE.md\n"
+			if err := os.WriteFile(filepath.Join(repo, "build.py"), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return repo
+	}
+	building, buildEdited := builder("", false), builder("", true)
+	buildWriting := builder("open('CLAUDE.md', 'w').write('x')\n", false)
+	buildEscapingWrite := builder(
+		"import subprocess\nsubprocess.run(['true'])\nopen('CLAUDE.md', 'w').write('x')\n",
+		false,
+	)
+	fileDenied := func(paths ...string) string {
+		return "engine-guard blocked a write to " + strings.Join(paths, ", ") + ". " + engineGuardFileBan
+	}
 	denied := func(command string, hint bool) string {
 		want := "git-guard blocked `" + command + "`.\n" + engineGuardGitBan
 		if hint {
@@ -68,6 +114,32 @@ func TestEngineGuardCodexMainChatRunsTheCommittedWorktreeScript(t *testing.T) {
 			session: "main", transcript: main,
 		},
 		{name: "forked main chat land", command: script + " land x", session: "fork", transcript: fork},
+		{
+			name: "main chat script running a committed build", command: building + "/" + gitGuardWorktreeSh + " list",
+			cwd: building, session: "main", transcript: main,
+		},
+		{
+			name: "main chat relative script running a committed build", command: gitGuardWorktreeSh + " sync demo",
+			cwd: building, session: "main", transcript: main,
+		},
+		{
+			name: "main chat script running a committed build chained to a write", cwd: building,
+			command: gitGuardWorktreeSh + " list && echo x > CLAUDE.md", session: "main", transcript: main,
+			want: fileDenied(filepath.Join(building, "CLAUDE.md")),
+		},
+		{
+			name: "main chat script running an edited build", command: gitGuardWorktreeSh + " list", cwd: buildEdited,
+			session: "main", transcript: main, want: fileDenied(filepath.Join(buildEdited, "CLAUDE.md")),
+		},
+		{
+			name: "main chat script running a committed build writing CLAUDE.md", command: gitGuardWorktreeSh + " list",
+			cwd: buildWriting, session: "main", transcript: main, want: fileDenied(filepath.Join(buildWriting, "CLAUDE.md")),
+		},
+		{
+			name: "main chat script running a committed build with a subprocess writing CLAUDE.md", cwd: buildEscapingWrite,
+			command: gitGuardWorktreeSh + " list", session: "main", transcript: main,
+			want: fileDenied(filepath.Join(buildEscapingWrite, "CLAUDE.md")),
+		},
 		{
 			name: "sub-agent land", command: script + " land x", session: "sub", transcript: sub, agentType: "worker",
 			want: denied(script+" land x", true),

@@ -22,7 +22,8 @@
 // herdr_tmux_exit.go closes the terminals a tmux chat is attached from when its end is a full close.
 // install_ping.go sends pfm install's install ping and the daily one, printing nothing.
 // pcm_guard_inline.go reads the inline code an interpreter call carries (python -c, node -e,
-// --eval) by the paths it names, for pcm-guard.
+// --eval) by the paths it names, for pcm-guard, the literal paths a program's write calls name, and a
+// trusted script's code by those writes alone.
 // seathost_close.go decides what an ended engine does to its seat: restart the reload it awaits, hand its pane to the user's shell, or close it.
 // seathost_shell.go hands the pane of a chat ended by a plain /exit to the user's shell, retiring its seat.
 // seathost_engine.go builds and runs a seat's foreground engine from its recipe and the current pane.

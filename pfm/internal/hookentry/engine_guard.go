@@ -454,7 +454,7 @@ func engineGuardIsScript(abs string) bool {
 // write (a framework file) or one git tracks with HEAD's content (the engine
 // cannot commit). Its own unreadable and blind parts do not count and its
 // text is no mention, so the repo's test entries run; what it plainly writes
-// still lands in pcmOnly, and an untrusted script it runs is judged in full.
+// still lands in pcmOnly (runTrusted), and an untrusted script it runs is judged in full.
 func (judge *pcmGuardJudge) run(lang, code, dir string, script cmdparse.Script, depth int) {
 	if !judge.trusts(script.Path) {
 		unreadable, blind := judge.unreadable, len(judge.blind)
@@ -470,7 +470,7 @@ func (judge *pcmGuardJudge) run(lang, code, dir string, script cmdparse.Script, 
 		judge.read = slices.Delete(judge.read, i, i+1)
 	}
 	judge.trusting++
-	judge.runCode(lang, code, dir, script, depth)
+	judge.runTrusted(lang, code, dir, script, depth)
 	judge.trusting--
 	if i := slices.Index(judge.read, code); i >= 0 {
 		judge.read = slices.Delete(judge.read, i, i+1)

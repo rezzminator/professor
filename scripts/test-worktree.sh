@@ -382,7 +382,7 @@ land_fixture moved-land
 printf 'moved\n' > "$repo/moved.txt" && fgit "$repo" add moved.txt && fgit "$repo" commit -q -m moved || exit 2
 moved="$(fgit "$repo" rev-parse main)"
 invoke land moved-land
-if [[ "$rc" -ne 0 && "$(fgit "$repo" rev-parse main)" == "$moved" && "$(fgit "$repo" rev-parse pipeline/moved-land)" == "$tip" && -d "$w" && "$out" == 'Error: main has commits pipeline/moved-land lacks; gitter syncs it (Phase MERGE); pipeline/moved-land keeps its commits; nothing landed' ]]; then
+if [[ "$rc" -ne 0 && "$(fgit "$repo" rev-parse main)" == "$moved" && "$(fgit "$repo" rev-parse pipeline/moved-land)" == "$tip" && -d "$w" && "$out" == 'Error: main has commits pipeline/moved-land lacks; run sync moved-land first; pipeline/moved-land keeps its commits; nothing landed' ]]; then
   ok 'land: a base that moved refuses in one line, keeping the branch, its commit and the worktree'
 else bad 'land: a base that moved refuses in one line, keeping the branch, its commit and the worktree' "rc=$rc; out=$out"; fi
 # An env file the repo git-ignores is refused by git add as an exclude pathspec; one it does not ignore needs the exclude.
@@ -409,12 +409,12 @@ else bad 'land: a locked worktree lands and is kept with its branch, its lock re
 # The fixed interface: the header and the case dispatch name one verb set (git-guard keys on it).
 source "$SOURCE_ROOT/scripts/worktree-verbs.sh"
 worktree_verbs_agree "$SUT"; agree=$?
-if [[ "$agree" -eq 0 && "$WORKTREE_VERBS_REPORT" == "header($SUT)={create land list prune remove } case={create land list prune remove }" ]]; then
+if [[ "$agree" -eq 0 && "$WORKTREE_VERBS_REPORT" == "header($SUT)={create land list prune remove sync } case={create land list prune remove sync }" ]]; then
   ok 'interface: the header and the case dispatch name the same verbs'
 else bad 'interface: the header and the case dispatch name the same verbs' "rc=$agree; $WORKTREE_VERBS_REPORT"; fi
 sed 's/^  prune)/  sweep)/' "$SUT" > "$T/drifted.sh" || exit 2
 worktree_verbs_agree "$T/drifted.sh"; agree=$?
-if [[ "$agree" -eq 1 && "$WORKTREE_VERBS_REPORT" == "header($T/drifted.sh)={create land list prune remove } case={create land list remove sweep }" ]]; then
+if [[ "$agree" -eq 1 && "$WORKTREE_VERBS_REPORT" == "header($T/drifted.sh)={create land list prune remove sync } case={create land list remove sweep sync }" ]]; then
   ok 'interface: a dispatch verb the header does not name is a mismatch'
 else bad 'interface: a dispatch verb the header does not name is a mismatch' "rc=$agree; $WORKTREE_VERBS_REPORT"; fi
 shtest_end

@@ -62,7 +62,7 @@ One message names every denied write and the ban (`engineGuardGitBan`, `engineGu
 - **Codex MCP tools.** The handler's matcher covers `Bash` and `apply_patch` only, so an MCP tool that writes a file or git state is not seen.
 - **Interactive programs.** A program driven through `write_stdin` after it started (a shell, an editor, an interpreter) is judged only at its start; what is typed into it later is never a hook call.
 - **Compiled binaries, build tools and modules.** A program that writes a framework file from inside its own code (`make`, `go run`, a compiled tool, `python -m`) names no protected path in its command and is read as a plain program.
-- **`python -c` and other interpreter code.** The code is judged by the write-site heuristics of [pcm-guard.md](pcm-guard.md#named-gaps), so a path built at run time or written through an unlisted API passes.
+- **`python -c` and other interpreter code.** The code is judged by the write-site heuristics of [pcm-guard.md](pcm-guard.md#named-gaps), so a path built at run time or written through an unlisted API passes. A committed, unchanged script file is trusted, since the engine could not have written it: its unreadable parts do not count, and an interpreter program among them is judged only by the targets its write calls name literally, so a write it computes or makes through a subprocess passes, the way a trusted shell script's unreadable part does.
 - **Fail-open.** A guard that does not run (a missing or failing binary, a timeout) allows the call.
 
 ## Tests

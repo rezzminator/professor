@@ -88,5 +88,44 @@ func (judge *pcmGuardJudge) code(code, dir string) {
 	}
 }
 
+// runTrusted judges the code of a script file the engine could not have changed (pcmGuardJudge.run):
+// shell code as runCode does; an interpreter's by the write targets it names literally alone, never by
+// code's every path its text names, since a write it computes is its own, as a trusted shell script's
+// unreadable part is.
+func (judge *pcmGuardJudge) runTrusted(lang, code, dir string, script cmdparse.Script, depth int) {
+	if lang == pcmGuardSh {
+		judge.shell(code, dir, script, depth)
+		return
+	}
+	targets, _ := pcmGuardWrites(lang, code)
+	for _, target := range targets {
+		judge.codePath(target, dir)
+	}
+}
+
+// pcmGuardWrites returns the literal paths lang's code writes; ok is false
+// when a write target cannot be read or the code holds an escape, the paths
+// then being those its literal write sites name (runTrusted reads them).
+func pcmGuardWrites(lang, code string) ([]string, bool) {
+	scanned := code
+	if lang == pcmGuardPython {
+		scanned = pcmGuardPyMask(code)
+	}
+	escaped := pcmGuardEscapes[lang].MatchString(scanned)
+	var targets []string
+	var ok bool
+	switch lang {
+	case pcmGuardPython:
+		targets, ok = pcmGuardPythonWrites(code)
+	case pcmGuardNode:
+		targets, ok = pcmGuardNodeWrites(code)
+	case pcmGuardPerl:
+		targets, ok = pcmGuardPerlWrites(code)
+	default:
+		targets, ok = pcmGuardRubyWrites(code)
+	}
+	return targets, ok && !escaped
+}
+
 // pcmGuardWholeLiteral is one quoted string whose whole text is a single word.
 var pcmGuardWholeLiteral = regexp.MustCompile("(['\"`])([^'\"`\\s]+)['\"`]")

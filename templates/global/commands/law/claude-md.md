@@ -99,7 +99,7 @@ Procedures and reference docs one task needs, each behind the trigger that requi
 
 - 200 lines and 16,000 bytes per file, root or child, measured with `wc -l -c`; an `@path` import counts toward the file that imports it.
 - 24,000 bytes per file, mirror included: Antigravity truncates a rule file past it.
-- 32,768 bytes for the Codex chain — the `AGENTS.md` (`AGENTS.override.md` where present) in each directory from the git root down to the file's: Codex's `project_doc_max_bytes` default, where it stops reading.
+- 32,768 bytes for the Codex chain — in each directory from the git root down to the file's, the first of `AGENTS.override.md`, `AGENTS.md` and the `project_doc_fallback_filenames` names (`CLAUDE.md` under engine-sync's opt-in native orientation): Codex's `project_doc_max_bytes` default, where it stops reading.
 - The root file carries only what binds the whole repository — two or more of its projects.
 - A child orientation file in a project directory carries only that project's delta and loads when the reader works there; a rule scoped to one project moves down into it.
 - A rule bound to a file pattern goes to a child orientation file in the directory it binds. A path-scoped rule file (Claude Code: `.claude/rules/*.md` with `paths:`) serves only where every engine reads it: a single-engine repository, or a mirror generator that carries it to each engine.
@@ -138,9 +138,17 @@ else (cd "$d" && git ls-files) | cut -d/ -f1 -s | sort -u | while IFS= read -r t
 b=$(wc -c < "$f" | tr -d ' ')
 [ "$b" -le 24000 ] || echo "OVER: $f is $b bytes > 24000 — Antigravity truncates it"
 ds=(); s=$d; while :; do ds=("$s" "${ds[@]}"); { [ "$s" = "$r" ] || [ "$s" = / ]; } && break; s=$(dirname "$s"); done
+g=${CODEX_HOME:-$HOME/.codex}; fb=
+for c in "$r/.codex/config.toml" "$g/config.toml"; do
+  [ -f "$c" ] || continue
+  [ -r "$c" ] || { echo "ERROR: cannot read $c — project_doc_fallback_filenames unknown, chain may be undercounted"; continue; }
+  k=$(awk '/^\[/{exit} /^[[:space:]]*project_doc_fallback_filenames[[:space:]]*=/{on=1} on{print; if (/\]/) exit}' "$c")
+  [ -n "$k" ] && { fb=$(printf '%s\n' "$k" | grep -oE "\"[^\"]*\"|'[^']*'" | tr -d "\"'"); break; }
+done
+ns=(AGENTS.override.md AGENTS.md); while IFS= read -r n; do [ -n "$n" ] && ns+=("$n"); done <<< "$fb"
 tot=0; nf=0
 for s in "${ds[@]}"; do
-  m=; for n in AGENTS.override.md AGENTS.md; do [ -f "$s/$n" ] && { m=$s/$n; break; }; done
+  m=; for n in "${ns[@]}"; do [ -f "$s/$n" ] && { m=$s/$n; break; }; done
   [ -n "$m" ] || continue
   [ -r "$m" ] || { echo "ERROR: cannot read $m — Codex chain total undercounted"; continue; }
   grep -q '[^[:space:]]' "$m" || continue
@@ -150,10 +158,10 @@ for s in "${ds[@]}"; do
   tot=$((tot + mb)); nf=$((nf + 1))
 done
 if [ "$nf" -eq 0 ]; then
-  if [ -d "$r/.codex" ]; then echo "ERROR: $r mirrors to Codex (.codex/) but no AGENTS.md lies between it and $d — build the mirror; chain not measured"
-  else echo "CODEX: no AGENTS.md from the git root to $d — chain not measured"; fi
+  if [ -d "$r/.codex" ]; then echo "ERROR: $r mirrors to Codex (.codex/) but no Codex project doc (${ns[*]}) lies between it and $d — build the mirror; chain not measured"
+  else echo "CODEX: no Codex project doc (${ns[*]}) from the git root to $d — chain not measured"; fi
 else (cd "$r" && git ls-files -co --exclude-standard -- '.claude/rules/*.md' '*/.claude/rules/*.md') | sed 's/^/PATH-RULE: /'; fi
-g=${CODEX_HOME:-$HOME/.codex}; gm=; for n in AGENTS.override.md AGENTS.md; do [ -f "$g/$n" ] && { gm=$g/$n; break; }; done
+gm=; for n in AGENTS.override.md AGENTS.md; do [ -f "$g/$n" ] && { gm=$g/$n; break; }; done
 gb=0; [ -n "$gm" ] && gb=$(wc -c < "$gm" | tr -d ' ')
 sg=$(awk '/^# /{on=/^# Rules/; n=0; next} on && /^## /{n++; next} on && n == 1 && /^- /{c++} END{print c+0}' "$f")
 awk '/^# /{on=/^# Rules/; n=0; next} on && /^## /{n++; next} on && n == 1 && /^- / && !/· guard `/{print NR}' "$f" | while IFS= read -r ln; do printf 'ADVISORY: line %s has no guard: %.70s\n' "$ln" "$(sed -n "${ln}p" "$f")"; done

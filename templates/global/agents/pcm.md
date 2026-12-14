@@ -56,7 +56,7 @@ You are the Professor Change Manager. The brief carries an owner ruling, a chang
 - Root `CLAUDE.md` and child `{project}/CLAUDE.md`
 - Agents `.claude/agents/*.md` and `{project}/.claude/agents/*.md`; commands `.claude/commands/*.md`; rules `.claude/rules/**/*.md`; skills `.claude/skills/*/SKILL.md`
 - Scripts `.claude/scripts/*.{sh,mjs}`; settings `.claude/settings.json`
-- The Codex and OpenCode mirrors (`.codex/`, `.opencode/`, `AGENTS.md`), generated from the Claude sources, never edited by hand: the `Stop` hook recompiles after an Edit/Write; after a Bash-driven write run `engine-sync codex build . && engine-sync codex check .` and `engine-sync opencode build . && engine-sync opencode doctor .`. Hand-written keepers: `.codex/config.toml` (except its generated `mcp_servers` fence), `.codex/rules`.
+- The Codex and OpenCode mirrors (`.codex/`, `.opencode/`, `AGENTS.md`), generated from the Claude sources, never edited by hand: the `Stop` hook recompiles after an Edit/Write; after a Bash-driven write run `engine-sync codex build . && engine-sync codex check .` and `engine-sync opencode build . && engine-sync opencode doctor .`. Hand-written keepers: `.codex/config.toml` (except its generated fences), `.codex/rules`.
 - `docs/commands/pcm/references/`, where the project keeps one
 
 ## Where a change lands

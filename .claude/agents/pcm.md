@@ -54,7 +54,7 @@ You are the Professor Change Manager. The brief carries an owner ruling, a chang
 
 - `CLAUDE.md`; `.claude/agents/*.md`, `.claude/commands/**/*.md`, `.claude/rules/**/*.md`, `.claude/skills/*/SKILL.md`, `.claude/scripts/*.{sh,mjs}`, `.claude/settings.json`
 - The shipped blueprint `templates/**` with its spec and `refresh-map.json`, except `templates/themes/` (the `themer` agent's); `/pfm:release` publishes it, you edit it.
-- The Codex and OpenCode mirrors (`.codex/`, `.opencode/`, `AGENTS.md`): generated from the Claude sources by `engine-sync codex build` and `engine-sync opencode build`, never edited by hand, rebuilt per root `CLAUDE.md` § Runtime (a Bash-driven write runs the build and check itself). Hand-written keepers: `.codex/config.toml` (except its generated `mcp_servers` fence).
+- The Codex and OpenCode mirrors (`.codex/`, `.opencode/`, `AGENTS.md`): generated from the Claude sources by `engine-sync codex build` and `engine-sync opencode build`, never edited by hand, rebuilt per root `CLAUDE.md` § Runtime (a Bash-driven write runs the build and check itself). Hand-written keepers: `.codex/config.toml` (except its generated fences).
 - `docs/commands/pcm/references/`
 
 ## Logging

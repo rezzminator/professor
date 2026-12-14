@@ -141,7 +141,7 @@ This makes the codex-touched files a 3-way merge — read all three:
 2. **Current blueprint template** (re-inject the Codex sections/lines/refs that live deleted).
 3. **This map** (apply placeholders).
 
-Codex-touched shipped templates: `scripts/format-md.sh` (keep `AGENTS.md` OUT of the allow-list — generated mirrors are rebuilt by their compiler, never formatted; a refresh never reverts it to a `prettier` call). Keep `AGENTS.md` references generally — it is the Codex-side mirror of `CLAUDE.md`.
+Codex-touched shipped templates: `scripts/format-md.sh` (keep `AGENTS.md` OUT of the allow-list — generated mirrors are rebuilt by their compiler, never formatted; a refresh never reverts it to a `prettier` call). Keep `AGENTS.md` references generally — it is the Codex-side mirror of `CLAUDE.md` (none under engine-sync's opt-in `"orientation": "native"`).
 
 ## Ignored artifacts (do NOT ship, drop references)
 

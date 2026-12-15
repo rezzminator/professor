@@ -87,7 +87,7 @@ func InspectPluginPrePush(ctx context.Context, runner deps.Runner, clone string)
 			gates = append(gates, gate)
 			continue
 		}
-		if value, code, err := git("config", "--get", "core.hooksPath"); err != nil || code > 1 {
+		if value, code, err := git(LocalHooksPathArgs()...); err != nil || code > 1 {
 			gate.State, gate.Detail = PluginGateUnresolved, fmt.Sprintf(
 				"git config --get core.hooksPath: exit %d: %v",
 				code,
@@ -159,7 +159,7 @@ func (installer *engine) wirePluginPrePushGates(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("plugin pre-push gates: resolve source clone: %w", err)
 	}
-	if _, fenced := paths.DevRepoGitDir(clone); fenced {
+	if PluginPrePushFenced(clone) {
 		installer.skip("plugin pre-push gates not wired — the fence mounts git read-only; the host install wires them")
 		return nil
 	}
@@ -197,6 +197,15 @@ func (installer *engine) wirePluginPrePushGates(ctx context.Context) error {
 	}
 	return errors.Join(failures...)
 }
+
+// PluginPrePushFenced reports a clone whose git directory the fence mounts
+// read-only: install wires no plugin pre-push hook there, so doctor claims none.
+func PluginPrePushFenced(clone string) bool { _, fenced := paths.DevRepoGitDir(clone); return fenced }
+
+// LocalHooksPathArgs is the git arguments reading a repository's own
+// core.hooksPath: a global ~/.gitconfig value is not the owner pointing this
+// clone elsewhere, so only the repo-local one counts.
+func LocalHooksPathArgs() []string { return []string{"config", "--local", "--get", "core.hooksPath"} }
 
 // skipOtherHooksPath reports a clone whose core.hooksPath holds another value:
 // the owner's choice, never overwritten, always named.

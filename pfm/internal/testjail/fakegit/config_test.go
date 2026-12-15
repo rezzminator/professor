@@ -25,6 +25,27 @@ func TestFakeGitConfigIsGitsOwnFile(t *testing.T) {
 	if result := fakeGitRun(t, git, repo, []string{}, "config", "--get", "user.signingkey"); result.ExitCode != 1 {
 		t.Fatalf("config --get of an unset key: exit %d, want 1", result.ExitCode)
 	}
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[core]\n\thooksPath = /global-hooks\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	if got := git.Must(t, repo, "config", "--get", "core.hooksPath"); got != ".githooks" {
+		t.Fatalf("config --get core.hooksPath = %q, want the repository's .githooks over the global", got)
+	}
+	if result := fakeGitRun(t, git, repo, []string{}, "config", "--get", "user.signingkey"); result.ExitCode != 1 {
+		t.Fatalf("config --get of a key set nowhere: exit %d, want 1", result.ExitCode)
+	}
+	if err := os.WriteFile(global, []byte("[user]\n\tsigningkey = global-key\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := git.Must(t, repo, "config", "--get", "user.signingkey"); got != "global-key" {
+		t.Fatalf("config --get user.signingkey = %q, want the global global-key", got)
+	}
+	localOnly := fakeGitRun(t, git, repo, []string{}, "config", "--local", "--get", "user.signingkey")
+	if result := localOnly; result.ExitCode != 1 {
+		t.Fatalf("config --local --get of a global-only key: exit %d, want 1", result.ExitCode)
+	}
 	if err := os.WriteFile(config, []byte("[[[ broken\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

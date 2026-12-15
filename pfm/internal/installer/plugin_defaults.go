@@ -23,13 +23,28 @@ func offeredDefaultPluginsPath(home string) string {
 	return filepath.Join(pluginStateDir(home, "pfm"), "offered-default-plugins.json")
 }
 
+// defaultPluginsBeforeRecord is the defaults that shipped before the offered
+// record existed (before god-speed joined): a host with no record was already
+// on them, so an explicit claude.plugins that omits one did so on purpose.
+var defaultPluginsBeforeRecord = []string{
+	"cache-live-control", "forward-compaction", "auto-effort", "engine-sync", "flights", "professor",
+}
+
 // readOfferedDefaultPlugins is the record at offeredDefaultPluginsPath; no
-// record yet is none offered, one that cannot be read or parsed an error.
-func readOfferedDefaultPlugins(home string) ([]string, error) {
+// record yet is defaultPluginsBeforeRecord, as renames maps them, one that
+// cannot be read or parsed an error.
+func readOfferedDefaultPlugins(home string, renames map[string]string) ([]string, error) {
 	path := offeredDefaultPluginsPath(home)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		names := make([]string, 0, len(defaultPluginsBeforeRecord))
+		for _, name := range defaultPluginsBeforeRecord {
+			if successor, renamed := renames[name]; renamed {
+				name = successor
+			}
+			names = append(names, name)
+		}
+		return names, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the offered default plugins: %w", err)
@@ -64,7 +79,7 @@ func unofferedDefaultPlugins(
 	lists retired.Lists,
 	renames map[string]string,
 ) (offer, offered []string, err error) {
-	offered, err = readOfferedDefaultPlugins(home)
+	offered, err = readOfferedDefaultPlugins(home, renames)
 	if err != nil {
 		return nil, nil, err
 	}

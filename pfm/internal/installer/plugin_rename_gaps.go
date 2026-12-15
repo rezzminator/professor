@@ -71,8 +71,7 @@ func PluginRenameGaps(
 			})
 		}
 	}
-	for _, dir := range retiredPluginDirs(home, dirs) {
-		path := filepath.Join(dir, "settings.json")
+	for _, path := range pluginRenameSettingsFiles(home, dirs) {
 		_, document, err := readSettingsForEdit(path)
 		if err != nil {
 			failed = errors.Join(failed, err)
@@ -97,6 +96,16 @@ func PluginRenameGaps(
 		}
 	}
 	return gaps, failed
+}
+
+// pluginRenameSettingsFiles is each settings file, settings.json and
+// settings.local.json, of each account dir that can hold a renamed plugin's old env key.
+func pluginRenameSettingsFiles(home string, dirs []string) []string {
+	var files []string
+	for _, dir := range retiredPluginDirs(home, dirs) {
+		files = append(files, filepath.Join(dir, "settings.json"), filepath.Join(dir, "settings.local.json"))
+	}
+	return files
 }
 
 // renamedEnvName is a renamed plugin's old variable's new name; "" for any other variable.

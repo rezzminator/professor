@@ -122,7 +122,7 @@ func (installer *engine) armSourceRepoPrePushGate(repo string) error {
 	actualBytes, configErr := reader.Output(
 		context.Background(),
 		"git",
-		gitArgs("config", "--get", "core.hooksPath")...)
+		gitArgs(LocalHooksPathArgs()...)...)
 	actual := strings.TrimSpace(string(actualBytes))
 	if configErr != nil {
 		var exitErr interface{ ExitCode() int }

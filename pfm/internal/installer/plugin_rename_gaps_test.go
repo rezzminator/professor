@@ -14,10 +14,10 @@ import (
 func TestPluginRenameGaps(t *testing.T) {
 	retired := map[string][]string{"handoff-compaction": {"forward-compaction@professor"}}
 	for _, testCase := range []struct {
-		name, config, settings string
-		stateDir, oldCheckout  bool
-		want                   []ClaudePluginGap
-		wantErr                bool
+		name, config, settings, local string
+		stateDir, oldCheckout         bool
+		want                          []ClaudePluginGap
+		wantErr                       bool
 	}{
 		{
 			name: "every trace", stateDir: true, oldCheckout: true,
@@ -43,6 +43,15 @@ func TestPluginRenameGaps(t *testing.T) {
 			},
 		},
 		{
+			name:     "local settings",
+			settings: `{}`,
+			local:    `{"env":{"FORWARD_COMPACTION_LIMIT":"9"}}`,
+			want: []ClaudePluginGap{{
+				Problem: "{home}/.claude/settings.local.json sets FORWARD_COMPACTION_LIMIT in env, a renamed plugin's old variable",
+				Fix:     "rename it HANDOFF_COMPACTION_LIMIT there by hand; the plugin honours the old name until then",
+			}},
+		},
+		{
 			name:     "migrated",
 			config:   `{"claude":{"plugins":["handoff-compaction"],"env":{"HANDOFF_COMPACTION_DEBUG":"1"}}}`,
 			settings: `{"env":{"HANDOFF_COMPACTION_LIMIT":"9"}}`,
@@ -54,6 +63,9 @@ func TestPluginRenameGaps(t *testing.T) {
 			store := filepath.Join(home, ".claude")
 			configPath := filepath.Join(home, "pfm.config.json")
 			mustWrite(t, filepath.Join(store, "settings.json"), testCase.settings)
+			if testCase.local != "" {
+				mustWrite(t, filepath.Join(store, "settings.local.json"), testCase.local)
+			}
 			if testCase.config != "" {
 				mustWrite(t, configPath, testCase.config)
 			}

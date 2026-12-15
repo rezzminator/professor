@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -160,15 +161,22 @@ func TestPrintDefaultClaudePluginsDoctor(t *testing.T) {
 	if len(defaults) == 0 {
 		t.Fatal("DefaultClaudePlugins is empty")
 	}
-	dropped := defaults[len(defaults)-1].Name()
+	// god-speed is the default that joined after the offered record's baseline;
+	// the rest were on every host before it, so a host with no record was offered them.
+	const dropped = "god-speed"
 	var names []string
-	for _, plugin := range defaults[:len(defaults)-1] {
-		names = append(names, plugin.Name())
+	for _, plugin := range defaults {
+		if plugin.Name() != dropped {
+			names = append(names, plugin.Name())
+		}
 	}
+	godSpeedWarning := "doctor: claude_plugins default plugin " + dropped + " is missing from claude.plugins in {config} " +
+		"and was never offered to this host — run pfm install --yes: it adds it once; remove it from " +
+		"claude.plugins afterwards to opt out\n"
 	for _, tc := range []struct {
-		name, record, want string
-		listsUnread        bool
-		warnings, failures int
+		name, record, omitted, want string
+		listsUnread                 bool
+		warnings, failures          int
 	}{
 		{
 			name: "never offered",
@@ -176,6 +184,9 @@ func TestPrintDefaultClaudePluginsDoctor(t *testing.T) {
 				"and was never offered to this host — run pfm install --yes: it adds it once; remove it from " +
 				"claude.plugins afterwards to opt out\n",
 			warnings: 1,
+		},
+		{
+			name: "no record, a baseline default left out on purpose", omitted: "flights", want: godSpeedWarning, warnings: 1,
 		},
 		{name: "removed after the offer", record: `["` + dropped + `"]`},
 		{
@@ -193,7 +204,8 @@ func TestPrintDefaultClaudePluginsDoctor(t *testing.T) {
 			home := t.TempDir()
 			config := filepath.Join(home, "pfm.config.json")
 			record := filepath.Join(home, ".local", "state", "pfm", "offered-default-plugins.json")
-			listed := `{"claude":{"plugins":["` + strings.Join(names, `","`) + `"]}}`
+			listedNames := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == tc.omitted })
+			listed := `{"claude":{"plugins":["` + strings.Join(listedNames, `","`) + `"]}}`
 			if err := os.WriteFile(config, []byte(listed), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -207,7 +219,10 @@ func TestPrintDefaultClaudePluginsDoctor(t *testing.T) {
 			}
 			var stdout bytes.Buffer
 			tally := &doctorTally{}
-			printDefaultClaudePluginsDoctor(&stdout, home, config, retired.Lists{}, !tc.listsUnread, tally)
+			lists := retired.Lists{
+				ClaudePlugins: map[string][]string{"handoff-compaction": {"forward-compaction@professor"}},
+			}
+			printDefaultClaudePluginsDoctor(&stdout, home, config, lists, !tc.listsUnread, tally)
 			want := strings.NewReplacer("{config}", config, "{record}", record).Replace(tc.want)
 			if got := stdout.String(); got != want || tally.warnings != tc.warnings || tally.failures != tc.failures {
 				t.Fatalf("output %q, warnings %d, failures %d\nwant %q, %d, %d (config %s)",

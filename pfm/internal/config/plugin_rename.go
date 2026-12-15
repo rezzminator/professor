@@ -90,7 +90,7 @@ func renamePluginEntries(value json.RawMessage, names map[string]string) (json.R
 	listed := map[string]bool{}
 	for _, entry := range entries {
 		if plugin, err := decodeClaudePlugin(entry); err == nil {
-			listed[plugin.ID] = true
+			listed[plugin.Name()] = true // by name: a successor listed bare or as @professor is the same plugin
 		}
 	}
 	var kept []json.RawMessage
@@ -104,7 +104,7 @@ func renamePluginEntries(value json.RawMessage, names map[string]string) (json.R
 		switch {
 		case renamed == plugin.ID:
 			kept = append(kept, entry)
-		case listed[renamed]:
+		case listed[ClaudePlugin{ID: renamed}.Name()]:
 			changes = append(changes, KeyClaudePlugins+": "+plugin.ID+" dropped ("+renamed+" is listed)")
 		default:
 			out, err := renamedPluginEntry(entry, renamed)
@@ -112,7 +112,7 @@ func renamePluginEntries(value json.RawMessage, names map[string]string) (json.R
 				return nil, nil, fmt.Errorf("[%d] %w", index, err)
 			}
 			kept = append(kept, out)
-			listed[renamed] = true
+			listed[ClaudePlugin{ID: renamed}.Name()] = true
 			changes = append(changes, KeyClaudePlugins+": "+plugin.ID+" → "+renamed)
 		}
 	}

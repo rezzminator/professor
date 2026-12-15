@@ -17,11 +17,19 @@ func TestWirePluginPrePushGates(t *testing.T) {
 		fromCheckout bool
 		hookBefore   string // "" = no hook
 		pluginHooks  string // core.hooksPath set in the plugin repository
+		globalHooks  string // core.hooksPath set only in the owner's global git config
 		wantHook     func(clone string) string
 		wantOut      func(clone, hook string) string
 	}{
 		{
 			name: "absent hook is installed", fromCheckout: true,
+			wantHook: func(clone string) string { return string(PluginPrePushHook(clone)) },
+			wantOut: func(_, hook string) string {
+				return "  change  install pre-push leak gate in plugin demo (" + hook + ")\n"
+			},
+		},
+		{
+			name: "a global core.hooksPath is not the plugin's own", fromCheckout: true, globalHooks: "/global-hooks",
 			wantHook: func(clone string) string { return string(PluginPrePushHook(clone)) },
 			wantOut: func(_, hook string) string {
 				return "  change  install pre-push leak gate in plugin demo (" + hook + ")\n"
@@ -63,6 +71,15 @@ func TestWirePluginPrePushGates(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			global := filepath.Join(t.TempDir(), "gitconfig")
+			content := ""
+			if tc.globalHooks != "" {
+				content = "[core]\n\thooksPath = " + tc.globalHooks + "\n"
+			}
+			if err := os.WriteFile(global, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GIT_CONFIG_GLOBAL", global)
 			clone := t.TempDir()
 			plugin := filepath.Join(clone, "plugins", "demo")
 			prepushGit.Must(t, mkdirAll(t, plugin), "init", "-q")

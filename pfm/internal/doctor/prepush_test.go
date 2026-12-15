@@ -137,4 +137,10 @@ func TestDoctorPluginPrePushRowsPerRepository(t *testing.T) {
 	if warnings != 0 || out.String() != "" {
 		t.Fatalf("release host: warnings=%d out=%q, want none", warnings, out.String())
 	}
+	t.Setenv(paths.EnvDevRepoWorkTree, clone)
+	t.Setenv(paths.EnvDevRepoGitDir, filepath.Join(clone, ".git"))
+	warnings = printPluginPrePushDoctor(context.Background(), &out, home, checkout, git)
+	if warnings != 0 || out.String() != "" {
+		t.Fatalf("fenced clone: warnings=%d out=%q, want none (install wires nothing there)", warnings, out.String())
+	}
 }

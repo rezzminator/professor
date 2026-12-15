@@ -108,6 +108,9 @@ func printPluginPrePushDoctor(
 		fmt.Fprintf(stdout, "doctor: pre-push gate plugins=UNREADABLE error=resolve source clone: %v\n", err)
 		return 1
 	}
+	if installer.PluginPrePushFenced(clone) {
+		return 0 // install wires none on a fenced clone, so no row can clear
+	}
 	gates, err := installer.InspectPluginPrePush(ctx, runner, clone)
 	if err != nil {
 		fmt.Fprintf(stdout, "doctor: pre-push gate plugins=UNREADABLE error=%v\n", err)

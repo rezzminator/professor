@@ -29,9 +29,26 @@ func TestOfferDefaultPlugins(t *testing.T) {
 	if len(defaults) < 2 {
 		t.Fatalf("DefaultClaudePlugins = %v, want two or more", defaults)
 	}
-	dropped, kept := defaults[len(defaults)-1], defaults[:len(defaults)-1]
+	// god-speed is the default that joined after the record's baseline.
+	dropped := "god-speed"
+	var kept []string
+	for _, name := range defaults {
+		if name != dropped {
+			kept = append(kept, name)
+		}
+	}
+	if len(kept) != len(defaults)-1 {
+		t.Fatalf("DefaultClaudePlugins = %v, want %s among them", defaults, dropped)
+	}
 	listed := `{"claude":{"plugins":["` + strings.Join(kept, `","`) + `"]}}`
-	added := `{"claude":{"plugins":["` + strings.Join(defaults, `","`) + `"]}}`
+	planned := append(slices.Clone(kept), dropped) // an added default is appended
+	added := `{"claude":{"plugins":["` + strings.Join(planned, `","`) + `"]}}`
+	withoutFlights := slices.DeleteFunc(slices.Clone(kept), func(name string) bool { return name == "flights" })
+	listedWithoutFlights := `{"claude":{"plugins":["` + strings.Join(withoutFlights, `","`) + `"]}}`
+	addedWithoutFlights := `{"claude":{"plugins":["` + strings.Join(
+		append(slices.Clone(withoutFlights), dropped),
+		`","`,
+	) + `"]}}`
 	sorted := slices.Sorted(slices.Values(defaults))
 	recordAll := `["` + strings.Join(sorted, `","`) + `"]` + "\n"
 	withoutDropped := slices.DeleteFunc(slices.Clone(sorted), func(name string) bool { return name == dropped })
@@ -54,7 +71,12 @@ func TestOfferDefaultPlugins(t *testing.T) {
 	}{
 		{
 			name: "never offered", file: listed, wantFile: added, wantRecord: recordAll,
-			out: addRow + recordRow(defaults, false), wantPlan: defaults,
+			out: addRow + recordRow([]string{dropped}, false), wantPlan: planned,
+		},
+		{
+			name: "no record keeps a left-out baseline default out", file: listedWithoutFlights,
+			wantFile: addedWithoutFlights, wantRecord: recordAll,
+			out: addRow + recordRow([]string{dropped}, false), wantPlan: planned,
 		},
 		{
 			name: "offered and removed", file: listed, record: recordAll, wantFile: listed, wantRecord: recordAll,
@@ -62,20 +84,19 @@ func TestOfferDefaultPlugins(t *testing.T) {
 		},
 		{
 			name: "new since the record", file: listed, record: recordRest, wantFile: added, wantRecord: recordAll,
-			out: addRow + recordRow([]string{dropped}, false), wantPlan: defaults,
+			out: addRow + recordRow([]string{dropped}, false), wantPlan: planned,
 		},
 		{
 			name: "default list", file: `{"version":2}`, wantFile: `{"version":2}`, wantRecord: recordAll,
-			out: recordRow(defaults, true), wantPlan: kept,
+			out: recordRow([]string{dropped}, true), wantPlan: kept,
 		},
 		{
 			name: "retired default", file: listed, wantFile: listed, removed: []string{dropped + "@professor"},
-			wantRecord: `["` + strings.Join(slices.Sorted(slices.Values(kept)), `","`) + `"]` + "\n",
-			out:        recordRow(kept, true), wantPlan: kept,
+			wantPlan: kept,
 		},
 		{
 			name: "check", file: listed, wantFile: listed, check: true,
-			out: addRow + recordRow(defaults, false), wantPlan: defaults,
+			out: addRow + recordRow([]string{dropped}, false), wantPlan: planned,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,7 +114,10 @@ func TestOfferDefaultPlugins(t *testing.T) {
 			}
 			inst := &engine{options: Options{
 				Home: home, MCPConfigPath: config, Stdout: &out, ClaudePlugins: plan,
-				retired: &retired.Lists{ClaudePluginsRemoved: tc.removed},
+				retired: &retired.Lists{
+					ClaudePluginsRemoved: tc.removed,
+					ClaudePlugins:        map[string][]string{"handoff-compaction": {"forward-compaction@professor"}},
+				},
 			}, apply: !tc.check, stamp: "20261215-120000"}
 			if err := inst.offerDefaultPlugins(); err != nil {
 				t.Fatalf("offerDefaultPlugins: %v\n%s", err, out.String())

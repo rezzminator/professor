@@ -52,6 +52,22 @@ func TestPluginRenameMigration(t *testing.T) {
 				"claude.env: FORWARD_COMPACTION_DEBUG dropped (HANDOFF_COMPACTION_DEBUG is set)",
 			},
 		},
+		{
+			name: "successor listed as an id: the bare old one goes",
+			file: `{"claude":{"plugins":["forward-compaction","handoff-compaction@professor"]}}`,
+			want: map[string]any{"claude": map[string]any{"plugins": []any{"handoff-compaction@professor"}}},
+			changes: []string{
+				"claude.plugins: forward-compaction dropped (handoff-compaction is listed)",
+			},
+		},
+		{
+			name: "successor listed bare: the old id goes",
+			file: `{"claude":{"plugins":["forward-compaction@professor","handoff-compaction"]}}`,
+			want: map[string]any{"claude": map[string]any{"plugins": []any{"handoff-compaction"}}},
+			changes: []string{
+				"claude.plugins: forward-compaction@professor dropped (handoff-compaction@professor is listed)",
+			},
+		},
 		{name: "nothing retired", file: `{"claude":{"plugins":["handoff-compaction"],"env":{"FORWARD_COMPACTIONX":"1"}}}`},
 		{name: "no claude section", file: `{"version":2}`},
 		{name: "unparsable", file: `{"claude":`, wantErr: "x"},
@@ -80,6 +96,17 @@ func TestPluginRenameMigration(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("content = %v, want %v", got, tc.want)
+			}
+			var loaded struct {
+				Claude struct {
+					Plugins []json.RawMessage `json:"plugins"`
+				} `json:"claude"`
+			}
+			if err := json.Unmarshal(content, &loaded); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := decodeClaudePlugins(loaded.Claude.Plugins); err != nil {
+				t.Fatalf("rewritten list %s does not load: %v", content, err)
 			}
 		})
 	}

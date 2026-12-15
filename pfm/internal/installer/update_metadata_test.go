@@ -329,9 +329,9 @@ func (runner *fenceGitOutputRunner) Output(_ context.Context, name string, args 
 	switch {
 	case strings.Contains(call, "rev-parse --show-toplevel"):
 		return []byte("/worktree\n"), nil
-	case strings.Contains(call, "config --get core.hooksPath") && runner.unarmed:
+	case strings.Contains(call, "config --local --get core.hooksPath") && runner.unarmed:
 		return nil, commandExitError{name: name, code: 1}
-	case strings.Contains(call, "config --get core.hooksPath"):
+	case strings.Contains(call, "config --local --get core.hooksPath"):
 		return []byte(".githooks\n"), nil
 	case strings.Contains(call, "config core.hooksPath .githooks") && runner.unarmed:
 		return nil, commandExitError{
@@ -362,10 +362,10 @@ func armWithRunner(t *testing.T, clone string, runner *fenceGitOutputRunner) (st
 // named skip with no write, since the fence mounts git read-only and the host install arms it.
 func TestInstallArmsPrePushGateThroughTheFenceGitDir(t *testing.T) {
 	const fence = "/pfm-git-common/worktrees/flight"
-	bare := []string{"git -C {clone} rev-parse --show-toplevel", "git -C {clone} config --get core.hooksPath"}
+	bare := []string{"git -C {clone} rev-parse --show-toplevel", "git -C {clone} config --local --get core.hooksPath"}
 	fenced := []string{
 		"git -C {clone} --git-dir " + fence + " --work-tree {clone} rev-parse --show-toplevel",
-		"git -C {clone} --git-dir " + fence + " --work-tree {clone} config --get core.hooksPath",
+		"git -C {clone} --git-dir " + fence + " --work-tree {clone} config --local --get core.hooksPath",
 	}
 	for _, tc := range []struct {
 		name, workTree, gitDir string

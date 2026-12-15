@@ -44,8 +44,28 @@ func (c *fakeGitCall) configGet(r *fakeGitRepo, key string) (string, bool) {
 		return value, true
 	}
 	header, name := fakeGitConfigSection(key)
+	return fakeGitConfigScan(r.configLines(), header, name)
+}
+
+// configGetGlobal is key in the file GIT_CONFIG_GLOBAL names, where git
+// layers the owner's global config under the repository's.
+func (c *fakeGitCall) configGetGlobal(key string) (string, bool) {
+	global := c.getenv("GIT_CONFIG_GLOBAL")
+	if global == "" {
+		return "", false
+	}
+	raw, err := os.ReadFile(global)
+	if err != nil {
+		return "", false
+	}
+	header, name := fakeGitConfigSection(key)
+	return fakeGitConfigScan(strings.Split(string(raw), "\n"), header, name)
+}
+
+// fakeGitConfigScan is the last value of name under header in lines.
+func fakeGitConfigScan(lines []string, header, name string) (string, bool) {
 	value, found, section := "", false, ""
-	for _, line := range r.configLines() {
+	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "[") {
 			section = line

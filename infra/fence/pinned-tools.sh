@@ -45,8 +45,11 @@ sha256() { # sha256 <file>: its digest; macOS has shasum where Linux has sha256s
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
+# A release host answers a burst of CI downloads with a passing 403 or 5xx: retry before failing.
+curl_get() { curl -fsSL --retry 4 --retry-all-errors --retry-delay 5 "$@"; }
+
 fetch() { # fetch <url> <sha256> <file>
-  curl -fsSL -o "$3" "$1" || { echo "pinned-tools: FAILED — download $1" >&2; exit 1; }
+  curl_get -o "$3" "$1" || { echo "pinned-tools: FAILED — download $1" >&2; exit 1; }
   [[ "$(sha256 "$3")" == "$2" ]] || { echo "pinned-tools: BROKEN — checksum mismatch for $1" >&2; exit 1; }
 }
 
@@ -77,7 +80,7 @@ for tool in "$@"; do
       version="$({ "$prefix/bin/rumdl" --version | grep -F "$RUMDL_VERSION"; } 2>/dev/null || true)" ;;
     node)
       tarball="node-v${NODE_VERSION}-linux-${node_arch}.tar.xz"
-      curl -fsSL -o "$work/SHASUMS256.txt" "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt" \
+      curl_get -o "$work/SHASUMS256.txt" "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt" \
         || { echo "pinned-tools: FAILED — download node SHASUMS256.txt" >&2; exit 1; }
       sum="$(awk -v f="$tarball" '$2 == f {print $1}' "$work/SHASUMS256.txt")"
       [[ -n "$sum" ]] || { echo "pinned-tools: BROKEN — $tarball not in SHASUMS256.txt" >&2; exit 1; }

@@ -139,13 +139,79 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 				build.FromCheckout, build.SourceRepoErr = true, errors.New(testCase.sourceErr)
 			}
 			printRetiredClaudePluginsDoctor(
-				&stdout, home, "", nil, retired.Lists{ClaudePluginsRemoved: testCase.ids}, build, tally,
+				&stdout, home, "", nil, retired.Lists{ClaudePluginsRemoved: testCase.ids}, build, true, tally,
 			)
 			want := fill.Replace(testCase.want)
 			if got := stdout.String(); got != want || tally.warnings != testCase.warnings ||
 				tally.failures != testCase.failures {
 				t.Fatalf("output %q, warnings %d, failures %d\nwant %q, %d, %d (record %s)",
 					got, tally.warnings, tally.failures, want, testCase.warnings, testCase.failures, file)
+			}
+		})
+	}
+}
+
+// TestPrintDefaultClaudePluginsDoctor: a default an explicit claude.plugins
+// lacks that this host was never offered is one warning naming pfm install
+// --yes; one removed after the offer prints nothing; an unreadable record is
+// one failure.
+func TestPrintDefaultClaudePluginsDoctor(t *testing.T) {
+	defaults := pfmconfig.DefaultClaudePlugins()
+	if len(defaults) == 0 {
+		t.Fatal("DefaultClaudePlugins is empty")
+	}
+	dropped := defaults[len(defaults)-1].Name()
+	var names []string
+	for _, plugin := range defaults[:len(defaults)-1] {
+		names = append(names, plugin.Name())
+	}
+	for _, tc := range []struct {
+		name, record, want string
+		listsUnread        bool
+		warnings, failures int
+	}{
+		{
+			name: "never offered",
+			want: "doctor: claude_plugins default plugin " + dropped + " is missing from claude.plugins in {config} " +
+				"and was never offered to this host — run pfm install --yes: it adds it once; remove it from " +
+				"claude.plugins afterwards to opt out\n",
+			warnings: 1,
+		},
+		{name: "removed after the offer", record: `["` + dropped + `"]`},
+		{
+			name: "retired lists unread", listsUnread: true,
+			want: "doctor: claude_plugins did not look for new default plugins: the retired lists are unread\n",
+		},
+		{
+			name: "record unreadable", record: `{`,
+			want: "doctor: claude_plugins could not look for new default plugins: parse the offered default plugins " +
+				"{record}: unexpected end of JSON input\n",
+			failures: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			config := filepath.Join(home, "pfm.config.json")
+			record := filepath.Join(home, ".local", "state", "pfm", "offered-default-plugins.json")
+			listed := `{"claude":{"plugins":["` + strings.Join(names, `","`) + `"]}}`
+			if err := os.WriteFile(config, []byte(listed), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.record != "" {
+				if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(record, []byte(tc.record), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var stdout bytes.Buffer
+			tally := &doctorTally{}
+			printDefaultClaudePluginsDoctor(&stdout, home, config, retired.Lists{}, !tc.listsUnread, tally)
+			want := strings.NewReplacer("{config}", config, "{record}", record).Replace(tc.want)
+			if got := stdout.String(); got != want || tally.warnings != tc.warnings || tally.failures != tc.failures {
+				t.Fatalf("output %q, warnings %d, failures %d\nwant %q, %d, %d (config %s)",
+					got, tally.warnings, tally.failures, want, tc.warnings, tc.failures, config)
 			}
 		})
 	}

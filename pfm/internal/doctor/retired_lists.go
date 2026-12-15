@@ -28,10 +28,11 @@ func loadRetiredLists(stdout io.Writer, home string) (retired.Lists, int) {
 // claude.plugins alone, and each gap's repair names that list first: install
 // removes no retired plugin while it is unread; the claude_plugins check fails it.
 // Then it warns once per trace a renamed plugin's user still carries
-// (installer.PluginRenameGaps, pfm.config.json at configPath among them).
+// (installer.PluginRenameGaps, pfm.config.json at configPath among them), and
+// last for each new default plugin (printDefaultClaudePluginsDoctor).
 func printRetiredClaudePluginsDoctor(
 	stdout io.Writer, home, configPath string, dirs []string, lists retired.Lists, build installer.ClaudePluginBuild,
-	tally *doctorTally,
+	listsRead bool, tally *doctorTally,
 ) {
 	build, marketErr := build.WithMarketplacePlugins()
 	gaps, err := installer.RetiredClaudePluginGaps(home, dirs, lists.ClaudePluginsRetired(), build)
@@ -52,4 +53,30 @@ func printRetiredClaudePluginsDoctor(
 		fmt.Fprintf(stdout, "doctor: claude_plugins could not look for renamed plugins' traces: %v\n", err)
 	}
 	printClaudePluginGaps(stdout, renameGaps, tally, func(installer.ClaudePluginGap) bool { return false })
+	printDefaultClaudePluginsDoctor(stdout, home, configPath, lists, listsRead, tally)
+}
+
+// printDefaultClaudePluginsDoctor warns once per default plugin the machine
+// file at configPath leaves out of an explicit claude.plugins that this host
+// was never offered (installer.DefaultPluginGaps), pfm install --yes adding
+// it; a file or record it cannot read is one failure. Unread retired lists
+// (listsRead false, already one retired_lists FAIL) skip the check, as a
+// renamed entry would read as its successor missing.
+func printDefaultClaudePluginsDoctor(
+	stdout io.Writer, home, configPath string, lists retired.Lists, listsRead bool, tally *doctorTally,
+) {
+	if !listsRead {
+		fmt.Fprintln(
+			stdout,
+			"doctor: claude_plugins did not look for new default plugins: the retired lists are unread",
+		)
+		return
+	}
+	gaps, err := installer.DefaultPluginGaps(home, configPath, lists)
+	if err != nil {
+		tally.fail()
+		fmt.Fprintf(stdout, "doctor: claude_plugins could not look for new default plugins: %v\n", err)
+		return
+	}
+	printClaudePluginGaps(stdout, gaps, tally, func(installer.ClaudePluginGap) bool { return false })
 }

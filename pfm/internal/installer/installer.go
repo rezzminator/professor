@@ -9,6 +9,7 @@
 // claude_plugins_retire_dev.go: a retired plugin's entry and copy in the local professor marketplace.
 // claude_plugins_retire_logs.go: the plugin log folder of a retired plugin, and whether it is still held.
 // plugin_rename.go: a renamed plugin's config entries, variables, state and log folders carried to its successor.
+// plugin_defaults.go: a new default plugin added once to an explicit claude.plugins, and the per-host record of each offered.
 // plugin_rename_gaps.go: what pfm doctor warns of while a renamed plugin's traces remain.
 // log_root.go: install moves the logs pfm wrote before the log root into it, once.
 // claude_registry_defaults.go: install sets the launch defaults' registry values in each account's .claude.json.
@@ -260,6 +261,7 @@ func (installer *engine) install(ctx context.Context) error {
 	// Before any step reads the plugin list or claude.env: a renamed plugin's
 	// entries take the successor's names first.
 	installer.deferFailure(installer.migrateRenamedPlugins())
+	installer.deferFailure(installer.offerDefaultPlugins())
 	if err := installer.generateHarnessPrompts(); err != nil {
 		return fmt.Errorf("generate harness prompts: %w", err)
 	}

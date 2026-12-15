@@ -3,7 +3,6 @@ package config
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 )
@@ -25,20 +24,9 @@ type PluginRenames struct {
 // leaves content nil. A file that cannot be read or parsed is an error, never
 // "nothing to do"; an absent one wraps fs.ErrNotExist.
 func PluginRenameMigration(path string, renames PluginRenames) (content []byte, changes []string, err error) {
-	raw, err := os.ReadFile(path)
+	top, claude, err := readClaudeSection(path, "the plugin renames")
 	if err != nil {
-		return nil, nil, fmt.Errorf("read config %s for the plugin renames: %w", path, err)
-	}
-	top := map[string]json.RawMessage{}
-	if err := json.Unmarshal(raw, &top); err != nil {
-		return nil, nil, configJSONError(path, err)
-	}
-	name, _, _ := strings.Cut(KeyClaudeEnv, ".") // the section every claude.* key lives in
-	claude := map[string]json.RawMessage{}
-	if section := top[name]; len(section) != 0 && !jsonNull(section) {
-		if err := json.Unmarshal(section, &claude); err != nil {
-			return nil, nil, fmt.Errorf("config %s: claude: %w", path, err)
-		}
+		return nil, nil, err
 	}
 	plan := func(key string, edit func(json.RawMessage) (json.RawMessage, []string, error)) error {
 		value := claude[key]
@@ -87,13 +75,10 @@ func PluginRenameMigration(path string, renames PluginRenames) (content []byte, 
 	if len(changes) == 0 {
 		return nil, nil, nil
 	}
-	if top[name], err = json.Marshal(claude); err != nil {
-		return nil, nil, fmt.Errorf("encode config %s: %w", path, err)
+	if content, err = encodeClaudeSection(path, top, claude); err != nil {
+		return nil, nil, err
 	}
-	if content, err = json.MarshalIndent(top, "", "  "); err != nil {
-		return nil, nil, fmt.Errorf("encode config %s: %w", path, err)
-	}
-	return append(content, '\n'), changes, nil
+	return content, changes, nil
 }
 
 // renamePluginEntries renames each claude.plugins entry naming a key of names.

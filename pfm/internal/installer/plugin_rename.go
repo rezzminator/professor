@@ -116,12 +116,19 @@ func (installer *engine) migrateRenamedConfig(renames pfmconfig.PluginRenames) e
 	if len(changes) == 0 {
 		return nil
 	}
+	return installer.rewriteConfig(path, "migrate renamed plugins", strings.Join(changes, "; "), content)
+}
+
+// rewriteConfig writes content over the machine pfm.config.json at path
+// through one change row, "{verb} in {path} (original kept as {backup}):
+// {detail}", the original copied into configBackupDir first.
+func (installer *engine) rewriteConfig(path, verb, detail string, content []byte) error {
 	backup := availableBackup(
 		filepath.Join(configBackupDir(installer.options.Home), pfmconfig.FileName),
 		installer.stamp,
 	)
-	err = installer.change(
-		"migrate renamed plugins in "+path+" (original kept as "+backup+"): "+strings.Join(changes, "; "),
+	err := installer.change(
+		verb+" in "+path+" (original kept as "+backup+"): "+detail,
 		func() error {
 			if err := os.MkdirAll(filepath.Dir(backup), 0o700); err != nil {
 				return fmt.Errorf("create %s: %w", filepath.Dir(backup), err)
@@ -133,7 +140,7 @@ func (installer *engine) migrateRenamedConfig(renames pfmconfig.PluginRenames) e
 		},
 	)
 	if err != nil {
-		return installer.fail(fmt.Errorf("migrate renamed plugins in %s: %w", path, err))
+		return installer.fail(fmt.Errorf("%s in %s: %w", verb, path, err))
 	}
 	return nil
 }

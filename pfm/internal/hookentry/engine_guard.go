@@ -333,7 +333,7 @@ func (judge *pcmGuardJudge) enginePart(part *cmdparse.Part, base, dir string, de
 // heredoc or here-string reads its program from a terminal or a pipe the
 // guard cannot see, and is blind.
 func (judge *pcmGuardJudge) engineScript(part *cmdparse.Part, base, lang, dir string, depth int, written string) {
-	if len(pcmGuardCode(part, base)) > 0 || engineGuardOnlyAsks(part.Args) ||
+	if len(pcmGuardCode(part, base)) > 0 || engineGuardOnlyAsks(base, part.Args) ||
 		(lang == pcmGuardSh && engineGuardShellString(part.Args)) {
 		return
 	}
@@ -386,14 +386,22 @@ func engineGuardShellString(args []string) bool {
 	return false
 }
 
+// engineGuardLowerVersion names the interpreters whose -v prints the version
+// and exits; python's and a shell's -v is verbose and still reads a program.
+var engineGuardLowerVersion = []string{"node", "nodejs", "perl", "ruby"}
+
 // engineGuardOnlyAsks reports an interpreter asked for its version or help
 // before any operand: a flag after the script is the script's own.
-func engineGuardOnlyAsks(args []string) bool {
+func engineGuardOnlyAsks(base string, args []string) bool {
+	asks := []string{"--version", "-V", "--help", "-h"}
+	if slices.Contains(engineGuardLowerVersion, base) {
+		asks = append(asks, "-v")
+	}
 	for _, a := range args {
 		if !strings.HasPrefix(a, "-") {
 			return false
 		}
-		if slices.Contains([]string{"--version", "-V", "--help", "-h"}, a) {
+		if slices.Contains(asks, a) {
 			return true
 		}
 	}

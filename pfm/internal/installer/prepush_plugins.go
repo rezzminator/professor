@@ -82,25 +82,20 @@ func InspectPluginPrePush(ctx context.Context, runner deps.Runner, clone string)
 			}
 		}
 		if err != nil || code != 0 {
-			gate.State = PluginGateUnresolved
-			gate.Detail = fmt.Sprintf("git rev-parse --show-toplevel: exit %d: %v", code, err)
+			gate.State, gate.Detail = PluginGateUnresolved, gitFailureDetail(
+				[]string{"rev-parse", "--show-toplevel"}, code, err)
 			gates = append(gates, gate)
 			continue
 		}
-		if value, code, err := git(LocalHooksPathArgs()...); err != nil || code > 1 {
-			gate.State, gate.Detail = PluginGateUnresolved, fmt.Sprintf(
-				"git config --get core.hooksPath: exit %d: %v",
-				code,
-				err,
-			)
+		// effective value, global included: git ignores the common-dir hook whenever any core.hooksPath is set
+		hooksPathArgs := []string{"config", "--get", "core.hooksPath"}
+		if value, code, err := git(hooksPathArgs...); err != nil || code > 1 {
+			gate.State, gate.Detail = PluginGateUnresolved, gitFailureDetail(hooksPathArgs, code, err)
 		} else if value != "" {
 			gate.State, gate.Detail = PluginGateForeign, "core.hooksPath="+value
 		} else if common, code, err := git("rev-parse", "--git-common-dir"); err != nil || code != 0 || common == "" {
-			gate.State, gate.Detail = PluginGateUnresolved, fmt.Sprintf(
-				"git rev-parse --git-common-dir: exit %d: %v",
-				code,
-				err,
-			)
+			gate.State, gate.Detail = PluginGateUnresolved, gitFailureDetail(
+				[]string{"rev-parse", "--git-common-dir"}, code, err)
 		} else {
 			// the hooks directory under the common git dir is what --git-path hooks names while core.hooksPath is unset;
 			// for a submodule it lands under the clone's .git/modules/. Git prints it relative to -C.
@@ -113,6 +108,14 @@ func InspectPluginPrePush(ctx context.Context, runner deps.Runner, clone string)
 		gates = append(gates, gate)
 	}
 	return gates, nil
+}
+
+// gitFailureDetail names the git command that ran and how it ended: exit code, then error if any.
+func gitFailureDetail(args []string, code int, err error) string {
+	if err != nil {
+		return fmt.Sprintf("git %s: exit %d: %v", strings.Join(args, " "), code, err)
+	}
+	return fmt.Sprintf("git %s: exit %d", strings.Join(args, " "), code)
 }
 
 func sameDirectory(a, b string) (bool, error) {
@@ -175,10 +178,8 @@ func (installer *engine) wirePluginPrePushGates(ctx context.Context) error {
 		case PluginGateForeign:
 			installer.skip("pre-push gate not wired in plugin " + gate.Name + " — left alone: " + gate.Detail)
 		case PluginGateUnresolved:
-			failures = append(
-				failures,
-				installer.fail(fmt.Errorf("pre-push gate in plugin %s unresolved: %s", gate.Name, gate.Detail)),
-			)
+			// advisory hook: doctor rates this a warning, so it never fails the run
+			installer.warn("pre-push gate in plugin "+gate.Name+" unresolved: "+gate.Detail, errors.New(gate.Detail))
 		default:
 			hook := gate.Hook
 			failures = append(

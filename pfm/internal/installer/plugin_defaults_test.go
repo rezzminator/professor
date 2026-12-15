@@ -103,7 +103,7 @@ func TestOfferDefaultPlugins(t *testing.T) {
 			home := t.TempDir()
 			config := filepath.Join(home, "clone", "pfm.config.json")
 			writeFixture(t, config, tc.file)
-			record := offeredDefaultPluginsPath(home)
+			record := OfferedDefaultPluginsPath(home)
 			if tc.record != "" {
 				writeFixture(t, record, tc.record)
 			}

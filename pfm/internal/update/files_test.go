@@ -57,11 +57,16 @@ func TestUpdateRollbackOwnedFiles(t *testing.T) {
 			name: "registrations and config restored",
 			before: map[string]string{
 				"claudeRegistry": "{\"mcpServers\":{}}\n", "codexConfig": "model = \"operator\"\n",
-				"hookTrust": "{}\n", "config": "{\"version\":2}\n",
+				"hookTrust": "{}\n", "config": "{\"version\":2}\n", "offeredPlugins": "[\"flights\"]\n",
 			},
 			after: map[string]string{
 				"claudeRegistry": candidate, "codexConfig": candidate, "hookTrust": candidate, "config": candidate,
+				"offeredPlugins": candidate,
 			},
+		},
+		{
+			name:  "offered record written by the install is removed",
+			after: map[string]string{"offeredPlugins": candidate},
 		},
 		{
 			name: "rewritten after the install",
@@ -129,6 +134,7 @@ func TestUpdateRollbackOwnedFiles(t *testing.T) {
 				"config":         filepath.Join(home, "cfg", "pfm.config.json"),
 				"openCode":       installer.OpenCodeConfigPath(home),
 				"mcpLedger":      filepath.Join(installer.ManagedRoot(home), "mcp-ownership.json"),
+				"offeredPlugins": installer.OfferedDefaultPluginsPath(home),
 				"hookLedger":     filepath.Join(installer.ManagedRoot(home), "settings-hook-ownership.json"),
 			}
 			if _, ok := testcase.before["config"]; ok {

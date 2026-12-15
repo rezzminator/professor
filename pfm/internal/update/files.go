@@ -55,6 +55,9 @@ func snapshotUpdateOwnedFiles(runtime config.Runtime) ([]updateFileSnapshot, err
 	if runtime.Config.Path != "" {
 		candidates = append(candidates, candidate{runtime.Config.Path, updateConfigFile})
 	}
+	// install records the default plugins it offered; a rolled-back update must not leave the record claiming an offer
+	// the restored config never received
+	candidates = append(candidates, candidate{installer.OfferedDefaultPluginsPath(home), updateConfigFile})
 	for _, registry := range installer.ClaudeUserRegistries(
 		home,
 		runtime.Config.Accounts,

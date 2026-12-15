@@ -58,6 +58,9 @@ func DefaultPluginsAddition(
 		}
 		plugins = append(plugins, plugin)
 	}
+	if len(plugins) == 0 {
+		return nil, nil, nil // an explicit empty list opts out of every plugin
+	}
 	added = MissingClaudePlugins(plugins, names, renames)
 	if len(added) == 0 {
 		return nil, nil, nil

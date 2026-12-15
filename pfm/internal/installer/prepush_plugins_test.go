@@ -18,6 +18,7 @@ func TestWirePluginPrePushGates(t *testing.T) {
 		hookBefore   string // "" = no hook
 		pluginHooks  string // core.hooksPath set in the plugin repository
 		globalHooks  string // core.hooksPath set only in the owner's global git config
+		brokenGit    bool   // the plugin's .git points nowhere
 		wantHook     func(clone string) string
 		wantOut      func(clone, hook string) string
 	}{
@@ -29,10 +30,17 @@ func TestWirePluginPrePushGates(t *testing.T) {
 			},
 		},
 		{
-			name: "a global core.hooksPath is not the plugin's own", fromCheckout: true, globalHooks: "/global-hooks",
-			wantHook: func(clone string) string { return string(PluginPrePushHook(clone)) },
-			wantOut: func(_, hook string) string {
-				return "  change  install pre-push leak gate in plugin demo (" + hook + ")\n"
+			name: "a global core.hooksPath makes git ignore the hook", fromCheckout: true, globalHooks: "/global-hooks",
+			wantHook: func(string) string { return "" },
+			wantOut: func(_, _ string) string {
+				return "  skip    pre-push gate not wired in plugin demo — left alone: core.hooksPath=/global-hooks\n"
+			},
+		},
+		{
+			name: "an unresolvable plugin directory warns and never fails the run", fromCheckout: true, brokenGit: true,
+			wantHook: func(string) string { return "" },
+			wantOut: func(_, _ string) string {
+				return "  warn    pre-push gate in plugin demo unresolved: git rev-parse --show-toplevel: exit 128\n"
 			},
 		},
 		{
@@ -82,7 +90,17 @@ func TestWirePluginPrePushGates(t *testing.T) {
 			t.Setenv("GIT_CONFIG_GLOBAL", global)
 			clone := t.TempDir()
 			plugin := filepath.Join(clone, "plugins", "demo")
-			prepushGit.Must(t, mkdirAll(t, plugin), "init", "-q")
+			if tc.brokenGit {
+				if err := os.WriteFile(
+					filepath.Join(mkdirAll(t, plugin), ".git"),
+					[]byte("gitdir: /nonexistent\n"),
+					0o600,
+				); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				prepushGit.Must(t, mkdirAll(t, plugin), "init", "-q")
+			}
 			inTree := filepath.Join(clone, "plugins", "professor") // in-tree: no repository of its own
 			if err := os.MkdirAll(inTree, 0o755); err != nil {
 				t.Fatal(err)

@@ -44,10 +44,7 @@ func TestDefaultPluginsAddition(t *testing.T) {
 		{name: "listed under its retired name", file: `{"claude":{"plugins":["forward-compaction"]}}`, offer: []string{"handoff-compaction"}},
 		{name: "default list", file: `{"version":2,"claude":{"cache1h":true}}`, offer: []string{"god-speed"}},
 		{name: "null list", file: `{"claude":{"plugins":null}}`, offer: []string{"god-speed"}},
-		{
-			name: "empty list", file: `{"claude":{"plugins":[]}}`, offer: []string{"god-speed"}, added: []string{"god-speed"},
-			want: "{\n  \"claude\": {\n    \"plugins\": [\n      \"god-speed\"\n    ]\n  }\n}\n",
-		},
+		{name: "explicit empty list opts out of every plugin", file: `{"claude":{"plugins":[]}}`, offer: []string{"god-speed"}},
 		{
 			name: "bad entry", file: `{"claude":{"plugins":[7]}}`, offer: []string{"god-speed"},
 			wantErr: "config {path}: claude.plugins[0] must be a plugin id string or an {\"id\",\"source\"} object, got 7",

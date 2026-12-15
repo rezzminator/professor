@@ -15,11 +15,11 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
-// offeredDefaultPluginsPath is this host's record of every default Claude
+// OfferedDefaultPluginsPath is this host's record of every default Claude
 // plugin install has offered: a JSON list of bare names. A default missing
 // from an explicit claude.plugins and not in it is added once; one the user
 // removes after that stays removed.
-func offeredDefaultPluginsPath(home string) string {
+func OfferedDefaultPluginsPath(home string) string {
 	return filepath.Join(pluginStateDir(home, "pfm"), "offered-default-plugins.json")
 }
 
@@ -30,11 +30,11 @@ var defaultPluginsBeforeRecord = []string{
 	"cache-live-control", "forward-compaction", "auto-effort", "engine-sync", "flights", "professor",
 }
 
-// readOfferedDefaultPlugins is the record at offeredDefaultPluginsPath; no
+// readOfferedDefaultPlugins is the record at OfferedDefaultPluginsPath; no
 // record yet is defaultPluginsBeforeRecord, as renames maps them, one that
 // cannot be read or parsed an error.
 func readOfferedDefaultPlugins(home string, renames map[string]string) ([]string, error) {
-	path := offeredDefaultPluginsPath(home)
+	path := OfferedDefaultPluginsPath(home)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		names := make([]string, 0, len(defaultPluginsBeforeRecord))
@@ -120,7 +120,7 @@ func (installer *engine) offerDefaultPlugins() error {
 		return nil
 	}
 	record := slices.Sorted(slices.Values(append(slices.Clone(offered), offer...)))
-	path := offeredDefaultPluginsPath(home)
+	path := OfferedDefaultPluginsPath(home)
 	message := "record the default plugins offered to this host in " + path + ": " + strings.Join(offer, ", ")
 	if len(added) == 0 {
 		message += " (none added to " + pfmconfig.KeyClaudePlugins + ")"

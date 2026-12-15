@@ -87,33 +87,30 @@ func renamePluginEntries(value json.RawMessage, names map[string]string) (json.R
 	if err := json.Unmarshal(value, &entries); err != nil {
 		return nil, nil, err
 	}
-	listed := map[string]bool{}
-	for _, entry := range entries {
-		if plugin, err := decodeClaudePlugin(entry); err == nil {
-			listed[plugin.Name()] = true // by name: a successor listed bare or as @professor is the same plugin
-		}
-	}
-	var kept []json.RawMessage
-	var changes []string
+	plugins := make([]ClaudePlugin, 0, len(entries))
 	for index, entry := range entries {
 		plugin, err := decodeClaudePlugin(entry)
 		if err != nil {
 			return nil, nil, fmt.Errorf("[%d] %w", index, err)
 		}
-		renamed := plugin.renamed(names)
+		plugins = append(plugins, plugin)
+	}
+	var kept []json.RawMessage
+	var changes []string
+	for index, step := range planPluginRenames(plugins, names) {
+		plugin := plugins[index]
 		switch {
-		case renamed == plugin.ID:
-			kept = append(kept, entry)
-		case listed[ClaudePlugin{ID: renamed}.Name()]:
-			changes = append(changes, KeyClaudePlugins+": "+plugin.ID+" dropped ("+renamed+" is listed)")
+		case step.renamed == plugin.ID:
+			kept = append(kept, entries[index])
+		case step.drop:
+			changes = append(changes, KeyClaudePlugins+": "+plugin.ID+" dropped ("+step.renamed+" is listed)")
 		default:
-			out, err := renamedPluginEntry(entry, renamed)
+			out, err := renamedPluginEntry(entries[index], step.renamed)
 			if err != nil {
 				return nil, nil, fmt.Errorf("[%d] %w", index, err)
 			}
 			kept = append(kept, out)
-			listed[ClaudePlugin{ID: renamed}.Name()] = true
-			changes = append(changes, KeyClaudePlugins+": "+plugin.ID+" → "+renamed)
+			changes = append(changes, KeyClaudePlugins+": "+plugin.ID+" → "+step.renamed)
 		}
 	}
 	if len(changes) == 0 {
@@ -138,31 +135,6 @@ func renamedPluginEntry(entry json.RawMessage, id string) (json.RawMessage, erro
 	}
 	object["id"] = encoded
 	return json.Marshal(object)
-}
-
-// renamed is the plugin's id with its name renamed by names, its marketplace kept.
-func (plugin ClaudePlugin) renamed(names map[string]string) string {
-	successor, retired := names[plugin.Name()]
-	if !retired {
-		return plugin.ID
-	}
-	if plugin.Bare() {
-		return successor
-	}
-	return successor + "@" + plugin.Marketplace()
-}
-
-// RenamedClaudePlugins is plugins with each retired name renamed as
-// PluginRenameMigration renames the file, so an install plans what it wrote.
-func RenamedClaudePlugins(plugins []ClaudePlugin, names map[string]string) []ClaudePlugin {
-	out := make([]ClaudePlugin, 0, len(plugins))
-	for _, plugin := range plugins {
-		plugin.ID = plugin.renamed(names)
-		if !slices.ContainsFunc(out, func(kept ClaudePlugin) bool { return kept.ID == plugin.ID }) {
-			out = append(out, plugin)
-		}
-	}
-	return out
 }
 
 // renameEnvObject renames the keys of one env object (label names it).

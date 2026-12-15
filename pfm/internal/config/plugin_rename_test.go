@@ -120,15 +120,3 @@ func TestPluginRenameMigration(t *testing.T) {
 		t.Fatalf("absent file err = %v, want fs.ErrNotExist", err)
 	}
 }
-
-// TestRenamedClaudePlugins: the planned list renames as the file does, the
-// successor listed once.
-func TestRenamedClaudePlugins(t *testing.T) {
-	got := RenamedClaudePlugins([]ClaudePlugin{
-		{ID: "forward-compaction"}, {ID: "flights"}, {ID: "handoff-compaction"}, {ID: "forward-compaction@other"},
-	}, testRenames.Names)
-	want := []ClaudePlugin{{ID: "handoff-compaction"}, {ID: "flights"}, {ID: "handoff-compaction@other"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("RenamedClaudePlugins = %v, want %v", got, want)
-	}
-}

@@ -4,7 +4,7 @@ description: INTERACTION-FAULTS-ONLY finds the tests holding cells — spawned b
 visibility:
   visible-to:
     include: [interaction-faults]
-tools: Read, Grep, Glob, Bash, mcp__forward-compaction__forward_compaction, mcp__forward-compaction__look_back
+tools: Read, Grep, Glob, Bash, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
 model: sonnet
 effort: medium
 engines:

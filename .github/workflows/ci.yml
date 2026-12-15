@@ -225,6 +225,13 @@ jobs:
       - name: Patch the Go runtime with golang/go PR 83102
         run: bash infra/fence/go-runtime-patch.sh "$(go env GOROOT)"
 
+      # The jail tier drives a real Herdr (pfm/internal/themesync's client-restart test), as on Linux.
+      - name: Install the pinned Herdr
+        run: |
+          set -euo pipefail
+          bash infra/fence/pinned-tools.sh "$RUNNER_TEMP/pinned" herdr
+          echo "$RUNNER_TEMP/pinned/bin" >> "$GITHUB_PATH"
+
       - name: Run the macOS ${{ matrix.part }} part
         uses: ./.github/actions/macos-suite
         with:

@@ -34,12 +34,15 @@ func (c *fakeGitCall) initRepo(args []string) (int, error) {
 }
 
 func (c *fakeGitCall) config(r *fakeGitRepo, args []string) (int, error) {
-	flags, rest, err := fakeGitFlags(args, map[string]int{"--get": 0})
+	flags, rest, err := fakeGitFlags(args, map[string]int{"--get": 0, "--local": 0})
 	switch {
 	case err != nil:
 		return 0, err
 	case len(rest) == 1:
 		value, ok := c.configGet(r, rest[0])
+		if !ok && flags["--local"] == nil {
+			value, ok = c.configGetGlobal(rest[0])
+		}
 		if !ok {
 			return 1, nil
 		}
@@ -48,7 +51,7 @@ func (c *fakeGitCall) config(r *fakeGitRepo, args []string) (int, error) {
 	case len(rest) == 2 && flags["--get"] == nil:
 		return 0, r.configSet(rest[0], rest[1])
 	}
-	return 0, fmt.Errorf("config models [--get] {key} and {key} {value} alone")
+	return 0, fmt.Errorf("config models [--local] [--get] {key} and {key} {value} alone")
 }
 
 // add stages each pathspec: the files under it the work tree holds, and the

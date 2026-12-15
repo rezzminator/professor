@@ -29,42 +29,15 @@ func followerEscape(text string) string {
 	return buffer.String()
 }
 
-// followerWatchPaths are the files whose change runs the follower: each
-// account's settings.json by real path, each distinct real themes dir once
-// and, on macOS, the global preferences. Discovery failures must not replace
-// the last valid watches with a reduced set. No accounts is a valid empty set.
-func followerWatchPaths(home string, darwin bool) ([]string, error) {
-	var watch []string
-	seen := map[string]bool{}
-	add := func(path string) {
-		if !seen[path] {
-			seen[path] = true
-			watch = append(watch, path)
-		}
-	}
-	settings, err := accountSettings(home)
-	if err != nil && !errors.Is(err, ErrNoAccounts) {
-		return nil, fmt.Errorf("themesync: discover follower watches: %w", err)
-	}
-	for _, path := range settings {
-		add(path)
-		add(themesDir(filepath.Dir(path)))
-	}
-	if darwin {
-		add(globalPreferences(home))
-	}
-	return watch, nil
-}
-
 // followerPlist is the launch agent that runs `pfm theme sync`, through the
 // stable launcher program (agentlauncher: macOS re-registers an agent that
 // names a rebuilt pfm), whenever a
-// Claude account's settings.json or themes dir changes or macOS rewrites its
-// global preferences, with a one-minute backstop and at load, on the one
+// Claude account's settings.json or themes dir or a themed Herdr session's
+// client log changes or macOS rewrites its global preferences, with a one-minute backstop and at load, on the one
 // service PATH (launchd's bare default holds neither tmux nor herdr) and with
 // this install's mark, as every unit pfm writes carries it.
-func followerPlist(program, home, stateDir string) (string, error) {
-	watch, err := followerWatchPaths(home, true)
+func followerPlist(program, home, stateDir string, herdrSessions []string) (string, error) {
+	watch, err := followerWatchPaths(home, true, herdrSessions)
 	if err != nil {
 		return "", err
 	}
@@ -192,7 +165,7 @@ func (s *session) applyFollower(ctx context.Context) SurfaceResult {
 	if _, err := agentlauncher.Ensure(s.env.Home); err != nil {
 		return s.failed(surfaceFollower, path, err)
 	}
-	want, err := followerPlist(agentlauncher.Program(s.env.Home), s.env.Home, s.store.dir)
+	want, err := followerPlist(agentlauncher.Program(s.env.Home), s.env.Home, s.store.dir, s.herdrSessionNames())
 	if err != nil {
 		return s.failed(surfaceFollower, path, err)
 	}
@@ -233,7 +206,7 @@ func (s *session) readFollower(ctx context.Context) SurfaceResult {
 		return s.readSystemdFollower(ctx)
 	}
 	path := s.followerPath()
-	want, err := followerPlist(agentlauncher.Program(s.env.Home), s.env.Home, s.store.dir)
+	want, err := followerPlist(agentlauncher.Program(s.env.Home), s.env.Home, s.store.dir, s.herdrSessionNames())
 	if err != nil {
 		return s.failed(surfaceFollower, path, err)
 	}

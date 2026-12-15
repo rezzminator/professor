@@ -18,6 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -121,9 +122,9 @@ var (
 	engineGuardGitReflogReads = []string{"", gitGuardVerbShow, "exists"}
 )
 
-// EngineGuard is the PreToolUse hook of a Codex or OpenCode chat, main loop
-// and every sub-agent alike: it denies every git write (gitGuardCheck in
-// engine mode: no gitter, no stash but list and show) and every write to a
+// EngineGuard is the PreToolUse hook of a Codex or OpenCode chat: it denies
+// every git write (engineGuardGit: no gitter, no stash but list and show, the
+// worktree script a Codex main chat's alone) and every write to a
 // framework file (the pcm-guard judge in engine mode: no pcm or themer).
 // Only Claude, under git-guard and pcm-guard, changes either. A read or
 // decode failure and a parser error are fail-open to stderr, as on Claude.
@@ -173,7 +174,7 @@ func EngineGuardWith(args []string, input io.Reader, stdout, stderr io.Writer, g
 		if workdir := hook.ToolInput.Workdir; workdir != "" {
 			cwd = gitGuardJoin(cwd, workdir)
 		}
-		reasons = append(reasons, gitGuardCheck(command, cwd, true, false, stderr, git))
+		reasons = append(reasons, engineGuardGit(id, raw, command, cwd, stderr, git))
 		if err := judge.bash(command, cwd, cmdparse.Script{}, 0); err != nil {
 			fmt.Fprintf(stderr, "pfm internal engine-guard: parse command (fail-open): %v\n", err)
 		}
@@ -219,10 +220,9 @@ func engineGuardEngine(args []string) (pfmengine.ID, error) {
 	return id, nil
 }
 
-// engineGuardRoots are the directories and files an engine caller may not
-// write at all: the Codex home (CODEX_HOME, else ~/.codex), the OpenCode
-// config dir (OPENCODE_CONFIG_DIR, XDG_CONFIG_HOME/opencode, ~/.config/opencode)
-// and the pfm binary the hooks run, as written and physical.
+// engineGuardRoots are what an engine caller may not write at all: the Codex home (CODEX_HOME, else ~/.codex),
+// the OpenCode config dir (OPENCODE_CONFIG_DIR, XDG_CONFIG_HOME/opencode, ~/.config/opencode), pfm install's
+// plugin copies (a program there is trusted) and the pfm binary the hooks run, as written and physical.
 func engineGuardRoots(home string) []string {
 	openCode := pfmengine.MustLookup(pfmengine.OpenCode).LongName
 	dirs := []string{storeGuardGet("CODEX_HOME"), storeGuardGet("OPENCODE_CONFIG_DIR")}
@@ -231,7 +231,8 @@ func engineGuardRoots(home string) []string {
 	}
 	if home != "" {
 		dirs = append(dirs, filepath.Join(home, "."+pfmengine.MustLookup(pfmengine.Codex).LongName),
-			filepath.Join(home, ".config", openCode), filepath.Join(home, ".local", "bin", "pfm"))
+			filepath.Join(home, ".config", openCode), filepath.Join(home, ".local", "bin", "pfm"),
+			installer.ProfessorDevMarketplace(home))
 	}
 	if exe, err := os.Executable(); err == nil {
 		dirs = append(dirs, exe)
@@ -450,11 +451,10 @@ func engineGuardIsScript(abs string) bool {
 // run judges code the script file holds, as program judges inline code; the
 // shell code reads `$0` and its arguments from script.
 //
-// A script file the engine could not have changed is trusted: one it may not
-// write (a framework file) or one git tracks with HEAD's content (the engine
-// cannot commit). Its own unreadable and blind parts do not count and its
-// text is no mention, so the repo's test entries run; what it plainly writes
-// still lands in pcmOnly, and an untrusted script it runs is judged in full.
+// A script file the engine could not have changed is trusted: one it may not write (a framework file or a
+// plugin copy pfm install made) or one git tracks with HEAD's content (the engine cannot commit). Its own
+// unreadable and blind parts do not count and its text is no mention, so the repo's test entries run; what
+// it plainly writes still lands in pcmOnly (runTrusted), and an untrusted script it runs is judged in full.
 func (judge *pcmGuardJudge) run(lang, code, dir string, script cmdparse.Script, depth int) {
 	if !judge.trusts(script.Path) {
 		unreadable, blind := judge.unreadable, len(judge.blind)
@@ -470,7 +470,7 @@ func (judge *pcmGuardJudge) run(lang, code, dir string, script cmdparse.Script, 
 		judge.read = slices.Delete(judge.read, i, i+1)
 	}
 	judge.trusting++
-	judge.runCode(lang, code, dir, script, depth)
+	judge.runTrusted(lang, code, dir, script, depth)
 	judge.trusting--
 	if i := slices.Index(judge.read, code); i >= 0 {
 		judge.read = slices.Delete(judge.read, i, i+1)

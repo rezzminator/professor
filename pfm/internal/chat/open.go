@@ -537,6 +537,8 @@ func prepareOpen(
 		FreshSocket:    fresh,
 		CurrentTMUX:    resolve.CallerEnvironment().TMUX,
 		Config:         effective.Config,
+		FreshStart: row.Kind == compose.ResumeClaude &&
+			ClaudeNeverPrompted(ctx, effective, pfmengine.Claude, row.ID, stderr),
 	}, claim, nil
 }
 

@@ -52,6 +52,17 @@ func TestChatBranchWorkbench(t *testing.T) {
 			scribe, duo := newWorkbenchRunFixture(t, jail.root)
 			engine, dir, socket, argvFile := "claude", scribe, "cc-workbench-branch", "cc-argv"
 			parentID := "a1000000-1111-4111-8111-111111111111"
+			// PFM_CLAUDE_ROOTS is root/claude: the parent's transcript sits in one of its projects.
+			if err := os.MkdirAll(filepath.Join(jail.root, "claude", "proj"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(
+				filepath.Join(jail.root, "claude", "proj", parentID+".jsonl"),
+				[]byte(`{"type":"user","message":{"content":"parent seat prompt, long enough to not be junk"}}`+"\n"),
+				0o600,
+			); err != nil {
+				t.Fatal(err)
+			}
 			var wantWarning, mirrorRecord string
 			wantArgs := []string{
 				"--resume " + parentID,
@@ -230,6 +241,7 @@ func registerLiveParent(
 	environ map[string]string,
 ) {
 	t.Helper()
+	registerParentTranscript(t, accountDir, id) // a live chat that answered has its transcript
 	panePID := startBootingPane(t, socket)
 	paneID := strings.TrimSpace(runTmuxOutput(t, socket, "list-panes", "-F", "#{pane_id}"))
 	path := filepath.Join(accountDir, "projects", "proj", id+".jsonl")
@@ -457,6 +469,7 @@ func TestChatBranchUnresolvableParentAccountRefuses(t *testing.T) {
 	}
 	jail := newBranchInheritJail(t)
 	const unknownID = "a6000000-6666-4666-8666-666666666666"
+	registerParentTranscript(t, jail.primaryDir, unknownID)
 	const branchSocket = "probe-branch-acct-unresolvable"
 	t.Setenv("PFM_TEST_FRESH_SOCKET", branchSocket)
 	cleanupBranchSocket(t, jail, branchSocket)

@@ -8,12 +8,16 @@
 // claude_plugins_retire.go: install removes every trace of a retired plugin; doctor names one left.
 // claude_plugins_retire_dev.go: a retired plugin's entry and copy in the local professor marketplace.
 // claude_plugins_retire_logs.go: the plugin log folder of a retired plugin, and whether it is still held.
+// plugin_rename.go: a renamed plugin's config entries, variables, state and log folders carried to its successor.
+// plugin_defaults.go: a new default plugin added once to an explicit claude.plugins, and the per-host record of each offered.
+// plugin_rename_gaps.go: what pfm doctor warns of while a renamed plugin's traces remain.
 // log_root.go: install moves the logs pfm wrote before the log root into it, once.
 // claude_registry_defaults.go: install sets the launch defaults' registry values in each account's .claude.json.
 // claude_user_settings.go: install adds the launch defaults' user settings to each account's settings.json.
 // claude_registry_keys.go: byte-preserving splices of one top-level key in a .claude.json.
 // install_config_seed.go: the config a first install seeds, less the new keys an older pfm refuses.
 // claude_plugins_submodule.go: whether a plugin's checkout is a submodule the source clone never initialised.
+// prepush_plugins.go: the pfm-owned pre-push leak gate in each plugin checkout of the clone, install's step and doctor's read.
 // claude_plugins_marketplace_entry.go: the professor marketplace's settings entry pointed at the configured source before an add.
 // optional_deps.go: the record of the optional dependencies the last install found, which pfm doctor compares.
 // herdr_keys.go: pfm's Herdr keymap block (space walk, new chat in this space), adopting an identical hand-written table.
@@ -254,6 +258,10 @@ func (installer *engine) install(ctx context.Context) error {
 	if err := installer.seedConfig(); err != nil {
 		return err
 	}
+	// Before any step reads the plugin list or claude.env: a renamed plugin's
+	// entries take the successor's names first.
+	installer.deferFailure(installer.migrateRenamedPlugins())
+	installer.deferFailure(installer.offerDefaultPlugins())
 	if err := installer.generateHarnessPrompts(); err != nil {
 		return fmt.Errorf("generate harness prompts: %w", err)
 	}
@@ -290,6 +298,7 @@ func (installer *engine) install(ctx context.Context) error {
 	// leaves, so one install converges.
 	installer.deferFailure(installer.retireClaudePlugins())
 	installer.deferFailure(installer.ensureClaudePlugins(ctx))
+	installer.deferFailure(installer.wirePluginPrePushGates(ctx))
 	installer.deferFailure(installer.wireGlobalSkills())
 	installer.deferFailure(installer.retireStaleLinkStages())
 	// The periodic name-sync has one job and two schedulers: systemd units or

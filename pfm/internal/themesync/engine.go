@@ -43,6 +43,8 @@ type session struct {
 	origin      *flipOrigin
 	offsets     map[string]float64
 	applied     bool
+	// force is a forced sync: surfaces with a live reload run it unchanged.
+	force bool
 }
 
 // surfaceOps is one surface's three verbs, in the matrix's row order.
@@ -443,6 +445,7 @@ func converge(ctx context.Context, env Env, store stateStore, state themeState, 
 	env = env.withStateDir()
 	source, srcErr := resolveSource(env, state)
 	sess := newSession(env, store, state)
+	sess.force = mode == convergeForce
 	if srcErr != nil {
 		sess.source = sourceResult(nil, nil, srcErr)
 		return sess.report([]SurfaceResult{sess.source}), nil

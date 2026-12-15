@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -140,6 +141,42 @@ func TestBranchPlace(t *testing.T) {
 			if err != nil || choice.Backend != tc.backend || (len(forkID) == 36) != tc.fixed {
 				t.Fatalf("BranchPlace = %+v, fork id %q, %v; want %s, fixed id %v",
 					choice, forkID, err, tc.backend, tc.fixed)
+			}
+		})
+	}
+}
+
+// A fork needs a conversation: a Claude parent opened and never prompted has
+// no transcript, so its branch is refused before any host is made; a parent
+// with one, and a Codex parent, are placed as BranchPlace places them.
+func TestBranchPlaceForRefusesAParentNeverPrompted(t *testing.T) {
+	root := testjail.Fleet(t)
+	runtime, err := config.LoadRuntime("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompted, never := "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "1a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+	seedClaudeChat(t, root, prompted)
+	for _, tc := range []struct{ name, parent, err string }{
+		{"prompted", prompted, ""},
+		{"never prompted", never, "chat " + never + " was never prompted: it has no conversation to branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := WithCaller(context.Background(), "cli.branch", resolve.Identity{}, resolve.ErrNotInChat)
+			ctx = WithHerdrServer(ctx, spawn.HerdrServer{
+				Socket: "/env/herdr.sock", Up: func(context.Context, string) error { return herdr.ErrServerDown },
+			})
+			runner := &deps.FakeRunner{}
+			runner.ScriptLookPath("tmux", "/scripted/tmux", nil)
+			choice, _, err := BranchPlaceFor(ctx, &runtime, pfmengine.Claude, tc.parent, runner, io.Discard)
+			if tc.err != "" {
+				if err == nil || err.Error() != tc.err {
+					t.Fatalf("BranchPlaceFor error = %v, want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil || choice.Backend != "tmux" {
+				t.Fatalf("BranchPlaceFor = %+v, %v; want tmux", choice, err)
 			}
 		})
 	}

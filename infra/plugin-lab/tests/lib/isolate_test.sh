@@ -20,22 +20,22 @@ expect_lacks 'no token in the env' "$lines" lab-canary-7f3e
 
 # L6: settings render
 store=$T/store; mkdir -p "$store/plugins"
-printf '{"version":2,"plugins":{"forward-compaction@elsewhere":[],"forward-compaction@professor":[],"cache-live-control@professor":[]}}' > "$store/plugins/installed_plugins.json"
-mapfile -t ids < <(lab_installed_ids "$store" forward-compaction)
-expect_eq 'live ids of the plugin under test' "${ids[*]}" 'forward-compaction@elsewhere forward-compaction@professor'
-LAB_OPTIONS='{"floor":"bogus"}'; LAB_ALLOW=(Read mcp__forward-compaction__look_back); LAB_DENY=(Bash Grep); LAB_LAB=$LAB_DIR
+printf '{"version":2,"plugins":{"handoff-compaction@elsewhere":[],"handoff-compaction@professor":[],"cache-live-control@professor":[]}}' > "$store/plugins/installed_plugins.json"
+mapfile -t ids < <(lab_installed_ids "$store" handoff-compaction)
+expect_eq 'live ids of the plugin under test' "${ids[*]}" 'handoff-compaction@elsewhere handoff-compaction@professor'
+LAB_OPTIONS='{"floor":"bogus"}'; LAB_ALLOW=(Read mcp__handoff-compaction__look_back); LAB_DENY=(Bash Grep); LAB_LAB=$LAB_DIR
 lab_settings_render auto-effort "${ids[@]}"
 s=$LAB_RUN/settings.json
-expect_eq 'enabledPlugins off' "$(jq -c .enabledPlugins "$s")" '{"forward-compaction@elsewhere":false,"forward-compaction@professor":false}'
+expect_eq 'enabledPlugins off' "$(jq -c .enabledPlugins "$s")" '{"handoff-compaction@elsewhere":false,"handoff-compaction@professor":false}'
 expect_eq 'options under name@inline' "$(jq -c '.pluginConfigs["auto-effort@inline"].options.floor' "$s")" '"bogus"'
 expect_eq 'dontAsk' "$(jq -r .permissions.defaultMode "$s")" dontAsk
-expect_eq 'allow list exactly the scenario tools' "$(jq -c .permissions.allow "$s")" '["Read","mcp__forward-compaction__look_back"]'
+expect_eq 'allow list exactly the scenario tools' "$(jq -c .permissions.allow "$s")" '["Read","mcp__handoff-compaction__look_back"]'
 expect_eq 'deny list exactly the scenario denials' "$(jq -c .permissions.deny "$s")" '["Bash","Grep"]'
 expect_eq 'six mark hooks' "$(jq -r '.hooks | to_entries[] | "\(.key)=\(.value[0].hooks[0].command)"' "$s" | sed "s|$LAB_DIR|LAB|g; s|$LAB_RUN|RUN|g" | sort | tr '\n' ' ')" \
   "PreCompact=LAB_MARKS='RUN/marks.jsonl' 'LAB/hooks/mark.sh' PreCompact SessionEnd=LAB_MARKS='RUN/marks.jsonl' 'LAB/hooks/mark.sh' SessionEnd SessionStart=LAB_MARKS='RUN/marks.jsonl' 'LAB/hooks/mark.sh' SessionStart Stop=LAB_MARKS='RUN/marks.jsonl' 'LAB/hooks/mark.sh' Stop SubagentStop=LAB_MARKS='RUN/marks.jsonl' 'LAB/hooks/mark.sh' SubagentStop UserPromptSubmit=LAB_MARKS='RUN/marks.jsonl' 'LAB/hooks/mark.sh' UserPromptSubmit "
 # a run or lab path with a space still runs the mark hook with its marks file
 mkdir -p "$T/lab x/hooks" "$T/run y"; printf '#!/bin/sh\nprintf "%%s|%%s\\n" "$LAB_MARKS" "$1"\n' > "$T/lab x/hooks/mark.sh"; chmod +x "$T/lab x/hooks/mark.sh"
-(LAB_RUN="$T/run y" LAB_LAB="$T/lab x"; lab_settings_render forward-compaction "${ids[@]}"
+(LAB_RUN="$T/run y" LAB_LAB="$T/lab x"; lab_settings_render handoff-compaction "${ids[@]}"
   expect_eq 'a spaced path keeps the mark hook whole' "$(sh -c "$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$LAB_RUN/settings.json")" 2>&1)" "$T/run y/marks.jsonl|SessionStart")
 lab_managed_render
 expect_eq 'managed default' "$(jq -c . "$LAB_RUN/managed/managed-settings.json")" '{"prependPlugins":[]}'

@@ -13,6 +13,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
 // ClaudePluginMarketplaceGaps reads the store's plugins/known_marketplaces.json
@@ -155,9 +156,13 @@ func (build ClaudePluginBuild) WithMarketplacePlugins() (ClaudePluginBuild, erro
 	for _, plugin := range build.Plugins {
 		listed[plugin.Name()] = true
 	}
+	// A name the clone's retired lists retire is a migration entry for
+	// marketplace users (the forward-compaction shim): never planned here, as
+	// install retires that id. Unread lists plan it, and their own check fails.
+	lists, _ := retired.ReadLists(build.SourceRepo)
 	build.Unlisted = nil
 	for _, name := range names {
-		if !listed[name] {
+		if !listed[name] && !slices.Contains(lists.ClaudePluginsRetired(), name+"@"+pfmconfig.ProfessorMarketplace) {
 			build.Unlisted = append(build.Unlisted, name)
 		}
 	}

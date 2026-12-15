@@ -188,6 +188,25 @@ func TestParkedPickerRetriesWarnedBindingFailureWithUnchangedHeldRollout(t *test
 		}
 	}, refreshDependencies{})
 
+	// Fail every clear retirement before the binding goes back to oldID: the
+	// stream is live and a parked probe can run at any point below, so a fault
+	// armed after the rebind left a window where a probe retired oldID cleanly
+	// and no warning ever came.
+	faultDB, err := sqlitedb.OpenReadWrite(database.SharedPath(), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := faultDB.Close(); err != nil {
+			t.Errorf("close faultDB: %v", err)
+		}
+	}()
+	if _, err := faultDB.Exec(
+		`CREATE TRIGGER reject_clear_retry BEFORE INSERT ON hidden BEGIN SELECT RAISE(FAIL, 'clear retry fault'); END`,
+	); err != nil {
+		t.Fatal(err)
+	}
+
 	// The stream's first pass normally advances oldID to the status-line
 	// identity. Put the binding back so the next parked probe has one clear to
 	// retire, then give the fake live process a stable held current rollout.
@@ -205,21 +224,6 @@ func TestParkedPickerRetriesWarnedBindingFailureWithUnchangedHeldRollout(t *test
 	fdPath := filepath.Join(procRoot, "90301", "fd", "3")
 	if err := os.Symlink(current.Path, fdPath); err != nil {
 		t.Fatalf("hold current rollout in fake Codex process: %v", err)
-	}
-
-	faultDB, err := sqlitedb.OpenReadWrite(database.SharedPath(), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := faultDB.Close(); err != nil {
-			t.Errorf("close faultDB: %v", err)
-		}
-	}()
-	if _, err := faultDB.Exec(
-		`CREATE TRIGGER reject_clear_retry BEFORE INSERT ON hidden BEGIN SELECT RAISE(FAIL, 'clear retry fault'); END`,
-	); err != nil {
-		t.Fatal(err)
 	}
 
 	// Each probe that fails to retire the binding warns: the fingerprint cache

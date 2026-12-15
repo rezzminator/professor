@@ -101,7 +101,10 @@ func scheduleDismissed(c *harness.Ctx, s State) State {
 	term := c.Terminal("schedule-dismiss")
 	term.WaitFor(prompt)
 	term.Type("pfm\r")
-	term.WaitFor("New chat")
+	// The footer's last key, the screen's last line: the picker's first frame goes out before its terminal
+	// has said it keeps synchronized updates, so it may show half drawn, and it draws from the top, its
+	// selected row long before the dossier the walk reads; once the last line shows, the frame is whole.
+	term.WaitFor("⌃O  reboot")
 	// The dossier beside the selected row ends its session id; a row's name is the chat's prompt, shared by
 	// the day's other chats.
 	tail := session[len(session)-12:]

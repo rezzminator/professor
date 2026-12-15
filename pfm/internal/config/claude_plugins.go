@@ -34,7 +34,7 @@ var claudePluginIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-
 func DefaultClaudePlugins() []ClaudePlugin {
 	return []ClaudePlugin{
 		{ID: "cache-live-control"},
-		{ID: "forward-compaction"},
+		{ID: "handoff-compaction"},
 		{ID: "auto-effort"},
 		{ID: "god-speed"},
 		{ID: "engine-sync"},

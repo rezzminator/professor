@@ -18,6 +18,7 @@ func TestParseModelSwitch(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		reads   []string
+		state   bool // the file is state.json, not model-switch.json
 		readErr error
 		want    modelSwitch
 		wantErr string
@@ -31,7 +32,13 @@ func TestParseModelSwitch(t *testing.T) {
 		{name: "active not took", reads: []string{`{"active":{"model":"sonnet","from":"claude-opus-5-5","took":false}}`}, want: modelSwitch{kind: modelSwitchActive, model: "sonnet", from: "claude-opus-5-5"}},
 		{name: "active took without answered", reads: []string{`{"active":{"model":"sonnet","from":"claude-opus-5-5","took":true}}`}, want: modelSwitch{kind: modelSwitchActive, model: "sonnet", from: "claude-opus-5-5", took: true}},
 		{name: "active took with answered", reads: []string{`{"active":{"model":"sonnet","from":"claude-opus-5-5","took":true,"answered":"claude-sonnet-5-5"}}`}, want: modelSwitch{kind: modelSwitchActive, model: "sonnet", from: "claude-opus-5-5", took: true, answered: "claude-sonnet-5-5"}},
-		{name: "active wins over pending", reads: []string{`{"pending":{"model":"haiku"},"active":{"model":"sonnet","from":"claude-opus-5-5","took":false}}`}, want: modelSwitch{kind: modelSwitchActive, model: "sonnet", from: "claude-opus-5-5"}},
+		{name: "active keeps the pending beside it", reads: []string{`{"pending":{"model":"haiku"},"active":{"model":"sonnet","from":"claude-opus-5-5","took":false}}`}, want: modelSwitch{kind: modelSwitchActive, model: "sonnet", from: "claude-opus-5-5", pendingModel: "haiku"}},
+		{name: "pending with from beside active", reads: []string{`{"pending":{"model":"fable","from":"claude-fable-5-2","armed":true},"active":{"model":"opus","from":"claude-fable-5-2","took":true,"answered":"claude-opus-5-5"}}`}, want: modelSwitch{kind: modelSwitchActive, model: "opus", from: "claude-fable-5-2", took: true, answered: "claude-opus-5-5", pendingModel: "fable", pendingFrom: "claude-fable-5-2"}},
+		{name: "was read", reads: []string{`{"active":{"model":"fable","from":"claude-fable-5-2","was":"claude-opus-5-5"}}`}, want: modelSwitch{kind: modelSwitchActive, model: "fable", from: "claude-fable-5-2", was: "claude-opus-5-5"}},
+		{name: "was null", reads: []string{`{"active":{"model":"fable","from":"claude-fable-5-2","was":null}}`}, want: modelSwitch{kind: modelSwitchActive, model: "fable", from: "claude-fable-5-2"}},
+		{name: "was empty", reads: []string{`{"active":{"model":"fable","from":"claude-fable-5-2","was":""}}`}, want: modelSwitch{kind: modelSwitchActive, model: "fable", from: "claude-fable-5-2"}},
+		{name: "was a number", reads: []string{`{"active":{"model":"f","from":"g","was":5}}`, `{"active":{"model":"f","from":"g","was":5}}`}, wantErr: `parse "{\"active\":{\"model\":\"f\",\"from\":\"g\",\"was\":5}}": json: cannot unmarshal number into Go struct field modelSwitchRecord.active.was of type string`},
+		{name: "pending without model beside a valid active", reads: []string{`{"pending":{"from":"x"},"active":{"model":"sonnet","from":"claude-opus-5-5"}}`}, wantErr: "pending switch without a model"},
 		{name: "torn then whole", reads: []string{`{"pending":{"mod`, `{"pending":{"model":"sonnet"}}`}, want: modelSwitch{kind: modelSwitchPending, model: "sonnet"}},
 		{name: "torn twice", reads: []string{`{"pend`, `{"pend`}, wantErr: `parse "{\"pend": unexpected end of JSON input`},
 		{name: "not an object", reads: []string{`[]`, `[]`}, wantErr: `parse "[]": json: cannot unmarshal array into Go value of type statusline.modelSwitchRecord`},
@@ -40,11 +47,15 @@ func TestParseModelSwitch(t *testing.T) {
 		{name: "pending with an empty model", reads: []string{`{"pending":{"model":""}}`}, wantErr: "pending switch without a model"},
 		{name: "active without from", reads: []string{`{"active":{"model":"sonnet","took":true}}`}, wantErr: "active switch without a model and a from"},
 		{name: "took a string", reads: []string{`{"active":{"model":"s","from":"f","took":"yes"}}`, `{"active":{"model":"s","from":"f","took":"yes"}}`}, wantErr: `parse "{\"active\":{\"model\":\"s\",\"from\":\"f\",\"took\":\"yes\"}}": json: cannot unmarshal string into Go struct field modelSwitchRecord.active.took of type bool`},
+		{name: "state.json holds the switch under modelSwitch", state: true, reads: []string{`{"floor":1,"modelSwitch":{"active":{"model":"sonnet","from":"claude-opus-5-5","took":true,"answered":"claude-sonnet-5-5"}},"kept":[]}`}, want: modelSwitch{kind: modelSwitchActive, model: "sonnet", from: "claude-opus-5-5", took: true, answered: "claude-sonnet-5-5"}},
+		{name: "state.json without the key", state: true, reads: []string{`{"floor":1,"kept":[]}`}, want: modelSwitch{}},
+		{name: "state.json with a null key", state: true, reads: []string{`{"modelSwitch":null}`}, want: modelSwitch{}},
+		{name: "state.json ignores a top-level switch", state: true, reads: []string{`{"active":{"model":"sonnet","from":"claude-opus-5-5"}}`}, want: modelSwitch{}},
 		{name: "unreadable", readErr: errors.New("boom"), wantErr: "read: boom"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			call := 0
-			got := parseModelSwitch("/p", func(string) ([]byte, error) {
+			got := parseModelSwitch("/p", !test.state, func(string) ([]byte, error) {
 				if test.readErr != nil {
 					return nil, test.readErr
 				}
@@ -98,6 +109,7 @@ func TestModelBlockFollowsTheModelSwitch(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name, model, file, want, warn string
+		state                         bool // file is state.json, not the legacy model-switch.json
 	}{
 		{name: "no file", model: opus, want: "◆ Opus 5.5"},
 		{name: "empty object", model: opus, file: `{}`, want: "◆ Opus 5.5"},
@@ -108,15 +120,36 @@ func TestModelBlockFollowsTheModelSwitch(t *testing.T) {
 		{name: "active not took, user picked another model", model: "claude-haiku-4-5", file: `{"active":{"model":"sonnet","from":"` + opus + `"}}`, want: "◆ Opus 5.5"},
 		{name: "active took with answered", model: opus, file: active(opus, `,"answered":"`+sonnet+`"`), want: "◇ Sonnet 5.5"},
 		{name: "active took without answered", model: opus, file: active(opus, ""), want: "◇ Sonnet"},
+		{name: "active took with answered, pending from Claude Code's model", model: "claude-fable-5-2", file: `{"active":{"model":"opus","from":"claude-fable-5-2","took":true,"answered":"` + opus + `"},"pending":{"model":"fable","from":"claude-fable-5-2","armed":true}}`, want: "◆ Opus 5.5 → Fable"},
+		{name: "active took, pending without from", model: opus, file: active(opus, `,"answered":"`+sonnet+`"`)[:len(active(opus, `,"answered":"`+sonnet+`"`))-1] + `,"pending":{"model":"haiku"}}`, want: "◇ Sonnet 5.5 → Haiku"},
+		{name: "active took, pending from another model", model: opus, file: active(opus, `,"answered":"`+sonnet+`"`)[:len(active(opus, `,"answered":"`+sonnet+`"`))-1] + `,"pending":{"model":"haiku","from":"claude-haiku-4-5"}}`, want: "◇ Sonnet 5.5"},
+		{name: "active not took with was, pending waiting", model: "claude-fable-5-2", file: `{"active":{"model":"fable","from":"claude-fable-5-2","was":"claude-opus-5-5"},"pending":{"model":"haiku"}}`, want: "◆ Opus 5.5 → Fable"},
+		{name: "active not took with a bare was", model: "claude-fable-5-2", file: `{"active":{"model":"fable","from":"claude-fable-5-2","was":"sonnet"}}`, want: "◇ Sonnet → Fable"},
+		{name: "active not took, pending, no was", model: opus, file: `{"active":{"model":"sonnet","from":"` + opus + `"},"pending":{"model":"haiku"}}`, want: "◆ Opus 5.5 → Sonnet"},
+		{name: "active from another model hides the pending", model: "claude-haiku-4-5", file: active(opus, `,"answered":"`+sonnet+`"`)[:len(active(opus, `,"answered":"`+sonnet+`"`))-1] + `,"pending":{"model":"fable"}}`, want: "◆ Opus 5.5"},
 		{name: "active took, user picked another model", model: "claude-haiku-4-5", file: active(opus, `,"answered":"`+sonnet+`"`), want: "◆ Opus 5.5"},
+		{
+			name: "state.json in the plugin's layout", model: opus, state: true, want: "◇ Sonnet 5.5",
+			file: `{"floor":1200,"settled":{"at":3},"rounds":[{"n":1}],"modelSwitch":{"active":{"model":"sonnet","from":"` + opus + `","took":true,"answered":"` + sonnet + `"}},"kept":["a"]}`,
+		},
+		{name: "state.json without modelSwitch", model: opus, state: true, file: `{"floor":1200,"settled":{},"rounds":[],"kept":[]}`, want: "◆ Opus 5.5"},
+		{
+			name: "state.json over 64 KB", model: opus, state: true, want: "◇ Sonnet 5.5",
+			file: `{"modelSwitch":{"active":{"model":"sonnet","from":"` + opus + `","took":true,"answered":"` + sonnet + `"}},"kept":["` + strings.Repeat("x", 90<<10) + `"]}`,
+		},
+		{
+			name: "state.json over 4 MB", model: opus, state: true, want: "◆ Opus 5.5",
+			file: `{"modelSwitch":{"active":{"model":"sonnet","from":"` + opus + `","took":true,"answered":"` + sonnet + `"}},"kept":["` + strings.Repeat("x", 4<<20) + `"]}`,
+			warn: `statusline: model switch {home}/.local/state/handoff-compaction/professor/sess-1/state.json (model shows Claude Code's): read: larger than 4194304 bytes` + "\n",
+		},
 		{name: "empty model id", model: "", file: `{"pending":{"model":"sonnet"}}`, want: "◆ Opus 5.5"},
 		{
 			name: "wrong-shaped part", model: opus, file: `{"active":{"model":7,"from":"` + opus + `"}}`, want: "◆ Opus 5.5",
-			warn: `statusline: model switch {home}/.local/state/forward-compaction/professor/sess-1/model-switch.json (model shows Claude Code's): parse "{\"active\":{\"model\":7,\"from\":\"claude-opus-5-5\"}}": json: cannot unmarshal number into Go struct field modelSwitchRecord.active.model of type string` + "\n",
+			warn: `statusline: model switch {home}/.local/state/handoff-compaction/professor/sess-1/model-switch.json (model shows Claude Code's): parse "{\"active\":{\"model\":7,\"from\":\"claude-opus-5-5\"}}": json: cannot unmarshal number into Go struct field modelSwitchRecord.active.model of type string` + "\n",
 		},
 		{
 			name: "torn file", model: opus, file: `{"act`, want: "◆ Opus 5.5",
-			warn: `statusline: model switch {home}/.local/state/forward-compaction/professor/sess-1/model-switch.json (model shows Claude Code's): parse "{\"act": unexpected end of JSON input` + "\n",
+			warn: `statusline: model switch {home}/.local/state/handoff-compaction/professor/sess-1/model-switch.json (model shows Claude Code's): parse "{\"act": unexpected end of JSON input` + "\n",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -125,8 +158,11 @@ func TestModelBlockFollowsTheModelSwitch(t *testing.T) {
 				t.Fatal(err)
 			}
 			if test.file != "" {
-				folder := filepath.Join(home, ".local", "state", "forward-compaction", "professor", "sess-1")
+				folder := filepath.Join(home, ".local", "state", "handoff-compaction", "professor", "sess-1")
 				path := filepath.Join(folder, "model-switch.json")
+				if test.state {
+					path = filepath.Join(folder, "state.json")
+				}
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					t.Fatal(err)
 				}
@@ -156,7 +192,7 @@ func TestGaugeFollowsTheAnsweringModel(t *testing.T) {
 	if err := os.WriteFile(transcript, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(home, ".local", "state", "forward-compaction", "professor", "sess-1", "model-switch.json")
+	path := filepath.Join(home, ".local", "state", "handoff-compaction", "professor", "sess-1", "model-switch.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}

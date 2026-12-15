@@ -177,7 +177,7 @@ func TestRetiredNamesNeverHitALiveNameSharingAPrefix(t *testing.T) {
 		"/law:markdown check",
 		"/improve:iterative target",
 		"mcp__chat-professor__call",
-		"tools: Read, mcp__forward-compaction__forward_compaction, mcp__forward-compaction__look_back",
+		"tools: Read, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back",
 		"spawn super-rr",
 		"import x from 'src/wave.js'; /waveform",
 		"/jcx and /pfm:refresher and /qa:lively",

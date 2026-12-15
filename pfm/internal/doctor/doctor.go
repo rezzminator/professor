@@ -201,7 +201,7 @@ func Run(
 	tally.warnings += printActivityLogDoctor(stdout, runtime, dependencies.Env)
 	tally.warnings += printCostLedgerDoctor(stdout, runtime, dependencies.Env)
 	tally.warnings += printSupervisionDoctor(ctx, stdout, dependencies, runtime)
-	tally.warnings += printPrePushDoctorWithRunner(context.Background(), stdout, dependencies.Runner)
+	tally.warnings += printPrePushDoctor(ctx, stdout, resolved.Home, runtime.Config, dependencies.Runner)
 	// One doctor.ignoreWarnings filter for the run: its unknown-ID rows print once.
 	filter, unknownWarningIDs := newWarningFilter(stdout, runtime.Config)
 	tally.warnings += unknownWarningIDs
@@ -304,8 +304,8 @@ func Run(
 		tally,
 	)
 	printRetiredClaudePluginsDoctor(
-		stdout, resolved.Home, runtime.Config.ClaudeConfigDirs(), retiredLists.ClaudePluginsRetired(), pluginBuild,
-		tally,
+		stdout, resolved.Home, runtime.Config.Path, runtime.Config.ClaudeConfigDirs(), retiredLists, pluginBuild,
+		retiredFailures == 0, tally,
 	)
 	printEngineSyncHookDoctor(stdout, pluginBuild.Plugins, tally)
 	claudeDirs := append([]string{claudeStore}, runtime.Config.ClaudeConfigDirs()...)

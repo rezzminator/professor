@@ -260,3 +260,59 @@ func TestDeriveThePublishedPages(t *testing.T) {
 		t.Fatalf("Derive of the published pages =\n%s\nwant testdata/prices-2026-10-11.json", gotJSON)
 	}
 }
+
+// wideHeader is the Standard table of the page of 2026-12-15: 11 columns, the
+// two write columns of each tier read past by name.
+const wideHeader = "| Model | Short context input | Short context output | Short context cached input | " +
+	"Short context 30m write | Short context 12h write | Long context input | Long context output | " +
+	"Long context cached input | Long context 30m write | Long context 12h write |\n" +
+	"| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+
+const widePage = `# Pricing
+Use **Short** for up to 272,000 input tokens. Above that, use **Long** where available.
+Prices per 1M tokens.
+Standard
+### Standard pricing data
+` + wideHeader + `| gpt-6-astra | $10.00 | $50.00 | $1.00 | $12.50 | $25.00 | $20.00 | $75.00 | $2.00 | $25.00 | $50.00 |
+| gpt-5.4 (<272K context length) | $2.50 | $15.00 | $0.25 | - | - | $5.00 | $22.50 | $0.50 | - | - |
+| gpt-5.5-pro (<272K context length) | $30.00 | $180.00 | - | - | - | $60.00 | $270.00 | - | - | - |
+`
+
+func TestDeriveTheWideStandardTable(t *testing.T) {
+	long := func(in, out float64, cached *float64) *pricing.Long {
+		return &pricing.Long{Above: 272000, Rates: pricing.Rates{In: rate(in), Out: rate(out), Cached: cached}}
+	}
+	codexRow := func(key string, base pricing.Rates, tier *pricing.Long) pricing.Row {
+		return pricing.Row{Key: key, Engine: pricing.EngineCodex, Rates: base, Long: tier}
+	}
+	want := []pricing.Row{
+		codexRow("gpt-5.4", pricing.Rates{In: rate(2.5), Out: rate(15), Cached: rate(0.25)}, long(5, 22.5, rate(0.5))),
+		codexRow("gpt-5.5-pro", pricing.Rates{In: rate(30), Out: rate(180)}, long(60, 270, nil)),
+		codexRow("gpt-6-astra", pricing.Rates{In: rate(10), Out: rate(50), Cached: rate(1)}, long(20, 75, rate(2))),
+	}
+	got := derived(t, claudePage, widePage)
+	var codex []pricing.Row
+	for _, row := range got.Rows {
+		if row.Engine == pricing.EngineCodex {
+			codex = append(codex, row)
+		}
+	}
+	slices.SortFunc(codex, func(a, b pricing.Row) int { return strings.Compare(a.Key, b.Key) })
+	if !reflect.DeepEqual(codex, want) {
+		gotJSON, _ := pricing.Encode(pricing.Table{Version: pricing.Version, Rows: codex})
+		wantJSON, _ := pricing.Encode(pricing.Table{Version: pricing.Version, Rows: want})
+		t.Fatalf("codex rows =\n%s\nwant\n%s", gotJSON, wantJSON)
+	}
+	// Without a readable long-context boundary the long-tier rows are kept from
+	// the previous table and named, never dropped in silence.
+	blind := strings.Replace(widePage, "Above that, use **Long** where available.", "", 1) +
+		"| gpt-6-astra-pro | $90.00 | $400.00 | - | - | - | - | - | - | - | - |\n" +
+		"| gpt-5.4 | $2.50 | $15.00 | $0.25 | - | - | - | - | - | - | - |\n"
+	_, kept, err := Derive(catalogsOf(t, claudePage, blind), "2026-10-08T09:00:00Z", got.Rows)
+	if err != nil {
+		t.Fatalf("Derive: %v", err)
+	}
+	if wantKept := []string{"gpt-5.4", "gpt-5.5-pro", "gpt-6-astra"}; !slices.Equal(kept, wantKept) {
+		t.Fatalf("kept = %v, want %v", kept, wantKept)
+	}
+}

@@ -32,9 +32,9 @@ func TestClaudeEnvKey(t *testing.T) {
 		},
 		{
 			name:    "upper-snake names with string values",
-			content: `{"version":2,"claude":{"env":{"FORWARD_COMPACTION_CEILING_NATIVE":"1","AUTO_EFFORT_MODEL":"opus","X9":""}}}`,
+			content: `{"version":2,"claude":{"env":{"HANDOFF_COMPACTION_CEILING_NATIVE":"1","AUTO_EFFORT_MODEL":"opus","X9":""}}}`,
 			want: map[string]string{
-				"FORWARD_COMPACTION_CEILING_NATIVE": "1", "AUTO_EFFORT_MODEL": "opus", "X9": "",
+				"HANDOFF_COMPACTION_CEILING_NATIVE": "1", "AUTO_EFFORT_MODEL": "opus", "X9": "",
 			},
 			source: SourceFile,
 		},

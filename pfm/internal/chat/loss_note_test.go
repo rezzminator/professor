@@ -23,7 +23,7 @@ func TestLossNoteUsesProducerIDsAndNeverQuotesPrompts(t *testing.T) {
 		typed    = `{"type":"user","origin":{"kind":"human"},"promptSource":"typed","message":{"content":"PRIVATE PROMPT"}}`
 		answer   = `{"type":"assistant","message":{"content":[{"type":"text","text":"answer"}]}}`
 		plugin   = `{"type":"user","origin":{"kind":"plugin","name":"fixture-plugin"},"message":{"content":"<command-name>/reload-plugins</command-name>"}}` + "\n" + `{"type":"system","subtype":"local_command","content":"<local-command-stdout>Reloaded</local-command-stdout>"}`
-		frontier = `{"type":"user","session_id":"0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0","message":{"content":"[forward-compaction: frontier] Below is the frontier"}}`
+		frontier = `{"type":"user","session_id":"0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0","message":{"content":"[handoff-compaction: frontier] Below is the frontier"}}`
 		skill    = `{"type":"user","isMeta":true,"sourceToolUseID":"toolu_fixture","message":{"content":[{"type":"text","text":"Base directory for this skill: /fixture"}]}}`
 		command  = `{"type":"user","message":{"content":"<command-name>/clear</command-name>"}}`
 		notified = `{"type":"user","origin":{"kind":"task-notification","producer":"session-task"},"promptSource":"system","message":{"content":"<task-notification>done</task-notification>"}}`

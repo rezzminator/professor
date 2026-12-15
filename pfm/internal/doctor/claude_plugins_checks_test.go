@@ -19,7 +19,7 @@ import (
 
 var doctorPluginIDs = []string{
 	"cache-live-control@professor",
-	"forward-compaction@professor",
+	"handoff-compaction@professor",
 	"auto-effort@professor",
 	"god-speed@professor",
 	"engine-sync@professor",
@@ -282,16 +282,16 @@ func TestClaudePluginsDoctorStore(t *testing.T) {
 			case "disabled":
 				warnings = 1
 				want = "doctor: claude_plugins plugin " + doctorPluginIDs[1] + " not enabled in " + path + " — " +
-					bareNameFix("forward-compaction") + "\n"
+					bareNameFix("handoff-compaction") + "\n"
 			case "disabled at an old version":
 				warnings = 1
 				want = "doctor: claude_plugins plugin " + doctorPluginIDs[1] + " not enabled in " + path +
 					" (its install record holds version 0.9.0, which may be behind its marketplace) — " +
-					bareNameFix("forward-compaction") + "\n"
+					bareNameFix("handoff-compaction") + "\n"
 			case "uninstalled":
 				warnings = 1
 				want = "doctor: claude_plugins plugin " + doctorPluginIDs[1] + " not installed in " + store + " — " +
-					bareNameFix("forward-compaction") + "\n"
+					bareNameFix("handoff-compaction") + "\n"
 			case "absent":
 				_, err := installer.ClaudePluginGaps(path, releaseTargets, nil)
 				want = fmt.Sprintf("doctor: claude_plugins skipped: %v (store never set up)\n", err)
@@ -508,7 +508,7 @@ func TestClaudePluginsDoctorDedupesMissingTailThroughSymlinkedParent(t *testing.
 func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 	names := []string{
 		"cache-live-control",
-		"forward-compaction",
+		"handoff-compaction",
 		"auto-effort",
 		"god-speed",
 		"engine-sync",
@@ -934,7 +934,7 @@ func TestEngineSyncHookDoctor(t *testing.T) {
 		warnings int
 	}{
 		{"the default list is silent", pfmconfig.DefaultClaudePlugins(), "", 0},
-		{"set list without engine-sync warns", []pfmconfig.ClaudePlugin{{ID: "forward-compaction"}}, omitted, 1},
+		{"set list without engine-sync warns", []pfmconfig.ClaudePlugin{{ID: "handoff-compaction"}}, omitted, 1},
 		{"set empty list warns", nil, omitted, 1},
 		{"set list with a lookalike name warns", []pfmconfig.ClaudePlugin{{ID: "engine-sync-extra"}}, omitted, 1},
 		{"set list with bare engine-sync is silent", []pfmconfig.ClaudePlugin{{ID: "engine-sync"}}, "", 0},

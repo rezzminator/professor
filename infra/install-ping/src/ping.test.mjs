@@ -15,6 +15,14 @@ const VALID = {
 
 const body = (patch) => JSON.stringify({ ...VALID, ...patch });
 
+// RETIRED is the retired lists file; retiredSuccessors reads each Professor plugin it files under a successor as [name, successor].
+const RETIRED = new URL("../../../templates/global/retired.json", import.meta.url);
+const retiredSuccessors = () =>
+  Object.entries(JSON.parse(readFileSync(RETIRED, "utf8")).claudePlugins)
+    .filter(([successor]) => successor !== "(none)")
+    .flatMap(([successor, ids]) => ids.filter((id) => id.endsWith("@professor")).map((id) => [id.split("@")[0], successor]))
+    .filter(([name, successor]) => name !== successor);
+
 test("validatePing accepts each contract form and rejects each invalid field with its reason", () => {
   const rows = [
     ["the contract example", body({}), null],
@@ -53,10 +61,24 @@ test("validatePing takes every marketplace plugin as a product with no plugins, 
   const path = new URL("../../../.claude-plugin/marketplace.json", import.meta.url);
   const names = JSON.parse(readFileSync(path, "utf8")).plugins.map((plugin) => plugin.name);
   assert.ok(names.length > 0, `no plugin listed in ${path.pathname}`);
+  const successor = Object.fromEntries(retiredSuccessors());
   for (const product of names) {
-    assert.deepEqual(validatePing(body({ product, plugins: [] })), { ping: { ...VALID, product, plugins: [] } }, product);
+    assert.deepEqual(validatePing(body({ product, plugins: [] })), { ping: { ...VALID, product: successor[product] ?? product, plugins: [] } }, product);
     assert.deepEqual(validatePing(body({ product, plugins: ["flights"] })), { error: "plugins must be [] for every product but pfm" }, product);
   }
+});
+
+test("validatePing counts every plugin the retired lists file under a successor as that successor, product and plugin name", () => {
+  const renamed = retiredSuccessors();
+  assert.ok(renamed.length > 0, `no plugin retired under a successor in ${RETIRED.pathname}`);
+  assert.ok(renamed.some(([name, successor]) => name === "forward-compaction" && successor === "handoff-compaction"), `forward-compaction is not filed under handoff-compaction in ${RETIRED.pathname}`);
+  for (const [name, successor] of renamed) {
+    assert.deepEqual(validatePing(body({ product: name, plugins: [] })), { ping: { ...VALID, product: successor, plugins: [] } }, name);
+    assert.deepEqual(validatePing(body({ product: [name], plugins: [] })), { error: "product must be pfm or a Professor marketplace plugin" }, `[${name}]`);
+    assert.deepEqual(validatePing(body({ plugins: ["flights", name] })), { ping: { ...VALID, plugins: ["flights", successor] } }, name);
+  }
+  assert.deepEqual(validatePing(body({ product: "buddy", plugins: [] })), { error: "product must be pfm or a Professor marketplace plugin" }, "retired with no successor");
+  assert.deepEqual(validatePing(body({ plugins: ["constructor", "tostring"] })), { ping: { ...VALID, plugins: ["constructor", "tostring"] } }, "an Object property name is no rename");
 });
 
 test("validatePing refuses a body one byte over the limit and takes one at it", () => {

@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 )
 
@@ -20,6 +22,9 @@ import (
 // devbox-wide pick from the same window keeps the session's Herdr theme but
 // paints the window with the shared one; a typed pick names no window.
 func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
+	saved := wallClock
+	wallClock = instantSleep{Clock: clock.NewFake(time.Now())}
+	t.Cleanup(func() { wallClock = saved })
 	h := newHarness(t)
 	configPath := h.path(".config/herdr/config.toml")
 	var reloads []string
@@ -48,6 +53,8 @@ func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
 		name, pick, value, session string
 		devboxWide                 string // a settings write of the shared theme instead of a session pick
 		restart                    string // a session whose server binds a new socket before a plain sync
+		client                     string // a session whose client starts (a log line) before a plain sync
+		force                      bool   // a forced sync with nothing changed
 		wantGeneration             int
 		wantPick                   string
 		wantSessions               map[string]herdrSessionPick
@@ -60,8 +67,8 @@ func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
 			wantSessions: map[string]herdrSessionPick{"review": {Value: "light", Scope: "workspace:B"}},
 			wantWindows:  map[string]string{"workspace:B": "review · light · light · #ffffff"},
 			wantReloads: []string{
-				"herdr.sock custom:tokyo-night · gen 2", "sessions/notes/herdr.sock custom:tokyo-night · gen 2",
-				"sessions/review/herdr.sock light · gen 2",
+				"sessions/review/herdr.sock light · gen 2", "herdr.sock custom:tokyo-night · gen 2",
+				"sessions/notes/herdr.sock custom:tokyo-night · gen 2",
 			},
 		},
 		{
@@ -69,8 +76,8 @@ func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
 			devboxWide: "dark", wantGeneration: 3, wantPick: "workspace:B",
 			wantSessions: map[string]herdrSessionPick{"review": {Value: "light"}},
 			wantReloads: []string{
-				"herdr.sock dark · gen 3", "sessions/notes/herdr.sock dark · gen 3",
-				"sessions/review/herdr.sock light · gen 3",
+				"sessions/review/herdr.sock light · gen 3", "herdr.sock dark · gen 3",
+				"sessions/notes/herdr.sock dark · gen 3",
 			},
 		},
 		{
@@ -80,8 +87,8 @@ func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
 				"review": {Value: "light"}, "notes": {Value: "custom:tokyo-night"},
 			},
 			wantReloads: []string{
-				"herdr.sock dark · gen 4", "sessions/notes/herdr.sock custom:tokyo-night · gen 4",
-				"sessions/review/herdr.sock light · gen 4",
+				"sessions/notes/herdr.sock custom:tokyo-night · gen 4",
+				"sessions/review/herdr.sock light · gen 4", "herdr.sock dark · gen 4",
 			},
 		},
 		{
@@ -91,8 +98,30 @@ func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
 				"review": {Value: "light"}, "notes": {Value: "custom:tokyo-night"},
 			},
 			wantReloads: []string{
-				"herdr.sock dark · gen 4", "sessions/notes/herdr.sock custom:tokyo-night · gen 4",
-				"sessions/review/herdr.sock light · gen 4",
+				"sessions/notes/herdr.sock custom:tokyo-night · gen 4",
+				"sessions/review/herdr.sock light · gen 4", "herdr.sock dark · gen 4",
+			},
+		},
+		{
+			name: "a restarted session client gets its own theme back at the next sync", client: "review",
+			wantGeneration: 4,
+			wantSessions: map[string]herdrSessionPick{
+				"review": {Value: "light"}, "notes": {Value: "custom:tokyo-night"},
+			},
+			wantReloads: []string{
+				"sessions/notes/herdr.sock custom:tokyo-night · gen 4",
+				"sessions/review/herdr.sock light · gen 4", "herdr.sock dark · gen 4",
+			},
+		},
+		{
+			name: "a forced sync reloads every server with its own theme though nothing changed", force: true,
+			wantGeneration: 4,
+			wantSessions: map[string]herdrSessionPick{
+				"review": {Value: "light"}, "notes": {Value: "custom:tokyo-night"},
+			},
+			wantReloads: []string{
+				"sessions/notes/herdr.sock custom:tokyo-night · gen 4",
+				"sessions/review/herdr.sock light · gen 4", "herdr.sock dark · gen 4",
 			},
 		},
 	} {
@@ -112,6 +141,31 @@ func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 			report = h.sync(false)
+		case step.client != "":
+			if quiet := h.sync(false); len(reloads) != 0 || !quiet.OK() {
+				t.Fatalf("%s: a sync before the client start reloaded %q, report ok %t", step.name, reloads, quiet.OK())
+			}
+			log := h.path(".config/herdr/sessions/" + step.client + "/" + herdrClientLog)
+			drift := "Herdr session " + step.client + " server or client started since its own theme was applied"
+			line := "2026-12-14T09:43:09.5Z  INFO herdr::logging: herdr starting event=\"app.startup\" pid=1\n"
+			if err := os.WriteFile(log, []byte(line), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			wantVerdict(t, h.status(), "herdr", VerdictDrift, drift)
+			// A client still connecting may miss the reload: the sync leaves it uncredited.
+			h.sync(false)
+			wantVerdict(t, h.status(), "herdr", VerdictDrift, drift)
+			line += "2026-12-14T09:43:09.6Z  INFO herdr::client::handshake: endpoint handshake succeeded generation=1\n"
+			if err := os.WriteFile(log, []byte(line), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			reloads = nil
+			report = h.sync(false)
+			if got := h.status(); !got.OK() {
+				t.Errorf("%s: status after the attached client's sync: %+v", step.name, got)
+			}
+		case step.force:
+			report = h.sync(true)
 		case step.devboxWide != "":
 			h.write(settingsRel, `{"theme":"`+step.devboxWide+`"}`)
 			settings = h.read(settingsRel)
@@ -148,7 +202,9 @@ func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
 			{
 				"config left",
 				herdrBlockHead(h.read(".config/herdr/config.toml")),
-				strings.TrimPrefix(step.wantReloads[0], "herdr.sock "),
+				strings.TrimPrefix(
+					step.wantReloads[slices.IndexFunc(step.wantReloads, isDefaultReload)], "herdr.sock ",
+				),
 			},
 			{settingsRel, h.read(settingsRel), settings},
 			{"pick consumed", fmt.Sprint(os.IsNotExist(pickErr)), "true"},
@@ -181,6 +237,9 @@ func TestUseHerdrSessionThemeRefuses(t *testing.T) {
 		t.Errorf("a refused pick wrote %s", h.stateDir)
 	}
 }
+
+// isDefaultReload is a reload line of the default session's server.
+func isDefaultReload(reload string) bool { return strings.HasPrefix(reload, "herdr.sock ") }
 
 // herdrBlockHead is the value and generation the pfm Herdr block in content names.
 func herdrBlockHead(content string) string {

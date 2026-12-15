@@ -1330,8 +1330,8 @@ class CleanLine(unittest.TestCase):
         from chatlogkit.digest import clean
         note = "L5 04:56:27 NOTE <task-notification><status>done</status><summary>s</summary></task-notification>"
         self.assertEqual(clean(note), "L5 04:56:27 NOTE task-notification · done · s")
-        facts = "L6 04:56:39 PROMPT [forward-compaction: facts] Compacted. <task-notification><summary>x</summary>"
-        self.assertTrue(clean(facts).startswith("L6 04:56:39 PROMPT [forward-compaction: facts]"))
+        facts = "L6 04:56:39 PROMPT [handoff-compaction: facts] Compacted. <task-notification><summary>x</summary>"
+        self.assertTrue(clean(facts).startswith("L6 04:56:39 PROMPT [handoff-compaction: facts]"))
 
 
 class CodeModeWrites(unittest.TestCase):

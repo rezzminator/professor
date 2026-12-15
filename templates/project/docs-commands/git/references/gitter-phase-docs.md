@@ -38,14 +38,15 @@ mv {entry} tmp/dev/archive/builds/
 
 ## 4. Commit the removals
 
-On `main` — follow core § Scoped-commit discipline: clear the index, stage only the archive paths (the `-u` deletions come via the explicit dirs), verify, commit, verify the commit.
+On `main` — follow core § Scoped-commit discipline: stage only the archive paths (the `-u` deletions come via the explicit dirs), verify they are staged, commit them by pathspec so anything else staged stays out, verify the commit.
 
 ```bash
-git restore --staged .
 git add docs/dev/builds/
-git status --porcelain  # verify ONLY the moved-out dirs are staged
-if ! git diff --cached --quiet; then
-  git commit  # type: docs($PIPELINE), desc: "move archived pipeline docs to tmp"
+git status --porcelain  # verify the moved-out dirs are staged
+if ! git diff --cached --quiet -- docs/dev/builds/; then
+  git commit -F - -- docs/dev/builds/ <<EOF
+docs($PIPELINE): move archived pipeline docs to tmp
+EOF
   git show --stat HEAD  # verify the commit holds ONLY the intended paths
 fi
 ```

@@ -42,7 +42,7 @@ If you catch yourself writing what to build inside `.codex/`, it belongs in `.cl
     ├── {command-name}/SKILL.md ← generated pointer (one per single-file command)
     └── {skill-name} -> ../../.claude/skills/{skill-name}     ← true dir symlink
 
-AGENTS.md                       ← GENERATED from CLAUDE.md; Codex reads it by convention
+AGENTS.md                       ← GENERATED from CLAUDE.md; Codex reads it by convention (none under "orientation": "native")
 ```
 
 ---
@@ -64,9 +64,9 @@ engine-sync codex build
 engine-sync codex check
 ```
 
-The compiler creates `AGENTS.md`, command and skill pointers, the `.codex/agents/` registry, and the managed MCP fence. It transforms runtime mechanics and model aliases while keeping the local Claude files as source. Never hand-edit generated output.
+The compiler creates `AGENTS.md`, command and skill pointers, the `.codex/agents/` registry, and the managed MCP fence. Opt-in `"orientation": "native"` in `.claude/engine-sync.json` writes no `AGENTS.md` (retiring one it wrote): Codex reads `CLAUDE.md` through a generated `project_doc_fallback_filenames` fence atop `.codex/config.toml`, OpenCode reads it natively, and neither gets `.claude/rules/` or `codex.rootAdapter`. It transforms runtime mechanics and model aliases while keeping the local Claude files as source. Never hand-edit generated output.
 
-**4. Trust the repo** — Codex only loads a repo-level `config.toml` for a trusted project; it asks once, on first launch in the directory.
+**4. Trust the repo** — Codex only loads a repo-level `config.toml` for a trusted project, so under native orientation an untrusted one reads no `CLAUDE.md`; it asks once, on first launch in the directory.
 
 ---
 
@@ -129,7 +129,7 @@ The `Executor:` stamp is not decoration: a downstream judge weighs an inline ver
 
 ## gitter registration
 
-The compiler registers `gitter.toml` from `.claude/agents/gitter.md` like every other role, yet on Codex no chat or role writes git, gitter included. pfm's engine guard, a PreToolUse hook `pfm install` writes into each Codex home's `hooks.json`, denies every git write and every framework-file change; a denied change goes back to the user, and Claude's gitter lands it. Git ownership is that hook's, not execpolicy's: `rules/repo-law.rules` stays the tool-name door lock.
+The compiler registers `gitter.toml` from `.claude/agents/gitter.md` like every other role, yet on Codex no role writes git, gitter included, and the main chat only through `.claude/scripts/worktree.sh` (every verb its header declares, while git tracks it unchanged from HEAD). pfm's engine guard, a PreToolUse hook `pfm install` writes into each Codex home's `hooks.json`, denies every other git write and every framework-file change; a denied change goes back to the user, and Claude's gitter lands it. Git ownership is that hook's, not execpolicy's: `rules/repo-law.rules` stays the tool-name door lock.
 
 ---
 

@@ -526,58 +526,66 @@ func TestGitGuardAllowsAnUnparsableCommandWithGitOnlyInsideAWord(t *testing.T) {
 	}
 }
 
+// gitGuardScriptGit runs git in repo under a probe identity.
+func gitGuardScriptGit(t *testing.T, repo string, args ...string) {
+	t.Helper()
+	argv := append([]string{
+		"git", "-C", repo, "-c", "user.name=probe", "-c", "user.email=probe@example.invalid",
+		"-c", "commit.gpgsign=false",
+	}, args...)
+	result, err := guardGitModel.Run(context.Background(), argv, deps.RunOptions{})
+	if err != nil || result.ExitCode != 0 {
+		t.Fatalf("git %v: exit %d: %v: %s", args, result.ExitCode, err, result.Stderr)
+	}
+}
+
+// gitGuardScriptHelper writes a file into the script's worktree/ helper directory.
+func gitGuardScriptHelper(t *testing.T, repo, name, body string) {
+	t.Helper()
+	lib := filepath.Join(repo, filepath.FromSlash(gitGuardWorktreeSh+"/../worktree"), name)
+	if err := os.MkdirAll(filepath.Dir(lib), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lib, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gitGuardScriptRepo is a repo holding the worktree script: committed or not, edited after
+// the commit or not, with a worktree/ helper or not.
+func gitGuardScriptRepo(t *testing.T, commit, edit, helpers bool) string {
+	t.Helper()
+	repo := t.TempDir()
+	script := filepath.Join(repo, filepath.FromSlash(gitGuardWorktreeSh))
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := testjail.WriteExecutableNeverRun(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if helpers {
+		gitGuardScriptHelper(t, repo, "land.sh", "land() { :; }\n")
+	}
+	gitGuardScriptGit(t, repo, "init", "-q")
+	if commit {
+		gitGuardScriptGit(t, repo, "add", ".")
+		gitGuardScriptGit(t, repo, "commit", "-q", "-m", "probe")
+	}
+	if edit {
+		if err := testjail.WriteExecutableNeverRun(script, []byte("#!/bin/sh\ngit push\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return repo
+}
+
 // The main chat (no agent_id) runs a repo's worktree script, any verb, while
 // git tracks the script and its worktree/ helpers unchanged from HEAD; an
 // edited or untracked script or helper, a command that changes directory and
 // every sub-agent go to gitter.
 func TestGitGuardMainChatRunsTheCommittedWorktreeScript(t *testing.T) {
-	git := func(repo string, args ...string) {
-		t.Helper()
-		argv := append([]string{
-			"git", "-C", repo, "-c", "user.name=probe", "-c", "user.email=probe@example.invalid",
-			"-c", "commit.gpgsign=false",
-		}, args...)
-		result, err := guardGitModel.Run(context.Background(), argv, deps.RunOptions{})
-		if err != nil || result.ExitCode != 0 {
-			t.Fatalf("git %v: exit %d: %v: %s", args, result.ExitCode, err, result.Stderr)
-		}
-	}
-	// helper writes a file into the script's worktree/ helper directory.
-	helper := func(repo, name, body string) {
-		t.Helper()
-		lib := filepath.Join(repo, filepath.FromSlash(gitGuardWorktreeSh+"/../worktree"), name)
-		if err := os.MkdirAll(filepath.Dir(lib), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(lib, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	repoWith := func(commit, edit, helpers bool) string {
-		t.Helper()
-		repo := t.TempDir()
-		script := filepath.Join(repo, filepath.FromSlash(gitGuardWorktreeSh))
-		if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := testjail.WriteExecutableNeverRun(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if helpers {
-			helper(repo, "land.sh", "land() { :; }\n")
-		}
-		git(repo, "init", "-q")
-		if commit {
-			git(repo, "add", ".")
-			git(repo, "commit", "-q", "-m", "probe")
-		}
-		if edit {
-			if err := testjail.WriteExecutableNeverRun(script, []byte("#!/bin/sh\ngit push\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return repo
-	}
+	repoWith := func(commit, edit, helpers bool) string { return gitGuardScriptRepo(t, commit, edit, helpers) }
+	helper := func(repo, name, body string) { gitGuardScriptHelper(t, repo, name, body) }
 	committed, edited, untracked := repoWith(
 		true,
 		false,

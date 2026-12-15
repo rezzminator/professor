@@ -12,13 +12,15 @@ import (
 )
 
 var (
-	footnotePattern  = regexp.MustCompile(`(?i)<sup>[^<]*</sup>`)
-	amountPattern    = regexp.MustCompile(`(?i)^\$\s*(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*/\s*(?:MTok|1M tokens))?$`)
-	promptTier       = regexp.MustCompile(`(?i)for prompts (up to|over) ([\d,]+) tokens`)
-	anyPromptTier    = regexp.MustCompile(`(?i)for prompts`)
-	serviceMode      = regexp.MustCompile(`(?m)^\s*(Standard|Batch|Flex|Priority|Fast|Ultrafast)\s*$`)
-	perMillion       = regexp.MustCompile(`(?i)prices per 1m tokens`)
-	longBoundary     = regexp.MustCompile(`(?i)long context:\s*>\s*([\d,.]+[kKmM]?)\s*input tokens`)
+	footnotePattern = regexp.MustCompile(`(?i)<sup>[^<]*</sup>`)
+	amountPattern   = regexp.MustCompile(`(?i)^\$\s*(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*/\s*(?:MTok|1M tokens))?$`)
+	promptTier      = regexp.MustCompile(`(?i)for prompts (up to|over) ([\d,]+) tokens`)
+	anyPromptTier   = regexp.MustCompile(`(?i)for prompts`)
+	serviceMode     = regexp.MustCompile(`(?m)^\s*(Standard|Batch|Flex|Priority|Fast|Ultrafast)\s*$`)
+	perMillion      = regexp.MustCompile(`(?i)prices per 1m tokens`)
+	longBoundary    = regexp.MustCompile(
+		`(?i)long context:\s*>\s*([\d,.]+[kKmM]?)\s*input tokens|up to\s*([\d,.]+[kKmM]?)\s*input tokens\.\s*above that, use \W*long`,
+	)
 	thresholdPattern = regexp.MustCompile(`(\d+(?:,\d{3})*(?:\.\d+)?)\s*([kKmM]?)`)
 	// loneWord is a context line of one word alone, as the page sets a
 	// service-mode tab: on a modeless table it is a mode no rule knows.
@@ -266,10 +268,11 @@ func deriveOpenAI(catalog *Catalog) (rows []pricing.Row, unresolved []string) {
 	}
 	boundary, hasBoundary := int64(0), false
 	if match := longBoundary.FindStringSubmatch(catalog.PageContext); match != nil {
-		boundary, hasBoundary = threshold(match[1])
+		boundary, hasBoundary = threshold(match[1] + match[2])
 	}
 	for _, model := range catalog.Models {
 		var variants []openAIVariant
+		unreadable := false // a long tier no boundary places
 		for _, table := range model.Tables {
 			headers := headersOf(table)
 			if !standardTable(table, headers) {
@@ -279,25 +282,25 @@ func deriveOpenAI(catalog *Catalog) (rows []pricing.Row, unresolved []string) {
 			if in < 0 || out < 0 {
 				continue
 			}
-			cached := headers.index("short context cached input", "cached input")
-			longIn := headers.index("long context input")
 			label := modelColumn(table.Headers)
 			for _, row := range table.Rows {
 				if label >= 0 && anyPromptTier.MatchString(plain(row[label].Text)) {
 					continue
 				}
 				variant := openAIVariant{rates: pricing.Rates{
-					In: cellAmount(row, in), Out: cellAmount(row, out), Cached: cellAmount(row, cached),
+					In: cellAmount(row, in), Out: cellAmount(row, out),
+					Cached: cellAmount(row, headers.index("short context cached input", "cached input")),
 				}}
 				// A long-context column of dashes publishes no long tier for the
 				// model: its base rates hold at every context.
 				long := pricing.Rates{
-					In:     cellAmount(row, longIn),
+					In:     cellAmount(row, headers.index("long context input")),
 					Out:    cellAmount(row, headers.index("long context output")),
 					Cached: cellAmount(row, headers.index("long context cached input")),
 				}
 				if long.In != nil || long.Out != nil || long.Cached != nil {
 					if !hasBoundary {
+						unreadable = true
 						continue
 					}
 					variant.long = &pricing.Long{Above: boundary, Rates: long}
@@ -307,10 +310,10 @@ func deriveOpenAI(catalog *Catalog) (rows []pricing.Row, unresolved []string) {
 		}
 		row, ok := openAIRow(model.ID, variants)
 		switch {
+		case unreadable || !ok && len(variants) > 0:
+			unresolved = append(unresolved, model.ID)
 		case ok:
 			rows = append(rows, row)
-		case len(variants) > 0:
-			unresolved = append(unresolved, model.ID)
 		}
 	}
 	return rows, unresolved

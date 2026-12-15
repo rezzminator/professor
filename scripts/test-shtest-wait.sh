@@ -23,7 +23,9 @@ wait "$writer"
 # gone: returns once a held fake is killed; the fake was alive before the kill.
 shtest_hold wait-test &
 held=$!
-shtest_wait_until 'hold started' test "$(ps -o args= -p "$held" 2>/dev/null)" = 'shtest-hold wait-test -f /dev/null' \
+# Read the args on every poll: a $(ps …) operand expands once, so a first read before the exec never matches.
+held_args_are() { [ "$(ps -o args= -p "$1" 2>/dev/null)" = "$2" ]; }
+shtest_wait_until 'hold started' held_args_are "$held" 'shtest-hold wait-test -f /dev/null' \
   && ok 'hold: the fake stays alive under its marker' || bad 'hold: the fake stays alive under its marker' "ps args: $(ps -o args= -p "$held")"
 kill "$held"
 if shtest_wait_gone 'held fake exited' "$held"; then ok 'gone: returns once the process exits'; else bad 'gone: returns once the process exits'; fi

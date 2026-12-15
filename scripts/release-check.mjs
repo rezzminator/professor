@@ -909,13 +909,15 @@ function notes(o) {
 
 // ---------------------------------------------------------------- preflight
 
+const RETIRED = "templates/global/retired.json";
+
 // Where a removed name may still stand: history, and the retired lists,
 // which name every removed command, agent and path on purpose.
 const SEAM_EXCLUDES = [
   "releases/",
   "CHANGELOG.md",
   ".professor/RR/",
-  "templates/global/retired.json",
+  RETIRED,
 ].map((p) => `:(top,exclude)${p}`);
 
 // shortcut: removed paths pfm still detects in adopters on purpose, so its
@@ -966,12 +968,28 @@ function seamRule(cwd, base, head, info) {
   const removed = [
     ...new Set(changes.flatMap((c) => (c.status === "D" ? [c.path] : c.status === "R" ? [c.oldPath] : []))),
   ].sort();
-  const paths = removed.filter((p) => !SEAM_DEPRECATED.has(p));
+  // A retired plugin's checkout folder stays nameable too: pfm finds it left
+  // in an adopter's clone and says how to move it (the retired lists'
+  // claudePlugins entries, `{name}@professor` -> plugins/{name}).
+  const retired = treeHas(cwd, head, RETIRED)
+    ? Object.values(JSON.parse(git(cwd, ["show", `${head}:${RETIRED}`])).claudePlugins ?? {})
+        .flat()
+        .filter((id) => id.endsWith("@professor"))
+        .map((id) => `plugins/${id.slice(0, -"@professor".length)}`)
+    : [];
+  const paths = removed.filter((p) => !SEAM_DEPRECATED.has(p) && !retired.includes(p));
   const kept = removed.length - paths.length;
   // A role moved into a listed plugin is renamed, not removed: its old name
   // stays live as the plugin's Codex/OpenCode twin (`p-n`), as the agent's own
   // name inside the plugin (`n` of `p:n`), or as its command or skill.
   const moved = pluginRoles(cwd, head);
+  // A git-subdir source path that is a folder of another submodule's
+  // repository names that repository's tree, not this one's.
+  const foreign = new Set(
+    treeHas(cwd, head, MARKETPLACE)
+      ? marketplacePlugins(cwd, head).filter((p) => !p.inTree && p.dir !== p.path).map((p) => p.dir)
+      : [],
+  );
   const roles = roleChanges(cwd, base, head, changes).removed.filter((r) => !moved.has(`${r.kind} ${r.name}`));
   info.push(
     `SEAMS ${paths.length} removed paths, ${roles.length} removed roles swept` +
@@ -983,6 +1001,7 @@ function seamRule(cwd, base, head, info) {
     const hits = grepAt(cwd, head, [...(words ? ["-w"] : []), "-F", ...tokens.flatMap((t) => ["-e", t])]);
     for (const hit of hits)
       for (const t of tokens) {
+        if (!words && hit.path === MARKETPLACE && foreign.has(t)) continue;
         // A hyphen joins a longer name (foreman-sonnet is not foreman),
         // and so does a colon before a name character
         // (/x:use is not /x); a path continues through a further segment or
@@ -1034,10 +1053,28 @@ function readmeRule(cwd, head, info) {
 
 const MARKETPLACE = ".claude-plugin/marketplace.json";
 
-// The marketplace's plugins at a commit, each with its submodule path and the
-// gitlink pinned there (null when the path holds none). A plugin whose source is
-// a relative path is in-tree: this repository tracks it at that path, its root,
-// and pins it at the commit itself.
+// The submodule path of each url .gitmodules lists at a commit; none without the file.
+function submodulePaths(cwd, head) {
+  const byUrl = new Map();
+  if (!treeHas(cwd, head, ".gitmodules")) return byUrl;
+  const keys = {};
+  const listed = git(cwd, ["config", "--blob", `${head}:.gitmodules`, "-z", "--get-regexp", "^submodule\\..*\\.(path|url)$"]);
+  for (const row of nulSplit(listed)) {
+    const [key, value] = row.split("\n");
+    const m = /^submodule\.(.+)\.(path|url)$/.exec(key);
+    if (m) (keys[m[1]] ??= {})[m[2]] = value;
+  }
+  for (const { path, url } of Object.values(keys)) if (path && url) byUrl.set(url, path);
+  return byUrl;
+}
+
+// The marketplace's plugins at a commit, each with its submodule path, the
+// folder it ships from inside that repository (dir) and the gitlink pinned at
+// the submodule path (null when the path holds none). A git-subdir source's
+// path is a folder of the repository its url names: the submodule .gitmodules
+// gives that url, or, with none, the folder of the same path here. A plugin
+// whose source is a relative path is in-tree: this repository tracks it at
+// that path, its root, and pins it at the commit itself.
 function marketplacePlugins(cwd, head) {
   if (!treeHas(cwd, head, MARKETPLACE)) throw new CheckError(`${MARKETPLACE} is absent at ${head}`);
   let plugins;
@@ -1048,12 +1085,16 @@ function marketplacePlugins(cwd, head) {
     throw new CheckError(`${MARKETPLACE} at ${head} is not valid JSON: ${err.message}`);
   }
   if (!Array.isArray(plugins)) throw new CheckError(`${MARKETPLACE} at ${head} holds no plugins list`);
+  const submodules = submodulePaths(cwd, head);
   return plugins.map((p) => {
-    if (typeof p?.source === "string")
-      return { plugin: p, path: p.source.replace(/^\.\//, "").replace(/\/$/, ""), gitlink: null, inTree: true };
-    const path = String(p?.source?.path ?? "").replace(/^\.\//, "").replace(/\/$/, "");
+    if (typeof p?.source === "string") {
+      const path = p.source.replace(/^\.\//, "").replace(/\/$/, "");
+      return { plugin: p, path, dir: path, gitlink: null, inTree: true };
+    }
+    const dir = String(p?.source?.path ?? "").replace(/^\.\//, "").replace(/\/$/, "");
+    const path = submodules.get(p?.source?.url) ?? dir;
     const entry = path ? nulSplit(git(cwd, ["ls-tree", "-z", head, "--", path]))[0] ?? "" : "";
-    return { plugin: p, path, gitlink: /^160000 commit ([0-9a-f]{40})\t/.exec(entry)?.[1] ?? null, inTree: false };
+    return { plugin: p, path, dir, gitlink: /^160000 commit ([0-9a-f]{40})\t/.exec(entry)?.[1] ?? null, inTree: false };
   });
 }
 
@@ -1065,10 +1106,10 @@ function marketplacePlugins(cwd, head) {
 function pluginRoles(cwd, head) {
   const roles = new Set();
   if (!treeHas(cwd, head, MARKETPLACE)) return roles;
-  for (const { plugin, path, gitlink, inTree } of marketplacePlugins(cwd, head)) {
+  for (const { plugin, path, dir: folder, gitlink, inTree } of marketplacePlugins(cwd, head)) {
     const name = plugin?.name;
-    if (!(gitlink || inTree) || typeof name !== "string") continue;
-    const dir = inTree ? `${path}/` : `plugins/${name}/`;
+    if (!(gitlink || inTree) || typeof name !== "string" || !folder) continue;
+    const dir = `${folder}/`;
     const listed = inTree
       ? git(cwd, ["ls-tree", "-r", "--name-only", "-z", head, "--", dir])
       : git(join(cwd, path), ["ls-tree", "-r", "--name-only", "-z", gitlink, "--", dir]);

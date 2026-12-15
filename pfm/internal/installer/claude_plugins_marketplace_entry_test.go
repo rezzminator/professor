@@ -144,17 +144,17 @@ func TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource(t *testing.T) 
 			inst.options.ClaudePluginsFromCheckout = test.fromCheckout
 			inst.options.SourceRepo = writeMarketplaceClone(
 				t,
-				[]string{"forward-compaction"},
-				[]string{"forward-compaction"},
+				[]string{"handoff-compaction"},
+				[]string{"handoff-compaction"},
 			)
-			inst.options.ClaudePlugins = bareList("forward-compaction")
+			inst.options.ClaudePlugins = bareList("handoff-compaction")
 			managed := filepath.Join(t.TempDir(), "managed-settings.d")
 			inst.options.ManagedSettingsDir = managed
 			dev := filepath.Join(home, ".local", "share", "professor-dev")
 			replace := strings.NewReplacer("{first}", first, "{dev}", dev, "{managed}", managed)
 			store := filepath.Join(home, ".claude", "settings.json")
 			writeJSONFixture(t, store, map[string]any{
-				"enabledPlugins": map[string]any{"forward-compaction@professor": true},
+				"enabledPlugins": map[string]any{"handoff-compaction@professor": true},
 				extraKnownMarketplacesKey: map[string]any{
 					"professor": map[string]any{"source": test.recorded(dev), "autoUpdate": true},
 				},
@@ -163,7 +163,7 @@ func TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource(t *testing.T) 
 			if err := os.Symlink(store, link); err != nil {
 				t.Fatal(err)
 			}
-			writeInstalledPlugins(t, first, "forward-compaction@professor")
+			writeInstalledPlugins(t, first, "handoff-compaction@professor")
 			writeJSONFixture(t, filepath.Join(first, "plugins", "known_marketplaces.json"),
 				map[string]any{"professor": map[string]any{"source": test.recorded(dev)}})
 			if test.managed != nil {

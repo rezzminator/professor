@@ -10,11 +10,13 @@ import (
 
 func pcmGuardPythonWrites(code string) ([]string, bool) {
 	var targets []string
+	complete := true
 	masked := pcmGuardPyMask(code) // calls are found outside strings, read in code
 	for _, m := range pcmGuardPyOpen.FindAllStringSubmatchIndex(masked, -1) {
 		found, ok := pcmGuardPyOpenCall(code, m[3])
 		if !ok {
-			return nil, false
+			complete = false
+			continue
 		}
 		targets = append(targets, found...)
 	}
@@ -48,11 +50,12 @@ func pcmGuardPythonWrites(code string) ([]string, bool) {
 			}
 		}
 		if !ok {
-			return nil, false
+			complete = false
+			continue
 		}
 		targets = append(targets, found...)
 	}
-	return targets, true
+	return targets, complete
 }
 
 // pcmGuardCopyTargets keeps a copy's destinations, the second argument's

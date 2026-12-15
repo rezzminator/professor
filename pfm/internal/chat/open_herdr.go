@@ -489,7 +489,7 @@ func reviveNativeTab(
 	if next.SessionID, err = resumedSession(ctx, runtime, seat, nil, stderr); err != nil {
 		return result, born, err
 	}
-	if run, err = resumeNativeRun(run, next, runtime.Config, stderr); err != nil {
+	if run, _, err = nativeLaunch(ctx, runtime, run, next, stderr); err != nil {
 		return result, born, err
 	}
 	next.SeatID, next.HerdrTerminalID = "", ""

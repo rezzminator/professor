@@ -71,7 +71,7 @@ func (s *session) systemdFollowerPath() string {
 // launchd sets for the macOS agent, so its sync is the quiet one; PATH is
 // paths.ServicePath, the one search path every pfm unit runs on.
 func (s *session) followerUnits() ([]followerUnit, error) {
-	watches, err := followerWatchPaths(s.env.Home, false)
+	watches, err := followerWatchPaths(s.env.Home, false, s.herdrSessionNames())
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,8 @@ func (s *session) followerUnits() ([]followerUnit, error) {
 		"StandardOutput=append:" + logPath + "\n" +
 		"StandardError=append:" + logPath + "\n"
 	pathUnit := header + "[Unit]\n" +
-		"Description=Run pfm theme sync when a Claude account's settings.json or themes dir changes\n\n" +
+		"Description=Run pfm theme sync when a Claude account's settings.json or themes dir " +
+		"or a themed Herdr session's client log changes\n\n" +
 		"[Path]\n" + watch.String() + "Unit=" + followerService + "\n\n" +
 		"[Install]\nWantedBy=default.target\n"
 	timer := header + "[Unit]\n" +

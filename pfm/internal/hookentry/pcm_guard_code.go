@@ -374,33 +374,14 @@ func (judge *pcmGuardJudge) codeInto(dest, name, dir string) {
 	}
 }
 
-// pcmGuardWrites returns the literal paths lang's code writes; ok is false
-// when a write target cannot be read or the code holds an escape.
-func pcmGuardWrites(lang, code string) ([]string, bool) {
-	scanned := code
-	if lang == pcmGuardPython {
-		scanned = pcmGuardPyMask(code)
-	}
-	if pcmGuardEscapes[lang].MatchString(scanned) {
-		return nil, false
-	}
-	switch lang {
-	case pcmGuardPython:
-		return pcmGuardPythonWrites(code)
-	case pcmGuardNode:
-		return pcmGuardNodeWrites(code)
-	case pcmGuardPerl:
-		return pcmGuardPerlWrites(code)
-	}
-	return pcmGuardRubyWrites(code)
-}
-
 func pcmGuardNodeWrites(code string) ([]string, bool) {
 	var targets []string
+	complete := true
 	for _, m := range pcmGuardNodeSites.FindAllStringSubmatchIndex(code, -1) {
 		args, ok := pcmGuardCallAt(code, m[1], pcmGuardNode)
 		if !ok || len(args) == 0 {
-			return nil, false
+			complete = false
+			continue
 		}
 		name, paths := "createWriteStream", args[:1]
 		if m[2] >= 0 {
@@ -413,28 +394,32 @@ func pcmGuardNodeWrites(code string) ([]string, bool) {
 			}
 			flags, ok := pcmGuardLiteral(pcmGuardNode, args[1])
 			if !ok {
-				return nil, false
+				complete = false
+				continue
 			}
 			if !strings.ContainsAny(flags, "wa+") {
 				continue
 			}
 		case slices.Contains(pcmGuardNodeTwoPaths, name):
 			if len(args) < 2 {
-				return nil, false
+				complete = false
+				continue
 			}
 			paths = args[:2]
 		}
 		found, ok := pcmGuardLiterals(pcmGuardNode, paths)
 		if !ok {
-			return nil, false
+			complete = false
+			continue
 		}
 		targets = append(targets, found...)
 	}
-	return targets, true
+	return targets, complete
 }
 
 func pcmGuardPerlWrites(code string) ([]string, bool) {
 	var targets []string
+	complete := true
 	for _, m := range pcmGuardPerlSites.FindAllStringSubmatchIndex(code, -1) {
 		name, args := code[m[2]:m[3]], pcmGuardLooseArgs(code, m[3], pcmGuardPerl)
 		var found []string
@@ -459,11 +444,12 @@ func pcmGuardPerlWrites(code string) ([]string, bool) {
 			}
 		}
 		if !ok {
-			return nil, false
+			complete = false
+			continue
 		}
 		targets = append(targets, found...)
 	}
-	return targets, true
+	return targets, complete
 }
 
 // pcmGuardPerlOpen reads perl's open: a 2-arg mode prefix (>, >>, +<, +>) or
@@ -495,10 +481,12 @@ func pcmGuardPerlOpen(args []string) ([]string, bool) {
 
 func pcmGuardRubyWrites(code string) ([]string, bool) {
 	var targets []string
+	complete := true
 	for _, m := range pcmGuardRubyOpen.FindAllStringSubmatchIndex(code, -1) {
 		found, ok := pcmGuardRubyOpenCall(pcmGuardLooseArgs(code, m[3], pcmGuardRuby))
 		if !ok {
-			return nil, false
+			complete = false
+			continue
 		}
 		targets = append(targets, found...)
 	}
@@ -527,11 +515,12 @@ func pcmGuardRubyWrites(code string) ([]string, bool) {
 			}
 		}
 		if !ok {
-			return nil, false
+			complete = false
+			continue
 		}
 		targets = append(targets, found...)
 	}
-	return targets, true
+	return targets, complete
 }
 
 // pcmGuardRubyPaths is how a ruby class method writes: -1 opens by mode, n

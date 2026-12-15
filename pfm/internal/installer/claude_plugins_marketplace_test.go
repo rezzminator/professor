@@ -15,6 +15,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
 // TestClaudePluginMarketplaceGaps: a target whose marketplace is registered
@@ -195,7 +196,7 @@ func bareList(names ...string) []pfmconfig.ClaudePlugin {
 // build with no clone are untouched; a list that cannot be read is an error
 // beside the unchanged build, never an empty list.
 func TestClaudePluginBuildWithMarketplacePlugins(t *testing.T) {
-	names := []string{"forward-compaction", "engine-sync", "callmeter", "auto-effort", "example-plugin"}
+	names := []string{"handoff-compaction", "engine-sync", "callmeter", "auto-effort", "example-plugin"}
 	clone := writeMarketplaceClone(t, names, nil)
 	manifest := func(t *testing.T, content string) string {
 		dir := t.TempDir()
@@ -216,11 +217,17 @@ func TestClaudePluginBuildWithMarketplacePlugins(t *testing.T) {
 		}, defaults, []string{"callmeter", "example-plugin"}, ""},
 		{"an explicit list stays and the rest are unlisted", func(*testing.T) ClaudePluginBuild {
 			return ClaudePluginBuild{FromCheckout: true, SourceRepo: clone, Plugins: []pfmconfig.ClaudePlugin{
-				{ID: "forward-compaction"}, {ID: "engine-sync@professor"}, {ID: "typesafe@typesafe-ai"},
+				{ID: "handoff-compaction"}, {ID: "engine-sync@professor"}, {ID: "typesafe@typesafe-ai"},
 			}}
 		}, []pfmconfig.ClaudePlugin{
-			{ID: "forward-compaction"}, {ID: "engine-sync@professor"}, {ID: "typesafe@typesafe-ai"},
+			{ID: "handoff-compaction"}, {ID: "engine-sync@professor"}, {ID: "typesafe@typesafe-ai"},
 		}, []string{"callmeter", "auto-effort", "example-plugin"}, ""},
+		{"a plugin the clone's retired lists retire is not planned", func(t *testing.T) ClaudePluginBuild {
+			shim := writeMarketplaceClone(t, []string{"handoff-compaction", "forward-compaction", "callmeter"}, nil)
+			writeFixture(t, filepath.Join(shim, filepath.FromSlash(retired.FileRel)),
+				`{"claudePlugins":{"handoff-compaction":["forward-compaction@professor"]}}`)
+			return ClaudePluginBuild{FromCheckout: true, SourceRepo: shim, Plugins: bareList("handoff-compaction")}
+		}, bareList("handoff-compaction"), []string{"callmeter"}, ""},
 		{"a release reads nothing", func(*testing.T) ClaudePluginBuild {
 			return ClaudePluginBuild{SourceRepo: clone, Plugins: defaults}
 		}, defaults, nil, ""},
@@ -370,7 +377,7 @@ func simulateClaude(t *testing.T, runner *pluginRunner) {
 // professor marketplace registered from GitHub is re-pointed at the copies,
 // never removed, and every option value stays.
 func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
-	names := []string{"forward-compaction", "engine-sync", "callmeter", "auto-effort"}
+	names := []string{"handoff-compaction", "engine-sync", "callmeter", "auto-effort"}
 	defaultNames := make([]string, 0, len(pfmconfig.DefaultClaudePlugins())+1)
 	for _, plugin := range pfmconfig.DefaultClaudePlugins() {
 		defaultNames = append(defaultNames, plugin.ID)
@@ -384,7 +391,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 		wantEnabled map[string]any
 	}{
 		{
-			"claude.plugins is the enabled set", nil, bareList("forward-compaction", "engine-sync"), false,
+			"claude.plugins is the enabled set", nil, bareList("handoff-compaction", "engine-sync"), false,
 			func(marketplace string) []string {
 				return []string{
 					"plugin marketplace add " + marketplace,
@@ -393,7 +400,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 				}
 			},
 			map[string]any{
-				"forward-compaction@professor": true,
+				"handoff-compaction@professor": true,
 				"engine-sync@professor":        true,
 				"callmeter@professor":          false,
 				"auto-effort@professor":        false,
@@ -405,7 +412,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 			func(marketplace string) []string {
 				var calls []string
 				for _, name := range defaultNames {
-					if name != "forward-compaction" {
+					if name != "handoff-compaction" {
 						calls = append(calls, "plugin marketplace add "+marketplace, "plugin install "+name+"@professor -y")
 					}
 				}
@@ -413,7 +420,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 			},
 			map[string]any{
 				"cache-live-control@professor": true,
-				"forward-compaction@professor": true,
+				"handoff-compaction@professor": true,
 				"auto-effort@professor":        true,
 				"god-speed@professor":          true,
 				"engine-sync@professor":        true,
@@ -424,7 +431,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 		},
 		// The install enables an install-only plugin and the edit after it disables
 		// it: a preview, which cannot read the installed state, names both.
-		{"a preview names the disable after an install", nil, bareList("forward-compaction"), true, nil, nil},
+		{"a preview names the disable after an install", nil, bareList("handoff-compaction"), true, nil, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			inst, runner, out, home, first := alphaPluginEngine(t, "")
@@ -442,14 +449,14 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 			writeFixture(
 				t,
 				store,
-				`{"enabledPlugins":{"forward-compaction@professor":true,"callmeter@professor":false},`+
-					`"pluginConfigs":{"forward-compaction@professor":{"options":{"ceilingNative":true}},`+
+				`{"enabledPlugins":{"handoff-compaction@professor":true,"callmeter@professor":false},`+
+					`"pluginConfigs":{"handoff-compaction@professor":{"options":{"ceilingNative":true}},`+
 					`"callmeter@professor":{"options":{"x":1}}}}`,
 			)
 			if err := os.Symlink(store, filepath.Join(first, "settings.json")); err != nil {
 				t.Fatal(err)
 			}
-			writeInstalledPlugins(t, first, "forward-compaction@professor", "callmeter@professor")
+			writeInstalledPlugins(t, first, "handoff-compaction@professor", "callmeter@professor")
 			writeFixture(t, filepath.Join(first, "plugins", "known_marketplaces.json"),
 				`{"professor":{"source":{"source":"github","repo":"rezzminator/professor"}}}`)
 			if err := inst.ensureClaudePlugins(context.Background()); err != nil {
@@ -475,7 +482,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 				t.Fatalf("enabledPlugins = %v, want %v\n%s", settings["enabledPlugins"], test.wantEnabled, out.String())
 			}
 			wantConfigs := map[string]any{
-				"forward-compaction@professor": map[string]any{"options": map[string]any{"ceilingNative": true}},
+				"handoff-compaction@professor": map[string]any{"options": map[string]any{"ceilingNative": true}},
 				"callmeter@professor":          map[string]any{"options": map[string]any{"x": float64(1)}},
 			}
 			if !reflect.DeepEqual(settings["pluginConfigs"], wantConfigs) {
@@ -525,7 +532,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 // naming the plugin, the account dir and each cause, never a quiet skip. A dry
 // run and a plugin left right fail nothing.
 func TestEnsureClaudePluginsFailsAListedPluginLeftOff(t *testing.T) {
-	const name = "forward-compaction"
+	const name = "handoff-compaction"
 	dev := ownID(name)
 	for _, test := range []struct {
 		name      string
@@ -620,16 +627,16 @@ func TestEnsureClaudePluginsFromCheckoutUnlistedPluginLeftEnabled(t *testing.T) 
 			var out bytes.Buffer
 			inst := pluginEngine(home, binary, first, second, runner, &out, true)
 			inst.options.ClaudePluginsFromCheckout = true
-			names := []string{"forward-compaction", "callmeter"}
+			names := []string{"handoff-compaction", "callmeter"}
 			withCheckout := names
 			if test.noCheckout {
 				withCheckout = names[:1]
 			}
 			inst.options.SourceRepo = writeMarketplaceClone(t, names, withCheckout)
-			inst.options.ClaudePlugins = bareList("forward-compaction")
+			inst.options.ClaudePlugins = bareList("handoff-compaction")
 			writeFixture(t, filepath.Join(first, "settings.json"),
-				`{"enabledPlugins":{"forward-compaction@professor":true,"callmeter@professor":true}}`)
-			installed := []string{"forward-compaction@professor", "callmeter@professor"}
+				`{"enabledPlugins":{"handoff-compaction@professor":true,"callmeter@professor":true}}`)
+			installed := []string{"handoff-compaction@professor", "callmeter@professor"}
 			if test.noCheckout {
 				// Never installed: with no checkout there is no copy to install.
 				installed = installed[:1]

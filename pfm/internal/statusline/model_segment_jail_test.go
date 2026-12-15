@@ -7,6 +7,7 @@ package statusline
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -182,6 +184,13 @@ func startKeeper(t *testing.T) int {
 			t.Errorf("kill the keeper %d: %v", keeper.Process.Pid, err)
 		}
 		_ = keeper.Wait() // killed: its exit status is the signal
+	})
+	// The cases read the keeper through the status line's own probe: wait until
+	// it vouches, so a keeper not yet visible as one never reads as "no plugin".
+	isKeeper := keeperProbe(gather.NewProcFS(""), gather.ProcessAlive)
+	testwait.Until(t, "the keeper to read as a live keeper", func() (bool, string) {
+		live, err := isKeeper(keeper.Process.Pid)
+		return live, fmt.Sprintf("keeper %d: live=%t err=%v", keeper.Process.Pid, live, err)
 	})
 	return keeper.Process.Pid
 }

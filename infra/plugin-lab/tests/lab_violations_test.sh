@@ -36,10 +36,10 @@ runlab stale-options
 expect_eq 'stale options exit 1' "$RC" 1
 expect_has 'vital/options-ignored FAIL on stale options' "$(row vital/options-ignored)" $'FAIL\t2 rows, the scenario\'s options were not applied: logs/fake-plugin/'
 expect_has 'the stale keys are named' "$(row vital/options-ignored)" 'options ceiling, ceilingNative are not read'
-# the same options as FORWARD_COMPACTION_* variables: the plugin reports nothing ignored, the vital passes
+# the same options as HANDOFF_COMPACTION_* variables: the plugin reports nothing ignored, the vital passes
 runlab env-options
 expect_eq 'env options run exits 0' "$RC" 0
-expect_has 'env options reach claude' "$(tr '\n' ' ' < "$RUN/fake/env-keys")" 'FORWARD_COMPACTION_CEILING FORWARD_COMPACTION_CEILING_NATIVE'
+expect_has 'env options reach claude' "$(tr '\n' ' ' < "$RUN/fake/env-keys")" 'HANDOFF_COMPACTION_CEILING HANDOFF_COMPACTION_CEILING_NATIVE'
 expect_has 'vital/options-ignored PASS on env options' "$(row vital/options-ignored)" $'PASS\t0 options-ignored rows'
 # a LAB_ENV value the plugin refuses runs its default: the vital fails it, unless the scenario declares the option-error
 FAKE_OPTION=FAKE_PLUGIN_FLAG=bogus runlab hello

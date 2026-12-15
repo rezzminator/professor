@@ -8,7 +8,7 @@ argument-hint: "[new|adopt|modify|check] [dir]"
 
 A workbench is a directory holding `.professor/workbench.json` below a managed root: the nearest ancestor holding `.professor/baseline.json`. Its persona is its prompt, effort and model; its manifest declares the engines it enables. The nearest workbench owns launches beneath it.
 
-A workbench owns its own CLAUDE.md: engine-sync codex build {dir} compiles it into {dir}/AGENTS.md, and without it every Codex launch in the workbench is refused.
+A workbench owns its own CLAUDE.md: engine-sync codex build {dir} compiles it into {dir}/AGENTS.md, or under `"orientation": "native"` in `{dir}/.claude/engine-sync.json` has Codex and OpenCode read it in place. Without it a new Codex launch in the workbench starts on the mirror as it stands with a warning, and a Codex reload is refused.
 
 `$ARGUMENTS` selects the verb and directory; resolve a relative directory under the managed root. Pass `.claude/**` and `CLAUDE.md` writes through the `pcm` agent. Use invented examples when writing shared instructions; the example here is `/work/acme/docs/scribe` under managed root `/work/acme`.
 
@@ -75,7 +75,7 @@ Run `pfm doctor` from the managed root or bench. Read each line, including disco
 
 An invalid manifest refuses new launches and resumes. A new disabled engine is refused as `workbench {dir} does not enable {word}: add "{word}" to "engines" in {manifest path}`; add the intended engine and build its mirror. A disabled engine resuming an existing chat uses the fleet prompt.
 
-A missing bench orientation refuses Codex with:
+A missing bench orientation fails the Codex mirror build, a warning on a new launch and the refusal of a Codex reload:
 
 ```text
 build the codex mirror of workbench /work/acme/docs/scribe: read /work/acme/docs/scribe/CLAUDE.md: open /work/acme/docs/scribe/CLAUDE.md: no such file or directory
@@ -86,6 +86,6 @@ Write `docs/scribe/CLAUDE.md`, then rerun `engine-sync codex build /work/acme/do
 ## Limits
 
 - Discovery walks 1–6 directories below each managed root, including nested git repositories, `.professor/` and `.workbenches/`; it skips other dot-directories (including `.worktrees`), `node_modules`, `vendor`, `venv`, and symlinks. A chat in a linked worktree groups under the main checkout's bench at the same relative path, and launches on the worktree's own copy of that bench: its prompt, manifest and mirror come from the worktree's branch.
-- Codex and OpenCode also load ancestor `AGENTS.md` files: a parent repo's rules reach a workbench seat on those engines. The persona takes the fleet prompt's place and nothing else: `CLAUDE.md`, `AGENTS.md`, Codex's base instructions, OpenCode's provider prompt, environment and your other `instructions` entries stay; it does not isolate the bench from ancestor rules.
+- Codex and OpenCode also load ancestor `AGENTS.md` files (`CLAUDE.md` under native orientation): a parent repo's rules reach a workbench seat on those engines. The persona takes the fleet prompt's place and nothing else: `CLAUDE.md`, `AGENTS.md`, Codex's base instructions, OpenCode's provider prompt, environment and your other `instructions` entries stay; it does not isolate the bench from ancestor rules.
 - The ✦ carousel lists enabled engines with accounts. With none, it shows a workbench error notice. An omitted engine in `chat new` / `mcp__chat-professor__new` uses the current choice when enabled and usable, else the first enabled engine with an account.
 - OpenCode `chat new` / `mcp__chat-professor__new` supports native Herdr seats only, with the initial prompt separate from policy; `--agent-role`, reload and branch are refused. `pfm headless exec`, `PurposeQuery` probes and `internal/ask` one-shot runs are outside the workbench persona rule.

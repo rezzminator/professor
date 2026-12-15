@@ -20,13 +20,13 @@
   "codex": {
     "globalCommands": true,
     "modelMap": {
-      "opus": "gpt-6.1-sol",
+      "opus": "gpt-6.2-sol",
       "sonnet": "gpt-6-luna",
       "haiku": "gpt-6-luna",
-      "fable": "gpt-6.1-sol"
+      "fable": "gpt-6.2-sol"
     },
-    "rootAdapter": "\n## Codex adapter \u2014 reading this file in the Codex harness\n\nThis file is compiled from CLAUDE.md by engine-sync codex build; model aliases are already mapped to Codex models. Translate harness mechanics to the matching Codex command or role, and treat generated files as read-only: edit CLAUDE.md and rebuild. Git writes and framework files (any CLAUDE.md, AGENTS.md, AGENTS.override.md or opencode.json(c), .claude/, .codex/, .opencode/, .git/, the Claude, Codex and OpenCode config dirs, the Professor clone's templates/) are Claude's alone: pfm's engine guard denies them to every Codex and OpenCode chat and role, gitter included; a denial means return the exact change to the user.\n",
-    "agentPreamble": "You are the {{.Name}} role in this repository, running as a native Codex subagent.\nFirst action: read the repository root AGENTS.md in full. Follow its laws and the protocol below exactly; your mode and task come from the dispatch prompt.\n\n",
+    "rootAdapter": "\n## Codex adapter \u2014 reading this file in the Codex harness\n\nThis file is compiled from CLAUDE.md by engine-sync codex build; model aliases are already mapped to Codex models. Translate harness mechanics to the matching Codex command or role, and treat generated files as read-only: edit CLAUDE.md and rebuild. Git writes and framework files (any CLAUDE.md, AGENTS.md, AGENTS.override.md or opencode.json(c), .claude/, .codex/, .opencode/, .git/, the Claude, Codex and OpenCode config dirs, the Professor clone's templates/) are Claude's alone: pfm's engine guard denies them to every Codex and OpenCode chat and role, gitter included, except a Codex main chat's .claude/scripts/worktree.sh (every verb its header declares, while git tracks it and its worktree/ helpers unchanged from HEAD); a denial means return the exact change to the user.\n",
+    "agentPreamble": "You are the {{.Name}} role in this repository, running as a native Codex subagent.\nFirst action: read the repository root {{.Root}} in full. Follow its laws and the protocol below exactly; your mode and task come from the dispatch prompt.\n\n",
     "excludeDirs": [],
     "excludeProjects": [],
     "neverRegister": [],
@@ -46,7 +46,7 @@
       "haiku": "openai/gpt-5.5-fast",
       "fable": "openai/gpt-6.1-sol"
     },
-    "agentPreamble": "You are the {{.Name}} role in this repository, running as a native OpenCode subagent.\nFirst action: read the repository root AGENTS.md in full. Follow its laws and the protocol below exactly; your mode and task come from the dispatch prompt.\n\n",
+    "agentPreamble": "You are the {{.Name}} role in this repository, running as a native OpenCode subagent.\nFirst action: read the repository root {{.Root}} in full. Follow its laws and the protocol below exactly; your mode and task come from the dispatch prompt.\n\n",
     "permission": {
       "*": "allow",
       "bash": {
@@ -170,11 +170,12 @@
     "globalServers": [
       "auto-effort",
       "chat-professor",
-      "forward-compaction",
+      "handoff-compaction",
       "harvester"
     ],
     "renamed": {
-      "auto-effort-control": "auto-effort"
+      "auto-effort-control": "auto-effort",
+      "forward-compaction": "handoff-compaction"
     }
   },
   "workbenchMarker": ".professor/workbench.json",

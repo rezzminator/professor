@@ -121,7 +121,7 @@ func TestUnwireClaudePlugins(t *testing.T) {
 			home := filepath.Join(root, "home")
 			store := filepath.Join(home, ".claude")
 			cc1, cc2 := filepath.Join(home, ".cc", "1"), filepath.Join(home, ".cc", "2")
-			dev := professorDevMarketplace(home)
+			dev := ProfessorDevMarketplace(home)
 			fill := strings.NewReplacer("{store}", store, "{cc1}", cc1, "{cc2}", cc2, "{home}", home, "{dev}", dev)
 			records := map[string]string{
 				filepath.Join(store, "settings.json"):                      tc.settings,

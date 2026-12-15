@@ -2,7 +2,7 @@
 
 A Cloudflare Worker and D1 database that count real installs of Professor's `pfm` and of every plugin `.claude-plugin/marketplace.json` lists: unique installs, daily-active installs, versions, OS and, for `pfm`, the enabled Professor plugins. `pfm` sends its ping from `pfm/internal/installping/`; each plugin sends its own from its own repo, at session start, as its README's `## Install count` says.
 
-- `POST /v1/ping` takes a JSON body of at most 4096 bytes: `id` (a random UUIDv4 made once per install), `product` (`pfm` or a plugin name the marketplace lists, read at deploy: a plugin added there is accepted after the next deploy), `version`, `os`, `arch`, `plugins` (enabled plugins from Professor's own marketplace for `pfm`, `[]` for every other product) and `event` (`install` or `daily`). It answers `204` stored, `400` with a one-line reason, `404` for another path, `405` for another method.
+- `POST /v1/ping` takes a JSON body of at most 4096 bytes: `id` (a random UUIDv4 made once per install), `product` (`pfm` or a plugin name the marketplace lists, read at deploy: a plugin added there is accepted after the next deploy; an old name `templates/global/retired.json` files under a successor, as product or in `plugins`, is stored as that successor), `version`, `os`, `arch`, `plugins` (enabled plugins from Professor's own marketplace for `pfm`, `[]` for every other product) and `event` (`install` or `daily`). It answers `204` stored, `400` with a one-line reason, `404` for another path, `405` for another method.
 - `GET /` says what the endpoint stores.
 - Code: `src/ping.mjs` validates the body and builds the row, `src/index.mjs` is the fetch handler; plain ES modules, no npm dependency.
 

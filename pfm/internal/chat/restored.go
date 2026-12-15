@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
-	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/config"
@@ -191,7 +190,7 @@ func restoreNative(
 	if resumed.SessionID, err = resumedSession(ctx, runtime, seat, nil, stderr); err != nil {
 		return err
 	}
-	run, err = resumeNativeRun(run, resumed, runtime.Config, stderr)
+	run, fresh, err := nativeLaunch(ctx, runtime, run, resumed, stderr)
 	if err != nil {
 		return err
 	}
@@ -202,8 +201,13 @@ func restoreNative(
 		herdr.EnvPane+"="+choice.HerdrPane,
 		"TMUX=",
 	)
-	// Preserve existing loss evidence if the producer could not be read.
-	note, noteErr := restoredLossNote(ctx, resumed.SessionID, pfmengine.ID(seat.Engine), runtime, stderr)
+	// Preserve existing loss evidence if the producer could not be read. A chat
+	// never prompted lost nothing: it has no transcript to read.
+	var note string
+	var noteErr error
+	if !fresh {
+		note, noteErr = restoredLossNote(ctx, resumed.SessionID, pfmengine.ID(seat.Engine), runtime, stderr)
+	}
 	if noteErr != nil {
 		fmt.Fprintf(stderr, "pfm chat open: restart loss unknown: %v\n", noteErr)
 	}
@@ -253,7 +257,8 @@ func restoreNative(
 		fmt.Fprintf(stderr, "pfm chat open: Herdr tab of pane %s keeps its label: %v\n", current.HerdrPane, err)
 	}
 	if current.LostNote != "" {
-		if err := notifyNativeLoss(ctx, current, current.LostNote); err != nil {
+		title := cmp.Or(current.Name, spawn.BirthTabLabel("", run.CWD))
+		if err := notifyNativeLoss(ctx, current.HerdrSocket, title, current.LostNote); err != nil {
 			fmt.Fprintf(stderr, "pfm chat open: restart loss notification: %v\n", err)
 		}
 	}
@@ -292,12 +297,14 @@ func restoredLossNote(
 	return lossNote(ctx, target.Path, engine)
 }
 
-func notifyNativeLoss(ctx context.Context, seat fleetdb.Seat, note string) error {
+// notifyNativeLoss shows note under title, never empty: Herdr refuses a
+// notification without one, so an unnamed chat passes its tab's label.
+func notifyNativeLoss(ctx context.Context, socket, title, note string) error {
 	body, err := herdr.SeatRequest(
 		ctx,
-		seat.HerdrSocket,
+		socket,
 		"notification.show",
-		map[string]string{"title": seat.Name, "body": note},
+		map[string]string{"title": title, "body": note},
 	)
 	if err != nil {
 		return err
@@ -306,137 +313,6 @@ func notifyNativeLoss(ctx context.Context, seat fleetdb.Seat, note string) error
 		return fmt.Errorf("loss note saved; %w", err)
 	}
 	return nil
-}
-
-// resumeNativeRun retains the structured launch's preferences except policies
-// refreshed at execution. Birth identity and its initial prompt are never resent.
-func resumeNativeRun(
-	run fleetdb.SeatRun,
-	seat fleetdb.Seat,
-	machine config.Config,
-	stderr io.Writer,
-) (fleetdb.SeatRun, error) {
-	engineID := pfmengine.ID(seat.Engine)
-	if _, err := pfmengine.Lookup(engineID); err != nil {
-		return run, err
-	}
-	if seat.SessionID == "" {
-		return reload.RefreshRecipeRemoteControl(run, engineID, machine, seat.Name, stderr), nil
-	}
-	recorded := run.Args
-	if engineID == pfmengine.Claude {
-		parsed, err := claudelaunch.Parse(append([]string{run.Binary}, run.Args...))
-		for _, warning := range parsed.Warnings {
-			fmt.Fprintf(stderr, "pfm WARN: chat %q: restored recipe %s\n", seat.Name, warning)
-		}
-		if err != nil {
-			fmt.Fprintf(
-				stderr,
-				"pfm WARN: chat %q: restored recipe unparsable (%v); resuming with default launch args\n",
-				seat.Name,
-				err,
-			)
-			recorded = nil
-		}
-	}
-	remove := make(map[string]bool)
-	arity := map[string]bool{claudelaunch.SettingsFlag: true}
-	for _, knob := range claudelaunch.Knobs {
-		if knob.Wire == claudelaunch.WireFlag {
-			for _, flag := range strings.Split(knob.Target, "|") {
-				if strings.HasPrefix(flag, "-") {
-					arity[flag] = knob.Name != "permissionMode" && knob.Name != restoredKnobFork
-				}
-			}
-		}
-		switch knob.Name {
-		case "sessionID", "resume", restoredKnobName, restoredKnobFork:
-			remove[knob.Target] = knob.Name != restoredKnobFork
-		}
-	}
-	arity[claudelaunch.PermissionModeFlag] = true // the one permissionMode flag that takes a value
-	if engineID != pfmengine.Claude {
-		remove = map[string]bool{"--prompt": true, "--session": true, "--continue": false}
-	}
-	// Raw engines have no flag registry; match the canonical recipe producers.
-	switch engineID {
-	case pfmengine.Codex:
-		arity = map[string]bool{
-			pfmengine.CodexNoDaemon:                      false,
-			"--dangerously-bypass-approvals-and-sandbox": false,
-			"--full-auto":                                false,
-			"--sandbox":                                  true,
-			"--model":                                    true,
-			"-c":                                         true,
-		}
-	case pfmengine.OpenCode:
-		arity = map[string]bool{"--model": true}
-	}
-	args := make([]string, 0, len(recorded)+2)
-	for i := 0; i < len(recorded); i++ {
-		word := recorded[i]
-		key, _, inline := strings.Cut(word, "=")
-		if takesValue, ok := remove[key]; ok {
-			// A removed flag missing its value has nothing more to strip.
-			if takesValue && !inline && i+1 < len(recorded) && !strings.HasPrefix(recorded[i+1], "-") {
-				i++
-			}
-			continue
-		}
-		if word == "--" {
-			break
-		}
-		if !strings.HasPrefix(word, "-") {
-			continue
-		}
-		if !inline && i+1 < len(recorded) && !strings.HasPrefix(recorded[i+1], "-") {
-			takesValue, known := arity[key]
-			if !known {
-				// The next word may be its value or the birth prompt: drop both, never resend a prompt.
-				fmt.Fprintf(
-					stderr,
-					"pfm WARN: chat %q: restored recipe flag %s has an ambiguous value; dropped\n",
-					seat.Name,
-					key,
-				)
-				i++
-				continue
-			}
-			args = append(args, word)
-			if takesValue {
-				i++
-				args = append(args, recorded[i])
-			}
-			continue
-		}
-		args = append(args, word)
-	}
-	switch engineID {
-	case pfmengine.Claude:
-		// A pin that cannot be refreshed costs only the theme: the chat resumes as recorded.
-		if refreshed, err := claudelaunch.RefreshThemePin(args); err != nil {
-			fmt.Fprintf(
-				stderr,
-				"pfm WARN: chat %q: restored theme pin not refreshed (%v); resuming with the recorded settings\n",
-				seat.Name,
-				err,
-			)
-		} else {
-			args = refreshed
-		}
-		args = append(args, claudelaunch.SessionArgs("", seat.SessionID, false)...)
-	case pfmengine.Codex:
-		tail, err := action.CodexArgs("", "", "", nil, action.CodexResume, seat.SessionID)
-		if err != nil {
-			return run, err
-		}
-		args = append(args, tail...)
-	case pfmengine.OpenCode:
-		args = append(args, "--session", seat.SessionID, run.CWD)
-	}
-	run.Args = args
-	run.Env = herdr.StripReporter(run.Env)
-	return reload.RefreshRecipeRemoteControl(run, engineID, machine, seat.Name, stderr), nil
 }
 
 func prepareRestoredSeat(

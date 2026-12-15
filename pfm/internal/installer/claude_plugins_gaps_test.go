@@ -187,23 +187,23 @@ func TestEnsureClaudePluginsDisablesARetiredPlugin(t *testing.T) {
 }
 
 // TestEnsureClaudePluginsRefusesAListedRetiredName: claude.plugins still
-// listing old-compact, a name forward-compaction retired, is a FAIL
+// listing old-compact, a name handoff-compaction retired, is a FAIL
 // naming the successor, and the retired copy is never installed or enabled:
 // ensuring it would enable what the successor's install disables. Doctor
 // reports the same gap.
 func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
-	const retired, successor = "old-compact", "forward-compaction"
-	problem := "plugin " + retired + " is retired (now " + successor + ") but " + pfmconfig.KeyClaudePlugins + " lists it"
+	const retiredName, successor = "old-compact", "handoff-compaction"
+	problem := "plugin " + retiredName + " is retired (now " + successor + ") but " + pfmconfig.KeyClaudePlugins + " lists it"
 	home, binary, first, second := pluginFixture(t)
 	settings := filepath.Join(first, "settings.json")
 	writeFixture(t, settings, `{"enabledPlugins":{"old-compact@old-compact-dev":true}}`)
 	runner := &pluginRunner{}
 	var out bytes.Buffer
 	inst := pluginEngine(home, binary, first, second, runner, &out, true)
-	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: retired}, {ID: successor}}
+	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: retiredName}, {ID: successor}}
 	err := inst.ensureClaudePlugins(context.Background())
-	wantErr := "claude plugin " + retired + "@professor in " + first + ": " + problem + " — replace " + retired +
-		" with " + successor + " in " + pfmconfig.KeyClaudePlugins + ", then run pfm install --yes"
+	wantErr := "claude plugin " + retiredName + "@professor in " + first + ": " + problem + " — run pfm install --yes: it replaces " +
+		retiredName + " with " + successor + " in " + pfmconfig.KeyClaudePlugins
 	if err == nil || err.Error() != wantErr {
 		t.Fatalf("err = %v, want %q\n%s", err, wantErr, out.String())
 	}
@@ -229,14 +229,17 @@ func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 	if want := map[string]any{"old-compact@old-compact-dev": false}; !maps.Equal(document.Enabled, want) {
 		t.Fatalf("enabledPlugins = %v, want %v\n%s", document.Enabled, want, out.String())
 	}
-	targets := ClaudePluginTargets(ClaudePluginBuild{Plugins: []pfmconfig.ClaudePlugin{{ID: retired}}})
+	targets := ClaudePluginTargets(ClaudePluginBuild{Plugins: []pfmconfig.ClaudePlugin{{ID: retiredName}}})
 	gaps, err := ClaudePluginGaps(settings, targets, testRetiredPlugins)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ClaudePluginGap{problem, "replace " + retired + " with " + successor + " in " +
-		pfmconfig.KeyClaudePlugins + ", then " + ClaudePluginRepair}
-	if !slices.Contains(gaps, want) || !ClaudePluginGapNames(want.Problem, retired) {
+	want := ClaudePluginGap{
+		problem,
+		ClaudePluginRepair + ": it replaces " + retiredName + " with " + successor + " in " +
+			pfmconfig.KeyClaudePlugins,
+	}
+	if !slices.Contains(gaps, want) || !ClaudePluginGapNames(want.Problem, retiredName) {
 		t.Fatalf("gaps = %q, want %q among them", gaps, want)
 	}
 	shipped := shippedRetiredPlugins(t)
@@ -254,8 +257,8 @@ func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 				inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: name}, {ID: successor}}
 				err := inst.ensureClaudePlugins(context.Background())
 				wantErr := "claude plugin " + name + "@professor in " + first + ": plugin " + name + " is retired (now " +
-					successor + ") but " + pfmconfig.KeyClaudePlugins + " lists it — replace " + name + " with " + successor +
-					" in " + pfmconfig.KeyClaudePlugins + ", then run pfm install --yes"
+					successor + ") but " + pfmconfig.KeyClaudePlugins + " lists it — run pfm install --yes: it replaces " + name + " with " +
+					successor + " in " + pfmconfig.KeyClaudePlugins
 				if err == nil || err.Error() != wantErr {
 					t.Fatalf("err = %v, want %q\n%s", err, wantErr, out.String())
 				}

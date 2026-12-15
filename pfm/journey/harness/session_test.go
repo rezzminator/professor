@@ -3,7 +3,10 @@ package harness
 import (
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt"
+
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestTheScreenShowsOnlyWholeSynchronizedUpdates(t *testing.T) {
@@ -68,5 +71,28 @@ func TestTheScreenShowsOnlyWholeSynchronizedUpdates(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestTheTerminalSaysItKeepsSynchronizedUpdates pins the answer a program gets when it asks whether the
+// terminal knows synchronized updates (DECRQM 2026): known and off, so it brackets its frames (Bubble Tea
+// brackets none otherwise, and the picker's frames reached the screen half drawn), which followUpdates
+// then shows whole.
+func TestTheTerminalSaysItKeepsSynchronizedUpdates(t *testing.T) {
+	s := &session{emu: vt.NewSafeEmulator(Cols, Rows)}
+	s.followUpdates()
+	replies := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 64)
+		n, _ := s.emu.Read(buf)
+		replies <- string(buf[:n])
+	}()
+	s.draw([]byte(ansi.RequestModeSynchronizedOutput))
+	got, ok := testwait.Receive(t, "the terminal's answer to DECRQM 2026", replies)
+	if !ok {
+		return
+	}
+	if want := "\x1b[?2026;2$y"; got != want {
+		t.Fatalf("the answer to DECRQM 2026 is %q, want %q (mode known, reset)", got, want)
 	}
 }

@@ -11,11 +11,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
+
+// herdrClientSettle is how long a swapped config text stays after its server's reload.
+const herdrClientSettle = 150 * time.Millisecond
 
 // herdrReloadServers asks every running Herdr server to reread its config, each by
 // its own socket. A server rereads the config path it started with and a
@@ -26,6 +30,8 @@ import (
 // path then gets the shared text back. A default server that is not up is the
 // "applies when Herdr starts" case; a named one (an ended session's socket)
 // is passed over; anything else an error, the other servers still reloaded.
+// The servers sharing the file reload after the swap-back, each swap held
+// herdrClientSettle past its reload.
 // shortcut: a server that starts or reloads during the swap reads that
 // session's theme; upgrade when Herdr reloads a named config file.
 func (s *session) herdrReloadServers(ctx context.Context, binary string, own map[string]string) (string, error) {
@@ -43,12 +49,15 @@ func (s *session) herdrReloadServers(ctx context.Context, binary string, own map
 			return "", fmt.Errorf("themesync: read %s: %w", path, err)
 		}
 	}
-	// Servers sharing the file first, then each session of its own, so the
-	// file is swapped only for the sessions that need it.
+	// Each session of its own first, then the servers sharing the file once
+	// it holds the shared text again: a client rereads a moment after its
+	// server's reload returns (probed on Herdr 0.9.5: a default client
+	// reloaded just before a swap showed the swapped text 3 times in 20), so
+	// a shared server reloaded before a swap can show another session's theme.
 	slices.SortStableFunc(servers, func(a, b herdrServer) int {
 		_, ownA := own[a.session]
 		_, ownB := own[b.session]
-		return cmp.Compare(boolRank(ownA), boolRank(ownB))
+		return cmp.Compare(boolRank(ownB), boolRank(ownA))
 	})
 	var notes []string
 	var errs []error
@@ -58,11 +67,27 @@ func (s *session) herdrReloadServers(ctx context.Context, binary string, own map
 	}
 	for _, server := range servers {
 		content, picked := own[server.session]
-		stamp := ""
+		if swapped && !picked {
+			errs = append(errs, s.replaceFile(path, shared))
+			swapped = false
+		}
+		stamp, client := "", ""
 		if picked {
 			if stamp, err = herdrSocketStamp(server.socket); err != nil {
 				errs = append(errs, err)
 				continue
+			}
+			attached := false
+			log := filepath.Join(filepath.Dir(server.socket), herdrClientLog)
+			if client, attached, err = herdrClientStart(log); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if !attached {
+				// A client still connecting may miss this reload: left
+				// uncredited, read-back keeps it DRIFT until a reload after its
+				// handshake.
+				client = ""
 			}
 			if err := s.replaceFile(path, []byte(content)); err != nil {
 				errs = append(errs, err)
@@ -78,8 +103,15 @@ func (s *session) herdrReloadServers(ctx context.Context, binary string, own map
 		if note != "" {
 			notes = append(notes, note)
 		}
+		if picked {
+			// A client rereads a moment after the reload returns (1 in 25
+			// missed a swap-back at once, 0 in 25 after 50 ms, Herdr 0.9.5).
+			if err := clockOr(wallClock).Sleep(ctx, herdrClientSettle); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		if pick, found := s.state.HerdrSessions[server.session]; picked && found {
-			pick.Served = stamp
+			pick.Served, pick.Client = stamp, client
 			s.state.HerdrSessions[server.session] = pick
 		}
 	}
@@ -92,18 +124,23 @@ func (s *session) herdrReloadServers(ctx context.Context, binary string, own map
 // herdrServer is one Herdr server's socket and the named session it serves ("" for the default).
 type herdrServer struct{ socket, session string }
 
+// herdrDefaultSocket is the default session's server socket, whose directory holds every session's.
+func herdrDefaultSocket(home string) (string, error) {
+	return paths.HerdrServerSocket(&paths.MapEnv{
+		Values: map[string]string{"XDG_CONFIG_HOME": paths.OSEnv{}.Get("XDG_CONFIG_HOME")}, HomeDir: home,
+	})
+}
+
 // herdrServers are the sockets of every Herdr server that may be up: the
 // default session's and each named session's (sessions/{name}/herdr.sock
 // under the same directory).
 func herdrServers(home string) ([]herdrServer, error) {
-	socket, err := paths.HerdrServerSocket(&paths.MapEnv{
-		Values: map[string]string{"XDG_CONFIG_HOME": paths.OSEnv{}.Get("XDG_CONFIG_HOME")}, HomeDir: home,
-	})
+	socket, err := herdrDefaultSocket(home)
 	if err != nil {
 		return nil, err
 	}
 	servers := []herdrServer{{socket: socket}}
-	named, err := filepath.Glob(filepath.Join(filepath.Dir(socket), "sessions", "*", "herdr.sock"))
+	named, err := filepath.Glob(filepath.Join(filepath.Dir(socket), herdrSessionsDir, "*", "herdr.sock"))
 	if err != nil {
 		return nil, fmt.Errorf("themesync: list the Herdr sessions: %w", err)
 	}
@@ -127,8 +164,9 @@ func herdrSocketStamp(socket string) (string, error) {
 }
 
 // herdrSessionsRestarted names each session with a theme of its own whose
-// server socket is not the one its theme was last reloaded through: a server
-// started since then shows the shared theme.
+// server socket or client start line is not the one its theme was last
+// reloaded through: a server or client started since then shows the shared
+// theme (a client paints the config file it reads at its own start).
 func (s *session) herdrSessionsRestarted() ([]string, error) {
 	if len(s.state.HerdrSessions) == 0 {
 		return nil, nil
@@ -147,7 +185,11 @@ func (s *session) herdrSessionsRestarted() ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if stamp != pick.Served {
+		client, _, err := herdrClientStart(filepath.Join(filepath.Dir(server.socket), herdrClientLog))
+		if err != nil {
+			return nil, err
+		}
+		if stamp != pick.Served || client != pick.Client {
 			names = append(names, server.session)
 		}
 	}

@@ -107,7 +107,7 @@ func professorCopies(dir string) ([]string, error) {
 // removeDevMarketplace removes the pfm-owned directory marketplace once its manifest
 // names it professor; a directory there holding anything else stays, named.
 func (installer *engine) removeDevMarketplace() error {
-	dir := professorDevMarketplace(installer.options.Home)
+	dir := ProfessorDevMarketplace(installer.options.Home)
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {

@@ -32,9 +32,9 @@ import (
 // claudePluginOwner is the GitHub owner of the professor marketplace.
 const claudePluginOwner = "rezzminator"
 
-// professorDevMarketplace is the local professor marketplace a checkout host
+// ProfessorDevMarketplace is the local professor marketplace a checkout host
 // installs every plugin with a checkout from.
-func professorDevMarketplace(home string) string {
+func ProfessorDevMarketplace(home string) string {
 	return filepath.Join(home, ".local", "share", pfmconfig.ProfessorMarketplace+"-dev")
 }
 
@@ -91,7 +91,7 @@ func localClaudePluginTarget(target ClaudePluginTarget, build ClaudePluginBuild)
 		target.Undecided = fmt.Sprintf("checkout unreadable (%s): %v", rootName, err)
 		return target
 	}
-	marketplace := professorDevMarketplace(build.Home)
+	marketplace := ProfessorDevMarketplace(build.Home)
 	target.Source, target.Local = marketplace, true
 	target.Marketplace, target.Checkout = marketplace, checkout
 	return target

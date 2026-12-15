@@ -165,7 +165,7 @@ func cacheRecordVersions(t *testing.T, configDir, id string) []string {
 // marketplace's plugin in place from the copy; a preview names each update and
 // runs none.
 func TestEnsureClaudePluginsBringsTheCacheToTheCheckout(t *testing.T) {
-	const name = "forward-compaction"
+	const name = "handoff-compaction"
 	id := ownID(name)
 	hook := "export const hook = '" + name + "'\n"
 	for _, test := range []struct {

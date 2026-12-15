@@ -10,8 +10,11 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// A process's start lands on the wall clock between the moments before and
-// after its spawn, within the one 10 ms tick the kernel counts it in.
+// A process's start lands on the wall clock between the moment before its
+// spawn, less the one 10 ms tick the kernel counts it in, and the moment
+// Started returns: Started reads the boot clock, then the wall clock, so a
+// pause between the two reads moves the answer later, never past its own
+// wall-clock read.
 func TestLinuxProcFSStartedPlacesTheSpawnOnTheWallClock(t *testing.T) {
 	before := time.Now()
 	hold := testwait.HoldArgv()
@@ -19,12 +22,12 @@ func TestLinuxProcFSStartedPlacesTheSpawnOnTheWallClock(t *testing.T) {
 	if err := command.Start(); err != nil {
 		t.Fatalf("start tail: %v", err)
 	}
-	after := time.Now()
 	t.Cleanup(func() {
 		_ = command.Process.Kill()
 		_ = command.Wait()
 	})
 	started, err := NewProcFS("").(ProcStart).Started(command.Process.Pid)
+	after := time.Now()
 	if err != nil {
 		t.Fatalf("Started(%d): %v", command.Process.Pid, err)
 	}

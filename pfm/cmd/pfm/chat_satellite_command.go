@@ -343,7 +343,7 @@ func runChatBranch(args []string, stdout, stderr io.Writer, env paths.Env, clk c
 		fmt.Fprintf(stderr, "pfm chat branch: configured %s binary %q is not executable: %v\n", engine, binary, err)
 		return 1
 	}
-	choice, forkID, err := pfmchat.BranchPlace(context.Background(), runtime.Config.Chat.Backend, engine, commandRunner)
+	choice, forkID, err := pfmchat.BranchPlaceFor(context.Background(), &runtime, engine, *id, commandRunner, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat branch: %v\n", err)
 		return spawn.FailureCode(err)

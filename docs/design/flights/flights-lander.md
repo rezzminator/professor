@@ -35,7 +35,7 @@ Only the main chat spawns a lander. The children are read-only (`Read, Grep, Glo
 lander -> sync to TARGET's tip -> inventory (call 1) -> one spawn message (call 2)
 -> diff-checkers / spec-checkers / usage-checkers in the background
 -> lander hunts the seams -> every candidate verified on disk -> report
--> fix every finding -> shed the review (forward_compaction) -> affected tests until green
+-> fix every finding -> shed the review (handoff_compaction) -> affected tests until green
 -> full gate until green -> return
 ```
 
@@ -84,7 +84,7 @@ Call 2 is one message spawning exactly the PLAN rows in the background: no row a
 
 - With its own work done (hunt, verified candidates, the report written with every section filled but the threads still out, outside `STOP_AT review` the verified findings fixed) and a child still out, the lander repeats one wait call of 170 s, `timeout 170 bash -c 'until [ -e "$1" ]; do sleep 15; done' _ {INV}.wait{n}`, a path nothing writes: the call is the wait and a child's return reaches the lander when a call of its own ends. Until every child has returned, 4 calls in a row at most.
 - A child still out after the fourth wait is waited for no longer: a diff-checker's cluster and a spec-checker's rows join the lander's own hunt, a usage-checker's threads stay `OPEN`, and COVERAGE names it. `flights:reviewer` follows the same rule: a checker still out leaves its rows `OPEN` in COVERAGE and the review `PARTIAL`.
-- After any compaction the lander and the reviewer take which children are out from the compaction's agent list (forward-compaction's `## Agents, listed at install`), never from their own frontier: one listed `running` is out, any other has returned, and its return is read from the wake or with `look_back`, never rerun or waited for.
+- After any compaction the lander and the reviewer take which children are out from the compaction's agent list (handoff-compaction's `## Agents, listed at install`), never from their own frontier: one listed `running` is out, any other has returned, and its return is read from the wake or with `look_back`, never rerun or waited for.
 - A lander message opening with none of `PASS`, `FIXED`, `FAIL`, `REVIEWED` or `BLOCKED` is a stall: the main chat reads which children finished with `pfm transcript agents {session}` and resumes that lander by `SendMessage` at once ([flights.md](flights.md#waiting)).
 
 ### Why the wait is inside the turn
@@ -105,9 +105,9 @@ With the children out, the lander owns what no cluster owns: the seams between c
 ## Fix, test, gate
 
 - Every finding inside the change is fixed first, with the review still in context, an unchecked one or an open thread read to its cause first, and marked `status: resolved in {file:line}`; a finding outside the change stays `status: open` and goes to the residuals. Fixes are not reviewed again.
-- The lander then sheds the review with one `forward_compaction` call: `objective` carries WORKTREE, BASE, TARGET, MANUALS and REPORT_PATH, `remaining` the steps left and `load_files` REPORT_PATH, so its next request starts from that frontier and the report. A testing manual is opened only after this call.
+- The lander then sheds the review with one `handoff_compaction` call: `objective` carries WORKTREE, BASE, TARGET, MANUALS and REPORT_PATH, `remaining` the steps left and `load_files` REPORT_PATH, so its next request starts from that frontier and the report. A testing manual is opened only after this call.
 - The affected tests of the change and the fixes run with the testing manual's command until green.
-- The full gate runs right before the merge: every suite each touched project's testing manual defines (static checks, full suite, coverage run, floors). A red inside or outside the change is fixed, its failing tests made green with the affected-test command, and that project's gate rerun until every suite is green, with no repeat cap; a red outside the change is named in TESTS and GATE. From the third rerun each round opens with one `forward_compaction`. Only a red with no honest fix, a fix needing the owner's decision, or a suite that cannot run here stops short of green.
+- The full gate runs right before the merge: every suite each touched project's testing manual defines (static checks, full suite, coverage run, floors). A red inside or outside the change is fixed, its failing tests made green with the affected-test command, and that project's gate rerun until every suite is green, with no repeat cap; a red outside the change is named in TESTS and GATE. From the third rerun each round opens with one `handoff_compaction`. Only a red with no honest fix, a fix needing the owner's decision, or a suite that cannot run here stops short of green.
 - No test, build or gate runs while a usage-checker is out or a finding inside the change is open.
 - **Waits:** a command runs in the foreground with a timeout of at most 170 s, its Bash `timeout` 175000 at most; one that can run longer runs in the background (`{command} > {log} 2>&1; echo $? > {log}.rc`) and is awaited by repeating `timeout 170 bash -c 'until [ -s "$1" ]; do sleep 15; done; cat "$1"' _ {log}.rc` until it prints.
 - **`rm`:** an `rm` names a literal path, never one built from a variable or a substitution (`rm -f /tmp/gate/*.rc`, not `L=/tmp/gate; rm -f $L/*.rc`). Why: `rm -f $L/*.rc` inside a multi-line command was held 52.4 minutes on Claude Code's dangerous-rm approval although permission prompts were off. Reproduced live on Claude Code 2.1.327 on 2026-11-18 with four shapes: a literal directory with a glob ran, a variable without a glob ran, a variable with a glob on one line ran, and the multi-line variable-with-glob shape was held ("Dangerous rm operation on possibly-empty variable path").
@@ -168,7 +168,7 @@ This lander's review phase (`STOP_AT review`), two runs per flight, scored again
 
 The ledger [flights-lander-bench.md](flights-lander-bench.md) holds three rungs of real commit ranges with planted defects, review-only and full landings, and the replay of past landings.
 
-- **The shed** (fixes first, then one `forward_compaction`, tests and gate from the report): replayed over 95 past landings of 1000 or more changed lines it saves 19.8% / 17.3% / 14.8% of the lander's own dollars at a wake of 35k / 45k / 55k tokens. Live, the lander went from 121,000 tokens of context to 31,000 and returned `FIXED` 6 requests later.
+- **The shed** (fixes first, then one `handoff_compaction`, tests and gate from the report): replayed over 95 past landings of 1000 or more changed lines it saves 19.8% / 17.3% / 14.8% of the lander's own dollars at a wake of 35k / 45k / 55k tokens. Live, the lander went from 121,000 tokens of context to 31,000 and returned `FIXED` 6 requests later.
 - **The waits:** slices under 300 s against one long wait, $9 against $77 over 239 past landings (measured in 270 s slices; shipped at 170 s because the harness backgrounds a foreground call at 180 s).
 - **The review cut by area** (diff-checker clusters by directory of about 600 changed lines, 12 at most, a `PLAN OWN` row, a diff-checker that returns `CONTRACTS`) is held, not shipped: it found more real defects and wrote no false finding, but cost $2.27 (+42%) more in a full landing of the 5,480-line rung, and lost on the price metric fixed before the first run.
 - **Sonnet diff readers** are rejected on the blind grade: 9 to 12 of 14 planted defects against 13 to 14 for Opus.

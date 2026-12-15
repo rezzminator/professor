@@ -20,14 +20,19 @@ const (
 	modelSwitchActive                         // begun: took says whether a request went out on it
 )
 
-// modelSwitch is what forward-compaction's model-switch.json says about the
+// modelSwitch is what handoff-compaction's switch record says about the
 // session's main chat, or err for a file that cannot be read or has a part of
 // the wrong shape. from is "" when the plugin did not record Claude Code's
 // model at the ask; answered is "" in a file written before the plugin
-// recorded it.
+// recorded it. was is the model that answered when an active switch began in
+// place of an earlier one that took ("" when none); pendingModel and
+// pendingFrom are a waiting ask beside an active switch.
 type modelSwitch struct {
 	kind                  modelSwitchKind
 	model, from, answered string
+	was                   string
+	pendingModel          string
+	pendingFrom           string
 	took                  bool
 	err                   error
 }
@@ -43,13 +48,26 @@ type modelSwitchRecord struct {
 		From     *string `json:"from"`
 		Took     *bool   `json:"took"`
 		Answered *string `json:"answered"`
+		Was      *string `json:"was"`
 	} `json:"active"`
 }
 
-// parseModelSwitch reads and validates the file at path. The plugin rewrites
+// modelSwitchStateFile is the plugin's state.json: the switch sits under one key.
+type modelSwitchStateFile struct {
+	ModelSwitch *modelSwitchRecord `json:"modelSwitch"`
+}
+
+// handoffCompactionStateMaxBytes caps the state.json read: the file also holds
+// the plugin's growing rounds and kept data, 88 KB in a live session.
+const handoffCompactionStateMaxBytes = 4 << 20
+
+// parseModelSwitch reads and validates the file at path: model-switch.json
+// (legacy) is the record itself, state.json holds it under `modelSwitch`, an
+// absent or null key being no switch. The plugin rewrites
 // it in place, so a read that does not parse is read once more before the file
-// counts as broken. Active wins over pending when a file holds both.
-func parseModelSwitch(path string, read func(string) ([]byte, error)) modelSwitch {
+// counts as broken. A file holding both parts returns the active switch with the
+// pending ask beside it.
+func parseModelSwitch(path string, legacy bool, read func(string) ([]byte, error)) modelSwitch {
 	var record modelSwitchRecord
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -62,13 +80,24 @@ func parseModelSwitch(path string, read func(string) ([]byte, error)) modelSwitc
 		if err != nil {
 			return modelSwitch{err: fmt.Errorf("read: %w", err)}
 		}
-		if err = json.Unmarshal(raw, &record); err == nil {
+		if legacy {
+			err = json.Unmarshal(raw, &record)
+		} else {
+			var file modelSwitchStateFile
+			if err = json.Unmarshal(raw, &file); err == nil && file.ModelSwitch != nil {
+				record = *file.ModelSwitch
+			}
+		}
+		if err == nil {
 			break
 		}
 		err = fmt.Errorf("parse %q: %w", clipForWarn(strings.TrimSpace(string(raw))), err)
 	}
 	if err != nil {
 		return modelSwitch{err: err}
+	}
+	if p := record.Pending; p != nil && (p.Model == nil || *p.Model == "") {
+		return modelSwitch{err: errors.New("pending switch without a model")}
 	}
 	if a := record.Active; a != nil {
 		if a.Model == nil || *a.Model == "" || a.From == nil || *a.From == "" {
@@ -78,12 +107,18 @@ func parseModelSwitch(path string, read func(string) ([]byte, error)) modelSwitc
 		if a.Answered != nil {
 			out.answered = *a.Answered
 		}
+		if a.Was != nil {
+			out.was = *a.Was
+		}
+		if p := record.Pending; p != nil {
+			out.pendingModel = *p.Model
+			if p.From != nil {
+				out.pendingFrom = *p.From
+			}
+		}
 		return out
 	}
 	if p := record.Pending; p != nil {
-		if p.Model == nil || *p.Model == "" {
-			return modelSwitch{err: errors.New("pending switch without a model")}
-		}
 		out := modelSwitch{kind: modelSwitchPending, model: *p.Model}
 		if p.From != nil {
 			out.from = *p.From
@@ -101,7 +136,7 @@ func sessionModelSwitch(runtime Runtime, data input) modelSwitch {
 	if sessionID == "" {
 		return modelSwitch{}
 	}
-	path, err := paths.ForwardCompactionModelSwitchFile(runtime.Home, sessionID)
+	path, legacy, err := paths.HandoffCompactionStateFile(runtime.Home, sessionID)
 	if err != nil {
 		fmt.Fprintf(runtime.Warn, "statusline: model switch: %v (model shows Claude Code's)\n", err)
 		return modelSwitch{}
@@ -109,7 +144,9 @@ func sessionModelSwitch(runtime Runtime, data input) modelSwitch {
 	if path == "" {
 		return modelSwitch{}
 	}
-	state := parseModelSwitch(path, readCapped)
+	state := parseModelSwitch(path, legacy, func(path string) ([]byte, error) {
+		return readCapped(path, handoffCompactionStateMaxBytes)
+	})
 	if state.err != nil {
 		fmt.Fprintf(runtime.Warn, "statusline: model switch %s (model shows Claude Code's): %v\n", path, state.err)
 		return modelSwitch{}
@@ -138,30 +175,40 @@ func sameModelID(a, b string) bool {
 // counts only while Claude Code's id still names the switch's from (the user
 // picking another model voids it). An active switch that took shows the
 // answering model: its id, so the gauge and the window follow, or, in a file
-// without one, the switch's name alone. A pending switch (from absent or
-// Claude Code's model) and an active one not yet answered leave Claude Code's
-// model and append the target.
+// without one, the switch's name alone; a pending ask beside it (from absent or
+// Claude Code's model) appends its target. An active one not yet answered shows
+// the model that answered before it began (was) or else Claude Code's, and
+// appends its own target; the pending ask beside it waits unshown. A pending
+// switch alone (from absent or Claude Code's model) leaves Claude Code's model
+// and appends the target.
 func applyModelSwitch(data *input, state modelSwitch) {
 	if data.Model.ID == "" {
 		return
 	}
+	code := data.Model.ID
 	switch state.kind {
 	case modelSwitchActive:
-		if !sameModelID(data.Model.ID, state.from) {
+		if !sameModelID(code, state.from) {
 			return
 		}
 		if !state.took {
+			if state.was != "" {
+				data.Model.DisplayName = modelLabel(state.was)
+			}
 			data.switchTo = modelLabel(state.model)
 			return
 		}
 		if state.answered != "" {
 			data.Model.ID = state.answered
 			data.Model.DisplayName = modelLabel(state.answered)
-			return
+		} else {
+			data.Model.DisplayName = modelLabel(state.model)
 		}
-		data.Model.DisplayName = modelLabel(state.model)
+		if state.pendingModel != "" && (state.pendingFrom == "" || sameModelID(code, state.pendingFrom)) {
+			data.switchTo = modelLabel(state.pendingModel)
+		}
 	case modelSwitchPending:
-		if state.from == "" || sameModelID(data.Model.ID, state.from) {
+		if state.from == "" || sameModelID(code, state.from) {
 			data.switchTo = modelLabel(state.model)
 		}
 	}

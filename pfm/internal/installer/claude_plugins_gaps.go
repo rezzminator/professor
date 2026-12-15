@@ -137,7 +137,7 @@ func (target ClaudePluginTarget) retiredSuccessor(retiredPlugins map[string][]st
 func retiredListedGap(name, successor string) ClaudePluginGap {
 	return ClaudePluginGap{
 		Problem: "plugin " + name + " is retired (now " + successor + ") but " + pfmconfig.KeyClaudePlugins + " lists it",
-		Fix:     "replace " + name + " with " + successor + " in " + pfmconfig.KeyClaudePlugins + ", then " + ClaudePluginRepair,
+		Fix:     ClaudePluginRepair + ": it replaces " + name + " with " + successor + " in " + pfmconfig.KeyClaudePlugins,
 	}
 }
 

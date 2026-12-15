@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,8 +104,9 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 		{
 			name: "settings unreadable", installs: `{"version":2,"plugins":{}}`, ids: []string{"tinsel@professor"},
 			settingsDir: true,
-			want:        "doctor: claude_plugins could not look for retired plugins: read {store}/settings.json: is a directory\n",
-			failures:    1,
+			want: "doctor: claude_plugins could not look for retired plugins: read {store}/settings.json: is a directory\n" +
+				"doctor: claude_plugins could not look for renamed plugins' traces: read {store}/settings.json: is a directory\n",
+			failures: 2,
 		},
 		{name: "clean", installs: `{"version":2,"plugins":{}}`, ids: []string{"tinsel@professor"}},
 		{name: "nothing retired", installs: `{"plugins":`},
@@ -137,12 +139,94 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 			if testCase.sourceErr != "" {
 				build.FromCheckout, build.SourceRepoErr = true, errors.New(testCase.sourceErr)
 			}
-			printRetiredClaudePluginsDoctor(&stdout, home, nil, testCase.ids, build, tally)
+			printRetiredClaudePluginsDoctor(
+				&stdout, home, "", nil, retired.Lists{ClaudePluginsRemoved: testCase.ids}, build, true, tally,
+			)
 			want := fill.Replace(testCase.want)
 			if got := stdout.String(); got != want || tally.warnings != testCase.warnings ||
 				tally.failures != testCase.failures {
 				t.Fatalf("output %q, warnings %d, failures %d\nwant %q, %d, %d (record %s)",
 					got, tally.warnings, tally.failures, want, testCase.warnings, testCase.failures, file)
+			}
+		})
+	}
+}
+
+// TestPrintDefaultClaudePluginsDoctor: a default an explicit claude.plugins
+// lacks that this host was never offered is one warning naming pfm install
+// --yes; one removed after the offer prints nothing; an unreadable record is
+// one failure.
+func TestPrintDefaultClaudePluginsDoctor(t *testing.T) {
+	defaults := pfmconfig.DefaultClaudePlugins()
+	if len(defaults) == 0 {
+		t.Fatal("DefaultClaudePlugins is empty")
+	}
+	// god-speed is the default that joined after the offered record's baseline;
+	// the rest were on every host before it, so a host with no record was offered them.
+	const dropped = "god-speed"
+	var names []string
+	for _, plugin := range defaults {
+		if plugin.Name() != dropped {
+			names = append(names, plugin.Name())
+		}
+	}
+	godSpeedWarning := "doctor: claude_plugins default plugin " + dropped + " is missing from claude.plugins in {config} " +
+		"and was never offered to this host — run pfm install --yes: it adds it once; remove it from " +
+		"claude.plugins afterwards to opt out\n"
+	for _, tc := range []struct {
+		name, record, omitted, want string
+		listsUnread                 bool
+		warnings, failures          int
+	}{
+		{
+			name: "never offered",
+			want: "doctor: claude_plugins default plugin " + dropped + " is missing from claude.plugins in {config} " +
+				"and was never offered to this host — run pfm install --yes: it adds it once; remove it from " +
+				"claude.plugins afterwards to opt out\n",
+			warnings: 1,
+		},
+		{
+			name: "no record, a baseline default left out on purpose", omitted: "flights", want: godSpeedWarning, warnings: 1,
+		},
+		{name: "removed after the offer", record: `["` + dropped + `"]`},
+		{
+			name: "retired lists unread", listsUnread: true,
+			want: "doctor: claude_plugins did not look for new default plugins: the retired lists are unread\n",
+		},
+		{
+			name: "record unreadable", record: `{`,
+			want: "doctor: claude_plugins could not look for new default plugins: parse the offered default plugins " +
+				"{record}: unexpected end of JSON input\n",
+			failures: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			config := filepath.Join(home, "pfm.config.json")
+			record := filepath.Join(home, ".local", "state", "pfm", "offered-default-plugins.json")
+			listedNames := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == tc.omitted })
+			listed := `{"claude":{"plugins":["` + strings.Join(listedNames, `","`) + `"]}}`
+			if err := os.WriteFile(config, []byte(listed), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.record != "" {
+				if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(record, []byte(tc.record), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var stdout bytes.Buffer
+			tally := &doctorTally{}
+			lists := retired.Lists{
+				ClaudePlugins: map[string][]string{"handoff-compaction": {"forward-compaction@professor"}},
+			}
+			printDefaultClaudePluginsDoctor(&stdout, home, config, lists, !tc.listsUnread, tally)
+			want := strings.NewReplacer("{config}", config, "{record}", record).Replace(tc.want)
+			if got := stdout.String(); got != want || tally.warnings != tc.warnings || tally.failures != tc.failures {
+				t.Fatalf("output %q, warnings %d, failures %d\nwant %q, %d, %d (config %s)",
+					got, tally.warnings, tally.failures, want, tc.warnings, tc.failures, config)
 			}
 		})
 	}

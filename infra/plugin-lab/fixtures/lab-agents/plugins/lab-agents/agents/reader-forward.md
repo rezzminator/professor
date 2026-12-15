@@ -2,7 +2,7 @@
 name: reader-forward
 description: plugin-lab fixture agent; reads the files it is given, one per step
 model: sonnet
-tools: Read, mcp__forward-compaction__forward_compaction
+tools: Read, mcp__handoff-compaction__handoff_compaction
 ---
 
 # reader-forward

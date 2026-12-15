@@ -114,7 +114,7 @@ func sessionAutoEffort(runtime Runtime, data input) autoEffortState {
 	if err == nil {
 		state = parseAutoEffortState(
 			path,
-			readCapped,
+			readAutoEffortCapped,
 			keeperProbe(gather.NewProcFS(runtime.ProcRoot), gather.ProcessAlive),
 		)
 	}
@@ -268,10 +268,16 @@ func processGone(alive func(int) (bool, error), pid int) bool {
 	return err == nil && !live
 }
 
-// readCapped reads a regular file of at most autoEffortStateMaxBytes. It opens
+// readAutoEffortCapped is readCapped at autoEffortStateMaxBytes, the read the
+// auto-effort and keepwarm state files take.
+func readAutoEffortCapped(path string) ([]byte, error) {
+	return readCapped(path, autoEffortStateMaxBytes)
+}
+
+// readCapped reads a regular file of at most maxBytes. It opens
 // without blocking and refuses anything else, so a pipe at the path is an
 // error, never a render waiting on a writer.
-func readCapped(path string) ([]byte, error) {
+func readCapped(path string, maxBytes int) ([]byte, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
@@ -286,15 +292,15 @@ func readCapped(path string) ([]byte, error) {
 		}
 		return nil, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(file, autoEffortStateMaxBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(file, int64(maxBytes)+1))
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
 		return nil, err
 	}
-	if len(raw) > autoEffortStateMaxBytes {
-		return nil, fmt.Errorf("larger than %d bytes", autoEffortStateMaxBytes)
+	if len(raw) > maxBytes {
+		return nil, fmt.Errorf("larger than %d bytes", maxBytes)
 	}
 	return raw, nil
 }

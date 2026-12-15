@@ -84,6 +84,30 @@ func TestInstallArmsThePrePushGateInTheSourceClone(t *testing.T) {
 	}
 }
 
+// TestInstallArmsACloneWhoseOnlyHooksPathIsGlobal: a core.hooksPath in the
+// owner's global git config is not the owner pointing this clone elsewhere,
+// so install still arms the clone with its own .githooks.
+func TestInstallArmsACloneWhoseOnlyHooksPathIsGlobal(t *testing.T) {
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[core]\n\thooksPath = /global-hooks\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	clone := buildSourceCloneWithPrePushHook(t)
+	var stdout bytes.Buffer
+	installer := &engine{
+		options: Options{Home: t.TempDir(), SourceRepo: clone, Stdout: &stdout, ProcessRunner: prepushGit},
+		apply:   true,
+	}
+	if err := installer.writeUpdateMetadata(); err != nil {
+		t.Fatalf("writeUpdateMetadata() error = %v", err)
+	}
+	local := prepushGit.Must(t, clone, "config", "--local", "--get", "core.hooksPath")
+	if strings.TrimSpace(local) != ".githooks" {
+		t.Fatalf("repo-local core.hooksPath = %q, want .githooks\n%s", local, stdout.String())
+	}
+}
+
 // TestInstallPreviewNamesTheUnarmedGateAndWritesNothing pins the preview
 // boundary: without --apply, the arm step must still name the change (so a
 // dry run tells the adopter what install *would* do) but must write nothing

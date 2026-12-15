@@ -123,9 +123,13 @@ func (s *session) pumpOut() {
 // and the PTY hands a frame over in several reads (1 KB each on macOS): the screen stays as it was when
 // the update opened until it has ended, so a read never lands on a frame half drawn, the row a key is
 // then pressed on still an older one.
+// The emulator starts with the mode known and reset, so a program that asks first (DECRQM 2026, as Bubble
+// Tea and so the picker do) hears that the terminal keeps updates and brackets its frames: the emulator
+// knows no mode 2026 of its own, and to a "not recognized" Bubble Tea brackets none.
 // shortcut: an update its writer never ends holds the screen until the terminal closes, where a real
 // terminal gives up after a pause; end it on the wait door once a step meets one (Raw holds its bytes).
 func (s *session) followUpdates() {
+	_, _ = s.emu.WriteString(ansi.ResetModeSynchronizedOutput) // before the callbacks: nothing to show yet
 	follow := func(open bool) func(ansi.Mode) {
 		return func(mode ansi.Mode) {
 			if mode != ansi.ModeSynchronizedOutput {

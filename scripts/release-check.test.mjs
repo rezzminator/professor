@@ -819,6 +819,21 @@ describe("preflight S1, D1, T1", { concurrency: availableParallelism() }, () => 
       `missing SEAMS line:\n${r.out}`,
     );
   });
+  test("S1 a retired plugin's checkout folder pfm still detects stays nameable", async () => {
+    const f = await fixture();
+    const before = await commit(f.r0, { "plugins/oldp": "o\n" }, "the plugin before its rename");
+    await commit(f.r0, {
+      "plugins/oldp": null,
+      "templates/global/retired.json": '{"claudePlugins": {"newp": ["oldp@professor"]}}\n',
+      "docs/setup.md": "move plugins/oldp out of the clone\n",
+    }, "the plugin is renamed");
+    const r = await run(f.r0, "preflight", "--base", before, "--head", "HEAD");
+    assertClean(r, "preflight");
+    assert.ok(
+      r.out.split("\n").includes("SEAMS 0 removed paths, 0 removed roles swept, 1 deprecated paths kept live"),
+      `missing SEAMS line:\n${r.out}`,
+    );
+  });
   test("S1 a design doc's history section is no exemption", async () => {
     const r = await (await fixture()).check({ "docs/design/x/x.md": "## History\n\nold-agent was retired\n" });
     assertFail(r, "S1");

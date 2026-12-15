@@ -909,13 +909,15 @@ function notes(o) {
 
 // ---------------------------------------------------------------- preflight
 
+const RETIRED = "templates/global/retired.json";
+
 // Where a removed name may still stand: history, and the retired lists,
 // which name every removed command, agent and path on purpose.
 const SEAM_EXCLUDES = [
   "releases/",
   "CHANGELOG.md",
   ".professor/RR/",
-  "templates/global/retired.json",
+  RETIRED,
 ].map((p) => `:(top,exclude)${p}`);
 
 // shortcut: removed paths pfm still detects in adopters on purpose, so its
@@ -966,7 +968,16 @@ function seamRule(cwd, base, head, info) {
   const removed = [
     ...new Set(changes.flatMap((c) => (c.status === "D" ? [c.path] : c.status === "R" ? [c.oldPath] : []))),
   ].sort();
-  const paths = removed.filter((p) => !SEAM_DEPRECATED.has(p));
+  // A retired plugin's checkout folder stays nameable too: pfm finds it left
+  // in an adopter's clone and says how to move it (the retired lists'
+  // claudePlugins entries, `{name}@professor` -> plugins/{name}).
+  const retired = treeHas(cwd, head, RETIRED)
+    ? Object.values(JSON.parse(git(cwd, ["show", `${head}:${RETIRED}`])).claudePlugins ?? {})
+        .flat()
+        .filter((id) => id.endsWith("@professor"))
+        .map((id) => `plugins/${id.slice(0, -"@professor".length)}`)
+    : [];
+  const paths = removed.filter((p) => !SEAM_DEPRECATED.has(p) && !retired.includes(p));
   const kept = removed.length - paths.length;
   // A role moved into a listed plugin is renamed, not removed: its old name
   // stays live as the plugin's Codex/OpenCode twin (`p-n`), as the agent's own

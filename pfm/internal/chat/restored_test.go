@@ -14,10 +14,8 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
-	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/config"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -33,10 +31,11 @@ func TestOpenRestoredIDRejectsMissingSession(t *testing.T) {
 }
 
 func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
-	for _, history := range []string{"never-bound absent", "unanswered", "answered", "malformed", "protocol mismatch", "unsafe live owner", "unsafe old probe", "agent missing", "agent denied", "pane agent missing", "unknown legacy", "same address legacy", "same address never-bound", "same address live legacy", "same address older conversation", "same address live older conversation", "same address refused", "unlearned restore", "unrelated caller", "unnamed"} {
+	for _, history := range []string{"never-bound absent", "unanswered", "answered", "malformed", "protocol mismatch", "unsafe live owner", "unsafe old probe", "agent missing", "agent denied", "pane agent missing", "unknown legacy", "same address legacy", "same address never-bound", "same address live legacy", "same address older conversation", "same address live older conversation", "same address refused", "unlearned restore", "unrelated caller", "unnamed", "never prompted"} {
 		t.Run(history, func(t *testing.T) {
 			testjail.Fleet(t)
 			notices := make(chan string, 4)
+			titles := make(chan string, 4)
 			labels := make(chan string, 4)
 			tabLabels := make(chan string, 4)
 			socket := nativeChatSocket(t, func(req nativeChatRequest) (any, string) {
@@ -108,9 +107,11 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 					}
 					return map[string]any{"agent": map[string]any{"pane_id": "w9:p2", "name": "integration"}}, ""
 				case "notification.show":
-					var body string
+					var body, title string
 					_ = json.Unmarshal(req.Params["body"], &body)
+					_ = json.Unmarshal(req.Params["title"], &title)
 					notices <- body
+					titles <- title
 					return map[string]any{"type": "notification_show", "shown": false, "reason": "disabled"}, ""
 				default:
 					return nil, "unexpected_method"
@@ -167,7 +168,12 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 			if err := db.WriteSeatRun(seat.SeatID, run); err != nil {
 				t.Fatal(err)
 			}
+			// A chat opened and never prompted has no transcript anywhere: Claude Code
+			// writes none before the first turn.
 			path := filepath.Join(t.TempDir(), "session.jsonl")
+			if history == "never prompted" {
+				path = ""
+			}
 			body := `{"type":"user","origin":{"kind":"human"},"promptSource":"typed","message":{"content":"private prompt"}}` + "\n"
 			if history == "answered" {
 				body += `{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}` + "\n"
@@ -175,21 +181,23 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 			if history == "malformed" {
 				body += "{"
 			}
-			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			index, err := store.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := index.UpsertTranscript(
-				context.Background(),
-				store.Transcript{UUID: seat.SessionID, Path: path, CWD: runtime.Paths.Home},
-			); err != nil {
-				t.Fatal(err)
-			}
-			if err := index.Close(); err != nil {
-				t.Fatal(err)
+			if path != "" {
+				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				index, err := store.Open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := index.UpsertTranscript(
+					context.Background(),
+					store.Transcript{UUID: seat.SessionID, Path: path, CWD: runtime.Paths.Home},
+				); err != nil {
+					t.Fatal(err)
+				}
+				if err := index.Close(); err != nil {
+					t.Fatal(err)
+				}
 			}
 			t.Setenv("HERDR_ENV", "1")
 			t.Setenv("HERDR_SOCKET_PATH", socket)
@@ -292,6 +300,13 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 			// as a born tab is, after its project folder, its pane left unnamed.
 			if history == "unnamed" {
 				want := filepath.Base(runtime.Paths.Home)
+				// Its loss notification takes the same label: Herdr refuses an empty title.
+				if len(titles) != 1 {
+					t.Fatalf("loss notifications %d, want 1; stderr=%q", len(titles), stderr.String())
+				}
+				if title := <-titles; title != want {
+					t.Fatalf("unnamed loss notification title = %q, want %q", title, want)
+				}
 				if len(labels) != 0 || len(tabLabels) != 1 {
 					t.Fatalf("pane renames %d, tab renames %d, want only the tab named %q; stderr=%q",
 						len(labels), len(tabLabels), want, stderr.String())
@@ -331,24 +346,40 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 				!slices.Contains(recipe.Env, "HERDR_PANE_ID=w9:p2") {
 				t.Fatalf("lost recipe preferences: %+v", recipe)
 			}
-			if history == "unlearned restore" {
+			switch history {
+			case "unlearned restore":
 				if !slices.Equal(recipe.Args, run.Args) {
 					t.Fatalf("unlearned seat did not preserve birth recipe: %q", recipe.Args)
 				}
-			} else if !slices.Equal(
-				recipe.Args,
-				[]string{
-					"--model",
-					"fixture-model",
-					"--effort",
-					"high",
-					"--settings",
-					`{"env":{"FIXTURE":"yes"}}`,
-					"--resume",
-					seat.SessionID,
-				},
-			) {
-				t.Fatalf("resume argv=%q", recipe.Args)
+			case "never prompted":
+				// It starts again under its own session id, a resume refused by Claude Code.
+				want := []string{
+					"--model", "fixture-model", "--effort", "high", "--settings", `{"env":{"FIXTURE":"yes"}}`,
+					"--session-id", seat.SessionID,
+				}
+				if !slices.Equal(recipe.Args, want) {
+					t.Fatalf("never-prompted argv=%q, want %q", recipe.Args, want)
+				}
+				if current.LostNote != "" || len(notices) != 0 {
+					t.Fatalf("never-prompted loss note=%q notices=%d, want none; stderr=%q",
+						current.LostNote, len(notices), stderr.String())
+				}
+			default:
+				if !slices.Equal(
+					recipe.Args,
+					[]string{
+						"--model",
+						"fixture-model",
+						"--effort",
+						"high",
+						"--settings",
+						`{"env":{"FIXTURE":"yes"}}`,
+						"--resume",
+						seat.SessionID,
+					},
+				) {
+					t.Fatalf("resume argv=%q", recipe.Args)
+				}
 			}
 			switch history {
 			case "same address older conversation":
@@ -413,207 +444,6 @@ func TestRestoredOpenKeepsTmuxBirthEnvironmentWithoutPrompt(t *testing.T) {
 	)
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestResumeNativeRecipePreservesEachRegisteredEngine(t *testing.T) {
-	for _, tc := range []struct {
-		engine     pfmengine.ID
-		args, want []string
-	}{
-		{pfmengine.Codex, []string{"--model", "custom", "-c", "reasoning_effort=high", "resume", "old"}, []string{"--model", "custom", "-c", "reasoning_effort=high", "resume", "same-session"}},
-		{pfmengine.Codex, []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "resume", "old", "PRIVATE PROMPT"}, []string{"--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "resume", "same-session"}},
-		{pfmengine.Codex, []string{"--no-daemon", "--full-auto", "PRIVATE PROMPT"}, []string{"--no-daemon", "--full-auto", "resume", "same-session"}},
-		{pfmengine.OpenCode, []string{"--continue", "--session", "old", "/work/project"}, []string{"--session", "same-session", "/work/project"}},
-		{pfmengine.OpenCode, []string{"--model", "custom", "--session", "old", "/work/project"}, []string{"--model", "custom", "--session", "same-session", "/work/project"}},
-	} {
-		t.Run(string(tc.engine), func(t *testing.T) {
-			run, err := resumeNativeRun(
-				fleetdb.SeatRun{Binary: "custom", CWD: "/work/project", Args: tc.args, Env: []string{"ACCOUNT=3"}},
-				fleetdb.Seat{Engine: string(tc.engine), SessionID: "same-session"}, config.Config{}, io.Discard,
-			)
-			if err == nil {
-				run, err = resumeNativeRun(
-					run,
-					fleetdb.Seat{Engine: string(tc.engine), SessionID: "same-session"},
-					config.Config{}, io.Discard,
-				)
-			}
-			if err != nil || !slices.Equal(run.Args, tc.want) || !slices.Equal(run.Env, []string{"ACCOUNT=3"}) {
-				t.Fatalf("recipe=%+v err=%v want=%q", run, err, tc.want)
-			}
-		})
-	}
-}
-
-// A recorded recipe pfm cannot read costs only the unreadable words, never the
-// resume: the chat restores on its session with a warning naming the loss.
-func TestRestoredRecipeKeepsTheResumeOnABadRecord(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		engine     pfmengine.ID
-		args, want []string
-		warn       string
-		themeSync  bool
-	}{
-		{
-			"an unparsable Claude recipe resumes with default args", pfmengine.Claude,
-			[]string{"--model", "opus", "--settings"},
-			[]string{"--resume", "same-session"},
-			`pfm WARN: chat "keeper": restored recipe unparsable (--settings requires a value); resuming with default launch args` + "\n",
-			false,
-		},
-		{
-			"an unrefreshable theme pin resumes as recorded", pfmengine.Claude,
-			[]string{"--settings", "{"},
-			[]string{"--settings", "{", "--resume", "same-session"},
-			`pfm WARN: chat "keeper": restored recipe --settings: unexpected end of JSON input; ` +
-				"left to Claude as written\n" + `pfm WARN: chat "keeper": restored theme pin not refreshed ` +
-				`(refresh theme pin: parse settings: unexpected end of JSON input); ` +
-				"resuming with the recorded settings\n",
-			true,
-		},
-		{
-			"an ambiguous unregistered flag is dropped with its value", pfmengine.Codex,
-			[]string{"--mystery", "value", "--model", "custom", "resume", "old"},
-			[]string{"--model", "custom", "resume", "same-session"},
-			`pfm WARN: chat "keeper": restored recipe flag --mystery has an ambiguous value; dropped` + "\n",
-			false,
-		},
-		{
-			"a stripped flag missing its value strips alone", pfmengine.OpenCode,
-			[]string{"--model", "custom", "--session"},
-			[]string{"--model", "custom", "--session", "same-session", "/work/project"},
-			"",
-			false,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.themeSync {
-				home := t.TempDir()
-				t.Setenv(paths.EnvHome, home)
-				statePath := filepath.Join(home, ".local", "state", "pfm", "theme", "state.json")
-				if err := atomicfile.Write(statePath, []byte(`{"enabled":true}`), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			var stderr strings.Builder
-			run, err := resumeNativeRun(
-				fleetdb.SeatRun{Binary: "fixture", CWD: "/work/project", Args: tc.args},
-				fleetdb.Seat{Name: "keeper", Engine: string(tc.engine), SessionID: "same-session"},
-				config.Config{}, &stderr,
-			)
-			if err != nil || !slices.Equal(run.Args, tc.want) || stderr.String() != tc.warn {
-				t.Fatalf(
-					"args=%q err=%v stderr=%q; want args=%q stderr=%q",
-					run.Args,
-					err,
-					stderr.String(),
-					tc.want,
-					tc.warn,
-				)
-			}
-		})
-	}
-}
-
-func TestRestoredRecipeRechecksThemeSync(t *testing.T) {
-	for _, tc := range []struct {
-		name, state string
-		pinned      bool
-	}{
-		{"enabled", `{"enabled":true}`, false},
-		{"disabled", `{"enabled":false}`, true},
-		{"malformed", `{`, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv(paths.EnvHome, home)
-			statePath := filepath.Join(home, ".local", "state", "pfm", "theme", "state.json")
-			if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(statePath, []byte(tc.state), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			run, err := resumeNativeRun(
-				fleetdb.SeatRun{Binary: "fixture", Args: []string{
-					claudelaunch.SettingsFlag, `{"theme":"custom:launch-pin","counter":9007199254740993}`,
-				}},
-				fleetdb.Seat{Engine: string(pfmengine.Claude), SessionID: "same-session"}, config.Config{}, io.Discard,
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var settings map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(run.Args[1]), &settings); err != nil {
-				t.Fatal(err)
-			}
-			if _, pinned := settings["theme"]; pinned != tc.pinned {
-				t.Fatalf("restored theme pin=%t, want %t: %s", pinned, tc.pinned, run.Args[1])
-			}
-			if string(settings["counter"]) != "9007199254740993" ||
-				!slices.Equal(run.Args[2:], []string{"--resume", "same-session"}) {
-				t.Fatalf("non-theme recipe changed: %q", run.Args)
-			}
-		})
-	}
-}
-
-func TestRestoredRecipeNeverResendsPromptAfterBooleanFlags(t *testing.T) {
-	run, err := resumeNativeRun(
-		fleetdb.SeatRun{
-			Binary: "fixture",
-			Args: []string{
-				"--allow-dangerously-skip-permissions",
-				"--dangerously-skip-permissions",
-				"PRIVATE PROMPT",
-				"--settings",
-				"{}",
-			},
-		},
-		fleetdb.Seat{Engine: string(pfmengine.Claude), SessionID: "same-session"}, config.Config{}, io.Discard,
-	)
-	want := []string{
-		"--allow-dangerously-skip-permissions",
-		"--dangerously-skip-permissions",
-		"--settings",
-		"{}",
-		"--resume",
-		"same-session",
-	}
-	if err != nil || !slices.Equal(run.Args, want) {
-		t.Fatalf("recovery argv=%q err=%v want=%q", run.Args, err, want)
-	}
-}
-
-// A restored auto-mode chat keeps --permission-mode and its value.
-func TestRestoredRecipeKeepsAutoPermissionMode(t *testing.T) {
-	run, err := resumeNativeRun(
-		fleetdb.SeatRun{
-			Binary: "fixture",
-			Args: []string{
-				"--allow-dangerously-skip-permissions",
-				"--permission-mode",
-				"auto",
-				"PRIVATE PROMPT",
-				"--settings",
-				"{}",
-			},
-		},
-		fleetdb.Seat{Engine: string(pfmengine.Claude), SessionID: "same-session"}, config.Config{}, io.Discard,
-	)
-	want := []string{
-		"--allow-dangerously-skip-permissions",
-		"--permission-mode",
-		"auto",
-		"--settings",
-		"{}",
-		"--resume",
-		"same-session",
-	}
-	if err != nil || !slices.Equal(run.Args, want) {
-		t.Fatalf("restored argv=%q err=%v want=%q", run.Args, err, want)
 	}
 }
 
@@ -934,31 +764,5 @@ func TestResumeTailRefusesAChatAnotherLiveProcessHolds(t *testing.T) {
 				t.Fatalf("resumeTail() stderr = %q, want %q…%q", warned, test.warn, tail)
 			}
 		})
-	}
-}
-
-// The restored Claude tail is the launch door's own session wording, not a
-// second spelling: birth identity words are stripped, then SessionArgs names the id.
-func TestRestoredClaudeTailIsTheLaunchSessionWording(t *testing.T) {
-	run, err := resumeNativeRun(
-		fleetdb.SeatRun{Binary: "fixture", Args: []string{
-			"--model", "opus", "--session-id", "birth-id", "--resume", "old-id", "--fork-session",
-		}},
-		fleetdb.Seat{Engine: string(pfmengine.Claude), SessionID: "same-session"}, config.Config{}, io.Discard,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := claudelaunch.SessionArgs("", "same-session", false)
-	if len(run.Args) < len(want) || !slices.Equal(run.Args[len(run.Args)-len(want):], want) {
-		t.Fatalf("restored tail = %q, want suffix %q", run.Args, want)
-	}
-	for _, gone := range []string{"birth-id", "old-id", "--fork-session"} {
-		if slices.Contains(run.Args, gone) {
-			t.Fatalf("birth identity %q survived: %q", gone, run.Args)
-		}
-	}
-	if !slices.Contains(run.Args, "opus") {
-		t.Fatalf("birth setting lost: %q", run.Args)
 	}
 }

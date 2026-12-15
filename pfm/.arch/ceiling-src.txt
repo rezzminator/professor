@@ -43,7 +43,7 @@ internal/chat/list.go 268
 internal/chat/loss_note.go 263
 internal/chat/open.go 576
 internal/chat/open_herdr.go 716
-internal/chat/restored.go 634
+internal/chat/restored.go 514
 internal/chat/status_pane.go 355
 internal/chat/target.go 661
 internal/chat/workbench_name.go 250

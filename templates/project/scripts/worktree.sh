@@ -468,9 +468,51 @@ land_status() {
   git -C "$1" status --porcelain --untracked-files=all --ignore-submodules=none -- . "${@:2}"
 }
 
+# gitlink_rows <worktree>: one `<pin> <path>` line per submodule whose checkout differs from its
+# gitlink at HEAD (the full pin sha; ignore = dirty overridden); a submodule never populated has no row.
+gitlink_rows() {
+  local rows meta path
+  rows="$(git -C "$1" -c core.quotePath=false diff-index --raw --no-abbrev --ignore-submodules=none HEAD)" || return 1
+  while IFS=$'\t' read -r meta path; do
+    [[ "$meta" == ':160000 160000 '* ]] || continue
+    meta="${meta#:160000 160000 }"; printf '%s %s\n' "${meta%% *}" "$path"
+  done <<< "$rows"
+}
+
+# pin_guard <worktree> <branch>: refuse in one stderr line when a submodule's checkout is behind its
+# pin at HEAD, since staging it would roll the pin back. A checkout ahead of or diverged from its pin
+# is the pipeline's own work and passes; an ancestry check that cannot run refuses.
+pin_guard() {
+  local wt="$1" branch="$2" rows pin path sha rc
+  if ! rows="$(gitlink_rows "$wt")"; then
+    echo "Error: could not compare the submodule checkouts in $wt with their pins on $branch; nothing landed" >&2; return 1
+  fi
+  while read -r pin path <&3; do
+    [ -n "$pin" ] || continue
+    if [ ! -e "$wt/$path/.git" ] || ! sha="$(git -C "$wt/$path" rev-parse -q --verify HEAD)"; then
+      echo "Error: could not read the checkout of $path in $wt; nothing landed" >&2; return 1
+    fi
+    [ "$sha" != "$pin" ] || continue
+    rc=0; git -C "$wt/$path" merge-base --is-ancestor "$sha" "$pin" 2>/dev/null || rc=$?
+    # A merge fetches nothing into the worktree's copy, so the pin may be missing there: ask the
+    # main checkout's clone.
+    if (( rc > 1 )) && [ -e "$ROOT/$path/.git" ]; then
+      rc=0; git -C "$ROOT/$path" merge-base --is-ancestor "$sha" "$pin" 2>/dev/null || rc=$?
+    fi
+    case "$rc" in
+      0) echo "Error: $path is checked out at ${sha:0:12}, behind its pin ${pin:0:12} on $branch; committing it would roll the pin back — run git -C $wt submodule update -- $path; nothing landed" >&2
+         return 1 ;;
+      1) ;;
+      *) echo "Error: could not tell whether $path at ${sha:0:12} is behind its pin ${pin:0:12} on $branch (object missing?); nothing landed" >&2
+         return 1 ;;
+    esac
+  done 3<<< "$rows"
+}
+
 # Land a pipeline: commit its leftover work when -m names a message, fast-forward BASE_BRANCH in the
 # main checkout to its branch, then remove the worktree and delete the branch. Anything but a
-# fast-forward is refused, the branch keeping its commits: `sync` brings it up to BASE_BRANCH.
+# fast-forward is refused, the branch keeping its commits: `sync` brings it up to BASE_BRANCH. A
+# submodule checkout behind its pin is refused before anything is staged (pin_guard).
 cmd_land() {
   local pipeline="$1"
   shift
@@ -513,6 +555,7 @@ cmd_land() {
     if [[ -z "$msg" ]]; then
       echo "Error: $worktree_dir has uncommitted changes; pass -m <message> to commit them; nothing landed" >&2; return 1
     fi
+    pin_guard "$worktree_dir" "$branch" || return 1
     if ! git -C "$worktree_dir" add -A -- . "${stage_excludes[@]+"${stage_excludes[@]}"}"; then
       echo "Error: could not stage the changes in $worktree_dir; nothing landed" >&2; return 1
     fi
@@ -567,14 +610,34 @@ sync_unstash() {
   [ -n "$ref" ] && git -C "$1" stash pop -q "$ref" >&2
 }
 
+# follow_pins <worktree> <pre-merge commit>: a merge moves a gitlink, never its checkout. Bring each
+# submodule still clean at its pre-merge pin to the merged one; a submodule with commits or edits of
+# its own stays as it is. Prints the submodules left behind their pin, comma-separated, or nothing.
+follow_pins() {
+  local wt="$1" pre="$2" rows pin path sha st lagging=""
+  if ! rows="$(gitlink_rows "$wt")"; then echo "the submodule checkouts (unreadable)"; return 0; fi
+  while read -r pin path <&3; do
+    [[ -n "$pin" && -e "$wt/$path/.git" ]] || continue
+    sha="$(git -C "$wt/$path" rev-parse -q --verify HEAD)" || continue
+    [ "$sha" = "$(git -C "$wt" rev-parse -q --verify "$pre:$path")" ] || continue
+    if ! st="$(git -C "$wt/$path" status --porcelain --untracked-files=all)"; then
+      lagging+=", $path (status unreadable)"; continue
+    fi
+    [ -z "$st" ] || continue
+    git -C "$wt" submodule --quiet update --recursive -- "$path" >&2 || lagging+=", $path at ${sha:0:12} behind its pin ${pin:0:12}"
+  done 3<<< "$rows"
+  printf '%s' "${lagging#, }"
+}
+
 # Sync a pipeline: merge BASE_BRANCH into its branch, never a rebase, its uncommitted and untracked
-# work stashed around the merge and the env files create provisioned left in place. A conflict aborts
-# the merge and restores the work, the branch unchanged.
+# work stashed around the merge, the env files create provisioned left in place and each clean
+# submodule brought to its merged pin. A conflict aborts the merge and restores the work, the branch
+# unchanged.
 cmd_sync() {
   local pipeline="$1"
   local branch="pipeline/${pipeline}"
   local worktree_dir="${ROOT}/.worktrees/${pipeline}"
-  local top head n status path old stash="" conflicts
+  local top head n status path old pre lagging stash="" conflicts
   if [ ! -d "$worktree_dir" ] || ! top="$(git -C "$worktree_dir" rev-parse --show-toplevel 2>/dev/null)" \
     || [ "$top" != "$(cd "$worktree_dir" && pwd -P)" ]; then
     echo "Error: no worktree at $worktree_dir; nothing synced" >&2; return 1
@@ -590,6 +653,9 @@ cmd_sync() {
   fi
   if [ "$n" -eq 0 ]; then
     echo "$branch is current with $BASE_BRANCH"; return 0
+  fi
+  if ! pre="$(git -C "$worktree_dir" rev-parse -q --verify HEAD)"; then
+    echo "Error: could not read the tip of $branch; nothing synced" >&2; return 1
   fi
   provisioned_env_paths
   local -a provisioned=() stash_excludes=()
@@ -635,8 +701,13 @@ cmd_sync() {
     echo "Error: merging $BASE_BRANCH into $branch: $conflicts; $branch unchanged; nothing synced" >&2
     return 1
   fi
+  lagging="$(follow_pins "$worktree_dir" "$pre")"
   if [ -n "$stash" ] && ! sync_unstash "$worktree_dir" "$stash"; then
-    echo "Error: $branch synced with $BASE_BRANCH ($n commits), but restoring the stashed work conflicted: it stays in $SYNC_STASH, markers left in $worktree_dir" >&2
+    echo "Error: $branch synced with $BASE_BRANCH ($n commits), but restoring the stashed work conflicted: it stays in $SYNC_STASH, markers left in $worktree_dir${lagging:+; behind their pin: $lagging}" >&2
+    return 1
+  fi
+  if [ -n "$lagging" ]; then
+    echo "Error: $branch synced with $BASE_BRANCH ($n commits), but not every submodule followed its pin: $lagging (see git above) — run git -C $worktree_dir submodule update" >&2
     return 1
   fi
   echo "Synced $branch with $BASE_BRANCH: $n commits"

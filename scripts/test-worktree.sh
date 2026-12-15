@@ -406,6 +406,41 @@ invoke land locked-land
 if [[ "$rc" -eq 0 && "$(fgit "$repo" rev-parse main)" == "$tip" && -d "$w" && "$out" == *"Worktree kept (locked): $w — post-merge gate running"* ]] && has_branch locked-land && ! grep -qx 'free locked-land' "$trace"; then
   ok 'land: a locked worktree lands and is kept with its branch, its lock reason reported'
 else bad 'land: a locked worktree lands and is kept with its branch, its lock reason reported' "rc=$rc; out=$out"; fi
+# main moves the submodule's pin forward (v2 descends from the old pin) while the pipelines lag-land
+# and follow-sync still hold checkouts at the old pin.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+submodule_repo
+for p in lag-land follow-sync; do invoke create "$p"; [[ "$rc" -eq 0 ]] || { echo "test-worktree: setup failure: create $p: $out" >&2; exit 2; }; done
+sub="$T/sub $seq"; pinned="$(sgit "$repo/vendor" rev-parse HEAD)" || exit 2
+printf 'v2\n' > "$sub/lib.txt" && sgit "$sub" commit -q -am v2 && sgit "$repo/vendor" pull -q --ff-only && sgit "$repo" commit -q -am 'bump vendor' || exit 2
+moved_pin="$(sgit "$repo/vendor" rev-parse HEAD)" && base="$(sgit "$repo" rev-parse main)" || exit 2
+w="$repo/.worktrees/lag-land"
+sgit "$w" merge -q --ff-only main && printf 'lag\n' > "$w/work.txt" || exit 2
+invoke land lag-land -m 'leftover'
+if [[ "$rc" -ne 0 && "$out" == "Error: vendor is checked out at ${pinned:0:12}, behind its pin ${moved_pin:0:12} on pipeline/lag-land; committing it would roll the pin back — run git -C $w submodule update -- vendor; nothing landed" && "$(sgit "$repo" rev-parse main)" == "$base" && "$(sgit "$repo" rev-parse pipeline/lag-land)" == "$base" && -f "$w/work.txt" && -z "$(sgit "$w" diff --cached --name-only)" ]]; then
+  ok 'land: -m with a submodule checkout behind its pin refuses in one line, staging, committing and landing nothing'
+else bad 'land: -m with a submodule checkout behind its pin refuses in one line, staging, committing and landing nothing' "rc=$rc; out=$out"; fi
+w="$repo/.worktrees/follow-sync"
+invoke sync follow-sync
+if [[ "$rc" -eq 0 && "$out" == *'Synced pipeline/follow-sync with main: 1 commits' && "$(sgit "$w/vendor" rev-parse HEAD)" == "$moved_pin" && -z "$(sgit "$w" status --porcelain --untracked-files=no --ignore-submodules=none)" ]]; then
+  ok 'sync: a clean submodule checkout at the old pin follows the merged pin'
+else bad 'sync: a clean submodule checkout at the old pin follows the merged pin' "rc=$rc; out=$out; vendor at $(sgit "$w/vendor" rev-parse HEAD 2>&1)"; fi
+# The pipeline's own submodule commit, ahead of its pin and on the remote, so removal keeps nothing.
+printf 'v3\n' > "$w/vendor/lib.txt" && sgit "$w/vendor" commit -q -am v3 && sgit "$w/vendor" push -q origin HEAD:refs/heads/ahead && printf 'ahead\n' > "$w/work.txt" || exit 2
+ahead="$(sgit "$w/vendor" rev-parse HEAD)" || exit 2
+invoke land follow-sync -m 'ahead'
+if [[ "$rc" -eq 0 && "$(sgit "$repo" rev-parse main:vendor)" == "$ahead" && "$(sgit "$repo" log -1 --format=%s main)" == ahead && ! -d "$w" ]]; then
+  ok 'land: -m with a submodule checkout ahead of its pin commits the moved pin and lands'
+else bad 'land: -m with a submodule checkout ahead of its pin commits the moved pin and lands' "rc=$rc; out=$out"; fi
+invoke create ghost-land
+w="$repo/.worktrees/ghost-land"; ghost=0123456789abcdef0123456789abcdef01234567
+[[ "$rc" -eq 0 ]] && sgit "$w" update-index --cacheinfo "160000,$ghost,vendor" && sgit "$w" commit -q -m ghost && printf 'ghost\n' > "$w/work.txt" || exit 2
+base="$(sgit "$repo" rev-parse main)" && tip="$(sgit "$w" rev-parse HEAD)" || exit 2
+invoke land ghost-land -m 'ghost'
+if [[ "$rc" -ne 0 && "$out" == "Error: could not tell whether vendor at ${ahead:0:12} is behind its pin ${ghost:0:12} on pipeline/ghost-land (object missing?); nothing landed" && "$(sgit "$repo" rev-parse main)" == "$base" && "$(sgit "$w" rev-parse HEAD)" == "$tip" ]]; then
+  ok 'land: -m with a pin the submodule cannot resolve refuses, an ancestry check that cannot run never passing'
+else bad 'land: -m with a pin the submodule cannot resolve refuses, an ancestry check that cannot run never passing' "rc=$rc; out=$out"; fi
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 # The fixed interface: the header and the case dispatch name one verb set (git-guard keys on it).
 source "$SOURCE_ROOT/scripts/worktree-verbs.sh"
 worktree_verbs_agree "$SUT"; agree=$?

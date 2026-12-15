@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # This repo's own worktree script: create populates every plugin (from the main checkout's copy when
 # the plugin's remote lacks the gitlink, a WARN either way it falls back), land only fast-forwards
-# develop, remove keeps plugin work.
+# develop and never commits a plugin checkout behind its pin, sync brings a clean plugin to the merged
+# pin, remove keeps plugin work.
 set -uo pipefail
 SOURCE_ROOT="${SOURCE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 SUT="${1:-$SOURCE_ROOT/.claude/scripts/worktree.sh}"
@@ -113,6 +114,39 @@ invoke remove unpushed --discard
 if [[ "$rc" -eq 2 && -d "$w" && "$out" == 'Error: unknown removal option: --discard (discarding is gitter'"'"'s); nothing removed' ]]; then
   ok 'remove: --discard is refused, discarding stays gitter'"'"'s'
 else bad 'remove: --discard is refused, discarding stays gitter'"'"'s' "rc=$rc; out=$out"; fi
+
+# develop moves the plugin's pin forward (v3 descends from the old pin, both on its remote) while the
+# flights lag and follow still hold checkouts at the old pin.
+for f in lag follow; do invoke create "$f"; [[ "$rc" -eq 0 ]] || { echo "test-worktree-local: setup failure: create $f: $out" >&2; exit 2; }; done
+pinned="$(g "$repo/plugins/p" rev-parse HEAD)" || exit 2
+printf 'v3\n' > "$repo/plugins/p/lib.txt" && g "$repo/plugins/p" commit -q -am v3 && g "$repo/plugins/p" push -q origin HEAD:refs/heads/next && g "$repo" commit -q -am 'bump p v3' || exit 2
+moved_pin="$(g "$repo/plugins/p" rev-parse HEAD)" && before="$(g "$repo" rev-parse develop)" || exit 2
+w="$repo/.worktrees/lag"
+g "$w" merge -q --ff-only develop && printf 'lag\n' > "$w/work.txt" || exit 2
+invoke land lag -m 'leftover'
+if [[ "$rc" -ne 0 && "$out" == "Error: plugins/p is checked out at ${pinned:0:12}, behind its pin ${moved_pin:0:12} on flight/lag; committing it would roll the pin back — run git -C $w submodule update -- plugins/p; nothing landed" && "$(g "$repo" rev-parse develop)" == "$before" && "$(g "$repo" rev-parse flight/lag)" == "$before" && -f "$w/work.txt" && -z "$(g "$w" diff --cached --name-only)" ]]; then
+  ok 'land: -m with a plugin checkout behind its pin refuses in one line, staging, committing and landing nothing'
+else bad 'land: -m with a plugin checkout behind its pin refuses in one line, staging, committing and landing nothing' "rc=$rc; out=$out"; fi
+w="$repo/.worktrees/follow"
+invoke sync follow
+if [[ "$rc" -eq 0 && "$out" == *'Synced flight/follow with develop: 1 commits' && "$(g "$w/plugins/p" rev-parse HEAD)" == "$moved_pin" && -z "$(g "$w" status --porcelain --ignore-submodules=none)" ]]; then
+  ok 'sync: a clean plugin checkout at the old pin follows the merged pin'
+else bad 'sync: a clean plugin checkout at the old pin follows the merged pin' "rc=$rc; out=$out; plugin at $(g "$w/plugins/p" rev-parse HEAD 2>&1)"; fi
+# The flight's own plugin commit, ahead of its pin and on the remote, so removal keeps nothing.
+printf 'v4\n' > "$w/plugins/p/lib.txt" && g "$w/plugins/p" commit -q -am v4 && g "$w/plugins/p" push -q origin HEAD:refs/heads/ahead && printf 'ahead\n' > "$w/work.txt" || exit 2
+ahead="$(g "$w/plugins/p" rev-parse HEAD)" || exit 2
+invoke land follow -m 'ahead'
+if [[ "$rc" -eq 0 && "$(g "$repo" rev-parse develop:plugins/p)" == "$ahead" && "$(g "$repo" log -1 --format=%s develop)" == ahead && ! -d "$w" ]]; then
+  ok 'land: -m with a plugin checkout ahead of its pin commits the moved pin and lands'
+else bad 'land: -m with a plugin checkout ahead of its pin commits the moved pin and lands' "rc=$rc; out=$out"; fi
+invoke create ghost
+w="$repo/.worktrees/ghost"; ghost=0123456789abcdef0123456789abcdef01234567
+[[ "$rc" -eq 0 ]] && g "$w" update-index --cacheinfo "160000,$ghost,plugins/p" && g "$w" commit -q -m ghost && printf 'ghost\n' > "$w/work.txt" || exit 2
+before="$(g "$repo" rev-parse develop)" && tip="$(g "$w" rev-parse HEAD)" || exit 2
+invoke land ghost -m 'ghost'
+if [[ "$rc" -ne 0 && "$out" == "Error: could not tell whether plugins/p at ${ahead:0:12} is behind its pin ${ghost:0:12} on flight/ghost (object missing?); nothing landed" && "$(g "$repo" rev-parse develop)" == "$before" && "$(g "$w" rev-parse HEAD)" == "$tip" ]]; then
+  ok 'land: -m with a pin the plugin cannot resolve refuses, an ancestry check that cannot run never passing'
+else bad 'land: -m with a pin the plugin cannot resolve refuses, an ancestry check that cannot run never passing' "rc=$rc; out=$out"; fi
 # The fixed interface: the header and the case dispatch name one verb set (git-guard keys on it).
 source "$SOURCE_ROOT/scripts/worktree-verbs.sh"
 worktree_verbs_agree "$SUT"; agree=$?

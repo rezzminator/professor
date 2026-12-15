@@ -21,17 +21,20 @@ func loadRetiredLists(stdout io.Writer, home string) (retired.Lists, int) {
 }
 
 // printRetiredClaudePluginsDoctor warns once per plugin the retired lists
-// retire (ids, retired.Lists ClaudePluginsRetired) that still leaves a trace in the Claude store
+// retire (lists.ClaudePluginsRetired) that still leaves a trace in the Claude store
 // of home or one of dirs (installer.RetiredClaudePluginGaps), naming each and
 // pfm install as the repair, or one build still plans, which install keeps; a
 // record it cannot read is one failure. An unread marketplace list judges by
 // claude.plugins alone, and each gap's repair names that list first: install
 // removes no retired plugin while it is unread; the claude_plugins check fails it.
+// Then it warns once per trace a renamed plugin's user still carries
+// (installer.PluginRenameGaps, pfm.config.json at configPath among them).
 func printRetiredClaudePluginsDoctor(
-	stdout io.Writer, home string, dirs, ids []string, build installer.ClaudePluginBuild, tally *doctorTally,
+	stdout io.Writer, home, configPath string, dirs []string, lists retired.Lists, build installer.ClaudePluginBuild,
+	tally *doctorTally,
 ) {
 	build, marketErr := build.WithMarketplacePlugins()
-	gaps, err := installer.RetiredClaudePluginGaps(home, dirs, ids, build)
+	gaps, err := installer.RetiredClaudePluginGaps(home, dirs, lists.ClaudePluginsRetired(), build)
 	if err != nil {
 		tally.fail()
 		fmt.Fprintf(stdout, "doctor: claude_plugins could not look for retired plugins: %v\n", err)
@@ -43,4 +46,10 @@ func printRetiredClaudePluginsDoctor(
 		}
 	}
 	printClaudePluginGaps(stdout, gaps, tally, func(installer.ClaudePluginGap) bool { return false })
+	renameGaps, err := installer.PluginRenameGaps(home, build.SourceRepo, configPath, dirs, lists.ClaudePlugins)
+	if err != nil {
+		tally.fail()
+		fmt.Fprintf(stdout, "doctor: claude_plugins could not look for renamed plugins' traces: %v\n", err)
+	}
+	printClaudePluginGaps(stdout, renameGaps, tally, func(installer.ClaudePluginGap) bool { return false })
 }

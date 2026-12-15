@@ -8,6 +8,7 @@
 // claude_statusline.go: claude.statusLine, the command a launch's status line runs instead of pfm's own.
 // scope_unread.go: the keys a file sets that its scope never reads, retired or machine-only.
 // runtime_reload.go: Runtime.Reload, the machine file read again for a long-lived process.
+// plugin_rename.go: a renamed plugin's claude.plugins entries and variables, rewritten in the machine file by install.
 package config
 
 import (

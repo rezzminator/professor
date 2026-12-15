@@ -20,6 +20,19 @@
       "keywords": ["claude-code", "compaction", "context-window", "handoff", "function-hooks", "professor"]
     },
     {
+      "name": "forward-compaction",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/rezzminator/handoff-compaction.git",
+        "path": "./plugins/forward-compaction",
+        "ref": "main"
+      },
+      "description": "Renamed handoff-compaction: this entry only moves an install of forward-compaction to handoff-compaction@professor at the next session start, then removes itself.",
+      "homepage": "https://github.com/rezzminator/handoff-compaction",
+      "license": "MIT",
+      "keywords": ["claude-code", "compaction", "professor"]
+    },
+    {
       "name": "cache-live-control",
       "source": {
         "source": "git-subdir",

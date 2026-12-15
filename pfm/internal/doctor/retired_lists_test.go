@@ -103,8 +103,9 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 		{
 			name: "settings unreadable", installs: `{"version":2,"plugins":{}}`, ids: []string{"tinsel@professor"},
 			settingsDir: true,
-			want:        "doctor: claude_plugins could not look for retired plugins: read {store}/settings.json: is a directory\n",
-			failures:    1,
+			want: "doctor: claude_plugins could not look for retired plugins: read {store}/settings.json: is a directory\n" +
+				"doctor: claude_plugins could not look for renamed plugins' traces: read {store}/settings.json: is a directory\n",
+			failures: 2,
 		},
 		{name: "clean", installs: `{"version":2,"plugins":{}}`, ids: []string{"tinsel@professor"}},
 		{name: "nothing retired", installs: `{"plugins":`},
@@ -137,7 +138,9 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 			if testCase.sourceErr != "" {
 				build.FromCheckout, build.SourceRepoErr = true, errors.New(testCase.sourceErr)
 			}
-			printRetiredClaudePluginsDoctor(&stdout, home, nil, testCase.ids, build, tally)
+			printRetiredClaudePluginsDoctor(
+				&stdout, home, "", nil, retired.Lists{ClaudePluginsRemoved: testCase.ids}, build, tally,
+			)
 			want := fill.Replace(testCase.want)
 			if got := stdout.String(); got != want || tally.warnings != testCase.warnings ||
 				tally.failures != testCase.failures {

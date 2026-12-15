@@ -2,6 +2,7 @@
 // index.mjs is the fetch handler that binds UPSERT_SQL with the row.
 
 import marketplace from "../../../.claude-plugin/marketplace.json" with { type: "json" };
+import retired from "../../../templates/global/retired.json" with { type: "json" };
 
 export const MAX_BODY_BYTES = 4096;
 export const MAX_PLUGINS = 32;
@@ -15,6 +16,17 @@ const COUNTRY = /^[A-Z][A-Z0-9]$/;
 // PRODUCTS is pfm and every plugin the marketplace lists: a plugin added there
 // is counted after the next deploy, with no edit here.
 export const PRODUCTS = ["pfm", ...marketplace.plugins.map((plugin) => plugin.name)];
+// RENAMED maps each Professor plugin the retired lists file under a successor
+// to that successor: an old copy still pinging under its old name is counted
+// as the plugin it became, never refused.
+export const RENAMED = Object.fromEntries(
+  Object.entries(retired.claudePlugins)
+    .filter(([successor]) => successor !== "(none)")
+    .flatMap(([successor, ids]) =>
+      ids.filter((id) => id.endsWith("@professor")).map((id) => [id.slice(0, -"@professor".length), successor]))
+    .filter(([name, successor]) => name !== successor),
+);
+const renamed = (name) => (typeof name === "string" && Object.hasOwn(RENAMED, name) ? RENAMED[name] : name);
 const OSES = ["darwin", "linux", "windows", "freebsd"];
 const EVENTS = ["install", "daily"];
 const FIELDS = ["id", "product", "version", "os", "arch", "plugins", "event"];
@@ -57,7 +69,9 @@ export function validatePing(text) {
   for (const key of Object.keys(body)) {
     if (!FIELDS.includes(key)) return { error: `unknown field ${JSON.stringify(key).slice(0, 48)}` };
   }
-  const { id, product, version, os, arch, plugins, event } = body;
+  const { id, version, os, arch, event } = body;
+  const product = renamed(body.product);
+  let plugins = body.plugins;
   if (typeof id !== "string" || !ID.test(id)) return { error: "id must be a lowercase UUIDv4" };
   if (!PRODUCTS.includes(product)) return { error: "product must be pfm or a Professor marketplace plugin" };
   if (typeof version !== "string" || !VERSION.test(version)) {
@@ -72,6 +86,7 @@ export function validatePing(text) {
       return { error: "plugins holds a name outside ^[a-z0-9][a-z0-9-]{0,39}$" };
     }
   }
+  plugins = plugins.map(renamed);
   if (product !== "pfm" && plugins.length !== 0) return { error: "plugins must be [] for every product but pfm" };
   if (!EVENTS.includes(event)) return { error: "event must be install or daily" };
   return { ping: { id, product, version, os, arch, plugins, event } };

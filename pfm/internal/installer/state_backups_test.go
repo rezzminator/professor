@@ -61,6 +61,14 @@ func TestExpireStateBackups(t *testing.T) {
 		{"archived store entry stamped yesterday keeps its old mtime", "retired-store-entries/.claude.json" +
 			".pre-professor-" + stamp(young) + ".1", "", old, young, false},
 		{"retired command backup", "retired-commands/cc-ls.pre-professor-" + stamp(old), "", old, old, true},
+		{
+			"renamed plugin config backup",
+			"config-backups/pfm.config.json.pre-professor-" + stamp(old),
+			"",
+			young,
+			old,
+			true,
+		},
 		{"doctor stale backup past its window is kept", "stale-backup/" + stamp(old), ".zshrc", young, old, false},
 		{"doctor stale backup inside its window", "stale-backup/" + stamp(young) + ".1", ".zshrc", old, young, false},
 		{

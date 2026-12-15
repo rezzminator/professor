@@ -14,7 +14,8 @@ import (
 )
 
 // retirePluginLogDirs removes {root}/{name} for each bare name of ids and each
-// plugin log folder (retiredPluginLogFolders).
+// plugin log folder (retiredPluginLogFolders); a renamed plugin's folder
+// merges into its successor's beside it instead (mergeRenamedDir).
 func (installer *engine) retirePluginLogDirs(dirs, ids []string) error {
 	folders, kept, err := retiredPluginLogFolders(installer.options.Home, installer.managedRoot, dirs, ids)
 	var failed error
@@ -26,6 +27,11 @@ func (installer *engine) retirePluginLogDirs(dirs, ids []string) error {
 	}
 	for _, name := range retiredPluginNames(ids) {
 		for _, path := range folders[name] {
+			if successor := renamedPluginTo(name); successor != "" {
+				target := filepath.Join(filepath.Dir(path), successor)
+				failed = errors.Join(failed, installer.mergeRenamedDir(path, target, pluginRename{name, successor}))
+				continue
+			}
 			if err := installer.change("remove "+path+" (logs of a retired plugin)", func() error {
 				return os.RemoveAll(path)
 			}); err != nil {
@@ -63,7 +69,7 @@ func retiredPluginLogFolders(home, managedRoot string, dirs, ids []string) (
 				failed = errors.Join(failed, err) // the *PathError names path
 				continue
 			}
-			if root != pfmRoot {
+			if root != pfmRoot && renamedPluginTo(name) == "" { // a renamed plugin's folder merges whole
 				logs, err := pluginLogsOnly(path)
 				if err != nil {
 					failed = errors.Join(failed, err)

@@ -69,6 +69,33 @@ func TestLauncherRunAsWorkbench(t *testing.T) {
 	}
 }
 
+// A chat opened and never prompted starts anew under its own session id: it
+// has no transcript, so Claude Code refuses to resume it.
+func TestSynthesizeResumeClaudeFreshStartNamesTheSessionIDNotAResume(t *testing.T) {
+	id := "11111111-1111-4111-8111-111111111111"
+	for _, fresh := range []bool{false, true} {
+		plan, err := synthesizeWithTestConfig(Request{
+			Row:            compose.Row{Kind: compose.ResumeClaude, ID: id, CWD: "/work/project"},
+			PrimaryAccount: 2, Home: t.TempDir(), FreshSocket: "cc-1700000000-123-456", FreshStart: fresh,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed := parsedShell(t, plan.Run)
+		wantResume, wantSession := id, ""
+		if fresh {
+			wantResume, wantSession = "", id
+		}
+		// A resume falls back to the live session's agent; a fresh start has none to point at.
+		if fallback := launchHead(plan.Run) != plan.Run; parsed.Resume != wantResume ||
+			parsed.SessionID != wantSession || fallback == fresh ||
+			len(plan.SeatRun.Args) == 0 || plan.Record == nil || plan.Record.SessionID != id {
+			t.Fatalf("fresh=%t resume=%q session=%q record=%+v run=%q",
+				fresh, parsed.Resume, parsed.SessionID, plan.Record, plan.Run)
+		}
+	}
+}
+
 func TestSynthesizeRoutesAndEnvHygiene(t *testing.T) {
 	home := t.TempDir()
 	id := "11111111-1111-4111-8111-111111111111"

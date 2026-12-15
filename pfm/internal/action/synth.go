@@ -451,6 +451,10 @@ func Synthesize(request Request) (Plan, error) {
 			)
 		}
 		account := deadClaudeAccount(request, machine)
+		fresh, resumed := "", request.Row.ID
+		if request.FreshStart {
+			fresh, resumed = resumed, ""
+		}
 		resumeSpawn := claudePersonaSpawn(
 			PurposeResume,
 			request.Home,
@@ -459,8 +463,7 @@ func Synthesize(request Request) (Plan, error) {
 			machine,
 			request.Persona,
 			"", // a resume restores its own name (claudelaunch.Render)
-			claudeResumeFlag,
-			request.Row.ID,
+			claudelaunch.SessionArgs(fresh, resumed, false)...,
 		)
 		resumeSpawn.RemoteControlName = request.Row.Name
 		resume, err := resumeSpawn.ShellCommand()
@@ -483,6 +486,9 @@ func Synthesize(request Request) (Plan, error) {
 			" || { echo; echo " +
 			cmdparse.Quote("resume refused — session is live elsewhere:") +
 			"; " + agent + "; }"
+		if request.FreshStart { // no transcript to resume, so no live session elsewhere to point at
+			plan.Run = resume
+		}
 		plan = onChatServer(plan, request, machine, pfmengine.Claude)
 		plan.Record = &fleetdb.Launch{
 			SessionID: request.Row.ID,

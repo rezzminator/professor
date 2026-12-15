@@ -98,6 +98,10 @@ func stateBackupKinds(home, stateDB, cacheDB string) []stateBackupKind {
 			check: "retired-archive", dir: filepath.Join(state, "retired-commands"),
 			made: madeByStamp(".pre-professor-", time.Local),
 		},
+		stateBackupKind{
+			check: "retired-archive", dir: configBackupDir(home),
+			made: madeByStamp(".pre-professor-", time.Local),
+		},
 		// doctor --stale --purge's createStaleBackupDir (local stamp) and
 		// hostcheck's strayAsideDir (UTC stamp): kept, never expired.
 		stateBackupKind{

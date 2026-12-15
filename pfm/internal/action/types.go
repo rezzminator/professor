@@ -60,6 +60,8 @@ type Request struct {
 	// Detached opens for a caller with no terminal (the MCP daemon, a
 	// schedule's wake): no eval line, no attach, never a birth in place.
 	Detached bool
+	// FreshStart: a ResumeClaude row starts anew under its id (--session-id), never prompted.
+	FreshStart bool
 }
 
 // OpenResult is what Executor.Open hands back: the eval line a terminal

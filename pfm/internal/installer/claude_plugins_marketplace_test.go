@@ -15,6 +15,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
 // TestClaudePluginMarketplaceGaps: a target whose marketplace is registered
@@ -221,6 +222,12 @@ func TestClaudePluginBuildWithMarketplacePlugins(t *testing.T) {
 		}, []pfmconfig.ClaudePlugin{
 			{ID: "handoff-compaction"}, {ID: "engine-sync@professor"}, {ID: "typesafe@typesafe-ai"},
 		}, []string{"callmeter", "auto-effort", "example-plugin"}, ""},
+		{"a plugin the clone's retired lists retire is not planned", func(t *testing.T) ClaudePluginBuild {
+			shim := writeMarketplaceClone(t, []string{"handoff-compaction", "forward-compaction", "callmeter"}, nil)
+			writeFixture(t, filepath.Join(shim, filepath.FromSlash(retired.FileRel)),
+				`{"claudePlugins":{"handoff-compaction":["forward-compaction@professor"]}}`)
+			return ClaudePluginBuild{FromCheckout: true, SourceRepo: shim, Plugins: bareList("handoff-compaction")}
+		}, bareList("handoff-compaction"), []string{"callmeter"}, ""},
 		{"a release reads nothing", func(*testing.T) ClaudePluginBuild {
 			return ClaudePluginBuild{SourceRepo: clone, Plugins: defaults}
 		}, defaults, nil, ""},

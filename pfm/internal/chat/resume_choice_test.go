@@ -19,8 +19,9 @@ import (
 // under the walk's account and cache, the seat retired as the chat opens; an
 // open with no walk keeps the account the chat itself resumes on.
 func TestOpenNativeDeadRowResumesUnderTheWalksChoice(t *testing.T) {
-	for _, walked := range []bool{true, false} {
-		t.Run(fmt.Sprintf("walked=%t", walked), func(t *testing.T) {
+	for _, tc := range []struct{ walked, never bool }{{true, false}, {false, false}, {false, true}} {
+		walked, never := tc.walked, tc.never
+		t.Run(fmt.Sprintf("walked=%t never prompted=%t", walked, never), func(t *testing.T) {
 			root := testjail.Fleet(t)
 			socket := filepath.Join(testjail.ShortRoot(t), "gone", "herdr-api.sock")
 			runtime, db, seat := nativeChatSeat(t, socket, "lost")
@@ -42,7 +43,9 @@ func TestOpenNativeDeadRowResumesUnderTheWalksChoice(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			seedClaudeChat(t, root, seat.SessionID)
+			if !never { // a chat never prompted has no transcript: Claude Code writes none before the first turn
+				seedClaudeChat(t, root, seat.SessionID)
+			}
 			for _, name := range []string{"HERDR_ENV", "HERDR_SOCKET_PATH", "HERDR_PANE_ID", "TMUX"} {
 				t.Setenv(name, "")
 			}
@@ -66,6 +69,13 @@ func TestOpenNativeDeadRowResumesUnderTheWalksChoice(t *testing.T) {
 			}
 			if !strings.Contains(run, want) {
 				t.Fatalf("run %q, want it to launch with %q", run, want)
+			}
+			launch := "'--resume' '" + seat.SessionID + "'"
+			if never {
+				launch = "'--session-id' '" + seat.SessionID + "'"
+			}
+			if !strings.Contains(run, launch) || strings.Contains(run, "'--resume' '"+seat.SessionID+"'") == never {
+				t.Fatalf("run %q, want it to carry %s", run, launch)
 			}
 			stored, found, err := db.Seat(ctx, seat.SeatID)
 			if err != nil || found {

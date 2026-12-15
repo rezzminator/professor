@@ -202,8 +202,8 @@ func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 	inst := pluginEngine(home, binary, first, second, runner, &out, true)
 	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: retiredName}, {ID: successor}}
 	err := inst.ensureClaudePlugins(context.Background())
-	wantErr := "claude plugin " + retiredName + "@professor in " + first + ": " + problem + " — replace " + retiredName +
-		" with " + successor + " in " + pfmconfig.KeyClaudePlugins + ", then run pfm install --yes"
+	wantErr := "claude plugin " + retiredName + "@professor in " + first + ": " + problem + " — run pfm install --yes: it replaces " +
+		retiredName + " with " + successor + " in " + pfmconfig.KeyClaudePlugins
 	if err == nil || err.Error() != wantErr {
 		t.Fatalf("err = %v, want %q\n%s", err, wantErr, out.String())
 	}
@@ -234,8 +234,11 @@ func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ClaudePluginGap{problem, "replace " + retiredName + " with " + successor + " in " +
-		pfmconfig.KeyClaudePlugins + ", then " + ClaudePluginRepair}
+	want := ClaudePluginGap{
+		problem,
+		ClaudePluginRepair + ": it replaces " + retiredName + " with " + successor + " in " +
+			pfmconfig.KeyClaudePlugins,
+	}
 	if !slices.Contains(gaps, want) || !ClaudePluginGapNames(want.Problem, retiredName) {
 		t.Fatalf("gaps = %q, want %q among them", gaps, want)
 	}
@@ -254,8 +257,8 @@ func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 				inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: name}, {ID: successor}}
 				err := inst.ensureClaudePlugins(context.Background())
 				wantErr := "claude plugin " + name + "@professor in " + first + ": plugin " + name + " is retired (now " +
-					successor + ") but " + pfmconfig.KeyClaudePlugins + " lists it — replace " + name + " with " + successor +
-					" in " + pfmconfig.KeyClaudePlugins + ", then run pfm install --yes"
+					successor + ") but " + pfmconfig.KeyClaudePlugins + " lists it — run pfm install --yes: it replaces " + name + " with " +
+					successor + " in " + pfmconfig.KeyClaudePlugins
 				if err == nil || err.Error() != wantErr {
 					t.Fatalf("err = %v, want %q\n%s", err, wantErr, out.String())
 				}

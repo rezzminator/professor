@@ -841,6 +841,33 @@ describe("preflight S1, D1, T1", { concurrency: availableParallelism() }, () => 
     assertFail(r, "T1");
     assert.match(r.out, /^FAIL T1: plugins\/q — plugin q has no submodule gitlink at /m, r.out);
   });
+  test("T1 and S1 a listed folder of another plugin's repository resolves to that submodule", async () => {
+    // A plugin renamed in place: its old folder leaves this tree, while its
+    // successor's repository ships a migration entry at that same path.
+    const f = await fixture();
+    // The old plugin's gitlink, a path of its own, stands in as a file.
+    const before = await commit(f.r0, { "plugins/shim": "old\n" }, "the old plugin");
+    const market = {
+      name: "professor",
+      plugins: [
+        { name: "p", source: { source: "git-subdir", url: f.plugin, path: "./plugins/p", ref: "main" } },
+        { name: "shim", source: { source: "git-subdir", url: f.plugin, path: "./plugins/shim", ref: "main" } },
+      ],
+    };
+    await commit(f.r0, {
+      "plugins/shim": null,
+      ".gitmodules": `[submodule "p"]\n\tpath = plugins/p\n\turl = ${f.plugin}\n`,
+      ".claude-plugin/marketplace.json": JSON.stringify(market, null, 2),
+    }, "the old plugin becomes a folder of p's repository");
+    const r = await run(f.r0, "preflight", "--base", before, "--head", "HEAD");
+    assertClean(r, "preflight");
+    assert.ok(r.out.split("\n").includes("PLUGINS 2 checked, 0 unlistable, 0 in-tree"), r.out);
+    await commit(f.r0, { "docs/live.md": "see plugins/shim\n" }, "a live file names it");
+    const named = await run(f.r0, "preflight", "--base", before, "--head", "HEAD");
+    assertFail(named, "S1");
+    assert.match(named.out, /^FAIL S1: docs\/live\.md:1 — names the removed path plugins\/shim$/m, named.out);
+    assert.doesNotMatch(named.out, /^FAIL S1: \.claude-plugin/m, named.out);
+  });
   test("T1 and D1 an in-tree plugin is checked at its path, its commands live", async () => {
     const f = await fixture();
     const market = {

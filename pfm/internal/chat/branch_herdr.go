@@ -52,6 +52,25 @@ func BranchPlace(
 	return choice, forkID, nil
 }
 
+// BranchPlaceFor is BranchPlace for a fork of parent, refused when Claude's
+// parent was never prompted: it has no conversation, so `--resume --fork-session`
+// of it ends on "No conversation found".
+func BranchPlaceFor(
+	ctx context.Context,
+	runtime *pfmconfig.Runtime,
+	engine pfmengine.ID,
+	parent string,
+	runner deps.Runner,
+	stderr io.Writer,
+) (spawn.BackendChoice, string, error) {
+	if ClaudeNeverPrompted(ctx, *runtime, engine, parent, stderr) {
+		return spawn.BackendChoice{}, "", fmt.Errorf(
+			"chat %s was never prompted: it has no conversation to branch", parent,
+		)
+	}
+	return BranchPlace(ctx, runtime.Config.Chat.Backend, engine, runner)
+}
+
 // BranchHerdr births `pfm chat branch`'s fork as a native Herdr seat in a new
 // tab of its place's workspace, never in the caller's pane. The plan is a
 // Claude fork whose session id was fixed before birth

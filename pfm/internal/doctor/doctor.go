@@ -304,7 +304,7 @@ func Run(
 		tally,
 	)
 	printRetiredClaudePluginsDoctor(
-		stdout, resolved.Home, runtime.Config.ClaudeConfigDirs(), retiredLists.ClaudePluginsRetired(), pluginBuild,
+		stdout, resolved.Home, runtime.Config.Path, runtime.Config.ClaudeConfigDirs(), retiredLists, pluginBuild,
 		tally,
 	)
 	printEngineSyncHookDoctor(stdout, pluginBuild.Plugins, tally)

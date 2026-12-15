@@ -5,12 +5,8 @@ package chat
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -21,14 +17,15 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/reload"
-	"github.com/rezzminator/professor/pfm/internal/store"
-	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 // nativeLaunch is the run a dead native seat relaunches with: its resume, or,
-// for a Claude chat opened and never prompted, a fresh start under its own
-// session id (fresh true). Claude Code writes no transcript before the first
-// turn, so a resume of such a chat ends on "No conversation found".
+// for a chat opened and never prompted, a fresh start (fresh true). A seat's
+// session id is provisional until its engine names a conversation: Claude Code
+// writes no transcript before the first turn, and Codex and OpenCode report the
+// real id only then, so a resume of such a chat ends on "No conversation found".
+// Claude restarts under its own session id; Codex and OpenCode have no way to
+// pick one and start a new session.
 func nativeLaunch(
 	ctx context.Context,
 	runtime config.Runtime,
@@ -37,59 +34,28 @@ func nativeLaunch(
 	stderr io.Writer,
 ) (fleetdb.SeatRun, bool, error) {
 	run, err := resumeNativeRun(run, seat, runtime.Config, stderr)
-	if err != nil || !claudeNeverPrompted(ctx, runtime, seat, stderr) {
+	engineID := pfmengine.ID(seat.Engine)
+	if err != nil || !NeverPrompted(ctx, runtime, engineID, seat.SessionID, run.Env, stderr) {
 		return run, false, err
 	}
-	resume := claudelaunch.SessionArgs("", seat.SessionID, false)
+	var resume, fresh []string
+	switch engineID {
+	case pfmengine.Codex:
+		if resume, err = action.CodexArgs("", "", "", nil, action.CodexResume, seat.SessionID); err != nil {
+			return run, false, err
+		}
+	case pfmengine.OpenCode:
+		resume, fresh = []string{"--session", seat.SessionID, run.CWD}, []string{run.CWD}
+	default:
+		resume = claudelaunch.SessionArgs("", seat.SessionID, false)
+		fresh = claudelaunch.SessionArgs(seat.SessionID, "", false)
+	}
 	if !slices.Equal(run.Args[max(len(run.Args)-len(resume), 0):], resume) {
 		return run, false, fmt.Errorf("chat %s: resume recipe does not end on its resume: %q", seat.SessionID, run.Args)
 	}
-	run.Args = append(run.Args[:len(run.Args)-len(resume)], claudelaunch.SessionArgs(seat.SessionID, "", false)...)
+	run.Args = append(run.Args[:len(run.Args)-len(resume)], fresh...)
 	fmt.Fprintf(stderr, "pfm chat open: chat %s was never prompted; starting it fresh\n", seat.SessionID)
 	return run, true, nil
-}
-
-// claudeNeverPrompted reports whether Claude chat seat has no transcript: none
-// indexed at an existing path, none named {session}.jsonl under any Claude
-// root. Every unknown — no root configured, an index or a root that could not
-// be read — answers false, so the chat resumes as recorded.
-func claudeNeverPrompted(ctx context.Context, runtime config.Runtime, seat fleetdb.Seat, stderr io.Writer) bool {
-	roots := runtime.Paths.Roots[pfmengine.Claude]
-	if pfmengine.ID(seat.Engine) != pfmengine.Claude || seat.SessionID == "" || len(roots) == 0 {
-		return false
-	}
-	index, err := store.Open(store.WithWarningWriter(stderr))
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat open: chat %s: open transcript index: %v; resuming it\n", seat.SessionID, err)
-		return false
-	}
-	record, indexed, err := index.Transcript(ctx, seat.SessionID)
-	if closeErr := index.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat open: chat %s: read transcript index: %v; resuming it\n", seat.SessionID, err)
-		return false
-	}
-	if indexed {
-		if _, err := os.Stat(record.Path); !errors.Is(err, fs.ErrNotExist) {
-			return false
-		}
-	}
-	found, errs := transcript.FindSessions(roots, seat.SessionID)
-	if len(errs) > 0 {
-		fmt.Fprintf(
-			stderr, "pfm chat open: chat %s: look for its transcript: %v; resuming it\n",
-			seat.SessionID, errors.Join(errs...),
-		)
-		return false
-	}
-	for _, path := range found {
-		if filepath.Base(path) == seat.SessionID+".jsonl" {
-			return false
-		}
-	}
-	return true
 }
 
 // resumeNativeRun retains the structured launch's preferences except policies

@@ -174,7 +174,8 @@
       "harvester"
     ],
     "renamed": {
-      "auto-effort-control": "auto-effort"
+      "auto-effort-control": "auto-effort",
+      "forward-compaction": "handoff-compaction"
     }
   },
   "workbenchMarker": ".professor/workbench.json",

@@ -17,7 +17,7 @@ import (
 // pcmGuardCodeFlags are the short flags whose value is inline code, per
 // interpreter; python names every python* program.
 var pcmGuardCodeFlags = map[string]string{
-	pcmGuardPython: "c", pcmGuardNode: "ep", "nodejs": "ep", pcmGuardPerl: "eE", pcmGuardRuby: "e",
+	pcmGuardPython: "c", pcmGuardNode: "ep", pcmGuardNodeJS: "ep", pcmGuardPerl: "eE", pcmGuardRuby: "e",
 }
 
 // pcmGuardCode returns the inline code an interpreter runs: the value of a

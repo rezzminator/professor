@@ -371,37 +371,28 @@ func (judge *pcmGuardJudge) engineScript(part *cmdparse.Part, base, lang, dir st
 // before any operand: cmdparse reads that string as parts of its own.
 func engineGuardShellString(args []string) bool {
 	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if slices.Contains([]string{"-o", "+o", "-O", "+O"}, a) {
+		switch a := args[i]; {
+		case slices.Contains([]string{"-o", "+o", "-O", "+O"}, a):
 			i++ // the option name it sets
-			continue
-		}
-		if !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+") {
+		case !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+"):
 			return false
-		}
-		if !strings.HasPrefix(a, "--") && strings.ContainsRune(a[1:], 'c') {
+		case !strings.HasPrefix(a, "--") && strings.ContainsRune(a[1:], 'c'):
 			return true
 		}
 	}
 	return false
 }
 
-// engineGuardLowerVersion names the interpreters whose -v prints the version
-// and exits; python's and a shell's -v is verbose and still reads a program.
-var engineGuardLowerVersion = []string{"node", "nodejs", "perl", "ruby"}
-
 // engineGuardOnlyAsks reports an interpreter asked for its version or help
-// before any operand: a flag after the script is the script's own.
+// before any operand: a flag after the script is the script's own. -v asks it
+// of node, perl and ruby; python's and a shell's -v is verbose, still reading a program.
 func engineGuardOnlyAsks(base string, args []string) bool {
-	asks := []string{"--version", "-V", "--help", "-h"}
-	if slices.Contains(engineGuardLowerVersion, base) {
-		asks = append(asks, "-v")
-	}
+	lowerVersion := slices.Contains([]string{pcmGuardNode, pcmGuardNodeJS, pcmGuardPerl, pcmGuardRuby}, base)
 	for _, a := range args {
 		if !strings.HasPrefix(a, "-") {
 			return false
 		}
-		if slices.Contains(asks, a) {
+		if slices.Contains([]string{"--version", "-V", "--help", "-h"}, a) || (lowerVersion && a == "-v") {
 			return true
 		}
 	}

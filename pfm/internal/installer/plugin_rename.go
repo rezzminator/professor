@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
@@ -213,7 +212,9 @@ func mergePluginEntries(old, target string) error {
 	return nil
 }
 
-// concatPluginLog writes from's lines, then to's, over to.
+// concatPluginLog writes from's lines, then those of to not already among them,
+// over to: a journal rewritten whole by a still-loaded old plugin repeats its
+// lines, so no line is stored twice.
 func concatPluginLog(from, to string, mode fs.FileMode) error {
 	older, err := os.ReadFile(from)
 	if err != nil {
@@ -223,8 +224,17 @@ func concatPluginLog(from, to string, mode fs.FileMode) error {
 	if err != nil {
 		return err
 	}
-	if len(older) != 0 && older[len(older)-1] != '\n' {
-		older = append(older, '\n')
+	seen := map[string]bool{}
+	var merged []byte
+	for _, data := range [][]byte{older, newer} {
+		for _, line := range strings.SplitAfter(string(data), "\n") {
+			text := strings.TrimSuffix(line, "\n")
+			if line == "" || seen[text] {
+				continue
+			}
+			seen[text] = true
+			merged = append(merged, text+"\n"...)
+		}
 	}
-	return atomicfile.Write(to, slices.Concat(older, newer), mode)
+	return atomicfile.Write(to, merged, mode)
 }

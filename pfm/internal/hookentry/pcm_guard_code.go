@@ -15,6 +15,7 @@ import (
 const (
 	pcmGuardPython = "python"
 	pcmGuardNode   = "node"
+	pcmGuardNodeJS = "nodejs" // node under its Debian name
 	pcmGuardPerl   = "perl"
 	pcmGuardRuby   = "ruby"
 	pcmGuardSh     = "sh"
@@ -178,7 +179,7 @@ func pcmGuardLang(base string) string {
 	switch {
 	case strings.HasPrefix(base, pcmGuardPython):
 		return pcmGuardPython
-	case base == pcmGuardNode || base == "nodejs":
+	case base == pcmGuardNode || base == pcmGuardNodeJS:
 		return pcmGuardNode
 	case base == pcmGuardPerl || base == pcmGuardRuby:
 		return base

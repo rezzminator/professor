@@ -76,23 +76,6 @@ func (runner loggedRunner) Run(ctx context.Context, argv []string, opts deps.Run
 	return result, err
 }
 
-// LookPath records runner.lookpath: INFO with the resolved path, WARN with
-// err on a miss — an absent optional binary is an answer, not a failure of
-// the door, and the caller decides what it means. Scoped to ScopedRunner's ctx
-// when the wrapper was built with one, else the unscoped process logger (see
-// Runner's doc comment).
-func (runner loggedRunner) LookPath(name string) (string, error) {
-	ctx := runner.lookupCtx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	started := current(ctx).timing.Now()
-	path, err := runner.next.LookPath(name)
-	record(ctx, compRunner, "runner.lookpath", errorLevel(err, slog.LevelWarn), started, err,
-		slog.String("argv", name), slog.String("path", path))
-	return path, err
-}
-
 // Start records runner.start with the pid, then hands back a Process whose
 // terminals record their own result; a Start that fails is one ERROR record
 // (INFO when its caller had cancelled it, CancelLevel).

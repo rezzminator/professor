@@ -28,7 +28,7 @@ func TestRenderShellUnsetTakesBashFromPATH(t *testing.T) {
 	}
 	bash := "/scripted/bin/bash"
 	unsetShell(t)
-	got, want := renderShellEnv(t, bashRunner(bash)), []string{"CLAUDE_CODE_SHELL=" + bash}
+	got, want := renderShellEnv(t, bashRunner(t, bash)), []string{"CLAUDE_CODE_SHELL=" + bash}
 	if !slices.Equal(got, want) {
 		t.Fatalf("shell env = %q, want %q", got, want)
 	}

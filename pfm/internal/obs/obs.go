@@ -8,6 +8,8 @@
 // and Span times a unit of work. Every record is scrubbed by Scrub before it
 // reaches the file: a key nobody declared, or a value that looks like a
 // credential or a body, never lands on disk.
+//
+// runner_lookpath.go records runner.lookpath, one per LookPath or PATH-list search.
 package obs
 
 import (

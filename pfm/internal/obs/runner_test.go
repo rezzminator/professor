@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os/exec"
 	"strings"
 	"syscall"
 	"testing"
@@ -113,36 +112,6 @@ func TestRunnerRunFailureToStartIsAnErrorRecord(t *testing.T) {
 	if got, _ := records[0].Field(FieldErr); got == nil || got == "" {
 		t.Fatalf("err field missing: %v", records[0].Fields)
 	}
-}
-
-// TestRunnerLookPathRecordsHitAndMiss: a resolved path is INFO with the
-// path; a miss is WARN with err — a missing optional binary is an answer,
-// not a failure of the door.
-func TestRunnerLookPathRecordsHitAndMiss(t *testing.T) {
-	ctx, recorder := Test(t)
-	_ = ctx
-	fake := &deps.FakeRunner{}
-	fake.ScriptLookPath("tmux", "/usr/bin/tmux", nil)
-	runner := Runner(fake)
-	if path, err := runner.LookPath("tmux"); err != nil || path != "/usr/bin/tmux" {
-		t.Fatalf("LookPath = %q, %v", path, err)
-	}
-	if _, err := runner.LookPath("absent"); !errors.Is(err, exec.ErrNotFound) {
-		t.Fatalf("miss error changed: %v", err)
-	}
-	records := recorder.Records()
-	if len(records) != 2 {
-		t.Fatalf("records = %d, want 2: %s", len(records), recorder.Raw())
-	}
-	if records[0].Message != "runner.lookpath" || records[0].Level != slog.LevelInfo.String() {
-		t.Fatalf("hit record = %s %s", records[0].Message, records[0].Level)
-	}
-	requireField(t, records[0], "argv", "tmux")
-	requireField(t, records[0], "path", "/usr/bin/tmux")
-	if records[1].Level != slog.LevelWarn.String() {
-		t.Fatalf("miss level = %s, want WARN", records[1].Level)
-	}
-	requireDur(t, records[1])
 }
 
 // TestRunnerStartRecordsPidAndEveryTerminal: Start logs the pid; the

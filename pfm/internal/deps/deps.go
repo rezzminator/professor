@@ -6,7 +6,7 @@
 // Files:
 //   - registry.go: the command registry and its version parsers.
 //   - resolve.go: Resolve and Executable, the one lookup door and its cache; the platform gate
-//     Resolve and RealRunner share.
+//     Resolve and RealRunner share; LookPathIn, a lookup on another process's PATH.
 //   - runner.go: the process runner, real and fake: run, start, detach, kill, group signals.
 //   - runner_script.go: the FakeRunner's Run answers: Script, Handle (computed at call time), the ledger.
 //   - test_allowance.go: AllowInTest, a test's leave to run a real command a door refuses in tests.
@@ -16,6 +16,7 @@
 //   - runner_output.go: StartOutput, the output and exit a FakeRunner child plays at Start.
 //   - runner_group_linux.go, runner_group_darwin.go: GroupGone, when a refused group signal means the group is gone.
 //   - probe.go: the version and self-doctor probes and their results.
+//   - version.go: EmbeddedVersion, the version parser for a command whose output has no fixed shape.
 //   - probe_bound.go: one bounded probe call, its bound on the probe clock and how it ended.
 //   - probe_home.go: the throwaway engine home a probe runs an engine in.
 //   - commit_gate.go: the commit section a deadline may not interrupt once it starts.

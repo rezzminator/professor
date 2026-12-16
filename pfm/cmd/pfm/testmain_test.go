@@ -117,6 +117,12 @@ func TestMain(m *testing.M) {
 		}
 		return results
 	}
+	doctor.AgentToolsCheckOverride = func(stdout io.Writer, tools []pfmconfig.AgentTool) int {
+		for _, tool := range tools {
+			fmt.Fprintf(stdout, "doctor: agent-tool %s ok fixture /test/bin/%s\n", tool.Command, tool.Command)
+		}
+		return 0
+	}
 	installer.HookProbeOverride = func(string, pfmconfig.Config) []installer.HookProbeResult { return nil }
 	// No jail has a real `claude` to spawn — captureHarnessPrompt's own doc
 	// comment marks that flow UNPLAYED. This stub stands in for every test;

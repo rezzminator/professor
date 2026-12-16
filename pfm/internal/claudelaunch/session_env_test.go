@@ -59,13 +59,13 @@ func TestSessionEnv(t *testing.T) {
 	// folders merged into the session's own PATH, its order kept.
 	testwait.ProcessClock(t, clock.NewFake(time.Unix(0, 0)))
 	runner := loginRunner("/login/bin/zsh", "/opt/mise/shims", "/usr/bin", "/opt/x")
-	runner.ScriptLookPath("bash", "/scripted/bin/bash", nil)
+	runner.ScriptLookPath("/opt/x/bash", "/opt/x/bash", nil)
 	lookup := envLookup(map[string]string{"PATH": "/usr/bin:/bin", "SHELL": "/login/bin/zsh"})
 	want := []string{
 		"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1",
 		"CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000",
 		"ANTHROPIC_SMALL_FAST_MODEL=claude-haiku-5-5",
-		"CLAUDE_CODE_SHELL=/scripted/bin/bash",
+		"CLAUDE_CODE_SHELL=/opt/x/bash",
 		"PATH=/opt/mise/shims:/usr/bin:/bin:/opt/x",
 	}
 	if got := sessionEnvThrough(nil, lookup, runner); !reflect.DeepEqual(got, want) {

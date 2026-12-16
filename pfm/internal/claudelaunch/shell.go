@@ -32,11 +32,13 @@ type launchShell struct {
 }
 
 // resolveShell keeps a usable CLAUDE_CODE_SHELL the launch environment already
-// carries; otherwise it resolves bash on PATH. Claude Code honours the variable
+// carries; otherwise it resolves bash on launchPATH, the PATH the chat gets
+// (LaunchPATH), so a newer bash the login shell's folders hold wins over the
+// system one a bare launch PATH reaches first. Claude Code honours the variable
 // only for an executable whose path names bash or zsh and silently falls back
 // to the login shell for anything else, so a value it would refuse is reported
 // here and replaced by bash. runner resolves bash; nil is the real one.
-func resolveShell(lookup func(string) (string, bool), runner deps.Runner) launchShell {
+func resolveShell(lookup func(string) (string, bool), launchPATH string, runner deps.Runner) launchShell {
 	var result launchShell
 	if value, ok := lookup(envShell); ok {
 		problem := shellProblem(value)
@@ -51,7 +53,7 @@ func resolveShell(lookup func(string) (string, bool), runner deps.Runner) launch
 	if runner == nil {
 		runner = obs.Runner(deps.RealRunner{})
 	}
-	path, err := runner.LookPath(shellBash)
+	path, err := deps.LookPathIn(runner, shellBash, launchPATH)
 	if err != nil {
 		result.problems = append(result.problems, fmt.Sprintf(
 			"no bash on PATH (%v): %s left unset, Claude Code's Bash tool runs under the login shell",
@@ -103,15 +105,44 @@ func ShellEnvThrough(lookup func(string) (string, bool), runner deps.Runner) []s
 
 // launchShellEnv is ShellEnvThrough, with the login entries its PATH adds (pathEnvThrough).
 func launchShellEnv(lookup func(string) (string, bool), runner deps.Runner) (env, loginAdded []string) {
-	resolved := resolveShell(lookup, runner)
+	resolved, path, loginAdded := resolveLaunchShell(lookup, runner)
 	for _, problem := range resolved.problems {
 		obs.Logger(context.Background()).Warn("claudelaunch: launch shell", obs.FieldErr, problem)
 	}
-	path, loginAdded := pathEnvThrough(lookup, clock.Real, runner)
 	if resolved.path == "" || resolved.preset {
 		return path, loginAdded
 	}
 	return append([]string{envShell + "=" + resolved.path}, path...), loginAdded
+}
+
+// resolveLaunchShell merges the login shell's PATH entries first, then resolves
+// the shell on that merged PATH: resolving before the merge searched only the
+// launch's own PATH, so a bare-PATH launch on macOS always got /bin/bash 3.2.
+// path is the PATH assignment (pathEnvThrough), loginAdded the entries it adds.
+func resolveLaunchShell(
+	lookup func(string) (string, bool), runner deps.Runner,
+) (resolved launchShell, path, loginAdded []string) {
+	path, loginAdded = pathEnvThrough(lookup, clock.Real, runner)
+	return resolveShell(lookup, launchPATHOf(lookup, path), runner), path, loginAdded
+}
+
+// LaunchPATH is the PATH a Claude chat launched with lookup's environment gets:
+// lookup's PATH with the login shell's missing entries merged in, and the
+// entries the merge added. runner runs the login shell; nil is the real one.
+func LaunchPATH(lookup func(string) (string, bool), runner deps.Runner) (path string, loginAdded []string) {
+	env, loginAdded := pathEnvThrough(lookup, clock.Real, runner)
+	return launchPATHOf(lookup, env), loginAdded
+}
+
+// launchPATHOf is the PATH value env assigns, else lookup's own.
+func launchPATHOf(lookup func(string) (string, bool), env []string) string {
+	for _, assignment := range env {
+		if value, found := strings.CutPrefix(assignment, envPATH+"="); found {
+			return value
+		}
+	}
+	launch, _ := lookup(envPATH)
+	return launch
 }
 
 // requestShellEnv is the shell and PATH assignments of request's launch, a
@@ -135,7 +166,7 @@ func requestShellEnv(request Request) (env, loginPATH []string) {
 // from this process would run, and where it came from; with no shell, the
 // reason, never an "unset" that reads as a settled answer.
 func shellValue() (value, won string) {
-	resolved := resolveShell(paths.OSEnv{}.Lookup, nil)
+	resolved, _, _ := resolveLaunchShell(paths.OSEnv{}.Lookup, nil)
 	won = wonPATH
 	if resolved.preset {
 		won = wonEnv

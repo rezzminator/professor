@@ -330,6 +330,7 @@ func TestTracetreeKitDoctor(t *testing.T) {
 			scenario.stage(t, home)
 			fake := &deps.FakeRunner{}
 			testjail.ScriptStagedPluginDoctors(fake, installer.ClaudeStore(home), storePluginIDs())
+			scriptHealthyAgentTools(fake)
 			python := tracerPython
 			if scenario.run != nil {
 				python = scenario.run(fake, home, kit)

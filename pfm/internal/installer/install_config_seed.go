@@ -22,10 +22,16 @@ var seedNewClaudeKeys = []string{
 	"statusLine",
 }
 
+// The machine file's doctor block and its agentTools key, as the seed's JSON names them.
+const (
+	keyDoctor           = "doctor"
+	keyDoctorAgentTools = "agentTools"
+)
+
 // seedWithoutDefaultNewKeys is the seed a first install writes: the example's
 // bytes, less each key of seedNewClaudeKeys that config.Marshal would leave out
 // at its default, less each scope key (envs, harnessPrompt, claude.settings)
-// that changes no launch, less installPing at its default true, and less an unset herdr block. A fresh config then rolls back to the last release as
+// that changes no launch, less installPing at its default true, less doctor.agentTools at the shipped list, and less an unset herdr block. A fresh config then rolls back to the last release as
 // `pfm config init`'s does; a key the example sets away from its default stays.
 // The probe marshals the loaded config as if the file had not set those keys,
 // so the omission rule stays marshalClaude's alone.
@@ -74,6 +80,21 @@ func seedWithoutDefaultNewKeys(loaded pfmconfig.Config) ([]byte, error) {
 	if _, present := document[pfmconfig.KeyHerdr]; present && loaded.Herdr.Keys == nil &&
 		reflect.DeepEqual(herdrSettingsEffective(loaded.Herdr.Settings), herdrSettingsDefault()) {
 		delete(document, pfmconfig.KeyHerdr)
+		removed = true
+	}
+	// doctor.agentTools at the shipped list follows later releases' list only while unset, and a pfm
+	// before the key refuses it.
+	if rawDoctor, present := document[keyDoctor]; present &&
+		reflect.DeepEqual(loaded.Doctor.AgentTools, pfmconfig.DefaultAgentTools()) {
+		var doctor map[string]json.RawMessage
+		if err := json.Unmarshal(rawDoctor, &doctor); err != nil {
+			return nil, fmt.Errorf("read the seed doctor block: %w", err)
+		}
+		delete(doctor, keyDoctorAgentTools)
+		var err error
+		if document[keyDoctor], err = marshalSeedInOrder(rawDoctor, doctor); err != nil {
+			return nil, fmt.Errorf("encode the seed doctor block: %w", err)
+		}
 		removed = true
 	}
 	raw, found := document[claudeKey]

@@ -198,7 +198,9 @@ checks_templates_scratch_paths() {
     # fence, the e2e docker run) and test fixtures are excluded
     # BY NAME and counted, never filtered in silence; zero code files scanned
     # is a broken scan, not a clean tree. A comment line names a path, it does
-    # not write one, so hits whose text opens with #, // or * are dropped.
+    # not write one, so hits whose text opens with #, // or * are dropped; nor
+    # does a shell existence test (`[ -d "$ROOT/tmp/x" ]`), so a repo-rooted
+    # hit inside one is dropped too.
     local code_ext='\.(sh|bash|mjs|js|ts|py|go)$'
     local code_skip='^(infra/fence/|scripts/e2e-linux\.sh$)|(_test\.go|\.test\.(mjs|js|ts))$|/testdata/'
     local code_z="$TMP_BASE/templates/tracked-code.z" code_n code_skipped repo_local bare
@@ -209,7 +211,8 @@ checks_templates_scratch_paths() {
       fail_step "scratch-path policy: NO tracked code file was scanned — the SCAN is broken, not the tree"
     else
       repo_local=$(xargs -0 grep -nE '(\$\{?(ROOT|REPO_ROOT|repo_root|repoRoot|WORKTREE)\}?|\{repo-root\})/tmp/|path\.join\([A-Za-z_]+, *['"'"'"]tmp['"'"'"]|filepath\.Join\("tmp"' \
-        /dev/null < "$code_z" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|\*)' || true)
+        /dev/null < "$code_z" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|\*)' \
+        | grep -vE '\[ -[def] "?\$\{?[A-Za-z_]+\}?/tmp/[^]]*\]' || true)
       bare=$(xargs -0 grep -nE '(^|[^A-Za-z0-9_}.-])/tmp/[A-Za-z0-9_.-]' /dev/null < "$code_z" 2>/dev/null \
         | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|\*)' | grep -vE 'XXXXXX|/tmp/tmux-' || true)
       info "scratch-path policy: $code_n code file(s) scanned; $code_skipped excluded by name (container-only fence code, the e2e docker run, test fixtures)"

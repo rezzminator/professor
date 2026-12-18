@@ -162,7 +162,7 @@
         ],
         "install": {
           "darwin": "brew install python pyyaml (Apple's python3 is 3.9 and ignores the user site under -I)",
-          "linux": "sudo apt install python3 python3-yaml"
+          "linux": "sudo apt install python3 python3-yaml (a mise, pyenv or other non-system python3: python3 -m pip install pyyaml)"
         }
       }
     ]

@@ -73,6 +73,7 @@ func TestHerdrBridgeProof(t *testing.T) {
 		stored        string
 		want          HerdrBridge
 		wantErr       string
+		wantNoBridge  bool
 		wantTmux      bool
 	}{
 		{
@@ -85,14 +86,14 @@ func TestHerdrBridgeProof(t *testing.T) {
 			clients: "10730\x1fcc-1\n", stored: `{"session_id":"s1"}`, wantTmux: true,
 			want: HerdrBridge{TmuxSocket: tmuxDir + "/cc-1", Session: "cc-1", ClientPID: 10730},
 		},
-		{name: "not-tmux", argv: []string{"vim", "-L", "cc-1"}, starts: []uint64{9}, wantErr: "not a tmux client"},
+		{name: "not-tmux", argv: []string{"vim", "-L", "cc-1"}, starts: []uint64{9}, wantErr: "not a tmux client", wantNoBridge: true},
 		{
 			name: "socket-path-outside", argv: []string{"tmux", "-S", "/elsewhere/cc-1", "attach"},
-			starts: []uint64{9}, wantErr: "outside pfm's tmux directory",
+			starts: []uint64{9}, wantErr: "outside pfm's tmux directory", wantNoBridge: true,
 		},
 		{
 			name: "socket-path-escapes", argv: []string{"tmux", "-S", tmuxDir + "/../elsewhere/cc-1", "attach"},
-			starts: []uint64{9}, wantErr: "outside pfm's tmux directory",
+			starts: []uint64{9}, wantErr: "outside pfm's tmux directory", wantNoBridge: true,
 		},
 		{name: "default-server", argv: []string{"tmux", "attach"}, starts: []uint64{9}, wantErr: "names no pfm tmux server"},
 		{
@@ -102,6 +103,11 @@ func TestHerdrBridgeProof(t *testing.T) {
 		{
 			name: "server-refuses", argv: clientArgv, starts: []uint64{9}, clientsErr: errors.New("no server"),
 			wantTmux: true, wantErr: "no server",
+		},
+		{
+			name: "server-gone", argv: clientArgv, starts: []uint64{9},
+			clientsErr: errors.New("tmux list-clients on cc-1: exit status 1: no server running on cc-1"),
+			wantTmux:   true, wantErr: "exited during the proof: tmux list-clients", wantNoBridge: true,
 		},
 		{
 			name: "no-record", argv: clientArgv, starts: []uint64{9}, clients: "10730\x1fcc-1\n", stored: "\n",
@@ -127,8 +133,8 @@ func TestHerdrBridgeProof(t *testing.T) {
 			name: "restarted", argv: clientArgv, starts: []uint64{9, 10}, clients: "10730\x1fcc-1\n",
 			stored: `{"session_id":"s1"}`, wantTmux: true, wantErr: "start identity changed",
 		},
-		{name: "gone", argv: clientArgv, wantErr: "file does not exist"},
-		{name: "empty-foreground", foreground: []int{}, wantErr: "no pfm tmux client"},
+		{name: "gone", argv: clientArgv, wantErr: "file does not exist", wantNoBridge: true},
+		{name: "empty-foreground", foreground: []int{}, wantErr: "no pfm tmux client", wantNoBridge: true},
 		{name: "foreground-error", foregroundErr: errors.New("socket refused"), wantErr: "socket refused"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,6 +182,9 @@ func TestHerdrBridgeProof(t *testing.T) {
 			} else if err == nil || !strings.Contains(err.Error(), "ownership unproved") ||
 				!strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("bridge = %+v, %v; want ownership unproved naming %q", got, err, tc.wantErr)
+			}
+			if tc.wantErr != "" && errors.Is(err, errNoHerdrBridge) != tc.wantNoBridge {
+				t.Fatalf("bridge error %v: positive absence = %t, want %t", err, !tc.wantNoBridge, tc.wantNoBridge)
 			}
 			if (len(tmuxCalls) > 0) != tc.wantTmux {
 				t.Fatalf("tmux calls %q; want any=%t", tmuxCalls, tc.wantTmux)

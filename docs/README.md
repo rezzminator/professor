@@ -14,7 +14,7 @@ A complete `.claude/` infrastructure that turns Claude Code from "an AI that wri
 - **Worktree isolation** — every feature gets its own git worktree branch + a unique port allocation. Multiple parallel pipelines on the same repo without collisions.
 - **A pipeline that refuses cowboy coding** — `planner → architect → developer → QA → merge`. QA gates block bad code from reaching `main`. Only one agent (`gitter`) touches git.
 - **Self-improvement at the source** — the change manager (the `pcm` agent) edits the pipeline rules where they live instead of accumulating "lessons learned" files nobody reads.
-- **Path conventions that scale** — `$DOCS`, `$WORKTREE`, `$CDOCS` so agents never hardcode paths. Rename a directory once, every agent follows.
+- **Path conventions that scale** — `$WORKTREE`, `$CDOCS`, `$REFS` so agents never hardcode paths. Rename a directory once, every agent follows.
 - **Documentation discipline** — pipeline docs are temporary and archived; only one agent writes to permanent project docs.
 
 ---

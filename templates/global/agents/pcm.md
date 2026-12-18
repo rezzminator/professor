@@ -33,7 +33,7 @@ You are the Professor Change Manager. The brief carries an owner ruling, a chang
 
 ### Critical invariants
 
-- Path variables: agents use `$DOCS`, `$WORKTREE`, `$CDOCS`, `$REFS`, never hardcoded paths; the brief that spawns an executor defines them.
+- Path variables: agents use `$WORKTREE`, `$CDOCS`, `$REFS`, never hardcoded paths; the brief that spawns an executor defines them.
 - Pipeline flow lives in the `flights:*` descriptions; `CLAUDE.md` redirects there and never duplicates it.
 - Agent frontmatter matches behavior: `name`, `description`, `tools`.
 - Registry over tables: a command's or skill's `description:` is its routing, written to `/law:description`; `disable-model-invocation: true` hides a command from the model and goes only on user-triggered-by-design commands.

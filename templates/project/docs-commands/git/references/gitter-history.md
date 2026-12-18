@@ -8,7 +8,7 @@ Every gitter phase ends with the matching confirmation:
 
 - **SETUP** — `Worktrees ready. Pipeline: $PIPELINE.\n  Branch: pipeline/$PIPELINE -> $WORKTREE (ports {per-roster-project})`
 - **MERGE** — `Merge complete. Pipeline: $PIPELINE.\n  Merged: pipeline/$PIPELINE -> main\n  Worktrees: cleaned up\n  Commit: <short-hash>`
-- **DOCS-COMMIT** — `Docs committed. Pipeline: $PIPELINE.\n  Docs: committed or no changes\n  Archived to tmp: {paths or none}`
+- **DOCS-COMMIT** — `Docs committed. Pipeline: $PIPELINE.\n  Docs: {committed paths | no changes | none named: {git status --short list}}\n  Archive entries unmoved: {entries or none}`
 - **COMMIT** — `Committed.` (+ both commit hashes when a doc commit was made too)
 - **WORKTREE-CHECKPOINT** — `Checkpoint T{n}: {sha} on pipeline/$PIPELINE.`
 - **SYNC** — `Synced main -> pipeline/$PIPELINE. Merged: {files}. Conflicts resolved: {files or none}.`
@@ -17,7 +17,7 @@ Every gitter phase ends with the matching confirmation:
 
 ## ports.md Template
 
-SETUP writes `$DOCS/ports.md` from `$WORKTREE/.env.ports` using this exact template — one row per roster project (a project with no HTTP port shows `—`), plus one row per pipeline-isolated test-infra service. `alloc-ports.sh` allocates the whole set per pipeline, so sibling worktrees never collide:
+SETUP writes `ports.md` into the brief-named residue dir from `$WORKTREE/.env.ports` using this exact template — one row per roster project (a project with no HTTP port shows `—`), plus one row per pipeline-isolated test-infra service. `alloc-ports.sh` allocates the whole set per pipeline, so sibling worktrees never collide:
 
 ```markdown
 > Author: gitter

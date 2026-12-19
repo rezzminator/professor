@@ -29,11 +29,14 @@ func shellPATH(t *testing.T) string {
 	return bash
 }
 
-// bashRunner is a runner whose LookPath finds bash at path and whose login
-// shell adds nothing to a launch's PATH (loginRunner).
-func bashRunner(path string) *deps.FakeRunner {
+// bashRunner puts path's folder alone on PATH and is a runner whose LookPath
+// finds bash at path there and whose login shell adds nothing to a launch's
+// PATH (loginRunner).
+func bashRunner(t *testing.T, path string) *deps.FakeRunner {
+	t.Helper()
+	t.Setenv("PATH", filepath.Dir(path))
 	runner := loginRunner(pinnedLoginShell)
-	runner.ScriptLookPath("bash", path, nil)
+	runner.ScriptLookPath(path, path, nil)
 	return runner
 }
 
@@ -85,7 +88,7 @@ func TestRenderShellPresetIsKept(t *testing.T) {
 	}
 	t.Setenv("CLAUDE_CODE_SHELL", preset)
 	_, recorder := obs.Test(t)
-	if got := renderShellEnv(t, bashRunner("/scripted/bin/bash")); len(got) != 0 {
+	if got := renderShellEnv(t, bashRunner(t, "/scripted/bin/bash")); len(got) != 0 {
 		t.Fatalf("shell env = %q, want the inherited %s left untouched", got, preset)
 	}
 	if got, want := recordMessages(recorder.Records()), ""; got != want {
@@ -99,7 +102,7 @@ func TestRenderShellInvalidPresetIsReportedAndReplaced(t *testing.T) {
 		t.Run(preset, func(t *testing.T) {
 			t.Setenv("CLAUDE_CODE_SHELL", preset)
 			_, recorder := obs.Test(t)
-			got, want := renderShellEnv(t, bashRunner(bash)), []string{"CLAUDE_CODE_SHELL=" + bash}
+			got, want := renderShellEnv(t, bashRunner(t, bash)), []string{"CLAUDE_CODE_SHELL=" + bash}
 			if !slices.Equal(got, want) {
 				t.Fatalf("shell env = %q, want %q", got, want)
 			}
@@ -161,7 +164,7 @@ func TestRenderPersonaEnvIsTheMergeBase(t *testing.T) {
 		{
 			name: "persona PATH is the base",
 			envs: map[string]string{"PATH": "/persona/bin"},
-			want: []string{"PATH=/persona/bin:/opt/mise/shims", "CLAUDE_CODE_SHELL=/scripted/bin/bash"},
+			want: []string{"PATH=/persona/bin:/opt/mise/shims", "CLAUDE_CODE_SHELL=/opt/mise/shims/bash"},
 		},
 		{
 			name:      "persona shell is kept",
@@ -175,7 +178,7 @@ func TestRenderPersonaEnvIsTheMergeBase(t *testing.T) {
 			t.Setenv("SHELL", loginShell)
 			t.Setenv("PATH", "/pfm/own/bin")
 			runner := loginRunner(loginShell, "/persona/bin", "/opt/mise/shims")
-			runner.ScriptLookPath("bash", "/scripted/bin/bash", nil)
+			runner.ScriptLookPath("/opt/mise/shims/bash", "/opt/mise/shims/bash", nil)
 			testwait.ProcessClock(t, clock.NewFake(time.Unix(0, 0)))
 			home, machine := renderMachine(t)
 			launch, err := Render(Request{
@@ -198,6 +201,41 @@ func TestRenderPersonaEnvIsTheMergeBase(t *testing.T) {
 			}
 			if !slices.Equal(launch.LoginPATH, test.loginPATH) {
 				t.Fatalf("LoginPATH = %q, want %q", launch.LoginPATH, test.loginPATH)
+			}
+		})
+	}
+}
+
+// The launch shell is resolved on the PATH the chat gets, the login shell's
+// folders merged in: a bare launch PATH reaching the system bash first must
+// still get the newer bash a login folder ahead of it holds. The bare name
+// answers the system bash, as a lookup on the launch PATH alone would.
+func TestShellEnvResolvesBashOnTheMergedPATH(t *testing.T) {
+	const loginShell = "/login/bin/zsh"
+	for _, test := range []struct {
+		name  string
+		login []string
+		want  []string
+	}{
+		{
+			name:  "a login folder ahead holds a newer bash",
+			login: []string{"/opt/homebrew/bin", "/usr/bin", "/bin"},
+			want:  []string{"CLAUDE_CODE_SHELL=/opt/homebrew/bin/bash", "PATH=/opt/homebrew/bin:/usr/bin:/bin"},
+		},
+		{
+			name: "the login shell adds nothing",
+			want: []string{"CLAUDE_CODE_SHELL=/bin/bash"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runner := loginRunner(loginShell, test.login...)
+			runner.ScriptLookPath("/opt/homebrew/bin/bash", "/opt/homebrew/bin/bash", nil)
+			runner.ScriptLookPath("/bin/bash", "/bin/bash", nil)
+			runner.ScriptLookPath("bash", "/bin/bash", nil)
+			testwait.ProcessClock(t, clock.NewFake(time.Unix(0, 0)))
+			lookup := envLookup(map[string]string{"PATH": "/usr/bin:/bin", "SHELL": loginShell})
+			if got := ShellEnvThrough(lookup, runner); !slices.Equal(got, test.want) {
+				t.Fatalf("ShellEnvThrough = %q, want %q", got, test.want)
 			}
 		})
 	}

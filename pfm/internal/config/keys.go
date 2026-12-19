@@ -128,5 +128,6 @@ func Keys() []KeyDefault {
 		{"log.maxMB", DefaultLog().MaxMB},
 		{keyDoctorIgnoreWarnings, []string{}},
 		{keyDoctorAcceptedMCP, []AcceptedMCP{}},
+		{keyDoctorAgentTools, DefaultAgentTools()},
 	}
 }

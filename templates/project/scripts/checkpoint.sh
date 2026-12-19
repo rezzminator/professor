@@ -2,8 +2,8 @@
 # checkpoint.sh — per-worktree audit trail at <worktree>/.checkpoint.json:
 # a traceable, append-only log of which agent did what, when, at which git HEAD,
 # touching which files. File-backed JSON; macOS-safe mkdir lock for concurrent
-# appends. gitter inits it at SETUP and archives it to the pipeline docs at MERGE
-# (the worktree is torn down, the audit trail survives in $DOCS/audit-trail.json).
+# appends. gitter inits it at SETUP and archives it at MERGE (the worktree is
+# torn down, the audit trail survives in the brief-named residue dir's audit-trail.json).
 set -euo pipefail
 
 cmd="${1:-}"

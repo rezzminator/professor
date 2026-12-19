@@ -71,6 +71,12 @@ func TestMergePluginDir(t *testing.T) {
 			want: map[string]string{"app/s1/state.json": "old", "logs/info.jsonl": "a\n"},
 		},
 		{
+			name:   "both present: a jsonl's repeated lines are kept once",
+			old:    map[string]string{"facts/1.jsonl": "a\nb\nc\n", "facts/2.jsonl": "a\nb", "facts/3.jsonl": "a\n\na\n"},
+			target: map[string]string{"facts/1.jsonl": "a\nb\nc\nd\n", "facts/2.jsonl": "b\nc\nb\n", "facts/3.jsonl": "a\n"},
+			want:   map[string]string{"facts/1.jsonl": "a\nb\nc\nd\n", "facts/2.jsonl": "a\nb\nc\n", "facts/3.jsonl": "a\n\n"},
+		},
+		{
 			name:   "both present: merged, the target newer",
 			old:    map[string]string{"app/s1/state.json": "old", "app/s2/state.json": "s2", "install-id": "old-id", "logs/info.jsonl": "a\n", "logs/cut.jsonl": "x"},
 			target: map[string]string{"app/s1/state.json": "new", "install-id": "new-id", "logs/info.jsonl": "b\n", "logs/cut.jsonl": "y\n"},

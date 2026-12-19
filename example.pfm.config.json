@@ -117,6 +117,54 @@
   },
   "doctor": {
     "ignoreWarnings": [],
-    "acceptedMCP": []
+    "acceptedMCP": [],
+    "agentTools": [
+      {
+        "command": "timeout",
+        "breaks": "agents' time-bounded commands (timeout N command)",
+        "install": {
+          "darwin": "brew install coreutils, then put $(brew --prefix)/opt/coreutils/libexec/gnubin on PATH (coreutils alone names it gtimeout)",
+          "linux": "sudo apt install coreutils"
+        }
+      },
+      {
+        "command": "rg",
+        "breaks": "searches agents run through xargs, bash -c or a script (Claude Code's rg is a shell function)",
+        "install": {
+          "darwin": "brew install ripgrep",
+          "linux": "sudo apt install ripgrep"
+        }
+      },
+      {
+        "command": "jq",
+        "breaks": "agents' JSON reads in shell",
+        "install": {
+          "darwin": "brew install jq",
+          "linux": "sudo apt install jq"
+        }
+      },
+      {
+        "command": "shellcheck",
+        "breaks": "agents' shell script linting",
+        "install": {
+          "darwin": "brew install shellcheck",
+          "linux": "sudo apt install shellcheck"
+        }
+      },
+      {
+        "command": "python3",
+        "breaks": "agents' isolated Python helpers (python3 -I) that read YAML",
+        "minVersion": "3.10",
+        "probe": [
+          "-I",
+          "-c",
+          "import yaml"
+        ],
+        "install": {
+          "darwin": "brew install python pyyaml (Apple's python3 is 3.9 and ignores the user site under -I)",
+          "linux": "sudo apt install python3 python3-yaml (a mise, pyenv or other non-system python3: python3 -m pip install --ignore-installed pyyaml, since a copy in the user site is invisible under -I)"
+        }
+      }
+    ]
   }
 }

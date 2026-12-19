@@ -57,6 +57,9 @@ const (
 	// warnHerdrReloadRuleForeign: Herdr's Claude override is the user's own, without pfm's rule; its own id so
 	// silencing a deliberate override hides no real fault.
 	warnHerdrReloadRuleForeign warningID = "herdr-reload-rule-foreign"
+	// warnAgentTool: a doctor.agentTools tool is missing, broken, too old or
+	// fails its probe on the PATH a launched chat gets.
+	warnAgentTool warningID = "agent-tool"
 )
 
 // warningIDs is every ID a doctor warning carries. A doctor.ignoreWarnings
@@ -64,7 +67,7 @@ const (
 var warningIDs = []warningID{
 	warnVSCodeInspect, warnVSCodeLink, warnVSCodeIndex, warnVSCodeSettings, warnVSCodeUnlinked, warnThemeUnowned,
 	warnGitPush, warnLeakTerms, warnHerdrLifetime, warnRemoteControl, warnDiskFloor,
-	warnHerdrReloadRule, warnHerdrReloadRuleForeign,
+	warnHerdrReloadRule, warnHerdrReloadRuleForeign, warnAgentTool,
 }
 
 // ignoreWarningsKey is the config key every hint and IGNORED row names.

@@ -18,7 +18,7 @@ import (
 func TestWithLaunchShellMergesTheLoginPATH(t *testing.T) {
 	const loginShell = "/login/bin/zsh"
 	runner := &deps.FakeRunner{}
-	runner.ScriptLookPath("bash", "/scripted/bin/bash", nil)
+	runner.ScriptLookPath("/opt/x/bash", "/opt/x/bash", nil)
 	loginshell.ScriptAccount(runner, os.Getuid(), loginShell, nil)
 	// The markers claudelaunch's probe prints around the login shell's PATH.
 	runner.Script([]string{loginShell}, deps.RunResult{
@@ -28,7 +28,7 @@ func TestWithLaunchShellMergesTheLoginPATH(t *testing.T) {
 	testwait.ProcessClock(t, clock.NewFake(time.Unix(0, 0)))
 	got := withLaunchShellThrough(environment, runner)
 	want := []string{
-		"HOME=/h", "SHELL=" + loginShell, "CLAUDE_CODE_SHELL=/scripted/bin/bash",
+		"HOME=/h", "SHELL=" + loginShell, "CLAUDE_CODE_SHELL=/opt/x/bash",
 		"PATH=/shims:/u/.local/bin:/usr/bin:/bin:/opt/x",
 	}
 	if !slices.Equal(got, want) {

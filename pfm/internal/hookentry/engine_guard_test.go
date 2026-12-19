@@ -277,6 +277,8 @@ func TestEngineGuardFrameworkFiles(t *testing.T) {
 			{"git apply ok.diff", ""},
 			{"bash ok.sh", ""},
 			{"python3 --version", ""},
+			{"node -v", ""},
+			{"python3 -v", blindDeny("python3 -v")},
 			{"bash ok.sh bad.sh", ""},
 			{"git apply body.diff", ""},
 			{"python3 -m pytest", ""},

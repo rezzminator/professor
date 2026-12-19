@@ -154,7 +154,7 @@ One-paragraph pitch: portable .claude/ that turns Claude Code into a self-discip
 - Self-improvement at source (/pfm)
 - Scaffold-and-own updates (`pfm doctor --project-updates` — reported template diffs, ported by judgment, per-file pins)
 - Epics — cross-conversation context persistence via manifest files (PLANNING → IN_PROGRESS → SHIPPED)
-- Path conventions ($DOCS, $WORKTREE, $CDOCS)
+- Path conventions ($WORKTREE, $CDOCS, $REFS)
 - Documentation discipline (one agent writes permanent docs)
 
 ## Quick start

@@ -21,6 +21,8 @@ type Doctor struct {
 	IgnoreWarnings []string
 	// AcceptedMCP records exact external declarations the operator keeps in place.
 	AcceptedMCP []AcceptedMCP
+	// AgentTools is doctor.agentTools as the file set it, nil when unset; EffectiveAgentTools reads it.
+	AgentTools []AgentTool
 }
 
 // AcceptedMCP is one deliberately retained third-party MCP declaration.
@@ -35,6 +37,7 @@ const keyDoctorAcceptedMCP = "doctor.acceptedMCP"
 type rawDoctor struct {
 	AcceptedMCP    *[]AcceptedMCP `json:"acceptedMCP,omitempty"`
 	IgnoreWarnings *[]string      `json:"ignoreWarnings,omitempty"`
+	AgentTools     *[]AgentTool   `json:"agentTools,omitempty"`
 }
 
 // applyDoctor validates the doctor block at load: an acceptedMCP entry that
@@ -43,6 +46,9 @@ type rawDoctor struct {
 func applyDoctor(result *Config, raw *rawDoctor) error {
 	if raw == nil {
 		return nil
+	}
+	if err := applyAgentTools(result, raw.AgentTools); err != nil {
+		return err
 	}
 	if raw.AcceptedMCP != nil {
 		seen := map[string]bool{}
@@ -87,6 +93,15 @@ func marshalDoctor(config Config) map[string]any {
 			items = []AcceptedMCP{}
 		}
 		value["acceptedMCP"] = items
+	}
+	// Only a list the file set is written, so a file left at the default
+	// follows the default as later pfm releases change it.
+	if config.Source(keyDoctorAgentTools) == SourceFile {
+		tools := config.Doctor.AgentTools
+		if tools == nil {
+			tools = []AgentTool{}
+		}
+		value["agentTools"] = tools
 	}
 	return value
 }

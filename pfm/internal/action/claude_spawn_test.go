@@ -377,7 +377,7 @@ func TestClaudeSpawnShellCommandKeepsThePaneShellPATH(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			runner := &deps.FakeRunner{}
-			runner.ScriptLookPath("bash", "/scripted/bin/bash", nil)
+			runner.ScriptLookPath("/opt/x/bash", "/opt/x/bash", nil)
 			loginshell.ScriptAccount(runner, os.Getuid(), loginShell, nil)
 			// The markers claudelaunch's probe prints around the login shell's PATH.
 			runner.Script([]string{loginShell}, deps.RunResult{

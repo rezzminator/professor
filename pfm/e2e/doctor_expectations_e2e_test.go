@@ -70,6 +70,19 @@ func cloneRowWarnings(output string) int {
 	return count
 }
 
+// agentToolRowWarnings counts the agent-tool warning rows: which of
+// doctor.agentTools a chat's PATH carries is the runner's, not the install's,
+// so each tool the host lacks or holds too old is one more warning.
+func agentToolRowWarnings(output string) int {
+	count := 0
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "doctor: agent-tool ") && strings.Contains(line, " WARN ") {
+			count++
+		}
+	}
+	return count
+}
+
 // The target-shape home has no legitimate host-check WARN rows: its store
 // and account entries are classified, and no legacy files are staged. A row
 // a test planted is counted by plantedRowWarnings instead.
@@ -152,7 +165,7 @@ func (h *e2eHarness) requireInstalledDoctorWarnings(result commandResult, plante
 	// Warnings exit 1 and print their tally; none (a healthy service manager,
 	// as on macOS) exits 0 and prints clean.
 	warnings := schedulerRowWarnings(output) + cloneRowWarnings(output) + diskRowWarnings(output) +
-		h.hostCheckRowWarnings(output, planted) + h.plantedRowWarnings(output, planted)
+		agentToolRowWarnings(output) + h.hostCheckRowWarnings(output, planted) + h.plantedRowWarnings(output, planted)
 	wantSummary := fmt.Sprintf("doctor: warnings=%d", warnings)
 	if warnings == 0 {
 		wantSummary = "doctor: clean"

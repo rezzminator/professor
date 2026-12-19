@@ -13,6 +13,7 @@
 // clone_checks.go: the professor clone's rows: pfm_build against VERSION and HEAD, then git_push and leak_terms.
 // clone_leak_terms.go: the leak_terms row, the clone's private leak denylist the pre-push gate reads.
 // git_push_check.go: the git_push row, whether git can push the clone's github.com origin.
+// agent_tools.go: the agent-tool rows, each doctor.agentTools tool on the PATH a launched chat gets.
 // optional_deps.go: the deps_since_install row, an optional dependency that appeared since the last install.
 // theme_ownership.go: the theme-unowned warning, a shipped theme install left alone renders no VS Code theme.
 // herdr_keys.go: the herdr-keys row, each pfm Herdr mapping the config lacks.
@@ -274,16 +275,12 @@ func Run(
 	tally.warnings += claudeVersionsWarnings
 	tally.failures += claudeVersionsFailures
 	tally.warnings += printClaudeStatusLineDoctor(stdout, runtime, dependencies.Runner)
-	depWarnings, depFailures, claudeAbsent := PrintDependencies(
-		ctx,
-		stdout,
-		resolved.Home,
-		deps.Registry(runtime.DepsOptions()),
-		deps.ProbeOptions{VerboseDir: verboseDir, Runner: dependencies.Runner},
-	)
+	depWarnings, depFailures, claudeAbsent := PrintDependencies(ctx, stdout, resolved.Home,
+		deps.Registry(runtime.DepsOptions()), deps.ProbeOptions{VerboseDir: verboseDir, Runner: dependencies.Runner})
 	tally.warnings += depWarnings
 	tally.failures += depFailures
 	tally.warnings += printOptionalDepsDoctor(stdout, resolved.Home, dependencies.Runner)
+	tally.warnings += printAgentToolsDoctor(ctx, stdout, filter, runtime.Config.Doctor, dependencies)
 	tally.failures += printHostOverlayDoctor(stdout, resolved.Home)
 	retiredLists, retiredFailures := loadRetiredLists(stdout, resolved.Home)
 	tally.failures += retiredFailures

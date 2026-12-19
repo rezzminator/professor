@@ -715,7 +715,8 @@ cmd_sync() {
 
 cmd_prune() {
   # Remove ORPHANED worktree directories: present on disk but not a registered
-  # git worktree AND with no active pipeline docs. Registered-but-inactive
+  # git worktree AND with no residue dir (the main checkout's git-ignored tmp/{name}/,
+  # where a flight keeps its reviews, ports and logs). Registered-but-inactive
   # worktrees are reported, never auto-removed (may hold uncommitted work).
   if ! git -C "$ROOT" worktree prune; then
     echo "Error: worktree record pruning failed; no directories removed" >&2
@@ -769,7 +770,7 @@ cmd_prune() {
     done
     if (( is_registered )); then
       # Registered worktree with no active pipeline → possible abandon. Report only.
-      [ -d "${ROOT}/docs/dev/builds/${name}" ] || echo "REGISTERED-NO-DOCS: $name (registered worktree, no active pipeline — inspect; not auto-removed)"
+      [ -d "${ROOT}/tmp/${name}" ] || echo "REGISTERED-NO-DOCS: $name (registered worktree, no residue dir tmp/${name}/ — inspect; not auto-removed)"
       continue
     fi
 
@@ -779,8 +780,8 @@ cmd_prune() {
       continue
     fi
     # Unregistered leftover directory
-    if [ -d "${ROOT}/docs/dev/builds/${name}" ]; then
-      echo "SKIP: $name (unregistered but has pipeline docs — inspect manually)"
+    if [ -d "${ROOT}/tmp/${name}" ]; then
+      echo "SKIP: $name (unregistered but has residue dir tmp/${name}/ — inspect manually)"
       continue
     fi
 

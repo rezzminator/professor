@@ -10,6 +10,7 @@
 // runtime_reload.go: Runtime.Reload, the machine file read again for a long-lived process.
 // plugin_rename.go: a renamed plugin's claude.plugins entries and variables, rewritten in the machine file by install.
 // plugin_rename_plan.go: the one plan of which claude.plugins entry a rename keeps, renames or drops, shared by the file migration and the install plan.
+// doctor_agent_tools.go: doctor.agentTools, the tools agent chats run that pfm doctor checks on a chat's PATH.
 // plugin_defaults.go: a default plugin added once to an explicit claude.plugins in the machine file by install.
 package config
 

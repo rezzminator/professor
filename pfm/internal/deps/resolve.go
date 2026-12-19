@@ -1,9 +1,12 @@
 package deps
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -137,4 +140,57 @@ func gateArgv0(argv []string) error {
 		return nil
 	}
 	return platformGate(argv[0])
+}
+
+// LookPathIn resolves name on pathList, the PATH another process gets (a launched
+// chat's), not this one's: each absolute entry's name through runner, in order, the
+// first it finds winning. A relative or empty entry is skipped, since it would search
+// the caller's working directory, and so is an entry whose lookup errs, the way a
+// shell's PATH search passes over it. Found nowhere: the first permission error
+// (a name there but not executable, as a shell reports it), else exec.ErrNotFound
+// naming name.
+// A runner that is a PathListLooker searches pathList itself.
+func LookPathIn(runner Runner, name, pathList string) (string, error) {
+	if looker, ok := runner.(PathListLooker); ok {
+		return looker.LookPathIn(name, pathList)
+	}
+	return lookPathInFolders(runner, name, pathList)
+}
+
+// LookPathIn is LookPathIn's folder search through RealRunner, refused in an armed unit
+// binary as a bare-name lookup is (refuseUnitNetLookup): a search of a PATH is a host lookup
+// even though each folder's probe is a path.
+func (RealRunner) LookPathIn(name, pathList string) (string, error) {
+	if err := refuseUnitNetLookup(name); err != nil {
+		return "", err
+	}
+	return lookPathInFolders(RealRunner{}, name, pathList)
+}
+
+// lookPathInFolders is LookPathIn's search: each absolute folder of pathList in order.
+func lookPathInFolders(runner Runner, name, pathList string) (string, error) {
+	var denied error
+	for _, directory := range filepath.SplitList(pathList) {
+		if !filepath.IsAbs(directory) {
+			continue
+		}
+		path, err := runner.LookPath(filepath.Join(directory, name))
+		if err == nil {
+			return path, nil
+		}
+		if denied == nil && errors.Is(err, fs.ErrPermission) {
+			denied = err
+		}
+	}
+	if denied != nil {
+		return "", denied
+	}
+	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
+}
+
+// PathListLooker is a Runner answering LookPathIn as one lookup: obs's logged
+// runner, which records one runner.lookpath for the search rather than a WARN
+// for every folder it passes over.
+type PathListLooker interface {
+	LookPathIn(name, pathList string) (string, error)
 }

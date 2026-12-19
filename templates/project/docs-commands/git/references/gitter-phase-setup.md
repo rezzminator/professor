@@ -7,13 +7,16 @@ Creates the worktree a flight runs in, before its first foreman is dispatched.
 ## 1. Validate preconditions
 
 - Run `gitter.md` § Sweep before creating anything; the caller's own worktree is excluded.
-- Confirm the brief names the residue dir.
+- Resolve `$RESIDUE` (`gitter.md` § Pipeline context) and `mkdir -p` it.
 - Confirm no leftover worktree: `./.claude/scripts/worktree.sh list $PIPELINE`. If it exists, warn and stop — never overwrite.
 - **Uncommitted changes on main** — handle per the orchestrator's `CarryWIP` directive (`commit` | `leave`, default `leave`). Run only when `git status --porcelain` is non-empty:
-  - `commit` — commit main's WIP (untracked included) so the branch inherits it as a shared ancestor:
+  - `commit` — commit the WIP paths the brief names (untracked included) so the branch inherits them as a shared ancestor, per core § Scoped-commit discipline; a brief naming no paths gets `leave`, reported:
 
     ```bash
-    git add -A && git commit -m "chore(wip): carry into pipeline/$PIPELINE"
+    git add -- <named paths>
+    git status --porcelain  # verify the named paths are staged
+    printf '%s\n' "chore(wip): carry into pipeline/$PIPELINE" | git commit -F - -- <named paths>
+    git show --stat HEAD    # verify the commit holds ONLY the named paths
     ```
 
   - `leave` — leave main's WIP exactly in place, NO stash: `git worktree add` cuts the branch from the COMMITTED ref, so a dirty main never blocks or contaminates worktree creation. A stash+pop window makes live-lane ledgers vanish from sibling readers mid-window, and an aborted phase orphans the stash; a live flight's residue dir is never stashed.
@@ -33,6 +36,6 @@ bash .claude/scripts/checkpoint.sh init "$WORKTREE" "$PIPELINE"
 
 ## 3. Record port assignments
 
-Read `$WORKTREE/.env.ports` and write `ports.md` into the brief-named residue dir from the template in `gitter-history.md` § ports.md Template (`> Author: gitter` byline, per-roster-project + test-infra port table, proxy + port-less notes).
+Read `$WORKTREE/.env.ports` and write `ports.md` into the brief-named residue dir (`$RESIDUE`) from the template in `gitter-history.md` § ports.md Template (`> Author: gitter` byline, per-roster-project + test-infra port table, proxy + port-less notes).
 
 Confirm per template.

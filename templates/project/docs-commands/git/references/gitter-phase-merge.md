@@ -50,10 +50,10 @@ For each roster project, compare worktree `.env.local`/`.env.test` with main; ap
 
 ## 5. Archive the audit trail, then clean up worktree — UNCONDITIONAL
 
-This step runs in the same dispatch as the merge: a source worktree still registered without a keep lock means MERGE is unfinished. The DOCS-COMMIT `Archive:` parameter governs docs archival only — `Archive: none` never skips this step. Salvage before removal: any build doc dirty inside `$WORKTREE/docs/dev/builds/**` diffs against its root counterpart; copy unique or differing content root-side first. Archive the audit trail:
+This step runs in the same dispatch as the merge: a source worktree still registered without a keep lock means MERGE is unfinished. `$RESIDUE` is the residue dir (`gitter.md` § Pipeline context): the brief-named one, the main checkout's `tmp/$PIPELINE/` unless the brief names another. Salvage before removal: the worktree's git-ignored `tmp/` goes with it; copy what the brief names from there into `$RESIDUE` first. Archive the audit trail:
 
 ```bash
-bash .claude/scripts/checkpoint.sh archive "$WORKTREE" "$DOCS/audit-trail.json"
+bash .claude/scripts/checkpoint.sh archive "$WORKTREE" "$RESIDUE/audit-trail.json"
 ```
 
 Apply `gitter.md` § Worktree close's KEEP-lock rule first. Otherwise remove the clean worktree and merged branch:

@@ -90,7 +90,7 @@ var (
 	errNotTmuxClient     = errors.New("not a tmux client")
 	errForeignTmuxServer = errors.New("outside pfm's tmux directory")
 	errNoHerdrBridge     = errors.New("no pfm tmux client in its foreground")
-	// errBridgeClientExited: a foreground pid exited during its proof, so it hosts no bridge client now.
+	// errBridgeClientExited: a foreground pid or its tmux server exited mid-proof, so it hosts no bridge client now.
 	errBridgeClientExited = errors.New("exited during the proof")
 )
 
@@ -136,13 +136,11 @@ func (prover bridgeProver) client(ctx context.Context, pid int) (HerdrBridge, er
 	if err != nil {
 		return HerdrBridge{}, err
 	}
-	output, err := prover.tmux(
-		ctx,
-		socketPath,
-		"list-clients",
-		"-F",
-		"#{client_pid}"+pfmtmux.Separator+"#{session_name}",
-	)
+	clientFormat := "#{client_pid}" + pfmtmux.Separator + "#{session_name}"
+	output, err := prover.tmux(ctx, socketPath, "list-clients", "-F", clientFormat)
+	if err != nil && gather.ServerGoneText(err.Error()) { // its server ended mid-proof, so the client did too
+		return HerdrBridge{}, fmt.Errorf("list clients of %s: %w: %w", socketPath, errBridgeClientExited, err)
+	}
 	if err != nil {
 		return HerdrBridge{}, fmt.Errorf("list clients of %s: %w", socketPath, err)
 	}

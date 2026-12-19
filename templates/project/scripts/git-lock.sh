@@ -3,10 +3,18 @@
 # racing a merge/push. macOS-safe (mkdir is atomic; no flock binary on darwin).
 # The lock is held by the directory existing between `acquire` and `release`,
 # across the independent Bash invocations a single gitter agent runs. A holder
-# older than STALE_AFTER is presumed crashed and reclaimed.
+# older than STALE_AFTER is presumed crashed and reclaimed. The lock lives in the
+# main checkout's .worktrees/, found from git's common dir, so every worktree and
+# every cwd takes the same lock; a checkout whose common dir git cannot read exits 1
+# naming it, no lock taken or released.
 set -euo pipefail
 
-LOCKDIR=".worktrees/.git-merge.lock"
+SCRIPT_CHECKOUT_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+if ! GIT_COMMON_DIR="$(git -C "$SCRIPT_CHECKOUT_ROOT" rev-parse --path-format=absolute --git-common-dir)"; then
+  echo "git-lock: cannot read the git common dir of $SCRIPT_CHECKOUT_ROOT; no lock taken or released" >&2
+  exit 1
+fi
+LOCKDIR="$(dirname "$GIT_COMMON_DIR")/.worktrees/.git-merge.lock"
 INFOFILE="$LOCKDIR/holder"
 STALE_AFTER=1800 # 30 min — longer than any real merge; backstop for a crashed holder
 

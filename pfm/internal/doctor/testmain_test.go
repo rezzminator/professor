@@ -60,9 +60,11 @@ func runDoctor(args []string, stdout, stderr interface{ Write([]byte) (int, erro
 }
 
 // healthyDoctorRunner is the FakeRunner holding the answers a healthy jail at
-// home needs: python3, the stub kit and each staged plugin's doctor.
+// home needs: python3, the stub kit, each staged plugin's doctor and every
+// default agent tool, healthy in the first folder of the PATH a chat gets.
 func healthyDoctorRunner(home string) *deps.FakeRunner {
 	fake := &deps.FakeRunner{}
+	scriptHealthyAgentTools(fake)
 	testjail.ScriptStagedPluginDoctors(fake, installer.ClaudeStore(home), storePluginIDs())
 	fake.ScriptLookPath("python3", tracerPython, nil)
 	fake.Script([]string{tracerPython, "--version"}, deps.RunResult{Stdout: []byte("Python 3.12.1\n")}, nil)
@@ -243,4 +245,34 @@ func stageStorePlugins(t *testing.T, home string) {
 	}
 	testjail.StageClaudePlugins(t, storeDir, ids)
 	testjail.StageTracetreeKit(t, storeDir, ids)
+}
+
+// scriptHealthyAgentTools answers every default agent tool from the first
+// absolute folder of this process's PATH, the launch PATH a doctor run under a
+// FakeRunner computes (its login shell answers nothing): each found, at its
+// minimum version or 1.0, its probe exiting 0.
+func scriptHealthyAgentTools(fake *deps.FakeRunner) {
+	folder := ""
+	for _, entry := range filepath.SplitList(os.Getenv("PATH")) {
+		if filepath.IsAbs(entry) {
+			folder = entry
+			break
+		}
+	}
+	for _, tool := range config.DefaultAgentTools() {
+		path := filepath.Join(folder, tool.Command)
+		version := tool.MinVersion
+		if version == "" {
+			version = "1.0"
+		}
+		fake.ScriptLookPath(path, path, nil)
+		fake.Script(
+			append([]string{path}, tool.VersionArguments()...),
+			deps.RunResult{Stdout: []byte(tool.Command + " " + version + "\n")},
+			nil,
+		)
+		if len(tool.Probe) != 0 {
+			fake.Script(append([]string{path}, tool.Probe...), deps.RunResult{}, nil)
+		}
+	}
 }

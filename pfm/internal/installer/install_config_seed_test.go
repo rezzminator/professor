@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 
 // The seed a first install writes leaves out the new claude keys a pfm of the
 // last release refuses (remoteControl, pluginCheckoutRoot, plugins, costLedger, statusLine, settings, and the
-// top-level envs, harnessPrompt and herdr) while they sit at their defaults, exactly as `pfm config init` does
+// top-level envs, harnessPrompt and herdr, and doctor.agentTools) while they sit at their defaults, exactly as `pfm config init` does
 // (marshalClaude); the example file itself keeps them, for its parity test.
 func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 	_, source, _, ok := runtime.Caller(0)
@@ -33,6 +34,13 @@ func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 			t.Errorf("the seed keeps %s at its default", key)
 		}
 	}
+	var doctor map[string]json.RawMessage
+	if err := json.Unmarshal(document["doctor"], &doctor); err != nil {
+		t.Fatalf("seed doctor block %s: %v", document["doctor"], err)
+	}
+	if _, present := doctor["agentTools"]; present || string(doctor["ignoreWarnings"]) != "[]" {
+		t.Errorf("the seed doctor block = %s, want agentTools left out and ignoreWarnings kept", document["doctor"])
+	}
 	if string(document["version"]) != "2" {
 		t.Errorf("the seed lost its version: %s", document["version"])
 	}
@@ -44,11 +52,11 @@ func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 // A value the example sets away from its default is kept.
 func TestInstallConfigSeedKeepsNonDefaultNewKeys(t *testing.T) {
 	document, claude := installSeedClaude(t, []byte(`{"version":2,"installPing":false,"envs":{"TEAM_MODE":"strict"},`+
-		`"harnessPrompt":{"replace":"team.md"},"herdr":{"keys":{"close_pane":null}},"claude":{"settings":{"cleanupPeriodDays":30},"costLedger":false,`+
+		`"harnessPrompt":{"replace":"team.md"},"herdr":{"keys":{"close_pane":null}},"doctor":{"agentTools":[]},"claude":{"settings":{"cleanupPeriodDays":30},"costLedger":false,`+
 		`"plugins":["auto-effort"],"pluginSource":"checkout","remoteControl":false,"statusLine":"~/bin/quota-statusline","theme":null}}`))
 	for key, want := range map[string]string{
 		"envs": `{"TEAM_MODE":"strict"}`, "harnessPrompt": `{"replace":"team.md"}`, "herdr": `{"keys":{"close_pane":null}}`,
-		"installPing": "false",
+		"installPing": "false", "doctor": `{"agentTools":[]}`,
 	} {
 		if got := strings.Join(strings.Fields(string(document[key])), ""); got != want {
 			t.Errorf("seed %s = %q, want %q", key, got, want)

@@ -28,8 +28,8 @@ The dispatching brief provides:
 - `$PIPELINE` — kebab-case feature name
 - `$FLIGHT` — kebab-case flight name, or `none` when not flight-owned; read by MERGE and DOCS-COMMIT
 - **Phase** — one of the six dispatch-table phases
-- **Residue dir** — where ports.md, the review report and evidence live; paths travel IN the brief, never derived here
-- `Archive:` — DOCS-COMMIT only: pipeline dirs and consumed queue-spec files to move to tmp cold storage after committing, or `none`
+- **Residue dir** (`$RESIDUE`) — where ports.md, the review report, the audit trail and evidence live: the dir the brief names, else the main checkout's git-ignored `tmp/$PIPELINE/`; never tracked under `docs/`
+- `Archive:` — DOCS-COMMIT only: `none` (card `gitter-phase-docs.md`)
 
 **Derived:** `$WORKTREE = .worktrees/$PIPELINE`
 
@@ -42,7 +42,7 @@ The spawn brief names a **Phase**. Card phases: `Read` the named card in `docs/c
 | SETUP | card `gitter-phase-setup.md` — sweep, create worktree branch, ports, audit trail |
 | COMMIT | inline below — a code change landing directly on `main` |
 | MERGE | card `gitter-phase-merge.md` — review-gated merge to main, conflicts, verified teardown or KEEP lock, sweep |
-| DOCS-COMMIT | card `gitter-phase-docs.md` — commit docs on main, archive dirs to tmp |
+| DOCS-COMMIT | card `gitter-phase-docs.md` — commit the brief-named docs on main |
 | PUSH | card `gitter-phase-push.md` — hard-gated by § Remote Publication Boundary |
 | PULL | inline below |
 
@@ -74,7 +74,7 @@ A branch at `main`'s tip without that reflog entry is not LANDED. Landing eviden
 
 ## Commit Message Convention
 
-Conventional Commits with body trailers tracing each commit on `main` to its archived pipeline docs and flight reports; every phase uses this HEREDOC pattern (type and description per phase):
+Conventional Commits with body trailers tracing each commit on `main` to its pipeline and flight; every phase uses this HEREDOC pattern (type and description per phase):
 
 ```bash
 git commit -m "$(cat <<EOF

@@ -103,6 +103,24 @@ func TestInspectClaudeVersions(t *testing.T) {
 			},
 			wantVersions: []string{"2.1.0"},
 		},
+		{
+			name:   "newest version linked into a bundle",
+			record: func(string) {},
+			readDir: func(dir string) ([]os.DirEntry, error) {
+				bundle := filepath.Join(dir, "bundles", "2.2.0", "claude")
+				if err := os.MkdirAll(filepath.Dir(bundle), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := testjail.WriteExecutable(bundle, []byte("claude"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join("bundles", "2.2.0", "claude"), filepath.Join(dir, "2.2.0")); err != nil {
+					t.Fatal(err)
+				}
+				return os.ReadDir(dir)
+			},
+			wantVersions: []string{"2.2.0", "2.1.0", "2.0.0"},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			home := t.TempDir()

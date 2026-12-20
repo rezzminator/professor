@@ -56,9 +56,19 @@ func TestDoctorLedgerFoldsSpellingsAndNamesWhatItCannotInspect(t *testing.T) {
 
 	var stdout bytes.Buffer
 	home := stageRetiredLists(t, t.TempDir(), `{}`)
-	printOpenProjectsDoctor(context.Background(), &stdout, nil, nil, home, &paths.MapEnv{})
+	printOpenProjectsDoctor(context.Background(), &stdout, nil, nil, home, &paths.MapEnv{}, nil)
 	if strings.Count(stdout.String(), "root=") != 1 ||
 		!strings.Contains(stdout.String(), "root="+open+" unresolved=1 ") {
 		t.Errorf("doctor run inside the worktree must name its project once:\n%s", stdout.String())
+	}
+
+	// doctor.ignoreProjects naming the project by its symlinked spelling
+	// leaves it out of the ledger: one IGNORED row, no report, no warning.
+	stdout.Reset()
+	warnings := printOpenProjectsDoctor(context.Background(), &stdout, nil, nil, home, &paths.MapEnv{}, []string{alias})
+	want := "doctor: project_updates root=" + open + " IGNORED (doctor.ignoreProjects)\n" +
+		"doctor: project_updates projects=0 unresolved=0 (every project a chat ran in; pfm doctor --project-updates --root DIR lists the rows)\n"
+	if warnings != 0 || stdout.String() != want {
+		t.Errorf("ignored project: warnings=%d output=%q, want 0 and %q", warnings, stdout.String(), want)
 	}
 }

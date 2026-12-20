@@ -33,6 +33,7 @@ var openProjectDeadline = 60 * time.Second
 // row naming every such file; a current directory under no baseline prints a
 // row per deprecated rule copy it holds. The rows are advisory and add nothing to the
 // machine tally: an unresolved update never changes doctor's exit code.
+// A root listed in doctor.ignoreProjects prints one IGNORED row and gets no report.
 // The returned advisory count prevents the final line claiming all is clean. A project whose
 // report cannot be built — or a directory that cannot be inspected for any
 // cause but absence — prints its own row, and a chat index that cannot be
@@ -44,6 +45,7 @@ func printOpenProjectsDoctor(
 	databaseErr error,
 	home string,
 	env paths.Env,
+	ignoredRoots []string,
 ) (warnings int) {
 	if env.Get(update.DoctorHostOnlyEnv) == "1" {
 		fmt.Fprintf(stdout, "doctor: project_updates skipped (machine-update health check: %s=1)\n",
@@ -77,6 +79,7 @@ func printOpenProjectsDoctor(
 		)
 	}
 	roots, unreadable := adopterRoots(cwds)
+	roots = dropIgnoredRoots(stdout, roots, ignoredRoots)
 	for _, row := range unreadable {
 		fmt.Fprint(stdout, row)
 	}

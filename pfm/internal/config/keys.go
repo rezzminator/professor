@@ -127,6 +127,7 @@ func Keys() []KeyDefault {
 		{"log.keepFiles", DefaultLog().KeepFiles},
 		{"log.maxMB", DefaultLog().MaxMB},
 		{keyDoctorIgnoreWarnings, []string{}},
+		{keyDoctorIgnoreProjects, []string{}},
 		{keyDoctorAcceptedMCP, []AcceptedMCP{}},
 		{keyDoctorAgentTools, DefaultAgentTools()},
 	}

@@ -314,7 +314,7 @@ The rows a fresh host most often shows, and what to do about each:
 - **`remote_control claude[N] BLOCKED: {reasons}`** (`remote-control`): `claude.remoteControl` is on but a setting named in the row stops Remote Control. Remove that setting, set `claude.remoteControl` to `false`, or, to keep the switch on while the blocker stays, silence the row by its ID.
 - **`git_push`** (`git-push`) **and `leak_terms`** (`leak-terms`): whether this host can push to the clone's GitHub origin, and whether the pre-push leak gate has its denylist. A contributor follows [Contributing from a clone](#contributing-from-a-clone); a host that never pushes silences both by their IDs.
 
-A warning that carries an ID in parentheses above prints `don't want this? add "{id}" to doctor.ignoreWarnings in {config}`; that key silences it and the row then reads `IGNORED`.
+A warning that carries an ID in parentheses above prints `don't want this? add "{id}" to doctor.ignoreWarnings in {config}`; that key silences it and the row then reads `IGNORED`. A project you no longer keep in sync on this host goes in `doctor.ignoreProjects` as its absolute root path; its update row then reads `IGNORED`.
 
 ## Contributing from a clone
 

@@ -388,7 +388,9 @@ func Run(
 		claudeAbsent,
 	)
 	tally.warnings += professor.PrintDoctor(stdout, ".", resolved.Home)
-	projectWarnings := printOpenProjectsDoctor(ctx, stdout, database, databaseErr, resolved.Home, dependencies.Env)
+	projectWarnings := printOpenProjectsDoctor(
+		ctx, stdout, database, databaseErr, resolved.Home, dependencies.Env, runtime.Config.Doctor.IgnoreProjects,
+	)
 	workbenchWarnings, workbenchFailures := printWorkbenchDoctor(stdout, ".", resolved.Home, dependencies.Runner)
 	tally.warnings += workbenchWarnings
 	tally.failures += workbenchFailures

@@ -159,7 +159,7 @@ func TestDoctorSaysSoWhenTheChatIndexCannotBeRead(t *testing.T) {
 	var stdout bytes.Buffer
 	warnings := printOpenProjectsDoctor(
 		context.Background(), &stdout, nil, errors.New("pfm.db is locked"),
-		stageRetiredLists(t, t.TempDir(), `{}`), &paths.MapEnv{},
+		stageRetiredLists(t, t.TempDir(), `{}`), &paths.MapEnv{}, nil,
 	)
 	if got, want := fmt.Sprintf(
 		"%d %s",
@@ -184,6 +184,7 @@ func TestDoctorAbsentChatIndexIsNoAdvisoryWarning(t *testing.T) {
 		absent,
 		t.TempDir(),
 		&paths.MapEnv{},
+		nil,
 	); warnings != 0 {
 		t.Errorf("warnings=%d, want 0 for an absent chat index:\n%s", warnings, stdout.String())
 	}
@@ -205,6 +206,7 @@ func TestDoctorLedgerSkipsInUpdateHealthChild(t *testing.T) {
 		errors.New("pfm.db is locked"),
 		t.TempDir(),
 		env,
+		nil,
 	); warnings != 0 {
 		t.Errorf("warnings=%d, want 0 when the ledger is skipped", warnings)
 	}

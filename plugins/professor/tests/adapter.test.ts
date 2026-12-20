@@ -43,7 +43,7 @@ async function until(what: string, met: () => boolean, ms = 0): Promise<void> {
   throw new Error(`never happened: ${what}`);
 }
 
-function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), home = '/u', cwdGone = false, { refuse = () => false, logHangs = false }: { refuse?: (name: string) => boolean; logHangs?: boolean } = {}) {
+function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), home = '/u', cwdGone = false, { refuse = () => false, logHangs = false, files = {}, stopDeny }: { refuse?: (name: string) => boolean; logHangs?: boolean; files?: Record<string, string>; stopDeny?: string } = {}) {
   // Every hook of an event and filter, in registration order: each one's next runs the one after it, as the engine chains a plugin's hooks.
   const hooks = new Map<string, Hook[]>();
   const catches = new Map<string, Hook>();
@@ -57,6 +57,8 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
   /** The working directory each plugin log run asked for. */
   const logCwds: Array<string | undefined> = [];
   const redraws: string[] = [];
+  /** Every $.tool.call, in order. */
+  const toolCalls: unknown[] = [];
   const sleeps: Array<{ ms: number; signal: AbortSignal | undefined; wake: () => void }> = [];
   const timers: Array<{ ms: number; fn: () => void; cancelled: boolean }> = [];
   // Timers set by $.clock.after, fired by the test.
@@ -90,8 +92,12 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
         if (path === SESSION_CWD && !cwdGone) return { size: 4096 };
         throw new Error(`$.fs.stat(${path}) failed: ENOENT`);
       },
-      read: async (path: string) => { throw new Error(`$.fs.read(${path}) failed: ENOENT`); },
+      read: async (path: string) => {
+        if (path in files) return files[path]!;
+        throw new Error(`$.fs.read(${path}) failed: ENOENT`);
+      },
     },
+    tool: { call: async (input: unknown) => { toolCalls.push(input); return stopDeny === undefined ? { result: { message: 'stopped' } } : { deny: stopDeny }; } },
     // Claude Code puts the plugin's name before each line.
     ui: { log: (text: string) => { screen.push(`professor: ${text}`); }, invalidate: (event: string) => { redraws.push(event); }, resolve: () => ({ Text: (props: unknown) => props }) },
   };
@@ -118,7 +124,9 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
   /** The body the hook answers for `agent`'s row. */
   const draw = async (agent: RowAgent, rowIds: string[], columns: number | undefined): Promise<string> => (await dispatch(ROW, $, event(agent, rowIds, columns), pass())).props.body;
   return {
-    clock, filters, screen, doorRuns, doorCwds, logCwds, redraws, sleeps, timers, afters, draw,
+    clock, filters, screen, doorRuns, doorCwds, logCwds, redraws, sleeps, timers, afters, draw, toolCalls,
+    /** What classic.SubagentStop's chain passes on for `e`. */
+    subagentStop: (e: unknown) => dispatch('classic.SubagentStop', $, e, Object.assign(async (event: unknown) => event, { signal: new AbortController().signal })),
     /** Every row of the four-agent list, asked at once, as the terminal shows them. */
     drawList: async (columns: number) => (await Promise.all(AGENTS.map((agent) => draw(agent, IDS, columns)))).map(plain),
     /** The body the hook's catch answers after the hook threw `error`. */
@@ -156,10 +164,10 @@ describe('the agent list', () => {
     expect(eng.filters).toEqual([
       ['ui.render', { component: 'Pane', requestId: 'pfm-menu' }], ['ui.message', undefined], ['ui.scroll', undefined], ['ui.close', { id: 'pfm-menu' }],
       ['ui.key', { component: 'Prompt', key: 'return' }], ['command.run', { command: 'chats' }], ['command.run', { command: 'pfm' }],
-      ['ui.render', { component: 'AbovePrompt' }], ['command.run', { command: 'reload-plugins' }], ['prompt.submit', undefined], ['turn.complete', undefined], ['classic.SubagentStop', undefined],
+      ['ui.render', { component: 'AbovePrompt' }], ['command.run', { command: 'reload-plugins' }], ['prompt.submit', undefined], ['turn.complete', undefined],
       ['prompt.attachment', { type: ['agent_listing_delta', 'skill_listing', 'mcp_instructions_delta', 'deferred_tools_delta'] }], ['agent.spawn', undefined], ['tool.call', undefined],
       ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }], ['session.compact', undefined],
-      ['classic.SubagentStart', undefined], ['ui.render', { component: 'AgentRow' }], ['session.start', undefined], ['session.end', undefined],
+      ['classic.SubagentStart', undefined], ['classic.SubagentStop', undefined], ['ui.render', { component: 'AgentRow' }], ['session.start', undefined], ['session.end', undefined],
     ]);
     expect(await eng.drawList(80)).toEqual([
       '1/3 ▰▱▱▱▱▱▱▱    17%│planner│running 12m04s│2 err│⟲1│Map the parser › Reading le…',
@@ -428,5 +436,46 @@ describe('the session end', () => {
     const ended = eng.end(stop.signal);
     stop.abort();
     await expect(ended).resolves.toBeUndefined();
+  });
+});
+
+describe('a stopping sub-agent', () => {
+  const PATH = '/c/projects/w-proj/sess/subagents/agent-a2.jsonl';
+  const line = (toolUseResult: Record<string, unknown>) => JSON.stringify({ type: 'user', toolUseResult });
+  const TRANSCRIPT_A2 = [line({ stdout: '', backgroundTaskId: 'b-find', timedOutAfterMs: 175_000 }), line({ taskId: 'm-watch', timeoutMs: 0, persistent: true })].join('\n');
+  const TASKS = [
+    { id: 'b-find', type: 'shell', status: 'running', description: 'Find the logs', command: 'find / -name x' },
+    { id: 'm-watch', type: 'monitor', status: 'running', description: 'Watch CI' },
+    { id: 'b-main', type: 'shell', status: 'running', description: "The main chat's build", command: 'make' },
+    { id: 'a9', type: 'subagent', status: 'running', description: 'A sibling' },
+  ];
+  const stop = { agent_id: 'a2', agent_type: 'flights:foreman', agent_transcript_path: PATH, background_tasks: TASKS };
+
+  it('stops each command the sub-agent started and leaves every other task running, then passes the event on whole', async () => {
+    const eng = engine(undefined, undefined, undefined, { files: { [PATH]: TRANSCRIPT_A2 } });
+    expect(await eng.subagentStop(stop)).toBe(stop);
+    expect(eng.toolCalls).toEqual([{ tool: 'TaskStop', task_id: 'b-find' }, { tool: 'TaskStop', task_id: 'm-watch' }]);
+    expect((await eng.rows()).filter((row) => row.file === 'info.jsonl').map((row) => [row.row.event, row.row.msg])).toEqual([
+      ['command-stopped', 'professor: stopped background shell b-find of agent a2 (flights:foreman) as it stopped'],
+      ['command-stopped', 'professor: stopped background monitor m-watch of agent a2 (flights:foreman) as it stopped'],
+    ]);
+  });
+
+  it('reads no transcript and stops nothing when no command is in flight', async () => {
+    const eng = engine();
+    const bare = { ...stop, agent_transcript_path: '/nowhere.jsonl', background_tasks: [TASKS[3]] };
+    expect(await eng.subagentStop(bare)).toBe(bare);
+    expect(eng.toolCalls).toEqual([]);
+    expect(await eng.rows()).toEqual([]);
+  });
+
+  it('says on screen and in the error log when a stop is refused or the transcript cannot be read, the event passing on', async () => {
+    const denied = engine(undefined, undefined, undefined, { files: { [PATH]: line({ backgroundTaskId: 'b-find' }) }, stopDeny: 'TaskStop is denied' });
+    expect(await denied.subagentStop(stop)).toBe(stop);
+    expect(denied.screen).toEqual(['professor: stopping background shell b-find of agent a2 (flights:foreman) was refused (TaskStop is denied); it keeps the sub-agent open until it ends']);
+    const unread = engine();
+    expect(await unread.subagentStop(stop)).toBe(stop);
+    expect(unread.toolCalls).toEqual([]);
+    expect(unread.screen).toEqual([`professor: reading the transcript of agent a2 (flights:foreman) failed ($.fs.read(${PATH}) failed: ENOENT); its background commands keep running`]);
   });
 });

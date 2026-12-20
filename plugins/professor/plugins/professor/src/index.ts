@@ -5,6 +5,7 @@
 // abort.ts — a hook's wait on work it does not own, raced against its abort signal.
 // agent-types.ts — each loop's agent type by id, and the loops already reported as nobody.
 // auto-update.ts — turns on Claude Code's auto-update for the plugin's marketplace, once per config directory.
+// background-commands.ts — which background commands a stopping sub-agent started and left running.
 // door.ts — pfm's door: the program lookup, the agents and menu commands, their contracts and answer checks.
 // failure-screen.ts — what a failure puts on the screen: one line and one count per cause, a runaway's culprit.
 // menu-keys.ts — the chat menu's key, click, wheel and tick reducer, its frame and the post it sends.

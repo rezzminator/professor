@@ -729,7 +729,7 @@ function hookFailed($: EngineInterface, cache: Cache, hook: string, failure: Hoo
 }
 
 /** Registers tool visibility's hooks on the plugin's `on`, its screen lines through `doors`; sets `started.visibility`, its
- * state for the hooks the engine takes once per plugin (session.start, session.end, classic.SubagentStart), which
+ * state for the hooks the engine takes once per plugin (session.start, session.end, classic.SubagentStart, classic.SubagentStop), which
  * hooks/professor.ts registers and runs visibilityStart, visibilityEnd and visibilityLearn from. */
 export function registerVisibility(on: On, doors: DoorsState, started: { visibility?: VisibilityState }): void {
   const cache: Cache = { missing: new Set(), types: new AgentTypes(), spawns: new SpawnCalls(), log: newLog(), logDrain: Promise.resolve(), reload: { watch: new ReloadWatch(Date.now()), watching: false, failing: false, refusedSaid: false }, doors };
@@ -760,15 +760,6 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
   });
   on('turn.complete', async ($, e, next) => {
     await noteActivity($, cache);
-    return next(e);
-  });
-
-  // A sub-agent's start and stop name its type (a teammate's, its name, so the list wins); a workflow's agents are never in $.agent.list(), so this is their only source.
-  on('classic.SubagentStop', async ($, e, next) => {
-    cache.types.learn(e.agent_id, e.agent_type);
-    return next(e);
-  }).catch(($, e, next) => {
-    hookFailed($, cache, 'classic.SubagentStop', next.error, `agent ${e.agent_id}, type ${e.agent_type}`);
     return next(e);
   });
 
@@ -836,6 +827,11 @@ export function visibilityEnd($: EngineInterface, cache: VisibilityState): Promi
 /** A sub-agent's start or stop names its type; a workflow's agents are never in $.agent.list(), so this is their only source. */
 export function visibilityLearn(cache: VisibilityState, agentId: string, agentType: string): void {
   cache.types.learn(agentId, agentType);
+}
+
+/** A classic.SubagentStop that failed while tool visibility learned the agent's type: an error row and its screen line. */
+export function visibilityLearnFailed($: EngineInterface, cache: VisibilityState, agentId: string, agentType: string, failure: HookFailure): void {
+  hookFailed($, cache, 'classic.SubagentStop', failure, `agent ${agentId}, type ${agentType}`);
 }
 
 /** A session.start of tool visibility that threw: an error row and its screen line, the session going on. */

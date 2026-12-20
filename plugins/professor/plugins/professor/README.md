@@ -1,6 +1,6 @@
 # professor
 
-Professor's Claude Code plugin. It draws each sub-agent's row in the agent list as one instrument strip, the same columns at the same cells in every row, so a glance down a column compares the agents; it opens a full-window chat menu on bare `/pfm`; it decides per loop which agents, skills, MCP tools and built-in tools each loop sees and may call ([Tool visibility](#tool-visibility)); and it hands a rule file only to the loops it names ([Rules for chosen loops](#rules-for-chosen-loops)).
+Professor's Claude Code plugin. It draws each sub-agent's row in the agent list as one instrument strip, the same columns at the same cells in every row, so a glance down a column compares the agents; it opens a full-window chat menu on bare `/pfm`; it decides per loop which agents, skills, MCP tools and built-in tools each loop sees and may call ([Tool visibility](#tool-visibility)); it hands a rule file only to the loops it names ([Rules for chosen loops](#rules-for-chosen-loops)); and it stops the background commands a sub-agent leaves running as it stops ([Background commands of a stopping sub-agent](#background-commands-of-a-stopping-sub-agent)).
 
 ```text
 ◯ 1/3 ▰▱▱▱▱▱▱▱ ••••••••   +4.5K  17% 171.9K/1.0M   │ planner              │ ◆ opus·▰▰ medium  │ running 12m04s │ Σ $3.41 · 2.0M in · 24.3K out · 57 tools   │ 💾5m✓3m08s 94%     │ 2 errors │ ⟲1 │ Map the parser › Reading lexer.go
@@ -203,6 +203,15 @@ professor: ~/.claude/rules/deploy.md: visible-to has an unknown key "only"; use 
 - A fork of the main chat inherits what the main chat was given. At a session's first start `claudeMdExcludes` is not yet known, so the main chat is given its targeted rules even where that setting excludes them.
 - Managed-policy rules are not read for `visible-to`. It is a convenience, not a security boundary: it fails open.
 
+## Background commands of a stopping sub-agent
+
+A sub-agent whose background shell or monitor still runs stays alive after its last reply, listed as waiting, because that command's end is delivered to it alone, never to its parent; a Bash call that hits its timeout is moved to the background and holds the sub-agent the same way. As a sub-agent stops, the plugin stops through `TaskStop` every shell and monitor that sub-agent started and that still runs, so the sub-agent ends and its report reaches its parent at once.
+
+- Only its own: the commands come from the sub-agent's transcript, the task ids its Bash and Monitor results carry, matched against the session's running tasks; the main chat's commands, another sub-agent's and any sub-agent it spawned keep running.
+- Every one: a command it ran in the background on purpose is stopped too. A sub-agent that ends its turn to wait for its own background command loses that command; it runs the command in the foreground instead.
+- One more turn: the stop's notification wakes the sub-agent once, which usually answers in a line, and that answer reaches the parent as a second notification.
+- Each stop is an `info` row `command-stopped`; a refused or failed stop or an unreadable transcript is an error row and a screen line, and the sub-agent keeps waiting as it would without the plugin.
+
 ## Failures and logs
 
 Both features fail open: an unreadable file, a malformed block or key, a loop whose type cannot be resolved, a hook that throws or overruns its budget, or any other error is logged with its context, and the listing, the call, the spawn and the rule go on as they would without the plugin; a failure that leaves an action unchecked says which. A wait a hook makes beyond its own `$` and `next` calls (the policy load, the agent list another hook started, the session end's last log write) settles at the hook's abort signal, so this plugin is never the one Claude Code ends the shared hooks worker for; the abandoned action proceeds unchecked (tool visibility writes a `hook-aborted` debug row for it).
@@ -211,7 +220,7 @@ Rows append to `errors.jsonl`, `warnings.jsonl`, `info.jsonl` and `debug.jsonl` 
 
 The screen shows only errors and the log's own failing or off notice. Failures of one cause (the failure kind and its message, whatever the hook, loop, tool or listing) show their first line once, then one count line for the rest of their 30 seconds, on a timer and at session end, naming the cause; every failure is still its own row in `errors.jsonl`. Hooks Claude Code ended because a plugin overran the shared hooks worker are one cause per culprit: one screen line naming it, then the count; when the culprit is another plugin, each failure's row is a `hook-cut-by-runaway` error and one `hooks-worker-ended` warning names that plugin and the fix. Denial reasons returned to the model are product output, not diagnostics.
 
-A Claude Code build that refuses one feature's hooks loses that feature alone and logs it once at the session's start (`visibility-refused`, `rules-refused`, `menu-refused`; a refused `classic.SubagentStart` hook, `subagent-start-refused`), the other features working.
+A Claude Code build that refuses one feature's hooks loses that feature alone and logs it once at the session's start (`visibility-refused`, `rules-refused`, `menu-refused`; a refused `classic.SubagentStart` hook, `subagent-start-refused`; a refused `classic.SubagentStop` hook, `subagent-stop-refused`), the other features working.
 
 ## Install
 

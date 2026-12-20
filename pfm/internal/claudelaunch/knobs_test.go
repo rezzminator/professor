@@ -55,6 +55,8 @@ func TestKnobsInventory(t *testing.T) {
 		"CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK",
 		"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY",
 		"CODEX_THREAD_ID",
+		"SSH_CONNECTION",
+		"SSH_CLIENT",
 	}
 	if !reflect.DeepEqual(Hygiene(), wantHygiene) {
 		t.Errorf("hygiene=%q, want %q", Hygiene(), wantHygiene)

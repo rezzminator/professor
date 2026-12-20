@@ -152,6 +152,11 @@ type Knob struct {
 	Reason  string
 }
 
+const (
+	envSSHConnection = "SSH_CONNECTION"
+	envSSHClient     = "SSH_CLIENT"
+)
+
 var hygiene = []string{
 	envSessionID, envClaudeCode, envChildSession, configDirEnv, ConfigDirDefaultEnv,
 	envProjectDir, envCache1H, envCache5M, envPromptCacheTTL, envSubagentPromptCacheTTL,
@@ -161,6 +166,9 @@ var hygiene = []string{
 	envAutoCompactWindow, envDisableNonessentialTraffic,
 	envDisableNonstreamingFallback, envGatewayDiscovery,
 	envCodexThreadID,
+	// Claude Code hides voice calls from a chat that carries both: herdr panes inherit them from the
+	// login that started the server, while the machine's sound reaches the user through a forward.
+	envSSHConnection, envSSHClient,
 }
 
 // codexToolCallID marks a Codex tool shell: Codex sets it on each exec tool call's shell and the

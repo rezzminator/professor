@@ -57,8 +57,8 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
   /** The working directory each plugin log run asked for. */
   const logCwds: Array<string | undefined> = [];
   const redraws: string[] = [];
-  /** Every $.tool.call, in order. */
-  const toolCalls: unknown[] = [];
+  /** Every $.agent.call, in order. */
+  const agentCalls: unknown[] = [];
   const sleeps: Array<{ ms: number; signal: AbortSignal | undefined; wake: () => void }> = [];
   const timers: Array<{ ms: number; fn: () => void; cancelled: boolean }> = [];
   // Timers set by $.clock.after, fired by the test.
@@ -97,7 +97,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
         throw new Error(`$.fs.read(${path}) failed: ENOENT`);
       },
     },
-    tool: { call: async (input: unknown) => { toolCalls.push(input); return stopDeny === undefined ? { result: { message: 'stopped' } } : { deny: stopDeny }; } },
+    agent: { call: async (args: unknown) => { agentCalls.push(args); return stopDeny === undefined ? { result: { message: 'stopped' } } : { deny: stopDeny }; } },
     // Claude Code puts the plugin's name before each line.
     ui: { log: (text: string) => { screen.push(`professor: ${text}`); }, invalidate: (event: string) => { redraws.push(event); }, resolve: () => ({ Text: (props: unknown) => props }) },
   };
@@ -124,7 +124,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
   /** The body the hook answers for `agent`'s row. */
   const draw = async (agent: RowAgent, rowIds: string[], columns: number | undefined): Promise<string> => (await dispatch(ROW, $, event(agent, rowIds, columns), pass())).props.body;
   return {
-    clock, filters, screen, doorRuns, doorCwds, logCwds, redraws, sleeps, timers, afters, draw, toolCalls,
+    clock, filters, screen, doorRuns, doorCwds, logCwds, redraws, sleeps, timers, afters, draw, agentCalls,
     /** What classic.SubagentStop's chain passes on for `e`. */
     subagentStop: (e: unknown) => dispatch('classic.SubagentStop', $, e, Object.assign(async (event: unknown) => event, { signal: new AbortController().signal })),
     /** Every row of the four-agent list, asked at once, as the terminal shows them. */
@@ -454,7 +454,8 @@ describe('a stopping sub-agent', () => {
   it('stops each command the sub-agent started and leaves every other task running, then passes the event on whole', async () => {
     const eng = engine(undefined, undefined, undefined, { files: { [PATH]: TRANSCRIPT_A2 } });
     expect(await eng.subagentStop(stop)).toBe(stop);
-    expect(eng.toolCalls).toEqual([{ tool: 'TaskStop', task_id: 'b-find' }, { tool: 'TaskStop', task_id: 'm-watch' }]);
+    // Each stop is the sub-agent's own call: one the main conversation made would wake it with a task notification.
+    expect(eng.agentCalls).toEqual([{ tool: 'TaskStop', input: { task_id: 'b-find' }, agentId: 'a2' }, { tool: 'TaskStop', input: { task_id: 'm-watch' }, agentId: 'a2' }]);
     expect((await eng.rows()).filter((row) => row.file === 'info.jsonl').map((row) => [row.row.event, row.row.msg])).toEqual([
       ['command-stopped', 'professor: stopped background shell b-find of agent a2 (flights:foreman) as it stopped'],
       ['command-stopped', 'professor: stopped background monitor m-watch of agent a2 (flights:foreman) as it stopped'],
@@ -465,7 +466,7 @@ describe('a stopping sub-agent', () => {
     const eng = engine();
     const bare = { ...stop, agent_transcript_path: '/nowhere.jsonl', background_tasks: [TASKS[3]] };
     expect(await eng.subagentStop(bare)).toBe(bare);
-    expect(eng.toolCalls).toEqual([]);
+    expect(eng.agentCalls).toEqual([]);
     expect(await eng.rows()).toEqual([]);
   });
 
@@ -475,7 +476,7 @@ describe('a stopping sub-agent', () => {
     expect(denied.screen).toEqual(['professor: stopping background shell b-find of agent a2 (flights:foreman) was refused (TaskStop is denied); it keeps the sub-agent open until it ends']);
     const unread = engine();
     expect(await unread.subagentStop(stop)).toBe(stop);
-    expect(unread.toolCalls).toEqual([]);
+    expect(unread.agentCalls).toEqual([]);
     expect(unread.screen).toEqual([`professor: reading the transcript of agent a2 (flights:foreman) failed ($.fs.read(${PATH}) failed: ENOENT); its background commands keep running`]);
   });
 });

@@ -91,7 +91,7 @@ func DefaultAgentTools() []AgentTool {
 			MinVersion: "3.10",
 			Probe:      []string{"-I", "-c", "import yaml"},
 			Install: map[string]string{
-				goosDarwin: "brew install python pyyaml (Apple's python3 is 3.9 and ignores the user site under -I)",
+				goosDarwin: "brew install python, then python3 -m pip install --break-system-packages --ignore-installed pyyaml (Homebrew has no pyyaml formula; Apple's python3 is 3.9, and a copy in the user site is invisible under -I)",
 				goosLinux:  "sudo apt install python3 python3-yaml (a mise, pyenv or other non-system python3: python3 -m pip install --ignore-installed pyyaml, since a copy in the user site is invisible under -I)",
 			},
 		},

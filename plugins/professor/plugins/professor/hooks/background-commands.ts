@@ -5,7 +5,7 @@ import { message, plog, type DoorsState } from './doors';
 
 // Background-command cleanup's adapter, called from professor.ts's classic.SubagentStop: every decision lives in
 // src/background-commands.ts. As a sub-agent stops, each shell or monitor it started that still runs is stopped
-// through TaskStop, so the sub-agent ends and its report reaches its parent. Every failure is logged with its
+// through TaskStop, called as the sub-agent's own, so the sub-agent ends and its report reaches its parent. Every failure is logged with its
 // context and the stop goes on; a wait cut by the hook's abort leaves the rest running, one debug row.
 
 const FILE = 'background-commands.ts';
@@ -38,7 +38,7 @@ async function stopOne($: EngineInterface, doors: DoorsState, agent: string, age
   // Ids and type alone: the plugin log never holds a tool input, and a task's command and description are one.
   const detail = { agentId, taskId: task.id, type: task.type };
   try {
-    const answer = await untilAborted(() => $.tool.call({ tool: 'TaskStop', task_id: task.id }), signal);
+    const answer = await untilAborted(() => $.agent.call({ tool: 'TaskStop', input: { task_id: task.id }, agentId }, { signal }), signal);
     if (answer.deny !== undefined) {
       plog($, doors, 'error', 'command-stop-denied', `professor: stopping background ${task.type} ${task.id} of ${agent} was refused (${answer.deny}); it keeps the sub-agent open until it ends`, HOOK, { ...detail, deny: answer.deny }, FILE);
       return;

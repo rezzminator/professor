@@ -98,6 +98,7 @@ func TestClaudeStoreEntries(t *testing.T) {
 		"hooks",
 		"engine-sync.json",
 		"workflows",
+		"rm-guard",
 	}
 	if !reflect.DeepEqual(IgnoredEntries, ignored) {
 		t.Fatalf("ignored=%v", IgnoredEntries)

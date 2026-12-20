@@ -18,7 +18,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
 func TestRunHerdrRejectsMissingTarget(t *testing.T) {
@@ -513,6 +515,45 @@ func TestRunHerdrCodex(t *testing.T) {
 			}
 			if tc.fresh && (!result.New || current.SessionID != "" || slices.Contains(run.Args, "resume")) {
 				t.Fatalf("new result=%+v seat=%+v args=%q", result, current, run.Args)
+			}
+		})
+	}
+}
+
+func TestNativeReloadBinary(t *testing.T) {
+	home := t.TempDir()
+	versions := filepath.Join(home, ".local", "share", "claude", "versions")
+	if err := os.MkdirAll(versions, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"2.1.340", "2.1.353"} {
+		if err := testjail.WriteExecutableNeverRun(filepath.Join(versions, name), []byte("binary"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recorded := filepath.Join(versions, "2.1.340")
+	for _, tc := range []struct {
+		name, binary, want string
+		engine             pfmengine.ID
+	}{
+		{
+			name: "claude moves to the newest build", engine: pfmengine.Claude, binary: "claude",
+			want: filepath.Join(versions, "2.1.353"),
+		},
+		{name: "claude keeps a configured path", engine: pfmengine.Claude, binary: "/opt/claude", want: "/opt/claude"},
+		{name: "codex keeps the seat's executable", engine: pfmengine.Codex, binary: "codex", want: recorded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := nativeReloadBinary(
+				Request{Engine: tc.engine, Home: home},
+				fleetdb.SeatRun{Binary: recorded},
+				tc.binary,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("nativeReloadBinary(%s, %q) = %q, want %q", tc.engine, tc.binary, got, tc.want)
 			}
 		})
 	}

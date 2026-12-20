@@ -144,12 +144,13 @@ func TestDoctorIgnoresBunkerCrumbsAndOpenLockDirectories(t *testing.T) {
 
 // TestDoctorCrumbsAcceptPfmScratchDirectories pins the SID dir's own scratch
 // purposes: `pfm doctor --verbose` and `pfm chat read` write under
-// <SIDDir>/{pfm-doctor,chat-loads}, so those directories are pfm's, never rot —
-// while any other directory there still is.
+// <SIDDir>/{pfm-doctor,chat-loads} and the secret intercept stores under
+// <SIDDir>/secrets, so those directories are pfm's, never rot — while any
+// other directory there still is.
 func TestDoctorCrumbsAcceptPfmScratchDirectories(t *testing.T) {
 	root := jailTest(t)
 	sidDir := filepath.Join(root, "sid")
-	for _, directory := range append(paths.SIDScratchDirs(), "rotten-directory") {
+	for _, directory := range []string{"pfm-doctor", "chat-loads", "secrets", "rotten-directory"} {
 		if err := os.Mkdir(filepath.Join(sidDir, directory), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -158,8 +159,8 @@ func TestDoctorCrumbsAcceptPfmScratchDirectories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entries != 3 || invalid != 1 {
-		t.Fatalf("crumbHealth() entries=%d invalid=%d, want 3 and 1 (only rotten-directory)", entries, invalid)
+	if entries != 4 || invalid != 1 {
+		t.Fatalf("crumbHealth() entries=%d invalid=%d, want 4 and 1 (only rotten-directory)", entries, invalid)
 	}
 }
 

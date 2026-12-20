@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // secretCommand stores what follows it in a private file; the value is never
@@ -91,7 +92,7 @@ func secretDir(sidDir, sessionID string) (string, bool) {
 	if sessionID == "" || sessionID != filepath.Base(sessionID) || sessionID == "." || sessionID == ".." {
 		return "", false
 	}
-	return filepath.Join(sidDir, "secrets", sessionID), true
+	return filepath.Join(sidDir, paths.SIDScratchSecrets, sessionID), true
 }
 
 // storeSecret writes value to the lowest free secret-{n} of the session's 0700

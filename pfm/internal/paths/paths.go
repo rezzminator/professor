@@ -22,28 +22,27 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
-// SID-dir scratch purposes: pfm's own raw output lives in these
-// subdirectories of Values.SIDDir, never in a cwd-relative tmp/.
+// SID-dir scratch purposes: pfm's own output lives in these Values.SIDDir subdirectories, never in a cwd-relative tmp/.
 const (
 	// SIDScratchDoctor holds `pfm doctor --verbose` raw probe output.
 	SIDScratchDoctor = "pfm-doctor"
 	// SIDScratchChatLoads holds the transcripts `pfm chat read` extracts.
 	SIDScratchChatLoads = "chat-loads"
+	// SIDScratchSecrets holds the secret intercept's stored values, one 0700 directory per session.
+	SIDScratchSecrets = "secrets"
 	// SIDEffortPrefix names the statusline's per-session effort record,
 	// SIDEffortPrefix+sessionID, so the doctor's crumb audit accepts it.
 	SIDEffortPrefix = "statusline-effort-"
-	// SIDKillExitLogPrefix names the detached kill-exit finisher's log,
-	// SIDKillExitLogPrefix+socketName+".log", beside reload's worker logs
-	// (reload-{socket}.log for a tmux chat, SIDReloadHerdrPrefix+seat+".log"
+	// SIDKillExitLogPrefix names the detached kill-exit finisher's log, SIDKillExitLogPrefix+socketName+".log",
+	// beside reload's worker logs (reload-{socket}.log for a tmux chat, SIDReloadHerdrPrefix+seat+".log"
 	// for a native one); the doctor's crumb audit accepts all of them.
 	SIDKillExitLogPrefix = "kill-exit-"
 	// SIDEndLogPrefix names a native seat's detached end worker log,
 	// SIDEndLogPrefix+seat+".log"; the doctor's crumb audit accepts it.
 	SIDEndLogPrefix = "end-"
-	// SIDReloadHerdrPrefix names a native Herdr chat's reload schedule,
-	// SIDReloadHerdrPrefix+seat+".pid" (the scheduled worker's record) and
-	// SIDReloadHerdrPrefix+seat+".log" (its log); the doctor's crumb audit
-	// accepts both, and ending the seat removes the record and keeps the log.
+	// SIDReloadHerdrPrefix names a native Herdr chat's reload schedule, SIDReloadHerdrPrefix+seat+".pid"
+	// (the scheduled worker's record) and SIDReloadHerdrPrefix+seat+".log" (its log); the doctor's crumb
+	// audit accepts both, and ending the seat removes the record and keeps the log.
 	SIDReloadHerdrPrefix = "reload-herdr-"
 	// SIDHarnessConfigDirPrefix names the throwaway config directory the
 	// doctor's harness-prompt capture creates (os.MkdirTemp) in the SID dir;
@@ -61,9 +60,10 @@ const (
 	SIDCaptureScratchPattern = "capture-*.md"
 )
 
-// SIDScratchDirs lists every SID-dir scratch purpose, so a check that
-// audits the SID dir can tell pfm's own directories from rot.
-func SIDScratchDirs() []string { return []string{SIDScratchDoctor, SIDScratchChatLoads} }
+// SIDScratchDirs lists every SID-dir scratch purpose, so the SID dir's audit tells pfm's own directories from rot.
+func SIDScratchDirs() []string {
+	return []string{SIDScratchDoctor, SIDScratchChatLoads, SIDScratchSecrets}
+}
 
 const sourceRepoMarkerName = "source-repo"
 

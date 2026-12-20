@@ -7,7 +7,6 @@ import { hookFailed, message, newDoorsState, plog, PLUGIN, report, runDoor, said
 import { newMenuState, registerMenu, registerMenuCommand } from './menu';
 import { registerRules, rulesSubagentStart, rulesSubagentStartFailed, type RulesState } from './rules';
 import { registerVisibility, visibilityEnd, visibilityLearn, visibilityLearnFailed, visibilityStart, visibilityStartFailed, type VisibilityState } from './visibility';
-import { stopBackgroundCommands } from './background-commands';
 import { abortOnly, untilAborted } from '../src/abort';
 
 // Thin adapter: every decision lives in src/. One hook draws the body of each
@@ -21,7 +20,6 @@ import { abortOnly, untilAborted } from '../src/abort';
 // Bare `/pfm` opens the chat menu (menu.ts), its pfm calls through the same door.
 // doors.ts — the plugin log and the pfm program lookup both hooks share.
 // menu.ts — the chat menu's hooks; menu-surface.ts — its drawing thread.
-// background-commands.ts — at classic.SubagentStop, stops the background commands the stopping sub-agent started.
 
 /** How long the first drawing of a list waits for pfm's first answer, inside the 300 ms the engine holds a new row. */
 const FIRST_ANSWER_MS = 250;
@@ -184,17 +182,15 @@ export const register: Register = (on) => {
     }
   }
 
-  // classic.SubagentStop, shared too: tool visibility learns the agent's type, then the background commands the sub-agent
-  // started and left running are stopped, so it ends and its report reaches its parent. The stop logs its own failures.
+  // classic.SubagentStop, shared too: tool visibility learns the agent's type.
   let subagentStopRefused = '';
   try {
     on('classic.SubagentStop', async ($, e, next) => {
       if (visibility !== undefined) visibilityLearn(visibility, e.agent_id, e.agent_type);
-      await stopBackgroundCommands($, state, e, next.signal);
       return next(e);
     }).catch(($, e, next) => {
       if (visibility !== undefined) visibilityLearnFailed($, visibility, e.agent_id, e.agent_type, next.error);
-      else hookFailed($, state, 'classic.SubagentStop', next.error, `${PLUGIN}: classic.SubagentStop failed; agent ${e.agent_id} (${e.agent_type}) keeps its background commands (${next.error.kind}: ${next.error.message ?? 'the engine gave no cause'})`, { kind: next.error.kind, error: next.error.message, agentId: e.agent_id }, 'professor.ts');
+      else hookFailed($, state, 'classic.SubagentStop', next.error, `${PLUGIN}: classic.SubagentStop failed; agent ${e.agent_id} (${e.agent_type}) goes unlearned (${next.error.kind}: ${next.error.message ?? 'the engine gave no cause'})`, { kind: next.error.kind, error: next.error.message, agentId: e.agent_id }, 'professor.ts');
       return next(e);
     });
   } catch (error) {
@@ -220,7 +216,7 @@ export const register: Register = (on) => {
     if (menuRefused !== '') report($, state, 'info', 'menu-refused', `${PLUGIN}: this Claude Code build refused the chat menu's hooks (${menuRefused}); /pfm runs its command`, 'register', { error: menuRefused });
     if (visibilityRefused !== '') report($, state, 'info', 'visibility-refused', `${PLUGIN}: this Claude Code build refused tool visibility's hooks (${visibilityRefused}); every tool, skill and agent stays visible to every loop`, 'register', { error: visibilityRefused });
     if (rulesRefused !== '') report($, state, 'info', 'rules-refused', `${PLUGIN}: this Claude Code build refused the visible-to rules' hooks (${rulesRefused}); rules reach loops as Claude Code loads them`, 'register', { error: rulesRefused });
-    if (subagentStopRefused !== '') report($, state, 'info', 'subagent-stop-refused', `${PLUGIN}: this Claude Code build refused the classic.SubagentStop hook (${subagentStopRefused}); a stopping sub-agent keeps its background commands running`, 'register', { error: subagentStopRefused });
+    if (subagentStopRefused !== '') report($, state, 'info', 'subagent-stop-refused', `${PLUGIN}: this Claude Code build refused the classic.SubagentStop hook (${subagentStopRefused}); tool visibility learns no agent type from a sub-agent's stop`, 'register', { error: subagentStopRefused });
     if (subagentStartRefused !== '') report($, state, 'info', 'subagent-start-refused', `${PLUGIN}: this Claude Code build refused the classic.SubagentStart hook (${subagentStartRefused}); a sub-agent starts without its targeted rules, and tool visibility learns no agent type from its start`, 'register', { error: subagentStartRefused });
     await Promise.all([
       menuRefused === '' ? registerMenuCommand($, state, menu) : undefined,

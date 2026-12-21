@@ -81,6 +81,7 @@ Each step ends on its check. A STOP ends the run with § Report so far; a step n
    - Install record, read back, never repaired by hand: pfm's `run CLAUDE_CONFIG_DIR=… claude plugin update …` change rows are the report's record moves. `checkout` only: per plugin, every `{p}@professor` entry's `version` in `~/.claude/plugins/installed_plugins.json` equals `jq -r .version REPO/plugins/{p}/plugins/{p}/.claude-plugin/plugin.json`, else red naming both; either file unreadable or no entry is red, never a match.
    - callmeter: under `checkout`, the install builds `~/.local/state/callmeter/bin/{version}/callmeter` from the checkout before its copy refresh and `claude plugin update`; a copy ahead of that file makes the wrapper download a published binary the stale `SHA256SUMS` rejects, and every hook drops its event silently.
    - The gateway and callmeter stay independent: an update never wires the gateway to callmeter, pfm or Professor; a step or row that would is refused and routed to the user.
+   - Linked machines (`pfm link ls`): an exit-0 install moves each one's clone to this HEAD and reinstalls there, one `link {name}: …` line each, every line verbatim in § Report; a link's failure never fails this install. `skipped, {sha} not pushed` follows from an unpushed step 3.5 commit or REPO ahead of origin: a user action, push then rerun `pfm install --yes`; `skipped, uncommitted changes` and `runs no link protocol … update pfm on {link}` are user actions on that machine, the latter a by-hand pfm update there once. `--skip-links` leaves links untouched and runs only on the user's word.
 
 6. Verify.
    - `pfm doctor`: exit 0 is clean; 1 is warnings only (`doctor: warnings=N`), each warning row verbatim; 3 is a FAIL, each FAIL row verbatim; any other exit is the doctor broken, never clean. Under `checkout` a plugin off its copy is a FAIL, and so is a record entry whose version differs from the checkout's. Its Codex role rows (installed, SYMLINK, MISMATCH, MISSING, UNREADABLE) show the roles rewritten: a role changes only at `pfm install`.
@@ -109,7 +110,7 @@ Preflight: load {1-min} on {cores} cores ({per-core}/core) · host check exit {n
 Repoint: {p} {G7}→{T7} (origin/main){, unverified: needs the fetch} | {p} unchanged{, {N} unreleased past origin/main} | {p} from disk at {HEAD7} ({N} commits origin lacks, dirty {n}{, {why}}), pin {G7} unchanged | {p} uninitialised, plan unread | {p} in-tree | {p} not a checkout ({type})
 Commit: {sha7} on develop, not pushed | none
 Build: pfm {version} · stale pfm {n} ({pids}), oldest {age}{, picker {pid}} | none
-Install: exit {n} · {summary line} · record {p} {old}→{new}[, …] | record unchanged · {BLOCK/FAIL/skip rows verbatim}
+Install: exit {n} · {summary line} · record {p} {old}→{new}[, …] | record unchanged · {link lines verbatim | no links | links skipped} · {BLOCK/FAIL/skip rows verbatim}
 Verify: doctor exit {n} · plugin copies {clean|drift|pluginSource release} · source {folder|off folder {p}[, …]|pluginSource release} · links {n} by root, dangling {n} · mirrors {clean|verbatim}
 macOS unverified: {p}: {files} | none
 User actions: {each, with the command}

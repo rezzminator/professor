@@ -24,6 +24,7 @@ Operator verbs:
 
 - ls: list or pick fleet chats (`--killed` for the graveyard, `--menu` the JSON the professor plugin's chat menu reads)
 - chat: operate on one chat — new, open, switch, status, last, read, stream, call, ask, watch, capture, keys, recover, name, kill, unkill, end, reload, find, save, branch, history, resolve, schedule, space
+- link: name another machine's pfm, reached over SSH — `add [name] {ssh-host} | ls | rename | test | rm | self` (`self`: the name this machine answers to); kept in `{clone}/pfm.config.json` under `links` and `self`
 - headless: run Claude or Codex through one isolated process interface (`pfm headless exec`)
 - index: refresh the transcript index
 - whoami: this chat's own tmux session name
@@ -66,11 +67,13 @@ engine-sync, the `engine-sync` plugin's binary (on PATH after `pfm install`), is
 
 ## Host integration
 
-`pfm install --yes` stages the host assets and symlinks the machine-global agents, commands, rules and skills from `{clone}`, one link per rule file in `~/.claude/rules/`; `engine-sync global` carries the always-on rules to Codex (an owned block in each Codex home's `AGENTS.md`) and OpenCode (an `instructions` entry); saving a global template IS the deploy. `pfm doctor [--verbose]` is the health check to run after an install or update, and the first thing to run when a fleet verb misbehaves. `pfm doctor` runs the own doctor (`libexec/doctor --since T`) of every enabled, installed Professor plugin, one section per plugin; a plugin's WARN or FAIL counts as a pfm doctor warning, never a failure, so a plugin's own health never rolls back `pfm update`.
+`pfm install --yes` stages the host assets and symlinks the machine-global agents, commands, rules and skills from `{clone}`, one link per rule file in `~/.claude/rules/`; `engine-sync global` carries the always-on rules to Codex (an owned block in each Codex home's `AGENTS.md`) and OpenCode (an `instructions` entry); saving a global template IS the deploy. A clean `pfm install --yes` then moves every linked machine's Professor clone to this machine's commit, which must be on origin (a dirty or unpushed remote clone is skipped), rebuilds and installs there, one `link {name}: …` line each; a link's failure never fails this install, and `--skip-links` leaves links untouched. A link whose pfm predates links reads `runs no link protocol … update pfm on {link}`: update pfm there by hand once. `pfm doctor [--verbose]` is the health check to run after an install or update, and the first thing to run when a fleet verb misbehaves. `pfm doctor` runs the own doctor (`libexec/doctor --since T`) of every enabled, installed Professor plugin, one section per plugin; a plugin's WARN or FAIL counts as a pfm doctor warning, never a failure, so a plugin's own health never rolls back `pfm update`.
 
 ## Chat: MCP first, shell for the rest
 
 Inside a chat, the `mcp__chat-professor__*` MCP tools are preferred for `call`, `last`, `ls`, `status`, `whoami`, `new`, and `save`. `ask`, `end`, `modal`, `watch`, `stream`, `recover`, and `history` are shell-only `pfm chat` commands. `pfm chat call` refuses `/compact`: pfm never types a compaction. `pfm chat call --to a,b` (or repeated `--to`; MCP `call{targets:[…]}`) broadcasts in parallel, one report per target in the order given, and exits 6 unless every target took it. Exit codes: 0 done · 2 usage · 3 chat dead · 4 no such chat · 5 answer timed out · 6 message not delivered.
+
+A chat on a linked machine is `{link}:{chat}` (`devbox:api-work`) in `ls`, `status`, `last`, `read`, `call`, `ask`, `new`, `open`, `kill` and the MCP tools; `X:Y` is remote only when `X` is a link name. `pfm chat ls` leads each row with its machine (this one's self name included) and adds each link's chats in a repo of the same directory name, `--all` every chat; `{link}: unreachable (…)` is a failed read, never no chats. A message from another machine carries a reply line naming `{link}:{chat}`: `call` that address to answer. `pfm chat new --name {link}:{name}` without `--cwd` starts in the link's copy of this directory (the same path under its home), else its home.
 
 ## Config
 

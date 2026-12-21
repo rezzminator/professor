@@ -10,7 +10,7 @@ import (
 
 func TestParseAddress(t *testing.T) {
 	devbox := config.Link{Host: "devbox", PFM: "/opt/pfm"}
-	cfg := config.LinkConfig{Links: map[string]config.Link{"devbox": devbox}}
+	cfg := config.LinkConfig{Self: "laptop", Links: map[string]config.Link{"devbox": devbox}}
 	rows := []struct {
 		target   string
 		wantLink string
@@ -27,6 +27,8 @@ func TestParseAddress(t *testing.T) {
 		{target: "two words:x", wantChat: "two words:x"},
 		{target: "mac:builder", wantChat: "mac:builder"},
 		{target: "COSMOS:x", wantChat: "COSMOS:x"},
+		{target: "laptop:BLOG", wantChat: "BLOG"},
+		{target: "laptop:", wantChat: "laptop:"},
 		{target: "devbox:", wantChat: "devbox:", wantErr: "devbox:: no chat after the link name"},
 	}
 	for _, row := range rows {

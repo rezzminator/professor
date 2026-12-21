@@ -85,16 +85,27 @@ func TestChatLSAddsEachLinksChats(t *testing.T) {
 			args:       []string{"chat", "ls"},
 			wantStdout: "live chats in this repo (machine · name · session · state · herdr · last activity):\n" + row + "ship it\n" + failure,
 			wantCommands: []string{
-				"devbox '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--repo' '.professor'",
-				"pi.lan '/usr/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--repo' '.professor'",
+				"devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--repo' '.professor'",
+				"pi.lan PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/usr/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--repo' '.professor'",
+			},
+		},
+		{
+			args: []string{"chat", "ls", "--json"},
+			wantStdout: `{"chats":[{"machine":"devbox","name":"builder","session":"builder","state":"idle",` +
+				`"presence":"w1:p2 .professor idle","dir":"~/.professor","lastPrompt":"ship it"}],` +
+				`"failures":[{"machine":"pi","error":"pi: unreachable (ssh: connect to host pi.lan port 22: Connection refused)"}]}` +
+				"\n",
+			wantCommands: []string{
+				"devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--repo' '.professor'",
+				"pi.lan PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/usr/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--repo' '.professor'",
 			},
 		},
 		{
 			args:       []string{"chat", "ls", "--all"},
 			wantStdout: "live chats everywhere (machine · name · session · state · herdr · dir · last activity):\n" + row + "~/.professor  ship it\n" + failure,
 			wantCommands: []string{
-				"devbox '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--all'",
-				"pi.lan '/usr/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--all'",
+				"devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--all'",
+				"pi.lan PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/usr/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--all'",
 			},
 		},
 	} {

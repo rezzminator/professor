@@ -37,13 +37,14 @@ const (
 // (the first argument that is no flag nor a flag's value; for new its --name wherever it stands, else
 // that first argument) is {link}:{chat} runs on that machine with its arguments as given, the target now
 // naming the chat there, and for any other target is left to the verb. A call's --to and --file name
-// this machine's chats and files, so a call carrying either stays here or is refused.
+// this machine's chats and files, so a call carrying either stays here or is refused. A verb left here
+// gets back args with a target naming this machine ({self}:{chat}) cut to the chat.
 func runChatVerbAcrossLink(
 	ctx context.Context, verb string, args []string, stdout, stderr io.Writer, runtime commandRuntime,
-) (int, bool) {
+) (int, bool, []string) {
 	valued, crosses := chatLinkValuedFlags[verb]
 	if !crosses {
-		return 0, false
+		return 0, false, args
 	}
 	at, named, prefix, file := -1, -1, "", false
 	for i := 0; i < len(args); i++ {
@@ -60,7 +61,7 @@ func runChatVerbAcrossLink(
 				at = i
 			}
 		case name == toFlag && verb == callVerb:
-			return 0, false
+			return 0, false, args
 		case name == nameFlag && hasValue:
 			named, prefix = i, args[i][:strings.Index(args[i], "=")+1]
 		case slices.Contains(valued, name) && !hasValue:
@@ -77,22 +78,24 @@ func runChatVerbAcrossLink(
 		prefix = ""
 	}
 	if at < 0 {
-		return 0, false
+		return 0, false, args
 	}
 	target := strings.TrimPrefix(args[at], prefix)
 	address, code, ok := resolveChatTarget(verb, target, stderr, []commandRuntime{runtime})
 	if !ok {
-		return code, true
+		return code, true, nil
 	}
 	if !address.IsRemote() {
-		return 0, false
+		local := slices.Clone(args)
+		local[at] = prefix + address.Chat
+		return 0, false, local
 	}
 	if file {
 		fmt.Fprintf(stderr, "pfm chat call: --file names a file on this machine and does not cross a link; "+
 			"pass the message text\n")
-		return 2, true
+		return 2, true, nil
 	}
 	remote := slices.Clone(args)
 	remote[at] = prefix + address.Chat
-	return runRemoteChat(ctx, verb, address, remote, stdout, stderr, []commandRuntime{runtime}), true
+	return runRemoteChat(ctx, verb, address, remote, stdout, stderr, []commandRuntime{runtime}), true, nil
 }

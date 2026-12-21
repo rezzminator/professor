@@ -131,14 +131,15 @@ func callContext(ctx context.Context, runtimes []commandRuntime) context.Context
 }
 
 // openAcrossLink is `pfm chat open {link}:{chat}`: the K1 line that attaches this terminal to that
-// chat over ssh, through the same dispatch a local open ends in. handled is false for a local target.
-func openAcrossLink(target string, stdout, stderr io.Writer, runtime commandRuntime) (int, bool) {
+// chat over ssh, through the same dispatch a local open ends in. handled is false for a local target,
+// returned as the chat it names here.
+func openAcrossLink(target string, stdout, stderr io.Writer, runtime commandRuntime) (int, bool, string) {
 	address, code, ok := resolveChatTarget("open", target, stderr, []commandRuntime{runtime})
 	if !ok {
-		return code, true
+		return code, true, ""
 	}
 	if !address.IsRemote() {
-		return 0, false
+		return 0, false, address.Chat
 	}
 	line, err := link.NewClient(commandRunner).AttachLine(address.Remote, "open", address.Chat)
 	if err == nil {
@@ -146,7 +147,7 @@ func openAcrossLink(target string, stdout, stderr io.Writer, runtime commandRunt
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat open: %s: %v\n", address.Link, err)
-		return 1, true
+		return 1, true, ""
 	}
-	return 0, true
+	return 0, true, ""
 }

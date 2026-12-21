@@ -2,6 +2,9 @@ package link
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"path/filepath"
 	"sync"
 	"time"
@@ -75,4 +78,32 @@ func (c *Client) ListChats(
 // how a plain listing matches a link's chats to this repo, the two machines' paths being unrelated.
 func RepoName(dir string) string {
 	return filepath.Base(gitroot.RepoRoot(dir))
+}
+
+// Failure is a link a listing could not read — unreachable, timed out or refusing — never "no chats".
+type Failure struct {
+	Machine string `json:"machine"`
+	Error   string `json:"error"`
+}
+
+// WriteListingJSON is `pfm chat ls --json`: the listing's rows, each led by its machine, and its
+// failures, as one JSON object on one line.
+func WriteListingJSON(w io.Writer, rows []Chat, failures []Failure) error {
+	type row struct {
+		Machine string `json:"machine"`
+		Chat
+	}
+	listing := struct {
+		Chats    []row     `json:"chats"`
+		Failures []Failure `json:"failures"`
+	}{Chats: make([]row, 0, len(rows)), Failures: append([]Failure{}, failures...)}
+	for index := range rows {
+		listing.Chats = append(listing.Chats, row{Machine: rows[index].Machine, Chat: rows[index]})
+	}
+	encoded, err := json.Marshal(listing)
+	if err != nil {
+		return fmt.Errorf("encode the listing: %w", err)
+	}
+	_, err = fmt.Fprintf(w, "%s\n", encoded)
+	return err
 }

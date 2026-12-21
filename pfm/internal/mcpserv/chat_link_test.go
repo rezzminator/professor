@@ -23,7 +23,7 @@ type dispatched struct {
 func linkedService(answer dispatched) (*Service, *[][]string) {
 	argvs := &[][]string{}
 	return &Service{backend: &backend{
-		links: config.LinkConfig{Links: map[string]config.Link{"devbox": {Host: "devbox"}}},
+		links: config.LinkConfig{Self: "mac", Links: map[string]config.Link{"devbox": {Host: "devbox"}}},
 		dispatch: func(_ context.Context, args []string, stdout, stderr io.Writer) int {
 			*argvs = append(*argvs, args)
 			_, _ = io.WriteString(stdout, answer.stdout)
@@ -160,6 +160,16 @@ func TestChatToolsCrossALink(t *testing.T) {
 			},
 			want:     ActionOutput{Status: "ok", Message: "killed probe"},
 			wantArgv: []string{"chat", "kill", "devbox:probe", "--exit"},
+		},
+		{
+			name:   "kill of a chat named with this machine's own name stays here, the prefix cut",
+			answer: dispatched{stdout: "killed BLOG\n"},
+			run: func(s *Service) (any, error) {
+				_, out, err := s.chatKill(context.Background(), nil, KillInput{Target: "mac:BLOG"})
+				return out, err
+			},
+			want:     ActionOutput{Status: "ok", Message: "killed BLOG"},
+			wantArgv: []string{"chat", "kill", "BLOG"},
 		},
 		{
 			name:   "a link with no chat is the CLI's refusal",

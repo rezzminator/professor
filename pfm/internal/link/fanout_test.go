@@ -51,8 +51,14 @@ func TestListChats(t *testing.T) {
 		all  bool
 		want string
 	}{
-		{all: false, want: "'/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--repo' '.professor'"},
-		{all: true, want: "'/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--all'"},
+		{
+			all:  false,
+			want: "PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--repo' '.professor'",
+		},
+		{
+			all:  true,
+			want: "PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'ls' '--all'",
+		},
 	}
 	for _, row := range rows {
 		var command string

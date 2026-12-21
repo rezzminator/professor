@@ -27,15 +27,18 @@ import (
 // background rows as well.
 func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtimes ...commandRuntime) int {
 	clk = defaultClock(clk)
-	all := false
+	all, asJSON := false, false
 	for _, arg := range args {
 		switch arg {
 		case "--all", "-a", "all":
 			all = true
+		case "--json":
+			asJSON = true
 		default:
 			fmt.Fprintln(
 				stderr,
-				"usage: pfm chat ls [--all|--reap]  (--all: chats in every repo; --reap: end empty pfm tmux servers)",
+				"usage: pfm chat ls [--all] [--json] | --reap  (--all: chats in every repo; --json: one JSON object; "+
+					"--reap: end empty pfm tmux servers)",
 			)
 			return 2
 		}
@@ -70,10 +73,10 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 	for index := range rows {
 		rows[index].Machine = self
 	}
-	var failures []error
+	var failures []link.Failure
 	for _, outcome := range outcomes {
 		if outcome.Err != nil {
-			failures = append(failures, outcome.Err)
+			failures = append(failures, link.Failure{Machine: outcome.Link, Error: outcome.Err.Error()})
 			continue
 		}
 		for _, line := range strings.Split(strings.TrimSpace(outcome.Value.Stderr), "\n") {
@@ -82,6 +85,17 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 			}
 		}
 		rows = append(rows, outcome.Value.Chats...)
+	}
+	code := 0
+	if len(listed.Errors) > 0 || len(failures) > 0 {
+		code = 1
+	}
+	if asJSON {
+		if err := link.WriteListingJSON(stdout, rows, failures); err != nil {
+			fmt.Fprintf(stderr, "pfm chat ls: %v\n", err)
+			return 1
+		}
+		return code
 	}
 	if all {
 		fmt.Fprintln(stdout, "live chats everywhere (machine · name · session · state · herdr · dir · last activity):")
@@ -99,12 +113,9 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 		fmt.Fprintf(stdout, "  (+%d killed — pfm ls --killed to manage)\n", listed.KilledCount)
 	}
 	for _, failure := range failures {
-		fmt.Fprintln(stdout, failure)
+		fmt.Fprintln(stdout, failure.Error)
 	}
-	if len(listed.Errors) > 0 || len(failures) > 0 {
-		return 1
-	}
-	return 0
+	return code
 }
 
 // listAcrossLinks asks every link for its chats at once, each bounded by link.ListTimeout: the one

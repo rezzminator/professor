@@ -30,33 +30,6 @@ var betweenStatAndRead = func(string) {}
 // file and before its closing stat. Tests append there.
 var betweenReadAndRestat = func(string) {}
 
-// ReadNewest reads a transcript whole: ReadMeta, then Tail's newest entry.
-func ReadNewest(ctx context.Context, path, engine string, maxBytes int) (Reading, error) {
-	meta, err := ReadMeta(path, engine)
-	if err != nil {
-		return Reading{}, err
-	}
-	betweenStatAndRead(path)
-	entries, _, err := Tail(ctx, path, engine, 1, maxBytes)
-	if err != nil {
-		return Reading{}, err
-	}
-	// Tail may read records appended after ReadMeta's stat: the reading is
-	// dated by a stat taken after both reads, never before its newest record.
-	after, err := os.Stat(path)
-	if err != nil {
-		return Reading{}, fmt.Errorf("restat transcript: %w", err)
-	}
-	if modNS := after.ModTime().UnixNano(); modNS > meta.ModifiedUnixNS {
-		meta.ModifiedUnixNS = modNS
-	}
-	reading := Reading{Meta: meta}
-	if len(entries) > 0 {
-		reading.Last, reading.HasLast = entries[len(entries)-1], true
-	}
-	return reading, nil
-}
-
 // anchorBytes is how much of the folded transcript a cursor keeps to know,
 // before it resumes, that the file still holds what it folded: the bytes just
 // before its offset, the end of the newest whole record.
@@ -83,7 +56,8 @@ const foldMaxLine = metaMaxLine / 2
 // next write shows it. A Reader is not safe for concurrent use; the zero
 // Reader is ready to use, and the nil Reader reads whole every time.
 type Reader struct {
-	cursors map[cursorKey]*cursor
+	cursors   map[cursorKey]*cursor
+	stateOnly bool
 }
 
 type cursorKey struct {
@@ -113,6 +87,9 @@ type cursor struct {
 func (reader *Reader) Read(ctx context.Context, path, engine string, maxBytes int) (Reading, error) {
 	if reader == nil {
 		return ReadNewest(ctx, path, engine, maxBytes)
+	}
+	if reader.stateOnly {
+		return newestReading(ctx, path, engine, maxBytes, false)
 	}
 	key := cursorKey{path: path, engine: engine, maxBytes: maxBytes}
 	info, err := os.Stat(path)

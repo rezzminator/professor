@@ -3,11 +3,13 @@
 // link protocol both sides check on every answer, and `pfm link` itself.
 //
 // Entry points:
-//   - ParseAddress (address.go): a chat target, split into a link and its remote chat, or left local.
+//   - ParseAddress, LocalTargets (address.go): a chat target, split into a link and its remote chat, or
+//     left local; targets that stay here, a {self}:{chat} one cut to the chat.
 //   - NewClient, Client.Call, Client.Chat (transport.go): one remote verb through one ssh exec;
 //     Client.ChatFrom sends it for another machine's chat, Client.AttachLine opens one in this terminal.
 //   - Origin, WithOrigin, OriginFrom, BackLink (origin.go): the sender of a message that crossed a link.
-//   - Each, ListChats (fanout.go): one call per link, concurrent and bounded; the remote chat rows.
+//   - Each, ListChats, WriteListingJSON (fanout.go): one call per link, concurrent and bounded; the
+//     remote chat rows; `pfm chat ls --json`.
 //   - SelfName (self.go): the name this machine's rows show.
 //   - Client.Update, UpdateAll, UpdateLine (update.go): move a link's Professor clone to a commit.
 //   - Updater (update_remote.go): the remote side of that update, git, make, then pfm install.

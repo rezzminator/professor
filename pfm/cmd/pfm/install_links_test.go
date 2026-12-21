@@ -96,8 +96,8 @@ func TestInstallUpdatesEveryLinkAndKeepsItsOwnExit(t *testing.T) {
 	wantSuffix := " 'update' '--commit' '" + linksCommit + "'"
 	sort.Strings(commands)
 	wantCommands := []string{
-		"devbox '/srv/op/bin/pfm' 'internal' 'link' '--protocol' '1'" + wantSuffix,
-		"pi.lan '/usr/bin/pfm' 'internal' 'link' '--protocol' '1'" + wantSuffix,
+		"devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/srv/op/bin/pfm' 'internal' 'link' '--protocol' '1'" + wantSuffix,
+		"pi.lan PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/usr/bin/pfm' 'internal' 'link' '--protocol' '1'" + wantSuffix,
 	}
 	if !reflect.DeepEqual(commands, wantCommands) {
 		t.Errorf("ssh commands = %q, want %q", commands, wantCommands)

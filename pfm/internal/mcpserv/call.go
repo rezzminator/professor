@@ -75,7 +75,8 @@ func (service *Service) callOne(
 	target string,
 	input CallInput,
 ) (CallDelivery, error) {
-	if service.crossesLink(target) {
+	target, crosses := service.linkTarget(target)
+	if crosses {
 		if caller.valid {
 			ctx = chat.PinCaller(ctx, caller.identity, caller.row.Name)
 		}

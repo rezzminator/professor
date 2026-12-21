@@ -13,7 +13,7 @@ import (
 )
 
 func TestChatVerbsAcrossALink(t *testing.T) {
-	const devbox = "devbox '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' "
+	const devbox = "devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' "
 	answer := func(exit int, stdout, stderr string) deps.RunResult {
 		body, err := json.Marshal(
 			link.Response{Protocol: 1, Self: "devbox", Exit: exit, Stdout: stdout, Stderr: stderr},
@@ -149,8 +149,16 @@ func TestChatVerbsAcrossALink(t *testing.T) {
 			wantRemote: "'chat' 'kill' 'probe' '--exit'",
 		},
 		{
-			args: []string{"status", "mac:builder"}, wantCode: 4, wantStdout: "mac:builder\tnot-found\n",
-			wantStderr: "pfm chat: no chat named \"mac:builder\"\n",
+			args: []string{"status", "mac:builder"}, wantCode: 4, wantStdout: "builder\tnot-found\n",
+			wantStderr: "pfm chat: no chat named \"builder\"\n",
+		},
+		{
+			args: []string{"call", "--to", "mac:builder", "hi"}, wantCode: 4,
+			wantStderr: "pfm chat: no chat named \"builder\"\n",
+		},
+		{
+			args: []string{"status", "COSMOS:builder"}, wantCode: 4, wantStdout: "COSMOS:builder\tnot-found\n",
+			wantStderr: "pfm chat: no chat named \"COSMOS:builder\"\n",
 		},
 		{
 			args:       []string{"kill", "devbox:"},

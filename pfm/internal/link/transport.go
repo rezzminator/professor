@@ -70,7 +70,7 @@ func (c *Client) invoke(
 	words := []string{link.PFM, "internal", "link", "--protocol", strconv.Itoa(Protocol)}
 	words = append(words, origin.flags()...)
 	words = append(words, verb)
-	result, err := c.ssh(ctx, name, link.Host, remoteCommand(append(words, args...)))
+	result, err := c.ssh(ctx, name, link.Host, remotePFM(append(words, args...)))
 	if err != nil {
 		return Response{}, err
 	}
@@ -96,8 +96,15 @@ func (c *Client) AttachLine(link config.Link, args ...string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("control socket directory: %w", err)
 	}
-	argv := sshArgv(dir, link.Host, true, remoteCommand(append([]string{link.PFM, "chat"}, args...)))
+	argv := sshArgv(dir, link.Host, true, remotePFM(append([]string{link.PFM, "chat"}, args...)))
 	return remoteCommand(argv), nil
+}
+
+// remotePFM is the shell line that runs pfm's words on a linked machine. A non-interactive ssh command
+// runs on sshd's bare PATH, which on macOS holds neither Homebrew's tmux nor ~/.local/bin's claude, so
+// the line puts paths.ServicePath first, its $HOME expanded by the remote POSIX shell.
+func remotePFM(words []string) string {
+	return `PATH="` + paths.ServicePath("$HOME") + `:$PATH" ` + remoteCommand(words)
 }
 
 // remoteCommand is words as one shell line, each word quoted.

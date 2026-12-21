@@ -43,7 +43,7 @@ func TestCallRunsOneSSHExec(t *testing.T) {
 		"ControlPath=/ctl/2ff8ddd6",
 		"--",
 		"devbox",
-		`'/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'it'"'"'s me'`,
+		`PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'it'"'"'s me'`,
 	}
 	calls := runner.Calls()
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0].Argv, wantArgv) {
@@ -57,7 +57,7 @@ func TestChatFromCarriesTheSenderBeforeTheVerb(t *testing.T) {
 	if _, err := client.ChatFrom(context.Background(), "devbox", devbox, origin, "call", "builder", "hi"); err != nil {
 		t.Fatalf("ChatFrom err = %v", err)
 	}
-	want := `'/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' '--from-machine' 'mac' ` +
+	want := `PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' '--from-machine' 'mac' ` +
 		`'--from-label' 'fix: tests' '--from-sid' '019ffd1e' 'chat' 'call' 'builder' 'hi'`
 	calls := runner.Calls()
 	if len(calls) != 1 || calls[0].Argv[len(calls[0].Argv)-1] != want {
@@ -73,7 +73,8 @@ func TestAttachLineIsTheTransportWithATerminal(t *testing.T) {
 	}
 	want := `'ssh' '-t' '-o' 'BatchMode=yes' '-o' 'ConnectTimeout=10' '-o' 'ServerAliveInterval=30' '-o' 'ControlMaster=auto' ` +
 		`'-o' 'ControlPersist=60' '-o' 'ControlPath=/ctl/2ff8ddd6' '--' 'devbox' ` +
-		`''"'"'/opt/pfm/bin/pfm'"'"' '"'"'chat'"'"' '"'"'open'"'"' '"'"'builder'"'"''`
+		`'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH" ` +
+		`'"'"'/opt/pfm/bin/pfm'"'"' '"'"'chat'"'"' '"'"'open'"'"' '"'"'builder'"'"''`
 	if got != want {
 		t.Fatalf("AttachLine = %s, want %s", got, want)
 	}
@@ -117,8 +118,11 @@ func TestCallClassifiesFailures(t *testing.T) {
 		},
 		{
 			name: "pfm without links",
-			result: deps.RunResult{ExitCode: 1, Stderr: []byte("pfm internal: unknown subcommand \"link\" — registered by a " +
-				"different pfm version than this binary (0.103.0-alpha); run `pfm install --yes` with the binary you intend to keep\n")},
+			result: deps.RunResult{
+				ExitCode: 1,
+				Stderr: []byte("pfm internal: unknown subcommand \"link\" — registered by a " +
+					"different pfm version than this binary (0.103.0-alpha); run `pfm install --yes` with the binary you intend to keep\n"),
+			},
 			want: "devbox runs no link protocol, this machine 1: update pfm on devbox",
 		},
 		{

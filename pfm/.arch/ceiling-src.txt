@@ -171,7 +171,7 @@ internal/installer/vscode_index.go 546
 internal/kill/finisher.go 701
 internal/kill/herdr.go 497
 internal/kill/manager.go 760
-internal/mcpserv/actions.go 651
+internal/mcpserv/actions.go 658
 internal/mcpserv/backend.go 767
 internal/mcpserv/proxy.go 747
 internal/mcpserv/proxy_requests.go 250

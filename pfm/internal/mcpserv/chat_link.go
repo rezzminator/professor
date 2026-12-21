@@ -24,11 +24,20 @@ const (
 // named repoName; the links that failed come back as errors, never as an empty list.
 type RemoteChats func(ctx context.Context, all bool, repoName string) ([]link.Chat, []error)
 
-// crossesLink reports a {link}:{chat} target of a configured link, or a refused one (nothing after the
-// colon): both run through the CLI, whose refusal wording the shell verb already gives.
-func (service *Service) crossesLink(target string) bool {
-	address, err := link.ParseAddress(service.backend.links, strings.TrimSpace(target))
-	return err != nil || address.IsRemote()
+// linkTarget splits a chat tool's target. crosses is a {link}:{chat} target of a configured link, or a
+// refused one (nothing after the colon): both run through the CLI, whose refusal wording the shell verb
+// already gives. Any other target is local, the chat here: one naming this machine ({self}:{chat}) cut
+// to the chat, every other one as given.
+func (service *Service) linkTarget(target string) (local string, crosses bool) {
+	trimmed := strings.TrimSpace(target)
+	address, err := link.ParseAddress(service.backend.links, trimmed)
+	switch {
+	case err != nil || address.IsRemote():
+		return target, true
+	case address.Chat != trimmed:
+		return address.Chat, false
+	}
+	return target, false
 }
 
 // linkVerb runs `pfm chat {args…}` through the argv dispatch, where a {link}:{chat} target crosses its

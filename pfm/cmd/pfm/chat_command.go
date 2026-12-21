@@ -83,10 +83,11 @@ func runChatOpen(
 	if *restored { // a restored pane's own id on this machine, never a {link}:{chat} target
 		return pfmchat.OpenRestoredID(context.Background(), flags.Arg(0), stdout, stderr, &runtime)
 	}
-	if code, handled := openAcrossLink(flags.Arg(0), stdout, stderr, runtime); handled {
+	code, handled, target := openAcrossLink(flags.Arg(0), stdout, stderr, runtime)
+	if handled {
 		return code
 	}
-	chat, code := headlessTarget(context.Background(), flags.Arg(0), stdout, stderr, false, runtime)
+	chat, code := headlessTarget(context.Background(), target, stdout, stderr, false, runtime)
 	if code != 0 {
 		return code
 	}

@@ -47,6 +47,10 @@ var locationTokenReaders = map[string]locationAllowance{
 		"shell text run on the linked machine over ssh; that machine's shell expands its own HOME, which no local path can name",
 		[]string{"$HOME"},
 	},
+	"internal/link/transport.go": {
+		"the PATH a remote pfm runs on, set in shell text on the linked machine; that machine's shell expands its own HOME",
+		[]string{"$HOME"},
+	},
 	"internal/testjail/enginesync.go": {
 		"shell text of the fake engine-sync binary; its own shell expands HOME from the jail's environment",
 		[]string{"$HOME"},

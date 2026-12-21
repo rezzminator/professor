@@ -34,7 +34,7 @@ func TestChatLastAcrossALink(t *testing.T) {
 			target:      "devbox:builder",
 			remote:      deps.RunResult{Stdout: []byte(`{"protocol":1,"self":"devbox","stdout":"all green\n"}`)},
 			wantStdout:  "all green\n",
-			wantCommand: "devbox '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'builder'",
+			wantCommand: "devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'builder'",
 		},
 		{
 			target: "devbox:probe",
@@ -45,7 +45,7 @@ func TestChatLastAcrossALink(t *testing.T) {
 			},
 			wantCode:    3,
 			wantStderr:  "pfm chat last: \"probe\" has not answered yet\n",
-			wantCommand: "devbox '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'probe'",
+			wantCommand: "devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'probe'",
 		},
 		{
 			target: "devbox:builder",
@@ -54,16 +54,18 @@ func TestChatLastAcrossALink(t *testing.T) {
 			},
 			wantCode:    1,
 			wantStderr:  "pfm chat last: devbox runs link protocol 2, this machine 1: update pfm here\n",
-			wantCommand: "devbox '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'builder'",
+			wantCommand: "devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'builder'",
 		},
 		{
-			target: "pi:builder", remote: refused, wantCode: 1,
+			target:      "pi:builder",
+			remote:      refused,
+			wantCode:    1,
 			wantStderr:  "pfm chat last: pi: unreachable (ssh: connect to host pi.lan port 22: Connection refused)\n",
-			wantCommand: "pi.lan '/usr/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'builder'",
+			wantCommand: "pi.lan PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/usr/bin/pfm' 'internal' 'link' '--protocol' '1' 'chat' 'last' 'builder'",
 		},
 		{
-			target: "mac:builder", wantCode: 4, wantStdout: "mac:builder\tnot-found\n",
-			wantStderr: "pfm chat: no chat named \"mac:builder\"\n",
+			target: "mac:builder", wantCode: 4, wantStdout: "builder\tnot-found\n",
+			wantStderr: "pfm chat: no chat named \"builder\"\n",
 		},
 		{target: "devbox:", wantCode: 2, wantStderr: "pfm chat last: devbox:: no chat after the link name\n"},
 	}
@@ -128,11 +130,12 @@ func TestChatOpenAcrossALinkPrintsTheSSHAttachLine(t *testing.T) {
 				dir,
 				"2ff8ddd6",
 			) + `' '--' 'devbox' ` +
-				`''"'"'/opt/pfm/bin/pfm'"'"' '"'"'chat'"'"' '"'"'open'"'"' '"'"'builder'"'"''` + "\n",
+				`'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH" ` +
+				`'"'"'/opt/pfm/bin/pfm'"'"' '"'"'chat'"'"' '"'"'open'"'"' '"'"'builder'"'"''` + "\n",
 		},
 		{
-			target: "mac:builder", wantCode: 4, wantStdout: "mac:builder\tnot-found\n",
-			wantStderr: "pfm chat: no chat named \"mac:builder\"\n",
+			target: "mac:builder", wantCode: 4, wantStdout: "builder\tnot-found\n",
+			wantStderr: "pfm chat: no chat named \"builder\"\n",
 		},
 		{target: "devbox:", wantCode: 2, wantStderr: "pfm chat open: devbox:: no chat after the link name\n"},
 	}
@@ -158,7 +161,7 @@ func TestChatCallAcrossALinkNamesThisMachineAsSender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefix := "devbox '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' '--from-machine' 'mac' "
+	prefix := "devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' '--from-machine' 'mac' "
 	rows := []struct {
 		name string
 		ctx  context.Context
@@ -174,7 +177,7 @@ func TestChatCallAcrossALinkNamesThisMachineAsSender(t *testing.T) {
 	for _, row := range rows {
 		*commands = (*commands)[:0]
 		var stdout, stderr bytes.Buffer
-		if code, handled := runChatVerbAcrossLink(
+		if code, handled, _ := runChatVerbAcrossLink(
 			row.ctx, "call", []string{"devbox:builder", "hi"}, &stdout, &stderr, runtime,
 		); !handled || code != 0 {
 			t.Fatalf("%s: runChatVerbAcrossLink = %d, %v, stderr %q", row.name, code, handled, stderr.String())

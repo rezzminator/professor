@@ -21,6 +21,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
+	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
@@ -91,7 +92,8 @@ func runChatWithRuntime(
 		return 2
 	}
 	verb, rest := args[0], args[1:]
-	if code, handled := runChatVerbAcrossLink(ctx, verb, rest, stdout, stderr, runtime); handled {
+	code, handled, rest := runChatVerbAcrossLink(ctx, verb, rest, stdout, stderr, runtime)
+	if handled {
 		return code
 	}
 	switch verb {
@@ -434,7 +436,8 @@ func runHeadlessCall(ctx context.Context, args []string, stdout, stderr io.Write
 	toGiven := false
 	flags.Func("to", "target chat; repeat or comma-separate for a broadcast", func(value string) error {
 		toGiven = true
-		targets = appendCallTargets(targets, strings.Split(value, ","))
+		names := link.LocalTargets(runtimeLinks(firstRuntime(runtimes)), strings.Split(value, ","))
+		targets = appendCallTargets(targets, names)
 		return nil
 	})
 	// Parse only flags before the name; the message may start with a dash.

@@ -73,7 +73,7 @@ func TestUpdateAllReportsEachLinkAndCountsTheRest(t *testing.T) {
 	if out.String() != want || notUpdated != 3 {
 		t.Fatalf("UpdateAll printed %q and counted %d; want %q and 3", out.String(), notUpdated, want)
 	}
-	wantCommand := `'/bin/pfm' 'internal' 'link' '--protocol' '1' 'update' '--commit' '` + sha + `'`
+	wantCommand := `PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH" '/bin/pfm' 'internal' 'link' '--protocol' '1' 'update' '--commit' '` + sha + `'`
 	for _, call := range runner.Calls() {
 		if got := call.Argv[len(call.Argv)-1]; got != wantCommand {
 			t.Errorf("remote command = %q, want %q", got, wantCommand)

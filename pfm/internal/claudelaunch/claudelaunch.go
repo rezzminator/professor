@@ -21,3 +21,8 @@
 //   - plugin_log_env.go reads each account's PLUGIN_LOG_DIR (ReadPluginLogEnv) and the assignment a Codex or
 //     OpenCode launch adds so its plugins log where the Claude chats do (PluginLogEnv).
 package claudelaunch
+
+// LaunchPassThroughEnv at "1" makes pfm's Claude launcher (`pfm internal launch`, behind the claude shim)
+// exec the real binary in place instead of placing the chat: a launch in a terminal pfm does not own
+// (crosschat's tmux) stays there rather than moving into a pfm seat.
+const LaunchPassThroughEnv = "PFM_LAUNCH_PASSTHROUGH"

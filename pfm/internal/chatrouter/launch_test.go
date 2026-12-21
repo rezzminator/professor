@@ -48,7 +48,8 @@ func TestResolveLaunchCarriesPfmsPlanOrKeepsTheBirth(t *testing.T) {
 			name: "tmux claude", args: []string{"--name", "w1", "--backend", "tmux", "go"}, engine: pfmengine.Claude,
 			wantOK: true, wantEnv: []string{
 				"CLAUDE_CONFIG_DIR=" + account.ConfigDir, "CACHE_LIVE_CONTROL_MAIN_TTL=1h",
-				"PFM_COST_LEDGER=failed",
+				"PFM_COST_LEDGER=failed", "PFM_LAUNCH_PASSTHROUGH=1", "HERDR_ENV=", "HERDR_PANE_ID=",
+				"HERDR_SOCKET_PATH=", "HERDR_BIN_PATH=", "HERDR_WORKSPACE_ID=", "HERDR_TAB_ID=",
 			},
 		},
 		{
@@ -57,7 +58,8 @@ func TestResolveLaunchCarriesPfmsPlanOrKeepsTheBirth(t *testing.T) {
 			},
 			engine: pfmengine.Claude, wantOK: true, wantEnv: []string{
 				"CLAUDE_CONFIG_DIR=" + account.ConfigDir, "CACHE_LIVE_CONTROL_MAIN_TTL=1h",
-				"PFM_COST_LEDGER=failed",
+				"PFM_COST_LEDGER=failed", "PFM_LAUNCH_PASSTHROUGH=1", "HERDR_ENV=", "HERDR_PANE_ID=",
+				"HERDR_SOCKET_PATH=", "HERDR_BIN_PATH=", "HERDR_WORKSPACE_ID=", "HERDR_TAB_ID=",
 			},
 			wantModel: []string{"--model", "opus", "--effort", "high"},
 		},

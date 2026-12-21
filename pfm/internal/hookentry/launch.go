@@ -156,7 +156,7 @@ func LaunchWith(
 		fmt.Fprintf(stderr, "pfm claude launcher re-entered itself via %s; refusing to loop\n", *realBinary)
 		return 127
 	}
-	forcedPassThrough := env.Get("PFM_LAUNCH_PASSTHROUGH") == "1"
+	forcedPassThrough := env.Get(claudelaunch.LaunchPassThroughEnv) == "1"
 	ctx := launchContext()
 	var caller resolve.Identity
 	var callerErr error

@@ -11,6 +11,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
+	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
@@ -97,7 +98,8 @@ func ResolveLaunch(ctx context.Context, parsed Parsed, runtime pfmconfig.Runtime
 	}
 	launch := Launch{
 		Engine: engineName(engine), Directory: directory, Bin: plan.SeatRun.Binary,
-		Terminal: spawn.BackendTmux, Env: plan.SeatRun.Env, Args: withoutOwnArgs(plan.SeatRun.Args),
+		Terminal: spawn.BackendTmux, Env: append(slices.Clone(plan.SeatRun.Env), terminalOwnedEnv()...),
+		Args: withoutOwnArgs(plan.SeatRun.Args),
 	}
 	if engine == pfmengine.Claude {
 		if found, ok := runtime.Config.Account(selected); ok {
@@ -122,6 +124,18 @@ func engineName(engine pfmengine.ID) string {
 var ownArgs = []string{claudelaunch.FlagSessionID, "--name", "-n"}
 
 // withoutOwnArgs is pfm's planned engine arguments less ownArgs.
+// terminalOwnedEnv is what a chat started in crosschat's terminal adds to pfm's plan: pfm's Claude
+// launcher runs the binary in place (crosschat owns the terminal, so pfm never moves the chat into a
+// seat of its own), and the launching chat's Herdr pane identity is blanked, so the new chat never
+// reports as that pane.
+func terminalOwnedEnv() []string {
+	env := []string{claudelaunch.LaunchPassThroughEnv + "=1"}
+	for _, name := range herdr.PaneEnv() {
+		env = append(env, name+"=")
+	}
+	return env
+}
+
 func withoutOwnArgs(args []string) []string {
 	kept := make([]string, 0, len(args))
 	for index := 0; index < len(args); index++ {

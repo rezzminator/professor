@@ -66,7 +66,7 @@
         "path": "./plugins/god-speed",
         "ref": "main"
       },
-      "description": "A per-chat god speed switch: the user turns it on by typing \"god speed\", by /god-speed or by clicking the band, and the model then decides every fork and never stops to ask; a band above the prompt shows the state at all times, and the model can turn it off but never on.",
+      "description": "A per-chat god speed switch: the user turns it on by typing \"god speed\", by /god-speed or by clicking the band, and the model then decides every fork and never stops to ask; a band above the prompt shows while god speed is on, and the model can turn it off but never on.",
       "homepage": "https://github.com/rezzminator/god-speed",
       "license": "MIT",
       "keywords": ["claude-code", "claude-code-plugin", "autonomy", "unattended", "function-hooks", "status-line", "professor"]

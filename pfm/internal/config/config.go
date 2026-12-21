@@ -1,10 +1,10 @@
 // Package config owns pfm's versioned configuration, pfm.config.json: the machine file every key may
 // set and, at a managed root, a project's, which sets only the scope keys (scope.go).
 //
+// projects.go: projects.searchDirs, the extra directories pfm install searches for adopted projects.
 // name_sync.go: nameSync.interval, the window-name convergence schedule.
 // herdr.go: herdr.keys, the user's Herdr keymap pfm install merges over its own.
-// herdr_settings.go: herdr.settings, Herdr config.toml values pfm install adds where the file lacks them;
-// the herdr block's marshal and `pfm config show` lines.
+// herdr_settings.go: herdr.settings, Herdr config.toml values pfm install adds where the file lacks them; the herdr block's marshal and `pfm config show` lines.
 // claude_statusline.go: claude.statusLine, the command a launch's status line runs instead of pfm's own.
 // scope_unread.go: the keys a file sets that its scope never reads, retired or machine-only.
 // runtime_reload.go: Runtime.Reload, the machine file read again for a long-lived process.
@@ -234,6 +234,7 @@ type Config struct {
 	Tmux             Tmux
 	NameSync         NameSync
 	Doctor           Doctor
+	Projects         Projects
 	Log              Log
 	MCPServers       map[string]MCPServer
 	MCP              MCPConfig
@@ -282,6 +283,7 @@ type rawConfig struct {
 	Tmux     *rawTmux      `json:"tmux,omitempty"`
 	NameSync *rawNameSync  `json:"nameSync,omitempty"`
 	Doctor   *rawDoctor    `json:"doctor,omitempty"`
+	Projects *rawProjects  `json:"projects,omitempty"`
 	MCP      *rawMCP       `json:"mcp,omitempty"`
 	Log      *rawLog       `json:"log,omitempty"`
 	Ask      *rawAsk       `json:"ask,omitempty"`
@@ -903,7 +905,7 @@ func loadWithMCPServers(
 		result.InstallPing = enabled
 		result.Sources[KeyInstallPing] = SourceFile
 	}
-	if err := applyDoctor(&result, raw.Doctor); err != nil {
+	if err := errors.Join(applyDoctor(&result, raw.Doctor), applyProjects(&result, raw.Projects)); err != nil {
 		return Config{}, err
 	}
 	if err := applyLog(&result, raw.Log); err != nil {
@@ -1431,6 +1433,7 @@ func Marshal(config Config, redact bool) ([]byte, error) {
 	if doctor := marshalDoctor(config); len(doctor) != 0 {
 		value["doctor"] = doctor
 	}
+	marshalProjects(config, value)
 	marshalLinks(config, value)
 	marshalScope(config, value, value[claudeName].(map[string]any))
 	content, err := json.MarshalIndent(value, "", "  ")

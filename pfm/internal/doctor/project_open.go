@@ -63,7 +63,7 @@ func printOpenProjectsDoctor(
 	indexErr := databaseErr
 	if database != nil {
 		var indexed []string
-		indexed, indexErr = indexedChatCwds(ctx, database)
+		indexed, indexErr = database.ChatCwds(ctx)
 		cwds = append(cwds, indexed...)
 	}
 	if indexErr != nil {
@@ -159,27 +159,6 @@ func buildOpenProjectRows(roots []string, home string) []string {
 		}
 	}
 	return results
-}
-
-// indexedChatCwds is every working directory the cache database recorded for a
-// Claude transcript or a Codex rollout.
-func indexedChatCwds(ctx context.Context, database *store.Store) ([]string, error) {
-	var cwds []string
-	transcripts, err := database.Transcripts(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read transcripts: %w", err)
-	}
-	for index := range transcripts {
-		cwds = append(cwds, transcripts[index].CWD)
-	}
-	rollouts, err := database.Rollouts(ctx)
-	if err != nil {
-		return cwds, fmt.Errorf("read rollouts: %w", err)
-	}
-	for index := range rollouts {
-		cwds = append(cwds, rollouts[index].CWD)
-	}
-	return cwds, nil
 }
 
 // openProjectRow is one project's warning row, or "" when every row is closed.

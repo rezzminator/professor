@@ -1,7 +1,20 @@
 // Package hostcheck owns every host detector: each recognises one old or wrong shape on the host and returns a row with its fix line. pfm install runs them before any write and refuses on a BLOCK row; pfm doctor prints the same rows.
+//
+// adopted_projects.go: adopted-projects, the always-on rule listing this host's adopted projects, out of date.
+// function_hooks.go: function-hook plugins gated off by Claude Code's cached rollout flag.
+// owned.go: pfm-owned settings and third-party MCP servers in an account's files.
+// plan.go: the upgrade order every fix runs in.
+// retired_paths.go: the retired-path registry, host paths the current pfm no longer uses.
+// retired_store_entry.go: links and store copies a retired store entry leaves behind.
+// runtime_entries.go: the top-level entries runtime evidence claims.
+// shell_env.go: Claude Code variables pfm's shell exports that an account's settings env lacks.
+// store.go: an account directory resolving to the store.
+// stray_dir.go: Claude state files a launch with the wrong config dir wrote.
+// tmux_servers.go: abandoned empty pfm tmux servers.
 package hostcheck
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -73,6 +86,8 @@ type Env struct {
 	// read, and every check needing them then reports it.
 	Retired    retired.Lists
 	RetiredErr error
+	// AdoptedProjects is what the adopted-projects rule is computed from.
+	AdoptedProjects installer.AdoptedProjectsInput
 }
 
 // EnvFor builds the read-only detector environment from the loaded runtime.
@@ -86,6 +101,7 @@ func EnvFor(runtime config.Runtime, now time.Time) Env {
 		Environ: os.Environ(), TmuxDir: runtime.Paths.TmuxDir, ProcRoot: runtime.Paths.ProcRoot,
 		AcceptedMCP: runtime.Config.Doctor.AcceptedMCP,
 		Retired:     lists, RetiredErr: listsErr,
+		AdoptedProjects: installer.ReadAdoptedProjectsInput(context.Background(), runtime.Config),
 	}
 }
 
@@ -126,6 +142,7 @@ func Detectors() []Detector {
 		{checkFunctionHookModules, functionHookModules},
 		{checkShellClaudeEnv, shellClaudeEnv},
 		{checkTmuxServers, tmuxServers},
+		{checkAdoptedProjects, adoptedProjectsRule},
 	}
 }
 

@@ -43,7 +43,7 @@ var phaseClasses = map[phase]string{
 	phaseStore:   "account-is-store store-identity account-entry-real home-state-file",
 	phaseWiring:  "pfm-settings third-party-mcp function-hook-modules shell-claude-env",
 	phaseCleanup: "stray-dir unclassified stale-state-tmp beside-backup",
-	phaseInstall: "retired-store-entry",
+	phaseInstall: "retired-store-entry adopted-projects",
 }
 
 type classPhase struct {

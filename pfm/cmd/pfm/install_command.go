@@ -259,8 +259,7 @@ func newInstallerOptions(
 		options.ClaudeSettings = runtime.Config.Claude.Settings
 		options.RequireManagedCleanup = runtime.Config.Claude.RequireManagedCleanup
 		options.Home = runtime.Paths.Home
-		options.StateDB = runtime.Paths.StateDB
-		options.ProcRoot = runtime.Paths.ProcRoot
+		options.StateDB, options.ProcRoot = runtime.Paths.StateDB, runtime.Paths.ProcRoot
 		options.MCPEnabled = make(map[string]bool, len(runtime.Config.MCPServers))
 		for name, server := range runtime.Config.MCPServers {
 			options.MCPEnabled[name] = server.Enabled
@@ -271,6 +270,7 @@ func newInstallerOptions(
 		options.ClaudeBinary, options.GptAgents = runtime.Config.Claude.Binary, runtime.Config.Claude.GptAgents
 		options.ClaudePluginCheckoutRoot = runtime.Config.Claude.PluginCheckoutRoot
 		installer.ConfigureClaudePlugins(&options, runtime.Config)
+		options.AdoptedProjects = installer.ReadAdoptedProjectsInput(context.Background(), runtime.Config)
 		options.HerdrKeys, options.HerdrSettings = runtime.Config.Herdr.Keys, runtime.Config.Herdr.Settings
 		options.CodexBinary = runtime.Config.Codex.Binary
 		if options.CodexBinary == "" {

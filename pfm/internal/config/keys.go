@@ -134,5 +134,6 @@ func Keys() []KeyDefault {
 		{keyDoctorIgnoreProjects, []string{}},
 		{keyDoctorAcceptedMCP, []AcceptedMCP{}},
 		{keyDoctorAgentTools, DefaultAgentTools()},
+		{keyProjectsSearchDirs, []string{}},
 	}
 }

@@ -29,6 +29,7 @@
 // themes_unowned.go: shipped themes install left alone as the user's, and the stale copies it adopts instead.
 // skill_sources_claude.go: a source-fetched skill withheld from a Claude config dir whose installed and enabled plugin carries its name.
 // vscode_account.go: VS Code's CLAUDE_CONFIG_DIR kept on the best account, by install and on every prompt.
+// adopted_projects.go: the always-on rule listing this host's Professor-adopted projects, which engine-sync carries.
 // vscode_presence.go: the VS Code product roots present on the host, and the window-reload line install --vscode ends on.
 package installer
 
@@ -307,6 +308,7 @@ func (installer *engine) install(ctx context.Context) error {
 	// scheduler's files would leave an operator with a ~/.config/systemd/user
 	// full of units nothing will ever read.
 	installer.options.jobScheduler().wire(ctx, installer, systemdAssetChanged)
+	installer.deferFailure(installer.wireAdoptedProjects())
 	// The global file first: engine-sync global unions its targets'
 	// capabilities with the flags, so a stale list would keep an opted-out
 	// agent linked, and without it engine-sync refuses to start beside the
@@ -631,6 +633,7 @@ func (installer *engine) uninstall(ctx context.Context) error {
 		return err
 	}
 	installer.deferFailure(installer.unwireClaudeSettings(ctx))
+	installer.deferFailure(installer.wireAdoptedProjects())
 	if err := installer.unwireHostOverlays(); err != nil {
 		return err
 	}

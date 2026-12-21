@@ -119,6 +119,9 @@
     "keepFiles": 10,
     "maxMB": 8
   },
+  "projects": {
+    "searchDirs": []
+  },
   "doctor": {
     "ignoreWarnings": [],
     "ignoreProjects": [],

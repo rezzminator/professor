@@ -16,6 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
@@ -92,6 +93,21 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 		filepath.Join(t.TempDir(), "no-project"),
 		filepath.Join(t.TempDir(), "deleted-since"),
 	)
+	// The adopted-projects rule is pfm install's: left as install would
+	// leave it, so only the project rows could move the code.
+	rule, err := installer.PlanAdoptedProjects(
+		runtime.Paths.Home, installer.ClaudeStore(runtime.Paths.Home),
+		installer.ReadAdoptedProjectsInput(context.Background(), runtime.Config),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(rule.Path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rule.Path, []byte(rule.Next), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	var stdout, stderr bytes.Buffer
 	code := runDoctor(nil, &stdout, &stderr, runtime)

@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 )
@@ -31,4 +33,44 @@ func OpenWithoutMigrating(ctx context.Context, options ...OpenOption) (*Store, e
 		warn:     settings.warn,
 		clock:    settings.clock,
 	}, nil
+}
+
+// ChatCwds is every working directory the cache database recorded for a
+// Claude transcript or a Codex rollout.
+func (s *Store) ChatCwds(ctx context.Context) ([]string, error) {
+	var cwds []string
+	transcripts, err := s.Transcripts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read transcripts: %w", err)
+	}
+	for index := range transcripts {
+		cwds = append(cwds, transcripts[index].CWD)
+	}
+	rollouts, err := s.Rollouts(ctx)
+	if err != nil {
+		return cwds, fmt.Errorf("read rollouts: %w", err)
+	}
+	for index := range rollouts {
+		cwds = append(cwds, rollouts[index].CWD)
+	}
+	return cwds, nil
+}
+
+// ReadChatCwds opens the cache read-only, as doctor does, for ChatCwds. A
+// cache never created holds no chat: nil, nil; any other failure is an error,
+// never an empty list.
+func ReadChatCwds(ctx context.Context, options ...OpenOption) (cwds []string, returnErr error) {
+	database, err := OpenWithoutMigrating(ctx, options...)
+	if errors.Is(err, fleetdb.ErrAbsent) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open the chat index: %w", err)
+	}
+	defer func() {
+		if closeErr := database.Close(); closeErr != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close the chat index: %w", closeErr))
+		}
+	}()
+	return database.ChatCwds(ctx)
 }

@@ -8,7 +8,9 @@
   "links": {},
   "chat": {
     "backend": "auto",
-    "herdrTabStatus": "emoji"
+    "herdrTabStatus": "emoji",
+    "router": "pfm",
+    "crosschat_bin": null
   },
   "herdr": {
     "keys": null,

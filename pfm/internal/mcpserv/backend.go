@@ -41,6 +41,7 @@ type backend struct {
 	resolver             resolve.Resolver
 	chat                 ChatVerbs
 	dispatch             Dispatch
+	callRoute            CallRoute
 	links                pfmconfig.LinkConfig
 	selfName             string
 	remoteChats          RemoteChats
@@ -125,6 +126,7 @@ func newBackendConfigured(warnings io.Writer, runtime Runtime) (*backend, error)
 		resolver:             *resolver,
 		chat:                 runtime.Chat,
 		dispatch:             runtime.Dispatch,
+		callRoute:            runtime.CallRoute,
 		links:                runtime.Links,
 		selfName:             runtime.SelfName,
 		remoteChats:          runtime.RemoteChats,

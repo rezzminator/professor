@@ -89,6 +89,9 @@ const (
 	permissionModeAuto             = "auto"
 )
 
+// FlagSessionID is the Claude flag naming a new session's id, for a caller that strips it from a plan.
+const FlagSessionID = flagSessionID
+
 // statusLineDefault names pfm's own status line, run while claude.statusLine is unset.
 const statusLineDefault = "pfm-statusline"
 

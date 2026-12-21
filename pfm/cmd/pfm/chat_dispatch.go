@@ -92,7 +92,7 @@ func runChatWithRuntime(
 		return 2
 	}
 	verb, rest := args[0], args[1:]
-	code, handled, rest := runChatVerbAcrossLink(ctx, verb, rest, stdout, stderr, runtime)
+	code, handled, rest := routeChatVerb(ctx, verb, rest, stdin, stdout, stderr, runtime)
 	if handled {
 		return code
 	}

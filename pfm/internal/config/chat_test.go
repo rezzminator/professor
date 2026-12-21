@@ -55,6 +55,8 @@ func TestChatSummaryIncludesResolvedTabStatus(t *testing.T) {
 	got := Defaults(t.TempDir(), nil)
 	if got.ChatSummary() != `config chat.backend=auto (default)
 config chat.herdrTabStatus=emoji (default)
+config chat.router=pfm (default)
+config chat.crosschat_bin= (default)
 ` {
 		t.Fatalf("default tab status/source missing: %q", got.ChatSummary())
 	}
@@ -104,6 +106,77 @@ func TestChatBackendConfiguration(t *testing.T) {
 			}
 			if roundtrip.Chat.Backend != tc.want || roundtrip.Source("chat.backend") != got.Source("chat.backend") {
 				t.Fatalf("roundtrip chat.backend = %q, want %q", roundtrip.Chat.Backend, tc.want)
+			}
+		})
+	}
+}
+
+func TestChatRouterConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name, content, wantRouter, wantBin, wantChat, wantErr string
+	}{
+		{name: "default", content: `{"version":2}`, wantRouter: "pfm"},
+		{
+			name: "crosschat", content: `{"version":2,"chat":{"router":"crosschat","crosschat_bin":"/opt/cc"}}`,
+			wantRouter: "crosschat", wantBin: "/opt/cc", wantChat: `{"crosschat_bin":"/opt/cc","router":"crosschat"}`,
+		},
+		{
+			name: "binary alone", content: `{"version":2,"chat":{"crosschat_bin":"/opt/cc"}}`,
+			wantRouter: "pfm", wantBin: "/opt/cc", wantChat: `{"crosschat_bin":"/opt/cc"}`,
+		},
+		{
+			name: "pfm named", content: `{"version":2,"chat":{"router":"pfm"}}`, wantRouter: "pfm",
+			wantChat: `{"router":"pfm"}`,
+		},
+		{
+			name: "unknown", content: `{"version":2,"chat":{"router":"herdr"}}`,
+			wantErr: "chat.router must be pfm or crosschat",
+		},
+		{name: "empty", content: `{"version":2,"chat":{"router":""}}`, wantErr: "chat.router must be pfm or crosschat"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			path := filepath.Join(t.TempDir(), FileName)
+			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := Load(path, home, nil)
+			if tc.wantErr != "" {
+				if want := "config " + path + ": " + tc.wantErr; err == nil || err.Error() != want {
+					t.Fatalf("Load() error = %v, want %q", err, want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Chat.Router != tc.wantRouter || got.Chat.CrosschatBin != tc.wantBin {
+				t.Fatalf(
+					"chat router = %q bin %q, want %q %q",
+					got.Chat.Router,
+					got.Chat.CrosschatBin,
+					tc.wantRouter,
+					tc.wantBin,
+				)
+			}
+			data, err := Marshal(got, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var written struct {
+				Chat json.RawMessage `json:"chat"`
+			}
+			if err := json.Unmarshal(data, &written); err != nil {
+				t.Fatal(err)
+			}
+			var compact bytes.Buffer
+			if len(written.Chat) > 0 {
+				if err := json.Compact(&compact, written.Chat); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if compact.String() != tc.wantChat {
+				t.Fatalf("written chat section = %s, want %s (file %s)", compact.String(), tc.wantChat, data)
 			}
 		})
 	}

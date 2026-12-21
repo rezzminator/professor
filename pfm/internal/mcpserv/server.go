@@ -86,6 +86,10 @@ type Runtime struct {
 	// the command's runtime). Nil leaves call to its raw pane fallbacks.
 	Names    chat.CallNameResolver
 	Dispatch Dispatch
+	// CallRoute, when set, delivers a local call before pfm's call engine (production: the chat
+	// router, handing it to crosschat); handled false runs pfm's call engine. caller is the calling
+	// chat's session id, "" when unknown.
+	CallRoute CallRoute
 	// Links, SelfName and RemoteChats are the machine's SSH links: Links decides which targets are
 	// {link}:{chat} (those run through Dispatch on the remote machine), SelfName is the machine
 	// column of local ls rows, RemoteChats lists each link's chats (all, or those of a repository

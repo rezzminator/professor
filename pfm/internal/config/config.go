@@ -510,6 +510,8 @@ func defaultsWithMCPServers(
 		"ask.engine":                                         SourceDefault,
 		"chat.backend":                                       SourceDefault,
 		"chat.herdrTabStatus":                                SourceDefault,
+		"chat.router":                                        SourceDefault,
+		"chat.crosschat_bin":                                 SourceDefault,
 		KeyHerdrKeys:                                         SourceDefault,
 		KeyHerdrSettings:                                     SourceDefault,
 		"tmux.titles.enabled":                                SourceDefault,
@@ -528,7 +530,7 @@ func defaultsWithMCPServers(
 		sources["mcp.servers."+name+".enabled"] = SourceDefault
 	}
 	return Config{
-		Chat:             ChatConfig{Backend: DefaultChatBackend, HerdrTabStatus: DefaultHerdrTabStatus},
+		Chat:             defaultChatConfig(),
 		Version:          Version,
 		InputVersion:     Version,
 		Theme:            "default",

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/link"
@@ -22,6 +23,9 @@ import (
 // only for the stdio server, which one chat launches and whose caller it may
 // read from its environment; the shared HTTP daemon passes false.
 func mcpRuntime(runtime commandRuntime, ambient bool) mcpserv.Runtime {
+	// The typed verbs and the call ask crosschat when the chat router says so, else pfm's own code.
+	own := pfmchat.Verbs{Runtime: &runtime, Warnings: os.Stderr}
+	verbs := chatrouter.NewVerbs(own, runtime, commandRunner, os.Stderr)
 	return mcpserv.Runtime{
 		Paths:                runtime.Paths,
 		Accounts:             runtime.Config.Accounts,
@@ -30,7 +34,8 @@ func mcpRuntime(runtime commandRuntime, ambient bool) mcpserv.Runtime {
 		CodexBinary:          runtime.Config.Codex.Binary,
 		OpenCodeBinary:       runtime.Config.OpenCode.Binary,
 		DaemonAddress:        "127.0.0.1:" + strconv.Itoa(runtime.Config.MCP.HTTP.Port),
-		Chat:                 pfmchat.Verbs{Runtime: &runtime, Warnings: os.Stderr},
+		Chat:                 verbs,
+		CallRoute:            verbs.Call,
 		Names:                pfmchat.NameResolver{Runtime: &runtime},
 		AllowAmbientIdentity: ambient,
 		Links:                runtime.Config.LinkConfig,

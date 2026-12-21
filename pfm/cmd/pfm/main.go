@@ -6,6 +6,7 @@
 // link_command.go: `pfm link`, `pfm internal link`, the address door a chat verb crosses a link by, and the sender a
 // message carries across it.
 // link_chat_verb.go: which argument of status, read, call, ask, new and kill is the {link}:{chat} target.
+// chat_router.go: the chat.router switch, handing a chat verb crosschat can express to crosschat.
 // install_links.go: this machine as the target of a link's update after `pfm install`.
 package main
 

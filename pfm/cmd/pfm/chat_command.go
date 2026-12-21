@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -57,11 +57,8 @@ func writeJSON(out io.Writer, value any) error {
 }
 
 func runChatRead(args []string, _ io.Reader, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
-	if len(args) > 0 {
-		if info, err := os.Stat(args[0]); err == nil && info.Mode().IsRegular() &&
-			filepath.Ext(args[0]) != ".jsonl" {
-			return runChatReadExcerpt(args, stdout, stderr, runtimes...)
-		}
+	if chatrouter.ReadsExcerpt(args) {
+		return runChatReadExcerpt(args, stdout, stderr, runtimes...)
 	}
 	return runHeadlessTranscript(args, stdout, stderr, runtimes...)
 }

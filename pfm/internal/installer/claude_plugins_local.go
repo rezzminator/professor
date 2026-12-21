@@ -152,12 +152,12 @@ func claudePluginCopyGap(target *ClaudePluginTarget) (string, error) {
 
 // ensureClaudePluginCopy adds the plugin to the local marketplace's manifest
 // when it does not list it, and refreshes the copy when it differs from the
-// checkout.
-func (installer *engine) ensureClaudePluginCopy(target *ClaudePluginTarget) error {
+// checkout, reporting whether it refreshed the copy.
+func (installer *engine) ensureClaudePluginCopy(target *ClaudePluginTarget) (bool, error) {
 	manifestPath := filepath.Join(target.Marketplace, ".claude-plugin", "marketplace.json")
 	manifest, current, err := devMarketplaceCurrent(manifestPath, target.Name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !current {
 		message, backup := "add "+target.Name+" to "+manifestPath, ""
@@ -168,7 +168,7 @@ func (installer *engine) ensureClaudePluginCopy(target *ClaudePluginTarget) erro
 				backup = availableBackup(manifestPath, installer.stamp)
 				message += "; the manifest it replaces kept as " + backup
 			} else if !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("inspect %s: %w", manifestPath, err)
+				return false, fmt.Errorf("inspect %s: %w", manifestPath, err)
 			}
 		}
 		// Every other plugin's entry stays: each target adds its own.
@@ -181,19 +181,19 @@ func (installer *engine) ensureClaudePluginCopy(target *ClaudePluginTarget) erro
 			return entry.Name == target.Name
 		}), claudeplugin.MarketplaceEntry{Name: target.Name, Source: "./plugins/" + target.Name})
 		if err := installer.writeDevMarketplaceManifest(message, manifestPath, backup, manifest); err != nil {
-			return err
+			return false, err
 		}
 	}
 	mirror := target.Mirror()
 	message, err := pluginCopyChange(target.Checkout, mirror)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if message == "" {
 		installer.ok("claude plugin " + target.Name + " copy " + mirror + " matches " + target.Checkout)
-		return nil
+		return false, nil
 	}
-	return installer.change(message, func() error { return mirrorPluginTree(target.Checkout, mirror) })
+	return true, installer.change(message, func() error { return mirrorPluginTree(target.Checkout, mirror) })
 }
 
 // writeDevMarketplaceManifest is the one writer of the local professor

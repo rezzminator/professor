@@ -8,6 +8,7 @@
 // claude_plugins_retire.go: install removes every trace of a retired plugin; doctor names one left.
 // claude_plugins_retire_dev.go: a retired plugin's entry and copy in the local professor marketplace.
 // claude_plugins_retire_logs.go: the plugin log folder of a retired plugin, and whether it is still held.
+// claude_plugins_reload.go: a refreshed plugin copy reaches the chats already open, through the reload signal.
 // plugin_rename.go: a renamed plugin's config entries, variables, state and log folders carried to its successor.
 // plugin_defaults.go: a new default plugin added once to an explicit claude.plugins, and the per-host record of each offered.
 // plugin_rename_gaps.go: what pfm doctor warns of while a renamed plugin's traces remain.

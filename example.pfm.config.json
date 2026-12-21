@@ -4,6 +4,8 @@
   "envs": {},
   "harnessPrompt": null,
   "installPing": true,
+  "self": null,
+  "links": {},
   "chat": {
     "backend": "auto",
     "herdrTabStatus": "emoji"

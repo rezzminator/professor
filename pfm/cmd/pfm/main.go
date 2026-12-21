@@ -2,6 +2,11 @@
 //
 // namesync_halves.go: name-sync's order, the native Herdr seats before the tmux windows.
 // chat_switch_command.go: `pfm chat switch`, the argv of internal/chat's SwitchTo.
+// chat_ls_command.go: `pfm chat ls`, this machine's chats and every link's, each row led by its machine.
+// link_command.go: `pfm link`, `pfm internal link`, the address door a chat verb crosses a link by, and the sender a
+// message carries across it.
+// link_chat_verb.go: which argument of status, read, call, ask, new and kill is the {link}:{chat} target.
+// install_links.go: this machine as the target of a link's update after `pfm install`.
 package main
 
 import (
@@ -64,6 +69,7 @@ const (
 	staleCommand      = "stale"
 	transcriptCommand = "transcript"
 	restartCommand    = "restart"
+	linkCommand       = "link"
 )
 
 var version = config.DevelopmentVersion
@@ -73,7 +79,7 @@ var topLevelSubcommands = []string{
 	versionCommand, "ls", chatCommand, headlessCommand, indexCommand, doctorCommand,
 	configCommand, "reap", archiveCommand, "heal", "name-sync", statuslineCommand,
 	usageHookCommand, installCommand, "uninstall", "generate", updateCommand, initCommand, whoamiCommand,
-	mcpCommand, internalCommand, "log",
+	mcpCommand, internalCommand, "log", linkCommand,
 	"model-cost", "tokens", transcriptCommand, "theme", restartCommand, "accounts",
 }
 
@@ -85,7 +91,7 @@ var internalSubcommands = []string{
 	"kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
 	"launcher-repair", "orchestrator-wait", "primary-get", "primary-set", "resume-unkill", "rr-dir",
 	reloadRunCommand, staleCommand, statuslineCommand, "store-guard", thenAction, "tmux-title-renudge",
-	"update-check",
+	"update-check", linkCommand,
 }
 
 func main() {
@@ -166,6 +172,8 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 		return runVersion(args[1:], stdout, stderr)
 	case "ls":
 		return picker.Run(args[1:], stdout, stderr, runtime)
+	case "link":
+		return runLink(args[1:], stdout, stderr, runtime)
 	case "chat":
 		return runChatWithRuntime(args[1:], os.Stdin, stdout, stderr, runtime, context.Background())
 	case "headless":
@@ -242,6 +250,7 @@ func printUsage(w io.Writer) {
 		"usage: pfm [--config PATH] <command> [options]", "", "operator commands:",
 		"  ls        list or pick fleet chats",
 		"  chat      operate on one chat: new, open, call, ask, read, stream, name, kill, end",
+		"  link      SSH links to other machines' pfm: add, ls, rename, test, rm, self",
 		"  headless  run Claude or OpenCode through one isolated process interface",
 		"  index     refresh the transcript index",
 		"  whoami    print this chat's own tmux session name",
@@ -544,6 +553,9 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 	if len(args) != 0 && args[0] == "tmux-title-renudge" {
 		return hookentry.TmuxTitleRenudge(args[1:], stderr, runtime)
 	}
+	if len(args) != 0 && args[0] == "link" {
+		return runLinkAnswer(args[1:], stdout, stderr, runtime)
+	}
 	if len(args) != 0 && args[0] == "update-check" {
 		return hookentry.UpdateCheck(args[1:], stderr, runtime)
 	}
@@ -592,7 +604,7 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check [options]",
+			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check|link [options]",
 		)
 		return 2
 	}

@@ -83,8 +83,11 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		}),
 		selfStatus(cli("pfm chat status self --json"), `T Bash|{"command":"pfm chat status self --json"}`),
 		selfStatus(mcpStep("status", map[string]any{"target": "self"}), `T status|{"target":"self"}`),
-		door{step: cli("pfm chat ls"), check: cliRows("live chats in this repo (name · session · state · herdr · last "+
-			"activity):", []string{name}, name+" "+name+" * native")},
+		door{
+			step: cli("pfm chat ls"),
+			check: cliRows("live chats in this repo (machine · name · session · state · herdr · last "+
+				"activity):", []string{name}, name+" "+name+" * native"),
+		},
 		door{step: mcpStep("ls", map[string]any{}), check: oneOf(selfListed("working"), selfListed("idle"))},
 		cliIs("pfm chat last self", 3, fmt.Sprintf("pfm chat last: %q has not answered yet\n", name)),
 		mcpNotAnswered("self", name),
@@ -284,7 +287,11 @@ func deadChildDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		"name": child, "state": "dead", "idle_seconds": idleSeconds, "engine": "cc", "model": "claude-sonnet-4-5",
 		"cwd": s.Project, "session_id": id, "last": "U ping " + strings.TrimPrefix(unsignedFooter, "  "),
 	}
-	playDoors(c, term, s, "the ended child",
+	playDoors(
+		c,
+		term,
+		s,
+		"the ended child",
 		cliStatus(child, 3, childStatus),
 		mcpStatus(child, 3, childStatus),
 		cliIs("pfm chat last "+child, 0, answered+"\n"),
@@ -295,9 +302,12 @@ func deadChildDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		door{step: mcpStep("ls", map[string]any{"all": true}), check: mcpRows(map[string]string{
 			child: "resume-claude resumable", s.Name: "live-claude idle|live-claude working",
 		})},
-		door{step: cli("pfm chat ls --all"), check: cliRows("live chats everywhere (name · session · state · herdr · "+
-			"dir · last activity):", []string{s.Name, s.Mesh.PeerName, child},
-			s.Name+" "+s.Name+" * native", s.Mesh.PeerName+" "+s.Mesh.PeerSock+" idle attached")},
+		door{
+			step: cli("pfm chat ls --all"),
+			check: cliRows("live chats everywhere (machine · name · session · state · herdr · "+
+				"dir · last activity):", []string{s.Name, s.Mesh.PeerName, child},
+				s.Name+" "+s.Name+" * native", s.Mesh.PeerName+" "+s.Mesh.PeerSock+" idle attached"),
+		},
 		door{
 			step: mcpStep("open", map[string]any{"target": child}),
 			// Where the reopened chat runs is the placement builder's (round3-notes.md): either form passes.
@@ -336,7 +346,11 @@ func deadChatDoors(c *harness.Ctx, term *harness.Terminal, s *State, dead, deadI
 		"name": dead, "state": "dead", "idle_seconds": idleSeconds, "engine": "cc", "session_id": deadID,
 	}
 	revive := fmt.Sprintf("%q is dead (engine cc, session %s); revive it with: pfm chat open %s", dead, deadID, dead)
-	playDoors(c, term, s, "the chat ended unprompted",
+	playDoors(
+		c,
+		term,
+		s,
+		"the chat ended unprompted",
 		cliStatus(dead, 3, deadStatus),
 		mcpStatus(dead, 3, deadStatus),
 		cliIs("pfm chat last "+dead, 3, fmt.Sprintf("pfm chat last: %q has not answered yet\n", dead)),
@@ -354,8 +368,11 @@ func deadChatDoors(c *harness.Ctx, term *harness.Terminal, s *State, dead, deadI
 		door{step: mcpStep("ls", map[string]any{"all": true}), check: mcpRows(map[string]string{
 			dead: "resume-claude resumable", s.Name: "live-claude idle|live-claude working",
 		})},
-		door{step: cli("pfm chat ls --all"), check: cliRows("live chats everywhere (name · session · state · herdr · "+
-			"dir · last activity):", []string{s.Name, dead}, s.Name+" "+s.Name+" * native")},
+		door{
+			step: cli("pfm chat ls --all"),
+			check: cliRows("live chats everywhere (machine · name · session · state · herdr · "+
+				"dir · last activity):", []string{s.Name, dead}, s.Name+" "+s.Name+" * native"),
+		},
 	)
 }
 
@@ -627,10 +644,12 @@ func cliRows(header string, among []string, rows ...string) func(answer) string 
 			if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "(") {
 				continue
 			}
+			// The first column is the row's machine; the four after it are the chat's.
 			fields := strings.Fields(line)
-			if len(fields) < 4 {
-				return fmt.Sprintf("row %q holds no four columns", line)
+			if len(fields) < 5 {
+				return fmt.Sprintf("row %q holds no machine and four columns", line)
 			}
+			fields = fields[1:]
 			if slices.Contains(among, fields[0]) {
 				seen = append(seen, strings.Join(fields[:4], " "))
 			}

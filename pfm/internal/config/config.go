@@ -11,6 +11,7 @@
 // plugin_rename.go: a renamed plugin's claude.plugins entries and variables, rewritten in the machine file by install.
 // plugin_rename_plan.go: the one plan of which claude.plugins entry a rename keeps, renames or drops, shared by the file migration and the install plan.
 // doctor_agent_tools.go: doctor.agentTools, the tools agent chats run that pfm doctor checks on a chat's PATH.
+// links.go: links and self, the SSH links to other machines' pfm and this machine's name on its own rows.
 // plugin_defaults.go: a default plugin added once to an explicit claude.plugins in the machine file by install.
 package config
 
@@ -215,7 +216,8 @@ func (config AskConfig) PrefsFor(id pfmengine.ID) EnginePrefs {
 type Config struct {
 	Chat ChatConfig
 	// Herdr is the herdr block (herdr.go).
-	Herdr Herdr
+	Herdr      Herdr
+	LinkConfig // links and self (links.go)
 	// SeedContent carries the validated seed bytes into installation.
 	SeedContent      []byte `json:"-"`
 	Version          int
@@ -284,6 +286,7 @@ type rawConfig struct {
 	Log      *rawLog       `json:"log,omitempty"`
 	Ask      *rawAsk       `json:"ask,omitempty"`
 	Herdr    *rawHerdr     `json:"herdr,omitempty"`
+	rawLinkKeys
 	// InstallPing is installPing, held raw so a non-boolean is refused with its value.
 	InstallPing json.RawMessage `json:"installPing,omitempty"`
 	// Envs and HarnessPrompt are scope keys (scope.go), read at both scopes.
@@ -904,6 +907,9 @@ func loadWithMCPServers(
 	if err := applyLog(&result, raw.Log); err != nil {
 		return Config{}, err
 	}
+	if err := applyLinks(&result, raw.rawLinkKeys); err != nil {
+		return Config{}, err
+	}
 
 	if raw.MCP != nil {
 		if err := validateThirdParty(result.Path, raw.MCP.ThirdParty); err != nil {
@@ -1423,6 +1429,7 @@ func Marshal(config Config, redact bool) ([]byte, error) {
 	if doctor := marshalDoctor(config); len(doctor) != 0 {
 		value["doctor"] = doctor
 	}
+	marshalLinks(config, value)
 	marshalScope(config, value, value[claudeName].(map[string]any))
 	content, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {

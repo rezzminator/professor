@@ -75,6 +75,12 @@ func (service *Service) callOne(
 	target string,
 	input CallInput,
 ) (CallDelivery, error) {
+	if service.crossesLink(target) {
+		if caller.valid {
+			ctx = chat.PinCaller(ctx, caller.identity, caller.row.Name)
+		}
+		return service.linkCall(ctx, target, input)
+	}
 	if refusal, detail := service.selfCallerRefusal(caller); selfTarget(target) && refusal != "" {
 		return CallDelivery{Status: refusal, Code: chat.CodeUnknown, Message: detail}, nil
 	}

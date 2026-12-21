@@ -357,8 +357,9 @@ func lsRowNamed(t *testing.T, receipt map[string]any, name string) map[string]an
 // cliLSState is the state word of `pfm chat ls`'s row named name: the field after its name and handle.
 func cliLSState(stdout, name string) string {
 	for _, line := range strings.Split(stdout, "\n") {
-		if fields := strings.Fields(line); len(fields) > 2 && fields[0] == name {
-			return fields[2]
+		// fields[0] is the row's machine.
+		if fields := strings.Fields(line); len(fields) > 3 && fields[1] == name {
+			return fields[3]
 		}
 	}
 	return ""

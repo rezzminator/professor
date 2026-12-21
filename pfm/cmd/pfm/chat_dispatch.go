@@ -91,6 +91,9 @@ func runChatWithRuntime(
 		return 2
 	}
 	verb, rest := args[0], args[1:]
+	if code, handled := runChatVerbAcrossLink(ctx, verb, rest, stdout, stderr, runtime); handled {
+		return code
+	}
 	switch verb {
 	case newAction:
 		return runRun(ctx, rest, stdout, stderr, runtime, paths.OSEnv{}, clock.Real)
@@ -105,9 +108,9 @@ func runChatWithRuntime(
 	case "stream":
 		return runHeadlessStream(rest, stdout, stderr, runtime)
 	case "call":
-		return runHeadlessCall(rest, stdout, stderr, runtime)
+		return runHeadlessCall(ctx, rest, stdout, stderr, runtime)
 	case askAction:
-		return runHeadlessAsk(rest, stdout, stderr, clock.Real, runtime)
+		return runHeadlessAsk(ctx, rest, stdout, stderr, clock.Real, runtime)
 	case "watch":
 		return runHeadlessWatch(rest, stdout, stderr, commandRunner, runtime)
 	case "capture":
@@ -410,7 +413,7 @@ func runHeadlessStream(args []string, stdout, stderr io.Writer, runtimes ...comm
 	return 0
 }
 
-func runHeadlessCall(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
+func runHeadlessCall(ctx context.Context, args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
 	flags := cli.NewFlagSet(
 		"chat call",
 		"usage: pfm chat call [--force-now] [--then STEER]... [--file PATH] [--allow-unsigned] <target> <message>\n"+
@@ -491,6 +494,7 @@ func runHeadlessCall(args []string, stdout, stderr io.Writer, runtimes ...comman
 		return 2
 	}
 	call := headlessCall{
+		ctx:     ctx,
 		message: message, force: force, allowUnsigned: allowUnsigned,
 		fileBacked: filePath != "", steers: steers,
 	}
@@ -560,6 +564,7 @@ func broadcastHeadlessCall(
 
 // headlessCall is one parsed `pfm chat call`, sent to each of its targets.
 type headlessCall struct {
+	ctx                              context.Context // carries the link origin of a message sent from another machine
 	message                          string
 	force, allowUnsigned, fileBacked bool
 	steers                           []string
@@ -572,7 +577,10 @@ func callOneHeadless(call headlessCall, targetName string, stdout, stderr io.Wri
 		fmt.Fprintf(stderr, "pfm chat call: %v\n", err)
 		return codeUndelivered
 	}
-	ctx := engine.ShareSender(context.Background(), message) // the live try and a resume body sign as one sender
+	ctx := engine.ShareSender(
+		callContext(call.ctx, runtimes),
+		message,
+	) // the live try and a resume body sign as one sender
 	result, err := engine.Call(ctx, pfmcall.Request{
 		Target:     targetName,
 		Message:    message,

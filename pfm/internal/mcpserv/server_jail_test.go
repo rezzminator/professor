@@ -97,6 +97,7 @@ func TestMCPHandshakeAndAllToolsOverJailedStdio(t *testing.T) {
 		Dir:     "/work/fixture",
 		Project: "fixture",
 		Name:    "Fixture Chat",
+		Machine: "studio",
 		Account: 0,
 		Kind:    "live-claude",
 		Socket:  jail.socket,
@@ -520,7 +521,7 @@ func writeEnabledMCPConfig(t *testing.T, root string) string {
 	path := filepath.Join(root, "mcp-enabled.json")
 	if err := os.WriteFile(
 		path,
-		[]byte(`{"version":1,"mcp":{"servers":{"chat":{"enabled":true}}}}`+"\n"),
+		[]byte(`{"version":1,"self":"studio","mcp":{"servers":{"chat":{"enabled":true}}}}`+"\n"),
 		0o600,
 	); err != nil {
 		t.Fatal(err)

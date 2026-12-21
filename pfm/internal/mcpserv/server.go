@@ -86,6 +86,13 @@ type Runtime struct {
 	// the command's runtime). Nil leaves call to its raw pane fallbacks.
 	Names    chat.CallNameResolver
 	Dispatch Dispatch
+	// Links, SelfName and RemoteChats are the machine's SSH links: Links decides which targets are
+	// {link}:{chat} (those run through Dispatch on the remote machine), SelfName is the machine
+	// column of local ls rows, RemoteChats lists each link's chats (all, or those of a repository
+	// directory name) and the links that failed. Zero values leave every target local.
+	Links       pfmconfig.LinkConfig
+	SelfName    string
+	RemoteChats RemoteChats
 	// AllowAmbientIdentity is reserved for the stdio server, whose process is
 	// launched by the calling chat. A shared HTTP daemon must leave it false:
 	// its environment and ancestry identify the daemon's launcher, not the MCP
@@ -330,6 +337,9 @@ func (service *Service) chatLS(
 	}
 	output, err := service.backend.listProjected(ctx, input, true, repo, true)
 	output.Scope = scope
+	if err == nil {
+		output = service.withMachines(ctx, input, repo, output)
+	}
 	return nil, output, err
 }
 

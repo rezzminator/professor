@@ -107,6 +107,8 @@ func Keys() []KeyDefault {
 		{KeyEnvs, map[string]any{}},
 		{KeyHarnessPrompt, nil},
 		{KeyInstallPing, true},
+		{KeySelf, nil},
+		{KeyLinks, map[string]any{}},
 		{"codex.yolo", true},
 		{"codex.binary", pfmengine.MustLookup(pfmengine.Codex).Binary},
 		{"opencode.binary", pfmengine.MustLookup(pfmengine.OpenCode).Binary},

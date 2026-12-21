@@ -42,46 +42,56 @@ func writeMCPServer(config Config, name string, enabled, explicit bool) (bool, e
 		return false, nil
 	}
 
+	err := updateMachineFile(config, func(top map[string]json.RawMessage) error {
+		mcpObject := make(map[string]json.RawMessage)
+		if content := top["mcp"]; len(content) != 0 {
+			if err := json.Unmarshal(content, &mcpObject); err != nil {
+				return fmt.Errorf("decode config %s mcp for update: %w", config.Path, err)
+			}
+		}
+		servers := make(map[string]json.RawMessage)
+		if content := mcpObject["servers"]; len(content) != 0 {
+			if err := json.Unmarshal(content, &servers); err != nil {
+				return fmt.Errorf("decode config %s mcp.servers for update: %w", config.Path, err)
+			}
+		}
+		serverContent, _ := json.Marshal(map[string]bool{jsonKeyEnabled: enabled})
+		servers[name] = serverContent
+		serversContent, _ := json.Marshal(servers)
+		mcpObject["servers"] = serversContent
+		mcpContent, _ := json.Marshal(mcpObject)
+		top["mcp"] = mcpContent
+		return nil
+	})
+	return err == nil, err
+}
+
+// updateMachineFile is the one read-edit-write of the machine file: edit changes its top-level keys,
+// the version is stamped, and the whole file is replaced atomically. A file that does not exist yet
+// starts empty.
+func updateMachineFile(config Config, edit func(top map[string]json.RawMessage) error) error {
+	if config.Path == "" {
+		return NoConfigPathError(nil)
+	}
 	top := make(map[string]json.RawMessage)
 	if config.Exists {
 		content, err := os.ReadFile(config.Path)
 		if err != nil {
-			return false, fmt.Errorf("read config %s for update: %w", config.Path, err)
+			return fmt.Errorf("read config %s for update: %w", config.Path, err)
 		}
 		if err := json.Unmarshal(content, &top); err != nil {
-			return false, configJSONError(config.Path, err)
+			return configJSONError(config.Path, err)
 		}
 	}
 	version, _ := json.Marshal(Version)
 	top[keyVersion] = version
-
-	mcpObject := make(map[string]json.RawMessage)
-	if content := top["mcp"]; len(content) != 0 {
-		if err := json.Unmarshal(content, &mcpObject); err != nil {
-			return false, fmt.Errorf("decode config %s mcp for update: %w", config.Path, err)
-		}
+	if err := edit(top); err != nil {
+		return err
 	}
-	servers := make(map[string]json.RawMessage)
-	if content := mcpObject["servers"]; len(content) != 0 {
-		if err := json.Unmarshal(content, &servers); err != nil {
-			return false, fmt.Errorf("decode config %s mcp.servers for update: %w", config.Path, err)
-		}
-	}
-	serverObject := map[string]bool{jsonKeyEnabled: enabled}
-	serverContent, _ := json.Marshal(serverObject)
-	servers[name] = serverContent
-	serversContent, _ := json.Marshal(servers)
-	mcpObject["servers"] = serversContent
-	mcpContent, _ := json.Marshal(mcpObject)
-	top["mcp"] = mcpContent
-
 	content, err := json.MarshalIndent(top, "", "  ")
 	if err != nil {
-		return false, fmt.Errorf("encode config %s: %w", config.Path, err)
+		return fmt.Errorf("encode config %s: %w", config.Path, err)
 	}
 	content = append(content, '\n')
-	if err := atomicfile.Write(config.Path, content, 0o600); err != nil {
-		return false, err
-	}
-	return true, nil
+	return atomicfile.Write(config.Path, content, 0o600)
 }

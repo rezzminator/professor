@@ -9,8 +9,11 @@ import (
 	"strings"
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/mcpserv"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // mcpRuntime is the one bridge from the command package into MCP: the typed
@@ -30,6 +33,20 @@ func mcpRuntime(runtime commandRuntime, ambient bool) mcpserv.Runtime {
 		Chat:                 pfmchat.Verbs{Runtime: &runtime, Warnings: os.Stderr},
 		Names:                pfmchat.NameResolver{Runtime: &runtime},
 		AllowAmbientIdentity: ambient,
+		Links:                runtime.Config.LinkConfig,
+		SelfName:             mcpSelfName(runtime),
+		RemoteChats: func(ctx context.Context, all bool, repoName string) ([]link.Chat, []error) {
+			var rows []link.Chat
+			var failures []error
+			for _, outcome := range listAcrossLinks(ctx, clock.Real, runtime.Config.LinkConfig, all, repoName) {
+				if outcome.Err != nil {
+					failures = append(failures, outcome.Err)
+					continue
+				}
+				rows = append(rows, outcome.Value.Chats...)
+			}
+			return rows, failures
+		},
 		Dispatch: func(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			if len(args) == 0 || args[0] != config.MCPServerChat {
 				fmt.Fprintln(stderr, "pfm: MCP dispatch requires chat argv")
@@ -43,4 +60,15 @@ func mcpRuntime(runtime commandRuntime, ambient bool) mcpserv.Runtime {
 			return runChatWithRuntime(args[1:], strings.NewReader(""), stdout, stderr, fresh, ctx)
 		},
 	}
+}
+
+// mcpSelfName is the name this machine's own rows carry in MCP ls; empty when it has none, so a
+// row never claims a machine it could not name.
+func mcpSelfName(runtime commandRuntime) string {
+	self, err := link.SelfName(runtime.Config.LinkConfig, paths.OSEnv{})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pfm: MCP ls machine name: %v\n", err)
+		return ""
+	}
+	return self
 }

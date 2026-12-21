@@ -41,6 +41,9 @@ type backend struct {
 	resolver             resolve.Resolver
 	chat                 ChatVerbs
 	dispatch             Dispatch
+	links                pfmconfig.LinkConfig
+	selfName             string
+	remoteChats          RemoteChats
 	paths                paths.Values
 	warnings             io.Writer
 	allowAmbientIdentity bool
@@ -122,6 +125,9 @@ func newBackendConfigured(warnings io.Writer, runtime Runtime) (*backend, error)
 		resolver:             *resolver,
 		chat:                 runtime.Chat,
 		dispatch:             runtime.Dispatch,
+		links:                runtime.Links,
+		selfName:             runtime.SelfName,
+		remoteChats:          runtime.RemoteChats,
 		paths:                runtime.Paths,
 		warnings:             warnings,
 		allowAmbientIdentity: runtime.AllowAmbientIdentity,

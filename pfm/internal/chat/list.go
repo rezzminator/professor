@@ -217,7 +217,6 @@ func (result ListResult) PresenceOf(index int) string {
 // a new chat" placeholders are never listed: no chat stands behind them. A
 // Booting row is a real chat still coming up, and is.
 func Select(rows []compose.Row, killedCount int, request ListRequest) ListResult {
-	filter := strings.ToLower(strings.TrimSpace(request.Project))
 	result := ListResult{KilledCount: killedCount}
 	if request.LiveOnly {
 		result.KilledCount = 0
@@ -248,8 +247,7 @@ func Select(rows []compose.Row, killedCount int, request ListRequest) ListResult
 				continue
 			}
 		}
-		if filter != "" && !strings.Contains(strings.ToLower(row.Project), filter) &&
-			!strings.Contains(strings.ToLower(row.CWD), filter) {
+		if !MatchesProject(request.Project, row.Project, row.CWD) {
 			continue
 		}
 		result.Matched++
@@ -260,6 +258,14 @@ func Select(rows []compose.Row, killedCount int, request ListRequest) ListResult
 		result.Rows = append(result.Rows, row)
 	}
 	return result
+}
+
+// MatchesProject is a listing's project filter: a case-insensitive substring of the row's project or
+// directory; an empty filter matches every row.
+func MatchesProject(filter, project, dir string) bool {
+	filter = strings.ToLower(strings.TrimSpace(filter))
+	return filter == "" || strings.Contains(strings.ToLower(project), filter) ||
+		strings.Contains(strings.ToLower(dir), filter)
 }
 
 // placeholderRow is the picker's "start a new chat" action row.

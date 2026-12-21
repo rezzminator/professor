@@ -5,7 +5,8 @@
 // (body.go), and Engine.ShareSender resolves one command's sender once (here).
 //
 // Files, one line each:
-//   - engine.go is the Engine: target resolution, the guarded delivery sequence and the sender's signature.
+//   - engine.go is the Engine: target resolution and the guarded delivery sequence.
+//   - signature.go builds the footer a recipient reads: who spoke and the address that answers them, across a link too.
 //   - types.go declares the Request, Result, Target, Sender and Options types and the receipt codes.
 //   - refusal.go words each refusal of a chat function once, as both its CLI and its MCP door answer it.
 //   - body.go prepares the exact text a pane or a dormant transcript receives, a long body spilled to a file.

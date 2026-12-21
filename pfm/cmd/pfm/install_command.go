@@ -20,6 +20,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
 	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/pricing/modelcost"
 	"github.com/rezzminator/professor/pfm/internal/professor"
@@ -32,7 +33,7 @@ var runInstaller = installer.Run
 func runInstall(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) (code int) {
 	flags := cli.NewFlagSet(
 		installCommand,
-		"usage: pfm install [--yes] [--check [--plan]] [--vscode] [--offline] [--skip-engine codex] [--skip-themes] [--adopt-agents] [--config-dir DIR]",
+		"usage: pfm install [--yes] [--check [--plan]] [--vscode] [--offline] [--skip-engine codex] [--skip-themes] [--adopt-agents] [--skip-links] [--config-dir DIR]",
 		stderr,
 	)
 	yes := flags.Bool("yes", false, "apply the installation")
@@ -55,6 +56,11 @@ func runInstall(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 	skipEngine := flags.String("skip-engine", "", "skip one optional engine (supported: codex)")
 	skipThemes := flags.Bool("skip-themes", false, "skip the Professor themes")
 	adoptAgents := flags.Bool("adopt-agents", false, "adopt an unowned file at a declared agent's path")
+	skipLinks := flags.Bool(
+		"skip-links",
+		false,
+		"do not update the linked machines' Professor clones after this install",
+	)
 	configDir := flags.String("config-dir", "", "target config directory instead of ~/.claude")
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code
@@ -206,6 +212,9 @@ func runInstall(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 		if *adoptAgents {
 			confirmation += " --adopt-agents"
 		}
+		if *skipLinks {
+			confirmation += " --skip-links"
+		}
 		if *configDir != "" {
 			confirmation += " --config-dir " + cmdparse.Quote(*configDir)
 		}
@@ -219,6 +228,10 @@ func runInstall(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 			Clock:      clock.Real,
 		})
 		hookentry.InstallPing(context.Background(), *offline, runtime, paths.OSEnv{})
+		if !*skipLinks {
+			link.UpdateAfterInstall(context.Background(), clock.Real, link.NewClient(commandRunner),
+				runtime.Config.LinkConfig, options.SourceRepo, stdout, stderr)
+		}
 	}
 	return code
 }

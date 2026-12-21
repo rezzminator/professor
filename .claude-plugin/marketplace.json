@@ -72,6 +72,19 @@
       "keywords": ["claude-code", "claude-code-plugin", "autonomy", "unattended", "function-hooks", "status-line", "professor"]
     },
     {
+      "name": "quote-reply",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/rezzminator/quote-reply.git",
+        "path": "./plugins/quote-reply",
+        "ref": "main"
+      },
+      "description": "Reply to parts of a reply, as on claude.ai: select text in the transcript, press alt+r or run /quote-reply, type a comment and press Enter to keep it as a chip above the prompt; a final Enter sends every quote with its comment as one prompt.",
+      "homepage": "https://github.com/rezzminator/quote-reply",
+      "license": "MIT",
+      "keywords": ["claude-code", "claude-code-plugin", "quote", "reply", "function-hooks", "professor"]
+    },
+    {
       "name": "flights",
       "source": {
         "source": "git-subdir",

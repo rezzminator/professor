@@ -19,13 +19,17 @@ const noPFMExit = 127
 
 // probeScript finds pfm the way the user's own terminal would: a non-interactive ssh command's
 // PATH often lacks it, so it asks the remote login shell, then the interactive login shell, for
-// an absolute path, prints it, and hands over to that pfm's hello.
+// an absolute path, prints it, and hands over to that pfm's hello. Both tries failing (pfm is
+// a shell function or alias there, so `command -v` prints a bare word, or its PATH is set
+// nowhere a login shell reads), it takes $HOME/.local/bin/pfm, where `pfm install` links pfm on
+// every host, when that is executable.
 var probeScript = `p=
 for flags in -lc -lic; do
   p=$("${SHELL:-sh}" "$flags" 'command -v pfm' 2>/dev/null </dev/null | tail -n 1)
   case "$p" in /*) [ -x "$p" ] && break ;; esac
   p=
 done
+[ -n "$p" ] || { p="$HOME/.local/bin/pfm"; [ -x "$p" ] || p=; }
 [ -n "$p" ] || { echo "no pfm on the login shell's PATH" >&2; exit ` + strconv.Itoa(noPFMExit) + `; }
 printf '` + pathMarker + `%s\n' "$p"
 exec "$p" internal link --protocol ` + strconv.Itoa(Protocol) + ` hello`

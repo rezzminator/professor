@@ -14,6 +14,7 @@
 //   - Answer (answer.go): the remote side, `pfm internal link`, one JSON Response per call.
 //   - Main (cli.go): `pfm link add|ls|rename|test|rm|self`.
 //
+// cwd.go: WithCWD, the working directory a remote chat new starts in when the caller named none.
 // error.go: Error and its kinds, how a failed ssh run or answer is classified.
 // probe.go: Probe, the remote pfm's absolute path, self name, protocol and version.
 // cli_ls.go: `pfm link ls|test`, each link answered live, one row or failure line each.

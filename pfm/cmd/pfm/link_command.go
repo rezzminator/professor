@@ -64,7 +64,7 @@ func runRemoteChat(
 	runtimes []commandRuntime,
 ) int {
 	client := link.NewClient(commandRunner)
-	words := append([]string{verb}, args...)
+	words := append([]string{verb}, link.WithCWD(verb, args, runtimes[0].Paths.HomeRelativeCWD())...)
 	var response link.Response
 	var err error
 	if verb == callVerb || verb == askAction {

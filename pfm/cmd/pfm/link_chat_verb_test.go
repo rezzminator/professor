@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -28,7 +30,32 @@ func TestChatVerbsAcrossALink(t *testing.T) {
 		wantStdout string
 		wantStderr string
 		wantRemote string
+		homeDir    string // working directory, relative to the jailed home, the row runs in
 	}{
+		{
+			args:       []string{"new", "hello", "--name", "devbox:probe"},
+			homeDir:    "work/.professor",
+			remote:     answer(0, "", ""),
+			wantRemote: "'chat' 'new' '--cwd' '~/work/.professor' 'hello' '--name' 'probe'",
+		},
+		{
+			args:       []string{"new", "hello", "--name", "devbox:probe", "--cwd", "/srv/x"},
+			homeDir:    "work/.professor",
+			remote:     answer(0, "", ""),
+			wantRemote: "'chat' 'new' 'hello' '--name' 'probe' '--cwd' '/srv/x'",
+		},
+		{
+			args:       []string{"new", "hello", "--name", "devbox:probe"},
+			homeDir:    ".",
+			remote:     answer(0, "", ""),
+			wantRemote: "'chat' 'new' 'hello' '--name' 'probe'",
+		},
+		{
+			args:       []string{"status", "devbox:builder"},
+			homeDir:    "work",
+			remote:     answer(0, "", ""),
+			wantRemote: "'chat' 'status' 'builder'",
+		},
 		{
 			args:       []string{"status", "--json", "devbox:builder"},
 			remote:     answer(3, "{\"name\":\"builder\",\"state\":\"dead\"}\n", ""),
@@ -133,6 +160,17 @@ func TestChatVerbsAcrossALink(t *testing.T) {
 	}
 	for _, row := range rows {
 		jailTest(t)
+		if row.homeDir != "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(home, row.homeDir)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(dir)
+		}
 		commands := useLinks(t, optLinks, func(string, string) deps.RunResult { return row.remote })
 		var stdout, stderr bytes.Buffer
 		code := run(append([]string{"chat"}, row.args...), &stdout, &stderr)

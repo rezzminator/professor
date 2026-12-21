@@ -110,7 +110,7 @@ func runRun(
 		cache1H = &choice
 	}
 	resolved := runtime.Paths
-	directory, err := runDir(*cwd)
+	directory, err := runDir(resolved.ExpandHomeDir(*cwd))
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
 		return 1

@@ -96,9 +96,15 @@
       "match": "exact"
     },
     {
+      "name": "close-out",
+      "kind": "skill",
+      "successor": "closeout",
+      "match": "exact"
+    },
+    {
       "name": "done-herewith",
       "kind": "skill",
-      "successor": "close-out",
+      "successor": "closeout",
       "match": "exact"
     },
     {

@@ -116,8 +116,14 @@ func TestCallClassifiesFailures(t *testing.T) {
 			want: "devbox runs link protocol 2, this machine 1: update pfm here",
 		},
 		{
-			name:   "pfm without links",
-			result: deps.RunResult{ExitCode: 2, Stderr: []byte("pfm internal: unknown command \"link\"\n")},
+			name: "pfm without links",
+			result: deps.RunResult{ExitCode: 1, Stderr: []byte("pfm internal: unknown subcommand \"link\" — registered by a " +
+				"different pfm version than this binary (0.103.0-alpha); run `pfm install --yes` with the binary you intend to keep\n")},
+			want: "devbox runs no link protocol, this machine 1: update pfm on devbox",
+		},
+		{
+			name:   "pfm without links refusing by usage",
+			result: deps.RunResult{ExitCode: 2, Stderr: []byte("usage: pfm internal <command>\n")},
 			want:   "devbox runs no link protocol, this machine 1: update pfm on devbox",
 		},
 		{

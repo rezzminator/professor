@@ -168,12 +168,12 @@ func looksLikeJSON(stdout []byte) bool {
 }
 
 // decodeResponse reads a remote answer from the last line of stdout, past anything a remote shell's rc
-// file printed first. Output that is no Response means the remote pfm has no link verb
-// (an old pfm's usage refusal, exit 2) or failed before answering.
+// file printed first. Output that is no Response means the remote pfm has no link verb (an old pfm's
+// usage refusal, exit 2, or its unknown-subcommand refusal naming "link") or failed before answering.
 func decodeResponse(name string, result deps.RunResult) (Response, error) {
 	var response Response
 	if err := json.Unmarshal([]byte(lastOutputLine(string(result.Stdout))), &response); err != nil {
-		if result.ExitCode == 2 {
+		if result.ExitCode == 2 || strings.Contains(string(result.Stderr), `unknown subcommand "link"`) {
 			return Response{}, &Error{Link: name, Kind: KindProtocol}
 		}
 		detail := lastOutputLine(string(result.Stderr))

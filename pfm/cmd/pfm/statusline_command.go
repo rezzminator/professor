@@ -92,7 +92,19 @@ func runStatuslineWithRuntime(
 		Warn:  stderr,
 	}
 	if *pacedKey != "" {
-		work := func() int { return runPacedStatuslineWorker(paced, *pacedKey, machine.Config.Path, stderr) }
+		work := func() int {
+			runtime, err := statuslineRuntime(machine, env, stderr)
+			if err != nil {
+				fmt.Fprintf(stderr, "pfm statusline: paced worker: usage meter off: %v\n", err)
+			}
+			paced.Key = *pacedKey
+			// The zero runtime of a failure names no engine, so MeterFor gives no meter.
+			if err := paced.WorkMetered(statusline.MeterFor(runtime, nil), machine.Config.Path); err != nil {
+				fmt.Fprintf(stderr, "pfm statusline: paced worker: %v\n", err)
+				return 1
+			}
+			return 0
+		}
 		return hookentry.DailyInstallPingDuring(ctx, machine, env, work)
 	}
 	raw, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
@@ -139,27 +151,6 @@ func runStatuslineAgents(
 // replace it, since the test binary is no pfm to start.
 var statuslinePacedSpawn = func(key string) error {
 	return statusline.SpawnDetached(statusline.RefreshKindPaced, commandRunner, key)
-}
-
-// runPacedStatuslineWorker is `pfm statusline --paced KEY`, started detached by
-// a front. It ends when its executable or the machine config is replaced, so
-// the next front starts one that renders with the new binary and config.
-func runPacedStatuslineWorker(paced statusline.Paced, key, configPath string, stderr io.Writer) int {
-	executable, err := os.Executable()
-	if err == nil {
-		executable, err = filepath.EvalSymlinks(executable)
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm statusline: paced worker: resolve pfm executable: %v\n", err)
-		return 1
-	}
-	paced.Key = key
-	paced.Watch = []string{executable, configPath}
-	if err := paced.Work(); err != nil {
-		fmt.Fprintf(stderr, "pfm statusline: paced worker: %v\n", err)
-		return 1
-	}
-	return 0
 }
 
 // statuslineRuntime is the render runtime of one main-statusline render, the

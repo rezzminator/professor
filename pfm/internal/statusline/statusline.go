@@ -12,6 +12,7 @@
 //   - input_validation.go: out-of-range payload values degraded to unknown, one note each.
 //   - herdr_name.go: a Claude /rename carried to the chat's native Herdr seat; the render's fleet database.
 //   - paced.go: Paced, the per-chat front and its detached render worker.
+//   - meter.go: Meter, the paced worker's hand-off of changed rate limits to the callmeter plugin.
 //   - process.go: SpawnDetached and the Codex App Server rate-limit read.
 //   - refresh_codex.go: RefreshCodex, the detached Codex rate-limit cache refresh.
 //   - codex_weekly.go: the Codex weekly quota row from the shared Codex cache.

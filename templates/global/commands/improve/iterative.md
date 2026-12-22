@@ -73,7 +73,7 @@ A reaction to the delivered work is read by its content, never by its tone; an a
 ## Rules
 
 - The next move is yours alone: the diagnosis, the candidate taken, every brief and the verdict.
-- Each edit to the target goes by what it touches: program code (source and its tests) to a foreman, however small the edit, placed by the flights life-cycle rule and briefed with your diagnosis, the candidate and Round step 3's bar; a framework file to its owner (last rule); anything else, such as a page or a prompt no agent owns, by your own hand.
+- Each edit to the target is placed by the flights life-cycle rule: program code (source and its tests) goes to a foreman, however small the edit, briefed with your diagnosis, the candidate and Round step 3's bar; a framework file goes to its owner (last rule).
 - Any other sub-agent runs, measures, grades blind or audits, and reports what it found — never a fix, a next step or an edit; a fix its report carries anyway is no input.
 - A round changes one thing, and a change is kept only on repeated runs.
 - A fact the work needs that sits on disk is read, never asked for. A fact only the user holds is never invented: build around it and name it in the report; ask only for one the work cannot stand without, in one question.

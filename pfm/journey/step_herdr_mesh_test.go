@@ -175,6 +175,9 @@ func meshUnnamed(c *harness.Ctx, s State) State {
 			cliIs("pfm chat whoami", 0, handle+"\n"),
 			// The handle whoami prints resolves to the chat.
 			cliIs(`pfm chat resolve "$(pfm chat whoami)"`, 0, sock+"\t"+handle+"\t"+s.Chat.Session+"\n"),
+			// A program lists it by its session id, with no name although it holds a prompt.
+			cliIs(`pfm chat ls --all --json | grep -o '"name":"[^"]*"[^{}]*"address":"`+s.Chat.Session+`"' | cut -d , -f 1`,
+				0, `"name":""`+"\n"),
 			// Status finds the chat by that handle; its name, state and last line are its turn's.
 			{step: cli(`pfm chat status "$(pfm chat whoami)" --json`), check: func(got answer) string {
 				var status map[string]any

@@ -21,6 +21,7 @@ func (current *composer) openCodeSessionRow(session store.OpenCodeSession) Row {
 		Kind:           ResumeOpenCode,
 		ID:             session.ID,
 		Name:           name,
+		StandInName:    session.Title == "",
 		UserNameKnown:  true, // read from OpenCode's store; its title is OpenCode's own, never a user's
 		Project:        current.projects.of(session.ProjectDir),
 		CWD:            cmp.Or(session.Directory, session.ProjectDir),
@@ -92,7 +93,8 @@ func (current *composer) liveOpenCodeRow(
 		// prefix (gather.OpenCodePaneName); otherwise the row wears its socket
 		// name — the one handle this seat provably answers to, and its ID.
 		// Anything else shows the operator a name that resolves to nothing.
-		row.Name = cmp.Or(gather.OpenCodePaneName(seat.PaneTitle), seat.Socket)
+		paneName := gather.OpenCodePaneName(seat.PaneTitle)
+		row.Name, row.StandInName = cmp.Or(paneName, seat.Socket), paneName == ""
 	}
 	if row.ActivityNS == 0 {
 		row.ActivityNS = socketEpochNS(seat.Socket)

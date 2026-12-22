@@ -10,6 +10,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/naming"
 )
 
 // ListTimeout bounds one link's answer to a listing, so a dead link never holds the others.
@@ -94,7 +95,11 @@ func WriteListingJSON(w io.Writer, rows []Chat, failures []Failure) error {
 		Failures []Failure `json:"failures"`
 	}{Chats: make([]row, 0, len(rows)), Failures: append([]Failure{}, failures...)}
 	for index := range rows {
-		listing.Chats = append(listing.Chats, row{Machine: rows[index].Machine, Chat: rows[index]})
+		chat := rows[index]
+		if chat.Nameless || chat.Name == naming.Unnamed {
+			chat.Name, chat.Nameless = "", false
+		}
+		listing.Chats = append(listing.Chats, row{Machine: chat.Machine, Chat: chat})
 	}
 	encoded, err := json.Marshal(listing)
 	if err != nil {

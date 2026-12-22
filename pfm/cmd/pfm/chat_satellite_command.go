@@ -378,16 +378,18 @@ func runChatHistory(args []string, stdout, stderr io.Writer, runtimes ...command
 		}
 		count = parsed
 	}
-	slug := flags.Arg(2)
-	if slug == "" {
+	// With no slug, the current directory's project is read first, then every project: the id of a chat
+	// in another one reads too.
+	projects := []string{flags.Arg(2)}
+	if projects[0] == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
 			fmt.Fprintf(stderr, "pfm chat history: current directory: %v\n", err)
 			return 1
 		}
-		slug = strings.ReplaceAll(cwd, "/", "-")
+		projects = []string{strings.ReplaceAll(cwd, "/", "-"), ""}
 	}
-	path, messages, err := chatVerbs(firstRuntime(runtimes)).History(context.Background(), sid, count, slug)
+	path, messages, err := chatVerbs(firstRuntime(runtimes)).History(context.Background(), sid, count, projects...)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat history: %v\n", err)
 		return 1

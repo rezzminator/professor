@@ -141,7 +141,7 @@ func runChatWithRuntime(
 		return runWhoami(rest, stdout, stderr, runtime)
 	case "save":
 		return runChatSaveContext(ctx, rest, stdout, stderr, runtime)
-	case "find", branchAction, "history", "ls":
+	case "find", branchAction, "history", "ls", link.VerbComms:
 		if verb == "ls" && len(rest) == 1 && rest[0] == "--reap" {
 			return hostcheck.RunTmuxReap(&runtime, stdout, stderr)
 		}
@@ -184,7 +184,7 @@ func printChatUsage(w io.Writer) {
 	fmt.Fprintln(w, "  schedule    recurring alarms that wake a chat: set | ls | rm")
 	fmt.Fprintln(w, "  reload      reboot a Claude chat in place under another configured account/cache mode")
 	fmt.Fprintln(w, "  space       move this chat into a named Herdr space; no name returns it to its folder's place")
-	fmt.Fprintln(w, "  find/save/branch/history/ls/resolve")
+	fmt.Fprintln(w, "  find/save/branch/history/ls/comms/resolve")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "targets: seat:<id> is an exact durable native seat, never a label or pane fallback")
 	fmt.Fprintln(w, "labels: the prefix seat: is reserved (case-insensitive)")

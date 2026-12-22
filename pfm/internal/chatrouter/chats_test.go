@@ -34,6 +34,21 @@ func TestChatsListsEndedChatsOnAsk(t *testing.T) {
 	}
 }
 
+// A name crosschat made up is marked as none, so a program reads no name for the chat.
+func TestChatsMarksAMadeUpName(t *testing.T) {
+	verbs, _ := over(t, acting(t), FakeAnswer{JSON: map[string]any{"chats": []any{
+		map[string]any{"name": "app-1a2b", "state": "idle", "unnamed": true},
+		map[string]any{"name": "builder", "state": "idle"},
+	}}})
+	listed, err := verbs.Chats(context.Background(), ChatsRequest{})
+	if err != nil || len(listed.Rows) != 2 {
+		t.Fatalf("Chats = %+v, %v; want two rows", listed.Rows, err)
+	}
+	if got := [2]bool{listed.Rows[0].Nameless, listed.Rows[1].Nameless}; got != [2]bool{true, false} {
+		t.Errorf("Nameless = %v, want [true false]", got)
+	}
+}
+
 // A chat in Herdr is found by the pane Herdr shows it in, as by the terminal crosschat records.
 func TestInTerminalTakesHerdrsPane(t *testing.T) {
 	answer := FakeAnswer{JSON: map[string]any{"chats": []any{

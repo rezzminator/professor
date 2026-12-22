@@ -171,7 +171,7 @@ func listLocalChats(
 		rows = append(rows, link.Chat{
 			Name: row.Name, Session: row.Session, State: row.State, Presence: row.Presence,
 			Dir: directory, LastPrompt: row.LastPrompt, Note: row.LostNote,
-			Address: cmp.Or(row.SessionID, row.ChatID),
+			Address: cmp.Or(row.SessionID, row.ChatID), Nameless: row.Nameless,
 		})
 	}
 	return rows, listed, nil

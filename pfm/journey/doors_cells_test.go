@@ -136,6 +136,9 @@ func busyDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 			step:  cli("pfm chat call " + child + " " + shellQuote(directive(turnStep(queued)))),
 			check: delivered(child),
 		},
+		// The ledger names both ends of that call; comms has no MCP twin.
+		cliIs(`pfm chat comms --json | grep -o '"name":"`+s.Name+`","session":"[^"]*"},"to":{"target":"`+child+
+			`"' | tail -n 1 | cut -d , -f 1,3`, 0, `"name":"`+s.Name+`","to":{"target":"`+child+"\"\n"),
 	)
 }
 

@@ -29,7 +29,8 @@ func (resolver NameResolver) paths() (paths.Values, error) {
 
 // SenderName is the roster read backwards for the chat at identity's seat —
 // the name a peer's call resolves first. found=false is an answer: the seat
-// is not in the roster, or its rows disagree.
+// is not in the roster, or its rows disagree; found with no name is a chat the
+// roster lists under a stand-in, which signs with its id.
 func (resolver NameResolver) SenderName(
 	ctx context.Context,
 	identity resolve.Identity,
@@ -38,8 +39,13 @@ func (resolver NameResolver) SenderName(
 	if err != nil {
 		return "", false, fmt.Errorf("name sender seat %s: %w", identity.Session, err)
 	}
-	name, found := resolve.ResolveRosterSeat(RosterCandidates(liveSeats(rows)), identity)
-	return name, found, nil
+	seats := liveSeats(rows)
+	_, listed := resolve.ResolveRosterSeat(RosterCandidates(seats), identity)
+	for index := range seats {
+		seats[index].Name = seats[index].GivenName()
+	}
+	name, _ := resolve.ResolveRosterSeat(RosterCandidates(seats), identity)
+	return name, listed || name != "", nil
 }
 
 // liveSeats reduces the composed fleet to addressable live seats: live, not

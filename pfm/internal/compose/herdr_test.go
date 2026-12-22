@@ -382,12 +382,25 @@ func TestHerdrSeatsLeftBehindByOneChatListItOnce(t *testing.T) {
 }
 
 // An agent with no pane and no transcript is no chat; a live chat with no name
-// is listed under its last prompt, else as unnamed, with its folder.
+// is listed under a prompt, else as unnamed, with its folder; a program reads
+// only a title or a seat's name as its name, never the prompt.
 func TestOnlyChatsAreListedAndNamelessOnesAreShown(t *testing.T) {
+	liveSeat := func(session, name string, engine pfmengine.ID) gather.HerdrSeat {
+		return gather.HerdrSeat{Seat: fleetdb.Seat{
+			SeatID: "seat-" + session, SessionID: session, Name: name, Engine: string(engine), Backend: "herdr",
+			State: "live", HerdrSocket: placed("/jail/herdr.sock"), HerdrPane: "w6:p3",
+		}}
+	}
 	output := Compose(Input{
 		Options: Options{View: AllView, PrimaryAccount: 1},
 		Transcripts: []store.Transcript{
 			{UUID: "native", Path: placed("/jail/native.jsonl"), LastPrompt: "ship it"},
+			{UUID: "prompted", Path: placed("/jail/prompted.jsonl"), FirstPrompt: "fix the build"},
+			{UUID: "titled", Path: placed("/jail/titled.jsonl"), AITitle: "Build fix", FirstPrompt: "fix the build"},
+			{UUID: "called", Path: placed("/jail/called.jsonl"), FirstPrompt: "fix the build"},
+		},
+		Rollouts: []store.Rollout{
+			{ID: "thread", Path: placed("/jail/thread.jsonl"), FirstPrompt: "fix the thread"},
 		},
 		Snapshot: gather.Snapshot{
 			Panes: []gather.ProbePane{{Socket: "cc-1-2-3", PaneID: "%0", CurrentPath: placed("/work/orbit")}},
@@ -396,10 +409,11 @@ func TestOnlyChatsAreListedAndNamelessOnesAreShown(t *testing.T) {
 				{PID: 102, SessionID: "paned", Socket: "cc-1-2-3", PaneID: "%0"},
 			},
 		},
-		HerdrSeats: []gather.HerdrSeat{{Seat: fleetdb.Seat{
-			SeatID: "seat", SessionID: "native", Engine: string(pfmengine.Claude), Backend: "herdr", State: "live",
-			HerdrSocket: placed("/jail/herdr.sock"), HerdrPane: "w6:p3",
-		}}},
+		HerdrSeats: []gather.HerdrSeat{
+			liveSeat("native", "", pfmengine.Claude), liveSeat("prompted", "", pfmengine.Claude),
+			liveSeat("titled", "", pfmengine.Claude), liveSeat("called", "BUILDER", pfmengine.Claude),
+			liveSeat("thread", "", pfmengine.Codex),
+		},
 	})
 	mustNotRow(t, output.Rows, "ghost")
 	if got := (&Row{Nameless: true, LastPrompt: "ship it"}).ShownName(); got != "ship it" {
@@ -409,21 +423,17 @@ func TestOnlyChatsAreListedAndNamelessOnesAreShown(t *testing.T) {
 	if row, _ := rowByID(output.Rows, "paned"); row.Name != "" || row.ShownName() != "(unnamed)" {
 		t.Fatalf("nameless row Name = %q shown %q, want none shown (unnamed)", row.Name, row.ShownName())
 	}
-	for id, want := range map[string][2]string{
-		"paned":  {"(unnamed)", placed("/work/orbit")},
-		"native": {"ship it", ""},
+	for id, want := range map[string][3]string{
+		"paned":    {"(unnamed)", placed("/work/orbit"), ""},
+		"native":   {"ship it", "", ""},
+		"prompted": {"fix the build", "", ""},
+		"titled":   {"Build fix", "", "Build fix"},
+		"called":   {"BUILDER", "", "BUILDER"},
+		"thread":   {"fix the thread", "", ""},
 	} {
 		row, found := rowByID(output.Rows, id)
-		if !found || row.ListedName() != want[0] || row.CWD != want[1] {
-			t.Fatalf(
-				"%s row = %q in %q (listed %t), want %q in %q",
-				id,
-				row.ListedName(),
-				row.CWD,
-				found,
-				want[0],
-				want[1],
-			)
+		if got := [3]string{row.ListedName(), row.CWD, row.GivenName()}; !found || got != want {
+			t.Fatalf("%s row (listed name, folder, given name) = %q (listed %t), want %q", id, got, found, want)
 		}
 	}
 }

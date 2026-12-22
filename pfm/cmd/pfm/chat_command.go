@@ -19,6 +19,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/launchnotice"
+	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
@@ -337,6 +338,9 @@ func runChatSatellite(
 		return runChatLS(args, stdout, stderr, clk, runtimes...)
 	case "history":
 		return runChatHistory(args, stdout, stderr, runtimes...)
+	case link.VerbComms:
+		return link.Comms(args, stdout, stderr, defaultClock(clk), runtimeLinks(firstRuntime(runtimes)),
+			runtimes[0].Paths, commandRunner)
 	default:
 		fmt.Fprintf(stderr, "pfm chat: unsupported compatibility command %q\n", verb)
 		return 2

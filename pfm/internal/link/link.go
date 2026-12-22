@@ -10,6 +10,7 @@
 //   - Origin, WithOrigin, OriginFrom, BackLink (origin.go): the sender of a message that crossed a link.
 //   - Each, ListChats, WriteListingJSON (fanout.go): one call per link, concurrent and bounded; the
 //     remote chat rows; `pfm chat ls --json`.
+//   - Comms (comms.go): `pfm chat comms`, the messages between chats over this machine and its links.
 //   - SelfName (self.go): the name this machine's rows show.
 //   - Client.Update, UpdateAll, UpdateLine (update.go): move a link's Professor clone to a commit.
 //   - Updater (update_remote.go): the remote side of that update, git, make, then pfm install.
@@ -38,7 +39,7 @@ const (
 )
 
 // ChatVerbs are the `pfm chat` verbs a link carries through VerbChat.
-var ChatVerbs = []string{"last", "status", "read", "call", "ask", "new", "kill"}
+var ChatVerbs = []string{"last", "status", "read", "call", "ask", "new", "kill", "capture", "comms"}
 
 // Response is the one JSON line every `pfm internal link` call prints: the answering side's
 // protocol, version and self name always, then the verb's result.
@@ -57,8 +58,10 @@ type Response struct {
 // Chat is one `pfm chat ls` row as it crosses a link. Machine is filled by the asking side: the
 // link's name for a remote row, the self name for a local one.
 type Chat struct {
-	Machine    string `json:"-"`
-	Name       string `json:"name"`
+	Machine string `json:"-"`
+	Name    string `json:"name"`
+	// Nameless says Name is a stand-in drawn for people; WriteListingJSON empties it.
+	Nameless   bool   `json:"nameless,omitempty"`
 	Session    string `json:"session"`
 	State      string `json:"state"`
 	Presence   string `json:"presence,omitempty"`

@@ -11,7 +11,7 @@ import (
 // chatLinkValuedFlags are, per verb that crosses a link, the flags taking a value: that value is
 // never the chat target.
 var chatLinkValuedFlags = map[string][]string{
-	"last": nil, "status": {engineFlag, modelFlag}, readVerb: {"tail"}, killVerb: nil,
+	"last": nil, "capture": nil, "status": {engineFlag, modelFlag}, readVerb: {"tail"}, killVerb: nil,
 	callVerb:  {"then", fileFlag, toFlag},
 	askAction: {timeoutFlag, "settle"},
 	newAction: {
@@ -33,8 +33,8 @@ const (
 	modelFlag   = "model"
 )
 
-// runChatVerbAcrossLink is the door last, status, read, call, ask, new and kill open with: a verb whose target
-// (the first argument that is no flag nor a flag's value; for new its --name wherever it stands, else
+// runChatVerbAcrossLink is the door last, capture, status, read, call, ask, new and kill open with: a verb whose
+// target (the first argument that is no flag nor a flag's value; for new its --name wherever it stands, else
 // that first argument) is {link}:{chat} runs on that machine with its arguments as given, the target now
 // naming the chat there, and for any other target is left to the verb. A call's --to and --file name
 // this machine's chats and files, so a call carrying either stays here or is refused. A verb left here

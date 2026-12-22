@@ -158,12 +158,15 @@ func (engine *Engine) senderLabel(
 	ctx context.Context,
 	identity resolve.Identity,
 ) string {
+	nameless := false
 	if engine.names != nil {
 		name, found, err := engine.names.SenderName(ctx, identity)
 		if err != nil {
 			engine.warnf("pfm: sender label: %v\n", err)
-		} else if found {
+		} else if name != "" {
 			return name
+		} else {
+			nameless = found
 		}
 	}
 	target := identity.Session
@@ -178,14 +181,15 @@ func (engine *Engine) senderLabel(
 			return label
 		}
 	}
-	if identity.Engine != string(pfmengine.Codex) || identity.Backend == backendHerdr {
+	// A nameless Codex chat's window wears its first prompt, clipped: no address.
+	if nameless || identity.Engine != string(pfmengine.Codex) || identity.Backend == backendHerdr {
 		return ""
 	}
 	window, err := engine.tmux.WindowName(ctx, identity.SocketPath, target)
-	if err != nil {
-		return ""
+	if label := strings.TrimSpace(window); err == nil && !naming.StandIn(label) {
+		return label
 	}
-	return strings.TrimSpace(window)
+	return ""
 }
 
 func refused(code int, message string) Result {

@@ -79,7 +79,7 @@ func TestAnswer(t *testing.T) {
 		{args: []string{"--protocol", "1", "--from-machine"}, wantStderr: AnswerUsage + "\n", wantCode: 2},
 		{
 			args:    []string{"--protocol", "1", "chat", "reload"},
-			wantOut: `{` + base + `,"error":"chat takes one of [last status read call ask new kill]"}`,
+			wantOut: `{` + base + `,"error":"chat takes one of [last status read call ask new kill capture comms]"}`,
 		},
 		{
 			args:    []string{"--protocol", "1", "update", "--commit", "abc"},

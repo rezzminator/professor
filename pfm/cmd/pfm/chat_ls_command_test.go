@@ -131,6 +131,33 @@ func TestChatLSAddsEachLinksChats(t *testing.T) {
 				test.args, code, stdout.String(), stderr.String(), got, test.wantStdout, test.wantCommands)
 		}
 	}
+
+	// A chat with no name is listed to a program with its address and an empty name, never a stand-in.
+	useLinks(t, twoLinks, func(host, command string) deps.RunResult {
+		if host == "pi.lan" {
+			return devboxUpPiDown(host, command)
+		}
+		return deps.RunResult{Stdout: []byte(`{"protocol":1,"version":"0.103.0","self":"devbox","chats":[` +
+			`{"address":"019f0000-0000-7000-8000-00000000000a","name":"(unnamed)","session":"cc-1","state":"idle","nameless":true},` +
+			`{"address":"019f0000-0000-7000-8000-00000000000b","name":"fix the build","session":"cc-2","state":"idle","lastPrompt":"fix the build","nameless":true}]}`)}
+	})
+	serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{JSON: map[string]any{"chats": []any{}}}
+	})
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"chat", "ls", "--all", "--json"}, &stdout, &stderr)
+	want := `{"chats":[{"machine":"devbox","name":"","session":"cc-1","state":"idle","address":"devbox:019f0000-0000-7000-8000-00000000000a"},` +
+		`{"machine":"devbox","name":"","session":"cc-2","state":"idle","lastPrompt":"fix the build","address":"devbox:019f0000-0000-7000-8000-00000000000b"}],` +
+		`"failures":[{"machine":"pi","error":"pi: unreachable (ssh: connect to host pi.lan port 22: Connection refused)"}]}` + "\n"
+	if code != 1 || stdout.String() != want {
+		t.Errorf(
+			"nameless listing = %d\nstdout %q\nstderr %q\nwant 1\nstdout %q",
+			code,
+			stdout.String(),
+			stderr.String(),
+			want,
+		)
+	}
 }
 
 // lineSignal is a stdout that closes seen once it holds lines lines.

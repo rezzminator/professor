@@ -41,6 +41,8 @@ type Listed struct {
 	State, Directory, Home, Model    string
 	LastPrompt                       string
 	Seat                             chat.CallTarget
+	// Nameless says Name is made up, not a name anyone gave the chat.
+	Nameless bool
 	// Session is the tmux session name, else the socket's name; in Herdr the chat's; "" without a terminal.
 	Session  string
 	Presence string
@@ -64,6 +66,8 @@ type chatListing struct {
 
 type listedFacts struct {
 	chatFacts
+	// Unnamed says crosschat made Name up from the folder and the chat id.
+	Unnamed  bool   `json:"unnamed"`
 	Home     string `json:"home"`
 	KilledAt int64  `json:"killed_at"`
 }
@@ -162,7 +166,7 @@ func (verbs Verbs) Chats(ctx context.Context, request ChatsRequest) (Chats, erro
 			Name: row.name(), Address: row.Address, ChatID: row.ChatID, SessionID: row.SessionID,
 			Engine: pfmEngine(row.Engine), State: state(row.State), Directory: row.Directory, Home: row.Home,
 			Model: row.Model, LastPrompt: strings.Join(strings.Fields(row.LastPrompt), " "),
-			Killed: killed, LostNote: lostNote(row.chatFacts),
+			Killed: killed, LostNote: lostNote(row.chatFacts), Nameless: row.Unnamed,
 		}
 		if row.State != stateEnded { // the terminal of an ended chat is gone or another's
 			listed.Seat = seatOf(row.Terminal)

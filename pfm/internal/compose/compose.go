@@ -554,6 +554,9 @@ func (current *composer) liveClaudeRow(
 		transcript.LastPrompt,
 		true,
 	)
+	// Only a title or the window name the seat was launched under is a name; a prompt or a pane title is not.
+	row.StandInName = naming.DisplayName(transcript.CustomTitle, transcript.AITitle, "") == "" &&
+		row.Name != pane.WindowName
 	if row.ActivityNS == 0 {
 		row.ActivityNS = socketEpochNS(socket)
 	}
@@ -573,6 +576,7 @@ func (current *composer) splitRow(
 		Here:        socket == current.input.Options.CurrentSocket,
 	}
 	names := make([]string, 0, len(paneIDs))
+	row.StandInName = true
 	accounts := make(map[int]struct{})
 	for _, paneID := range paneIDs {
 		pane := current.paneByTarget[targetKey(socket, paneID)]
@@ -610,6 +614,8 @@ func (current *composer) splitRow(
 			name = "?"
 		}
 		names = append(names, name)
+		row.StandInName = row.StandInName &&
+			naming.DisplayName(transcript.CustomTitle, transcript.AITitle, "") == ""
 		row.Size += transcript.Size
 		row.PromptCount += transcript.PromptCount
 		row.BG = row.BG || transcript.IsBG
@@ -690,7 +696,7 @@ func (current *composer) liveCodexRows() []Row {
 			row.Project = current.projects.of(pane.CurrentPath)
 		}
 		if row.Name == "" {
-			row.Name = "Codex chat"
+			row.Name, row.StandInName = "Codex chat", true
 		}
 		if row.ActivityNS == 0 {
 			row.ActivityNS = socketEpochNS(process.Socket)
@@ -716,11 +722,13 @@ func (current *composer) bootingRows() []Row {
 		if name == "" && entry.SessionName != entry.Socket {
 			name = strings.TrimSpace(entry.SessionName)
 		}
-		if name == "" {
+		standIn := name == ""
+		if standIn {
 			name = "booting…"
 		}
 		row := Row{
 			Kind:        Booting,
+			StandInName: standIn,
 			ID:          entry.Socket,
 			Socket:      entry.Socket,
 			PaneID:      entry.PaneID,
@@ -819,6 +827,14 @@ func (current *composer) nameless(row *Row) {
 	row.Nameless = true
 }
 
+// GivenName is the chat's name as a program reads it: empty for a chat with none.
+func (row *Row) GivenName() string {
+	if row.StandInName || row.Name == naming.Unnamed {
+		return ""
+	}
+	return row.Name
+}
+
 // ListedName is the name a chat listing shows: the row's own, else its last
 // prompt, else naming.Unnamed. Name itself stays empty for a nameless native
 // seat, since callers sign with it and a restart names the seat by it.
@@ -847,6 +863,7 @@ func (current *composer) transcriptRow(
 			transcript.AITitle,
 			transcript.FirstPrompt,
 		),
+		StandInName:   naming.DisplayName(transcript.CustomTitle, transcript.AITitle, "") == "",
 		UserName:      naming.DisplayName(transcript.CustomTitle, "", ""),
 		UserNameKnown: transcript.MTimeNS != 0,
 		LastPrompt:    transcript.LastPrompt,
@@ -890,6 +907,7 @@ func (current *composer) rolloutRow(rollout store.Rollout, kind Kind) Row {
 		ID:            root,
 		Path:          newest.Path,
 		Name:          name,
+		StandInName:   userName == "",
 		UserName:      userName,
 		UserNameKnown: newest.MTimeNS != 0,
 		Project:       current.projects.of(newest.CWD),

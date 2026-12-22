@@ -226,6 +226,9 @@ type Row struct {
 	SessionName string
 	WindowName  string
 	Name        string
+	// StandInName says Name is composed for people (a prompt, a pane title, "Codex chat", a socket):
+	// the chat has no name. GivenName reads it.
+	StandInName bool
 	// UserName is the part of Name a user chose: a Claude chat's custom title
 	// (its /rename), a Codex thread's indexed name, a native seat's name when
 	// the engine carries none; empty when Name is automatic (an AI title, a

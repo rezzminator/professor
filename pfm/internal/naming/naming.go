@@ -167,19 +167,24 @@ func LiveFallback(
 	return Unnamed
 }
 
-// launchWindowName reports whether a window name is one a seat was launched
-// under: not empty, not the placeholder, not an engine's short name, and not
-// the generated session name.
-func launchWindowName(windowName, sessionName string) bool {
-	if windowName == "" || windowName == PlaceholderWindow || windowName == sessionName {
-		return false
+// StandIn reports a label that names no chat: empty, Unnamed, or the window name
+// a seat launched without one wears (PlaceholderWindow, an engine's short name).
+func StandIn(label string) bool {
+	if label == "" || label == Unnamed || label == PlaceholderWindow {
+		return true
 	}
 	for _, id := range pfmengine.All() {
-		if descriptor, err := pfmengine.Lookup(id); err == nil && descriptor.Short == windowName {
-			return false
+		if descriptor, err := pfmengine.Lookup(id); err == nil && descriptor.Short == label {
+			return true
 		}
 	}
-	return true
+	return false
+}
+
+// launchWindowName reports whether a window name is one a seat was launched
+// under: no StandIn and not the generated session name.
+func launchWindowName(windowName, sessionName string) bool {
+	return !StandIn(windowName) && windowName != sessionName
 }
 
 // IsJunkPrompt reports whether prompt starts with one of the injected-record

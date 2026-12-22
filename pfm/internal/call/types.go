@@ -66,7 +66,8 @@ type Sender struct {
 // a live seat. A NameResolver that also implements it is asked before the
 // sender's own screen is scraped, so the reply hint a delivery carries is the
 // exact name ResolveName matches first. found=false is an answer (the seat is
-// not in the roster, or its rows disagree); an error is a failure to look.
+// not in the roster, or its rows disagree), as is found with an empty name (the
+// chat has none); an error is a failure to look.
 type SenderNamer interface {
 	SenderName(context.Context, resolve.Identity) (name string, found bool, err error)
 }

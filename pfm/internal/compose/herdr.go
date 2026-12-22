@@ -137,6 +137,7 @@ func (current *composer) herdrRows() []Row {
 			// names the row over the transcript's automatic one. Keep the
 			// engine title in its indexed source, not in an address field.
 			row.Name, row.UserName, row.UserNameKnown = seat.Name, seat.Name, true
+			row.StandInName = false
 		}
 		row.Socket = seat.HerdrSocket
 		row.PaneID = seat.HerdrPane

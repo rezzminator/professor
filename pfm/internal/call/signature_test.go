@@ -61,11 +61,13 @@ func (fake fakeIdentifier) Identify(context.Context) (resolve.Identity, error) {
 // fakeNames is a roster answering the sender's name lookup.
 type fakeNames struct {
 	name string
-	err  error
+	// nameless is a roster that lists the sender under no name.
+	nameless bool
+	err      error
 }
 
 func (fake *fakeNames) SenderName(context.Context, resolve.Identity) (string, bool, error) {
-	return fake.name, fake.name != "", fake.err
+	return fake.name, fake.name != "" || fake.nameless, fake.err
 }
 
 // TestOutgoingSender: who a delivery signs as. A stated sender wins
@@ -111,6 +113,14 @@ func TestOutgoingSender(t *testing.T) {
 		{
 			name: "codex window name", identity: codex, screen: "› ", window: " Fleet Porter ",
 			want: Sender{Session: codex.Session, UUID: "thread-xyz", Label: "Fleet Porter"},
+		},
+		{
+			name: "a nameless codex chat takes no window name", identity: codex, roster: fakeNames{nameless: true},
+			screen: "› ", window: "fix the build and th", want: Sender{Session: codex.Session, UUID: "thread-xyz"},
+		},
+		{
+			name: "codex window wearing the engine's word", identity: codex, screen: "› ", window: "Codex",
+			want: Sender{Session: codex.Session, UUID: "thread-xyz"},
 		},
 		{
 			name: "a claude chat takes no window name", identity: claude, screen: "❯ ", window: "Fleet Porter",

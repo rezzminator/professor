@@ -86,18 +86,25 @@ func realPath(path string) string {
 // History is the last count user and assistant messages of the transcript target names, a session id prefix
 // or a path, and the file they came from; project keeps only that Claude project folder.
 func (verbs Verbs) History(
-	ctx context.Context, target string, count int, project string,
+	ctx context.Context, target string, count int, projects ...string,
 ) (string, []transcript.HistoryMessage, error) {
 	server, err := verbs.connect(ctx)
 	if err != nil {
 		return "", nil, err
 	}
 	defer server.close()
-	flags := map[string]any{}
-	if project != "" {
-		flags["project"] = project
+	// Each project is tried in turn while the last one holds no such session; "" searches them all.
+	var answer Answer
+	for _, project := range projects {
+		flags := map[string]any{}
+		if project != "" {
+			flags["project"] = project
+		}
+		answer, err = words(ctx, server, newRequest("history", flags, target))
+		if answer.Exit != codeNoSuchChat {
+			break
+		}
 	}
-	answer, err := words(ctx, server, newRequest("history", flags, target))
 	if err != nil {
 		return "", nil, err
 	}

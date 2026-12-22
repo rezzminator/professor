@@ -30,6 +30,27 @@ func TestHistoryIsTheLastSpokenMessages(t *testing.T) {
 	}
 }
 
+// A session the first project holds no chat of is looked for in the next; "" asks across all of them.
+func TestHistoryTriesTheNextProject(t *testing.T) {
+	const path = "/claude/projects/other/s-1.jsonl"
+	verbs, fake := over(t, acting(t),
+		FakeAnswer{Exit: 4, Text: "crosschat: no chat s-1"},
+		FakeAnswer{Text: path + "\nuser: hi"},
+		FakeAnswer{Text: `[{"role":"user","text":"hi"}]`},
+	)
+	source, got, err := verbs.History(context.Background(), "s-1", 2, "p", "")
+	if err != nil || source != path || len(got) != 1 {
+		t.Errorf("History = %q, %+v, %v; want %q and one message", source, got, err, path)
+	}
+	wantAsked := []string{
+		`history {"args":["s-1"],"project":"p"}`, `history {"args":["s-1"]}`,
+		`read {"args":["` + path + `"],"json":true,"tail":"1073741824"}`,
+	}
+	if calls := asked(t, fake); !reflect.DeepEqual(calls, wantAsked) {
+		t.Errorf("asked %q, want %q", calls, wantAsked)
+	}
+}
+
 // Read says whether earlier entries were left out, by asking for one more than it gives.
 func TestReadTellsACutTail(t *testing.T) {
 	chat := FakeAnswer{JSON: map[string]any{

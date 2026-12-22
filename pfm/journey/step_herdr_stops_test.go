@@ -75,13 +75,13 @@ func herdrStops(c *harness.Ctx, s State) State {
 	return s
 }
 
-// chatLsState is the state column of name's one row in a `pfm chat ls` screen (name · session · state
-// …); "" when no row or more than one carries the name.
+// chatLsState is the state column of name's one row in a `pfm chat ls` screen (machine · name ·
+// session · state …); "" when no row or more than one carries the name.
 func chatLsState(screen, name string) string {
 	state, rows := "", 0
 	for _, line := range strings.Split(screen, "\n") {
-		if f := strings.Fields(line); len(f) > 2 && f[0] == name {
-			state, rows = f[2], rows+1
+		if f := strings.Fields(line); len(f) > 3 && f[1] == name {
+			state, rows = f[3], rows+1
 		}
 	}
 	if rows != 1 {

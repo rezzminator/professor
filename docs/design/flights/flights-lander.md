@@ -47,7 +47,7 @@ The lander keeps hunting, verifying and writing the report while the children wo
 - MANUALS: each touched project with its testing manual path.
 - INTENT: the request and the foremen's returns, their decisions included, read as claims to test.
 - STOP_AT `review` (optional): write the report and return after the review; no fix, test or gate.
-- REPORT_PATH (optional): default `/tmp/{project}/review/{worktree name}.md`. A path the harness refuses for a sub-agent's `.md` write (`REPORT*`, `SUMMARY*`, `FINDINGS*`, `ANALYSIS*`) returns `BLOCKED`.
+- REPORT_PATH (optional): default `$HOME/.local/state/pfm/flights/{project}/{flight}/review.md`, the flight directory that also holds the spec phase's `requirements.md`, `spec.md` and `research/`, created by the inventory call if absent; the main chat passes it explicitly (life-cycle rule 7). A path the harness refuses for a sub-agent's `.md` write (`REPORT*`, `SUMMARY*`, `FINDINGS*`, `ANALYSIS*`) returns `BLOCKED`.
 
 ## Sync to the target
 

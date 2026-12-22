@@ -35,10 +35,15 @@ func (service *Service) chatLast(
 	if strings.TrimSpace(input.Target) == "" {
 		return nil, LastOutput{}, fmt.Errorf("target is required")
 	}
+	local, crosses := service.linkTarget(input.Target)
+	if crosses {
+		output, err := service.linkLast(ctx, input)
+		return nil, output, err
+	}
 	if service.backend.chat == nil {
 		return nil, LastOutput{}, fmt.Errorf("last verb is not configured")
 	}
-	ctx, target, err := service.cliTargetForRequest(ctx, request, input.Target)
+	ctx, target, err := service.cliTargetForRequest(ctx, request, local)
 	if err != nil {
 		return nil, LastOutput{}, err
 	}
@@ -72,10 +77,15 @@ func (service *Service) chatStatus(
 		}
 		engine = parsed
 	}
+	local, crosses := service.linkTarget(input.Target)
+	if crosses {
+		output, err := service.linkStatus(ctx, input)
+		return nil, output, err
+	}
 	if service.backend.chat == nil {
 		return nil, StatusOutput{}, fmt.Errorf("status verb is not configured")
 	}
-	ctx, target, err := service.cliTargetForRequest(ctx, request, input.Target)
+	ctx, target, err := service.cliTargetForRequest(ctx, request, local)
 	if err != nil {
 		return nil, StatusOutput{}, err
 	}
@@ -105,6 +115,11 @@ func (service *Service) chatNew(
 	request *mcp.CallToolRequest,
 	input NewInput,
 ) (result *mcp.CallToolResult, output ActionOutput, returnErr error) {
+	local, crosses := service.linkTarget(input.Name)
+	if crosses {
+		return service.linkNew(ctx, input)
+	}
+	input.Name = local
 	if err := naming.ValidateLabel(input.Name); err != nil {
 		return nil, ActionOutput{}, err
 	}
@@ -267,7 +282,11 @@ func (service *Service) chatOpen(
 	request *mcp.CallToolRequest,
 	input TargetInput,
 ) (*mcp.CallToolResult, ActionOutput, error) {
-	ctx, target, err := service.cliTargetForRequest(ctx, request, input.Target)
+	local, crosses := service.linkTarget(input.Target)
+	if crosses { // the ssh attach line, for the caller's terminal to run
+		return service.cliAction(ctx, chatCommand, "open", input.Target)
+	}
+	ctx, target, err := service.cliTargetForRequest(ctx, request, local)
 	if err != nil {
 		return nil, callerActionFailure(err), err
 	}
@@ -353,7 +372,15 @@ func (service *Service) chatKill(
 	request *mcp.CallToolRequest,
 	input KillInput,
 ) (*mcp.CallToolResult, ActionOutput, error) {
-	ctx, target, err := service.cliTargetForRequest(ctx, request, input.Target)
+	local, crosses := service.linkTarget(input.Target)
+	if crosses {
+		args := []string{chatCommand, "kill", input.Target}
+		if input.Exit {
+			args = append(args, "--exit")
+		}
+		return service.cliAction(ctx, args...)
+	}
+	ctx, target, err := service.cliTargetForRequest(ctx, request, local)
 	if err != nil {
 		return nil, callerActionFailure(err), err
 	}

@@ -16,6 +16,7 @@ Each `releases/vX.Y.Z.md` is written for the adopter updating onto it. Its secti
 
 ## Releases
 
+- [v0.103.0](releases/v0.103.0.md) — chats on linked machines, a crosschat router switch, and nine plugin releases
 - [v0.102.0](releases/v0.102.0.md) — doctor agent-tool rows and fleet fixes
 - [v0.101.0](releases/v0.101.0.md) — handoff-compaction rename with a smooth migration, Herdr per-session themes, effort grants for every sub-agent, new default plugins reach explicit lists, push-time author check
 - [v0.100.0](releases/v0.100.0.md) — pfm accounts ranks accounts by limit left, god-speed ships as a default plugin, and /pfm:init sets projects up through pcm

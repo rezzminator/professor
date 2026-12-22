@@ -327,11 +327,11 @@ func paneLost(c *harness.Ctx, s State) State {
 	return s
 }
 
-// chatLsRow is the fields of `pfm chat ls`'s row for the chat named name.
+// chatLsRow is the fields of `pfm chat ls`'s row for the chat named name, after the row's machine.
 func chatLsRow(out, name string) []string {
 	for _, line := range strings.Split(out, "\n") {
-		if f := strings.Fields(line); len(f) > 0 && f[0] == name {
-			return f
+		if f := strings.Fields(line); len(f) > 1 && f[1] == name {
+			return f[1:]
 		}
 	}
 	return nil

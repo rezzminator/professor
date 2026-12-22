@@ -201,9 +201,9 @@ func applyMeta(meta *Meta, state *metaScanState, line []byte, engine string) {
 			meta.Model = parsed.Payload.Model
 		}
 		switch parsed.Payload.Type {
-		case "task_started":
+		case codexTaskStartedType:
 			meta.CodexTurn = CodexTurnOpen
-		case "task_complete", "turn_aborted":
+		case codexTaskCompleteType, codexTurnAbortedType:
 			meta.CodexTurn = CodexTurnEnded
 		case codexUserMessageType:
 			// A prompt after a turn ended opens the next one even before its

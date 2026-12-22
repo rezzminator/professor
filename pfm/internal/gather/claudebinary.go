@@ -237,6 +237,10 @@ func InspectClaudeVersions(home, configuredBinary string) (ClaudeVersionsReport,
 			continue
 		}
 		info, err := entry.Info()
+		if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			// macOS installs since 2.1.351 link each version into an app bundle.
+			info, err = os.Stat(filepath.Join(dir, entry.Name()))
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // removed between the listing and this read: no version to report
 		}

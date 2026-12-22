@@ -17,7 +17,7 @@
 // ocsessions.go: the oc_sessions mirror of OpenCode's sessions.
 // open.go: Open, OpenContext and OpenMemory, the doors a Store is built through, and their options.
 // queries.go: transcript, rollout, Codex-name and meta queries.
-// readonly.go: OpenWithoutMigrating, both databases read-only for doctor.
+// readonly.go: OpenWithoutMigrating, both databases read-only for doctor; ChatCwds and ReadChatCwds, every indexed chat's working directory.
 // rowcache.go: Transcripts and Rollouts, the index tables a Store rereads only where written since its last read.
 // space.go: ChatSpaces, each indexed chat's recorded space under every id its rows carry.
 // summary.go: ChatSummary and PutChatSummary, the paid summary of a transcript frontier.

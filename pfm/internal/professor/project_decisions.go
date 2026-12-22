@@ -189,7 +189,7 @@ func writeAcceptedHuman(stdout io.Writer, scan *RetiredNameScan) {
 	}
 }
 
-// writeSessionGuide is the report's own close-out contract. It is printed
+// writeSessionGuide is the report's own closing contract. It is printed
 // whenever rows are open, so a session that starts from any prompt still
 // reads what ends each row. Each line leads with "·", never a bare status
 // word: a reader that takes an indented first field after a status header as

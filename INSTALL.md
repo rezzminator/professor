@@ -96,6 +96,7 @@ pfm install --yes --skip-engine codex --skip-themes
 
 - `--skip-engine codex` suppresses the Codex dependency probe and Codex mirror/hooks. It does not alter Claude or OpenCode surfaces.
 - `--skip-themes` suppresses theme installation. Themes are the Professor profiles in `templates/themes/`: every `{name}/` directory there, found by scanning, installs as `~/.claude/themes/{name}.json`. Each also becomes a `Professor · {name}` VS Code colour theme in the Professor extension, rendered from the installed files on every install, `--skip-themes` included, so the extension keeps listing what is already installed.
+- `--skip-links` leaves machines linked with `pfm link add` alone; without it, a successful `--yes` install moves each linked machine's Professor checkout to this machine's commit, which must already be on origin, then rebuilds and installs pfm there.
 
 Harvester installs and provisions its own binary and conversion environment through its native plugin launcher. See the [plugin guide](plugins/harvester/README.md) for the engine commands, prerequisites and offline behavior.
 
@@ -314,7 +315,7 @@ The rows a fresh host most often shows, and what to do about each:
 - **`remote_control claude[N] BLOCKED: {reasons}`** (`remote-control`): `claude.remoteControl` is on but a setting named in the row stops Remote Control. Remove that setting, set `claude.remoteControl` to `false`, or, to keep the switch on while the blocker stays, silence the row by its ID.
 - **`git_push`** (`git-push`) **and `leak_terms`** (`leak-terms`): whether this host can push to the clone's GitHub origin, and whether the pre-push leak gate has its denylist. A contributor follows [Contributing from a clone](#contributing-from-a-clone); a host that never pushes silences both by their IDs.
 
-A warning that carries an ID in parentheses above prints `don't want this? add "{id}" to doctor.ignoreWarnings in {config}`; that key silences it and the row then reads `IGNORED`.
+A warning that carries an ID in parentheses above prints `don't want this? add "{id}" to doctor.ignoreWarnings in {config}`; that key silences it and the row then reads `IGNORED`. A project you no longer keep in sync on this host goes in `doctor.ignoreProjects` as its absolute root path; its update row then reads `IGNORED`. A managed project no chat has run in yet joins the installed project list once its parent directory is in `projects.searchDirs`, a list of absolute directories.
 
 ## Contributing from a clone
 

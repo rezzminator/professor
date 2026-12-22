@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "fetched_at": "2026-12-15T19:01:07Z",
+  "fetched_at": "2026-12-21T23:23:07Z",
   "sources": [
     {"provider":"anthropic","url":"https://platform.claude.com/docs/en/about-claude/pricing.md"},
     {"provider":"openai","url":"https://developers.openai.com/api/docs/pricing.md"}
@@ -22,11 +22,13 @@
     {"key":"claude-opus-4-8","engine":"claude","in":5,"out":25,"hit":0.5,"w5m":6.25,"w1h":10},
     {"key":"claude-opus-5","engine":"claude","in":5,"out":25,"hit":0.5,"w5m":6.25,"w1h":10},
     {"key":"claude-opus-5-5","engine":"claude","in":4,"out":20,"hit":0.2,"w5m":5,"w1h":8},
+    {"key":"claude-opus-5-6","engine":"claude","in":4,"out":20,"hit":0.2,"w5m":5,"w1h":8},
     {"key":"claude-sonnet-4","engine":"claude","in":3,"out":15,"hit":0.3,"w5m":3.75,"w1h":6},
     {"key":"claude-sonnet-4-5","engine":"claude","in":3,"out":15,"hit":0.3,"w5m":3.75,"w1h":6},
     {"key":"claude-sonnet-4-6","engine":"claude","in":3,"out":15,"hit":0.3,"w5m":3.75,"w1h":6},
     {"key":"claude-sonnet-5","engine":"claude","in":2,"out":10,"hit":0.2,"w5m":2.5,"w1h":4},
     {"key":"claude-sonnet-5-5","engine":"claude","in":2,"out":10,"hit":0.1,"w5m":2.5,"w1h":4},
+    {"key":"claude-sonnet-5-6","engine":"claude","in":2,"out":10,"hit":0.1,"w5m":2.5,"w1h":4},
     {"key":"chat-latest","engine":"codex","in":5,"out":30,"cached":0.5},
     {"key":"gpt-4.1","engine":"codex","in":2,"out":8,"cached":0.5},
     {"key":"gpt-4.1-mini","engine":"codex","in":0.4,"out":1.6,"cached":0.1},

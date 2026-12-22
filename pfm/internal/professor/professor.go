@@ -1,6 +1,7 @@
 // Package professor is the blueprint's template store: it scaffolds a project once, pins its baseline, reports drift against the store, and prints the project-side doctor row.
 //
 // professor.go: StubStoreRunnerForTest, the seam every store git call crosses.
+// adopted.go: IsAdopted and AdoptedProjects, this host's Professor-adopted projects from chat and search directories.
 // baseline.go: the project's baseline file: Load, Save, BaselinePath, PinSummary.
 // project.go: ResolveProjectRoot and PrintDoctor, the project-side doctor row and its report.
 // project_decisions.go: the keep and accept decisions on report rows and their human output.

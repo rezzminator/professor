@@ -375,10 +375,9 @@ func nativeReloadRecipe(
 	if err != nil {
 		return request, run, fmt.Errorf("render native reload recipe: %w", err)
 	}
-	// A native seat already resolved the canonical PATH name past the managed
-	// launcher. Retain that executable, never recursively invoke the launcher.
-	if run.Binary == pfmengine.MustLookup(request.Engine).Binary {
-		run.Binary = old.Binary
+	run.Binary, err = nativeReloadBinary(request, old, run.Binary)
+	if err != nil {
+		return request, run, err
 	}
 	if !filepath.IsAbs(run.Binary) || !filepath.IsAbs(run.CWD) {
 		return request, run, errors.New("native reload recipe binary and cwd must be absolute")
@@ -389,6 +388,24 @@ func nativeReloadRecipe(
 		}
 	}
 	return request, run, nil
+}
+
+// nativeReloadBinary turns a recipe's bare engine name into an executable,
+// never the managed launcher, which would recurse into pfm. Claude takes the
+// build the launcher picks now, so a reload moves the chat onto the newest
+// installed Claude Code; Codex keeps the seat's executable.
+func nativeReloadBinary(request Request, old fleetdb.SeatRun, binary string) (string, error) {
+	if binary != pfmengine.MustLookup(request.Engine).Binary {
+		return binary, nil
+	}
+	if request.Engine != pfmengine.Claude {
+		return old.Binary, nil
+	}
+	resolved, err := gather.ResolveClaudeBinary(request.Home, binary, paths.OSEnv{}.Get("PATH"))
+	if err != nil {
+		return "", fmt.Errorf("resolve native reload Claude binary: %w", err)
+	}
+	return resolved, nil
 }
 
 // nativeReloadDefaults reads the current recipe, not historical LaunchFor data:

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -24,9 +25,13 @@ func TestMCPRuntimeBindsTheVerbLayerToTheCommandsRuntime(t *testing.T) {
 	if bridged.DaemonAddress != "127.0.0.1:43117" {
 		t.Fatalf("DaemonAddress = %q, want selected command runtime port", bridged.DaemonAddress)
 	}
-	verbs, ok := bridged.Chat.(pfmchat.Verbs)
+	routed, ok := bridged.Chat.(chatrouter.Verbs)
+	if !ok || routed.Route == nil || bridged.CallRoute == nil {
+		t.Fatalf("Chat = %#v, want the chat router's decorator with its call route", bridged.Chat)
+	}
+	verbs, ok := routed.ChatVerbs.(pfmchat.Verbs)
 	if !ok || verbs.Runtime == nil || verbs.Runtime.Paths.TmuxDir != "/jail/tmux" {
-		t.Fatalf("Chat = %#v, want chat.Verbs over the command's runtime", bridged.Chat)
+		t.Fatalf("Chat = %#v, want chat.Verbs over the command's runtime", routed.ChatVerbs)
 	}
 	names, ok := bridged.Names.(pfmchat.NameResolver)
 	if !ok || names.Runtime != verbs.Runtime {

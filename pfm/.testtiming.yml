@@ -28,6 +28,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/binwatch: 4
       github.com/rezzminator/professor/pfm/internal/cmdparse: 4
       github.com/rezzminator/professor/pfm/internal/chat: 18
+      github.com/rezzminator/professor/pfm/internal/chatrouter: 2
       github.com/rezzminator/professor/pfm/internal/claudelaunch: 14
       github.com/rezzminator/professor/pfm/internal/claudeplugin: 2
       github.com/rezzminator/professor/pfm/internal/cli: 2
@@ -70,6 +71,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/jsvalue: 2
       github.com/rezzminator/professor/pfm/internal/kill: 16
       github.com/rezzminator/professor/pfm/internal/launchnotice: 2
+      github.com/rezzminator/professor/pfm/internal/link: 2
       github.com/rezzminator/professor/pfm/internal/loginshell: 2
       github.com/rezzminator/professor/pfm/internal/mcpserv: 44
       github.com/rezzminator/professor/pfm/internal/mockengine: 36

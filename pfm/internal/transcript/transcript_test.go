@@ -178,19 +178,87 @@ func TestParseKeepsWhatWasSaidAndDropsTheRest(t *testing.T) {
 	}
 }
 
+// Tail reads a plain file backward from its end, a chunk at a time, and a
+// compressed rollout forward: both keep the newest lastN entries and say
+// whether any earlier entry exists. Every row runs at chunk sizes that cut its
+// lines anywhere, and a malformed complete line is logged only when the read
+// reached it.
 func TestTailKeepsTheNewestAndReportsTruncation(t *testing.T) {
-	path := writeTranscript(t, "chat.jsonl", claudeLines)
-	entries, truncated, err := Tail(context.Background(), path, "cc", 2, 0)
-	if err != nil {
-		t.Fatalf("Tail() error = %v", err)
+	user := func(text string) string {
+		return `{"type":"user","message":{"role":"user","content":"` + text + `"}}`
 	}
-	if !truncated {
-		t.Fatal("a 2-entry window over 4 entries must report truncation")
+	answer := func(text string) string {
+		return `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"` + text + `"}]}}`
 	}
-	if len(entries) != 2 ||
-		Condensed(entries[0]) != "A tests are green" ||
-		Condensed(entries[1]) != "S we fixed the picker" {
-		t.Fatalf("tail = %#v", entries)
+	lines := func(lines ...string) string { return strings.Join(lines, "\n") }
+	oversized := answer(strings.Repeat("x", 3*tailChunk))
+	for _, testCase := range []struct {
+		name          string
+		content       string
+		lastN         int
+		maxBytes      int
+		want          []string
+		wantTruncated bool
+		wantMalformed []string
+	}{
+		{"recorded shapes", claudeLines, 2, 0, []string{"A tests are green", "S we fixed the picker"}, true, nil},
+		{"newest of several", lines(user("p1"), answer("a1"), user("p2"), answer("a2"), ""), 2, 0, []string{"U p2", "A a2"}, true, nil},
+		{"exactly lastN", lines(user("p1"), answer("a1"), ""), 2, 0, []string{"U p1", "A a1"}, false, nil},
+		{"lastN beyond the entries", lines(user("p1"), answer("a1"), ""), 5, 0, []string{"U p1", "A a1"}, false, nil},
+		{"last line without its newline", lines(user("p1"), answer("a1")), 1, 0, []string{"A a1"}, true, nil},
+		{"partial trailing record", lines(user("p1"), answer("a1"), `{"type":"user","mess`), 1, 0, []string{"A a1"}, true, nil},
+		{"malformed line inside the read", lines(user("p1"), "{not json", "", answer("a1"), ""), 1, 0, []string{"A a1"}, true, []string{"1"}},
+		{"malformed line before the read", lines("{not json", user("p1"), answer("a1"), ""), 1, 0, []string{"A a1"}, true, nil},
+		{"oversized lines", lines(oversized, user("p1"), oversized, ""), 2, 5, []string{"U p1", "A xxxxx"}, true, nil},
+		{"empty file", "", 1, 0, nil, false, nil},
+		{"no entries at all", lines("", "", "{not json", ""), 3, 0, nil, false, []string{"1"}},
+	} {
+		for _, chunk := range []int64{1, 7, tailChunk} {
+			t.Run(fmt.Sprintf("%s/chunk %d", testCase.name, chunk), func(t *testing.T) {
+				restore := tailReadChunk
+				tailReadChunk = chunk
+				t.Cleanup(func() { tailReadChunk = restore })
+				_, recorder := obs.Test(t)
+				path := writeTranscript(t, "chat.jsonl", testCase.content)
+				entries, truncated, err := Tail(context.Background(), path, "cc", testCase.lastN, testCase.maxBytes)
+				if err != nil {
+					t.Fatalf("Tail(%s) error = %v", path, err)
+				}
+				var logged []string
+				for _, record := range recorder.Records() {
+					if record.Message == "transcript.lines_malformed" {
+						rows, _ := record.Field("rows")
+						logged = append(logged, fmt.Sprint(rows))
+					}
+				}
+				assertTail(t, path, entries, truncated, testCase.want, testCase.wantTruncated)
+				if !slices.Equal(logged, testCase.wantMalformed) {
+					t.Fatalf("lines_malformed logs of %s = %v, want %v", path, logged, testCase.wantMalformed)
+				}
+			})
+		}
+		t.Run(testCase.name+"/compressed", func(t *testing.T) {
+			path, err := codexmeta.CompressRollout(writeTranscript(t, "rollout.jsonl", testCase.content))
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, truncated, err := Tail(context.Background(), path, "cc", testCase.lastN, testCase.maxBytes)
+			if err != nil {
+				t.Fatalf("Tail(%s) error = %v", path, err)
+			}
+			assertTail(t, path, entries, truncated, testCase.want, testCase.wantTruncated)
+		})
+	}
+}
+
+func assertTail(t *testing.T, path string, entries []Entry, truncated bool, want []string, wantTruncated bool) {
+	t.Helper()
+	var got []string
+	for _, entry := range entries {
+		got = append(got, Condensed(entry))
+	}
+	if !slices.Equal(got, want) || truncated != wantTruncated {
+		t.Fatalf("Tail(%s) = %q truncated=%v, want %q truncated=%v", path, got, truncated, want, wantTruncated)
 	}
 }
 

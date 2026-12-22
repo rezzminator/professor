@@ -492,7 +492,10 @@ func TestChatLSHeaderNamesBothViewVariants(t *testing.T) {
 	if code := run([]string{"chat", "ls"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("chat ls code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "live chats in this repo (name · session · state · herdr · last activity):") {
+	if !strings.Contains(
+		stdout.String(),
+		"live chats in this repo (machine · name · session · state · herdr · last activity):",
+	) {
 		t.Fatalf("chat ls header = %q", stdout.String())
 	}
 	if !strings.Contains(stdout.String(), "(none)") {
@@ -506,7 +509,7 @@ func TestChatLSHeaderNamesBothViewVariants(t *testing.T) {
 	}
 	if !strings.Contains(
 		stdout.String(),
-		"live chats everywhere (name · session · state · herdr · dir · last activity):",
+		"live chats everywhere (machine · name · session · state · herdr · dir · last activity):",
 	) {
 		t.Fatalf("chat ls --all header = %q", stdout.String())
 	}
@@ -611,7 +614,7 @@ func TestChatLSNativeUnreachableIsVisibleAndNonzero(t *testing.T) {
 	if got, want := rooted(
 		stdout.String()+stderr.String(),
 		filepath.Dir(dead),
-	), "live chats everywhere (name · session · state · herdr · dir · last activity):\n  OFFLINE                      OFFLINE                  unknown HERDR UNREACHABLE {root}/dead.sock: herdr socket {root}/dead.sock: dial for pane.list pfm-seat: dial unix {root}/dead.sock: connect: connection refused    \n    loss note: your last message was not answered — re-send it\nHERDR UNREACHABLE {root}/dead.sock: herdr socket {root}/dead.sock: dial for pane.list pfm-seat: dial unix {root}/dead.sock: connect: connection refused\npfm chat ls: inspect OFFLINE: read Herdr endpoint {root}/dead.sock pane w6:p3: read OFFLINE Herdr state: herdr seat native-offline ownership unproved: prove seat native-offline pane.list: herdr socket {root}/dead.sock: dial for pane.list pfm-seat: dial unix {root}/dead.sock: connect: connection refused\n"; code != 1 ||
+	), "live chats everywhere (machine · name · session · state · herdr · dir · last activity):\n  "+selfHost(t)+" OFFLINE                      OFFLINE                  unknown HERDR UNREACHABLE {root}/dead.sock: herdr socket {root}/dead.sock: dial for pane.list pfm-seat: dial unix {root}/dead.sock: connect: connection refused    \n    loss note: your last message was not answered — re-send it\nHERDR UNREACHABLE {root}/dead.sock: herdr socket {root}/dead.sock: dial for pane.list pfm-seat: dial unix {root}/dead.sock: connect: connection refused\npfm chat ls: inspect OFFLINE: read Herdr endpoint {root}/dead.sock pane w6:p3: read OFFLINE Herdr state: herdr seat native-offline ownership unproved: prove seat native-offline pane.list: herdr socket {root}/dead.sock: dial for pane.list pfm-seat: dial unix {root}/dead.sock: connect: connection refused\n"; code != 1 ||
 		got != want {
 		t.Fatalf("unreachable list code=%d stdout+stderr = %q, want %q", code, got, want)
 	}

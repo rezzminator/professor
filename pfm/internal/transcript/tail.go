@@ -3,11 +3,13 @@ package transcript
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 )
 
 // maxTailLine bounds how far ReadTailLines reads back to reach the start of a
@@ -65,6 +67,105 @@ func ReadTailLines(path string, limit int64) (data []byte, whole bool, err error
 		}
 	}
 	return data[bytes.IndexByte(data, '\n')+1:], false, nil
+}
+
+// tailReadChunk is how much eachLineBackward reads per step; tests shrink it so
+// lines cross chunk boundaries.
+var tailReadChunk int64 = tailChunk
+
+// tailBackward is Tail over a plain file, read from its end (eachLineBackward):
+// it parses each line exactly as the forward read does (parseLine), newest
+// first, and stops at the first entry older than the lastN it keeps, so it
+// costs the tail, never the whole file. A malformed complete line is counted
+// only among the lines it read; a last line without its newline is a write in
+// flight, read but never counted malformed.
+func tailBackward(
+	ctx context.Context,
+	path, engine string,
+	lastN, maxBytes int,
+) (entries []Entry, truncated bool, returnErr error) {
+	malformed := 0
+	defer func() { warnMalformedLines(path, malformed) }()
+	newest := make([]Entry, 0, lastN)
+	err := eachLineBackward(ctx, path, func(line []byte) bool {
+		entry, ok, bad := parseLine(line, engine)
+		if bad && line[len(line)-1] == '\n' {
+			malformed++
+		}
+		if !ok {
+			return true
+		}
+		if len(newest) == lastN {
+			truncated = true
+			return false
+		}
+		newest = append(newest, capEntry(entry, maxBytes))
+		return true
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	slices.Reverse(newest)
+	return newest, truncated, nil
+}
+
+// eachLineBackward calls visit with each line of the plain file at path,
+// newest first, its newline kept (the last line may have none), until visit
+// returns false or the file's start; it reads the file from its end in chunks,
+// so it costs only the lines visited.
+func eachLineBackward(ctx context.Context, path string, visit func(line []byte) bool) (returnErr error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := file.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close transcript %s: %w", path, err))
+		}
+	}()
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("stat transcript %s: %w", path, err)
+	}
+	// carry is the end of a line whose start lies before end; a chunk at least
+	// as long as carry keeps a very long line's reads doubling, not quadratic.
+	var carry []byte
+	for end := info.Size(); end > 0; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		begin := max(0, end-max(tailReadChunk, int64(len(carry))))
+		buf, err := readRange(file, path, begin, end)
+		if err != nil {
+			return err
+		}
+		buf = append(buf, carry...)
+		stop := len(buf)
+		for stop > 0 {
+			// The line ending at stop starts after the previous newline; its
+			// own newline, if it has one, is buf[stop-1].
+			at := bytes.LastIndexByte(buf[:stop-1], '\n')
+			if at < 0 && begin > 0 {
+				break
+			}
+			line := buf[at+1 : stop]
+			stop = at + 1
+			if !visit(line) {
+				return nil
+			}
+		}
+		carry, end = buf[:stop], begin
+	}
+	return nil
+}
+
+// capEntry cuts entry's text and tool input to maxBytes; 0 keeps them whole.
+func capEntry(entry Entry, maxBytes int) Entry {
+	if maxBytes > 0 {
+		entry.Text = Truncate(entry.Text, maxBytes)
+		entry.Input = Truncate(entry.Input, maxBytes)
+	}
+	return entry
 }
 
 // readRange reads path's bytes from start to end.

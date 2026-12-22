@@ -73,7 +73,7 @@ func fleet(c *harness.Ctx, s State) State {
 	if code := shellRun(term, "chats", "clear && pfm chat ls --all"); code != 0 {
 		c.Failf("pfm chat ls --all exited %d:\n%s", code, term.Screen())
 	}
-	term.WaitFor("live chats everywhere (name · session · state · herdr · dir · last activity):")
+	term.WaitFor("live chats everywhere (machine · name · session · state · herdr · dir · last activity):")
 	fleetWhole(c)
 	return s
 }

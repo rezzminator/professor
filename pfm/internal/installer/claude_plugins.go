@@ -292,6 +292,7 @@ func (installer *engine) ensureClaudePlugins(ctx context.Context) error {
 		installer.ensureClaudePluginTarget(ctx, run, &targets[index])
 		failed[index] = len(run.failures) > before
 	}
+	installer.signalPluginReload(run.copiesRefreshed)
 	if installer.apply && installer.options.ClaudePluginsFromCheckout {
 		installer.checkListedClaudePlugins(run, targets, failed)
 	}
@@ -315,6 +316,8 @@ type claudePluginRun struct {
 	retiredPlugins map[string][]string
 	// refreshed is each marketplace this pass refreshed, with the refresh's failure.
 	refreshed map[string]error
+	// copiesRefreshed names each plugin whose local copy this pass refreshed.
+	copiesRefreshed []string
 }
 
 // ensureClaudePluginTarget ensures one target, appending each failure to run.
@@ -363,9 +366,13 @@ func (installer *engine) ensureClaudePluginTarget(
 				return
 			}
 		}
-		if err := installer.ensureClaudePluginCopy(target); err != nil {
+		refreshed, err := installer.ensureClaudePluginCopy(target)
+		if err != nil {
 			fail(err)
 			return
+		}
+		if refreshed {
+			run.copiesRefreshed = append(run.copiesRefreshed, target.Name)
 		}
 	}
 	if target.Own && target.Source != "" && ensured {

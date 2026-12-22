@@ -8,7 +8,8 @@
 // meta.go folds a transcript into the run's own facts (ReadMeta, MetaFold);
 // meta_claude.go folds a Claude record's prompts, model and usage into them.
 // derived.go reads the session a /clear successor was cleared from
-// (FileClearedFrom).
+// (FileClearedFrom). newest.go reads a transcript's newest entry with its
+// facts (ReadNewest, StateReader); tail.go reads backward from the end.
 package transcript
 
 import (
@@ -189,8 +190,14 @@ func parseClaude(parsed record) (Entry, bool) {
 	}
 }
 
-// codexUserMessageType is the type of the record Codex writes for a human prompt.
-const codexUserMessageType = "user_message"
+// The types of the records Codex writes for a human prompt and for a turn's
+// start and end.
+const (
+	codexUserMessageType  = "user_message"
+	codexTaskStartedType  = "task_started"
+	codexTaskCompleteType = "task_complete"
+	codexTurnAbortedType  = "turn_aborted"
+)
 
 func parseCodex(parsed record) (Entry, bool) {
 	timestamp := parsed.Timestamp
@@ -212,9 +219,9 @@ func parseCodex(parsed record) (Entry, bool) {
 			Input:     parsed.Payload.Arguments,
 			Timestamp: timestamp,
 		}, parsed.Payload.Name != ""
-	case "task_complete":
+	case codexTaskCompleteType:
 		return codexTurnEnd(parsed.Payload.Error, timestamp)
-	case "turn_aborted":
+	case codexTurnAbortedType:
 		return interruptedTurn(parsed.Payload.Reason, timestamp), true
 	}
 
@@ -416,7 +423,7 @@ func Truncate(value string, limit int) string {
 }
 
 // Tail returns the last lastN entries, each capped at maxBytes, and whether
-// anything was left out.
+// anything was left out: whether any earlier entry exists.
 func Tail(
 	ctx context.Context,
 	path, engine string,
@@ -425,52 +432,20 @@ func Tail(
 	if lastN < 1 {
 		return nil, false, fmt.Errorf("tail count must be positive, got %d", lastN)
 	}
-	file, err := codexmeta.OpenRollout(path)
+	if !codexmeta.Compressed(path) {
+		return tailBackward(ctx, path, engine, lastN, maxBytes)
+	}
+	// A compressed rollout is a zstd stream, readable only from its start.
+	entries, err := All(ctx, path, engine)
 	if err != nil {
 		return nil, false, err
 	}
-	defer func() {
-		if err := file.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close transcript %s: %w", path, err))
-		}
-	}()
-
-	reader := bufio.NewReaderSize(file, 64<<10)
-	ring := make([]Entry, 0, lastN)
-	total, malformed := 0, 0
-	defer func() { warnMalformedLines(path, malformed) }()
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, false, err
-		}
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			entry, ok, bad := parseLine(line, engine)
-			if bad && readErr == nil {
-				malformed++
-			}
-			if ok {
-				total++
-				if maxBytes > 0 {
-					entry.Text = Truncate(entry.Text, maxBytes)
-					entry.Input = Truncate(entry.Input, maxBytes)
-				}
-				if len(ring) == lastN {
-					copy(ring, ring[1:])
-					ring[len(ring)-1] = entry
-				} else {
-					ring = append(ring, entry)
-				}
-			}
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return nil, false, readErr
-		}
+	truncated = len(entries) > lastN
+	entries = entries[max(0, len(entries)-lastN):]
+	for index := range entries {
+		entries[index] = capEntry(entries[index], maxBytes)
 	}
-	return ring, total > len(ring), nil
+	return entries, truncated, nil
 }
 
 // All returns every visible transcript entry in file order. It shares Parse

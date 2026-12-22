@@ -10,6 +10,10 @@ import (
 // warnings an operator has chosen to silence.
 const keyDoctorIgnoreWarnings = "doctor.ignoreWarnings"
 
+// keyDoctorIgnoreProjects is the machine-config key listing the project roots
+// doctor's update ledger leaves out.
+const keyDoctorIgnoreProjects = "doctor.ignoreProjects"
+
 // Doctor is the machine config's doctor block.
 type Doctor struct {
 	// IgnoreWarnings is doctor.ignoreWarnings: the warning IDs `pfm doctor`
@@ -19,6 +23,11 @@ type Doctor struct {
 	// only doctor knows its IDs, and an unknown one is a doctor warning, so a
 	// typo silences nothing.
 	IgnoreWarnings []string
+	// IgnoreProjects is doctor.ignoreProjects: project roots, clean absolute
+	// paths, that doctor's project_updates ledger prints as IGNORED and builds
+	// no report for — a project a chat once ran in that this host no longer
+	// keeps in sync. Load refuses a relative, unclean or repeated path.
+	IgnoreProjects []string
 	// AcceptedMCP records exact external declarations the operator keeps in place.
 	AcceptedMCP []AcceptedMCP
 	// AgentTools is doctor.agentTools as the file set it, nil when unset; EffectiveAgentTools reads it.
@@ -37,6 +46,7 @@ const keyDoctorAcceptedMCP = "doctor.acceptedMCP"
 type rawDoctor struct {
 	AcceptedMCP    *[]AcceptedMCP `json:"acceptedMCP,omitempty"`
 	IgnoreWarnings *[]string      `json:"ignoreWarnings,omitempty"`
+	IgnoreProjects *[]string      `json:"ignoreProjects,omitempty"`
 	AgentTools     *[]AgentTool   `json:"agentTools,omitempty"`
 }
 
@@ -70,6 +80,24 @@ func applyDoctor(result *Config, raw *rawDoctor) error {
 		result.Doctor.AcceptedMCP = append([]AcceptedMCP{}, (*raw.AcceptedMCP)...)
 		result.Sources[keyDoctorAcceptedMCP] = SourceFile
 	}
+	if raw.IgnoreProjects != nil {
+		seen := map[string]bool{}
+		for index, root := range *raw.IgnoreProjects {
+			field := ""
+			switch {
+			case !filepath.IsAbs(root) || filepath.Clean(root) != root:
+				field = "must be a clean absolute path"
+			case seen[root]:
+				field = "duplicate path"
+			}
+			if field != "" {
+				return fmt.Errorf("config %s: %s[%d] %s", result.Path, keyDoctorIgnoreProjects, index, field)
+			}
+			seen[root] = true
+		}
+		result.Doctor.IgnoreProjects = append([]string{}, (*raw.IgnoreProjects)...)
+		result.Sources[keyDoctorIgnoreProjects] = SourceFile
+	}
 	if raw.IgnoreWarnings == nil {
 		return nil
 	}
@@ -86,6 +114,13 @@ func marshalDoctor(config Config) map[string]any {
 			ids = []string{}
 		}
 		value["ignoreWarnings"] = ids
+	}
+	if len(config.Doctor.IgnoreProjects) != 0 || config.Source(keyDoctorIgnoreProjects) == SourceFile {
+		roots := config.Doctor.IgnoreProjects
+		if roots == nil {
+			roots = []string{}
+		}
+		value["ignoreProjects"] = roots
 	}
 	if len(config.Doctor.AcceptedMCP) != 0 || config.Source(keyDoctorAcceptedMCP) == SourceFile {
 		items := config.Doctor.AcceptedMCP

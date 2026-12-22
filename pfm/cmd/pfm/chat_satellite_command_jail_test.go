@@ -74,7 +74,8 @@ func TestChatLSPrintsNameBeforeSessionAtAndOverTruncationBoundary(t *testing.T) 
 
 	check := func(socket, fullName, wantTruncated string) {
 		line := findRow(socket)
-		const nameStart, nameWidth = 2, 28
+		// The name column follows the row's machine, this machine's host name with no self name set.
+		nameStart, nameWidth := 2+len(selfHost(t))+1, 28
 		if len(line) < nameStart+nameWidth+1 {
 			t.Fatalf("row for %q too short to hold the name column: %q", socket, line)
 		}

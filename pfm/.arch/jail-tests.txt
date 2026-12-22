@@ -165,6 +165,7 @@ internal/kill/spawn_obs_jail_test.go 1
 internal/kill/stress_jail_test.go 1
 internal/kill/tmux_close_jail_test.go 1
 internal/kill/tmux_jail_test.go 2
+internal/link/probe_jail_test.go 1
 internal/mcpserv/herdr_jail_test.go 1
 internal/mcpserv/metadata_identity_jail_test.go 9
 internal/mcpserv/server_jail_test.go 3

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -290,8 +291,25 @@ func TestEnsureClaudePluginsFromCheckoutInstallsTheLocalCopy(t *testing.T) {
 	one := testPlugins[1].Name
 	writeFixture(t, filepath.Join(mirror(one), ".claude-plugin", "plugin.json"), `{"name":"old"}`)
 	writeFixture(t, filepath.Join(mirror(one), "old.txt"), "gone")
+	inst.options.Now = func() time.Time { return time.UnixMilli(1766332800123) }
 	if err := inst.ensureClaudePlugins(context.Background()); err != nil {
 		t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
+	}
+	// Every refreshed copy reaches the open chats through the professor plugin's reload signal.
+	signal := filepath.Join(home, ".local", "state", "professor", "reload.json")
+	if got, want := readFixture(t, signal), `{"at":1766332800123,"by":"pfm install"}`+"\n"; got != want {
+		t.Fatalf("reload signal %s\n got %q\nwant %q\n%s", signal, got, want, out.String())
+	}
+	refreshed := make([]string, 0, len(testPlugins))
+	for _, p := range testPlugins {
+		refreshed = append(refreshed, p.Name)
+	}
+	if line := "  change  signal open chats to reload plugins (" + strings.Join(refreshed, ", ") +
+		" refreshed): write " + signal + "\n"; !strings.Contains(out.String(), line) {
+		t.Fatalf("missing %q:\n%s", line, out.String())
+	}
+	if err := os.Remove(signal); err != nil {
+		t.Fatal(err)
 	}
 	var want []pluginCall
 	for _, p := range testPlugins {
@@ -381,6 +399,10 @@ func TestEnsureClaudePluginsFromCheckoutInstallsTheLocalCopy(t *testing.T) {
 	}
 	if len(runner.calls) != 0 || strings.Contains(out.String(), "change") {
 		t.Fatalf("second run changed something: calls=%v\n%s", runner.calls, out.String())
+	}
+	// Current copies send no reload: no open chat reloads for nothing.
+	if _, err := os.Stat(signal); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("second run wrote the reload signal %s: stat err=%v\n%s", signal, err, out.String())
 	}
 	for _, p := range testPlugins {
 		for _, line := range []string{

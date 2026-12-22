@@ -66,10 +66,23 @@
         "path": "./plugins/god-speed",
         "ref": "main"
       },
-      "description": "A per-chat god speed switch: the user turns it on by typing \"god speed\", by /god-speed or by clicking the band, and the model then decides every fork and never stops to ask; a band above the prompt shows the state at all times, and the model can turn it off but never on.",
+      "description": "A per-chat god speed switch: the user turns it on by typing \"god speed\", by /god-speed or by clicking the band, and the model then decides every fork and never stops to ask; a band above the prompt shows while god speed is on, and the model can turn it off but never on.",
       "homepage": "https://github.com/rezzminator/god-speed",
       "license": "MIT",
       "keywords": ["claude-code", "claude-code-plugin", "autonomy", "unattended", "function-hooks", "status-line", "professor"]
+    },
+    {
+      "name": "quote-reply",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/rezzminator/quote-reply.git",
+        "path": "./plugins/quote-reply",
+        "ref": "main"
+      },
+      "description": "Reply to parts of a reply, as on claude.ai: select text in the transcript, press alt+r or run /quote-reply, type a comment and press Enter to keep it as a chip above the prompt; a final Enter sends every quote with its comment as one prompt.",
+      "homepage": "https://github.com/rezzminator/quote-reply",
+      "license": "MIT",
+      "keywords": ["claude-code", "claude-code-plugin", "quote", "reply", "function-hooks", "professor"]
     },
     {
       "name": "flights",

@@ -1,16 +1,17 @@
 // Package config owns pfm's versioned configuration, pfm.config.json: the machine file every key may
 // set and, at a managed root, a project's, which sets only the scope keys (scope.go).
 //
+// projects.go: projects.searchDirs, the extra directories pfm install searches for adopted projects.
 // name_sync.go: nameSync.interval, the window-name convergence schedule.
 // herdr.go: herdr.keys, the user's Herdr keymap pfm install merges over its own.
-// herdr_settings.go: herdr.settings, Herdr config.toml values pfm install adds where the file lacks them;
-// the herdr block's marshal and `pfm config show` lines.
+// herdr_settings.go: herdr.settings, Herdr config.toml values pfm install adds where the file lacks them; the herdr block's marshal and `pfm config show` lines.
 // claude_statusline.go: claude.statusLine, the command a launch's status line runs instead of pfm's own.
 // scope_unread.go: the keys a file sets that its scope never reads, retired or machine-only.
 // runtime_reload.go: Runtime.Reload, the machine file read again for a long-lived process.
 // plugin_rename.go: a renamed plugin's claude.plugins entries and variables, rewritten in the machine file by install.
 // plugin_rename_plan.go: the one plan of which claude.plugins entry a rename keeps, renames or drops, shared by the file migration and the install plan.
 // doctor_agent_tools.go: doctor.agentTools, the tools agent chats run that pfm doctor checks on a chat's PATH.
+// links.go: links and self, the SSH links to other machines' pfm and this machine's name on its own rows.
 // plugin_defaults.go: a default plugin added once to an explicit claude.plugins in the machine file by install.
 package config
 
@@ -215,7 +216,8 @@ func (config AskConfig) PrefsFor(id pfmengine.ID) EnginePrefs {
 type Config struct {
 	Chat ChatConfig
 	// Herdr is the herdr block (herdr.go).
-	Herdr Herdr
+	Herdr      Herdr
+	LinkConfig // links and self (links.go)
 	// SeedContent carries the validated seed bytes into installation.
 	SeedContent      []byte `json:"-"`
 	Version          int
@@ -232,6 +234,7 @@ type Config struct {
 	Tmux             Tmux
 	NameSync         NameSync
 	Doctor           Doctor
+	Projects         Projects
 	Log              Log
 	MCPServers       map[string]MCPServer
 	MCP              MCPConfig
@@ -280,10 +283,12 @@ type rawConfig struct {
 	Tmux     *rawTmux      `json:"tmux,omitempty"`
 	NameSync *rawNameSync  `json:"nameSync,omitempty"`
 	Doctor   *rawDoctor    `json:"doctor,omitempty"`
+	Projects *rawProjects  `json:"projects,omitempty"`
 	MCP      *rawMCP       `json:"mcp,omitempty"`
 	Log      *rawLog       `json:"log,omitempty"`
 	Ask      *rawAsk       `json:"ask,omitempty"`
 	Herdr    *rawHerdr     `json:"herdr,omitempty"`
+	rawLinkKeys
 	// InstallPing is installPing, held raw so a non-boolean is refused with its value.
 	InstallPing json.RawMessage `json:"installPing,omitempty"`
 	// Envs and HarnessPrompt are scope keys (scope.go), read at both scopes.
@@ -507,6 +512,8 @@ func defaultsWithMCPServers(
 		"ask.engine":                                         SourceDefault,
 		"chat.backend":                                       SourceDefault,
 		"chat.herdrTabStatus":                                SourceDefault,
+		"chat.router":                                        SourceDefault,
+		"chat.crosschat_bin":                                 SourceDefault,
 		KeyHerdrKeys:                                         SourceDefault,
 		KeyHerdrSettings:                                     SourceDefault,
 		"tmux.titles.enabled":                                SourceDefault,
@@ -525,7 +532,7 @@ func defaultsWithMCPServers(
 		sources["mcp.servers."+name+".enabled"] = SourceDefault
 	}
 	return Config{
-		Chat:             ChatConfig{Backend: DefaultChatBackend, HerdrTabStatus: DefaultHerdrTabStatus},
+		Chat:             defaultChatConfig(),
 		Version:          Version,
 		InputVersion:     Version,
 		Theme:            "default",
@@ -898,10 +905,13 @@ func loadWithMCPServers(
 		result.InstallPing = enabled
 		result.Sources[KeyInstallPing] = SourceFile
 	}
-	if err := applyDoctor(&result, raw.Doctor); err != nil {
+	if err := errors.Join(applyDoctor(&result, raw.Doctor), applyProjects(&result, raw.Projects)); err != nil {
 		return Config{}, err
 	}
 	if err := applyLog(&result, raw.Log); err != nil {
+		return Config{}, err
+	}
+	if err := applyLinks(&result, raw.rawLinkKeys); err != nil {
 		return Config{}, err
 	}
 
@@ -1423,6 +1433,8 @@ func Marshal(config Config, redact bool) ([]byte, error) {
 	if doctor := marshalDoctor(config); len(doctor) != 0 {
 		value["doctor"] = doctor
 	}
+	marshalProjects(config, value)
+	marshalLinks(config, value)
 	marshalScope(config, value, value[claudeName].(map[string]any))
 	content, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {

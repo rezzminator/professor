@@ -111,7 +111,7 @@ suite('libexec/doctor', () => {
     expect([out.code, out.lines.filter((line) => line.includes(' lock: '))]).toEqual([0, [
       `WARN lock: could not read ${dir}/.lock/pid: not a readable file — fix: rm -rf ${dir}/.lock`,
     ]]);
-  }, 30_000);
+  });
 
   it('turns a warning awk writes on stderr while scanning into a WARN line of its own, the grammar kept', () => {
     const { root, home, dir } = fixture();
@@ -232,6 +232,6 @@ suite('libexec/doctor', () => {
       `WARN log-size: ${dir}/errors.jsonl is 19 MiB, over 80 % of the 20 MiB cap — fix: lower the row rate of its busiest event`,
     ]);
     expect(took, `the doctor took ${took} ms`).toBeLessThan(20_000);
-  }, 60_000);
+  });
 });
 

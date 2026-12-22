@@ -3,6 +3,7 @@ package doctor
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -57,6 +58,28 @@ func adopterRoots(cwds []string) (roots, unreadable []string) {
 	sort.Strings(roots)
 	sort.Strings(unreadable)
 	return roots, unreadable
+}
+
+// dropIgnoredRoots removes each root doctor.ignoreProjects names, symlinks
+// resolved on both sides as adopterRoots resolves its roots, printing one
+// IGNORED row per removed root.
+func dropIgnoredRoots(stdout io.Writer, roots, ignoredRoots []string) []string {
+	ignored := map[string]bool{}
+	for _, root := range ignoredRoots {
+		if resolved, err := filepath.EvalSymlinks(root); err == nil {
+			root = resolved
+		}
+		ignored[root] = true
+	}
+	kept := roots[:0:0]
+	for _, root := range roots {
+		if ignored[root] {
+			fmt.Fprintf(stdout, "doctor: project_updates root=%s IGNORED (doctor.ignoreProjects)\n", root)
+			continue
+		}
+		kept = append(kept, root)
+	}
+	return kept
 }
 
 func unreadableCwdRow(cwd string, err error) string {

@@ -75,15 +75,27 @@ func (service *Service) callOne(
 	target string,
 	input CallInput,
 ) (CallDelivery, error) {
+	target, crosses := service.linkTarget(target)
+	if crosses {
+		if caller.valid {
+			ctx = chat.PinCaller(ctx, caller.identity, caller.row.Name)
+		}
+		return service.linkCall(ctx, target, input)
+	}
 	if refusal, detail := service.selfCallerRefusal(caller); selfTarget(target) && refusal != "" {
 		return CallDelivery{Status: refusal, Code: chat.CodeUnknown, Message: detail}, nil
 	}
-	result, err := callEngine.Call(ctx, chat.CallRequest{
-		Target:   target,
-		Message:  input.Message,
-		ForceNow: input.ForceNow,
-		Then:     input.Then,
-	})
+	request := chat.CallRequest{Target: target, Message: input.Message, ForceNow: input.ForceNow, Then: input.Then}
+	// An unsigned call stays with pfm's engine, whose refusal (or ambient identity) decides it.
+	if route := service.backend.callRoute; route != nil && !selfTarget(target) && caller.valid {
+		if result, handled, err := route(ctx, request, caller.identity.ID); handled {
+			if refusal, ok := asRefusal(err); ok {
+				return CallDelivery{Status: refusal.Status, Code: refusal.Code, Message: refusal.Message}, nil
+			}
+			return outputFromCall(result), err
+		}
+	}
+	result, err := callEngine.Call(ctx, request)
 	if err == nil && service.backend.chat != nil && !selfTarget(target) {
 		answer, ladderTarget, dormant := service.backend.chat.CallAnswer(ctx, result, target)
 		if dormant && ladderTarget != target {
@@ -139,3 +151,6 @@ func outputFromCall(result chat.CallResult) CallDelivery {
 		LiteralChunks: result.LiteralChunks,
 	}
 }
+
+// CallRoute delivers one call elsewhere than pfm's call engine; handled false leaves it to pfm.
+type CallRoute func(ctx context.Context, request chat.CallRequest, caller string) (result chat.CallResult, handled bool, err error)

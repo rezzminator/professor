@@ -100,12 +100,10 @@ type Options struct {
 	writeManaged func(string, []byte) error
 	// themeOff runs `pfm theme off` for home before an uninstall while the
 	// theme sync is on; nil uses themesync.Off over the real runner and tmux.
-	themeOff              func(ctx context.Context, home string) error
-	Home                  string
-	StateDB               string
-	ConfigDir             string
-	PrimaryConfigDir      string
-	VSCodeClaudeConfigDir string
+	themeOff                                                          func(ctx context.Context, home string) error
+	Home, StateDB, ConfigDir, PrimaryConfigDir, VSCodeClaudeConfigDir string
+	// AdoptedProjects is what the adopted-projects rule is computed from.
+	AdoptedProjects AdoptedProjectsInput
 	// CodexHomes is the config-driven hooks.json fanout. A nil value retains
 	// the historical single ~/.codex target for direct legacy callers; an
 	// explicitly empty roster installs no Codex hook.

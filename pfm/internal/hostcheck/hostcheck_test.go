@@ -130,7 +130,7 @@ func TestHostcheckAPI(t *testing.T) {
 		t.Fatal("severity count")
 	}
 	want := strings.Fields(
-		"pfm-settings stray-dir account-is-store store-identity home-state-file account-entry-real retired-store-entry unclassified third-party-mcp stale-state-tmp beside-backup function-hook-modules shell-claude-env tmux-servers",
+		"pfm-settings stray-dir account-is-store store-identity home-state-file account-entry-real retired-store-entry unclassified third-party-mcp stale-state-tmp beside-backup function-hook-modules shell-claude-env tmux-servers adopted-projects",
 	)
 	var got []string
 	for _, detector := range Detectors() {

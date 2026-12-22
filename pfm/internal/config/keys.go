@@ -81,6 +81,8 @@ func Keys() []KeyDefault {
 		{keyTheme, "default"},
 		{"chat.backend", DefaultChatBackend},
 		{"chat.herdrTabStatus", DefaultHerdrTabStatus},
+		{"chat.router", DefaultChatRouter},
+		{"chat.crosschat_bin", nil},
 		{KeyHerdrKeys, nil},
 		// herdr.settings defaults to pfm's shipped Herdr settings (the installer's herdrSettingsDefault),
 		// whose test holds the example's value to them.
@@ -107,6 +109,8 @@ func Keys() []KeyDefault {
 		{KeyEnvs, map[string]any{}},
 		{KeyHarnessPrompt, nil},
 		{KeyInstallPing, true},
+		{KeySelf, nil},
+		{KeyLinks, map[string]any{}},
 		{"codex.yolo", true},
 		{"codex.binary", pfmengine.MustLookup(pfmengine.Codex).Binary},
 		{"opencode.binary", pfmengine.MustLookup(pfmengine.OpenCode).Binary},
@@ -127,7 +131,9 @@ func Keys() []KeyDefault {
 		{"log.keepFiles", DefaultLog().KeepFiles},
 		{"log.maxMB", DefaultLog().MaxMB},
 		{keyDoctorIgnoreWarnings, []string{}},
+		{keyDoctorIgnoreProjects, []string{}},
 		{keyDoctorAcceptedMCP, []AcceptedMCP{}},
 		{keyDoctorAgentTools, DefaultAgentTools()},
+		{keyProjectsSearchDirs, []string{}},
 	}
 }

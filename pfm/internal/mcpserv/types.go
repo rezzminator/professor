@@ -26,11 +26,13 @@ type ChatRow struct {
 	Dir            string       `json:"dir"`
 	Project        string       `json:"project"`
 	Name           string       `json:"name"`
-	Account        int          `json:"account,omitempty"`
-	Kind           string       `json:"kind"`
-	Killed         bool         `json:"killed,omitempty"`
-	Socket         string       `json:"socket,omitempty"`
-	Pane           string       `json:"pane,omitempty"`
+	// Machine is the machine the chat lives on: its link's name, or this machine's own name.
+	Machine string `json:"machine,omitempty"`
+	Account int    `json:"account,omitempty"`
+	Kind    string `json:"kind"`
+	Killed  bool   `json:"killed,omitempty"`
+	Socket  string `json:"socket,omitempty"`
+	Pane    string `json:"pane,omitempty"`
 	// Herdr is the chat's Herdr presence, the string pfm chat ls prints: "—"
 	// on a host with no Herdr, "not in herdr", the pane id, workspace, agent
 	// status and agent name ("no-agent" for a pane Herdr lists no agent on),

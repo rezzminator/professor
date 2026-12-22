@@ -20,6 +20,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
 	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/pricing/modelcost"
 	"github.com/rezzminator/professor/pfm/internal/professor"
@@ -32,7 +33,7 @@ var runInstaller = installer.Run
 func runInstall(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) (code int) {
 	flags := cli.NewFlagSet(
 		installCommand,
-		"usage: pfm install [--yes] [--check [--plan]] [--vscode] [--offline] [--skip-engine codex] [--skip-themes] [--adopt-agents] [--config-dir DIR]",
+		"usage: pfm install [--yes] [--check [--plan]] [--vscode] [--offline] [--skip-engine codex] [--skip-themes] [--adopt-agents] [--skip-links] [--config-dir DIR]",
 		stderr,
 	)
 	yes := flags.Bool("yes", false, "apply the installation")
@@ -55,6 +56,11 @@ func runInstall(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 	skipEngine := flags.String("skip-engine", "", "skip one optional engine (supported: codex)")
 	skipThemes := flags.Bool("skip-themes", false, "skip the Professor themes")
 	adoptAgents := flags.Bool("adopt-agents", false, "adopt an unowned file at a declared agent's path")
+	skipLinks := flags.Bool(
+		"skip-links",
+		false,
+		"do not update the linked machines' Professor clones after this install",
+	)
 	configDir := flags.String("config-dir", "", "target config directory instead of ~/.claude")
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code
@@ -206,6 +212,9 @@ func runInstall(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 		if *adoptAgents {
 			confirmation += " --adopt-agents"
 		}
+		if *skipLinks {
+			confirmation += " --skip-links"
+		}
 		if *configDir != "" {
 			confirmation += " --config-dir " + cmdparse.Quote(*configDir)
 		}
@@ -219,6 +228,10 @@ func runInstall(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 			Clock:      clock.Real,
 		})
 		hookentry.InstallPing(context.Background(), *offline, runtime, paths.OSEnv{})
+		if !*skipLinks {
+			link.UpdateAfterInstall(context.Background(), clock.Real, link.NewClient(commandRunner),
+				runtime.Config.LinkConfig, options.SourceRepo, stdout, stderr)
+		}
 	}
 	return code
 }
@@ -246,8 +259,7 @@ func newInstallerOptions(
 		options.ClaudeSettings = runtime.Config.Claude.Settings
 		options.RequireManagedCleanup = runtime.Config.Claude.RequireManagedCleanup
 		options.Home = runtime.Paths.Home
-		options.StateDB = runtime.Paths.StateDB
-		options.ProcRoot = runtime.Paths.ProcRoot
+		options.StateDB, options.ProcRoot = runtime.Paths.StateDB, runtime.Paths.ProcRoot
 		options.MCPEnabled = make(map[string]bool, len(runtime.Config.MCPServers))
 		for name, server := range runtime.Config.MCPServers {
 			options.MCPEnabled[name] = server.Enabled
@@ -258,6 +270,7 @@ func newInstallerOptions(
 		options.ClaudeBinary, options.GptAgents = runtime.Config.Claude.Binary, runtime.Config.Claude.GptAgents
 		options.ClaudePluginCheckoutRoot = runtime.Config.Claude.PluginCheckoutRoot
 		installer.ConfigureClaudePlugins(&options, runtime.Config)
+		options.AdoptedProjects = installer.ReadAdoptedProjectsInput(context.Background(), runtime.Config)
 		options.HerdrKeys, options.HerdrSettings = runtime.Config.Herdr.Keys, runtime.Config.Herdr.Settings
 		options.CodexBinary = runtime.Config.Codex.Binary
 		if options.CodexBinary == "" {

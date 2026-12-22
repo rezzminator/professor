@@ -10,6 +10,7 @@
 // actions.go runs the chat verbs a tool calls (last, status, new, open, name, …).
 // backend.go resolves chats and engines over the fleet runtime the tools read.
 // call.go delivers one call to its targets for the caller.
+// chat_link.go sends a {link}:{chat} target's verb across its SSH link and names each ls row's machine.
 // chat_new_launch.go picks a new chat's engine, cwd and account flags, the caller's by default.
 // daemon.go serves the daemon's routes and its /status document.
 // daemon_status.go probes a running daemon's health (DaemonStatus).

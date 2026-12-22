@@ -6,25 +6,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/gitroot"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/recovery"
 	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
-	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 func renderNoSuchChat(name string, stdout, stderr io.Writer, asJSON bool) int {
@@ -60,11 +57,8 @@ func writeJSON(out io.Writer, value any) error {
 }
 
 func runChatRead(args []string, _ io.Reader, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
-	if len(args) > 0 {
-		if info, err := os.Stat(args[0]); err == nil && info.Mode().IsRegular() &&
-			filepath.Ext(args[0]) != ".jsonl" {
-			return runChatReadExcerpt(args, stdout, stderr, runtimes...)
-		}
+	if chatrouter.ReadsExcerpt(args) {
+		return runChatReadExcerpt(args, stdout, stderr, runtimes...)
 	}
 	return runHeadlessTranscript(args, stdout, stderr, runtimes...)
 }
@@ -83,10 +77,14 @@ func runChatOpen(
 		flags.Usage()
 		return 2
 	}
-	if *restored {
+	if *restored { // a restored pane's own id on this machine, never a {link}:{chat} target
 		return pfmchat.OpenRestoredID(context.Background(), flags.Arg(0), stdout, stderr, &runtime)
 	}
-	chat, code := headlessTarget(context.Background(), flags.Arg(0), stdout, stderr, false, runtime)
+	code, handled, target := openAcrossLink(flags.Arg(0), stdout, stderr, runtime)
+	if handled {
+		return code
+	}
+	chat, code := headlessTarget(context.Background(), target, stdout, stderr, false, runtime)
 	if code != 0 {
 		return code
 	}
@@ -510,87 +508,4 @@ func runChatSatellite(
 		fmt.Fprintf(stderr, "pfm chat: unsupported compatibility command %q\n", verb)
 		return 2
 	}
-}
-
-// runChatLS is `pfm chat ls`: chat.List's live, unkilled chats in the current
-// directory's repository, or with --all in every repository. MCP ls's
-// `all` differs: it adds killed and background rows as well.
-func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtimes ...commandRuntime) int {
-	clk = defaultClock(clk)
-	all := false
-	for _, arg := range args {
-		switch arg {
-		case "--all", "-a", "all":
-			all = true
-		default:
-			fmt.Fprintln(
-				stderr,
-				"usage: pfm chat ls [--all|--reap]  (--all: chats in every repo; --reap: end empty pfm tmux servers)",
-			)
-			return 2
-		}
-	}
-	request := pfmchat.ListRequest{View: compose.AllView, LiveOnly: true, ReadOnly: true}
-	if !all {
-		directory, err := os.Getwd()
-		if err != nil {
-			fmt.Fprintf(stderr, "pfm chat ls: read the current directory: %v; listing every repo\n", err)
-			all, request.NoCurrentDir = true, true
-		} else {
-			request.Repo = gitroot.RepoRoot(directory)
-		}
-	}
-	listed, statuses, inspectErrs, err := pfmchat.ListInspected(
-		context.Background(), firstRuntime(runtimes), request, clk.Now(), stderr)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat ls: %v\n", err)
-		return 1
-	}
-	for _, failure := range listed.Errors {
-		fmt.Fprintln(stderr, failure)
-	}
-	if all {
-		fmt.Fprintln(stdout, "live chats everywhere (name · session · state · herdr · dir · last activity):")
-	} else {
-		fmt.Fprintln(stdout, "live chats in this repo (name · session · state · herdr · last activity):")
-	}
-	for index := range listed.Rows {
-		row := &listed.Rows[index]
-		if inspectErrs[index] != nil {
-			fmt.Fprintf(stderr, "pfm chat ls: inspect %s: %v\n", row.Name, inspectErrs[index])
-		}
-		state := pfmchat.ListedState(*row, func() (headless.Status, error) {
-			return statuses[index], inspectErrs[index]
-		})
-		// Name is the actionable identity; retain the raw tmux session second
-		// so parsers lose no information.
-		handle := row.Socket
-		if row.SessionName != "" {
-			handle = row.SessionName
-		}
-		location := listed.PresenceOf(index) + "  "
-		if all {
-			location += strings.Replace(row.CWD, listed.Home, "~", 1) + "  "
-		}
-		fmt.Fprintf(
-			stdout, "  %-28s %-24s %-7s %s%s\n",
-			transcript.Truncate(row.Name, 28), handle, state, location, transcript.Truncate(row.LastPrompt, 64),
-		)
-		if row.LostNote != "" {
-			fmt.Fprintf(stdout, "    loss note: %s\n", row.LostNote)
-		}
-	}
-	if len(listed.Rows) == 0 {
-		fmt.Fprintln(stdout, "  (none)")
-	}
-	if listed.Elsewhere > 0 {
-		fmt.Fprintf(stdout, "  (+%d live in other dirs — pfm chat ls --all to see them)\n", listed.Elsewhere)
-	}
-	if listed.KilledCount > 0 {
-		fmt.Fprintf(stdout, "  (+%d killed — pfm ls --killed to manage)\n", listed.KilledCount)
-	}
-	if len(listed.Errors) > 0 {
-		return 1
-	}
-	return 0
 }

@@ -795,3 +795,69 @@ func (i *recoveringSenderIdentifier) Identify(context.Context) (resolve.Identity
 		Engine:     string(pfmengine.Claude),
 	}, nil
 }
+
+func TestSignaturePartsNameTheReplyRoute(t *testing.T) {
+	rows := []struct {
+		name   string
+		sender Sender
+		want   []string
+	}{
+		{
+			name:   "local sender unchanged",
+			sender: Sender{Session: "cc-1-2-3", Label: "builder", UUID: "019ffd1e-300f-7872"},
+			want:   []string{"sid 019ffd1e", "to reply: call builder <message>"},
+		},
+		{
+			name:   "sender on a linked machine",
+			sender: Sender{Label: "builder", UUID: "019ffd1e-300f-7872", Machine: "devbox", Link: "dev"},
+			want:   []string{"sid 019ffd1e", "to reply: call dev:builder <message>"},
+		},
+		{
+			name:   "spaced label quotes the whole address",
+			sender: Sender{Label: "Delivery Trust", Machine: "devbox", Link: "dev"},
+			want:   []string{`to reply: call "dev:Delivery Trust" <message>`},
+		},
+		{
+			name:   "sid when unlabelled",
+			sender: Sender{UUID: "019ffd1e-300f-7872", Machine: "devbox", Link: "dev"},
+			want:   []string{"sid 019ffd1e", "to reply: call dev:019ffd1e <message>"},
+		},
+		{
+			name:   "remote sender with neither label nor sid",
+			sender: Sender{Machine: "devbox", Link: "dev"},
+			want:   []string{"sent from a chat on machine devbox with no label or sid: no reply address"},
+		},
+		{
+			name:   "no link back",
+			sender: Sender{Label: "builder", UUID: "019ffd1e-300f-7872", Machine: "devbox"},
+			want: []string{
+				"sid 019ffd1e",
+				"sent from machine devbox, which has no link here: no reply address",
+			},
+		},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			got := signatureParts(row.sender)
+			if strings.Join(got, "|") != strings.Join(row.want, "|") {
+				t.Fatalf("signatureParts(%+v) = %q, want %q", row.sender, got, row.want)
+			}
+		})
+	}
+}
+
+func TestPinnedRemoteSenderSignsTheDeliveredMessage(t *testing.T) {
+	fake := &fakeTmux{capture: "conversation\n❯ ", submitOnEnter: true}
+	engine := newSignatureEngine(t, "cc-1-2-3", fake, fakeIdentifier{err: resolve.ErrNotInChat})
+	ctx := PinSender(
+		context.Background(),
+		Sender{Label: "builder", UUID: "019ffd1e-300f-7872", Machine: "devbox", Link: "dev"},
+	)
+	result, err := engine.Call(ctx, Request{Target: "chat", Message: "hi"})
+	if err != nil || result.Code != 0 || result.Unsigned {
+		t.Fatalf("Call() = %+v, %v", result, err)
+	}
+	if got, want := lastLiteral(fake), "hi  — sid 019ffd1e · to reply: call dev:builder <message>"; got != want {
+		t.Fatalf("typed %q, want %q", got, want)
+	}
+}

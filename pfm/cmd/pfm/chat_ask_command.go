@@ -34,7 +34,9 @@ var askAwaitTimings struct{ Poll, Settle time.Duration }
 // back with what it said. It is `call` plus the wait every caller of call
 // was writing by hand — a poll loop over `last` that cannot tell a new answer
 // from the previous one, which is the bug this verb exists to delete.
-func runHeadlessAsk(args []string, stdout, stderr io.Writer, clk clock.Clock, runtimes ...commandRuntime) int {
+func runHeadlessAsk(
+	ctx context.Context, args []string, stdout, stderr io.Writer, clk clock.Clock, runtimes ...commandRuntime,
+) int {
 	clk = defaultClock(clk)
 	flags := cli.NewFlagSet(
 		"chat ask",
@@ -60,7 +62,6 @@ func runHeadlessAsk(args []string, stdout, stderr io.Writer, clk clock.Clock, ru
 	name := flags.Arg(0)
 	message := strings.Join(flags.Args()[1:], " ")
 
-	ctx := context.Background()
 	chat, code := headlessTarget(ctx, name, stdout, stderr, *asJSON, runtimes...)
 	if code != 0 {
 		return code
@@ -90,6 +91,7 @@ func runHeadlessAsk(args []string, stdout, stderr io.Writer, clk clock.Clock, ru
 	// that fallback, and --now interrupts instead of queueing.
 	start := clk.Now()
 	budget := time.Duration(*timeout) * time.Second
+	ctx = callContext(ctx, runtimes) // a message carried over a link signs as its remote sender
 	result, err := engine.Call(ctx, pfmcall.Request{
 		Target:   chat.Handle(),
 		Message:  message,

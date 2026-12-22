@@ -54,7 +54,9 @@ func InspectSeat(
 }
 
 // ListInspected is List followed by every listed row's inspection
-// (InspectSeat). The statuses and errors run parallel to the result's Rows.
+// (InspectSeat), reading each transcript only for its state
+// (transcript.StateReader): a Claude status carries no Model or ContextPct.
+// The statuses and errors run parallel to the result's Rows.
 func ListInspected(
 	ctx context.Context,
 	runtime *pfmconfig.Runtime,
@@ -68,7 +70,8 @@ func ListInspected(
 	}
 	statuses, errs := make([]headless.Status, len(listed.Rows)), make([]error, len(listed.Rows))
 	for index := range listed.Rows {
-		statuses[index], errs[index] = InspectSeat(ctx, runtime, FromRow(listed.Rows[index]), now, nil)
+		statuses[index], errs[index] = inspectTarget(
+			ctx, runtime, FromRow(listed.Rows[index]), now, nil, transcript.StateReader())
 	}
 	return listed, statuses, errs, nil
 }

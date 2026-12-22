@@ -43,3 +43,8 @@
 	url = https://github.com/rezzminator/god-speed.git
 	branch = develop
 	ignore = dirty
+[submodule "quote-reply"]
+	path = plugins/quote-reply
+	url = https://github.com/rezzminator/quote-reply.git
+	branch = develop
+	ignore = dirty

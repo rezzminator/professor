@@ -578,10 +578,6 @@ func (run *fleetRun) idle(ctx context.Context, seat *watchedSeat) error {
 	return nil
 }
 
-func endedTurn(status Status) bool {
-	return status.State == StateIdle || status.State == StateError
-}
-
 func idleLongEnough(status Status, after time.Duration) bool {
 	return time.Duration(status.IdleSeconds)*time.Second >= after
 }
@@ -643,7 +639,11 @@ func (run *fleetRun) snapshot(ctx context.Context, seat *watchedSeat) error {
 	if endedTurn(status) {
 		line += run.answerSuffix(ctx, seat)
 	}
-	if err := run.say("%s%s", line, lostNoteSuffix(status)+stateSourceSuffix(status)); err != nil {
+	if err := run.say(
+		"%s%s",
+		line,
+		lostNoteSuffix(status)+stateSourceSuffix(status)+turnStartSuffix(status),
+	); err != nil {
 		return err
 	}
 	if !status.Alive() {
@@ -705,7 +705,7 @@ func (run *fleetRun) announceTransition(ctx context.Context, seat *watchedSeat) 
 		"%s %s%s",
 		strings.ToUpper(status.State),
 		seat.name,
-		lostNoteSuffix(status)+stateSourceSuffix(status),
+		lostNoteSuffix(status)+stateSourceSuffix(status)+turnStartSuffix(status),
 	)
 }
 

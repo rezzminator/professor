@@ -45,13 +45,26 @@ func TestListProjectedKeepsDistinctPrivateTranscriptPaths(t *testing.T) {
 		{ID: "second", Path: "/transcripts/second.jsonl", Kind: compose.LiveClaude},
 	}
 	current := &backend{chat: &fakeChatVerbs{listed: chat.ListResult{Rows: rows, Matched: len(rows)}}}
-	listed, err := current.list(context.Background(), LSInput{All: true})
+	listed, err := current.listProjected(context.Background(), LSInput{All: true}, true, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(listed.Rows) != 2 || listed.Rows[0].transcriptPath != rows[0].Path ||
 		listed.Rows[1].transcriptPath != rows[1].Path {
 		t.Fatalf("projected private paths = %+v, want each source row path", listed.Rows)
+	}
+	// A listing names a nameless chat; the caller read of the same row does not,
+	// so no message is signed with the stand-in.
+	callers, err := current.listUnbounded(context.Background(), LSInput{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed.Rows[0].Name != "(unnamed)" || callers.Rows[0].Name != "" {
+		t.Fatalf(
+			"nameless row listed %q, read for a caller %q, want (unnamed) and empty",
+			listed.Rows[0].Name,
+			callers.Rows[0].Name,
+		)
 	}
 }
 

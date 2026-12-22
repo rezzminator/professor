@@ -167,7 +167,7 @@ func statusFromPane(
 		return status, err
 	}
 	status.State = paneState(chat.Engine, screen)
-	// Inspect derives IdleSeconds from the transcript's mtime, which is the
+	// Inspect derives IdleSeconds from the transcript, which is the
 	// very evidence this path exists because there is none of.
 	status.IdleSeconds = 0
 	return status, nil

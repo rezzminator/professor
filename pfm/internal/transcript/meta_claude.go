@@ -38,7 +38,7 @@ func applyClaudeMeta(meta *Meta, state *metaScanState, parsed *metaRecord) {
 		}
 		return
 	}
-	if parsed.Type != "assistant" || parsed.Message.Model == "<synthetic>" {
+	if parsed.Type != "assistant" || parsed.Message.Model == syntheticModel {
 		return
 	}
 	// One API response carries one usage, and its first record wins: Claude

@@ -364,3 +364,7 @@ func (run *fleetRun) liveAdopted() []seatKey {
 	})
 	return keys
 }
+
+func endedTurn(status Status) bool {
+	return status.State == StateIdle || status.State == StateError
+}

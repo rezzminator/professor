@@ -106,7 +106,7 @@ func statusOutput(status headless.Status) StatusOutput {
 		Engine: status.Engine, Model: status.Model, CWD: status.CWD,
 		SessionID: status.SessionID, Socket: status.Socket, ContextPct: status.ContextPct,
 		Last: status.Last, Error: status.Error, LostNote: status.LostNote, Summary: status.Summary,
-		SummaryCached: status.SummaryCached, Ask: status.Ask,
+		SummaryCached: status.SummaryCached, Ask: status.Ask, TurnStartedAt: status.TurnStartedAt,
 	}
 }
 

@@ -416,6 +416,21 @@ func TestTransitionsAnnounceAQuietSeatOnce(t *testing.T) {
 			[]string{"SEEN x working", "QUIET x quiet_seconds=10", "IDLE x idle_seconds=1", "EXIT x"},
 		},
 		{
+			"a working seat says when its turn began",
+			[]fakeStep{
+				{status: Status{State: StateWorking, TurnStartedAt: "2026-01-01T01:00:00Z", StateSource: "screen"}},
+				{status: Status{State: StateBlocked}},
+				{status: Status{State: StateWorking, TurnStartedAt: "2026-01-01T02:00:00Z"}},
+				{status: Status{State: StateWorking, TurnStartedAt: "2026-01-01T02:00:00Z", QuietSeconds: 20}},
+				gone(),
+			},
+			10 * time.Second,
+			[]string{
+				`SEEN x working state_source="screen" turn_started_at=2026-01-01T01:00:00Z`, "BLOCKED x",
+				"WORKING x turn_started_at=2026-01-01T02:00:00Z", "QUIET x quiet_seconds=20", "EXIT x",
+			},
+		},
+		{
 			"off when QuietAfter is zero",
 			[]fakeStep{quietFor(0, "a"), quietFor(900, "a"), gone()},
 			0,

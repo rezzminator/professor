@@ -22,7 +22,12 @@ type claudeRecord struct {
 	Entrypoint       string `json:"entrypoint"`
 	PromptSource     string `json:"promptSource"`
 	IsCompactSummary bool   `json:"isCompactSummary"`
-	Timestamp        string `json:"timestamp"`
+	IsMeta           bool   `json:"isMeta"`
+	RowSource        string `json:"rowSource"`
+	Origin           struct {
+		Kind string `json:"kind"`
+	} `json:"origin"`
+	Timestamp string `json:"timestamp"`
 	// ContinuedIn is set on the `continued-in` record Claude Code appends to
 	// a session it moved into a background job under a new session id.
 	ContinuedIn string `json:"continuedInSessionId"`
@@ -58,7 +63,7 @@ func parseClaudeTranscriptFile(
 		}
 
 		var record claudeRecord
-		if err := json.Unmarshal(line, &record); err != nil {
+		if err := claudetranscript.DecodeTolerant(line, &record); err != nil {
 			unparsed++
 			return
 		}
@@ -103,7 +108,9 @@ func parseClaudeTranscriptFile(
 			if transcript.FirstPrompt == "" {
 				transcript.FirstPrompt = prompt
 			}
-			transcript.LastPrompt = prompt
+			if ownerTyped(record, prompt) {
+				transcript.LastPrompt = prompt
+			}
 			transcript.PromptCount++
 			// A real prompt written after the handoff means this session was
 			// resumed under its own id and is a live chat again, not a
@@ -143,6 +150,16 @@ func sdkSpawned(record claudeRecord) bool {
 	}
 	return record.PromptSource == "sdk" ||
 		strings.HasPrefix(record.Entrypoint, "sdk-")
+}
+
+// ownerTyped reports whether a user record's prompt is his own words: not a
+// skill's or a safety notice (isMeta), a hook's or a compaction's (rowSource),
+// a plugin's or a peer's (origin, promptSource), nor a delivered message,
+// which carries call's footer.
+func ownerTyped(record claudeRecord, prompt string) bool {
+	return !record.IsMeta && record.RowSource != "hook" && record.PromptSource != "system" &&
+		(record.Origin.Kind == "" || record.Origin.Kind == "human") && !naming.Delivered(prompt) &&
+		!claudetranscript.CompactionPluginText(prompt)
 }
 
 // claudeContinuedInRecord is the record type Claude Code writes when it moves

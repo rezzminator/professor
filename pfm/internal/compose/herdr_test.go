@@ -479,3 +479,45 @@ func TestHerdrDeadSeatListsOnlyWhileResumable(t *testing.T) {
 		}
 	}
 }
+
+// An agent with no pane and no transcript is no chat; a live chat with no name
+// is listed under its last prompt, else as unnamed, with its folder.
+func TestOnlyChatsAreListedAndNamelessOnesAreShown(t *testing.T) {
+	output := Compose(Input{
+		Options: Options{View: AllView, PrimaryAccount: 1},
+		Transcripts: []store.Transcript{
+			{UUID: "native", Path: testjail.Place("/jail/native.jsonl"), LastPrompt: "ship it"},
+		},
+		Snapshot: gather.Snapshot{
+			Panes: []gather.ProbePane{{Socket: "cc-1-2-3", PaneID: "%0", CurrentPath: testjail.Place("/work/orbit")}},
+			Agents: []gather.Agent{
+				{PID: 101, SessionID: "ghost"},
+				{PID: 102, SessionID: "paned", Socket: "cc-1-2-3", PaneID: "%0"},
+			},
+		},
+		HerdrSeats: []gather.HerdrSeat{{Seat: fleetdb.Seat{
+			SeatID: "seat", SessionID: "native", Engine: string(pfmengine.Claude), Backend: "herdr", State: "live",
+			HerdrSocket: testjail.Place("/jail/herdr.sock"), HerdrPane: "w6:p3",
+		}}},
+	})
+	if row, found := rowByID(output.Rows, "ghost"); found {
+		t.Fatalf("listed an entry with no pane and no transcript: %#v", row)
+	}
+	for id, want := range map[string][2]string{
+		"paned":  {"(unnamed)", testjail.Place("/work/orbit")},
+		"native": {"ship it", ""},
+	} {
+		row, found := rowByID(output.Rows, id)
+		if !found || row.ListedName() != want[0] || row.CWD != want[1] {
+			t.Fatalf(
+				"%s row = %q in %q (listed %t), want %q in %q",
+				id,
+				row.ListedName(),
+				row.CWD,
+				found,
+				want[0],
+				want[1],
+			)
+		}
+	}
+}

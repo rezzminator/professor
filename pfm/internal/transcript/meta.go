@@ -3,7 +3,6 @@ package transcript
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,12 +24,19 @@ const metaMaxLine = 32 << 20
 // value leaves it zero, and a caller must report it as unknown rather than
 // invent one.
 type Meta struct {
-	Model               string
-	ContextKnown        bool
-	ContextTokens       int64
-	ContextWindow       int64
-	SizeBytes           int64
-	ModifiedUnixNS      int64
+	Model          string
+	ContextKnown   bool
+	ContextTokens  int64
+	ContextWindow  int64
+	SizeBytes      int64
+	ModifiedUnixNS int64
+	// LastTurnUnixNS is the newest turn row's timestamp (turnAt), else 0.
+	LastTurnUnixNS int64
+	// TurnStartUnixNS is when the newest turn began; TurnClosed says it ended,
+	// TurnClosedBy by which message (foldTurn).
+	TurnStartUnixNS     int64
+	TurnClosed          bool
+	TurnClosedBy        string
 	HumanPrompts        int
 	CompactedAfterUsage bool
 	PostCompactTokens   int64
@@ -67,34 +73,6 @@ func (meta Meta) ContextPercent() float64 {
 		return 100
 	}
 	return percent
-}
-
-type metaRecord struct {
-	Type             string          `json:"type"`
-	Subtype          string          `json:"subtype"`
-	IsMeta           bool            `json:"isMeta"`
-	IsSidechain      bool            `json:"isSidechain"`
-	IsCompactSummary bool            `json:"isCompactSummary"`
-	Usage            json.RawMessage `json:"usage"`
-	Message          struct {
-		ID      string          `json:"id"`
-		Model   string          `json:"model"`
-		Content json.RawMessage `json:"content"`
-		Usage   json.RawMessage `json:"usage"`
-	} `json:"message"`
-	CompactMetadata struct {
-		PostTokens int64 `json:"postTokens"`
-	} `json:"compactMetadata"`
-	Payload struct {
-		Type  string `json:"type"`
-		Model string `json:"model"`
-		Info  *struct {
-			LastTokenUsage *struct {
-				TotalTokens *int64 `json:"total_tokens"`
-			} `json:"last_token_usage"`
-			ModelContextWindow int64 `json:"model_context_window"`
-		} `json:"info"`
-	} `json:"payload"`
 }
 
 type metaScanState struct {
@@ -196,6 +174,7 @@ func applyMeta(meta *Meta, state *metaScanState, line []byte, engine string) {
 	if DecodeTolerant(line, &parsed) != nil {
 		return
 	}
+	meta.foldTurn(&parsed, engine)
 	if engine == string(pfmengine.Codex) {
 		if parsed.Payload.Model != "" {
 			meta.Model = parsed.Payload.Model

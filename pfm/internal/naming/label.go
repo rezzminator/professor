@@ -37,6 +37,25 @@ const DeliveredFooterMarker = "to reply: call "
 // it scrolls away, and is just as foreign to the pane's identity.
 const retiredDeliveredFooterMarker = "to reply: chat_inject "
 
+// Delivered reports whether prompt is a message this fleet delivered into a
+// chat: it ends in call's reply hint, or says it has no reply address.
+func Delivered(prompt string) bool {
+	if strings.HasSuffix(prompt, " <message>") {
+		return strings.Contains(prompt, DeliveredFooterMarker) ||
+			strings.Contains(prompt, retiredDeliveredFooterMarker)
+	}
+	end := strings.TrimSuffix(prompt, ".")
+	if !strings.HasSuffix(end, "no reply address") {
+		return false
+	}
+	for _, sender := range []string{"— sent from ", "— crosschat message from "} {
+		if strings.Contains(end, sender) {
+			return true
+		}
+	}
+	return false
+}
+
 // BookmarkLabelFor is BookmarkLabel with the configured account emoji set
 // supplied by the caller. Legacy medals remain accepted for old live labels.
 //

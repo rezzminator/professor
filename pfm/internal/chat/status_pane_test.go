@@ -169,7 +169,7 @@ func pendingToolChat(t *testing.T, last string, quiet time.Duration) headless.Ch
 }
 
 const (
-	claudeToolCall      = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{}}]}}`
+	claudeToolCall      = `{"type":"assistant","timestamp":"2026-01-01T01:00:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{}}]}}`
 	claudeAnswerMessage = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}`
 )
 
@@ -194,10 +194,12 @@ func TestInspectSeatReadsTheScreenOfASilentPendingToolCall(t *testing.T) {
 		name   string
 		screen string
 		want   string
+		// wantStart is turn_started_at: only a working chat says it.
+		wantStart string
 	}{
-		{"a dialog on screen", claudePermPane, headless.StateBlocked},
-		{"a tool still running", claudeBusyPane, headless.StateWorking},
-		{"a retrying request at an empty composer", claudeRetryPane, headless.StateWorking},
+		{"a dialog on screen", claudePermPane, headless.StateBlocked, ""},
+		{"a tool still running", claudeBusyPane, headless.StateWorking, "2026-01-01T01:00:00Z"},
+		{"a retrying request at an empty composer", claudeRetryPane, headless.StateWorking, "2026-01-01T01:00:00Z"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			chat := pendingToolChat(t, claudeToolCall, 90*time.Second)
@@ -214,6 +216,9 @@ func TestInspectSeatReadsTheScreenOfASilentPendingToolCall(t *testing.T) {
 			}
 			if status.State != testCase.want || calls != 1 {
 				t.Fatalf("state = %q after %d capture(s), want %q after 1", status.State, calls, testCase.want)
+			}
+			if status.TurnStartedAt != testCase.wantStart {
+				t.Fatalf("turn_started_at = %q, want %q", status.TurnStartedAt, testCase.wantStart)
 			}
 			if status.State == headless.StateBlocked && (status.IdleSeconds != 0 || !status.Alive()) {
 				t.Fatalf("blocked status = %#v, want alive with zero idle seconds", status)

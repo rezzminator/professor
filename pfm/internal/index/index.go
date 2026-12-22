@@ -34,7 +34,7 @@ const (
 	codexParserVersion    = "5"
 
 	claudeParserVersionKey = "claude_parser_version"
-	claudeParserVersion    = "5"
+	claudeParserVersion    = "6"
 
 	// openCodeStoreStampKey holds the stamp of the OpenCode stores the
 	// oc_sessions mirror was last replaced from; a change to the mirror's

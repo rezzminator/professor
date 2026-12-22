@@ -121,8 +121,8 @@ open(sys.argv[1], "w").write(json.dumps(dict(zip(k, v))) + "\n")' \
     "$dir/run.json" "$sock" "$sid" "$bin" "$version" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ${extra[@]+"${extra[@]}"}
 
   tmux -L "$sock" new-session -d -s chat -x 200 -y 50 "$dir/launch.sh"
-  # Startup: the folder trust dialog is answered "Yes, I trust this folder", wherever its cursor opens; ready is the
-  # composer's prompt on two polls in a row with no dialog left.
+  # Startup: the trust dialog is answered "Yes, I trust this folder" or, in a git repository, "Yes, I trust this
+  # repository", wherever its cursor opens; ready is the composer's prompt on two polls in a row with no dialog left.
   local deadline=$((SECONDS + 120)) seen=0 p
   while :; do
     if ! alive; then
@@ -130,7 +130,7 @@ open(sys.argv[1], "w").write(json.dumps(dict(zip(k, v))) + "\n")' \
       exit 1
     fi
     p=$(pane)
-    if grep -q 'trust this folder' <<<"$p"; then
+    if grep -qE 'trust this (folder|repository)' <<<"$p"; then
       if grep -q '❯.*Yes, I trust' <<<"$p"; then tmux -L "$sock" send-keys -t chat Enter; else tmux -L "$sock" send-keys -t chat Down; fi
       seen=0
     elif grep -q '❯' <<<"$p" && ! grep -q 'Do you want to' <<<"$p"; then

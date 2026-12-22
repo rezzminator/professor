@@ -5,6 +5,7 @@ package journey
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -55,15 +56,34 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	// The MCP door lists the chat in the state it inspects, the word `pfm chat ls` says in the same
 	// turn: working or idle by Herdr's timing. The chats elsewhere and the killed ones are the other
 	// branches' too, so only their being counted is read.
+	host, err := os.Hostname()
+	if err != nil {
+		c.Failf("read this machine's host name: %v", err)
+	}
+	machine, _, _ := strings.Cut(host, ".")
 	selfListed := func(state string) func(answer) string {
 		return jsonIs(0, "", map[string]any{
 			"count": 1, "elsewhere": fleetCount, "killed_count": idleSeconds, "matched": 1, "scope": s.Project,
-			"rows": []any{map[string]any{
-				"account": 1, "backend": "herdr", "dir": s.Project, "engine": "cc", "herdr": "native",
-				"herdr_workspace": strings.Split(pane, ":")[0], "id": id, "kind": "live-claude", "name": name,
-				"pane": pane, "project": filepath.Base(s.Project), "seat_id": s.Chat.Seat, "session": name,
-				"socket": sock, "state": state,
-			}},
+			"rows": []any{
+				map[string]any{
+					"account":         1,
+					"backend":         "herdr",
+					"dir":             s.Project,
+					"engine":          "cc",
+					"herdr":           "native",
+					"herdr_workspace": strings.Split(pane, ":")[0],
+					"id":              id,
+					"kind":            "live-claude",
+					"machine":         machine,
+					"name":            name,
+					"pane":            pane,
+					"project":         filepath.Base(s.Project),
+					"seat_id":         s.Chat.Seat,
+					"session":         name,
+					"socket":          sock,
+					"state":           state,
+				},
+			},
 		})
 	}
 	gone := "{\n  \"name\": \"" + n + "\",\n  \"state\": \"not-found\",\n  \"idle_seconds\": 0,\n  \"engine\": \"\"\n}\n" +

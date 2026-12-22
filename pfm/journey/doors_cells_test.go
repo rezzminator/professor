@@ -64,12 +64,26 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	selfListed := func(state string) func(answer) string {
 		return jsonIs(0, "", map[string]any{
 			"count": 1, "elsewhere": fleetCount, "killed_count": idleSeconds, "matched": 1, "scope": s.Project,
-			"rows": []any{map[string]any{
-				"account": 1, "backend": "herdr", "dir": s.Project, "engine": "cc", "herdr": "native",
-				"herdr_workspace": strings.Split(pane, ":")[0], "id": id, "kind": "live-claude",
-				"machine": machine, "name": name, "pane": pane, "project": filepath.Base(s.Project), "seat_id": s.Chat.Seat, "session": name,
-				"socket": sock, "state": state,
-			}},
+			"rows": []any{
+				map[string]any{
+					"account":         1,
+					"backend":         "herdr",
+					"dir":             s.Project,
+					"engine":          "cc",
+					"herdr":           "native",
+					"herdr_workspace": strings.Split(pane, ":")[0],
+					"id":              id,
+					"kind":            "live-claude",
+					"machine":         machine,
+					"name":            name,
+					"pane":            pane,
+					"project":         filepath.Base(s.Project),
+					"seat_id":         s.Chat.Seat,
+					"session":         name,
+					"socket":          sock,
+					"state":           state,
+				},
+			},
 		})
 	}
 	gone := "{\n  \"name\": \"" + n + "\",\n  \"state\": \"not-found\",\n  \"idle_seconds\": 0,\n  \"engine\": \"\"\n}\n" +

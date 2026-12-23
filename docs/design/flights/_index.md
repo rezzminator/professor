@@ -8,3 +8,5 @@
 | flights:lander bench | [flights-lander-bench.md](flights-lander-bench.md) | The lander bench ledger: rungs with planted defects, judges, review-only and full-landing results, the replay of past landings, negative results, open items |
 | flights:lander | [flights-lander.md](flights-lander.md) | One lander per worktree: the shape, the flow, sync, the review tool, judging, fix-test-gate, the waits, the return, the bench |
 | /flights:doctor | [flights-doctor.md](flights-doctor.md) | The meter: the measure first, where the reading went, the report |
+| flights:kit-writer | [flights-kit-writer.md](flights-kit-writer.md) | Language kits and the agent that writes one: kits as data, one engine, shipped kits, who starts the agent, the proof without a parser, known limits, open items |
+| flights:kit-writer bench | [flights-kit-writer-bench.md](flights-kit-writer-bench.md) | The kit-writer ledger: judge, versions, general patterns against the kits, model and effort, the live run, the tools with and without kits |

@@ -94,7 +94,7 @@ See [Harness-prompt drift probe](#harness-prompt-drift-probe). `pfm doctor` also
 | Verdict | Meaning |
 | --- | --- |
 | `matches baseline <name>` | unchanged |
-| `DRIFT live=… baseline=…` | the built-in prompt changed; up to 20 section added/removed/changed lines follow — review before re-pinning |
+| `DRIFT live=… baseline=…` | the built-in prompt changed; up to 20 section added/removed/changed lines follow; the warning stands until the owner orders a re-pin (`.claude/rules/prompt-baselines.md`) |
 | `CANNOT CAPTURE … — drift unknown` | the CLI answered from the real endpoint and ignored `ANTHROPIC_BASE_URL` |
 | `CHECK FAILED to run … — drift unknown` | the probe failed, including no request reaching the sink |
 | `BASELINE UNAVAILABLE … — {state}; update or restore the clone at {dir}` | a baseline file is missing, unreadable, malformed, has a malformed digest or is inconsistent; `path=` and `error=` name its cause |

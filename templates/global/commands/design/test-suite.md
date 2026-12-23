@@ -205,7 +205,7 @@ Read `journey-tree.md § The harness`: the contract, binding as § Laws does. Ad
 
 Read `laws.md § Law 17`. With no runtime (a library, a UI component suite), section 8 reads `none — <reason>`.
 
-The logger itself (module, record, levels, redaction and its test, rotation) comes from the project's `/design:observability` design; with none, run `/design:observability logging <target>` first. Hold it to Activity log and design what the tests add: one JSON-lines stream per environment root, one destination for a product of several processes; the injected run id and node path on every record; the seams of step 2 wrapped, never the call sites; the level per environment; the log gate's reader (a filter by time window, level, run and node).
+The logger itself (module, record, levels, redaction and its test, rotation) comes from the project's `/design:observability` design; with none, run `/design:observability design logging <target>` first, its build a step before the suite's. Hold it to Activity log and design what the tests add: one JSON-lines stream per environment root, one destination for a product of several processes; the injected run id and node path on every record; the seams of step 2 wrapped, never the call sites; the level per environment; the log gate's reader (a filter by time window, level, run and node).
 
 ### 8. Speed
 

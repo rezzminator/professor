@@ -201,7 +201,7 @@ Read `journey-tree.md § The harness`. Write it in the product's own test langua
 
 Read `laws.md § Law 17`. With no runtime (a library, a UI component suite), section 8 reads `none — <reason>`.
 
-Design the log per Activity log: one JSON-lines stream per environment root, one record shape and one destination for a product of several processes; the record `ts level msg op pid version`, the ids in play, `dur_ms`, `err`, the injected run id and node path. Wrap the seams of step 2, never the call sites. Name the level per environment, the redaction test, the rotation and the log gate's reader (a filter by time window, level, run and node).
+The logger itself (module, record, levels, redaction and its test, rotation) comes from the project's `/design:observability` design; with none, run `/design:observability logging <target>` first. Hold it to Activity log and design what the tests add: one JSON-lines stream per environment root, one destination for a product of several processes; the injected run id and node path on every record; the seams of step 2 wrapped, never the call sites; the level per environment; the log gate's reader (a filter by time window, level, run and node).
 
 ### 8. Speed
 

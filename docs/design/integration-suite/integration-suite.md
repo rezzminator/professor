@@ -238,14 +238,14 @@ A probe becomes a beat only when the landscape carries the capability it probes 
 
 ### 9. Activity log
 
-Laws 11, 14, 15 and 17 read one log, and this step designs it for every product that has a runtime; a library or a UI component suite with none marks the section `none — <reason>` and proves its unit rows by coverage context (Law 14).
+Laws 11, 14, 15 and 17 read one log; its logger comes from the project's `/design:observability` design, and this step designs what the tests add, for every product that has a runtime; a library or a UI component suite with none marks the section `none — <reason>` and proves its unit rows by coverage context (Law 14).
 
 - **One JSON-lines stream per environment root,** resolved through the path façade, so a test, a lane run and production never share one. A product made of several processes writes one record shape to one destination the harness can read: a shared file, or the aggregator queried by a run id the harness injects.
 - **The record:** `ts level msg op pid version`, the ids of the entities in play, `dur_ms`, `err`, and the `beat` and `run` the harness injects and the product propagates. `op` is what observed coverage joins on.
 - **Wrap the seams, not the call sites.** The seams from step 3 pay a second time here: the real runner, client and clock each get one wrapper, so a few choke points cover every door instead of hundreds of call sites.
 - **A signature ratchet on direct prints and ad-hoc loggers** stops a second logging path from growing back.
 - **The unit tier asserts on log records through a buffer handler,** which makes the log a tested product surface rather than a debugging afterthought, and the runner writes each test's `op` set to the unit ledger.
-- **The redaction test and the level per environment are named here,** with the rotation rule and the reader (a filter by time, level, entity, operation and beat).
+- **The level per environment is named here,** with the reader (a filter by time, level, entity, operation and beat); the redaction test and the rotation come with the logger's design.
 
 ### 10. Speed
 

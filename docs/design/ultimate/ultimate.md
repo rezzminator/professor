@@ -19,7 +19,7 @@
 | --- | --- |
 | Kind | skill, `templates/global/skills/ultimate/SKILL.md`, linked to `~/.claude/skills/ultimate/` by `pfm install` |
 | Entry | `/ultimate [work]`, on the named work or the work in hand; also whenever the ultimate of anything is asked for |
-| Loaded by | a user or chat directly; the `/imagine` command; the `imaginator` agent, which takes it as its law |
+| Loaded by | a user or chat directly; the `/imagine` command; the `imaginator` agent, which takes it as its law; `/law:agent`, for each design round; the coordinator agent of `/professor:harness-prompt-calibration` |
 | Writes | nothing of its own; it shapes how the loader works |
 
 ## The flows
@@ -35,6 +35,7 @@ Every run is greenfield: no existing design, structure, approach or earlier vers
 
 - A sub-agent has no user to tell, so it writes the declaration as its opening text. Under `/imagine` the user hears it from the main chat, which loads the same skill.
 - The freedom is over design and approach. Values the user fixed in the ask, and any standing need for their word before live data or work is destroyed or anything is published, still hold.
+- A loading command may narrow the skill for its own runs, and the exception lives in that command: `/law:agent` § Grow it step 1 lifts the greenfield, its declaration included, from every round that improves a standing agent, until two rounds could not move it.
 
 ## Raise the ask
 
@@ -117,4 +118,6 @@ The work shows what the running model and the machine can do at their limit: the
 | `templates/global/skills/ultimate/SKILL.md` | the skill itself |
 | `templates/global/commands/imagine.md` | step 1 loads the skill; the chat declares the greenfield, the maker raises the ask and runs the order |
 | `templates/global/agents/imaginator.md` | first line loads the skill; its § Before the first file runs the order's steps 1 to 3, then designs |
+| `templates/global/commands/law/agent.md` | § Grow it step 1 names the skill's § Greenfield, declared first, and says which rounds skip it |
+| `.claude/commands/professor/harness-prompt-calibration.md` | § Hand read names step 1 of the skill's § The order and sets the coordinator's own share of it |
 | `templates/refresh-map.json` | the skill's refresh-map entry |

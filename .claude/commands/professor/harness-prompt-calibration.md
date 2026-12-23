@@ -64,6 +64,18 @@ Row fields: `id`, `src` (transcript path:line), `ts`, `engine`, `pattern`, `also
 
 Each investigator writes `RUN/inv-{shard}.jsonl` and `RUN/inv-{shard}-coverage.md` (rows read, window, NOT READ).
 
+### Hand read
+
+After the investigators return and before § Measure, read 24 exchanges yourself in the raw transcripts, the same number for every WINDOW. This is your own step 1 of `ultimate` § The order; the investigators' rows stand for the rest of the corpus. A script picks the exchanges, newest first in the first two groups:
+
+- 8 rejected replies: rows coded `CONFUSION` through `ANGER`, one per pattern in turn until 8.
+- 8 praised replies: `PRAISE` rows, then replies whose next prompt opens with approval ("great", "nice", "wow").
+- 8 replies in neither group and in no row, evenly spaced over WINDOW.
+
+A group that runs short gives its places to the third and is a coverage hole. An exchange is the prompt before the reply, the reply, the user's next prompt and the reply to that, as verbatim text without tool output, at most 10,000 characters, the first prompt cut first.
+
+Correct a row its exchange contradicts, and add the row of a reaction the investigators missed, each with `hand read` in its `note`. Then write what the 24 taught, each conclusion tied to its `src`.
+
 ### Measure
 
 - Check every row's `user` text against the corpus verbatim, by script.
@@ -90,7 +102,7 @@ Hard constraints:
 
 ### Outputs
 
-- `RUN/evidence.md`: method, counts per pattern, the weekly and whole-window correction rate, the trait measures, the ledger (one row per item), and each investigator's coverage.
+- `RUN/evidence.md`: method, counts per pattern, the weekly and whole-window correction rate, the trait measures, the ledger (one row per item), the hand read's exchanges and conclusions, and each investigator's coverage.
 - `RUN/talking.md`: the replacement, from `# Talking to the user` to its last example.
 - `RUN/rationale.md`: each rule mapped to its rows, then each live rule's fate and why.
 
@@ -98,4 +110,4 @@ Boundary: write only under RUN; no edit in REPO, no git command, no message to a
 
 Return the three paths, the counts per pattern, the correction rate, the five changes that matter most and every coverage hole.
 
-Failure is reported as it is, never padded: an investigator that returns nothing or fails, fewer than about 15 rows, or a draft rule with no row behind it.
+Failure is reported as it is, never padded: an investigator that returns nothing or fails, a hand read short of 24 exchanges, fewer than about 15 rows, or a draft rule with no row behind it.

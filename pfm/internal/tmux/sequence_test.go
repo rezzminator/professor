@@ -7,7 +7,7 @@ import (
 )
 
 func TestSequencesCarriesCommandsInAsFewInvocationsAsFit(t *testing.T) {
-	half := strings.Repeat("x", sequenceBytes/2-len("set a ")-1)
+	half := strings.Repeat("x", sequenceBytes/2-len("set a ")-2)
 	for _, test := range []struct {
 		name     string
 		commands [][]string

@@ -7,11 +7,28 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 )
 
 const decisionBlock = "block"
+
+// The waits for the slowest job, each just under the timeout Claude Code gives
+// the event's hooks (30 s for a prompt's, else 600 s), so a slow guard keeps the
+// time its own command had: a job still running then is reported and left, and
+// the others' answers are delivered.
+const (
+	promptEventDeadline = 25 * time.Second
+	hookEventDeadline   = 595 * time.Second
+)
+
+func eventDeadline(event string) time.Duration {
+	if event == claudelaunch.HookEventUserPromptSubmit {
+		return promptEventDeadline
+	}
+	return hookEventDeadline
+}
 
 // hookJobAnswer is what a hook command hands Claude Code.
 type hookJobAnswer struct {
@@ -38,16 +55,16 @@ func combineAnswers(event string, answers []hookJobAnswer) hookJobAnswer {
 		}
 	}
 	switch {
-	case len(blocking) != 0 && len(speaking) == 0:
+	case len(blocking) != 0 && len(speaking) == 0 && len(failing) == 0:
 		// Claude Code shows a block's stderr as its reason: only the blockers'.
 		var reasons []byte
 		for _, answer := range blocking {
 			reasons = append(reasons, answer.stderr...)
 		}
 		return hookJobAnswer{code: hookBlockCode, stderr: reasons}
-	case len(speaking) == 0 && len(failing) != 0:
+	case len(speaking) == 0 && len(failing) != 0 && len(blocking) == 0:
 		return hookJobAnswer{code: failing[0].code, stderr: complaints}
-	case len(speaking) == 0:
+	case len(speaking) == 0 && len(blocking) == 0:
 		return hookJobAnswer{stderr: complaints}
 	case len(speaking) == 1 && len(blocking)+len(failing) == 0:
 		return hookJobAnswer{stdout: speaking[0].stdout, stderr: complaints}

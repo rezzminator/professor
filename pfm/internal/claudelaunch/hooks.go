@@ -166,7 +166,7 @@ func HookJobs(home string) []Hook {
 			Name:    "herdr-notification",
 			Async:   true,
 		},
-		// Async as every state flip: a stalled Herdr server holds the report up to
+		// Async, as the turn's state flips are: a stalled Herdr server holds the report up to
 		// herdr.ReportDeadline (3 s), and a turn's end never waits on it.
 		{Event: "Stop", Command: herdrCommand(binary, herdr.EventIdle), Name: "herdr-idle", Async: true},
 		{Event: "SubagentStart", Command: herdrCommand(binary, herdr.EventAgentStart), Name: "herdr-agent-start"},

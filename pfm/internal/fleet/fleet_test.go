@@ -41,6 +41,13 @@ func TestLookRowsAnswersOneLook(t *testing.T) {
 	if got := kinds(lookChat); !slices.Equal(got, want) {
 		t.Fatalf("picked chat's rows, asked again = %v, want %v", got, want)
 	}
+	codex, err := look.Rows(ctx, pfmengine.Codex, lookChat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if codex != nil {
+		t.Fatalf("a Codex read of %s answered %d rows of the Claude read", lookChat, len(codex))
+	}
 	if got := kinds(lookSibling); got != nil {
 		t.Fatalf("unindexed chat's rows = %v, want none", got)
 	}

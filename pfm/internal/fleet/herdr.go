@@ -60,7 +60,7 @@ func probeSeats(
 
 // ComposeNative composes view's rows from loaded data, the live snapshot and
 // the native seats: the one door every scan and picker pass composes native
-// seats through. It enriches the seats (enrichNative) and composes; over
+// seats through (Look.Rows, one open's read, goes to ComposeFleet straight). It enriches the seats (enrichNative) and composes; over
 // default data (LoadDefaultData) whose live rows claim a chat, it recounts the
 // hidden totals around those claims (store.HiddenChats.Counts) and swaps them
 // into the output's counts, so a default frame counts what a full frame does.

@@ -131,7 +131,8 @@ func (look *Look) Scan(ctx context.Context, request Request) (Result, error) {
 // when its own index rows are not enough, and only a full scan can answer. A
 // second call for id answers what the first read.
 func (look *Look) Rows(ctx context.Context, engine pfmengine.ID, id string) ([]compose.Row, error) {
-	if rows, read := look.rows[id]; read {
+	key := string(engine) + "/" + id
+	if rows, read := look.rows[key]; read {
 		return rows, nil
 	}
 	data, loaded, enough, err := look.pickedData(ctx, engine, id)
@@ -149,6 +150,6 @@ func (look *Look) Rows(ctx context.Context, engine pfmengine.ID, id string) ([]c
 	if data, err = EnrichLive(ctx, look.database, data, live); err != nil {
 		return nil, err
 	}
-	look.rows[id] = ComposeFleet(look.env, compose.AllView, data, live, seats...).Rows
-	return look.rows[id], nil
+	look.rows[key] = ComposeFleet(look.env, compose.AllView, data, live, seats...).Rows
+	return look.rows[key], nil
 }

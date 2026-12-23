@@ -164,7 +164,7 @@ func (writer *rotator) dropHandle() error {
 }
 
 // Write appends one record, then rolls the segment when the append carried it
-// past segmentBytes. A failed append is returned (slog.Handler.Handle discards
+// past segmentBytes (twice that, under leaveRoll). A failed append is returned (slog.Handler.Handle discards
 // it, but the contract is "never silent," not "never returned") and ALSO
 // surfaced on stderr, rate-limited; a failed roll costs no record and is
 // reported the same way.

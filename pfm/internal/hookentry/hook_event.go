@@ -18,11 +18,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
-// hookEventDeadline bounds the wait for the slowest job, under the shortest
-// timeout Claude Code gives a hook (30 s, a prompt's): a job still running then
-// is reported and left, and the others' answers are delivered.
-const hookEventDeadline = 25 * time.Second
-
 // The events a job's matcher reads its own payload field on (hookMatchValue).
 const (
 	preToolUseEvent    = "PreToolUse"
@@ -60,6 +55,8 @@ func (entries HookEntries) Job(argv []string, stdin io.Reader, stdout, stderr io
 		entry, name = entries.Internal, obs.Verb(args)
 	}
 	stdout, stderr, finishHook := obs.Hook(context.Background(), name, stdout, stderr)
+	// A panic unwinds with this code, the one a crashed hook process exits with.
+	exitCode = hookBlockCode
 	defer func() { finishHook(exitCode) }()
 	return entry(args, stdin, stdout, stderr)
 }
@@ -112,7 +109,7 @@ func hookEventWith(
 	for i, job := range jobs {
 		running[i] = startHookJob(job, payload, run)
 	}
-	deadline := timing.After(hookEventDeadline)
+	deadline := timing.After(eventDeadline(event))
 	expired := false
 	answers := make([]hookJobAnswer, len(jobs))
 	for i, job := range running {
@@ -123,7 +120,7 @@ func hookEventWith(
 				expired = true
 			}
 		}
-		answers[i] = job.answer()
+		answers[i] = job.answer(eventDeadline(event))
 	}
 	answer := combineAnswers(event, answers)
 	_, _ = stderr.Write(answer.stderr)
@@ -203,11 +200,11 @@ func startHookJob(job claudelaunch.Hook, payload []byte, run HookJob) *hookRun {
 	return started
 }
 
-func (run *hookRun) answer() hookJobAnswer {
+func (run *hookRun) answer(deadline time.Duration) hookJobAnswer {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	if !run.ended {
-		line := fmt.Sprintf("pfm hook %s: no answer after %s, left behind (fail-open)\n", run.name, hookEventDeadline)
+		line := fmt.Sprintf("pfm hook %s: no answer after %s, left behind (fail-open)\n", run.name, deadline)
 		return hookJobAnswer{code: 1, stderr: append(bytes.Clone(run.stderr.Bytes()), line...)}
 	}
 	return hookJobAnswer{

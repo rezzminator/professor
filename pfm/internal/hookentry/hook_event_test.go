@@ -3,7 +3,9 @@ package hookentry
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -27,11 +30,13 @@ func runHookEvent(t *testing.T, event, payload string, members []hookFixture) (c
 	t.Helper()
 	jobs := make([]claudelaunch.Hook, 0, len(members)+1)
 	byName := map[string]hookFixture{}
-	hanging := false
+	hung := 0
 	for i, member := range members {
 		name := "m" + string(rune('0'+i))
 		byName[name] = member
-		hanging = hanging || member.hangs
+		if member.hangs {
+			hung++
+		}
 		jobs = append(jobs, claudelaunch.Hook{
 			Event: event, Matcher: member.matcher, Command: "/bin/pfm " + name, Name: name, Async: member.async,
 		})
@@ -63,9 +68,19 @@ func runHookEvent(t *testing.T, event, payload string, members []hookFixture) (c
 				return member.code
 			})
 	}()
-	if hanging {
+	if hung != 0 {
 		testwait.Until(t, "the merged run to give its answer at the deadline", func() (bool, string) {
-			timing.Advance(hookEventDeadline)
+			// Only once the hung members alone are still in flight: a member
+			// that returns has its answer stored before the deadline fires.
+			stacks := make([]byte, 1<<20)
+			stacks = stacks[:runtime.Stack(stacks, true)]
+			if running := strings.Count(
+				string(stacks),
+				"created by github.com/rezzminator/professor/pfm/internal/hookentry.startHookJob",
+			); running != hung {
+				return false, fmt.Sprintf("%d members still running, want %d", running, hung)
+			}
+			timing.Advance(eventDeadline(event))
 			select {
 			case <-answered:
 				return true, ""
@@ -122,5 +137,23 @@ func TestHookEventNamesWhatItCannotRun(t *testing.T) {
 				tc.stderr,
 			)
 		}
+	}
+}
+
+// A panic in one command unwinds through its record with the code the crashed
+// process exits with, never a pass.
+func TestJobRecordsAPanicAsABlock(t *testing.T) {
+	_, recorder := obs.Test(t)
+	entries := HookEntries{Internal: func([]string, io.Reader, io.Writer, io.Writer) int { panic("boom") }}
+	func() {
+		defer func() { _ = recover() }()
+		entries.Job([]string{internalCommand, "git-guard"}, strings.NewReader(""), io.Discard, io.Discard)
+	}()
+	records := recorder.Records()
+	if len(records) != 1 {
+		t.Fatalf("records = %d, want 1: %s", len(records), recorder.Raw())
+	}
+	if exit, _ := records[0].Field(obs.FieldExit); exit != float64(hookBlockCode) {
+		t.Fatalf("recorded exit = %v, want %d: %s", exit, hookBlockCode, recorder.Raw())
 	}
 }

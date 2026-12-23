@@ -471,7 +471,7 @@ func internalEntries(runtime commandRuntime) hookentry.HookEntries {
 	}
 }
 
-// runInternalEntry dispatches one `pfm internal` subcommand inside runInternal's obs record.
+// runInternalEntry dispatches one `pfm internal` subcommand inside its hook's obs record (hookentry.HookEntries.Job).
 func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime commandRuntime) (exitCode int) {
 	if len(args) != 0 &&
 		(args[0] == "clear-kill" || args[0] == "clear-name" || args[0] == "clear-close" || args[0] == "resume-unkill") {

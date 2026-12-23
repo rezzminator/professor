@@ -73,6 +73,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/jsvalue: 2
       github.com/rezzminator/professor/pfm/internal/kill: 16
       github.com/rezzminator/professor/pfm/internal/launchnotice: 2
+      github.com/rezzminator/professor/pfm/internal/lazyregexp: 2
       github.com/rezzminator/professor/pfm/internal/link: 2
       github.com/rezzminator/professor/pfm/internal/loginshell: 2
       github.com/rezzminator/professor/pfm/internal/mcpserv: 44

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +78,7 @@ func TestHookEventDecidesAsItsSeparateCommands(t *testing.T) {
 		}
 		return decoded
 	}
+	prompt := filepath.Join(home, ".claude", "agents", "a.md")
 	for _, tc := range []struct {
 		payload string
 		denying int // how many of the separate commands deny
@@ -89,8 +91,8 @@ func TestHookEventDecidesAsItsSeparateCommands(t *testing.T) {
 			`{"tool_name":"Bash","tool_input":{"command":"git commit -m x; ` +
 				`CLAUDE_CONFIG_DIR=~/.claude claude plugin list > .claude/agents/a.md"}}`, 3,
 		},
-		{`{"tool_name":"Write","tool_input":{"file_path":"/x/.claude/agents/a.md"}}`, 1},
-		{`{"tool_name":"Read","tool_input":{"file_path":"/x/.claude/agents/a.md"}}`, 0},
+		{`{"tool_name":"Write","tool_input":{"file_path":"` + prompt + `"}}`, 1},
+		{`{"tool_name":"Read","tool_input":{"file_path":"` + prompt + `"}}`, 0},
 		{`{"tool_name":"Bash","tool_input":`, 0},
 	} {
 		tool := "Bash"

@@ -308,13 +308,19 @@ func Run(
 		return pfmchat.OpenRow(ctx, row, outcome.PrimaryAccount, cache1H, "", stdout, stderr, &runtime)
 	case ui.OutcomeSelected:
 		look, err := fleet.StartLook(ctx, database, &runtime, stderr)
-		if err != nil {
+		switch {
+		case err == nil:
+			defer look.Wait()
+			looked, placed := pfmchat.WithLook(ctx, look, &runtime)
+			defer placed()
+			ctx = looked
+		case outcome.Row.ID != "" && outcome.Row.Kind.IsResumable():
 			fmt.Fprintf(stderr, "pfm ls: read the live chats before the open: %v\n", err)
 			return 1
+		default:
+			// This row's open reads no chat: a failed look costs it nothing.
+			fmt.Fprintf(stderr, "pfm ls: read the live chats before the open (opening without them): %v\n", err)
 		}
-		defer look.Wait()
-		ctx, placed := pfmchat.WithLook(ctx, look, &runtime)
-		defer placed()
 		selectedRow, err := resolveSelectedRow(ctx, look, outcome.Row)
 		if err != nil {
 			fmt.Fprintf(stderr, "pfm ls: %v\n", err)

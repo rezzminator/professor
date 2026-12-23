@@ -96,8 +96,8 @@ func (buffer *bufferedWarnings) Write(p []byte) (int, error) {
 }
 
 // flush prints every warning collected so far and clears the buffer, so a
-// caller that flushes between picker frames never
-// prints the same warning twice.
+// caller that flushes between picker frames prints
+// each collected warning once.
 func (buffer *bufferedWarnings) flush(stderr io.Writer) {
 	buffer.mu.Lock()
 	pending := buffer.warnings

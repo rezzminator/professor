@@ -135,7 +135,7 @@ func (look *Look) copied(transcript *store.Transcript) bool {
 }
 
 // pickedSeats probes only the seats id can sit in: a Claude chat's by the chain
-// their recorded session leads to, every seat of another engine, whose session
+// their recorded session leads to (one recording no session is kept), every seat of another engine, whose session
 // may be any member of id's lineage. It loads each Claude seat's chain into data.
 func (look *Look) pickedSeats(
 	ctx context.Context, engine pfmengine.ID, id string, data *Data, loaded map[string]int,

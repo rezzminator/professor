@@ -10,7 +10,7 @@ import (
 )
 
 // Regexp is a pattern compiled once, at its first use. Its methods are
-// regexp.Regexp's.
+// those of regexp.Regexp that pfm calls.
 type Regexp struct {
 	compile func() *regexp.Regexp
 }

@@ -277,7 +277,7 @@ func paneExists(panes []ActionPane, paneID string) bool {
 	return false
 }
 
-// isStrayClaude reports whether process is a Claude chat holding session id:
+// isStrayClaude reports whether argv is a Claude chat holding session id:
 // a Claude binary, not the background pty host, whose argv names id as a
 // session the way Claude takes one (gather.ClaudeSessionIDs). An id that only
 // appears inside another argument is no claim on the session.

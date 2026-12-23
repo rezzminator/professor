@@ -61,8 +61,10 @@ func resumeRows(
 ) ([]compose.Row, error) {
 	if look, taken := ctx.Value(lookKey{}).(*fleet.Look); taken {
 		rows, err := look.Rows(ctx, pfmengine.ID(seat.Engine), seat.SessionID)
-		if err != nil || rows != nil {
-			return rows, err
+		if err != nil {
+			fmt.Fprintf(stderr, "pfm chat open: read the picked chat's rows, scanning every chat instead: %v\n", err)
+		} else if rows != nil {
+			return rows, nil
 		}
 	}
 	return Rows(ctx, stderr, &runtime)

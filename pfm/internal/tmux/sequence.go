@@ -23,7 +23,7 @@ func Sequences(commands [][]string) [][]string {
 			escaped[index] = argument
 			length += len(argument) + 1
 		}
-		if last := len(sequences) - 1; last >= 0 && size+length <= sequenceBytes {
+		if last := len(sequences) - 1; last >= 0 && size+2+length <= sequenceBytes {
 			sequences[last] = append(append(sequences[last], ";"), escaped...)
 			size += length + 2
 			continue

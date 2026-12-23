@@ -1,6 +1,10 @@
 // Package codexappendix records the Codex trust of the Codex hooks pfm owns
-// (resume-unkill, and a plugin's hooks), each under its own receipt, and
-// removes exactly the trust its receipt names.
+// (resume-unkill, and a plugin's hooks) and of the hooks it is offered from
+// another program (engine-sync's rule delivery), each under its own receipt,
+// and removes exactly the trust its receipt names.
+//
+// offered.go: the hooks another program writes, offered for trust, and the discovery both trust paths share.
+// trust.go: recording, reading and removing hook trust.
 package codexappendix
 
 import (

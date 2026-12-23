@@ -185,7 +185,7 @@ func TestCodexResumeUnkillHookIsWrittenOnceKeepsPersonalHooksAndIsOwned(t *testi
 		t.Fatalf("ownership ledger counts %d for the resume-unkill hook, want 1: %v", got, ownership)
 	}
 	if !strings.Contains(first.String(), "skip    Codex hook trust not recorded for "+account+
-		": no Codex binary configured — the owned hooks stay untrusted") {
+		": no Codex binary configured — the hooks stay untrusted") {
 		t.Fatalf("a missing Codex binary was not said out loud:\n%s", first.String())
 	}
 

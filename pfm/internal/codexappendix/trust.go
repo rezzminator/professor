@@ -364,21 +364,9 @@ func RegisterHookTrusts(ctx context.Context, binary, account string, handlers []
 	if err != nil {
 		return fmt.Errorf("resolve Codex account %s: %w", account, err)
 	}
-	expectedSource, err := filepath.EvalSymlinks(filepath.Join(physical, "hooks.json"))
+	discovered, expectedSource, err := discoverUserHooks(ctx, binary, physical)
 	if err != nil {
-		return fmt.Errorf("resolve hooks.json of Codex account %s: %w", physical, err)
-	}
-	raw, err := rpc(ctx, binary, physical, "hooks/list", map[string]any{rpcCWDsKey: []string{physical}})
-	if err != nil {
-		return fmt.Errorf("list hooks of Codex account %s: %w", physical, err)
-	}
-	var listed struct {
-		Data []struct {
-			Hooks []hook `json:"hooks"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &listed); err != nil {
-		return fmt.Errorf("decode hook discovery of Codex account %s: %w", physical, err)
+		return err
 	}
 	receipt, err := readHookReceipt(physical)
 	if err != nil {
@@ -386,17 +374,7 @@ func RegisterHookTrusts(ctx context.Context, binary, account string, handlers []
 	}
 	var failures []error
 	for _, handler := range handlers {
-		var found []hook
-		for _, group := range listed.Data {
-			for index := range group.Hooks {
-				h := group.Hooks[index]
-				source, _ := filepath.EvalSymlinks(h.SourcePath)
-				if h.Command == handler.Command && h.Matcher == handler.Matcher && h.EventName == handler.Event &&
-					h.Source == "user" && source == expectedSource {
-					found = append(found, h)
-				}
-			}
-		}
+		found := matchHandler(discovered, handler)
 		if len(found) != 1 || found[0].Key == "" || found[0].CurrentHash == "" {
 			failures = append(failures, fmt.Errorf(
 				"hook %q (%s/%s) unavailable in %s (found %d): check hooks feature, managed policy and hooks.json",

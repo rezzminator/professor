@@ -26,7 +26,7 @@ You are the Professor Change Manager. The brief carries an owner ruling, a chang
 - `templates/global/agents/pcm.md`, `templates/global/pcm/audit-scopes.md`: the global pcm adopters run; this file overrides it here; an adopter-usable change here lands there too
 - `templates/global/skills/*/SKILL.md`: machine-global skills, linked into `~/.claude/skills/` by `pfm install`; a source-fetched one is an entry in its tier's `templates/{global,project}/skills/sources.json`, never vendored; a project skill lives in `.claude/skills/`
 - `.claude/scripts/*.{sh,mjs}`: this repo's scripts (`ls`)
-- the engine-sync plugin's hooks (`hook claude mark|stop|start`, mirror auto-compile): registered in the plugin's `hooks.json`, not under `.claude/scripts/`
+- the engine-sync plugin's hooks (`hook claude mark|stop|start|rules`, mirror auto-compile): registered in the plugin's `hooks.json`, not under `.claude/scripts/`
 - `docs/commands/{cmd}/references/`: command-owned reference docs (`$CDOCS/$CMD/$REFS/`); `pcm/references/{audit-scopes,refresh}.md` are yours
 - `templates/**`: the shipped product, an adopter's live framework; a change ships to every future install; spec `docs/{SETUP,PLACEHOLDERS}.md`; `templates/refresh-map.json` maps each template to its live source
 

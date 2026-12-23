@@ -19,6 +19,8 @@ Fixed headings, fixed order. Detail lives in `pfm/CLAUDE.md` § Testing Rules, `
 ## Where a test lives
 
 - `<file>_test.go` beside the source file, same package; end-to-end jail tests under `pfm/cmd/pfm/`.
+- Before writing any Go or `testdata/` under `pfm/`, or a shell test or fixture under `pfm/scripts/`, `infra/` or `scripts/`: read `.claude/rules/pfm-test-waits.md`.
+- Before writing a `pfm/**/*_test.go` outside `pfm/journey/`, `pfm/e2e/` and `*_jail_test.go`: read `.claude/rules/pfm-unit-test-isolation.md`.
 - A unit test never skips on a missing tool; a lookup goes through the runner the code holds (`runner.LookPath`), scripted in the test.
 - A single-implementation rule (naming precedence, the kill ratchet, row classification, run-string synthesis) gets a table-driven test; an emitted shell line gets a golden file.
 - Exact assertions: arch-check C35 `substring-tests` fails a test whose every value check is a substring or regexp match (`pfm/scripts/testassert`, following the helpers it calls) unless its `{file} {Func}` line is in `pfm/.arch/substring-tests.txt`, a set that only shrinks; `go -C pfm run ./scripts/testassert -root . -census < {list}` (`.go` paths relative to `pfm/`, one a line, source files included for their helpers) prints the census TSV.
@@ -112,7 +114,6 @@ Fixed headings, fixed order. Detail lives in `pfm/CLAUDE.md` § Testing Rules, `
 - A probe that launches an engine closes stdin (`</dev/null`) or it hangs.
 - The e2e harness refuses to run without `PFM_DEV_FENCE=1`: that red on a host is the fence law, not a defect; suites and provisioning scripts gate on `scripts/platform.sh` `platform_in_fence` (the variable AND `/.dockerenv`), never the variable alone.
 - `internal/hookentry` (socket path length) is red on a macOS host and green in the fence.
-- How a test waits, in Go, shell, a fixture, the mock engine or the journey, and the three checks holding it: `.claude/rules/pfm-test-waits.md`.
 - A closed listener keeps accepting while a parallel test's fork holds its fd until exec: a test expecting a refused dial on a closed port stays serial.
 - A closed `gather.AcquireAccountGuard` keeps its flock while a parallel test's fork holds the open file description until exec: `AcquireAccountGuard(dir, false)` retries a busy lock for `accountBusyGrace` before it refuses, and a test that expects the busy refusal calls `acquireAccountGuardWithin(dir, false, 0)` (in `gather`) or holds the guard for longer than the grace.
 - A file a test writes then runs goes through `testjail.WriteExecutable` (`C26-exec-write` fails a bare exec-mode `os.WriteFile`: a parallel test's fork mid-write makes it ETXTBSY), and in `internal/deps` and `internal/config`, which testjail imports, through their local `writeExecutableUnderForkLock`; a file the code under test only resolves, stats or hashes, and nothing runs, through `testjail.WriteExecutableNeverRun`, never a plain write plus an exec-bit `os.Chmod` or a link to the test executable; a scripted engine child plays its output through `deps.FakeRunner.ScriptStartOutput` (`deps.StartOutput`: stdout, stderr, exit code, an `AtStart` hook).

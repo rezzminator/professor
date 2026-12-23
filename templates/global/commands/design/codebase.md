@@ -56,12 +56,12 @@ Brownfield runs step 10's measurement before step 1, with the skeleton's pattern
 
 ## Mechanical gates
 
-A law a script can count is enforced by that script on every change; prose repeats none of it.
+A law a script can count is enforced by that script on every change; prose repeats none of it, save a rule file teaching the right call (`/law:rules`).
 
 ### Protocol
 
 - One script per repository holds every check that needs only a shell, git and POSIX tools — the free-function layer of Duplicates, Spelling census, Façade, Size, Structure, Registry parity, Orientation truth — reading the files git tracks or would add (`git ls-files -co --exclude-standard`, minus paths deleted in the work tree) under a pinned locale, so it runs identically in the edit loop, in a clean-environment run and in CI, and judges a new file before its first commit. In a repository of several projects it stays one file, run once per project root, with one baseline directory per project.
-- Every check prints exactly one line: `CHECK <id> PASS|FAIL|ERROR <detail>`. PASS: the enumerator ran and found nothing beyond the baseline. FAIL: a violation the baseline lacks, named. ERROR: the enumerator could not run — baseline missing, a file unreadable, nothing parsed where something must parse. Exit 0 all PASS · 1 any FAIL · 2 any ERROR. In `--measure` mode the status is `MEASURE <count>`.
+- Every check prints exactly one line: `CHECK <id> PASS|FAIL|ERROR <detail>`. PASS: the enumerator ran and found nothing beyond the baseline. FAIL: a violation the baseline lacks, named, followed by what to write instead and the path of the rule file governing it, where one does. ERROR: the enumerator could not run — baseline missing, a file unreadable, nothing parsed where something must parse. Exit 0 all PASS · 1 any FAIL · 2 any ERROR. In `--measure` mode the status is `MEASURE <count>`.
 - Baselines are committed in one directory and only shrink. Two shapes: a list (a new entry fails) and counts per key, e.g. per file (a count above its baseline fails). `--measure` keeps only entries still violating and lowers counts to today's; it adds no entry and raises no count. With no baseline present, `--measure` writes the first one. A new exception is a hand edit to the baseline, named in its commit. A PASS names the entries the tree has already fixed, so the shrink gets locked.
 - The script has its own tests, each failure path watched failing before its check existed.
 - One gate target composes the chain and is the only definition of "ready to merge": format check → lint on changed lines → compiler or type check → these checks → tests → the same chain in a clean environment (a container or CI runner with its own home and no developer state).
@@ -127,7 +127,7 @@ ratchet() { local id=$1 b=$BASE/$2.txt cur=$3 new gone note=""; sort -u "$cur" -
     say "$id" MEASURE "$(wc -l < "$b") entries"; return; fi
   [ -f "$b" ] || { say "$id" ERROR "baseline $b missing — cannot tell new from old"; return; }
   new=$(comm -13 "$b" "$cur"); gone=$(comm -23 "$b" "$cur" | wc -l); [ "$gone" -gt 0 ] && note="; $gone fixed — run --measure to lock the shrink"
-  if [ -n "$new" ]; then say "$id" FAIL "new: $(echo $new)"; else say "$id" PASS "$(wc -l < "$cur") baselined, 0 new$note"; fi; }
+  if [ -n "$new" ]; then say "$id" FAIL "new: $(echo $new)${HINT:+ — $HINT}"; else say "$id" PASS "$(wc -l < "$cur") baselined, 0 new$note"; fi; }
 # count ratchet: <id> <baseline name> <file of "<key> <n>" lines> [slack] — FAIL on a new key or n above baseline+slack; measure lowers n, never raises
 ratchet_counts() { local id=$1 b=$BASE/$2.txt cur=$3 slack=${4:-0} over; sort -u "$cur" -o "$cur"
   if [ "$MODE" = --measure ]; then
@@ -135,12 +135,12 @@ ratchet_counts() { local id=$1 b=$BASE/$2.txt cur=$3 slack=${4:-0} over; sort -u
     say "$id" MEASURE "$(awk '{s+=$2} END{print s+0}' "$b") in $(wc -l < "$b") keys"; return; fi
   [ -f "$b" ] || { say "$id" ERROR "baseline $b missing — cannot tell new from old"; return; }
   over=$(awk -v s="$slack" 'FILENAME==ARGV[1]{base[$1]=$2; next} !($1 in base){print $1" (new "$2")"; next} $2>base[$1]+s{print $1" ("base[$1]"->"$2")"}' "$b" "$cur")
-  if [ -n "$over" ]; then say "$id" FAIL "$(echo $over)"; else say "$id" PASS "$(awk '{s+=$2} END{print s+0}' "$cur") in $(wc -l < "$cur") keys, none above baseline"; fi; }
+  if [ -n "$over" ]; then say "$id" FAIL "$(echo $over)${HINT:+ — $HINT}"; else say "$id" PASS "$(awk '{s+=$2} END{print s+0}' "$cur") in $(wc -l < "$cur") keys, none above baseline"; fi; }
 
 src | while read -r f; do n=$(wc -l < "$f"); [ "$n" -gt <ceiling> ] && echo "$f $n"; done > "$T/size"; ratchet_counts size-src ceiling-src "$T/size" <slack>
 all | awk -F/ '{p=""; for(i=1;i<NF;i++){p=p (i>1?"/":"") $i; print p}}' | sort -u | grep -iE '(^|/)([^/]*util[^/]*|helpers|common|misc|shared)$' > "$T/neg"; ratchet negation-dirs negation-dirs "$T/neg"
 src | while read -r f; do [ -e "<test home for $f>" ] || echo "$f"; done > "$T/mirror"; ratchet test-mirror untested-sources "$T/mirror"
-if g "$T/raw" -nE '<primitive call pattern>'; then grep -v '^<facade module>/' "$T/raw" | by_file > "$T/prim"; ratchet_counts facade-<name> facade-<name> "$T/prim"; else say facade-<name> ERROR "grep could not read sources"; fi
+if g "$T/raw" -nE '<primitive call pattern>'; then grep -v '^<facade module>/' "$T/raw" | by_file > "$T/prim"; HINT='<the façade call to write instead>; read <rule path>' ratchet_counts facade-<name> facade-<name> "$T/prim"; else say facade-<name> ERROR "grep could not read sources"; fi
 if g "$T/raw" -nE '<rejected spellings of one concept>'; then by_file < "$T/raw" > "$T/sp"; ratchet_counts spelling-<concept> spelling-<concept> "$T/sp"; else say spelling-<concept> ERROR "grep could not read sources"; fi
 if g "$T/raw" -nE '<top-level function declaration: column 0 is free, an indented one is a method>'; then
   <print "name file" per hit> | awk '{print tolower($1)" "$2}' | grep -vE '^(<excluded names>) ' | sort -u | awk '{f[$1]=f[$1]" "$2; c[$1]++} END{for(n in c) if(c[n]>1) print n":"f[n]}' > "$T/dup"; ratchet dup-functions dup-functions "$T/dup"

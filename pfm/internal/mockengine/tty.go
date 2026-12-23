@@ -26,6 +26,9 @@ const (
 	// keyLeft is the left arrow, which on an empty Claude composer over
 	// running background agents hands the keyboard to the agents panel.
 	keyLeft
+	// keyDown is the down arrow, which moves a dialog's cursor off its
+	// default row.
+	keyDown
 )
 
 type keyEvent struct {
@@ -53,8 +56,13 @@ func (decoder *keyDecoder) feed(input []byte) []keyEvent {
 			index++
 			if final >= 0x40 && final <= 0x7e {
 				decoder.inCSI = false
-				if final == 'D' && decoder.csiParams == 0 {
-					events = append(events, keyEvent{kind: keyLeft})
+				if decoder.csiParams == 0 {
+					switch final {
+					case 'B':
+						events = append(events, keyEvent{kind: keyDown})
+					case 'D':
+						events = append(events, keyEvent{kind: keyLeft})
+					}
 				}
 				continue
 			}

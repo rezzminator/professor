@@ -328,12 +328,13 @@ func CheckAwait(ctx context.Context, chat headless.Chat, runtime *pfmconfig.Runt
 	}
 	if pfmengine.ClaudeTrustDialog(screen) {
 		return fmt.Errorf(
-			"%w: %s is alive in pane %s (%s); open the chat with `pfm chat open %s` and answer the dialog yourself (\"Yes, I trust this folder\" is your decision), or start the chat in a trusted directory; pfm pressed nothing",
+			"%w: %s is alive in pane %s (%s); open the chat with `pfm chat open %s` and answer the dialog yourself (%s is your decision), or start the chat in a trusted directory; pfm pressed nothing",
 			headless.ErrTrustDialog,
 			chat.Name,
 			PaneTarget(chat),
 			socket,
 			cmdparse.Quote(chat.Handle()),
+			pfmengine.ClaudeTrustYesOption,
 		)
 	}
 	return nil

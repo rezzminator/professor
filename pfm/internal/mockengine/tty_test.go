@@ -60,8 +60,14 @@ func TestKeyDecoderSeparatesTextEnterEscapeAndControlKeys(t *testing.T) {
 	if got := decoder.feed([]byte("D")); !reflect.DeepEqual(got, []keyEvent{{kind: keyLeft}}) {
 		t.Fatalf("left arrow = %+v", got)
 	}
+	if got := decoder.feed([]byte("\x1b[B")); !reflect.DeepEqual(got, []keyEvent{{kind: keyDown}}) {
+		t.Fatalf("down arrow = %+v", got)
+	}
 	if got := decoder.feed([]byte("\x1b[1;5Dy")); !reflect.DeepEqual(got, []keyEvent{{kind: keyRune, r: 'y'}}) {
 		t.Fatalf("Ctrl-Left = %+v, want it swallowed", got)
+	}
+	if got := decoder.feed([]byte("\x1b[1;5Bz")); !reflect.DeepEqual(got, []keyEvent{{kind: keyRune, r: 'z'}}) {
+		t.Fatalf("Ctrl-Down = %+v, want it swallowed", got)
 	}
 	// A lone Escape at the end of a read is the key itself.
 	if got := decoder.feed([]byte("\x1b")); !reflect.DeepEqual(got, []keyEvent{{kind: keyEscape}}) {

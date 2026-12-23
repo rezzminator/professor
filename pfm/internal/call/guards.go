@@ -16,7 +16,7 @@ import (
 var (
 	claudeMenuPattern = regexp.MustCompile(`❯[\s\v]*\d+\.[\s\v]`)
 	claudeTrustOption = regexp.MustCompile(
-		`^❯[\s\v]*(?:\d+\.[\s\v]*)?(?:Yes, I trust this folder|No, exit|No, continue without these permissions)[\s\v]*$`,
+		`^❯[\s\v]*(?:\d+\.[\s\v]*)?(?:` + strings.Join(pfmengine.ClaudeTrustOptions(), "|") + `)[\s\v]*$`,
 	)
 	codexMenuPattern = regexp.MustCompile(`›[\s\v]*\d+\.[\s\v]`)
 	numberedOption   = regexp.MustCompile(`^[\s\v]*›?[\s\v]*\d+\.[\s\v]`)

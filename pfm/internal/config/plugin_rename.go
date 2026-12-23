@@ -18,7 +18,7 @@ type PluginRenames struct {
 // PluginRenameMigration plans the installer's rewrite of the machine file at
 // path for renamed plugins: each claude.plugins entry naming a retired name,
 // bare or {name}@{marketplace}, takes its successor's name, or goes when the
-// successor is listed already; each claude.env and claude.settings.env key
+// successor is listed already; each envs, claude.env and claude.settings.env key
 // under a retired prefix takes the successor's prefix, its value kept, or goes
 // when the successor's key is set, which wins. changes names each edit; none
 // leaves content nil. A file that cannot be read or parsed is an error, never
@@ -71,6 +71,14 @@ func PluginRenameMigration(path string, renames PluginRenames) (content []byte, 
 		return out, made, err
 	}); err != nil {
 		return nil, nil, err
+	}
+	if envs := top[KeyEnvs]; len(envs) != 0 && !jsonNull(envs) {
+		edited, made, err := renameEnvObject(envs, renames.EnvPrefixes, KeyEnvs)
+		if err != nil {
+			return nil, nil, fmt.Errorf("config %s: %s: %w", path, KeyEnvs, err)
+		}
+		top[KeyEnvs] = edited
+		changes = append(changes, made...)
 	}
 	if len(changes) == 0 {
 		return nil, nil, nil

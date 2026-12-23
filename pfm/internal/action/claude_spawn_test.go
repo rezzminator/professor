@@ -68,7 +68,7 @@ func TestClaudeSeatRunRetainsCanonicalArgsEnvironmentAndLedgerPolicy(t *testing.
 			t.Setenv("ANTHROPIC_API_KEY", "fixture-inherited-key")
 			t.Setenv("CLAUDE_CONFIG_DIR", "inherited account must not win")
 			// A calling chat's settings env from a config that has since dropped it.
-			t.Setenv("AUTO_EFFORT_CONTROL_JUDGE", "true")
+			t.Setenv("THINKING_HARDER_JUDGE", "true")
 			// The caller presets no shell, so the recipe carries none (a gate's own preset would ride).
 			t.Setenv("CLAUDE_CODE_SHELL", "")
 			if err := os.Unsetenv("CLAUDE_CODE_SHELL"); err != nil {

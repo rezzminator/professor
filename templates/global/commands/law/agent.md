@@ -65,7 +65,7 @@ Run the loop as an `/improve:iterative` lab on the agent, the axes as its metric
 - `visibility.visible-to`: an agent spawned by one caller alone lists that caller, its description opening with the `{CALLER}-ONLY` class.
 - `skills:` preloads a manual the agent must follow without a Skill call; `hooks:` holds an invariant prose kept losing. Both load only when the agent spawns as its registered `subagent_type`, never for a `general-purpose` agent reading the file.
 - `engines.codex.sandbox: workspace-write` where a tools list without a write tool still runs a script that writes (a kit's run directory): Codex compiles such a list read-only. Every key compiles for Codex and OpenCode: `engine-sync codex check .` and `engine-sync opencode doctor .` stay clean for a project agent, `engine-sync doctor --machine` for a machine one.
-- The compaction tools: per the `pcm` agent's new-agent rule.
+- The compaction tools and the effort ask: per the `pcm` agent's new-agent rule; neither needs a line in the body.
 
 ### Body, in order
 
@@ -97,7 +97,7 @@ An agent type registers at session start: an edited file runs in the next sessio
 
 1. Frontmatter: YAML that does not parse; a `name` other than the stem; `model` or `effort` neither set nor inherited through `from:`.
 2. Description: `/law:description` § Approval fails.
-3. Tools: a tool the body calls missing; one listed the body never calls and no design doc names as a guard; a `{CALLER}-ONLY` agent without `visibility.visible-to`; a writing script under a read-only list without `engines.codex.sandbox: workspace-write`.
+3. Tools: a tool the body calls or the `pcm` agent's new-agent rule requires missing; one listed the body never calls that neither that rule nor a design doc, as a guard, names; a `{CALLER}-ONLY` agent without `visibility.visible-to`; a writing script under a read-only list without `engines.codex.sandbox: workspace-write`.
 4. Brief: a field the body reads that no line names; a required field with no missing-field behaviour.
 5. Procedure: steps not numbered; a fan-out, re-read, retry or wait loop without a count.
 6. Budget: a cap without a default; a cut that leaves no NOT READ line.

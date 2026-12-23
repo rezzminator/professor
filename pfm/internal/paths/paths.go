@@ -475,30 +475,30 @@ func CostLedgerDir(env Env, home string) string {
 	return EnvOrFrom(env, EnvCostLedgerDir, filepath.Join(home, ".local", "state", "pfm", "cost-ledger"))
 }
 
-// AutoEffortStateFile is the auto-effort plugin's state file for one session,
-// by the plugin's own rule: EnvAutoEffortStateFile, else
-// EnvFormerAutoEffortStateFile (trimmed, blank is unset; a leading `~/` is
-// home), else state.json under the home's auto-effort state directory; a
-// path inside a retired state tree (the former name's or effort-live-control's)
+// ThinkingHarderStateFile is the thinking-harder plugin's state file for one session,
+// by the plugin's own rule: EnvThinkingHarderStateFile, else
+// EnvFormerThinkingHarderStateFile (trimmed, blank is unset; a leading `~/` is
+// home), else state.json under the home's thinking-harder state directory; a
+// path inside a retired state tree (auto-effort-control's or effort-live-control's)
 // is that default too. The session id, every character outside [A-Za-z0-9_-]
 // made `_` (one per UTF-16 unit, as the plugin's JavaScript counts), goes
 // before the file name's last extension, or after a name without one
 // (sessionLogPath in the plugin's src/log.ts). A path set only through the
 // plugin's own options is not seen.
-func AutoEffortStateFile(env Env, home, sessionID string) (string, error) {
+func ThinkingHarderStateFile(env Env, home, sessionID string) (string, error) {
 	if sessionID == "" {
-		return "", errors.New("auto-effort state file: empty session id")
+		return "", errors.New("thinking-harder state file: empty session id")
 	}
-	file := strings.TrimSpace(env.Get(EnvAutoEffortStateFile))
+	file := strings.TrimSpace(env.Get(EnvThinkingHarderStateFile))
 	if file == "" {
-		file = strings.TrimSpace(env.Get(EnvFormerAutoEffortStateFile))
+		file = strings.TrimSpace(env.Get(EnvFormerThinkingHarderStateFile))
 	}
 	if file == "" {
-		file = "~/.local/state/auto-effort/state.json"
+		file = "~/.local/state/thinking-harder/state.json"
 	}
 	if file == "~" || strings.HasPrefix(file, "~/") {
 		if home == "" {
-			return "", fmt.Errorf("auto-effort state file %s: the home directory is unknown", file)
+			return "", fmt.Errorf("thinking-harder state file %s: the home directory is unknown", file)
 		}
 		file = strings.TrimRight(home, "/") + file[1:]
 	}
@@ -507,9 +507,9 @@ func AutoEffortStateFile(env Env, home, sessionID string) (string, error) {
 	if strings.Contains(clean, "/.local/state/auto-effort-control/") ||
 		strings.Contains(clean, "/.local/state/effort-live-control/") {
 		if home == "" {
-			return "", errors.New("auto-effort state file: the home directory is unknown")
+			return "", errors.New("thinking-harder state file: the home directory is unknown")
 		}
-		file = filepath.Join(home, ".local", "state", "auto-effort", "state.json")
+		file = filepath.Join(home, ".local", "state", "thinking-harder", "state.json")
 	}
 	var safe strings.Builder
 	for _, char := range sessionID {

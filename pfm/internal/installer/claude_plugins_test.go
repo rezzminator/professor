@@ -28,7 +28,7 @@ type testPlugin struct{ Name, Source, ID string }
 var testPlugins = []testPlugin{
 	{Name: "cache-live-control", Source: "rezzminator/professor", ID: "cache-live-control@professor"},
 	{Name: "handoff-compaction", Source: "rezzminator/professor", ID: "handoff-compaction@professor"},
-	{Name: "auto-effort", Source: "rezzminator/professor", ID: "auto-effort@professor"},
+	{Name: "thinking-harder", Source: "rezzminator/professor", ID: "thinking-harder@professor"},
 	{Name: "god-speed", Source: "rezzminator/professor", ID: "god-speed@professor"},
 	{Name: "engine-sync", Source: "rezzminator/professor", ID: "engine-sync@professor"},
 	{Name: "flights", Source: "rezzminator/professor", ID: "flights@professor"},
@@ -38,11 +38,11 @@ var testPlugins = []testPlugin{
 // testRetiredPlugins is the retired lists' claudePlugins these tests install
 // with: invented ids once ours, keyed by their successor's bare name.
 var testRetiredPlugins = map[string][]string{
-	"auto-effort": {
+	"thinking-harder": {
 		"old-effort@old-effort",
 		"old-effort@old-effort-dev",
 		"old-effort@professor",
-		"auto-effort@old-market",
+		"thinking-harder@old-market",
 	},
 	"handoff-compaction": {"old-compact@old-compact", "old-compact@old-compact-dev", "old-compact@professor"},
 }
@@ -266,7 +266,7 @@ func TestClaudePluginCommandDropsTheLoginDefaultSentinel(t *testing.T) {
 func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
-		`"handoff-compaction@professor":true,"auto-effort@professor":true,"god-speed@professor":true,` +
+		`"handoff-compaction@professor":true,"thinking-harder@professor":true,"god-speed@professor":true,` +
 		`"engine-sync@professor":true,"flights@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
 	writeInstalledPlugins(
@@ -367,7 +367,7 @@ func TestEnsureClaudePluginsInstallsTheListedPlugins(t *testing.T) {
 	var out bytes.Buffer
 	inst := pluginEngine(home, binary, first, second, runner, &out, true)
 	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{
-		{ID: "auto-effort"},
+		{ID: "thinking-harder"},
 		{ID: "typesafe@typesafe-ai", Source: "typesafe-ai/skills"},
 		{ID: "clangd-lsp@claude-plugins-official"},
 		{ID: "odd@odd-market", Source: "o/r;x"},
@@ -377,7 +377,7 @@ func TestEnsureClaudePluginsInstallsTheListedPlugins(t *testing.T) {
 	}
 	want := []string{
 		"plugin marketplace add rezzminator/professor",
-		"plugin install auto-effort@professor -y",
+		"plugin install thinking-harder@professor -y",
 		"plugin marketplace add typesafe-ai/skills",
 		"plugin install typesafe@typesafe-ai -y",
 		"plugin marketplace update claude-plugins-official",
@@ -409,7 +409,7 @@ func TestEnsureClaudePluginsUnreadableMarketplaceRecordFailsOnlyItsPlugins(t *te
 	runner := &pluginRunner{}
 	var out bytes.Buffer
 	inst := pluginEngine(home, binary, first, second, runner, &out, true)
-	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: "typesafe@typesafe-ai"}, {ID: "auto-effort"}}
+	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: "typesafe@typesafe-ai"}, {ID: "thinking-harder"}}
 	err := inst.ensureClaudePlugins(context.Background())
 	want := "claude plugin typesafe@typesafe-ai in " + first + ": marketplace record unreadable, state unknown: parse " +
 		known + ": unexpected end of JSON input"
@@ -420,7 +420,7 @@ func TestEnsureClaudePluginsUnreadableMarketplaceRecordFailsOnlyItsPlugins(t *te
 	wantCommands := []string{
 		"plugin marketplace update professor",
 		"plugin marketplace add rezzminator/professor",
-		"plugin install auto-effort@professor -y",
+		"plugin install thinking-harder@professor -y",
 	}
 	if got := pluginArgvs(runner); !reflect.DeepEqual(got, wantCommands) {
 		t.Fatalf("commands\n got %q\nwant %q\n%s", got, wantCommands, out.String())
@@ -440,7 +440,7 @@ func TestEnsureClaudePluginsReportsAPluginItCannotInstall(t *testing.T) {
 	var out bytes.Buffer
 	inst := pluginEngine(home, binary, first, second, runner, &out, true)
 	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{
-		{ID: "typesafe@typesafe-ai"}, {ID: "auto-effort"}, {ID: "installed@gone-market"},
+		{ID: "typesafe@typesafe-ai"}, {ID: "thinking-harder"}, {ID: "installed@gone-market"},
 	}
 	err := inst.ensureClaudePlugins(context.Background())
 	want := "claude plugin typesafe@typesafe-ai in " + first + ": marketplace typesafe-ai is not known to Claude Code" +
@@ -450,7 +450,7 @@ func TestEnsureClaudePluginsReportsAPluginItCannotInstall(t *testing.T) {
 	}
 	wantCommands := []string{
 		"plugin marketplace add rezzminator/professor",
-		"plugin install auto-effort@professor -y",
+		"plugin install thinking-harder@professor -y",
 	}
 	if got := pluginArgvs(runner); !reflect.DeepEqual(got, wantCommands) {
 		t.Fatalf("commands\n got %q\nwant %q\n%s", got, wantCommands, out.String())
@@ -468,7 +468,7 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 	for _, p := range testPlugins {
 		writePluginCheckout(t, root, p.Name)
 	}
-	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: "auto-effort"}}
+	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: "thinking-harder"}}
 	simulateClaude(t, runner)
 	writeFixture(t, filepath.Join(first, "settings.json"), `{"enabledPlugins":{`+
 		`"cache-live-control@cache-live-control":true,"cache-live-control@cache-live-control-dev":true,`+
@@ -489,7 +489,7 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 		"cache-live-control@cache-live-control-dev": true,
 		"swift-lsp@claude-plugins-official":         true,
 		"callmeter@callmeter":                       false,
-		"auto-effort@professor":                     true,
+		"thinking-harder@professor":                 true,
 	}
 	wantConfigs := map[string]any{
 		"cache-live-control@cache-live-control": map[string]any{"options": map[string]any{"keep": float64(1)}},
@@ -504,7 +504,7 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 		)
 	}
 	for _, argv := range pluginArgvs(runner) {
-		if !strings.Contains(argv, "auto-effort") &&
+		if !strings.Contains(argv, "thinking-harder") &&
 			argv != "plugin marketplace add "+ProfessorDevMarketplace(home) {
 			t.Fatalf("a command touched an unlisted plugin: %q", argv)
 		}
@@ -514,7 +514,7 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 func TestEnsureClaudePluginsInstallsWhereEnabledButNotInstalled(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
-		`"handoff-compaction@professor":true,"auto-effort@professor":true,"god-speed@professor":true,` +
+		`"handoff-compaction@professor":true,"thinking-harder@professor":true,"god-speed@professor":true,` +
 		`"engine-sync@professor":true,"flights@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
 	writeFixture(t, filepath.Join(second, "settings.json"), enabled)
@@ -819,11 +819,11 @@ func TestClaudePluginGapsNamesEnabledRetiredPlugins(t *testing.T) {
 		warning   bool
 		successor string
 	}{
-		{"old-effort@old-effort", true, true, "auto-effort"},
-		{"old-effort@old-effort", false, false, "auto-effort"},
-		{"old-effort@professor", true, true, "auto-effort"},
-		{"auto-effort@old-market", true, true, "auto-effort"},
-		{"auto-effort@professor", true, false, "auto-effort"},
+		{"old-effort@old-effort", true, true, "thinking-harder"},
+		{"old-effort@old-effort", false, false, "thinking-harder"},
+		{"old-effort@professor", true, true, "thinking-harder"},
+		{"thinking-harder@old-market", true, true, "thinking-harder"},
+		{"thinking-harder@professor", true, false, "thinking-harder"},
 		{"old-compact@old-compact-dev", true, true, "handoff-compaction"},
 		{"old-compact@old-compact-dev", false, false, "handoff-compaction"},
 		{"handoff-compaction@professor", true, false, "handoff-compaction"},

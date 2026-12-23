@@ -5,6 +5,7 @@ package hookentry
 import (
 	"os"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -13,6 +14,8 @@ func init() {
 	if os.Getenv("PFM_REMOTE_HOST_CHILD") != "1" {
 		return
 	}
+	// This child runs before TestMain, whose jail lifts the product's time limits for a slow machine.
+	clock.SetBoundFloor(clock.TestFloor)
 	runtime, err := config.LoadRuntime(os.Getenv(paths.EnvConfig))
 	if err != nil {
 		panic(err)

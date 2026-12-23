@@ -48,9 +48,9 @@ type Held struct {
 }
 
 // NewHeld returns a Held that opens its Store through OpenContext with options.
-// Its Store keeps the index tables in memory between reads (withRowCache).
+// Its Store keeps the index tables in memory between reads (WithRowCache).
 func NewHeld(options ...OpenOption) *Held {
-	return &Held{options: append(slices.Clip(options), withRowCache())}
+	return &Held{options: append(slices.Clip(options), WithRowCache())}
 }
 
 // Store returns the held Store, opening it on the first call and again when

@@ -44,12 +44,13 @@ func TestLabelKilledCandidatesNeverSpendAFrameSlot(t *testing.T) {
 		}
 	}
 
-	transcripts, _, counts, err := database.DefaultCandidates(ctx)
+	view, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(transcripts) != 1 || transcripts[0].UUID != "real" {
-		t.Fatalf("cached candidates = %#v, want only the real chat", transcripts)
+	counts := view.Hidden.Counts(LiveClaims{})
+	if len(view.Transcripts) != 1 || view.Transcripts[0].UUID != "real" {
+		t.Fatalf("cached candidates = %#v, want only the real chat", view.Transcripts)
 	}
 	if counts.Killed != 2 {
 		t.Fatalf("killed count = %d, want 2", counts.Killed)
@@ -94,12 +95,13 @@ func TestLabelKilledCodexLineageLeavesTheCachedFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, rollouts, counts, err := database.DefaultCandidates(ctx)
+	view, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rollouts) != 1 || rollouts[0].ID != "cx-real" {
-		t.Fatalf("cached rollouts = %#v, want only the real thread", rollouts)
+	counts := view.Hidden.Counts(LiveClaims{})
+	if len(view.Rollouts) != 1 || view.Rollouts[0].ID != "cx-real" {
+		t.Fatalf("cached rollouts = %#v, want only the real thread", view.Rollouts)
 	}
 	if counts.Killed != 1 {
 		t.Fatalf("killed count = %d, want 1", counts.Killed)

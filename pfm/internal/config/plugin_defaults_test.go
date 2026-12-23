@@ -22,13 +22,13 @@ func TestDefaultPluginsAddition(t *testing.T) {
 	}{
 		{
 			name:  "explicit list lacks the name",
-			file:  `{"version":2,"claude":{"cache1h":true,"plugins":["auto-effort",{"id":"x@m","source":"o/r"}]}}`,
-			offer: []string{"god-speed", "auto-effort"}, added: []string{"god-speed"},
+			file:  `{"version":2,"claude":{"cache1h":true,"plugins":["thinking-harder",{"id":"x@m","source":"o/r"}]}}`,
+			offer: []string{"god-speed", "thinking-harder"}, added: []string{"god-speed"},
 			want: `{
   "claude": {
     "cache1h": true,
     "plugins": [
-      "auto-effort",
+      "thinking-harder",
       {
         "id": "x@m",
         "source": "o/r"

@@ -4,7 +4,7 @@ description: Updates permanent docs per handoff — for a doc change over three 
 model: sonnet
 effort: medium
 effortControl: on
-tools: Read, Write, Edit, Bash, Glob, Grep, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__auto-effort__effort_up, mcp__auto-effort__effort_down, mcp__auto-effort__effort_auto
+tools: Read, Write, Edit, Bash, Glob, Grep, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask, mcp__thinking-harder__effort_up, mcp__thinking-harder__effort_down, mcp__thinking-harder__effort_auto
 ---
 
 # Documenter — Documentation Source of Truth

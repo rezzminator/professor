@@ -1,11 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"context"
-	"errors"
-	"fmt"
 	"slices"
-	"strings"
+
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/naming"
 )
 
 // CachedCounts separates explicit kills from rows omitted because
@@ -27,161 +28,148 @@ type LiveClaims struct {
 	Rollouts map[string]struct{}
 }
 
-// DefaultCandidates reads only the rows capable of appearing in the default
-// view: every resumable Claude chat and Codex conversation that is not
-// killed, empty or background, and the killed and suppressed totals of the
-// rest with no chat claimed live (DefaultCounts). SQL applies the same kill
-// and empty/background predicates as compose, so the hidden rows are never
-// decoded.
-func (s *Store) DefaultCandidates(ctx context.Context) ([]Transcript, []Rollout, CachedCounts, error) {
-	// One refill for all three reads below: they run back to back on the
-	// same connection, and re-reading the shared store between them could only
-	// make the frame disagree with itself.
-	if err := s.syncEffectiveKilled(ctx); err != nil {
-		return nil, nil, CachedCounts{}, err
-	}
-	transcripts, err := s.defaultTranscripts(ctx)
-	if err != nil {
-		return nil, nil, CachedCounts{}, err
-	}
-	rollouts, err := s.defaultRollouts(ctx)
-	if err != nil {
-		return nil, nil, CachedCounts{}, err
-	}
-	counts, err := s.DefaultCounts(ctx, LiveClaims{})
-	if err != nil {
-		return nil, nil, CachedCounts{}, err
-	}
-	return transcripts, rollouts, counts, nil
+// HiddenChats is every chat DefaultCandidates left out of the default view,
+// each by the ids a live row can claim it under.
+type HiddenChats []hiddenChat
+
+type hiddenChat struct {
+	engine pfmengine.ID
+	root   string
+	// members holds a Codex lineage's thread ids, nil for a Claude chat.
+	members []string
+	killed  bool
 }
 
-func (s *Store) defaultTranscripts(ctx context.Context) (transcripts []Transcript, returnErr error) {
-	rows, err := s.logged().QueryContext(ctx, `
-SELECT `+transcriptColumns+`
-FROM transcripts AS t
-LEFT JOIN `+effectiveKilled+` AS h ON h.uuid=t.uuid
-WHERE t.is_bg=0 AND t.size>0 AND t.prompt_count>0 AND h.uuid IS NULL
-  AND NOT `+labelKilledSQL+`
-  AND NOT `+transcriptSupersededSQL+`
-ORDER BY CASE WHEN t.activity_ns>0 THEN t.activity_ns ELSE t.mtime_ns END DESC, t.uuid`)
-	if err != nil {
-		return nil, fmt.Errorf("query cached transcript candidates: %w", err)
-	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close cached transcript rows: %w", err))
-		}
-	}()
-	for rows.Next() {
-		transcript, err := scanTranscript(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scan cached transcript: %w", err)
-		}
-		transcripts = append(transcripts, transcript)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate cached transcripts: %w", err)
-	}
-	return s.clearNames(ctx, transcripts), nil
-}
-
-func (s *Store) defaultRollouts(ctx context.Context) ([]Rollout, error) {
-	lineages, killedByID, cxNames, err := s.codexLineageRows(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rollouts := make([]Rollout, 0, len(lineages))
-	for index := range lineages {
-		lineage := &lineages[index]
-		if codexLineageKilled(*lineage, killedByID) ||
-			codexLineageLabelKilled(*lineage, cxNames) ||
-			codexLineageSuppressed(*lineage) {
+// Counts totals the hidden chats, killed apart from empty or background,
+// leaving out every chat claims names: compose counts a live row itself.
+func (hidden HiddenChats) Counts(claims LiveClaims) CachedCounts {
+	var counts CachedCounts
+	for index := range hidden {
+		chat := &hidden[index]
+		if chat.claimed(claims) {
 			continue
 		}
-		rollouts = append(rollouts, lineage.Newest)
+		if chat.killed {
+			counts.Killed++
+		} else {
+			counts.Suppressed++
+		}
 	}
-	return rollouts, nil
+	return counts
 }
 
-// codexLineageClaimed reports whether a live chat shows any thread of lineage.
-func codexLineageClaimed(lineage CodexLineage, claimed map[string]struct{}) bool {
-	if _, live := claimed[lineage.RootID]; live {
+func (chat *hiddenChat) claimed(claims LiveClaims) bool {
+	claimed := claims.Transcripts
+	if chat.engine == pfmengine.Codex {
+		claimed = claims.Rollouts
+	}
+	if len(claimed) == 0 {
+		return false
+	}
+	if _, live := claimed[chat.root]; live {
 		return true
 	}
-	for _, member := range lineage.MemberIDs {
-		if _, live := claimed[member]; live {
-			return true
+	return slices.ContainsFunc(chat.members, func(member string) bool {
+		_, live := claimed[member]
+		return live
+	})
+}
+
+// DefaultView is what DefaultCandidates reads: the default view's resumable
+// chats newest first, the chats it hides, and the kills both were judged by.
+type DefaultView struct {
+	Transcripts []Transcript
+	Rollouts    []Rollout
+	Hidden      HiddenChats
+	Killed      []Killed
+}
+
+// DefaultCandidates reads the rows capable of appearing in the default view:
+// every resumable Claude chat and Codex conversation that is not killed, empty
+// or background, by the predicates compose applies. The kills are read once,
+// so the frame cannot disagree with itself.
+func (s *Store) DefaultCandidates(ctx context.Context) (DefaultView, error) {
+	killed, err := s.KilledChats(ctx)
+	if err != nil {
+		return DefaultView{}, err
+	}
+	view := DefaultView{Killed: killed}
+	if err := s.defaultTranscripts(ctx, &view); err != nil {
+		return DefaultView{}, err
+	}
+	if err := s.defaultRollouts(ctx, &view); err != nil {
+		return DefaultView{}, err
+	}
+	return view, nil
+}
+
+// defaultTranscripts sorts the Claude chats into view. A label-killed chat is
+// hidden as killed, never as suppressed, as compose's countOmitted tests
+// row.Killed first: killed is dead, empty or not. A superseded segment is no
+// chat of its own and counts nowhere.
+func (s *Store) defaultTranscripts(ctx context.Context, view *DefaultView) error {
+	transcripts, err := s.Transcripts(ctx)
+	if err != nil {
+		return err
+	}
+	killed := make(map[string]struct{}, len(view.Killed))
+	for index := range view.Killed {
+		killed[view.Killed[index].ID] = struct{}{}
+	}
+	for index := range transcripts {
+		transcript := &transcripts[index]
+		if transcript.Superseded {
+			continue
+		}
+		_, dead := killed[transcript.UUID]
+		dead = dead || naming.LabelKilled(transcript.Label())
+		if dead || transcript.IsBG || transcript.Size <= 0 || transcript.PromptCount <= 0 {
+			view.Hidden = append(view.Hidden, hiddenChat{engine: pfmengine.Claude, root: transcript.UUID, killed: dead})
+			continue
+		}
+		view.Transcripts = append(view.Transcripts, *transcript)
+	}
+	slices.SortFunc(view.Transcripts, func(left, right Transcript) int {
+		return cmp.Or(
+			cmp.Compare(right.EffectiveActivityNS(), left.EffectiveActivityNS()),
+			cmp.Compare(left.UUID, right.UUID),
+		)
+	})
+	return nil
+}
+
+func (s *Store) defaultRollouts(ctx context.Context, view *DefaultView) error {
+	lineages, _, err := s.codexLineages(ctx)
+	if err != nil {
+		return err
+	}
+	cxNames, err := s.CxNames(ctx)
+	if err != nil {
+		return err
+	}
+	// Anything but a derived engine.Claude counts. An engine derives empty when neither
+	// index table claims the id, and an empty engine means "killed whatever the
+	// engine" everywhere else in the tree (compose.go:665) — a kill must not
+	// quietly lapse because the row that named its engine was pruned.
+	killedByID := make(map[string]Killed, len(view.Killed))
+	for _, killed := range view.Killed {
+		if killed.Engine != pfmengine.Claude {
+			killedByID[killed.ID] = killed
 		}
 	}
-	return false
-}
-
-// transcriptClaimedSQL is the predicate "t.uuid is claimed" with its
-// arguments, false outright when nothing is.
-func transcriptClaimedSQL(claimed map[string]struct{}) (string, []any) {
-	if len(claimed) == 0 {
-		return "0", nil
-	}
-	ids := make([]string, 0, len(claimed))
-	for id := range claimed {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	args := make([]any, len(ids))
-	for index, id := range ids {
-		args[index] = id
-	}
-	return "t.uuid IN (?" + strings.Repeat(",?", len(ids)-1) + ")", args
-}
-
-// DefaultCounts counts the Claude and Codex chats the default view hides,
-// killed apart from empty or background, leaving out every chat claims names:
-// compose counts a live row itself.
-func (s *Store) DefaultCounts(ctx context.Context, claims LiveClaims) (CachedCounts, error) {
-	var counts CachedCounts
-	claimedSQL, claimedArgs := transcriptClaimedSQL(claims.Transcripts)
-	// A label-killed row counts as HIDDEN, not suppressed, and never as
-	// eligible — compose's countOmitted tests row.Killed first for the same
-	// reason: killed is dead, empty or not. A claimed row counts nowhere:
-	// compose counts the live row that claims it.
-	err := s.logged().QueryRowContext(ctx, `
-SELECT
-  COALESCE(SUM(CASE
-    WHEN `+transcriptSupersededSQL+` THEN 0
-    WHEN h.uuid IS NOT NULL OR `+labelKilledSQL+`
-    THEN 1 ELSE 0 END), 0),
-  COALESCE(SUM(CASE
-    WHEN h.uuid IS NULL AND NOT `+labelKilledSQL+` AND NOT `+transcriptSupersededSQL+`
-      AND (t.is_bg!=0 OR t.size<=0 OR t.prompt_count<=0)
-    THEN 1 ELSE 0 END), 0)
-FROM transcripts AS t
-LEFT JOIN `+effectiveKilled+` AS h ON h.uuid=t.uuid
-WHERE NOT `+claimedSQL,
-		claimedArgs...,
-	).Scan(&counts.Killed, &counts.Suppressed)
-	if err != nil {
-		return CachedCounts{}, fmt.Errorf("count cached transcripts: %w", err)
-	}
-	lineages, killedByID, cxNames, err := s.codexLineageRows(ctx)
-	if err != nil {
-		return CachedCounts{}, err
-	}
-	var codexKilled, codexSuppressed int
 	for index := range lineages {
 		lineage := &lineages[index]
-		if codexLineageClaimed(*lineage, claims.Rollouts) {
+		dead := codexLineageKilled(*lineage, killedByID) || codexLineageLabelKilled(*lineage, cxNames)
+		if dead || codexLineageSuppressed(*lineage) {
+			view.Hidden = append(view.Hidden, hiddenChat{
+				engine: pfmengine.Codex, root: lineage.RootID, members: lineage.MemberIDs, killed: dead,
+			})
 			continue
 		}
-		if codexLineageKilled(*lineage, killedByID) ||
-			codexLineageLabelKilled(*lineage, cxNames) {
-			codexKilled++
-			continue
-		}
-		if codexLineageSuppressed(*lineage) {
-			codexSuppressed++
-		}
+		view.Rollouts = append(view.Rollouts, lineage.Newest)
 	}
-	counts.Killed += codexKilled
-	counts.Suppressed += codexSuppressed
-	return counts, nil
+	slices.SortFunc(view.Rollouts, func(left, right Rollout) int {
+		return cmp.Or(cmp.Compare(right.MTimeNS, left.MTimeNS), cmp.Compare(left.LineageRoot, right.LineageRoot))
+	})
+	return nil
 }

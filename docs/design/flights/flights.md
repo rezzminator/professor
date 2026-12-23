@@ -156,7 +156,7 @@ In the build/land lifecycle:
 ## Waiting
 
 - **Agents** are waited on by ending the turn; the lander's one child is `gitter`.
-- **Commands** that can run long, in `flights:lander`, `flights:foreman` and `flights:foreman-sonnet`, go to the background as `rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc` and are awaited with the plugin's `wait-4-min` tool: at most 4 minutes a call, then each log's exit code and last lines, or `RUNNING`. Claude Code moves a sub-agent's Bash call to the background at 180 s, a plugin's tool it lets run, and 4 minutes stay inside the 5-minute prompt cache. Why it matters: over 239 past landings the requests that followed one wait of 290 s or more cost $77, against $9 in slices under 300 s. Without the tool the wait is a Bash loop of 170 s.
+- **Commands** that can run long, in `flights:lander`, `flights:foreman` and `flights:foreman-sonnet`, go to the background as `rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc`, `{log}` a name no earlier run used, and are awaited with the plugin's `wait-4-min` tool: at most 4 minutes a call, then each log's exit code and last lines, or `RUNNING`. Claude Code moves a sub-agent's Bash call to the background at 180 s, a plugin's tool it lets run, and 4 minutes stay inside the 5-minute prompt cache. Why it matters: over 239 past landings the requests that followed one wait of 290 s or more cost $77, against $9 in slices under 300 s. Without the tool the wait is a Bash loop of 170 s.
 - **A lander message that opens with none of `PASS`, `FIXED`, `FAIL`, `REVIEWED` or `BLOCKED` is a stall, never a return.** The main chat reads which children finished with `pfm transcript agents {session}` and resumes that lander by `SendMessage` at once. Why: in an adopter's landing on 2026-11-16 a lander ended its turn waiting for agents that had already returned and sat idle 297.5 minutes.
 - **Never end a turn while your own command runs.** An agent woken by its own finished background command can have its final notice delivered to the main chat instead of its parent.
 
@@ -172,14 +172,14 @@ In the build/land lifecycle:
 
 ## Effort buttons
 
-The `auto-effort` plugin gives an agent whose frontmatter carries `effortControl` three tools, `effort_up`, `effort_down` and `effort_auto` (`mcp__auto-effort__…`), and steers its effort while it works (`plugins/auto-effort/README.md`). `effortControl: on` takes the plugin's default band, floor medium and ceiling xhigh. The two foremen take a narrower band, below.
+The `thinking-harder` plugin gives an agent whose frontmatter carries `effortControl` three tools, `effort_up`, `effort_down` and `effort_auto` (`mcp__thinking-harder__…`), and steers its effort while it works (`plugins/thinking-harder/README.md`). `effortControl: on` takes the plugin's default band, floor medium and ceiling xhigh. The two foremen take a narrower band, below.
 
 | Agent | `effortControl` |
 | --- | --- |
 | `flights:foreman`, `flights:foreman-sonnet` | floor medium, ceiling high; both start at medium |
 | `documenter` | `on` |
 
-`pcm` does not carry `effortControl`. `flights:lander` carries no `effortControl` and no buttons. Every steered agent but the two foremen lists the three tools in its own `tools:` line under the `mcp__auto-effort__` prefix; the two foremen carry no effort buttons and a `tools:` line without them. The plugin steers a foreman: one step up at a failing test run, home at the next green ([flights-foreman.md](flights-foreman.md#effort)).
+`pcm` does not carry `effortControl`. `flights:lander` carries no `effortControl` and no buttons. Every steered agent but the two foremen lists the three tools in its own `tools:` line under the `mcp__thinking-harder__` prefix; the two foremen carry no effort buttons and a `tools:` line without them. The plugin steers a foreman: one step up at a failing test run, home at the next green ([flights-foreman.md](flights-foreman.md#effort)).
 
 ## Decisions
 

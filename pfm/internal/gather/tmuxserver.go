@@ -22,7 +22,8 @@ const (
 	ServerUnknown ServerState = iota
 	// ServerAlive is a server that answered, with or without panes.
 	ServerAlive
-	// ServerDead is tmux's own word that nothing listens on the socket.
+	// ServerDead is the kernel's or tmux's own word that nothing listens on
+	// the socket.
 	ServerDead
 	// ServerUnresponsive is a server that did not answer within ProbeTimeout:
 	// stopped or wedged, it may still hold a live chat, so it is never dead.
@@ -48,8 +49,12 @@ func (state ServerState) String() string {
 // an empty server is alive with no panes; a server past the bound answers
 // ServerUnresponsive and an error wrapping ErrServerUnresponsive — never "not
 // here"; any other failure, an unreadable answer included, is ServerUnknown
-// and its error. binary "" is the registered tmux.
+// and its error. A socket nothing listens on (tmux.NothingListens) is
+// ServerDead with no tmux process started. binary "" is the registered tmux.
 func ProbeServer(ctx context.Context, binary, socketPath string) (ServerState, []ProbePane, error) {
+	if pfmtmux.NothingListens(ctx, socketPath) {
+		return ServerDead, nil, nil
+	}
 	probeCtx, cancel := ProbeContext(ctx)
 	defer cancel()
 	output, err := pfmtmux.Exec(probeCtx, binary, socketPath, "list-panes", "-a", "-F", paneFormat).Output()
@@ -89,6 +94,9 @@ func ProbePanes(ctx context.Context, binary, socketPath string) ([]ProbePane, er
 // read's error, never a hang of its caller. A failure reads as every probe's
 // does (tmuxReadFailure).
 func TmuxRead(ctx context.Context, socketPath string, arguments ...string) (string, error) {
+	if pfmtmux.NothingListens(ctx, socketPath) {
+		return "", fmt.Errorf("tmux %s: %w: %s", strings.Join(arguments, " "), ErrServerGone, socketPath)
+	}
 	probeCtx, cancel := ProbeContext(ctx)
 	defer cancel()
 	output, err := pfmtmux.ExecWithin(probeCtx, ProbeTimeout, "", socketPath, arguments...).Output()
@@ -159,4 +167,15 @@ func classifyProbe(ctx, probeCtx context.Context, err error, socket string) (Ser
 	default:
 		return ServerUnknown, fmt.Errorf("probe tmux server %s: %w", socket, withStderr(err))
 	}
+}
+
+// withStderr carries the reason tmux wrote to stderr into the error text,
+// which an ExitError alone renders as a bare "exit status 1".
+func withStderr(err error) error {
+	if stderr, ok := pfmtmux.ExitStderr(err); ok {
+		if reason := strings.TrimSpace(string(stderr)); reason != "" {
+			return fmt.Errorf("%w: %s", err, reason)
+		}
+	}
+	return err
 }

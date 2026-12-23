@@ -59,9 +59,9 @@ stdout carries one line per check and nothing else. Grammar: `^(ok|WARN|FAIL) [a
 Exit 0 once it ran, whatever the statuses. Exit 2 when the doctor itself broke (usage, internal error), the cause on stderr.
 
 ```
-ok log-dir: ~/.local/state/pfm/plugin-logs/auto-effort writable
+ok log-dir: ~/.local/state/pfm/plugin-logs/thinking-harder writable
 WARN errors: 3 state-keeper-failed rows since 2026-11-30T12:00:00Z, last 2026-12-01T10:56:11Z: no pid within 2 s — fix: lower host load; see warnings.jsonl
-FAIL lock: ~/.local/state/pfm/plugin-logs/auto-effort/.lock held by dead pid 4242 since 2026-12-01T10:51:43Z — fix: rm ~/.local/state/pfm/plugin-logs/auto-effort/.lock
+FAIL lock: ~/.local/state/pfm/plugin-logs/thinking-harder/.lock held by dead pid 4242 since 2026-12-01T10:51:43Z — fix: rm ~/.local/state/pfm/plugin-logs/thinking-harder/.lock
 ```
 
 ## Base checks

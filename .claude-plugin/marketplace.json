@@ -49,12 +49,25 @@
       "name": "auto-effort",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/rezzminator/auto-effort.git",
+        "url": "https://github.com/rezzminator/thinking-harder.git",
         "path": "./plugins/auto-effort",
         "ref": "main"
       },
+      "description": "Renamed thinking-harder: this entry only moves an install of auto-effort to thinking-harder@professor at the next session start, then removes itself.",
+      "homepage": "https://github.com/rezzminator/thinking-harder",
+      "license": "MIT",
+      "keywords": ["claude-code", "effort", "professor"]
+    },
+    {
+      "name": "thinking-harder",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/rezzminator/thinking-harder.git",
+        "path": "./plugins/thinking-harder",
+        "ref": "main"
+      },
       "description": "Tune reasoning levels — automatic main-chat tuning; set_effort, effort_up, effort_down and effort_auto choices; /effort pins; [effort: low|medium|high|xhigh|max] sub-agent launches with bounded failure escalation.",
-      "homepage": "https://github.com/rezzminator/auto-effort",
+      "homepage": "https://github.com/rezzminator/thinking-harder",
       "license": "MIT",
       "keywords": ["claude-code", "claude-code-plugin", "effort", "reasoning-effort", "thinking", "function-hooks", "claude-mods", "token-cost", "prompt-cache", "professor"]
     },

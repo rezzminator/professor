@@ -53,6 +53,12 @@ func TestOfferDefaultPlugins(t *testing.T) {
 	recordAll := `["` + strings.Join(sorted, `","`) + `"]` + "\n"
 	withoutDropped := slices.DeleteFunc(slices.Clone(sorted), func(name string) bool { return name == dropped })
 	recordRest := `["` + strings.Join(withoutDropped, `","`) + `"]` + "\n"
+	// A default offered and removed under its former name stays out under the new one.
+	listedWithoutRenamed := strings.Replace(listed, `"thinking-harder",`, "", 1)
+	recordFormer := strings.Replace(recordAll, `"thinking-harder"`, `"auto-effort"`, 1)
+	if listedWithoutRenamed == listed || recordFormer == recordAll {
+		t.Fatalf("DefaultClaudePlugins = %v, want thinking-harder among them", defaults)
+	}
 	addRow := "  change  add new default plugins in {config} (original kept as {backup}): claude.plugins: added " +
 		dropped + ", new defaults this host was never offered; to opt out, remove a name from claude.plugins: " +
 		"it is not added again\n"
@@ -81,6 +87,10 @@ func TestOfferDefaultPlugins(t *testing.T) {
 		{
 			name: "offered and removed", file: listed, record: recordAll, wantFile: listed, wantRecord: recordAll,
 			wantPlan: kept,
+		},
+		{
+			name: "removed under its former name", file: listedWithoutRenamed, record: recordFormer,
+			wantFile: listedWithoutRenamed, wantRecord: recordFormer, wantPlan: kept,
 		},
 		{
 			name: "new since the record", file: listed, record: recordRest, wantFile: added, wantRecord: recordAll,
@@ -116,7 +126,10 @@ func TestOfferDefaultPlugins(t *testing.T) {
 				Home: home, MCPConfigPath: config, Stdout: &out, ClaudePlugins: plan,
 				retired: &retired.Lists{
 					ClaudePluginsRemoved: tc.removed,
-					ClaudePlugins:        map[string][]string{"handoff-compaction": {"forward-compaction@professor"}},
+					ClaudePlugins: map[string][]string{
+						"handoff-compaction": {"forward-compaction@professor"},
+						"thinking-harder":    {"auto-effort@professor"},
+					},
 				},
 			}, apply: !tc.check, stamp: "20261215-120000"}
 			if err := inst.offerDefaultPlugins(); err != nil {

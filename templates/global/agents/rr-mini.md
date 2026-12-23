@@ -1,7 +1,7 @@
 ---
 name: rr-mini
 description: 'Reads answers from named sources — the caller knows the docs site or page (docs.claude.com), repo file URL or spec section; "what do the X docs say about Y", "read Z from this page". Pass numbered questions and each Source. Returns each answer with verbatim quotes and URLs. Not for an unknown area → rr.'
-tools: WebFetch, WebSearch, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_web, mcp__plugin_harvester_harvester__search_literature, Grep, Read
+tools: WebFetch, WebSearch, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_web, mcp__plugin_harvester_harvester__search_literature, Grep, Read, mcp__thinking-harder__effort_ask
 model: haiku
 effort: high
 ---

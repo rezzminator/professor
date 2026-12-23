@@ -1,5 +1,8 @@
 // Shared Node primitives for script fixtures; each suite owns its setup and cleanup.
 import { test as nodeTest } from "node:test";
+import { mkdtempSync as mkdtempScratch, rmSync as rmScratch } from "node:fs";
+import { tmpdir as scratchRoot } from "node:os";
+import { join as joinScratch } from "node:path";
 export { before, after } from "node:test";
 export { default as assert } from "node:assert/strict";
 export { execFileSync, spawnSync } from "node:child_process";
@@ -7,6 +10,12 @@ export { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 export { tmpdir } from "node:os";
 export { dirname, join } from "node:path";
 export { fileURLToPath } from "node:url";
+
+// No suite, and no binary it starts, writes into the operator's plugin logs: every child inherits a
+// PLUGIN_LOG_DIR removed on exit.
+const pluginLogs = mkdtempScratch(joinScratch(scratchRoot(), "node-test-logs-"));
+process.env.PLUGIN_LOG_DIR = pluginLogs;
+process.on("exit", () => rmScratch(pluginLogs, { recursive: true, force: true }));
 
 // NODE_TEST_SHARD="{i}/{n}" (dev.sh node_test_suite under NODE_TEST_SHARDS) registers every n-th
 // top-level test, the i-th first, so n processes together run each test once; unset registers all.

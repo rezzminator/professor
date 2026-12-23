@@ -3,7 +3,7 @@ name: gitter
 description: 'The only agent that writes git on this machine — delegate every commit, merge, pull, push, branch, tag, whole-repo stash, staging change, config write, and worktree add or remove outside the main chat''s own worktree.sh. Pass the repo path, the phase or the exact change, and the check that passed. A repo with its own gitter.md runs by that manual. Returns the verified refs and the status after.'
 model: sonnet
 effort: medium
-tools: Read, Bash, Glob, Grep, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
+tools: Read, Bash, Glob, Grep, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 engines:
   codex:
     sandbox: inherit

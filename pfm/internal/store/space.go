@@ -30,7 +30,7 @@ func (s *Store) ChatSpaces(ctx context.Context) (map[string]string, error) {
 	if len(records) == 0 {
 		return spaces, nil
 	}
-	rollouts, err := s.Rollouts(ctx)
+	_, roots, err := s.codexLineages(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read rollouts for chat spaces: %w", err)
 	}
@@ -56,7 +56,6 @@ func (s *Store) ChatSpaces(ctx context.Context) (map[string]string, error) {
 		transcript, found := byUUID[id]
 		return transcript, found, nil
 	}
-	_, roots := ResolveCodexLineages(rollouts)
 	lineages := make(map[string][]string)
 	for id, root := range roots {
 		lineages[root] = append(lineages[root], id)

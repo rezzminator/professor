@@ -18,7 +18,7 @@ The lander takes one worktree's whole change after every foreman on it has retur
 
 ## The shape
 
-`flights:lander` is Sonnet, effort medium. It spawns no reader: the reading is the `review` tool's, which puts one question at a time to Haiku (`$.model.complete`, no tools), so the lander's context never holds a pack of code or a raw answer. Its one child is `gitter`. Without the tool (Claude Code's function hooks off, or `REVIEW FAILED`) it reads the change itself, production code first, and writes the report in the same form.
+`flights:lander` is Sonnet, effort medium. It spawns no reader: the reading is the `review` tool's, which asks Haiku one question per call (`$.model.complete`, no tools), so the lander's context holds what stands, and the production code itself only of a small change, never a pack or a raw answer. Its one child is `gitter`. Without the tool (Claude Code's function hooks off, or `REVIEW FAILED`) it reads the change itself, production code first, and writes the report in the same form.
 
 - **Why a plugin tool and not agents:** a lander that spawned its readers got one wake per finished reader and paid about 150 output tokens per spawn, and each agent started on 13,000 to 21,000 tokens of context it never used.
 - **Why Sonnet:** over 225 past Opus landings ($956) the review was 41% of the price and everything after it 58%; the same rest on Sonnet costs 24%.
@@ -69,7 +69,7 @@ Each HIGH, MEDIUM and OPEN is read at its code in one or two calls; a LOW is tak
 
 ## The waits
 
-Commands that can run long go to the background as `rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc` (the `rm` because a log path used twice would otherwise answer with the first run's exit code) and are awaited with the plugin's `wait-4-min` tool: at most 4 minutes a call, then each log's exit code and last lines, or `RUNNING`. Claude Code moves a sub-agent's Bash call to the background at 180 s, a plugin's tool it lets run; 4 minutes stay inside the 5-minute prompt cache. Why it matters: over 239 past landings the requests that followed one wait of 290 s or more cost $77 against $9 in slices under 300 s, and in one landing on a loaded host 14 of 32 requests were 170-second Bash waits, 28% of its price. Without the tool the wait is the Bash loop of 170 s.
+Commands that can run long go to the background as `rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc`, `{log}` a name no earlier run used (the `rm` because a log path used twice would otherwise answer with the first run's exit code; the new name because a wait can start before the `rm` has run) and are awaited with the plugin's `wait-4-min` tool: at most 4 minutes a call, then each log's exit code and last lines, or `RUNNING`. Claude Code moves a sub-agent's Bash call to the background at 180 s, a plugin's tool it lets run; 4 minutes stay inside the 5-minute prompt cache. Why it matters: over 239 past landings the requests that followed one wait of 290 s or more cost $77 against $9 in slices under 300 s, and in one landing on a loaded host 14 of 32 requests were 170-second Bash waits, 28% of its price. Without the tool the wait is the Bash loop of 170 s.
 
 ## The return
 
@@ -116,5 +116,5 @@ The older ledger is [flights-lander-bench.md](flights-lander-bench.md).
 
 ## Declaration
 
-- `plugins/flights/plugins/flights/agents/lander.md`: sonnet, effort medium, no `effortControl`; `tools:` Read, Write, Edit, Bash, Agent (gitter), `mcp__flights__review`, `mcp__flights__wait-4-min`, the two handoff-compaction tools.
+- `plugins/flights/plugins/flights/agents/lander.md`: sonnet, effort medium, no `effortControl`; `tools:` Read, Write, Edit, Bash, Agent (gitter), `mcp__flights__review`, `mcp__flights__wait-4-min`, the two handoff-compaction tools, `mcp__thinking-harder__effort_ask`.
 - Kits: `skills/review/`, `skills/wait-4-min/`; tools: `hooks/review.ts`, `hooks/wait-4-min.ts`, sharing `hooks/ask.ts`.

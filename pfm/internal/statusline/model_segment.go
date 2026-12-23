@@ -20,7 +20,7 @@ import (
 // then the effort joined by a muted "·". Missing effort remains explicitly
 // unknown. Without words a level with a bar is the bar alone: the same level in
 // fewer cells.
-func modelSegment(data input, state autoEffortState, words bool) string {
+func modelSegment(data input, state thinkingHarderState, words bool) string {
 	return cModel + modelglyph.Symbol(
 		data.Model.DisplayName,
 	) + " " + data.Model.DisplayName + reset + switchSuffix(data) + effortSuffix(
@@ -37,12 +37,12 @@ func switchSuffix(data input) string {
 	return cMuted + " →" + reset + cModel + " " + data.switchTo + reset
 }
 
-// effortSuffix shows the level the request goes at. auto-effort
+// effortSuffix shows the level the request goes at. thinking-harder
 // rewrites each request's effort, so while its live keeper holds a level, that
 // level shows, marked "requested" whatever the mode. Off, no level, no file or
 // no live keeper reads as if the plugin were not installed: the payload's level
 // alone. Only a state file that cannot be trusted adds a word, ERR.
-func effortSuffix(data input, state autoEffortState, words bool) string {
+func effortSuffix(data input, state thinkingHarderState, words bool) string {
 	joint := cMuted + "·" + reset
 	plain := modelglyph.EffortLabel(data.Effort.Level)
 	if plain == "" {
@@ -80,41 +80,41 @@ func paintedEffort(level, ambient string, words bool) string {
 	return effortBarColors[name] + bar + reset + ambient + " " + name
 }
 
-// autoEffortModes lists the state file's modes.
-var autoEffortModes = map[string]bool{
+// thinkingHarderModes lists the state file's modes.
+var thinkingHarderModes = map[string]bool{
 	"auto": true, "model": true, "pin": true, "off": true,
 }
 
-// autoEffortStateVersion is the state file's `version` this reader knows.
-const autoEffortStateVersion = 3
+// thinkingHarderStateVersion is the state file's `version` this reader knows.
+const thinkingHarderStateVersion = 4
 
-// autoEffortStateMaxBytes caps a read: the file is one short JSON line.
-const autoEffortStateMaxBytes = 64 << 10
+// thinkingHarderStateMaxBytes caps a read: the file is one short JSON line.
+const thinkingHarderStateMaxBytes = 64 << 10
 
-// autoEffortState is what the session's auto-effort state file says: found
+// thinkingHarderState is what the session's thinking-harder state file says: found
 // with a valid mode and level ("" for null), or err for a file that exists or
 // could not be looked for and cannot be read or says nothing valid. No file and
 // a valid line no live keeper vouches for are both the zero state: no plugin.
-type autoEffortState struct {
+type thinkingHarderState struct {
 	found       bool
 	mode, level string
 	err         error
 }
 
-// sessionAutoEffort reads the auto-effort state file of the payload's session.
+// sessionThinkingHarder reads the thinking-harder state file of the payload's session.
 // No session id names no file: the absent state. Every failure goes to warn,
 // one line naming the path and the cause.
-func sessionAutoEffort(runtime Runtime, data input) autoEffortState {
+func sessionThinkingHarder(runtime Runtime, data input) thinkingHarderState {
 	sessionID := sessionIDOf(data.SessionID, data.TranscriptPath)
 	if sessionID == "" {
-		return autoEffortState{}
+		return thinkingHarderState{}
 	}
-	path, err := paths.AutoEffortStateFile(runtime.pathsEnv(), runtime.Home, sessionID)
-	state := autoEffortState{err: err}
+	path, err := paths.ThinkingHarderStateFile(runtime.pathsEnv(), runtime.Home, sessionID)
+	state := thinkingHarderState{err: err}
 	if err == nil {
-		state = parseAutoEffortState(
+		state = parseThinkingHarderState(
 			path,
-			readAutoEffortCapped,
+			readThinkingHarderCapped,
 			keeperProbe(gather.NewProcFS(runtime.ProcRoot), gather.ProcessAlive),
 		)
 	}
@@ -124,14 +124,14 @@ func sessionAutoEffort(runtime Runtime, data input) autoEffortState {
 		// No path was found: the cause names the state file itself.
 		fmt.Fprintf(runtime.Warn, "statusline: %v (effort shows ERR)\n", state.err)
 	default:
-		fmt.Fprintf(runtime.Warn, "statusline: auto-effort state %s (effort shows ERR): %v\n", path, state.err)
+		fmt.Fprintf(runtime.Warn, "statusline: thinking-harder state %s (effort shows ERR): %v\n", path, state.err)
 	}
 	return state
 }
 
-// autoEffortRecord is the state file's line (the plugin's stateText); reason
+// thinkingHarderRecord is the state file's line (the plugin's stateText); reason
 // and updatedAt are not shown.
-type autoEffortRecord struct {
+type thinkingHarderRecord struct {
 	Version int     `json:"version"`
 	Mode    string  `json:"mode"`
 	Level   *string `json:"level"`
@@ -140,25 +140,25 @@ type autoEffortRecord struct {
 	Keeper *json.RawMessage `json:"keeper"`
 }
 
-// parseAutoEffortState reads and validates the state file at path. The plugin
+// parseThinkingHarderState reads and validates the state file at path. The plugin
 // rewrites it in place, so a read that does not parse is read once more before
 // the file counts as broken.
-func parseAutoEffortState(
+func parseThinkingHarderState(
 	path string,
 	read func(string) ([]byte, error),
 	isKeeper func(pid int) (bool, error),
-) autoEffortState {
-	var record autoEffortRecord
+) thinkingHarderState {
+	var record thinkingHarderRecord
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
-		record = autoEffortRecord{}
+		record = thinkingHarderRecord{}
 		var raw []byte
 		raw, err = read(path)
 		if errors.Is(err, os.ErrNotExist) {
-			return autoEffortState{}
+			return thinkingHarderState{}
 		}
 		if err != nil {
-			return autoEffortState{err: fmt.Errorf("read: %w", err)}
+			return thinkingHarderState{err: fmt.Errorf("read: %w", err)}
 		}
 		if err = json.Unmarshal(raw, &record); err == nil {
 			break
@@ -166,33 +166,33 @@ func parseAutoEffortState(
 		err = fmt.Errorf("parse %q: %w", clipForWarn(string(bytes.TrimSpace(raw))), err)
 	}
 	if err != nil {
-		return autoEffortState{err: err}
+		return thinkingHarderState{err: err}
 	}
 	// The keeper vouches before the line is judged: a line left by a gone or
 	// retired producer (an older version among them, one that wrote no keeper
 	// at all) reads as absent.
 	if record.Keeper == nil {
-		return autoEffortState{}
+		return thinkingHarderState{}
 	}
 	keeper, err := strconv.ParseInt(string(*record.Keeper), 10, 32)
 	if err != nil || keeper < 0 {
-		return autoEffortState{err: fmt.Errorf("keeper %q is no pid", clipForWarn(string(*record.Keeper)))}
+		return thinkingHarderState{err: fmt.Errorf("keeper %q is no pid", clipForWarn(string(*record.Keeper)))}
 	}
 	if keeper == 0 {
-		return autoEffortState{}
+		return thinkingHarderState{}
 	}
 	live, err := isKeeper(int(keeper))
 	if err != nil {
-		return autoEffortState{err: err}
+		return thinkingHarderState{err: err}
 	}
 	if !live {
-		return autoEffortState{}
+		return thinkingHarderState{}
 	}
-	if record.Version != autoEffortStateVersion {
-		return autoEffortState{err: fmt.Errorf("version %d, want %d", record.Version, autoEffortStateVersion)}
+	if record.Version != thinkingHarderStateVersion {
+		return thinkingHarderState{err: fmt.Errorf("version %d, want %d", record.Version, thinkingHarderStateVersion)}
 	}
-	if !autoEffortModes[record.Mode] {
-		return autoEffortState{err: fmt.Errorf("unknown mode %q", record.Mode)}
+	if !thinkingHarderModes[record.Mode] {
+		return thinkingHarderState{err: fmt.Errorf("unknown mode %q", record.Mode)}
 	}
 	// A level word outside the five (a newer plugin's) shows as the raw word,
 	// marked requested, never as ERR.
@@ -201,16 +201,16 @@ func parseAutoEffortState(
 		level = *record.Level
 	}
 	if level == "" && (record.Mode == "model" || record.Mode == "pin") {
-		return autoEffortState{err: fmt.Errorf("mode %s without a level", record.Mode)}
+		return thinkingHarderState{err: fmt.Errorf("mode %s without a level", record.Mode)}
 	}
-	return autoEffortState{found: true, mode: record.Mode, level: level}
+	return thinkingHarderState{found: true, mode: record.Mode, level: level}
 }
 
-// keeperMark is the last argv element of auto-effort's keeper process (the
+// keeperMark is the last argv element of thinking-harder's keeper process (the
 // plugin's src/state.ts KEEPER_MARK).
-const keeperMark = "auto-effort-keeper"
+const keeperMark = "thinking-harder-keeper"
 
-// keeperProbe answers whether pid is a live auto-effort keeper: no such
+// keeperProbe answers whether pid is a live thinking-harder keeper: no such
 // process, a zombie, another user's process (the keeper runs as the status
 // line's own user) or a process without keeperMark in its argv is not one; a
 // probe or read that fails any other way is an error, never an answer. alive is
@@ -268,10 +268,10 @@ func processGone(alive func(int) (bool, error), pid int) bool {
 	return err == nil && !live
 }
 
-// readAutoEffortCapped is readCapped at autoEffortStateMaxBytes, the read the
-// auto-effort and keepwarm state files take.
-func readAutoEffortCapped(path string) ([]byte, error) {
-	return readCapped(path, autoEffortStateMaxBytes)
+// readThinkingHarderCapped is readCapped at thinkingHarderStateMaxBytes, the read the
+// thinking-harder and keepwarm state files take.
+func readThinkingHarderCapped(path string) ([]byte, error) {
+	return readCapped(path, thinkingHarderStateMaxBytes)
 }
 
 // readCapped reads a regular file of at most maxBytes. It opens

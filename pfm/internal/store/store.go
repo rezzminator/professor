@@ -2,16 +2,19 @@
 // binary's cache (schema.sql, migration_v*.sql, migrated here) and the fleet's
 // shared state (internal/fleetdb).
 //
-// candidates.go: DefaultCandidates, DefaultCounts and LiveClaims, the default view's candidates and hidden totals.
+// candidates.go: DefaultCandidates, HiddenChats and LiveClaims, the default view's candidates and hidden totals.
 // clearname.go: ReserveClearName and SeedClearTranscript, a /clear successor's name across both databases.
 // codexstate.go: CodexThread, a conversation read from the Codex CLI's own SQLite state store.
+// codexstate_read.go: one read of a state store, kept until the store changes.
 // continuation.go: CarryContinuedSchedules and ContinuationTail, schedules that follow a continued chat.
 // epic.go: EpicInjected and RecordEpicInjection, one epic injection per chat session.
 // held.go: Held and NewHeld, one Store kept open across a long-lived reader's calls, reopened when a file is replaced or migrated.
 // health.go: RowCounts, QuickCheck and the orphaned-kill sweep doctor reads.
 // killed.go: Kill, Unkill and Killed, operator kills kept in the shared state.
+// killed_engines.go: which engine owns each killed id.
 // label.go: Label, the chat's pfm label by the one naming precedence.
 // lineage.go: CodexLineage, one user-visible Codex conversation across its threads.
+// lineage_cached.go: the indexed conversations, resolved once per write to the index.
 // logged.go: loggedDB, the wrapper every cache statement is logged through.
 // models.go: Transcript, Rollout, CxName, OpenCodeSession and Killed, the row types.
 // ocsessions.go: the oc_sessions mirror of OpenCode's sessions.
@@ -100,10 +103,11 @@ type Store struct {
 	path     string
 	readOnly bool
 
-	// transcripts and rollouts hold the index tables as last read (rowcache.go),
-	// nil unless opened withRowCache.
+	// The index tables as last read (rowcache.go), nil unless opened WithRowCache.
 	transcripts *rowCache[Transcript]
 	rollouts    *rowCache[Rollout]
+
+	lineages lineageCache
 
 	warnMu sync.Mutex
 	warn   io.Writer

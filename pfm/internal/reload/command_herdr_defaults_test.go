@@ -129,7 +129,7 @@ func TestRunHerdrPreservesBirthDefaults(t *testing.T) {
 			expected.Account = tc.wantAccount
 			expected.Cache1H = tc.wantCache
 			if dropped {
-				expected.Envs = map[string]string{"AUTO_EFFORT_JUDGE": "true"}
+				expected.Envs = map[string]string{"THINKING_HARDER_JUDGE": "true"}
 			}
 			spawn, err := claudeSpawn(expected)
 			if err != nil {
@@ -147,7 +147,7 @@ func TestRunHerdrPreservesBirthDefaults(t *testing.T) {
 				t.Fatalf("recipe=%+v want=%+v", got, want)
 			}
 			if dropped {
-				assertDroppedEnv(t, got, "AUTO_EFFORT_JUDGE=true",
+				assertDroppedEnv(t, got, "THINKING_HARDER_JUDGE=true",
 					"CLAUDE_CONFIG_DIR="+f.request.Machine.Accounts[0].ConfigDir,
 					"CACHE_LIVE_CONTROL_MAIN_TTL=1h", "PFM_COST_LEDGER=off")
 			}
@@ -169,11 +169,11 @@ func assertDroppedEnv(t *testing.T, run fleetdb.SeatRun, assignments ...string) 
 }
 
 // configDroppedEnv stages a reload from a chat whose own environment holds
-// AUTO_EFFORT_CONTROL_JUDGE, which the cwd's pfm.config.json has since renamed
-// AUTO_EFFORT_JUDGE, and whose search path is /writer/bin.
+// THINKING_HARDER_JUDGE, which the cwd's pfm.config.json has since renamed
+// THINKING_HARDER_JUDGE, and whose search path is /writer/bin.
 func (f *reloadHerdrFixture) configDroppedEnv() {
 	f.t.Helper()
-	f.t.Setenv("AUTO_EFFORT_CONTROL_JUDGE", "true")
+	f.t.Setenv("THINKING_HARDER_JUDGE", "true")
 	f.t.Setenv("PATH", "/writer/bin")
 	// The writer presets no shell, so the recipe carries none (a gate's own preset would ride).
 	f.t.Setenv("CLAUDE_CODE_SHELL", "")
@@ -182,7 +182,7 @@ func (f *reloadHerdrFixture) configDroppedEnv() {
 	}
 	for path, body := range map[string]string{
 		filepath.Join(f.request.CWD, ".professor", "baseline.json"): "{}",
-		pfmconfig.PathIn(f.request.CWD):                             `{"envs":{"AUTO_EFFORT_JUDGE":"true"}}`,
+		pfmconfig.PathIn(f.request.CWD):                             `{"envs":{"THINKING_HARDER_JUDGE":"true"}}`,
 	} {
 		if err := atomicfile.Write(path, []byte(body), 0o600); err != nil {
 			f.t.Fatal(err)
@@ -191,9 +191,9 @@ func (f *reloadHerdrFixture) configDroppedEnv() {
 }
 
 // fullCopy is run as an older pfm stored it: its engine's whole environment,
-// the dropped AUTO_EFFORT_CONTROL_JUDGE among it.
+// the dropped THINKING_HARDER_JUDGE among it.
 func (f *reloadHerdrFixture) fullCopy(run fleetdb.SeatRun) fleetdb.SeatRun {
-	run.Env = append([]string{"HOME=/fixture/home", "AUTO_EFFORT_CONTROL_JUDGE=true"}, run.Env...)
+	run.Env = append([]string{"HOME=/fixture/home", "THINKING_HARDER_JUDGE=true"}, run.Env...)
 	run.Unset, run.EnvDelta = nil, false
 	return run
 }

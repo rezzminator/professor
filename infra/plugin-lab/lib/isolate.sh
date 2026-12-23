@@ -74,6 +74,8 @@ lab_launch_render() { # {run}/launch.sh: opens fd 3 from the FIFO, removes it, e
     printf 'cd %q || exit 1\n' "$LAB_RUN/work"
     printf 'exec 3<%q || exit 1\n' "$LAB_RUN/sec/oauth.fifo"
     printf 'rm -f %q\n' "$LAB_RUN/sec/oauth.fifo"
+    # claude reopens fd 3 by path, which hangs on Linux once the FIFO is removed: hand it an anonymous pipe
+    printf '%s\n' 'tok=$(cat <&3); exec 3< <(printf %s "$tok"); unset tok'
     printf 'exec /usr/bin/env -i \\\n'
     while IFS= read -r line; do printf '  %q \\\n' "$line"; done < <(lab_env_lines)
     printf '  %s\n' "$(printf '%q ' "${words[@]}" | sed 's/ $//')"

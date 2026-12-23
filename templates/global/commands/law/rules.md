@@ -27,7 +27,7 @@ visible-to:
 ```
 
 - Frontmatter holds `paths:` (a path-scoped rule), `visible-to:` (a rule binding only certain loops), both or neither: `paths:` a YAML list, `visible-to:` a map of `include` and `exclude` lists, every glob and loop name double-quoted (an unquoted `*` opens a YAML alias, the parse fails, the rule goes always-on).
-- A glob matches the path relative to the session's project root: `**/` matches zero or more directories, dot directories included. A `~/` glob never matches, and a user rule never fires on a file outside the project.
+- A glob matches the path relative to the session's project root: `**/` matches zero or more directories, dot directories included, so a rule of a repository also edited nested inside another (a submodule) prefixes every glob with it. A `~/` glob never matches, and a user rule never fires on a file outside the project.
 - H1 states the law (`Only gitter writes git`), never a topic (`Git`).
 - The binding sentence names whom the rule binds and what everyone else does: wherever `visible-to` is inert, every loop its class reaches reads it.
 - The core is one list: numbered when its items run in order, bulleted otherwise. No `##`, nothing after the list.
@@ -54,13 +54,13 @@ A path-scoped rule loads on Read, Write or Edit of a matching file, and on a she
 
 A line no check can hold is marked in the rule as held by review alone; a writer the rule did not load for meets it only through the pointer line.
 
-- When: in this run, once the rule's right call exists, shown by its own example compiling or running in a scratch copy. Until then the finished rule waits in the design's output, and the build order places it in the change that builds the last thing it names: a rule naming a missing door misleads every agent. A placed rule names only what exists: a line whose mechanism is missing, the guard's included, stays out, and the build step that adds the mechanism adds the line.
+- When: in this run, once the rule's right call exists, shown by its own example compiling or running in a scratch copy. Until then, or while the brief forbids project edits, the finished rule waits in the design's output, and the build order places it in the change that builds the last thing it names: a rule naming a missing door misleads every agent. A placed rule names only what exists: a line whose mechanism is missing, the guard's included, stays out, and the build step that adds the mechanism adds the line.
 - Who: the `pcm` agent where one is registered, since its guard refuses every other writer; a run that cannot dispatch it returns the rule and its pointer line as the caller's next step; elsewhere, by hand.
 - Merge: a rule, manual or orientation line already governing the concern is merged into the rule, never left beside it.
 
 The designing command runs two checks before its reply, each printing the three-state line of `/design:codebase` § Protocol:
 
-- `rule`: in each placed rule, every path, symbol and command exists, its example compiles or runs, the guard fails a violation planted in a scratch copy with a message saying what to write instead and naming the rule's path, the pointer line is in its file, and `/law:rules check` approves — FAIL lists each; ERROR when a rule the reply calls placed, or its pointer's file, cannot be read, or its guard did not run. A placed rule whose guard, or that guard's message, is still to be built prints PASS with `no guard` and its build step; one no check can hold, PASS with `review only`; a waiting rule, PASS with `waiting` and what it waits for; no rule designed, PASS with its `none — <reason>` line, ERROR without one.
+- `rule`: in each placed rule, every path, symbol and command exists, its example compiles or runs, the guard fails a violation planted in a scratch copy (plain files, git reading them through `GIT_DIR` and `GIT_WORK_TREE`, never a new repository) with a message saying what to write instead and naming the rule's path, the pointer line is in its file, and `/law:rules check` approves — FAIL lists each; ERROR when a rule the reply calls placed, or its pointer's file, cannot be read, or its guard did not run. A placed rule whose guard, or that guard's message, is still to be built prints PASS with `no guard` and its build step; one no check can hold, PASS with `review only`; a waiting rule, PASS with `waiting` and what it waits for; no rule designed, PASS with its `none — <reason>` line, ERROR without one.
 - `globs`: every glob of every rule matches a tracked file (`git ls-files -- ':(glob)<glob>'`) — FAIL lists the empty globs; ERROR when git listed nothing. A glob of a planned path is listed as planned.
 
 ## Words

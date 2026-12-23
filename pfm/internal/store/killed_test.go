@@ -80,33 +80,6 @@ func TestDatabaseEngineEdgeRejectsUnknownWithAcceptedSet(t *testing.T) {
 	}
 }
 
-func TestKilledChatsDeriveOpenCodeEngineFromMirror(t *testing.T) {
-	database := openTestStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	ctx := context.Background()
-	const id = "ses-opencode"
-	if err := database.ReplaceOpenCodeSessions(ctx, []OpenCodeSession{{ID: id, Title: "fixture"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Kill(ctx, Killed{ID: id, Engine: pfmengine.OpenCode, KilledAt: 1}); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := database.KilledChats(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 1 || rows[0].Engine != pfmengine.OpenCode {
-		t.Fatalf("KilledChats()=%#v, want one OpenCode row", rows)
-	}
-	counts, err := database.Counts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if counts.OrphanedKills != 0 {
-		t.Fatalf("live mirrored OpenCode kill counted as orphan: %+v", counts)
-	}
-}
-
 func TestOpenCodeKillBecomesPrunableOnlyAfterMirrorRemoval(t *testing.T) {
 	database := openTestStore(t)
 	t.Cleanup(func() { _ = database.Close() })

@@ -450,13 +450,13 @@ func reindex(t *testing.T, database *store.Store) {
 func listedByDefault(t *testing.T, database *store.Store, id string) bool {
 	t.Helper()
 	ctx := context.Background()
-	candidates, _, _, err := database.DefaultCandidates(ctx)
+	view, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cached := false
-	for candidateIndex := range candidates {
-		candidate := &candidates[candidateIndex]
+	for candidateIndex := range view.Transcripts {
+		candidate := &view.Transcripts[candidateIndex]
 		cached = cached || candidate.UUID == id
 	}
 	transcripts, err := database.Transcripts(ctx)
@@ -583,13 +583,13 @@ func TestKilledCodexLineageMatchesAnyMemberIDUntilUnkill(t *testing.T) {
 func listedCodexByDefault(t *testing.T, database *store.Store, rootID string) bool {
 	t.Helper()
 	ctx := context.Background()
-	_, candidates, _, err := database.DefaultCandidates(ctx)
+	view, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cached := false
-	for candidateIndex := range candidates {
-		candidate := &candidates[candidateIndex]
+	for candidateIndex := range view.Rollouts {
+		candidate := &view.Rollouts[candidateIndex]
 		cached = cached || candidate.LineageRoot == rootID
 	}
 	rollouts, err := database.Rollouts(ctx)

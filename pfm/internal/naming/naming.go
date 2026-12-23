@@ -47,7 +47,7 @@ func ValidateLabel(label string) error {
 }
 
 // KillPrefixes lists every label prefix LabelKilled honours, KillPrefix
-// first: the one list the store's SQL copy of the test is built from.
+// first.
 func KillPrefixes() []string {
 	return []string{KillPrefix, legacyKillPrefix}
 }

@@ -1,9 +1,12 @@
 package index
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
-	"sort"
+	"slices"
+	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
@@ -11,23 +14,27 @@ import (
 // SyncClaude runs Claude's complete incremental transcript pass. It is
 // exported only so the Claude capability package can implement Source
 // without creating an import cycle back into cmd/pfm's composition root.
-func SyncClaude(ctx context.Context, database *store.Store, roots []string, counters *Counters) error {
+func SyncClaude(ctx context.Context, database *store.Store, roots []string, counters *Counters) (returnErr error) {
+	parser, err := claudeParser.begin(ctx, database)
+	if err != nil {
+		return err
+	}
+	defer func() { returnErr = errors.Join(returnErr, parser.end()) }()
+	forceFull := counters.options.Full || parser.reparse
+	// The rows are read beside the walk they are compared with.
+	var existing []store.Transcript
+	var existingErr error
+	var reading sync.WaitGroup
+	reading.Go(func() { existing, existingErr = database.Transcripts(ctx) })
 	files, walkComplete, err := walkClaudeRoots(ctx, roots)
-	if err != nil {
+	reading.Wait()
+	if err := cmp.Or(err, existingErr); err != nil {
 		return err
 	}
-	existing, err := database.Transcripts(ctx)
-	if err != nil {
-		return err
-	}
+	files = newestCopies(files)
 	files = prioritizeClaudeFiles(files, counters.options.PriorityCWD, existing, counters.options.PriorityOnly)
 	counters.FilesSeen += len(files)
 
-	storedVersion, versionFound, err := database.Meta(ctx, claudeParserVersionKey)
-	if err != nil {
-		return err
-	}
-	forceFull := counters.options.Full || !versionFound || storedVersion != claudeParserVersion
 	byPath := make(map[string]store.Transcript, len(existing))
 	for i := range existing {
 		transcript := &existing[i]
@@ -48,7 +55,7 @@ func SyncClaude(ctx context.Context, database *store.Store, roots []string, coun
 		}
 		start := int64(0)
 		base := store.Transcript{}
-		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull) {
+		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull || parser.older) {
 			start = previous.ParsedOffset
 			base = previous
 			counters.DeltaParsed++
@@ -85,11 +92,10 @@ func SyncClaude(ctx context.Context, database *store.Store, roots []string, coun
 	}
 	counters.Deleted += len(deletes)
 	counters.RowsTouched += len(updates) + len(deletes)
-	// A file this pass could not read keeps its old-parser row, so the version
-	// is stamped only once every file was read under it.
-	if !counters.options.PriorityOnly && walkComplete && unreadable == 0 &&
-		(!versionFound || storedVersion != claudeParserVersion) {
-		if err := database.SetMeta(ctx, claudeParserVersionKey, claudeParserVersion); err != nil {
+	// A file this pass could not read keeps its old-parser row, so the
+	// generation is stamped only once every file was read under it.
+	if !counters.options.PriorityOnly && walkComplete && unreadable == 0 && parser.stamp {
+		if err := claudeParser.stamp(ctx, database); err != nil {
 			return err
 		}
 	}
@@ -100,32 +106,22 @@ func SyncClaude(ctx context.Context, database *store.Store, roots []string, coun
 }
 
 // SyncCodex runs Codex's complete rollout, state-store, and rename pass.
-func SyncCodex(ctx context.Context, database *store.Store, roots []string, counters *Counters) error {
+func SyncCodex(ctx context.Context, database *store.Store, roots []string, counters *Counters) (returnErr error) {
 	if counters.options.PriorityOnly {
 		return nil
 	}
-	files := make([]diskFile, 0)
-	walkComplete := true
-	for _, root := range roots {
-		found, complete, err := walkCodexRollouts(ctx, root)
-		if err != nil {
-			return err
-		}
-		walkComplete = walkComplete && complete
-		files = append(files, found...)
+	parser, err := codexParser.begin(ctx, database)
+	if err != nil {
+		return err
 	}
-	sort.Slice(files, func(left, right int) bool { return files[left].Path < files[right].Path })
+	defer func() { returnErr = errors.Join(returnErr, parser.end()) }()
+	forceFull := counters.options.Full || parser.reparse
+	homes, files, existing, err := readCodexHomes(ctx, database, roots)
+	if err != nil {
+		return err
+	}
+	walkComplete := !slices.ContainsFunc(homes, func(home codexHomeRead) bool { return !home.walkComplete })
 	counters.FilesSeen += len(files)
-
-	existing, err := database.Rollouts(ctx)
-	if err != nil {
-		return err
-	}
-	storedVersion, versionFound, err := database.Meta(ctx, codexParserVersionKey)
-	if err != nil {
-		return err
-	}
-	forceFull := counters.options.Full || !versionFound || storedVersion != codexParserVersion
 	byPath := make(map[string]store.Rollout, len(existing))
 	byID := make(map[string]store.Rollout, len(existing))
 	for i := range existing {
@@ -148,7 +144,7 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 		}
 		start := int64(0)
 		base := store.Rollout{}
-		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull) {
+		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull || parser.older) {
 			start = previous.ParsedOffset
 			base = previous
 			counters.DeltaParsed++
@@ -172,8 +168,8 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 
 	threads := make([]store.CodexThread, 0)
 	stateComplete := true
-	for _, root := range roots {
-		found, readErr := loadIndexedCodexThreads(ctx, root)
+	for position, root := range roots {
+		found, readErr := homes[position].threads, homes[position].stateErr
 		if readErr != nil {
 			if ctx.Err() != nil {
 				return readErr
@@ -186,6 +182,14 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 		}
 		threads = append(threads, found...)
 		updates = reconcileCodexState(found, root, updates, byID, presentIDs, counters)
+	}
+	if parser.older {
+		// A row the state store corrected with no parse of its file: the next
+		// pass corrects it again, over the reparsed row.
+		updates = slices.DeleteFunc(updates, func(row store.Rollout) bool {
+			previous, found := byID[row.ID]
+			return found && row.Size == previous.Size && row.MTimeNS == previous.MTimeNS
+		})
 	}
 	deletes := make([]string, 0)
 	for i := range existing {
@@ -219,8 +223,8 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 	if err := reconcileCodexNames(ctx, database, threads, counters); err != nil {
 		return err
 	}
-	if walkComplete && unreadable == 0 && (!versionFound || storedVersion != codexParserVersion) {
-		if err := database.SetMeta(ctx, codexParserVersionKey, codexParserVersion); err != nil {
+	if walkComplete && unreadable == 0 && parser.stamp {
+		if err := codexParser.stamp(ctx, database); err != nil {
 			return err
 		}
 	}

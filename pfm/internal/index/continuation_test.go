@@ -188,7 +188,7 @@ func TestClaudeContinuationFillsRowsAPreviousParserIndexed(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.SetMeta(ctx, claudeParserVersionKey, preContinuationParserVersion); err != nil {
+	if err := database.SetMeta(ctx, claudeParser.key, preContinuationParserVersion); err != nil {
 		t.Fatal(err)
 	}
 
@@ -198,7 +198,7 @@ func TestClaudeContinuationFillsRowsAPreviousParserIndexed(t *testing.T) {
 	filled := mustTranscript(t, database, continuedPredecessor)
 	if filled.ContinuedIn != continuedSuccessor || !filled.Superseded {
 		t.Fatalf("predecessor after upgrade = {continuedIn=%q superseded=%t}, want the handoff filled "+
-			"— claudeParserVersion must move past %q so rows indexed before continued-in was read are reparsed",
+			"— claudeParser.current must move past %q so rows indexed before continued-in was read are reparsed",
 			filled.ContinuedIn, filled.Superseded, preContinuationParserVersion)
 	}
 }

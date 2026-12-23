@@ -73,19 +73,20 @@ func TestContinuedInColumnIsEnsuredOnAnOlderSchema8Database(t *testing.T) {
 
 		// The cached first frame agrees with compose: a superseded segment
 		// is neither a candidate nor counted as killed or suppressed.
-		candidates, _, counts, err := opened.DefaultCandidates(ctx)
+		view, err := opened.DefaultCandidates(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, candidate := range candidates {
+		for _, candidate := range view.Transcripts {
 			if candidate.UUID == "old" {
 				t.Fatalf("pass %d: DefaultCandidates offered the superseded segment", pass)
 			}
 		}
-		if len(candidates) != 2 || counts.Killed != 0 || counts.Suppressed != 0 {
+		counts := view.Hidden.Counts(LiveClaims{})
+		if len(view.Transcripts) != 2 || counts.Killed != 0 || counts.Suppressed != 0 {
 			t.Fatalf(
 				"pass %d: candidates=%d counts=%+v, want 2 candidates and nothing counted",
-				pass, len(candidates), counts,
+				pass, len(view.Transcripts), counts,
 			)
 		}
 		if err := opened.Close(); err != nil {

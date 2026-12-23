@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/clock"
 )
 
 // RunOptions configures one Runner.Run call: the environment and working
@@ -145,7 +147,7 @@ func (RealRunner) Run(ctx context.Context, argv []string, opts RunOptions) (RunR
 	command := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	command.Env = opts.Env
 	command.Dir = opts.Dir
-	command.WaitDelay = opts.WaitDelay
+	command.WaitDelay = clock.Bound(opts.WaitDelay)
 	if opts.ProcessGroup || opts.Setsid {
 		command.SysProcAttr = &syscall.SysProcAttr{Setpgid: !opts.Setsid, Setsid: opts.Setsid}
 		command.Cancel = func() error {
@@ -229,7 +231,7 @@ func (RealRunner) Start(ctx context.Context, argv []string, opts StartOptions) (
 	}
 	command.Env = opts.Env
 	command.Dir = opts.Dir
-	command.WaitDelay = opts.WaitDelay
+	command.WaitDelay = clock.Bound(opts.WaitDelay)
 	if opts.Stdin != nil {
 		command.Stdin = opts.Stdin
 	}

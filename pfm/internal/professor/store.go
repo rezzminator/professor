@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmpaths "github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -107,7 +108,7 @@ func storeSHAWithRunner(root string, runner deps.Runner) (string, error) {
 }
 
 func storeSHAWithContext(ctx context.Context, root string, runner deps.Runner) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(time.Minute))
 	defer cancel()
 	if runner == nil {
 		return "", errors.New("UNREADABLE blueprint git state: runner is nil")

@@ -351,7 +351,7 @@ func installShapedBase(
 	fixture := stageUpgradeRepo(t, base, baseTag, candidate, inject)
 	binary := filepath.Join(t.TempDir(), "pfm-"+baseTag)
 	if err := testjail.GoBuild(
-		filepath.Join(fixture, "pfm"), binary, "./cmd/pfm", "-ldflags", "-X main.version="+baseTag,
+		filepath.Join(fixture, "pfm"), binary, "./cmd/pfm", "-tags", "pfmfloor", "-ldflags", "-X main.version="+baseTag,
 	); err != nil {
 		t.Fatalf("build %s: %v", baseTag, err)
 	}

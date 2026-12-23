@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/sky"
 )
 
@@ -49,7 +50,7 @@ func gitRead(ctx context.Context, runtime Runtime, directory string) gitState {
 	digest := md5.Sum([]byte(directory))
 	path := filepath.Join(runtime.CacheDir, "cc-sl-"+hex.EncodeToString(digest[:]))
 	if statuslineFileAge(path, runtime.now()) > 5*time.Second {
-		commandCtx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
+		commandCtx, cancel := context.WithTimeout(ctx, clock.Bound(750*time.Millisecond))
 		branch, err := runtime.Command.Output(
 			commandCtx,
 			"git",
@@ -65,7 +66,7 @@ func gitRead(ctx context.Context, runtime Runtime, directory string) gitState {
 		if err != nil || strings.TrimSpace(string(branch)) == "" {
 			// A detached HEAD succeeds here; an ordinary non-repository exits
 			// 128 with Git's explicit diagnostic. Other failures stay visible.
-			probeCtx, probeCancel := context.WithTimeout(ctx, 750*time.Millisecond)
+			probeCtx, probeCancel := context.WithTimeout(ctx, clock.Bound(750*time.Millisecond))
 			inside, probeErr := runtime.Command.Output(
 				probeCtx,
 				"git",
@@ -151,7 +152,7 @@ func gitDiffCount(ctx context.Context, runtime Runtime, directory string, staged
 		args = append(args, "--cached")
 	}
 	args = append(args, "--numstat")
-	commandCtx, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
+	commandCtx, cancel := context.WithTimeout(ctx, clock.Bound(750*time.Millisecond))
 	defer cancel()
 	output, err := runtime.Command.Output(commandCtx, "git", args...)
 	if err != nil {

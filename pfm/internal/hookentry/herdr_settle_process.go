@@ -87,6 +87,20 @@ func settleHerdrStateWithWait(args []string, stderr io.Writer, deps herdrDeps, w
 			}
 			return reporter.settleActivity(payload.SessionID, reporter.seq)
 		}
+	case len(args) > 6 && args[0] == herdrSettleSeat:
+		seq, stored, payload, ok := reporter.parseSettled(args[1:4])
+		if !ok {
+			return 1
+		}
+		options, err := parseHerdrOptions(args[6:])
+		if err != nil || args[4] == "" {
+			reporter.warn("pfm internal herdr-state settle seat: seat %q, options %q: %v", args[4], args[6:], err)
+			return 1
+		}
+		reporter.options, reporter.seq, reporter.fired = options, seq, stored.MainSeq
+		reporter.seatID, reporter.seatSession = args[4], args[5]
+		reporter.replaying, reporter.session = true, payload.SessionID
+		attempt = func() (bool, error) { return reporter.settleSeat(seq, stored, payload) }
 	case len(args) > 5 && args[0] == herdrSettleUnproved:
 		seq, stored, payload, ok := reporter.parseSettled(args[1:4])
 		if !ok {
@@ -113,6 +127,8 @@ func settleHerdrStateWithWait(args []string, stderr io.Writer, deps herdrDeps, w
 			"       pfm internal herdr-state settle tmux {seq} {stored} {payload} " +
 			"--engine {engine} --socket {tmux socket} --session {tmux session} {event}\n" +
 			"       pfm internal herdr-state settle event {seq} {stored} {payload} {event}\n" +
+			"       pfm internal herdr-state settle seat {seq} {stored} {payload} {seat id} {seat session} " +
+			"--engine {engine} {event}\n" +
 			"       pfm internal herdr-state settle unproved {seq} {stored} {payload} {proof} " +
 			"--engine {engine} --socket {tmux socket} {event}")
 		return 1
@@ -142,7 +158,7 @@ func (reporter *herdrReporter) retry(what string, attempt func() (bool, error), 
 		done, err := attempt()
 		if err != nil {
 			if err.Error() != lastError {
-				reporter.warn("%s (retrying): %v", what, err)
+				reporter.retrying(what, err)
 				lastError = err.Error()
 			}
 		} else {

@@ -76,7 +76,7 @@ type Fetcher struct {
 // NewFetcher returns a Fetcher; a nil client uses a 45-second HTTP timeout.
 func NewFetcher(client *http.Client, ticker clock.Clock) *Fetcher {
 	if client == nil {
-		client = obs.WrapClient(&http.Client{Timeout: 45 * time.Second})
+		client = obs.WrapClient(&http.Client{Timeout: clock.Bound(45 * time.Second)})
 	}
 	if ticker == nil {
 		ticker = clock.Real
@@ -87,7 +87,7 @@ func NewFetcher(client *http.Client, ticker clock.Clock) *Fetcher {
 // Fetch retrieves and parses both official pricing pages, Claude first; any
 // fetch or parse failure is an error, never a partial catalog.
 func (s *Fetcher) Fetch(ctx context.Context) ([]Catalog, error) {
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(90*time.Second))
 	defer cancel()
 	catalogs := make([]Catalog, 0, 2)
 	for _, provider := range []struct{ name, url string }{{providerAnthropic, claudeURL}, {providerOpenAI, openAIURL}} {

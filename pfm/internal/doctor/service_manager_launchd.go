@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
@@ -35,7 +36,7 @@ var launchdServiceManager = serviceManagerProbe{
 // installer.launchAgentRunning's own comment documents.
 func probeLaunchdLabel(ctx context.Context, runner deps.Runner, label string) serviceManagerUnitState {
 	state := serviceManagerUnitState{Unit: label}
-	probeCtx, cancel := context.WithTimeout(ctx, deps.ProbeTimeout)
+	probeCtx, cancel := context.WithTimeout(ctx, clock.Bound(deps.ProbeTimeout))
 	defer cancel()
 	answer := servicemanager.NewLaunchd(runner, nil).Print(probeCtx, label)
 	if answer.RunErr != nil {

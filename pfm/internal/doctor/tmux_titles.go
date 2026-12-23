@@ -130,7 +130,7 @@ func readTmuxTitlesState(
 	socket string,
 	pfmEnabled bool,
 ) (state, detail string) {
-	commandContext, cancel := context.WithTimeout(ctx, 2*time.Second)
+	commandContext, cancel := context.WithTimeout(ctx, clock.Bound(2*time.Second))
 	defer cancel()
 	actualTitles, err := tmux.ShowGlobalOption(commandContext, socket, "set-titles")
 	if err != nil {

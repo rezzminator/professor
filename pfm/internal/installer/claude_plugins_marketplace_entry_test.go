@@ -93,6 +93,10 @@ func TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource(t *testing.T) 
 	github := func(string) map[string]any {
 		return map[string]any{"source": "github", "repo": "rezzminator/professor"}
 	}
+	// A release build then updates its enabled plugin: no listing on disk names a version.
+	updated := []string{
+		"plugin marketplace update professor", "plugin update handoff-compaction@professor --scope user -y",
+	}
 	for _, test := range []struct {
 		name         string
 		fromCheckout bool
@@ -105,7 +109,9 @@ func TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource(t *testing.T) 
 	}{
 		{
 			"directory to GitHub", false, directory, nil, github,
-			func(string) []string { return []string{"plugin marketplace add rezzminator/professor"} },
+			func(string) []string {
+				return append([]string{"plugin marketplace add rezzminator/professor"}, updated...)
+			},
 			"  change  point extraKnownMarketplaces.professor in {first}/settings.json at rezzminator/professor: " +
 				"it names {dev}, and Claude Code refuses an add from another source\n",
 			"",
@@ -119,14 +125,16 @@ func TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource(t *testing.T) 
 		},
 		{
 			"an entry with no source record", false, func(string) map[string]any { return map[string]any{} }, nil, github,
-			func(string) []string { return []string{"plugin marketplace add rezzminator/professor"} },
+			func(string) []string {
+				return append([]string{"plugin marketplace add rezzminator/professor"}, updated...)
+			},
 			"  change  point extraKnownMarketplaces.professor in {first}/settings.json at rezzminator/professor: " +
 				"it names no source, and Claude Code refuses an add from another source\n",
 			"",
 		},
 		{
 			"an entry already at the source is left as it is", false, github, nil, github,
-			func(string) []string { return []string{} }, "", "",
+			func(string) []string { return updated }, "", "",
 		},
 		{
 			"an entry in managed settings fails naming its file", false, directory, directory, directory,

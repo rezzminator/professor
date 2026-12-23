@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -73,7 +74,7 @@ func ReadCodexRateLimitsWithBinaryAtHome(ctx context.Context, binary, codexHome 
 	if err != nil {
 		return nil, fmt.Errorf("resolve Codex binary %q: %w", binary, err)
 	}
-	child, cancel := context.WithTimeout(ctx, 25*time.Second)
+	child, cancel := context.WithTimeout(ctx, clock.Bound(25*time.Second))
 	defer cancel()
 	command := exec.CommandContext(child, path, "app-server")
 	// The App Server runs no turn: it is never the chat bound to the parent's Herdr pane.

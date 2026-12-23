@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 )
 
@@ -115,7 +116,7 @@ func credentialUser(answer string) string {
 
 // ghAnswer runs one gh command, bounded, and returns its trimmed stdout.
 func ghAnswer(ctx context.Context, runner deps.Runner, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, cloneProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(cloneProbeTimeout))
 	defer cancel()
 	result, err := runner.Run(ctx, append([]string{"gh"}, args...), deps.RunOptions{Env: gitPushProbeEnv()})
 	if err != nil || result.ExitCode != 0 {

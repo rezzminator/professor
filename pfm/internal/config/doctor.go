@@ -14,6 +14,10 @@ const keyDoctorIgnoreWarnings = "doctor.ignoreWarnings"
 // doctor's update ledger leaves out.
 const keyDoctorIgnoreProjects = "doctor.ignoreProjects"
 
+// keyDoctorIgnorePlugins is the machine-config key listing the plugins whose
+// health doctor skips.
+const keyDoctorIgnorePlugins = "doctor.ignorePlugins"
+
 // Doctor is the machine config's doctor block.
 type Doctor struct {
 	// IgnoreWarnings is doctor.ignoreWarnings: the warning IDs `pfm doctor`
@@ -28,6 +32,10 @@ type Doctor struct {
 	// no report for — a project a chat once ran in that this host no longer
 	// keeps in sync. Load refuses a relative, unclean or repeated path.
 	IgnoreProjects []string
+	// IgnorePlugins is doctor.ignorePlugins: plugin names, without their
+	// marketplace, that doctor prints as IGNORED and judges nowhere. Load
+	// refuses an empty, padded, qualified or repeated name.
+	IgnorePlugins []string
 	// AcceptedMCP records exact external declarations the operator keeps in place.
 	AcceptedMCP []AcceptedMCP
 	// AgentTools is doctor.agentTools as the file set it, nil when unset; EffectiveAgentTools reads it.
@@ -47,6 +55,7 @@ type rawDoctor struct {
 	AcceptedMCP    *[]AcceptedMCP `json:"acceptedMCP,omitempty"`
 	IgnoreWarnings *[]string      `json:"ignoreWarnings,omitempty"`
 	IgnoreProjects *[]string      `json:"ignoreProjects,omitempty"`
+	IgnorePlugins  *[]string      `json:"ignorePlugins,omitempty"`
 	AgentTools     *[]AgentTool   `json:"agentTools,omitempty"`
 }
 
@@ -98,6 +107,24 @@ func applyDoctor(result *Config, raw *rawDoctor) error {
 		result.Doctor.IgnoreProjects = append([]string{}, (*raw.IgnoreProjects)...)
 		result.Sources[keyDoctorIgnoreProjects] = SourceFile
 	}
+	if raw.IgnorePlugins != nil {
+		seen := map[string]bool{}
+		for index, name := range *raw.IgnorePlugins {
+			field := ""
+			switch {
+			case name == "" || strings.TrimSpace(name) != name || strings.Contains(name, "@"):
+				field = "must be a plugin name, unpadded and without @marketplace"
+			case seen[name]:
+				field = "duplicate name"
+			}
+			if field != "" {
+				return fmt.Errorf("config %s: %s[%d] %s", result.Path, keyDoctorIgnorePlugins, index, field)
+			}
+			seen[name] = true
+		}
+		result.Doctor.IgnorePlugins = append([]string{}, (*raw.IgnorePlugins)...)
+		result.Sources[keyDoctorIgnorePlugins] = SourceFile
+	}
 	if raw.IgnoreWarnings == nil {
 		return nil
 	}
@@ -121,6 +148,13 @@ func marshalDoctor(config Config) map[string]any {
 			roots = []string{}
 		}
 		value["ignoreProjects"] = roots
+	}
+	if len(config.Doctor.IgnorePlugins) != 0 || config.Source(keyDoctorIgnorePlugins) == SourceFile {
+		names := config.Doctor.IgnorePlugins
+		if names == nil {
+			names = []string{}
+		}
+		value["ignorePlugins"] = names
 	}
 	if len(config.Doctor.AcceptedMCP) != 0 || config.Source(keyDoctorAcceptedMCP) == SourceFile {
 		items := config.Doctor.AcceptedMCP

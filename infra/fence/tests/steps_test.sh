@@ -386,9 +386,9 @@ prof_keys='step,ended,rc,bound_s,start_epoch,finish_epoch,wall_s,children_cpu,cp
 prof_get() { awk -F '\t' -v k="$2" '$1==k {print $2; exit}' "$1"; }
 if [ "$(head -11 "$T/table/steps/c.prof.tsv" | cut -f1 | paste -sd, -)" = "$prof_keys" ] &&
   [ "$(prof_get "$T/table/steps/c.prof.tsv" step)" = c ] && [ "$(prof_get "$T/table/steps/c.prof.tsv" ended)" = exit ] &&
-  [ "$(prof_get "$T/table/steps/c.prof.tsv" rc)" = 0 ] && [ "$(prof_get "$T/table/steps/c.prof.tsv" bound_s)" = 1500 ] &&
+  [ "$(prof_get "$T/table/steps/c.prof.tsv" rc)" = 0 ] && [ "$(prof_get "$T/table/steps/c.prof.tsv" bound_s)" = 3600 ] &&
   [ -f "$T/table/steps/a.prof.tsv" ] && [ -f "$T/table/steps/b.prof.tsv" ]; then
-  ok 'every step leaves prof.tsv with the contract keys, default bound 1500'
+  ok 'every step leaves prof.tsv with the contract keys, default bound 3600'
 else bad 'prof.tsv shape' "$(cat "$T/table/steps/c.prof.tsv" 2>&1)"; fi
 
 # stepprof_run is replaced by a runner that writes no profile: the step ran, so its verdict stays PASS
@@ -412,7 +412,7 @@ if STEPPROF_GRACE_TICKS=2 steps_run "$T/timeout" >"$T/timeout.out" 2>&1; then
 elif grep -q "$(printf '^hang\tTIMEOUT\t')" "$T/timeout/gate.tsv" && grep -q "$(printf '^fine\tPASS\t')" "$T/timeout/gate.tsv" &&
   grep -q "$(printf '^STEPS\tFAIL\t')" "$T/timeout/gate.tsv" &&
   [ "$(prof_get "$T/timeout/steps/hang.prof.tsv" ended)" = timeout ] && [ "$(prof_get "$T/timeout/steps/hang.prof.tsv" bound_s)" = 1 ] &&
-  [ "$(prof_get "$T/timeout/steps/fine.prof.tsv" bound_s)" = 1500 ] && [ -s "$T/timeout/steps/hang.hang/tree.txt" ] &&
+  [ "$(prof_get "$T/timeout/steps/fine.prof.tsv" bound_s)" = 3600 ] && [ -s "$T/timeout/steps/hang.hang/tree.txt" ] &&
   grep -Fxq "$(printf 'hang\tTIMEOUT\t%s\t%s/steps/hang.log\t%s/steps/hang.hang/tree.txt' "$(grep '^hang' "$T/timeout/gate.tsv" | cut -f3)" "$T/timeout" "$T/timeout")" "$T/timeout.out"; then
   ok 'a step past its bound is TIMEOUT with its log and hang tree in the table; others keep the default bound'
 else bad 'TIMEOUT verdict' "$(cat "$T/timeout.out")"; fi
@@ -445,7 +445,7 @@ if ! steps_set_bound 5 2>"$T/bound.err" && grep -q 'no step registered' "$T/boun
 else bad 'steps_set_bound before steps_add'; fi
 steps_reset; steps_add first true; steps_set_bound 5; steps_add second true
 if steps_run "$T/bounds" >"$T/bounds.out" 2>&1 && [ "$(prof_get "$T/bounds/steps/first.prof.tsv" bound_s)" = 5 ] &&
-  [ "$(prof_get "$T/bounds/steps/second.prof.tsv" bound_s)" = 1500 ]; then
+  [ "$(prof_get "$T/bounds/steps/second.prof.tsv" bound_s)" = 3600 ]; then
   ok 'steps_set_bound sets the last-registered step only'
 else bad 'per-step bound' "$(cat "$T/bounds.out")"; fi
 

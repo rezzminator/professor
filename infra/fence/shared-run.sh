@@ -27,7 +27,7 @@
 # recorder sees, never a delivery), so a fixed test port never collides. A private run first makes
 # sure the module caches hold pfm's and engine-sync's modules (`go mod download` in the container's
 # network, stamped by go.sum). Not tty: a monitor reads the caller's heartbeat on stdin and kills the
-# run's namespaces on EOF or after PFM_FENCE_HEARTBEAT_S (default 4) seconds without a beat. The
+# run's namespaces on EOF, and, when PFM_FENCE_HEARTBEAT_S is set, after that long without a beat. The
 # run's directory is removed at the end; the exit code is the command's.
 # kill: SIGKILL to the run's namespaces (the pid namespace's init and all it holds die with it).
 # BROKEN STATE: a bad argument exits 2 naming it; a mount, unshare or module download that fails is a
@@ -127,8 +127,10 @@ cmd_run() {
     ns=$!
     echo "$ns" > "$run/ns.pid"
     (
-      hb="$PFM_FENCE_HEARTBEAT_S"
-      while IFS= read -r -t "$hb" -u 3 _; do :; done
+      # No limit unless set: a dead caller (or a killed docker exec) ends the stream, and a live one that
+      # a busy machine holds off its beat is not gone.
+      hb="${PFM_FENCE_HEARTBEAT_S:-}"
+      while IFS= read -r ${hb:+-t "$hb"} -u 3 _; do :; done
       echo "shared-run: the caller of run $id is gone (heartbeat ended) — killing the run" >&2
       kill_run "$id"
     ) &

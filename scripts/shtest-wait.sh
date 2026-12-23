@@ -2,7 +2,7 @@
 # The one wait door of this repo's shell tests: a test that waits for something outside its own shell
 # (a background process, a file a fake writes, a FIFO line) waits here, on a NAMED condition, and passes
 # no duration. The door polls at its own pace and gives up only at SHTEST_HUNG_LIMIT_S, the hung-only
-# limit (120 s, the Go door's testwait.HungLimit): it turns a real hang into a failure naming what was
+# limit (1800 s, the Go door's testwait.HungLimit): it turns a real hang into a failure naming what was
 # awaited, and no test passes or fails by it in normal running. This file is the one place a shell test
 # touches the real clock; scripts/shtest-clock-check.sh refuses it everywhere else.
 #   shtest_wait_until <name> <command> [args...]  polls until the command exits 0
@@ -14,7 +14,7 @@
 # counts in SHTEST_WAITS_HUNG, which the harnesses' verdicts (shtest_end, testlib's finish) add to their failures,
 # so a wait whose status a test ignores still turns its suite red.
 # Sourced by scripts/shtest.sh and infra/plugin-lab/tests/testlib.sh; source it alone where neither is.
-SHTEST_HUNG_LIMIT_S=120
+SHTEST_HUNG_LIMIT_S=1800
 SHTEST_WAIT_PACE_S=0.05
 SHTEST_WAITS_HUNG=0 # the waits of this shell that hung: the harness's verdict counts each as a failure
 

@@ -139,7 +139,7 @@ func (installer *engine) wireEngineSyncGlobal() (returnErr error) {
 		options.SourceHome = sourceHome
 	}
 	deadline := installer.engineSyncGlobalDeadline()
-	globalContext, cancelGlobal := context.WithTimeout(context.Background(), deadline)
+	globalContext, cancelGlobal := context.WithTimeout(context.Background(), clock.Bound(deadline))
 	if installer.engineSyncTimer != nil {
 		cancelGlobal() // the seam's bound replaces the real one, whose timer stops here
 		globalContext, cancelGlobal = clock.WithTimeout(context.Background(), installer.engineSyncTimer, deadline)

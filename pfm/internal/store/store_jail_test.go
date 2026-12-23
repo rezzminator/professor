@@ -16,6 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // TestSchema9CacheGainsTheWriteCountAndAnOlderBinarysWritesMoveIt: a cache an
@@ -62,6 +63,7 @@ func TestSchema9CacheGainsTheWriteCountAndAnOlderBinarysWritesMoveIt(t *testing.
 }
 
 func TestOpenMigratesAndReopensIdempotently(t *testing.T) {
+	testwait.ExactBusyTimeout(t) // the shipped busy_timeout is asserted
 	dbPath := setStoreTestJail(t)
 	ctx := context.Background()
 

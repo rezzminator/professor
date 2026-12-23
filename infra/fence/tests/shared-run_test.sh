@@ -48,12 +48,12 @@ TIMING="$FENCE_HOST_DIR/wt/timing"
 mkdir -p "$TIMING"
 srun() { # srun <id> <mode> <command string>: a run whose caller holds its heartbeat stream open; prints its output
   # One beat, then the stream stays open without another until the run ends: the run's monitor waits
-  # PFM_FENCE_HEARTBEAT_S=120 (the hung-only limit) for the next. The heartbeat kills have their own runs below.
+  # PFM_FENCE_HEARTBEAT_S=1800 (the hung-only limit) for the next. The heartbeat kills have their own runs below.
   local beat="$T/beat.$1" holder rc=0
   mkfifo "$beat"
   { printf '.\n'; shtest_hold "beat-$1"; } >"$beat" &
   holder=$!
-  PFM_FENCE_HEARTBEAT_S=120 bash "$SUT" run "$1" "$2" "$TREE" - wt -- bash -c "$3" <"$beat" 2>&1 || rc=$?
+  PFM_FENCE_HEARTBEAT_S=1800 bash "$SUT" run "$1" "$2" "$TREE" - wt -- bash -c "$3" <"$beat" 2>&1 || rc=$?
   kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null; rm -f "$beat"
   return "$rc"
 }
@@ -236,6 +236,21 @@ out="$(cat "$T/stall.out")"; rc="$(cat "$T/stall.rc")"
 kill "$stall_writer" 2>/dev/null
 if [ "$rc" != 0 ]; then ok "a stalled heartbeat kills the run after PFM_FENCE_HEARTBEAT_S"; else bad "a stalled heartbeat kill" "rc=$rc" "$out"; fi
 if ! holding r-stall; then ok "a stalled run leaves no process"; else bad "a stalled run left a process" "$(pgrep -af 'shtest-hold r-stall')"; fi
+# No limit (the default): a caller that is alive but writes no beat is never killed, however long a busy machine
+# holds it up; only the stream's end kills, or PFM_FENCE_HEARTBEAT_S when a caller sets it.
+mkfifo "$T/quiet" "$TIMING/quiet.hold"
+( exec 4>"$T/quiet"; shtest_hold quiet-writer ) &
+quiet_writer=$!
+( PFM_FENCE_HEARTBEAT_S= bash "$SUT" run r-quiet shared "$TREE" - wt -- bash -c ': > /pfm-timing/quiet-up; cat /pfm-timing/quiet.hold; exit 7' <"$T/quiet" >"$T/quiet.out" 2>&1; echo "$?" >"$T/quiet.rc" ) &
+quiet_run=$!
+shtest_wait_until "run r-quiet holds its command" test -e "$TIMING/quiet-up" || bad "run r-quiet never started" "$(cat "$T/quiet.out")"
+release "$TIMING/quiet.hold"
+shtest_wait_gone "run r-quiet ends" "$quiet_run"
+wait "$quiet_run"
+kill "$quiet_writer" 2>/dev/null
+out="$(cat "$T/quiet.out")"
+if [ "$(cat "$T/quiet.rc")" = 7 ]; then ok "with no heartbeat limit a quiet live caller's run is not killed"
+else bad "a quiet caller with no heartbeat limit" "rc=$(cat "$T/quiet.rc")" "$out"; fi
 ( srun r-kill shared "$(hold_cmd r-kill)" >"$T/kill.out"; echo "$?" >"$T/kill.rc" ) &
 kill_run=$!
 shtest_wait_until "run r-kill holds its command" holding r-kill || bad "run r-kill never started" "$(cat "$T/kill.out")"

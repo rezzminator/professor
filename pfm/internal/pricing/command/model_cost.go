@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/cli"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/pricing"
@@ -64,7 +65,7 @@ func runModelCost(args []string, stdout, stderr io.Writer, options modelcost.Opt
 		return 2
 	}
 	options.Force = *force
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(120*time.Second))
 	defer cancel()
 	prices, result, err := modelcost.Refresh(ctx, options)
 	// An unusable override leaves the published table served without it: a

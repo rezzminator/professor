@@ -2,7 +2,13 @@
 // wiring. Its assets are embedded so one pfm binary is a complete installer.
 //
 // herdr_claude.go: Herdr's own Claude integration, once per Claude settings store.
-// claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline.
+// claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline; the per-scope plugin update.
+// claude_plugins_gobinary.go: a plugin's Go binary built from its checkout before its copy is refreshed.
+// claude_plugins_gobinary_place.go: that binary put in place under its wrapper's lock, and its stable link.
+// claude_plugins_release.go: an enabled plugin a release build takes from a marketplace brought to its current version.
+// claude_plugins_harvester.go: where harvester's launcher keeps its binary and its lock.
+// claude_plugins_service.go: a plugin's running service replaced by the build just installed, read back.
+// claude_plugins_service_command.go: the commands of the installed binary that swap and report the service.
 // claude_plugins_unwire.go: uninstall takes back what install wrote into the Claude settings and plugin records.
 // claude_plugins_take.go: the take-back of plugin keys and copies from one Claude config dir, uninstall's and retirement's.
 // claude_plugins_retire.go: install removes every trace of a retired plugin; doctor names one left.

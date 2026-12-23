@@ -93,7 +93,7 @@ func storePragmas(ctx context.Context, database *sql.DB) error {
 func connectionPragmas(ctx context.Context, database *sql.DB) error {
 	if _, err := database.ExecContext(
 		ctx,
-		fmt.Sprintf("PRAGMA busy_timeout=%d", StoreBusyTimeout.Milliseconds()),
+		fmt.Sprintf("PRAGMA busy_timeout=%d", clock.BusyBound(StoreBusyTimeout).Milliseconds()),
 	); err != nil {
 		return fmt.Errorf("set busy_timeout: %w", err)
 	}
@@ -197,7 +197,7 @@ func openForeign(path, kind, mode string, busy time.Duration) (*sql.DB, error) {
 	}
 	database, err := sql.Open(
 		driverName,
-		fileURI(path, fmt.Sprintf("%s_pragma=busy_timeout(%d)", mode, busy.Milliseconds())),
+		fileURI(path, fmt.Sprintf("%s_pragma=busy_timeout(%d)", mode, clock.BusyBound(busy).Milliseconds())),
 	)
 	if err != nil {
 		finish(err)

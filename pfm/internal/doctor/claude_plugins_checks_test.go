@@ -112,12 +112,20 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 		known              string
 		want               func(path, store string) string
 		warnings, failures int
+		ignored            ignoredPlugins
 	}{
 		{
 			"no source",
 			pfmconfig.ClaudePlugin{ID: "typesafe@typesafe-ai"},
 			false, `{"some-other":{}}`,
-			func(string, string) string { return cannot }, 1, 0,
+			func(string, string) string { return cannot }, 1, 0, nil,
+		},
+		{
+			"no source, the plugin ignored",
+			pfmconfig.ClaudePlugin{ID: "typesafe@typesafe-ai"},
+			false, `{"some-other":{}}`,
+			func(string, string) string { return "doctor: claude_plugins ok\n" }, 0, 0,
+			ignoredPlugins{"typesafe"},
 		},
 		{
 			"no source and no settings.json",
@@ -129,12 +137,12 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 					"doctor: claude_plugins plugin installed@gone-market cannot be installed: marketplace gone-market" +
 					" is not known to Claude Code and its claude.plugins entry has no source — " +
 					installer.ClaudePluginUnresolvedFix + "\n"
-			}, 2, 0,
+			}, 2, 0, nil,
 		},
 		{"with a source", pfmconfig.ClaudePlugin{ID: "typesafe@typesafe-ai", Source: "typesafe-ai/skills"}, false, `{"some-other":{}}`, func(path, store string) string {
 			return "doctor: claude_plugins plugin typesafe@typesafe-ai not enabled in " + path + " — run pfm install --yes\n" +
 				"doctor: claude_plugins plugin typesafe@typesafe-ai not installed in " + store + " — run pfm install --yes\n"
-		}, 2, 0},
+		}, 2, 0, nil},
 		{
 			"an unreadable marketplace record",
 			pfmconfig.ClaudePlugin{ID: "auto-effort"},
@@ -147,7 +155,7 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 					"doctor: claude_plugins plugin typesafe@typesafe-ai cannot be checked: marketplace typesafe-ai cannot be looked up" +
 					" while the plugin records are unreadable, and its claude.plugins entry has no source — " +
 					"repair the unreadable file named above, then run pfm doctor again\n"
-			}, 3, 1,
+			}, 3, 1, nil,
 		},
 		{
 			"a marketplace record of the wrong type",
@@ -160,7 +168,7 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 					filepath.Join(store, "plugins", "known_marketplaces.json") + ": " + wrongType.Error() + "\n" +
 					"doctor: claude_plugins plugin typesafe@typesafe-ai not enabled in " + path + " — run pfm install --yes\n" +
 					"doctor: claude_plugins plugin typesafe@typesafe-ai not installed in " + store + " — run pfm install --yes\n"
-			}, 2, 1,
+			}, 2, 1, nil,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -181,7 +189,7 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out bytes.Buffer
-			tally := &doctorTally{}
+			tally := &doctorTally{ignored: test.ignored}
 			plugins := []pfmconfig.ClaudePlugin{test.plugin, {ID: "installed@gone-market"}}
 			if test.known == `{` {
 				plugins = append(plugins, pfmconfig.ClaudePlugin{ID: "typesafe@typesafe-ai"})

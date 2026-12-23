@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // fakePane is a pane in the fake Herdr's table: its id, the terminal that
@@ -74,6 +76,31 @@ type fakeHerdr struct {
 	// the fake reads and then drops, unrecorded and unanswered, as a Herdr too
 	// loaded to answer before the reporter gives up on it.
 	unanswered map[string]int
+	// held counts down, per method, the requests the fake reads and never
+	// answers, keeping the connection until the reporter gives up on it: a
+	// Herdr alive but slower than the reporter's deadline.
+	held map[string]int
+	// onHold runs once a request is held: where a test passes the reporter's deadline on its fake clock.
+	onHold func()
+}
+
+// holds keeps a request held still counts down open until the client hangs up,
+// and reports whether it did.
+func (server *fakeHerdr) holds(method string, conn net.Conn) bool {
+	server.mu.Lock()
+	held := server.held[method] > 0
+	if held {
+		server.held[method]--
+	}
+	onHold := server.onHold
+	server.mu.Unlock()
+	if held {
+		if onHold != nil {
+			onHold()
+		}
+		_, _ = io.Copy(io.Discard, conn)
+	}
+	return held
 }
 
 // dropsUnanswered reports whether the request is one unanswered still counts
@@ -209,6 +236,9 @@ func (server *fakeHerdr) serve(conn net.Conn) {
 		} `json:"params"`
 	}
 	_ = json.Unmarshal([]byte(line), &request)
+	if server.holds(request.Method, conn) {
+		return
+	}
 	server.mu.Lock()
 	if server.dropsUnanswered(request.Method, request.Params.State) {
 		server.mu.Unlock()
@@ -584,8 +614,10 @@ func newHerdrJail(t *testing.T) *herdrJail {
 		sidDir:  t.TempDir(),
 		hookPID: 100,
 		procs:   map[int]fakeProc{100: {50, "pfm"}, 50: {1, "claude"}},
-		// A deadline nobody advances: a test that wants one to pass takes fakeClock.
-		clock: clock.NewFake(time.Now()),
+		// A deadline nobody advances: a test that wants one to pass takes fakeClock. It starts HungLimit
+		// ahead, so the kernel deadline a fake-clock context gives a real socket is never already past on a
+		// slow machine.
+		clock: clock.NewFake(time.Now().Add(testwait.HungLimit)),
 	}
 }
 
@@ -782,6 +814,9 @@ func newNativeReporterHerdrCount(
 				}
 				if err := json.NewDecoder(conn).Decode(&req); err != nil {
 					t.Error(err)
+					return
+				}
+				if server.holds(req.Method, conn) {
 					return
 				}
 				var result any

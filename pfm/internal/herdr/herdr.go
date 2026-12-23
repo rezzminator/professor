@@ -6,7 +6,8 @@
 // Claude integration (integration.go) reports the session. Outside Herdr
 // nothing here runs. A pane's processes are what Herdr's pane.process_info
 // names (foreground.go). Whether Herdr resumes a restored pane's agent itself
-// is restore.go's. Whether a server runs at a socket is server.go's. The nudge
+// is restore.go's. A caller that waits out a slow
+// Herdr past the short exchange bound marks its context with patient.go. Whether a server runs at a socket is server.go's. The nudge
 // that makes a socket's blinker re-read its tabs is nudge.go's; which tabs a
 // tick reconciles from its tab observations is indicators_tab_observations.go's.
 // Which plugins Herdr's registry lists, and whether a command's text says no

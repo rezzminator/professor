@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/accounts"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/installer"
@@ -30,7 +31,7 @@ var promptHookCommitGrace = 2 * time.Second
 // promptHookTimeout arms the deadline and the commit grace: a context that
 // ends once d has passed. A test replaces it to end either on a signal.
 var promptHookTimeout = func(d time.Duration) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), d)
+	return context.WithTimeout(context.Background(), clock.Bound(d))
 }
 
 // PromptHookBody is one UserPromptSubmit hook's work. It names the step in

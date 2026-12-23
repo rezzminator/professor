@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
@@ -32,9 +35,13 @@ func hungExecutor(t *testing.T) (*Executor, *bytes.Buffer) {
 	return executor, &stderr
 }
 
-// hungServer is a context whose tmux server never answers a pane read.
-func hungServer() context.Context {
-	return pfmtmux.WithClientRunner(context.Background(), testjail.HungTmuxRunner(1))
+// hungServer is a context whose tmux server never answers a pane read, its
+// probe bound timed on the returned clock: testwait.Drive fires it.
+func hungServer() (context.Context, *clock.Fake) {
+	fake := clock.NewFake(time.Unix(0, 0))
+	return gather.WithProbeClock(
+		pfmtmux.WithClientRunner(context.Background(), testjail.HungTmuxRunner(1)), fake,
+	), fake
 }
 
 func TestOpenRefusesAnUnresponsiveLiveServer(t *testing.T) {
@@ -44,7 +51,9 @@ func TestOpenRefusesAnUnresponsiveLiveServer(t *testing.T) {
 			Kind: compose.LiveClaude, ID: "44444444-4444-4444-8444-444444444444",
 			Socket: "cc-hung-1-1", SessionName: "live-session", Name: "Live",
 		}}
-		_, err := executor.Open(hungServer(), request)
+		ctx, fake := hungServer()
+		var err error
+		testwait.Drive(t, "Open to give up at the probe bound", fake, func() { _, err = executor.Open(ctx, request) })
 		if got, want := rooted(
 			t,
 			fmt.Sprint(err),
@@ -66,7 +75,12 @@ func TestOpenRefusesAnUnresponsiveLiveServer(t *testing.T) {
 func TestWatchLaunchNeverReportsAnUnresponsiveServerDead(t *testing.T) {
 	executor, _ := hungExecutor(t)
 	server := ChatServer{Socket: "cc-hung-1-1", Window: "Claude"}
-	warnings, err := executor.watchLaunch(hungServer(), server, "hung probe", "claude")
+	ctx, fake := hungServer()
+	var warnings []string
+	var err error
+	testwait.Drive(t, "watchLaunch to give up at the probe bound", fake, func() {
+		warnings, err = executor.watchLaunch(ctx, server, "hung probe", "claude")
+	})
 	if err != nil {
 		t.Fatalf("watchLaunch() reported an unresponsive server dead: %v", err)
 	}
@@ -83,13 +97,12 @@ func TestWatchLaunchNeverReportsAnUnresponsiveServerDead(t *testing.T) {
 // gather's bound, never an empty server.
 func TestListPanesReportsAnUnresponsiveServer(t *testing.T) {
 	root := jailAction(t)
-	panes, err := TmuxExecutor{
-		Binary:  "tmux",
-		TmuxDir: root,
-	}.ListPanes(
-		hungServer(),
-		"cc-hung-1-1",
-	)
+	ctx, fake := hungServer()
+	var panes []ActionPane
+	var err error
+	testwait.Drive(t, "ListPanes to give up at the probe bound", fake, func() {
+		panes, err = TmuxExecutor{Binary: "tmux", TmuxDir: root}.ListPanes(ctx, "cc-hung-1-1")
+	})
 	if !errors.Is(err, gather.ErrServerUnresponsive) {
 		t.Fatalf("ListPanes() over an unresponsive server = %v, %v; want ErrServerUnresponsive", panes, err)
 	}

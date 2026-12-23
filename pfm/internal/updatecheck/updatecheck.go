@@ -147,7 +147,7 @@ func performCheck(
 		return "", nil
 	}
 	if client == nil {
-		client = obs.WrapClient(&http.Client{Timeout: 12 * time.Second})
+		client = obs.WrapClient(&http.Client{Timeout: clock.Bound(12 * time.Second)})
 	}
 	request, err := http.NewRequestWithContext(obs.Presence(ctx), http.MethodHead, latestURL, http.NoBody)
 	if err != nil {

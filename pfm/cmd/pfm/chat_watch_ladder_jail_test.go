@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -55,6 +56,7 @@ func newWatchLadder(t *testing.T) *watchLadder {
 		clock:     newLadderTime(),
 		configDir: filepath.Join(jail.root, "cc"),
 		scenario:  filepath.Join(jail.root, "scenario.json"),
+		tmux:      &ladderTmux{probes: clock.NewFake(time.Unix(0, 0))},
 	}
 	for _, directory := range []string{
 		filepath.Join(ladder.configDir, "projects"), filepath.Join(jail.root, "holds"), filepath.Join(jail.root, "control"),

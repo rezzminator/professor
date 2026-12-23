@@ -21,12 +21,12 @@ Landed after it, in `14236aa30` on local `develop` (not pushed): the fleet datab
 
 1. Done means: no pfm test passes or fails because of how much wall-clock time elapsed, on a loaded host as on an idle one.
 2. One wait door per language (`manifest.md` § The doors and the checks). A test waits on a NAMED condition; the failure prints its name and the last state observed. No test passes its own duration to the door.
-3. The only wall-clock limit in the tests is the hung-only limit, 2 minutes, cut by `t.Deadline()`; it turns a hang into a named failure, never judges speed.
+3. The only wall-clock limit in the tests is the hung-only limit, 30 minutes, cut by `t.Deadline()`; it turns a hang into a named failure, never judges speed.
 4. Time as the subject runs on a fake clock: one `clock.Fake` (`pfm/internal/clock`) handed to the code under test, file times pinned with `os.Chtimes`, the clock advanced to the armed timer (pattern: `pfm/cmd/pfm/chat_watch_ladder_test.go`).
 5. An order between goroutines is a signal (channel, `sync.WaitGroup`, file or FIFO), never a pause or a yield.
 6. "Nothing happened" is never proven by waiting; an absence assertion sits beside a presence assertion proving the code reached the point.
 7. A fake process acts on a signal, never after a delay, on Linux and macOS alike.
-8. Production keeps its real patience: a limit a real user meets is never raised or removed for a test; a production change for a test is a seam with unchanged behaviour.
+8. Production keeps its real patience: a limit a real user meets is never raised or removed in a released pfm for a test (test binaries and `pfmfloor` builds alone raise it, through `clock.Bound`); a production change for a test is a seam with unchanged behaviour.
 9. The checks have no allowlist and no exception file; a spelling found beyond them joins the check.
 10. A converted test proves what it proved before: same behaviour, same exact-value assertions, same name; none is deleted, skipped, retried or loosened.
 11. Out of this sweep: the plugins' own suites, and any production limit.

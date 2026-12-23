@@ -14,6 +14,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/loginshell"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -187,7 +188,7 @@ func (installer *engine) wireHerdrShell(uninstall bool) (result error) {
 // herdrRealShell discovers the account's shell through the injected runner.
 // A tool shell's SHELL is only a validated fallback, never the account truth.
 func (installer *engine) herdrRealShell(wrapper string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(5*time.Second))
 	defer cancel()
 	shell, err := loginshell.Lookup(ctx, installer.processRunner(), os.Getuid())
 	if err == nil {

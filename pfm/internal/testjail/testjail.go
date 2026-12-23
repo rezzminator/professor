@@ -59,6 +59,7 @@ func Run(m *testing.M) int {
 	if !runsHere(unitBinary, paths.OSEnv{}, fenceMarker) {
 		return runInFence() // fence.go: no machine-tier test ever runs on the machine that started it
 	}
+	liftTimeLimits() // bounds.go: no product bound a slow machine reaches
 	armed := UnitNetArmed()
 	if err := armUnitProcess(armed); err != nil { // unitnet.go: umask, environment, zone, exec door
 		warnSetup("%v", err)

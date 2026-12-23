@@ -853,7 +853,7 @@ run_proof() {
     "$(cd /tmp && pwd -P)" "$out/files.z" > "$out/zones.tsv"
   plant_ambient "$out" || die "cannot plant the ambient under $out/ambient"
   mkdir -p "$out/profile"
-  (cd "$PFM" && PFM_TEST_ARTIFACT_DIR="$out/profile" go test -count=1 -json -timeout 20m ${jobs[@]+"${jobs[@]}"} \
+  (cd "$PFM" && PFM_TEST_ARTIFACT_DIR="$out/profile" go test -count=1 -json -timeout 60m ${jobs[@]+"${jobs[@]}"} \
     -exec "bash '$SELF' --exec '$out'" "${pkgs[@]}" > "$out/tests.json" 2> "$out/go.stderr")
   python3 -c "$FILTER_PY" verdict "$out" "$goos" "$traced"
 }

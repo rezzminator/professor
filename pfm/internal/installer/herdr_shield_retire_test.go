@@ -14,6 +14,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // The door judges only a store whose one Herdr hook is herdr-shield's guarded
@@ -154,6 +155,9 @@ func TestRetireHerdrShieldPlugin(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.hang {
+				testwait.ExactBounds(t)
+			}
 			home := t.TempDir()
 			config := filepath.Join(t.TempDir(), "config.toml")
 			if tc.config != "" {

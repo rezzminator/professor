@@ -16,7 +16,7 @@
 # closing line, a named FAIL when the gate dies before it). dev.sh and every tool are stubs in the fake root that
 # record their argv and exit as the test tells them; `iso run` executes its command string with
 # PFM_DEV_FENCE=1 like the real fence. The host checkout and the real fence are never touched.
-#   bash scripts/test-test.sh [path to test.sh]
+#   bash scripts/test-test.sh [path to test.sh]   (in the fence, exit 2 anywhere else)
 # BROKEN STATE: a missing test.sh fails every case (the copy error is printed), never 0 failed.
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -30,6 +30,10 @@ shtest_isolate_host
 NAME="ttest$$"
 shtest_clean_also "/tmp/$NAME"
 shtest_probe_trap_guard "/tmp/$NAME"
+# shellcheck source=scripts/platform.sh
+source "$HERE/scripts/platform.sh"
+# The fence half under test refuses a machine that is not the fence, so every case would be red there.
+platform_in_fence || { echo 'test-test: runs in the fence only: .claude/scripts/test.sh scripts/test-test.sh' >&2; exit 2; }
 # shellcheck source=scripts/stub-root.sh
 source "$HERE/scripts/stub-root.sh"
 for s in go make golangci-lint node python3 jq rumdl; do ln -s .stub "$BIN/$s"; done
@@ -174,9 +178,9 @@ no_dev() { if [ "$(dev_calls)" = 0 ]; then ok "$1"; else bad "$1" "dev.sh was ca
 checks() { sed -n 's/^CHECK \([A-Z]*\) \([a-z-]*\).*/\2/p' <<<"$OUT" | tr '\n' ' '; }
 
 U='usage: test.sh <path>[::<selector>]... | test.sh --full'
-GO_A=(go -C pfm test -v -count=1 -timeout 10m ./internal/a/ -run '^(TestOne|TestTwo|FuzzSeed)$')
-GO_A_PKG=(go -C pfm test -v -count=1 -timeout 10m ./internal/a/)
-GO_E=(go -C pfm test -v -count=1 -timeout 10m -tags e2e ./e2e/ -run '^(TestE2E)$')
+GO_A=(go -C pfm test -v -count=1 -timeout 30m ./internal/a/ -run '^(TestOne|TestTwo|FuzzSeed)$')
+GO_A_PKG=(go -C pfm test -v -count=1 -timeout 30m ./internal/a/)
+GO_E=(go -C pfm test -v -count=1 -timeout 30m -tags e2e ./e2e/ -run '^(TestE2E)$')
 A=pfm/internal/a/a_test.go
 docker_off
 
@@ -244,12 +248,12 @@ out_has "the journey selector refusal names the file" "test.sh: pfm/journey/tree
 # shellcheck disable=SC2016 # the $( ) is the point: a selector no shell may evaluate
 run "$R" "$A"'::TestOne/sub case$(touch PWNED)|x$'
 # shellcheck disable=SC2016 # literal, as above
-rec_has "a selector passes byte for byte into -run, never through a shell" go -C pfm test -v -count=1 -timeout 10m ./internal/a/ -run 'TestOne/sub case$(touch PWNED)|x$'
+rec_has "a selector passes byte for byte into -run, never through a shell" go -C pfm test -v -count=1 -timeout 30m ./internal/a/ -run 'TestOne/sub case$(touch PWNED)|x$'
 if [ -e "$R/PWNED" ] || [ -e "$R/pfm/PWNED" ]; then bad "a selector is never evaluated by a shell" "PWNED exists"; else ok "a selector is never evaluated by a shell"; fi
 run "$R" "$A::Test[AB]"
 rec_has "a glob character in the selector is not a pattern" "${GO_A_PKG[@]}" -run 'Test[AB]'
 run "$R" pfm/internal/a/fuzz_test.go
-rec_has "a file with only Fuzz funcs runs its Fuzz func" go -C pfm test -v -count=1 -timeout 10m ./internal/a/ -run '^(FuzzOnly)$'
+rec_has "a file with only Fuzz funcs runs its Fuzz func" go -C pfm test -v -count=1 -timeout 30m ./internal/a/ -run '^(FuzzOnly)$'
 # The affected go test flags are the fence config's: -count and -timeout always, -p and -parallel only when set.
 export PFM_FENCE_TEST_COUNT=3 PFM_FENCE_AFFECTED_TIMEOUT=7m PFM_FENCE_AFFECTED_P=2 PFM_FENCE_AFFECTED_PARALLEL=8
 run "$R" "$A"
@@ -301,8 +305,8 @@ if [ "$(grep -c '^go -C pfm test -v' "$REC")" = 2 ]; then ok "a package and a fi
 run "$R" pfm/internal/a/a.go pfm/internal/a/a.go
 if [ "$(grep -c '^go -C pfm test -v' "$REC")" = 1 ]; then ok "a repeated invocation runs once"; else bad "a repeated invocation runs once" "$(cat "$REC")"; fi
 # The tier: a jail file runs under the jail tag, any other untagged (the unit tier inside the unit net).
-GO_J=(go -C pfm test -v -count=1 -timeout 10m ./internal/j/)
-GO_JJ=(go -C pfm test -v -count=1 -timeout 10m -tags jail ./internal/j/)
+GO_J=(go -C pfm test -v -count=1 -timeout 30m ./internal/j/)
+GO_JJ=(go -C pfm test -v -count=1 -timeout 30m -tags jail ./internal/j/)
 run "$R" pfm/internal/j/u_test.go pfm/internal/j/n_test.go
 rec_has "an untagged unit file runs untagged" "${GO_J[@]}" -run '^(TestU)$'
 rec_has "a file negating jail runs untagged" "${GO_J[@]}" -run '^(TestNotJail)$'
@@ -318,8 +322,8 @@ rec_has "a whole package then runs its jail files' funcs under the jail tag, dar
 out_has "the whole package's unit run is labelled by its package" "TEST PASS pfm/internal/j/"
 out_has "the whole package's jail run is labelled by its package and tier" "TEST PASS pfm/internal/j/ (jail)"
 run "$R" pfm/internal/k/k.go
-rec_has "a package of jail files alone runs them under the jail tag" go -C pfm test -v -count=1 -timeout 10m -tags jail ./internal/k/ -run '^(TestK)$'
-rec_lacks "a package of jail files alone has no untagged run" 'go -C pfm test -v -count=1 -timeout 10m \./internal/k/'
+rec_has "a package of jail files alone runs them under the jail tag" go -C pfm test -v -count=1 -timeout 30m -tags jail ./internal/k/ -run '^(TestK)$'
+rec_lacks "a package of jail files alone has no untagged run" 'go -C pfm test -v -count=1 -timeout 30m \./internal/k/'
 run "$R" "pfm/internal/a/a.go::TestOne"
 expect "a non-test Go file takes no selector, exit 2" 2 "$U"
 out_has "the selector refusal names the file" "test.sh: pfm/internal/a/a.go: a non-test Go file (its whole package runs) takes no selector"

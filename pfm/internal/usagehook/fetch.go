@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -631,7 +632,7 @@ func claudeCodeVersion(ctx context.Context, binary string) (string, error) {
 			obs.Logger(ctx).Warn("usage.claude_version_probe_home", "binary", path, "error", removeErr)
 		}
 	}()
-	ctx, cancel := context.WithTimeout(ctx, deps.ProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(deps.ProbeTimeout))
 	defer cancel()
 	result, err := usageRunner.Run(ctx, []string{path, "--version"}, deps.RunOptions{
 		Env:       home.Env(herdr.StripPane(os.Environ())),

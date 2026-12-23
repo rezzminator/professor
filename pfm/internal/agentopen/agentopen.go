@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
@@ -361,7 +362,7 @@ func (opener *Opener) lookup(ctx context.Context, id string, configs []string) (
 	answered := make(map[string]bool, len(configs))
 	for pass := 0; pass < 2; pass++ {
 		for _, config := range configs {
-			queryCtx, cancel := context.WithTimeout(ctx, agentQueryTimeout)
+			queryCtx, cancel := context.WithTimeout(ctx, clock.Bound(agentQueryTimeout))
 			content, err := opener.commands.QueryAgents(queryCtx, config)
 			cancel()
 			if err != nil {

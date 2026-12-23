@@ -12,6 +12,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmpaths "github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestStoreSHAWithRunnerUsesScriptedGit(t *testing.T) {
@@ -331,6 +332,7 @@ func (runner *boundedStoreRunner) Run(ctx context.Context, _ []string, _ deps.Ru
 }
 
 func TestStoreSHAWithRunnerBoundsItsGitProbe(t *testing.T) {
+	testwait.ExactBounds(t)
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
 		t.Fatal(err)

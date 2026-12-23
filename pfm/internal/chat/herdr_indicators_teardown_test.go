@@ -16,6 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // SessionEnd releases the agent while the engine and its pane still exist.
@@ -24,7 +25,7 @@ func TestHerdrTabProviderReleasedAgentTeardown(t *testing.T) {
 	for _, outcome := range []string{"exit", "closed", "alive", "recovered", "unreadable", "moved-exit", "replaced-pane", "exit-beside-incomplete", "own-pane-incomplete", "alive-after-failed-turn"} {
 		t.Run(outcome, func(t *testing.T) {
 			t.Setenv("TMUX_TMPDIR", t.TempDir())
-			clk := clock.NewFake(time.Now())
+			clk := clock.NewFake(time.Now().Add(testwait.HungLimit))
 			phase := 0
 			socket := nativeChatSocket(t, func(req nativeChatRequest) (any, string) {
 				switch req.Method {

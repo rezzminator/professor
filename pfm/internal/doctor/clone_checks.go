@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -205,7 +206,7 @@ func cloneGit(
 func runCloneGit(
 	ctx context.Context, runner deps.Runner, clone string, options *deps.RunOptions, args ...string,
 ) (deps.RunResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, cloneProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(cloneProbeTimeout))
 	defer cancel()
 	opts := deps.RunOptions{}
 	if options != nil {

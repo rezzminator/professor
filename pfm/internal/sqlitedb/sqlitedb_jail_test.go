@@ -14,6 +14,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func pragma(t *testing.T, database *sql.DB, name string) string {
@@ -29,6 +30,7 @@ func pragma(t *testing.T, database *sql.DB, name string) string {
 // store runs on: its directory created, WAL, synchronous=NORMAL (1), foreign
 // keys on, and the store busy timeout.
 func TestOpenStoreAppliesTheStorePragmaSet(t *testing.T) {
+	testwait.ExactBusyTimeout(t) // the busy_timeout asked for is asserted
 	dir := t.TempDir()
 	testjail.DatabaseFiles(t, dir)
 	path := filepath.Join(dir, "nested", "store.db")
@@ -55,6 +57,7 @@ func TestOpenStoreAppliesTheStorePragmaSet(t *testing.T) {
 // a name another handle reaches the same database by, a new database per call,
 // InMemory true for the names it created alone, and no file written.
 func TestOpenStoreMemoryKeepsItsDatabaseInMemory(t *testing.T) {
+	testwait.ExactBusyTimeout(t) // the busy_timeout asked for is asserted
 	dir := t.TempDir()
 	t.Chdir(dir)
 	ctx := context.Background()
@@ -121,6 +124,7 @@ func TestOpenStoreMemoryKeepsItsDatabaseInMemory(t *testing.T) {
 // read-only refuses a write, read-write can write, both carry the caller's
 // busy timeout, and neither switches the owner's rollback journal to WAL.
 func TestForeignOpenersKeepTheOwnersSettings(t *testing.T) {
+	testwait.ExactBusyTimeout(t) // the busy_timeout asked for is asserted
 	dir := t.TempDir()
 	testjail.DatabaseFiles(t, dir)
 	path := filepath.Join(dir, "owner.db")

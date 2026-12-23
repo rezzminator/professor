@@ -216,8 +216,9 @@ type MarketplaceOwner struct {
 
 // MarketplaceEntry's Source is any: Claude also accepts an object source.
 type MarketplaceEntry struct {
-	Name   string `json:"name"`
-	Source any    `json:"source"`
+	Name    string `json:"name"`
+	Source  any    `json:"source"`
+	Version string `json:"version,omitempty"`
 }
 
 // Root is one enabled name@marketplace key of a plugin and the folder Claude

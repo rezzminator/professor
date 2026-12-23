@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -70,15 +71,20 @@ func pickerSelect(term *harness.Terminal, what string, is func(cells string) boo
 			return
 		}
 		walked = append(walked, on)
+		// Two chats may share a row's cells: the dossier's session tells them apart.
+		session := dossierSession.FindString(term.Screen())
 		term.Press(harness.Down)
 		term.WaitScreen("the picker's cursor off "+on, func(screen string) bool {
 			now := selected(screen)
-			return now != "" && !pickerSameRow(now, on)
+			return now != "" && (!pickerSameRow(now, on) || dossierSession.FindString(screen) != session)
 		})
 	}
 	term.WaitScreen(fmt.Sprintf("the picker's %s selected (the cursor walked %q)", what, walked),
 		func(screen string) bool { return is(selected(screen)) })
 }
+
+// dossierSession matches the session id line of the dossier beside the selected row.
+var dossierSession = regexp.MustCompile(`session\s+…\S+`)
 
 // pickerSameRow reports whether two readings of the selected row's cells are one row: the same cells,
 // or the shorter's name cut by "…" at a stem that starts the longer, as a pane relaid out under a resting

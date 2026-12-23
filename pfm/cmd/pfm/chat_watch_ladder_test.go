@@ -25,9 +25,11 @@ import (
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/mockengine/control"
 	"github.com/rezzminator/professor/pfm/internal/mockengine/control/controltest"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
+	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
 // newLadderTime is a ladder's time: a fake clock every watch of the ladder
@@ -93,6 +95,46 @@ type watchLadder struct {
 	scenario  string
 	seats     int
 	replies   int
+	// tmux is the client every watch of the ladder reaches its real servers through.
+	tmux *ladderTmux
+}
+
+// ladderTmux runs the real tmux for a ladder's watches. A watch's probe bound is timed on probes,
+// which nothing advances for a server that answers, so a healthy probe never times out on a slow
+// machine; a client of the frozen server is started and its bound passed at once, since it can
+// never answer.
+type ladderTmux struct {
+	deps.RealRunner
+	probes *clock.Fake
+	mu     sync.Mutex
+	frozen string // the SIGSTOPped server's socket path, "" for none
+}
+
+func (client *ladderTmux) freeze(socket string) {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	client.frozen = socket
+}
+
+func (client *ladderTmux) Run(ctx context.Context, argv []string, opts deps.RunOptions) (deps.RunResult, error) {
+	client.mu.Lock()
+	frozen := client.frozen != "" && slices.Contains(argv, client.frozen)
+	client.mu.Unlock()
+	if !frozen {
+		return client.RealRunner.Run(ctx, argv, opts)
+	}
+	type answer struct {
+		result deps.RunResult
+		err    error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		result, err := client.RealRunner.Run(ctx, argv, opts)
+		answered <- answer{result, err}
+	}()
+	client.probes.Advance(gather.ProbeTimeout)
+	got := <-answered
+	return got.result, got.err
 }
 
 type ladderSeat struct {
@@ -419,6 +461,12 @@ func (seat *ladderSeat) signalServer(sig syscall.Signal) {
 	if err := syscall.Kill(seat.pid, sig); err != nil {
 		seat.ladder.t.Fatalf("signal %v to %s's server: %v", sig, seat.name, err)
 	}
+	switch sig {
+	case syscall.SIGSTOP:
+		seat.ladder.tmux.freeze(seat.socketPath())
+	case syscall.SIGCONT:
+		seat.ladder.tmux.freeze("")
+	}
 }
 
 // killEngine kills the mock engine in the seat's pane, after checking the pid
@@ -457,6 +505,7 @@ type ladderWatch struct {
 func (ladder *watchLadder) watch(args ...string) *ladderWatch {
 	ladder.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
+	ctx = gather.WithProbeClock(pfmtmux.WithClientRunner(ctx, ladder.tmux), ladder.tmux.probes)
 	watch := &ladderWatch{
 		t: ladder.t, clock: newLadderClock(ladder.clock), stdout: &lockedBuffer{}, stderr: &lockedBuffer{},
 		cancel: cancel, done: make(chan int, 1),

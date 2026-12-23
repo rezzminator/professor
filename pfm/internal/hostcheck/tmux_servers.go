@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -49,7 +50,7 @@ func tmuxServers(env Env) ([]Row, error) {
 	if env.TmuxDir == "" {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), tmuxProbeTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(tmuxProbeTimeout))
 	defer cancel()
 	probe, err := gather.ProbeTmuxReadOnly(ctx, env.TmuxDir, tmuxClient(env.TmuxDir, env.Tmux), env.Now)
 	if err != nil {

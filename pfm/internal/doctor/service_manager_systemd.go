@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
@@ -36,7 +37,7 @@ var systemdServiceManager = serviceManagerProbe{
 // ask" — never read as "not enabled"/"not active".
 func probeSystemdUnit(ctx context.Context, runner deps.Runner, unit string) serviceManagerUnitState {
 	state := serviceManagerUnitState{Unit: unit}
-	probeCtx, cancel := context.WithTimeout(ctx, deps.ProbeTimeout)
+	probeCtx, cancel := context.WithTimeout(ctx, clock.Bound(deps.ProbeTimeout))
 	defer cancel()
 	answer := servicemanager.UserSystemctl(probeCtx, runner,
 		"show", "--property=LoadState,UnitFileState,ActiveState", unit)

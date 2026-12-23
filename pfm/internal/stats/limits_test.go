@@ -453,6 +453,7 @@ func TestLimitsSamplerKeepsCodexAuthAndPayloadFailuresVisible(t *testing.T) {
 }
 
 func TestDefaultCodexClientUsesTwentySecondTimeout(t *testing.T) {
+	testwait.ExactBounds(t)
 	sampler := NewLimitsSampler(nil)
 	if got := sampler.codexClient().Timeout; got != 20*time.Second {
 		t.Fatalf("Codex client timeout=%s, want 20s", got)

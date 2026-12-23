@@ -215,7 +215,7 @@ func serveUntilReplaced(
 			"pfm mcp serve: own executable was replaced by a new build; exiting so the service manager restarts the daemon on it",
 		)
 		go drainThenEndStreams(requests, &inFlight, bounds, stderr, endRequests, endStreams)
-		ctx, cancel := context.WithTimeout(context.Background(), bounds.shutdown)
+		ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(bounds.shutdown))
 		defer cancel()
 		if err := server.Shutdown(ctx); err != nil {
 			fmt.Fprintf(stderr, "pfm mcp serve: shutdown for restart: %v\n", err)

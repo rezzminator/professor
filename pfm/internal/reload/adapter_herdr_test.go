@@ -193,7 +193,7 @@ func TestNotifyWorkerFailureDelivery(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The rate-limit retries wait their real 1 s, 2 s and 4 s on a fake clock.
-			fake := clock.NewFake(time.Now())
+			fake := clock.NewFake(time.Now().Add(testwait.HungLimit))
 			testwait.ProcessClock(t, fake)
 			var handled bool
 			testwait.Drive(t, "NotifyWorkerFailure to return", fake, func() {
@@ -303,7 +303,7 @@ func TestLockWorkerScheduleOpensOnlyPrivateFilesAndBoundsTheWait(t *testing.T) {
 			}
 			// The held record's wait runs out on a fake clock: the hold never
 			// lifts, so each 20 ms poll fails until the 2 s bound is spent.
-			fake := clock.NewFake(time.Now())
+			fake := clock.NewFake(time.Now().Add(testwait.HungLimit))
 			testwait.ProcessClock(t, fake)
 			var got locked
 			testwait.Drive(t, "LockWorkerSchedule to return", fake, func() {

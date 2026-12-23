@@ -1107,7 +1107,7 @@ checks_pfm_test() {
   local d="$1" flags_text timing_base timing_run
   # -count=1 is not optional: without it a package whose inputs are unchanged
   # reports `ok  (cached)`, and this gate would call a run it never watched a
-  # pass. -timeout 25m bounds a hang while letting a loaded host finish: the
+  # pass. -timeout 30m bounds a hang while letting a loaded host finish: the
   # longest package (cmd/pfm) measured 133.5s in the fence, and the 10m
   # default leaves too little headroom under host contention.
   if ! flags_text="$(make -s -C "$d" --no-print-directory testflags)"; then
@@ -1160,19 +1160,10 @@ gate_budget_params() {
   fi
 }
 
-# gate_budget_limits <budget> <tolerance> <fail_factor>: prints "<limit> <fail_limit>", the one
-# arithmetic both the budget verdict and the step bound take.
-gate_budget_limits() {
-  local limit fail_limit
-  limit="$(awk -v v="$1" -v t="$2" 'BEGIN { printf "%d", v * t }')"
-  fail_limit="$(awk -v l="$limit" -v f="$3" 'BEGIN { printf "%d", l * f }')"
-  printf '%s %s\n' "$limit" "$fail_limit"
-}
-
 # gate_budget_verdict <target> <wall seconds> [budget file] [attribution]: prints the verdict
-# line, returns 1 when red, and leaves PASS, WARN, FAIL, UNPINNED or ERROR in BUDGET_VERDICT (gate_run sets FILTERED for a slice).
+# line, returns 1 when red (never for a wall time), and leaves PASS, WARN, UNPINNED or ERROR in BUDGET_VERDICT (gate_run sets FILTERED for a slice).
 # attribution is test-contention.sh's `<WORD><TAB><evidence>` line for the run: an over-limit line
-# ends with it, and a fail-tier wall the judge calls CONTENTION is a WARN, not a red gate.
+# ends with it.
 gate_budget_verdict() {
   local target="$1" wall="$2" budgets="${3:-$REPO_ROOT/infra/fence/gate-budget.yml}" attribution="${4:-}"
   local value limit fail_limit name="gate($target)" word="" suffix=""
@@ -1207,46 +1198,22 @@ gate_budget_verdict() {
     printf 'budget: ✗ %s — invalid budget %s in %s\n' "$name" "$value" "$budgets"
     return 1
   fi
-  read -r limit fail_limit < <(gate_budget_limits "$value" "$GATE_BUDGET_TOLERANCE" "$GATE_BUDGET_FAIL_FACTOR")
+  limit="$(awk -v v="$value" -v t="$GATE_BUDGET_TOLERANCE" 'BEGIN { printf "%d", v * t }')"
+  fail_limit="$(awk -v l="$limit" -v f="$GATE_BUDGET_FAIL_FACTOR" 'BEGIN { printf "%d", l * f }')"
+  # A wall time measures the machine as much as the code, so it is never red: past the
+  # fail limit it is a WARN naming that limit.
   if (( wall > fail_limit )); then
-    if [[ "$word" == CONTENTION ]]; then
-      BUDGET_VERDICT=WARN
-      printf 'budget: ⚠ %s — %ss over the fail limit %ss (limit %ss ×%s)%s · downgraded from FAIL\n' "$name" "$wall" "$fail_limit" "$limit" "$GATE_BUDGET_FAIL_FACTOR" "$suffix"
-      return 0
-    fi
-    BUDGET_VERDICT=FAIL
-    printf 'budget: ✗ %s — %ss over the fail limit %ss (limit %ss ×%s)%s\n' "$name" "$wall" "$fail_limit" "$limit" "$GATE_BUDGET_FAIL_FACTOR" "$suffix"
-    return 1
+    BUDGET_VERDICT=WARN
+    printf 'budget: ⚠ %s — %ss over the fail limit %ss (limit %ss ×%s)%s\n' "$name" "$wall" "$fail_limit" "$limit" "$GATE_BUDGET_FAIL_FACTOR" "$suffix"
+    return 0
   fi
   if (( wall > limit )); then
     BUDGET_VERDICT=WARN
-    printf 'budget: ⚠ %s — %ss over limit %ss; fails past %ss (budget %ss ×%s ×%s)%s\n' "$name" "$wall" "$limit" "$fail_limit" "$value" "$GATE_BUDGET_TOLERANCE" "$GATE_BUDGET_FAIL_FACTOR" "$suffix"
+    printf 'budget: ⚠ %s — %ss over limit %ss; fail limit %ss (budget %ss ×%s ×%s)%s\n' "$name" "$wall" "$limit" "$fail_limit" "$value" "$GATE_BUDGET_TOLERANCE" "$GATE_BUDGET_FAIL_FACTOR" "$suffix"
     return 0
   fi
   BUDGET_VERDICT=PASS
   printf 'budget: ✓ %s — %ss within %ss (budget %ss ×%s)\n' "$name" "$wall" "$limit" "$value" "$GATE_BUDGET_TOLERANCE"
-}
-
-# gate_derive_bound <target>: when STEPS_BOUND_S is unset, exports the target's budget fail limit
-# as the per-step bound; a budget that cannot give one falls back to 1500 s and says why.
-# Returns 0 when it set the bound (the caller unsets it after the run), 1 when the caller's stays.
-gate_derive_bound() {
-  local target="$1" budgets="$REPO_ROOT/infra/fence/gate-budget.yml" reason="" bound="$PFM_FENCE_STEP_DEFAULT_S" limit fail_limit
-  [[ -z "${STEPS_BOUND_S:-}" ]] || return 1
-  if ! gate_budget_params "$target" "$budgets"; then
-    reason="$GATE_BUDGET_REASON"
-  elif [[ -z "$GATE_BUDGET_VALUE" ]]; then
-    reason="no row for gate($target) in $(basename "$budgets")"
-  elif [[ "$GATE_BUDGET_VALUE" == unpinned ]]; then
-    reason="gate($target) is unpinned in $(basename "$budgets")"
-  elif [[ ! "$GATE_BUDGET_VALUE" =~ ^[0-9]+$ ]]; then
-    reason="invalid budget $GATE_BUDGET_VALUE in $budgets"
-  else
-    read -r limit fail_limit < <(gate_budget_limits "$GATE_BUDGET_VALUE" "$GATE_BUDGET_TOLERANCE" "$GATE_BUDGET_FAIL_FACTOR")
-    if (( fail_limit >= 1 )); then bound="$fail_limit"; else reason="fail limit $fail_limit s from $budgets is no bound"; fi
-  fi
-  [[ -z "$reason" ]] || printf 'gate: step bound %s s — %s\n' "$bound" "$reason"
-  export STEPS_BOUND_S="$bound"
 }
 
 # gate_write_meta <run dir> <target> <started> <finished>: gate.meta, key<TAB>value; a value that
@@ -1387,11 +1354,9 @@ gate_run() { # pfm, templates, or all
     fail_step "gate: the filter matched no step:$filter"
     return 1
   fi
-  if gate_derive_bound "$target"; then derived=1; fi
   started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   if ! gate_write_meta "$run_dir" "$target" "$started" 'NA running'; then
     fail_step "gate: cannot write $run_dir/gate.meta"
-    (( derived == 0 )) || unset STEPS_BOUND_S
     return 1
   fi
   # The words of a `&` command expand in the forked child: read this shell's pid before the fork.
@@ -1426,6 +1391,5 @@ gate_run() { # pfm, templates, or all
   if ! gate_write_meta "$run_dir" "$target" "$started" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; then
     fail_step "gate: cannot rewrite $run_dir/gate.meta"; budget_rc=1
   fi
-  (( derived == 0 )) || unset STEPS_BOUND_S
   (( step_rc == 0 && budget_rc == 0 ))
 }

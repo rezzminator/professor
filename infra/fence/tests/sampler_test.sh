@@ -81,7 +81,7 @@ capture() {
 }
 
 # --- sampling ---------------------------------------------------------------
-# A 600 s interval, past the door's hung-only limit: the first row is written, then the sampler sleeps in
+# A 3600 s interval, past the door's hung-only limit: the first row is written, then the sampler sleeps in
 # its wait (process state S; a sample starts no process and blocks on nothing else), and the stop writes
 # the one other row. The epoch is bounded by a file the test writes before the start and by the last
 # row's write, both stamped by the filesystem.
@@ -89,7 +89,7 @@ fixtures
 R=$T/s1/resources.tsv
 mkdir -p "$T/s1"
 : > "$T/s1/before"
-SAMPLER_INTERVAL_S=600 bash "$SUT" run --out "$R" 2> "$T/s1.stderr" &
+SAMPLER_INTERVAL_S=3600 bash "$SUT" run --out "$R" 2> "$T/s1.stderr" &
 pid=$!
 wait_lines "$R" 2 && alive=yes || alive=no
 kill -0 "$pid" 2> /dev/null && running=yes || running=no
@@ -168,19 +168,19 @@ if ((large > small * 10)); then ok "spin: 200x the iterations take well over 10x
 # --- stop ---------------------------------------------------------------------
 fixtures
 mkdir -p "$T/st"
-# a 600 s interval, past the door's hung-only limit: only a stop felt in the wait ends the sampler in time
-SAMPLER_INTERVAL_S=600 bash "$SUT" run --out "$T/st/resources.tsv" 2> "$T/st.stderr" &
+# a 3600 s interval, past the door's hung-only limit: only a stop felt in the wait ends the sampler in time
+SAMPLER_INTERVAL_S=3600 bash "$SUT" run --out "$T/st/resources.tsv" 2> "$T/st.stderr" &
 pid=$!
 wait_lines "$T/st/resources.tsv" 2
 lines first "$T/st/resources.tsv"
 stop_sampler "$pid" TERM
 lines last "$T/st/resources.tsv"
-eq "stop: TERM exits 0 long before the 600 s interval ends" "yes 0" "$GONE $RC"
+eq "stop: TERM exits 0 long before the 3600 s interval ends" "yes 0" "$GONE $RC"
 eq "stop: TERM writes one final row" "2 3" "$first $last"
 eq "stop: the final row is complete" 22 "$(awk -F'\t' 'END { print NF }' "$T/st/resources.tsv")"
 # a background job of a script ignores INT unless job control is on, as it is for an interactive Ctrl-C
 set -m
-SAMPLER_INTERVAL_S=600 bash "$SUT" run --out "$T/st/int.tsv" 2> /dev/null &
+SAMPLER_INTERVAL_S=3600 bash "$SUT" run --out "$T/st/int.tsv" 2> /dev/null &
 pid=$!
 set +m
 wait_lines "$T/st/int.tsv" 2

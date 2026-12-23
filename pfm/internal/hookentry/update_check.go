@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/cli"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/installping"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -48,9 +49,9 @@ func UpdateCheck(args []string, stderr io.Writer, runtime config.Runtime) int {
 		)
 		return 0
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(15*time.Second))
 	defer cancel()
-	client := obs.WrapClient(&http.Client{Timeout: 12 * time.Second})
+	client := obs.WrapClient(&http.Client{Timeout: clock.Bound(12 * time.Second)})
 	if err := updatecheck.CheckForUpdate(ctx, *cache, *current, *latestURL, client); err != nil {
 		fmt.Fprintf(stderr, "pfm internal update-check: %v\n", err)
 		if updatecheck.Unreachable(err) {

@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
@@ -562,7 +563,7 @@ func convergeWindowName(ctx context.Context, runtime Runtime, data input) {
 	if cached, err := os.ReadFile(cachePath); err == nil && string(cached) == stamp {
 		return
 	}
-	commandContext, cancel := context.WithTimeout(ctx, windowConvergeTimeout)
+	commandContext, cancel := context.WithTimeout(ctx, clock.Bound(windowConvergeTimeout))
 	defer cancel()
 	socketPath := filepath.Join(runtime.TmuxDir, socket)
 	// window_panes gates the rename the same way gather's claude half does: a

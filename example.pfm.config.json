@@ -125,6 +125,7 @@
   "doctor": {
     "ignoreWarnings": [],
     "ignoreProjects": [],
+    "ignorePlugins": [],
     "acceptedMCP": [],
     "agentTools": [
       {

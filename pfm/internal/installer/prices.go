@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/pricing/modelcost"
 )
 
@@ -17,7 +18,7 @@ const priceRefreshTimeout = 30 * time.Second
 // once a day, never with PFM_PRICES_OFFLINE=1 — and reports it in one ok line;
 // every problem is a named warn line, never a failed install.
 func RefreshPrices(stdout io.Writer, options modelcost.Options) {
-	ctx, cancel := context.WithTimeout(context.Background(), priceRefreshTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(priceRefreshTimeout))
 	defer cancel()
 	prices, result, err := modelcost.Refresh(ctx, options)
 	if err != nil {

@@ -102,7 +102,7 @@ func newNativeActivityRig(t *testing.T) *nativeActivityRig {
 	if err := os.WriteFile(rig.transcript, []byte(watchToolUseEntry+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rig.clock = clock.NewFake(time.Now())
+	rig.clock = clock.NewFake(time.Now().Add(testwait.HungLimit))
 	rig.deps.clock = rig.clock
 	now := time.Unix(1000, 0)
 	rig.deps.now = func() time.Time { now = now.Add(time.Millisecond); return now }
@@ -111,7 +111,8 @@ func newNativeActivityRig(t *testing.T) *nativeActivityRig {
 }
 
 // event fires one Claude hook of session activity-session: prompt,
-// agent-start, agent-stop (agent a) or idle.
+// notified (a task notification's prompt), agent-start, agent-stop (agent a),
+// idle or end; compact is the start of session compacted-session.
 func (rig *nativeActivityRig) event(step string) herdrRun {
 	event, fields := step, ""
 	switch step {
@@ -122,7 +123,14 @@ func (rig *nativeActivityRig) event(step string) herdrRun {
 	case "agent-stop":
 		fields = `,"agent_id":"a","hook_event_name":"SubagentStop"`
 	}
-	payload := fmt.Sprintf(`{"session_id":"activity-session","transcript_path":%q%s}`, rig.transcript, fields)
+	session := "activity-session"
+	switch step {
+	case "notified":
+		event, fields = "working", `,"hook_event_name":"UserPromptSubmit","prompt":"<task-notification>done"`
+	case "compact":
+		event, fields, session = "start", `,"hook_event_name":"SessionStart","source":"compact"`, "compacted-session"
+	}
+	payload := fmt.Sprintf(`{"session_id":%q,"transcript_path":%q%s}`, session, rig.transcript, fields)
 	var stderr bytes.Buffer
 	var rc int
 	expireHeldWait(rig.t, rig.clock, herdrLockPoll, herdrDeadline, func() {

@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // skillCommitMarker is the pfm-owned sibling recording the commit a store was
@@ -602,7 +604,20 @@ func (runner *skillDeadlineRunner) Run(ctx context.Context, _ []string, _ deps.R
 }
 
 func TestRunSkillGitBudget(t *testing.T) {
-	t.Parallel()
+	// Not parallel: the floor lifted by ExactBounds is process-wide.
+	// The installer's clock is held still, so each deadline is exact on any machine.
+	start := time.Now()
+	held := func() time.Time { return start }
+	t.Run("a test binary's floor raises the call bound", func(t *testing.T) {
+		runner := &skillDeadlineRunner{}
+		installer := &engine{options: Options{Home: t.TempDir(), ProcessRunner: runner, Now: held}}
+		if _, err := installer.runSkillGit(start.Add(time.Hour), "ls-remote"); err != nil {
+			t.Fatal(err)
+		}
+		if want := start.Add(clock.TestFloor); len(runner.deadlines) != 1 || !runner.deadlines[0].Equal(want) {
+			t.Fatalf("recorded deadlines = %v, want [%v]", runner.deadlines, want)
+		}
+	})
 	t.Run("spent", func(t *testing.T) {
 		runner := &deps.FakeRunner{}
 		installer := &engine{options: Options{Home: t.TempDir(), ProcessRunner: runner}}
@@ -617,23 +632,15 @@ func TestRunSkillGitBudget(t *testing.T) {
 	})
 	for _, budget := range []time.Duration{5 * time.Second, 10 * time.Minute} {
 		t.Run(budget.String(), func(t *testing.T) {
+			testwait.ExactBounds(t)
 			runner := &skillDeadlineRunner{}
-			installer := &engine{options: Options{Home: t.TempDir(), ProcessRunner: runner}}
-			start := time.Now()
-			deadline := start.Add(budget)
-			if _, err := installer.runSkillGit(deadline, "ls-remote"); err != nil {
+			installer := &engine{options: Options{Home: t.TempDir(), ProcessRunner: runner, Now: held}}
+			if _, err := installer.runSkillGit(start.Add(budget), "ls-remote"); err != nil {
 				t.Fatal(err)
 			}
-			if len(runner.deadlines) != 1 {
-				t.Fatalf("recorded deadlines = %v", runner.deadlines)
-			}
-			got := runner.deadlines[0]
-			if budget < skillGitTimeout && (got.After(deadline) || got.Before(deadline.Add(-time.Second))) {
-				t.Fatalf("call deadline = %v, want at most %v", got, deadline)
-			}
-			if budget > skillGitTimeout &&
-				(got.Before(start.Add(59*time.Second)) || got.After(start.Add(61*time.Second))) {
-				t.Fatalf("call deadline = %v, want 60s +/- 1s after %v", got, start)
+			want := start.Add(min(budget, skillGitTimeout))
+			if len(runner.deadlines) != 1 || !runner.deadlines[0].Equal(want) {
+				t.Fatalf("recorded deadlines = %v, want [%v]", runner.deadlines, want)
 			}
 		})
 	}

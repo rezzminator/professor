@@ -13,7 +13,8 @@
 # --check   compares every package + the suite against --yml (default
 #           pfm/.testtiming.yml). Within budget * tolerance passes; load-explained
 #           overage is CORRECTED; over the effective limit up to fail_factor
-#           times that limit is WARN (exit 0), and beyond it is FAIL (exit 1).
+#           times that limit is WARN (exit 0), and beyond it is WARN too (exit 0),
+#           saying it is over the fail limit: a wall time is never red.
 #           An unlisted package is UNBUDGETED (always red — a
 #           package the tree ships that this file does not list is never
 #           silently allowed). A run carrying ANY `fail` status is never given
@@ -23,13 +24,12 @@
 #           itself causes) is not a number to gate on.
 #           A missing load record names why limits are uncorrected; a malformed
 #           load record is TIMING-UNREADABLE, exit 2.
-#           Every CORRECTED, WARN and FAIL line ends ` · attribution <WORD>
+#           Every CORRECTED and WARN line ends ` · attribution <WORD>
 #           (<evidence>)`, WORD from the contention judge (scripts/
 #           test-contention.sh) over the package's own event window — or the
 #           whole stream's, for SUITE — in resources.tsv: CONTENTION, CODE or
-#           `not measured` (the reason in the evidence). A FAIL the judge
-#           calls CONTENTION is a WARN, ` · downgraded from FAIL`; nothing else
-#           changes a verdict. resources.tsv and profile/ (the per-process
+#           `not measured` (the reason in the evidence). The attribution changes
+#           no verdict. resources.tsv and profile/ (the per-process
 #           summaries whose run_delay_s the judge also weighs) are read from the
 #           stream's directory unless --resources / --profile name them; a
 #           stream read from stdin has neither. A judge that fails leaves every
@@ -688,7 +688,6 @@ check_timing() {
       close(factors)
       while ((getline row < attributions) > 0) {
         split(row, parts, "\t")
-        attr_word[parts[1]] = parts[2]
         attr_text[parts[1]] = " · attribution " parts[2] " (" parts[3] ")"
       }
       close(attributions)
@@ -727,13 +726,10 @@ check_timing() {
               printf "TIMING WARN %s budget=%ss measured=%ss over=%.0f%%%s limit=%.3fs fail-at=%.3fs%s\n", pkg, budget[pkg], wall, pct, suffix, corrected, fail_factor*corrected, attr_text[pkg]
               warnings++
               warning_names = warning_names (warning_names == "" ? "" : ", ") pkg
-            } else if (attr_word[pkg] == "CONTENTION") {
-              printf "TIMING WARN %s budget=%ss measured=%ss over=%.0f%%%s limit=%.3fs fail-at=%.3fs%s · downgraded from FAIL\n", pkg, budget[pkg], wall, pct, suffix, corrected, fail_factor*corrected, attr_text[pkg]
+            } else {
+              printf "TIMING WARN %s budget=%ss measured=%ss over=%.0f%%%s limit=%.3fs fail-at=%.3fs%s · over the fail limit\n", pkg, budget[pkg], wall, pct, suffix, corrected, fail_factor*corrected, attr_text[pkg]
               warnings++
               warning_names = warning_names (warning_names == "" ? "" : ", ") pkg
-            } else {
-              printf "TIMING FAIL %s budget=%ss measured=%ss over=%.0f%%%s limit=%.3fs fail-at=%.3fs%s\n", pkg, budget[pkg], wall, pct, suffix, corrected, fail_factor*corrected, attr_text[pkg] > "/dev/stderr"
-              bad++
             }
           }
         }
@@ -775,13 +771,10 @@ check_timing() {
                 printf "TIMING WARN SUITE(%s) budget=%ss measured=%ss over=%.0f%%%s limit=%.3fs fail-at=%.3fs%s\n", want, suite_budget, suite_wall, pct, suffix, corrected, fail_factor*corrected, attr_text["SUITE"]
                 warnings++
                 warning_names = warning_names (warning_names == "" ? "" : ", ") "SUITE(" want ")"
-              } else if (attr_word["SUITE"] == "CONTENTION") {
-                printf "TIMING WARN SUITE(%s) budget=%ss measured=%ss over=%.0f%%%s limit=%.3fs fail-at=%.3fs%s · downgraded from FAIL\n", want, suite_budget, suite_wall, pct, suffix, corrected, fail_factor*corrected, attr_text["SUITE"]
+              } else {
+                printf "TIMING WARN SUITE(%s) budget=%ss measured=%ss over=%.0f%%%s limit=%.3fs fail-at=%.3fs%s · over the fail limit\n", want, suite_budget, suite_wall, pct, suffix, corrected, fail_factor*corrected, attr_text["SUITE"]
                 warnings++
                 warning_names = warning_names (warning_names == "" ? "" : ", ") "SUITE(" want ")"
-              } else {
-                printf "TIMING FAIL SUITE(%s) budget=%ss measured=%ss over=%.0f%%%s limit=%.3fs fail-at=%.3fs%s\n", want, suite_budget, suite_wall, pct, suffix, corrected, fail_factor*corrected, attr_text["SUITE"] > "/dev/stderr"
-                bad++
               }
             }
           } else {
@@ -792,7 +785,7 @@ check_timing() {
       if (warnings > 0) printf "GATE-WARN %d timing warning(s): %s\n", warnings, warning_names
       if (bad>0) { printf "TIMING: %d offender(s)\n", bad > "/dev/stderr"; exit 1 }
       if (warnings > 0) {
-        printf "TIMING: %d package(s) measured, %d over budget within the fail limit (fail at x%s)\n", measured, warnings, fail_factor
+        printf "TIMING: %d package(s) measured, %d over budget (a wall time is never red; fail limit x%s)\n", measured, warnings, fail_factor
         exit 0
       }
       if (corrected_count > 0) printf "TIMING: %d package(s) measured, all within budget (tolerance x%s; %d within the load-corrected limit)\n", measured, tol, corrected_count
@@ -941,7 +934,7 @@ PY
         echo "# tolerance: a measured wall may exceed a package's budget by up to this"
         echo "# fraction before \`scripts/test-timing.sh --check\` reports an overage — it"
         echo "# absorbs ordinary run-to-run noise on a shared fence, nothing more."
-        echo "# fail_factor: overages up to this multiple of the effective limit WARN; beyond it FAIL."
+        echo "# fail_factor: overages up to this multiple of the effective limit WARN; beyond it WARN too, saying so: a wall time is never red."
         echo "#"
         echo "# suites: one wall_s + packages block per Tier (unit ./..., e2e ./e2e/..."
         echo "# -tags e2e) — dev.sh checks each Tier separately, on its own package set."

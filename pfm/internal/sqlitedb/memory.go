@@ -12,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/clock"
 )
 
 // markerPrefix opens the one line the test-process memory mode leaves at a
@@ -213,6 +215,9 @@ func openForeignServed(path, mode string, busy time.Duration) (database *sql.DB,
 	if err != nil || !found {
 		return nil, found, err
 	}
-	database, err = openServedHandle(name, fmt.Sprintf("%s_pragma=busy_timeout(%d)", mode, busy.Milliseconds()))
+	database, err = openServedHandle(
+		name,
+		fmt.Sprintf("%s_pragma=busy_timeout(%d)", mode, clock.BusyBound(busy).Milliseconds()),
+	)
 	return database, err == nil, err
 }

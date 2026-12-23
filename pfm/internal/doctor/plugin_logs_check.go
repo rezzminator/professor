@@ -46,17 +46,15 @@ func printManagedPluginLogsDoctor(stdout io.Writer, dirs []string, build install
 	printPluginLogsDoctor(stdout, dirs, build, unix.Access, tally, files...)
 }
 
-// printPluginLogsDoctor checks the plugin-logs system on a checkout host, the
-// one that installs the marketplace plugins from their checkouts
-// (claude.pluginSource checkout); any other host prints one untallied line saying it does
-// not apply. dirs are the Claude config dirs pfm manages, store first: each
-// settings.json must set claudelaunch.PluginLogDirEnv, every one to the same
-// absolute path — missing, differing, relative and unreadable are a line each.
-// Each set folder must be a directory access grants read, write and search
-// on (pluginLogFolderGap). While a value is set, no marketplace plugin may
-// hold a row in its fallback (installer.PluginLogFallbackDir). A read that fails is a failure naming it, never a clean answer. Every
-// line prints its text control-escaped (installer.EscapeControl): a value read
-// from a file cannot forge a line.
+// printPluginLogsDoctor checks the plugin-logs system on a checkout host, the one that installs the
+// marketplace plugins from their checkouts (claude.pluginSource checkout); any other host prints one
+// untallied line saying it does not apply. dirs are the Claude config dirs pfm manages, store first:
+// each settings.json must set claudelaunch.PluginLogDirEnv, every one to the same absolute path —
+// missing, differing, relative and unreadable are a line each. Each set folder must be a directory
+// access grants read, write and search on (pluginLogFolderGap). While a value is set, no marketplace
+// plugin may hold a row in its fallback (installer.PluginLogFallbackDir). A read that fails is a
+// failure naming it, never a clean answer. Every line prints its text control-escaped
+// (installer.EscapeControl): a value read from a file cannot forge a line.
 func printPluginLogsDoctor(
 	stdout io.Writer,
 	dirs []string,
@@ -105,7 +103,7 @@ func printPluginLogsDoctor(
 		return setting.Value != ""
 	})
 	if set {
-		checkPluginLogFallbacks(build, warn, fail)
+		checkPluginLogFallbacks(build, tally.ignored, warn, fail)
 	}
 	if clean {
 		note("ok: %s=%s in every config dir", claudelaunch.PluginLogDirEnv, strings.Join(folders, ","))
@@ -176,11 +174,10 @@ func checkPluginLogEnv(settings []claudelaunch.PluginLogEnvSetting, warn, fail f
 	return folders
 }
 
-// pluginLogFolderGap names what keeps plugins from writing under folder, ""
-// when nothing does; failure says doctor could not look, or the folder is
-// unusable, rather than not there yet. access is unix.Access in production:
-// the check asks the kernel, not the mode bits, so a root run is judged as it
-// writes.
+// pluginLogFolderGap names what keeps plugins from writing under folder, "" when
+// nothing does; failure says doctor could not look, or the folder is unusable,
+// rather than not there yet. access is unix.Access in production: the check asks
+// the kernel, not the mode bits, so a root run is judged as it writes.
 func pluginLogFolderGap(folder string, access func(string, uint32) error) (string, bool) {
 	info, err := os.Stat(folder)
 	switch {
@@ -206,8 +203,11 @@ func pluginLogFolderGap(folder string, access func(string, uint32) error) (strin
 }
 
 // checkPluginLogFallbacks counts the rows each marketplace plugin left in its
-// fallback (installer.PluginLogFallbackDir) while a log folder is set.
-func checkPluginLogFallbacks(build installer.ClaudePluginBuild, warn, fail func(string, ...any)) {
+// fallback (installer.PluginLogFallbackDir) while a log folder is set; an
+// ignored plugin's is not read.
+func checkPluginLogFallbacks(
+	build installer.ClaudePluginBuild, ignored ignoredPlugins, warn, fail func(string, ...any),
+) {
 	switch {
 	case build.SourceRepoErr != nil:
 		fail("fallback logs not checked: source clone unresolved: %v", build.SourceRepoErr)
@@ -222,6 +222,9 @@ func checkPluginLogFallbacks(build installer.ClaudePluginBuild, warn, fail func(
 		return
 	}
 	for _, name := range names {
+		if ignored.has(name) {
+			continue
+		}
 		dir := installer.PluginLogFallbackDir(build.Home, name)
 		rows, err := fallbackLogRows(dir)
 		switch {

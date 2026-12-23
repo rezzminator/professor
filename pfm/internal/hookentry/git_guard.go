@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -319,7 +320,7 @@ func gitGuardScriptCommitted(abs string, git deps.Runner) bool {
 	if err != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), engineGuardGitTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(engineGuardGitTimeout))
 	defer cancel()
 	status, err := obs.Runner(git).Run(ctx, []string{
 		"git", "-C", helpers, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", ".",
@@ -475,10 +476,9 @@ func gitGuardStash(rest []string, repoDir string) bool {
 	return len(paths) == 0 || gitGuardAnyWide(paths, repoDir)
 }
 
-// gitGuardConfigWrite reports a config call that is not a read: a write
-// flag; else, outside a legacy read flag, a subcommand (git 2.46: a first
-// operand with no dot, never a key) other than get and list, or a key given
-// a value.
+// gitGuardConfigWrite reports a config call that is not a read: a write flag;
+// else, outside a legacy read flag, a subcommand (git 2.46: a first operand
+// with no dot, never a key) other than get and list, or a key given a value.
 func gitGuardConfigWrite(rest []string) bool {
 	if gitGuardHas(rest, gitGuardConfigWrites...) {
 		return true

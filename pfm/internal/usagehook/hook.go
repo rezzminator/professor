@@ -390,7 +390,7 @@ func normalize(options Options) Options {
 		options.TTL = time.Duration(envInt(options.Env, options.Log, "CC_USAGE_TTL", 180)) * time.Second
 	}
 	if options.Client == nil {
-		options.Client = &http.Client{Timeout: 6 * time.Second}
+		options.Client = &http.Client{Timeout: clock.Bound(6 * time.Second)}
 	}
 	options.Client = obs.WrapClient(options.Client)
 	if options.Endpoint == "" {

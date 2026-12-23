@@ -222,7 +222,7 @@ func TestTabStatusPulseAndNoop(t *testing.T) {
 func TestTabStatusNewNameWins(t *testing.T) {
 	// The tab lock's poll runs on the process clock: a parked poll is the
 	// pulse waiting on the name writer's lock.
-	polls := clock.NewFake(time.Now())
+	polls := clock.NewFake(time.Now().Add(testwait.HungLimit))
 	testwait.ProcessClock(t, polls)
 	f := newTabStatusFixture()
 	dir := t.TempDir()

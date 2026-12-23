@@ -18,17 +18,39 @@ import (
 // lists' claudePlugins), and an old variable in the env of a Claude
 // config dir's settings.json (dirs and the store of home), which install never rewrites. The old plugin id
 // enabled and its log folders are judged by ClaudePluginGaps and
-// RetiredClaudePluginGaps. In the Professor clone (clone, "" for none) the
+// RetiredClaudePluginGaps. A plugin named in ignored leaves no row. In the Professor clone (clone, "" for none) the
 // old plugin's checkout left at plugins/{old name} after a pull crossing the
 // rename is one too. A file it cannot read is an error, never a clean answer.
 func PluginRenameGaps(
 	home, clone, configPath string,
 	dirs []string,
 	claudePlugins map[string][]string,
+	ignored ...string,
 ) ([]ClaudePluginGap, error) {
 	var gaps []ClaudePluginGap
 	var failed error
+	// A rename with an ignored plugin on either side leaves no row.
+	skip := func(name string) bool { return slices.Contains(ignored, name) }
+	renames := slices.DeleteFunc(slices.Clone(pluginRenames), func(rename pluginRename) bool {
+		return skip(rename.from) || skip(rename.to)
+	})
+	kept := map[string][]string{}
+	for successor, ids := range claudePlugins {
+		if !skip(successor) {
+			kept[successor] = slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+				name, _, _ := strings.Cut(id, "@")
+				return skip(name)
+			})
+		}
+	}
+	config := PluginRenameConfig(kept)
+	// PluginRenameConfig maps every rename's env prefix.
 	for _, rename := range pluginRenames {
+		if !slices.Contains(renames, rename) {
+			delete(config.EnvPrefixes, pluginEnvPrefix(rename.from))
+		}
+	}
+	for _, rename := range renames {
 		if clone == "" {
 			break
 		}
@@ -47,7 +69,7 @@ func PluginRenameGaps(
 			failed = errors.Join(failed, err)
 		}
 	}
-	for _, rename := range pluginRenames {
+	for _, rename := range renames {
 		old := pluginStateDir(home, rename.from)
 		if _, err := os.Lstat(old); err == nil {
 			gaps = append(gaps, ClaudePluginGap{
@@ -59,7 +81,7 @@ func PluginRenameGaps(
 		}
 	}
 	if configPath != "" {
-		_, changes, err := pfmconfig.PluginRenameMigration(configPath, PluginRenameConfig(claudePlugins))
+		_, changes, err := pfmconfig.PluginRenameMigration(configPath, config)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
@@ -80,7 +102,7 @@ func PluginRenameGaps(
 		env, _ := document["env"].(map[string]any)
 		keys := slices.Sorted(func(yield func(string) bool) {
 			for key := range env {
-				if renamedEnvName(key) != "" && !yield(key) {
+				if renamedEnvName(renames, key) != "" && !yield(key) {
 					return
 				}
 			}
@@ -90,7 +112,7 @@ func PluginRenameGaps(
 				Problem: fmt.Sprintf("%s sets %s in env, a renamed plugin's old variable", path, key),
 				Fix: fmt.Sprintf(
 					"rename it %s there by hand; the plugin honours the old name until then",
-					renamedEnvName(key),
+					renamedEnvName(renames, key),
 				),
 			})
 		}
@@ -109,8 +131,8 @@ func pluginRenameSettingsFiles(home string, dirs []string) []string {
 }
 
 // renamedEnvName is a renamed plugin's old variable's new name; "" for any other variable.
-func renamedEnvName(key string) string {
-	for _, rename := range pluginRenames {
+func renamedEnvName(renames []pluginRename, key string) string {
+	for _, rename := range renames {
 		if rest, ok := strings.CutPrefix(key, pluginEnvPrefix(rename.from)); ok {
 			return pluginEnvPrefix(rename.to) + rest
 		}

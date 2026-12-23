@@ -32,5 +32,5 @@ func boundedWithin(ctx context.Context, timeout time.Duration) (context.Context,
 	if c, carried := ctx.Value(boundClockKey{}).(clock.Clock); carried && c != nil {
 		return clock.WithTimeout(ctx, c, timeout)
 	}
-	return context.WithTimeout(ctx, timeout)
+	return context.WithTimeout(ctx, clock.Bound(timeout))
 }

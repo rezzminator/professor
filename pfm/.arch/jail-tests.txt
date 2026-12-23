@@ -78,6 +78,7 @@ internal/chat/tmux_jail_test.go 3
 internal/chat/workbench_name_jail_test.go 1
 internal/claudelaunch/session_env_jail_test.go 1
 internal/claudelaunch/shell_jail_test.go 1
+internal/clock/bound_floor_jail_test.go 1
 internal/cmdparse/words_jail_test.go 1
 internal/codexappendix/trust_jail_test.go 1
 internal/config/tmux_titles_render_jail_test.go 1

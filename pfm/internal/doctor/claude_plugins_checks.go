@@ -40,7 +40,7 @@ const engineSyncHookOmission = "doctor: claude.plugins omits engine-sync — no 
 // printEngineSyncHookDoctor warns once when the effective claude.plugins names no engine-sync plugin,
 // bare or as engine-sync@marketplace. An unset list is the default, which lists it, so nothing prints.
 func printEngineSyncHookDoctor(stdout io.Writer, plugins []pfmconfig.ClaudePlugin, tally *doctorTally) {
-	if slices.ContainsFunc(plugins, func(plugin pfmconfig.ClaudePlugin) bool {
+	if tally.ignored.has("engine-sync") || slices.ContainsFunc(plugins, func(plugin pfmconfig.ClaudePlugin) bool {
 		return plugin.Name() == "engine-sync"
 	}) {
 		return
@@ -87,7 +87,7 @@ func printClaudePluginsDoctor(
 		tally.fail()
 		fmt.Fprintf(stdout, "doctor: claude_plugins %v — repair it, then run pfm install --yes\n", listErr)
 	}
-	targets := installer.ClaudePluginTargets(build)
+	targets := tally.ignored.targets(installer.ClaudePluginTargets(build))
 	failing := listedPluginGaps(build.FromCheckout, targets)
 	var cannotInstall []installer.ClaudePluginGap
 	for index := range targets {
@@ -187,7 +187,7 @@ func printClaudePluginsDoctor(
 			gaps = append(gaps, gap)
 		}
 	}
-	gaps = append(gaps, cannotInstall...)
+	gaps = tally.ignored.gaps(append(gaps, cannotInstall...))
 	if len(gaps) == 0 && listErr == nil && recordErr == nil && marketplaceErr == nil && cacheErr == nil {
 		fmt.Fprintln(stdout, "doctor: claude_plugins ok")
 		return
@@ -290,7 +290,7 @@ func printClaudePluginGaps(
 	tally *doctorTally,
 	failing func(installer.ClaudePluginGap) bool,
 ) {
-	for _, gap := range gaps {
+	for _, gap := range tally.ignored.gaps(gaps) {
 		mark := ""
 		if failing(gap) {
 			tally.fail()

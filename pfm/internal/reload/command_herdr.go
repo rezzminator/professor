@@ -16,6 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/action"
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -227,7 +228,7 @@ func RunHerdr(
 		// unless the exit dialog refused the reload: the old engine runs on.
 		refused := errors.As(returnErr, new(exitRefusedError))
 		if (!submitted || refused) && returnErr != nil {
-			cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			cleanup, cancel := context.WithTimeout(context.Background(), clock.Bound(2*time.Second))
 			defer cancel()
 			returnErr = errors.Join(returnErr, n.rollback(cleanup, seat, pending, old, oldPID, retry))
 			if stored {
@@ -254,10 +255,9 @@ func RunHerdr(
 	} else {
 		submitted, err = typeExit(ctx, n.pane(), n.options.Clock, stderr)
 	}
-	// Past Enter the seat host starts the published recipe: the chat runs on
-	// its account from here, whatever the startup wait reports — unless the
-	// exit dialog refused the reload, which booted nothing and leaves the
-	// launch record as it was.
+	// Past Enter the seat host starts the published recipe: the chat runs on its
+	// account from here, whatever the startup wait reports — unless the exit dialog
+	// refused the reload, which booted nothing and leaves the launch record as it was.
 	if err != nil {
 		if submitted {
 			recordReloadLaunch(ctx, n.request, stderr)

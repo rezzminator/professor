@@ -146,14 +146,19 @@ func TestLimitAtIsTheHungOnlyLimitCutShortByTheRunnersDeadline(t *testing.T) {
 		want      time.Duration
 	}{
 		{"no runner deadline", 0, false, testwait.HungLimit},
-		{"a deadline an hour away", time.Hour, true, testwait.HungLimit},
+		{"a deadline two hours away", 2 * time.Hour, true, testwait.HungLimit},
 		{
 			"a deadline whose margin leaves just over the limit",
-			2*time.Minute + 15*time.Second,
+			testwait.HungLimit + 30*time.Second,
 			true,
 			testwait.HungLimit,
 		},
-		{"a deadline whose margin leaves exactly the limit", 400 * time.Second / 3, true, testwait.HungLimit},
+		{
+			"a deadline whose margin leaves exactly the limit",
+			testwait.HungLimit + 15*time.Second,
+			true,
+			testwait.HungLimit,
+		},
 		{"a deadline two minutes away", 2 * time.Minute, true, 108 * time.Second},
 		{"a deadline half a second away", 500 * time.Millisecond, true, 0},
 		{"a deadline passed", -time.Second, true, 0},

@@ -15,6 +15,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // TestMemoryModeAnswersAsTheFile runs each open against SQLite's file (under
@@ -60,6 +61,7 @@ func TestMemoryModeAnswersAsTheFile(t *testing.T) {
 			return fmt.Sprintf("%v; stat: %v", err, os.IsNotExist(statErr))
 		}, "unable to open database file (14); stat: true"},
 		{"a second writer while the first holds BEGIN IMMEDIATE", func(t *testing.T, dir string) string {
+			testwait.ExactBusyTimeout(t) // this row holds the lock: the writer's busy timeout is its subject
 			path := filepath.Join(dir, "busy.db")
 			holder := openForeign(t, sqlitedb.OpenReadWrite, path, 50*time.Millisecond)
 			if _, err := holder.ExecContext(ctx, "CREATE TABLE rows(id TEXT)"); err != nil {

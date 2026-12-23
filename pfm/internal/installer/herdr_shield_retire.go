@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -180,7 +181,7 @@ func (installer *engine) retireHerdrShieldPlugin(ctx context.Context) error {
 	if !installer.apply {
 		return installer.change(command, nil)
 	}
-	bounded, cancel := context.WithTimeout(ctx, herdrShieldUnlinkBound)
+	bounded, cancel := context.WithTimeout(ctx, clock.Bound(herdrShieldUnlinkBound))
 	defer cancel()
 	result, err := runner.Run(bounded, []string{binary, "plugin", "unlink", retiredShieldProgram}, deps.RunOptions{})
 	if errors.Is(bounded.Err(), context.DeadlineExceeded) && ctx.Err() == nil {

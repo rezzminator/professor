@@ -517,7 +517,8 @@ func callOne(ctx context.Context, socket string, line []byte) (json.RawMessage, 
 }
 
 func callOneWithin(ctx context.Context, socket string, line []byte, limit time.Duration) (json.RawMessage, error) {
-	conn, err := deps.DialUnix(ctx, socket, dialTimeout)
+	dial, limit := exchangeLimits(ctx, limit)
+	conn, err := deps.DialUnix(ctx, socket, dial)
 	if err != nil {
 		return nil, &InputNotSentError{
 			Cause: fmt.Errorf("herdr socket %s: dial for %s: %w", socket, requestName(line), err),

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -130,7 +131,7 @@ func (s *Store) killedWrite(
 		id,
 		s.state.Path(),
 	)
-	counterCtx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	counterCtx, cancel := context.WithTimeout(context.Background(), clock.Bound(100*time.Millisecond))
 	defer cancel()
 	if counterErr := s.IncrementMeta(counterCtx, "busy_"+action+"_warnings"); counterErr != nil {
 		s.warningf(

@@ -260,7 +260,7 @@ func registeredDaemonSession(
 		}
 	}
 	for _, config := range configs {
-		queryCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		queryCtx, cancel := context.WithTimeout(ctx, clock.Bound(15*time.Second))
 		// A registry read is not a conversation: no prompt material, no
 		// autonomy flags, but the fleet's one hygiene strip so a query fired
 		// from inside a chat cannot inherit that chat's identity. The loop

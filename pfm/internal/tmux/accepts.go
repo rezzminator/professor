@@ -2,7 +2,11 @@ package tmux
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -27,4 +31,27 @@ func Accepts(socketPath string) error {
 		return fmt.Errorf("close tmux socket %q: %w", socketPath, err)
 	}
 	return nil
+}
+
+// NothingListens asks the kernel, with no tmux process, whether no server can
+// be behind socketPath: true only when no file is there, or a socket refuses
+// the connect. A connect that succeeds, a file that is no socket, a path past
+// the sun_path limit and every other failure are false: the caller asks tmux.
+// A context carrying a client runner (WithClientRunner) stands in for the
+// server, so the kernel is not asked.
+func NothingListens(ctx context.Context, socketPath string) bool {
+	// tmux -S "" names no socket of its own, so only tmux can say.
+	if socketPath == "" || runnerFrom(ctx) != nil {
+		return false
+	}
+	err := Accepts(socketPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		return false
+	}
+	// Linux refuses a connect to a plain file too.
+	info, statErr := os.Stat(socketPath)
+	return statErr == nil && info.Mode()&fs.ModeSocket != 0
 }

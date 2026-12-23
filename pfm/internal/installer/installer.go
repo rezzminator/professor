@@ -1,6 +1,7 @@
 // Package installer owns the host-level pfm command, hook, launcher, and unit
 // wiring. Its assets are embedded so one pfm binary is a complete installer.
 //
+// claude_entries.go: which top-level Claude entries are shared, per account or ignored (EntryClass).
 // statusline_service.go: the status-line source daemon's service, restarted when the pfm binary changed.
 // herdr_claude.go: Herdr's own Claude integration, once per Claude settings store.
 // claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline; the per-scope plugin update.

@@ -13,7 +13,7 @@
 //   - bound.go: the default bound of a call and WithBoundClock, the clock it is timed on.
 //   - runner.go: a context's runner, the test-process refusal of a real tmux, ExitError.
 //   - socket.go: Socket, a socket directory's calls: KillPane, KillServer.
-//   - accepts.go: Accepts, whether a server answers a connect, with no exec.
+//   - accepts.go: Accepts and NothingListens, whether a server answers a connect, with no exec.
 //   - format.go: FormatSplit, a -F format string's fields.
 //   - launch.go: PrepareLaunch, a pane command inline or as a one-shot script.
 package tmux

@@ -96,7 +96,7 @@ func inlineHookSettings(t *testing.T, hooks map[string]any, status string) strin
 	t.Helper()
 	document := map[string]any{"hooks": hooks}
 	if status != "" {
-		document["statusLine"] = map[string]any{"type": "command", "command": status, "refreshInterval": 2}
+		document["statusLine"] = map[string]any{"type": "command", "command": status, "refreshInterval": 5}
 	}
 	return string(mustJSON(t, document))
 }

@@ -18,7 +18,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
 const (
@@ -43,13 +42,10 @@ type Meter struct {
 }
 
 // MeterFor is the meter of runtime's seat, nil for an engine whose payload
-// carries no Claude usage meter. A nil runner runs real processes.
+// carries no Claude usage meter.
 func MeterFor(runtime Runtime, runner deps.Runner) *Meter {
 	if runtime.Engine != pfmengine.Claude {
 		return nil
-	}
-	if runner == nil {
-		runner = obs.Runner(deps.RealRunner{})
 	}
 	return &Meter{
 		configDir: runtime.ConfigDir,

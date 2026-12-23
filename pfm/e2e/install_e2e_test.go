@@ -744,6 +744,8 @@ func (h *e2eHarness) assertUninstalled(home string) {
 			".config/systemd/user/pfm-schedule.service",
 			".config/systemd/user/pfm-schedule.timer",
 			".config/systemd/user/timers.target.wants/pfm-schedule.timer",
+			".config/systemd/user/pfm-statusline.service",
+			".config/systemd/user/default.target.wants/pfm-statusline.service",
 		} {
 			if _, err := os.Lstat(filepath.Join(home, relative)); !os.IsNotExist(err) {
 				h.t.Fatalf("uninstall failed; differing paths: %s; status: %v", relative, err)

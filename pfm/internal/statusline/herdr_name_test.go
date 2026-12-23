@@ -82,7 +82,6 @@ func TestRenderNamesTheHerdrSeatOfARenamedClaudeChat(t *testing.T) {
 				StateDB:      filepath.Join(root, "config-state.db"),
 				Engine:       testCase.engine,
 				Env:          testCase.env,
-				Spawn:        func(RefreshKind) error { return nil },
 				Warn:         &warn,
 			}
 			for _, payload := range testCase.payloads {

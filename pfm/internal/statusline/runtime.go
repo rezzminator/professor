@@ -19,33 +19,26 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/pricing"
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 	"github.com/rezzminator/professor/pfm/internal/usagehook"
 )
 
-// RefreshKind names one detached cache refresher the render path may arm.
+// RefreshKind names one detached pfm process the render path may start.
 type RefreshKind string
 
 const (
-	RefreshKindCodex RefreshKind = "gpt"
 	// RefreshKindPaced is one chat's paced render worker (Paced.Work).
 	RefreshKindPaced RefreshKind = "paced"
+	// RefreshKindSource is the source daemon where no service runs it.
+	RefreshKindSource RefreshKind = "source"
 )
 
-// CommandRunner is the small read-only command seam used by the git segment.
+// CommandRunner is the small read-only command seam a source fetches through.
 type CommandRunner interface {
 	Output(context.Context, string, ...string) ([]byte, error)
 }
 
 type commandRunner struct{}
-
-type commandExitError struct {
-	code   int
-	stderr string
-}
-
-func (err *commandExitError) Error() string {
-	return fmt.Sprintf("exit status %d: %s", err.code, err.stderr)
-}
 
 func (commandRunner) Output(
 	ctx context.Context,
@@ -57,9 +50,9 @@ func (commandRunner) Output(
 	// caps Wait if one escapes the group.
 	options := deps.RunOptions{ProcessGroup: true, WaitDelay: 250 * time.Millisecond}
 	if name == "git" {
-		// The non-repository diagnostic is a Git protocol distinction, not a
-		// translated message to display. Keep it stable for classification.
-		options.Env = append(os.Environ(), "LC_ALL=C")
+		// The key alone names the repository, never the environment, and an
+		// error reads the same in every locale: the daemon tells each text once.
+		options.Env = append(deps.WithoutGitRepoVars(os.Environ()), "LC_ALL=C")
 	}
 	binary, err := deps.Resolve(name)
 	if err != nil {
@@ -68,7 +61,7 @@ func (commandRunner) Output(
 	result, err := obs.Runner(deps.RealRunner{}).
 		Run(ctx, append([]string{binary}, args...), options)
 	if err == nil && result.ExitCode != 0 {
-		err = &commandExitError{code: result.ExitCode, stderr: strings.TrimSpace(string(result.Stderr))}
+		err = fmt.Errorf("exit status %d: %s", result.ExitCode, strings.TrimSpace(string(result.Stderr)))
 	}
 	if err != nil {
 		return nil, err
@@ -105,8 +98,11 @@ type Runtime struct {
 	StateDB     string
 	ConfigError error
 
-	Command CommandRunner
-	Spawn   func(RefreshKind) error
+	// Source asks the source daemon (source.Reader.Ask); nil draws no git segment and a failed Codex reading.
+	Source func(name, key string) (source.Answer, error)
+
+	// CommandSources names the configured sources, a row each, in file order.
+	CommandSources []string
 
 	// Prices is the machine's served price table (LoadServedPrices); nil
 	// leaves the main line's own dollars unpriced, "$?".
@@ -138,7 +134,7 @@ func DefaultRuntime(id pfmengine.ID) (Runtime, error) {
 	} else if configDir == "" {
 		configDir = filepath.Join(resolved.Home, ".claude")
 	}
-	cacheDir := filepath.Dir(CodexStatuslineCachePath(env.Get(paths.EnvHome), os.Getuid()))
+	cacheDir := paths.TempBase(env.Get(paths.EnvHome))
 	rateDir := usagehook.ClaudeRateLimitDir(env.Get(paths.EnvHome))
 	return Runtime{
 		Now:          clock.Real.Now,
@@ -152,7 +148,6 @@ func DefaultRuntime(id pfmengine.ID) (Runtime, error) {
 		Columns:      columns,
 		UID:          os.Getuid(),
 		Engine:       id,
-		Command:      commandRunner{},
 	}, nil
 }
 
@@ -182,19 +177,16 @@ func EngineFromEnvironment(getenv func(string) string) (pfmengine.ID, error) {
 	return "", ErrNoEngineInEnvironment
 }
 
-// CodexStatuslineCachePath is the one filesystem rule for the Codex App Server limits
-// cache. Production uses the host temp directory; a PFM_HOME jail keeps the
-// cache inside that jail. The cc-gpt-usage name is a legacy on-disk contract.
-func CodexStatuslineCachePath(jailHome string, uid int) string {
-	return filepath.Join(paths.TempBase(jailHome), "cc-gpt-usage-"+strconv.Itoa(uid)+".json")
-}
-
 // UseConfig takes the state database and any load error from the machine
 // runtime the config loader produced, so a render never re-resolves either,
 // and loads the machine's served price table, its failure told on stderr.
 func (runtime *Runtime) UseConfig(machine pfmconfig.Runtime, stderr io.Writer) {
 	runtime.StateDB = machine.Paths.StateDB
 	runtime.ConfigError = machine.ConfigError
+	runtime.CommandSources = nil
+	for _, spec := range machine.Config.Statusline.Sources {
+		runtime.CommandSources = append(runtime.CommandSources, spec.Name)
+	}
 	runtime.Prices = LoadServedPrices(machine.Paths.Home, machine.Config.Path, stderr, "pfm statusline")
 }
 
@@ -235,9 +227,6 @@ func (runtime Runtime) normalized() Runtime {
 	}
 	if runtime.TmuxDir == "" {
 		runtime.TmuxDir = paths.TmuxDirOf(runtime.CacheDir, runtime.UID)
-	}
-	if runtime.Command == nil {
-		runtime.Command = commandRunner{}
 	}
 	runtime.Warn = loggedWarn(runtime.Warn)
 	if runtime.scans.warn == nil { // once: a second normalize must not restart the budget

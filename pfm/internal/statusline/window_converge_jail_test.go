@@ -67,7 +67,6 @@ func TestRenderConvergesTheWindowNameOnAProbeSocket(t *testing.T) {
 	})
 	pane := probeWindowField(t, socketPath, "#{pane_id}")
 
-	runner := &countingRunner{}
 	runtime := Runtime{
 		Now:          time.Now,
 		Home:         root,
@@ -78,7 +77,6 @@ func TestRenderConvergesTheWindowNameOnAProbeSocket(t *testing.T) {
 		TmuxDir:      tmuxDir,
 		ProcRoot:     filepath.Join(root, "proc"),
 		Engine:       pfmengine.Claude,
-		Command:      runner,
 		Env: map[string]string{
 			"TMUX":                   socketPath + ",1,0",
 			"TMUX_PANE":              pane,
@@ -95,11 +93,10 @@ func TestRenderConvergesTheWindowNameOnAProbeSocket(t *testing.T) {
 		t.Fatalf("window name = %q, want the rendered 🔖 label", got)
 	}
 	firstPass := tmuxExecs(recorder)
-	if firstPass["display-message"] == 0 || runner.tmux != 0 {
+	if firstPass["display-message"] == 0 {
 		t.Fatalf(
-			"the window read made %d internal/tmux display-message calls and %d raw tmux runs, "+
-				"want it through internal/tmux only",
-			firstPass["display-message"], runner.tmux,
+			"the window read made %d internal/tmux display-message calls, want it through internal/tmux",
+			firstPass["display-message"],
 		)
 	}
 
@@ -107,8 +104,8 @@ func TestRenderConvergesTheWindowNameOnAProbeSocket(t *testing.T) {
 	if _, err := Render(ctx, []byte(payload), runtime); err != nil {
 		t.Fatal(err)
 	}
-	if got := tmuxExecs(recorder)[""]; got != firstPass[""] || runner.tmux != 0 {
-		t.Fatalf("a converged render made %d more tmux calls, want none", got-firstPass[""]+runner.tmux)
+	if got := tmuxExecs(recorder)[""]; got != firstPass[""] {
+		t.Fatalf("a converged render made %d more tmux calls, want none", got-firstPass[""])
 	}
 
 	// A resume starts the chat on a new tmux server ($TMUX names a new server
@@ -177,7 +174,6 @@ func TestRenderLeavesASharedWindowAlone(t *testing.T) {
 		CacheDir: filepath.Join(root, "cache"), RateLimitDir: filepath.Join(root, "rates"),
 		SIDDir: filepath.Join(root, "sid"), TmuxDir: tmuxDir,
 		ProcRoot: filepath.Join(root, "proc"), Engine: pfmengine.Claude,
-		Command: commandRunner{},
 		Env: map[string]string{
 			"TMUX": socketPath + ",1,0", "TMUX_PANE": pane, "PFM_TEST_PROBE_SOCKETS": "1",
 		},
@@ -201,22 +197,21 @@ func TestRenderOutsideAFleetSocketNeverForksTmux(t *testing.T) {
 		{"TMUX": "/elsewhere/cc-1800000003-1-1,1,0", "TMUX_PANE": "%0"},
 		{"TMUX": filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid()), "cx-1800000004-1-1") + ",1,0", "TMUX_PANE": "%0"},
 	} {
-		runner := &countingRunner{}
 		ctx, recorder := obs.Test(t)
 		runtime := Runtime{
 			Now: time.Now, Home: root, ConfigDir: filepath.Join(root, ".claude"),
 			CacheDir: filepath.Join(root, "cache"), RateLimitDir: filepath.Join(root, "rates"),
 			SIDDir: filepath.Join(root, "sid"), TmuxDir: filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid())),
 			ProcRoot: filepath.Join(root, "proc"), Engine: pfmengine.Claude,
-			Command: runner, Env: environment,
+			Env: environment,
 		}
 		if _, err := Render(ctx, []byte(
 			`{"session_id":"probe-none","session_name":"NO-WINDOW-HERE"}`,
 		), runtime); err != nil {
 			t.Fatal(err)
 		}
-		if got := tmuxExecs(recorder)[""]; runner.tmux != 0 || got != 0 {
-			t.Fatalf("environment %v made %d raw and %d internal/tmux calls, want none", environment, runner.tmux, got)
+		if got := tmuxExecs(recorder)[""]; got != 0 {
+			t.Fatalf("environment %v made %d tmux calls, want none", environment, got)
 		}
 	}
 }
@@ -268,7 +263,6 @@ func TestRenderConvergesToTheSameClipNameSyncUses(t *testing.T) {
 		CacheDir: filepath.Join(root, "cache"), RateLimitDir: filepath.Join(root, "rates"),
 		SIDDir: filepath.Join(root, "sid"), TmuxDir: tmuxDir,
 		ProcRoot: filepath.Join(root, "proc"), Engine: pfmengine.Claude,
-		Command: commandRunner{},
 		Env: map[string]string{
 			"TMUX": socketPath + ",1,0", "TMUX_PANE": pane, "PFM_TEST_PROBE_SOCKETS": "1",
 		},
@@ -331,7 +325,6 @@ func TestRenderRenamesWhenOnlyTheExactNameChangesPastTheClip(t *testing.T) {
 		CacheDir: filepath.Join(root, "cache"), RateLimitDir: filepath.Join(root, "rates"),
 		SIDDir: filepath.Join(root, "sid"), TmuxDir: tmuxDir,
 		ProcRoot: filepath.Join(root, "proc"), Engine: pfmengine.Claude,
-		Command: commandRunner{},
 		Env: map[string]string{
 			"TMUX": socketPath + ",1,0", "TMUX_PANE": pane, "PFM_TEST_PROBE_SOCKETS": "1",
 		},

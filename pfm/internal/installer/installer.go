@@ -1,6 +1,7 @@
 // Package installer owns the host-level pfm command, hook, launcher, and unit
 // wiring. Its assets are embedded so one pfm binary is a complete installer.
 //
+// statusline_service.go: the status-line source daemon's service, restarted when the pfm binary changed.
 // herdr_claude.go: Herdr's own Claude integration, once per Claude settings store.
 // claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline; the per-scope plugin update.
 // claude_plugins_gobinary.go: a plugin's Go binary built from its checkout before its copy is refreshed.
@@ -667,15 +668,19 @@ func (installer *engine) uninstall(ctx context.Context) error {
 	if err := installer.unwireAgentLauncher(); err != nil {
 		return err
 	}
+	if err := installer.removeStatuslineStamp(); err != nil {
+		return err
+	}
 	managerAvailable := installer.options.jobScheduler().managerAvailable(ctx, installer)
 	if managerAvailable && installer.apply {
 		// systemctl disables none of the units it is named when one has no unit file, and the chat MCP unit
 		// exists only where the chat server is enabled. The units stop before they are disabled: disabling
 		// a linked timer reloads the manager while it still runs, it loses its service and stays failed.
 		units := []string{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}
-		mcpUnit := filepath.Join(paths.SystemdUserDir(installer.options.Home), mcpUnitName)
-		if _, err := os.Lstat(mcpUnit); err == nil {
-			units = append(units, mcpUnitName)
+		for _, name := range []string{mcpUnitName, statuslineUnitName} {
+			if _, err := os.Lstat(filepath.Join(paths.SystemdUserDir(installer.options.Home), name)); err == nil {
+				units = append(units, name)
+			}
 		}
 		installer.runSystemctl(ctx, append([]string{"stop"}, units...)...)
 		installer.runSystemctl(ctx, append([]string{"disable"}, units...)...)
@@ -1117,6 +1122,7 @@ var unitNames = []string{
 	nameSyncTimerUnit,
 	scheduleServiceUnit,
 	scheduleTimerUnit,
+	statuslineUnitName,
 }
 
 const (
@@ -1139,6 +1145,7 @@ var unitEnablements = []struct {
 	{unit: nameSyncTimerUnit, wants: "timers.target.wants"},
 	{unit: scheduleTimerUnit, wants: "timers.target.wants"},
 	{unit: mcpUnitName, wants: systemdDefaultWants},
+	{unit: statuslineUnitName, wants: systemdDefaultWants},
 }
 
 // retireRenamedUnits disables each unit pfm renamed away from (a unit file in
@@ -1284,7 +1291,7 @@ func (installer *engine) reloadUnits(ctx context.Context) {
 		return
 	}
 	installer.runSystemctl(ctx, "daemon-reload")
-	enablements := [][]string{{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}}
+	enablements := [][]string{{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}, {statuslineUnitName}}
 	if installer.options.MCPEnabled[chatName] {
 		enablements = append(enablements, []string{mcpUnitName})
 	}

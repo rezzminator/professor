@@ -83,7 +83,7 @@ func TestRenderKeepsTheLineOverABadPayloadValue(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runtime := fableRuntime(t.TempDir(), 2, quotaNow)
-			weeklyCache(t, runtime, quotaCodexCache, time.Minute)
+			weeklyCache(&runtime, quotaCodexCache, time.Minute)
 			var warn bytes.Buffer
 			runtime.Warn = &warn
 			lines := renderQuotaLines(t, runtime, tc.payload)

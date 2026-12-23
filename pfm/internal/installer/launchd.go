@@ -105,22 +105,9 @@ func (installer *engine) wireLaunchAgent(ctx context.Context) error {
 	}
 	installer.say("  %s", nameSyncScheduleSummary(installer.options))
 
-	plistChanged := false
-	if sameFile(path, wanted, 0o644) {
-		installer.ok(path)
-	} else {
-		if err := installer.change("write "+path, func() error {
-			if _, statErr := os.Lstat(path); statErr == nil {
-				backup := availableBackup(path, installer.stamp)
-				if err := copyBackup(path, backup); err != nil {
-					return err
-				}
-			}
-			return atomicfile.Write(path, wanted, 0o644)
-		}); err != nil {
-			return err
-		}
-		plistChanged = true
+	plistChanged, err := installer.writeLaunchAgent(path, wanted)
+	if err != nil {
+		return err
 	}
 	if !installer.apply {
 		installer.say("")
@@ -154,26 +141,33 @@ func (installer *engine) wireMCPLaunchAgent(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("render MCP launch agent: %w", err)
 	}
-	plistChanged := false
-	if !sameFile(path, wanted, 0o644) {
-		if err := installer.change("write "+path, func() error {
-			if _, statErr := os.Lstat(path); statErr == nil {
-				if err := copyBackup(path, availableBackup(path, installer.stamp)); err != nil {
-					return err
-				}
-			}
-			return atomicfile.Write(path, wanted, 0o644)
-		}); err != nil {
-			return err
-		}
-		plistChanged = true
-	} else {
-		installer.ok(path)
+	plistChanged, err := installer.writeLaunchAgent(path, wanted)
+	if err != nil {
+		return err
 	}
 	if !installer.apply {
 		return nil
 	}
 	return installer.reloadLaunchAgentWithLabel(ctx, path, mcpLaunchdLabel, plistChanged)
+}
+
+// writeLaunchAgent writes wanted as the real plist file at path, keeping a
+// backup of the one it replaces, and reports whether it differed (dry run: it
+// would).
+func (installer *engine) writeLaunchAgent(path string, wanted []byte) (bool, error) {
+	if sameFile(path, wanted, 0o644) {
+		installer.ok(path)
+		return false, nil
+	}
+	err := installer.change("write "+path, func() error {
+		if _, statErr := os.Lstat(path); statErr == nil {
+			if err := copyBackup(path, availableBackup(path, installer.stamp)); err != nil {
+				return err
+			}
+		}
+		return atomicfile.Write(path, wanted, 0o644)
+	})
+	return err == nil, err
 }
 
 // reloadLaunchAgent re-registers the job so an edited plist takes effect.

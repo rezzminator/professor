@@ -166,6 +166,12 @@ func TestEveryServiceUnitTakesTheOneServicePath(t *testing.T) {
 			plistLog("name-sync.log"),
 			plistLog("name-sync.log"),
 		},
+		"launchd/com.professor.pfm.statusline.plist": {
+			plistPath,
+			plistMark,
+			plistLog("statusline.log"),
+			plistLog("statusline.log"),
+		},
 		"launchd/com.professor.pfm.schedule.plist": {
 			plistPath,
 			plistMark,
@@ -174,6 +180,9 @@ func TestEveryServiceUnitTakesTheOneServicePath(t *testing.T) {
 		},
 		"systemd/pfm-mcp.service": {
 			unitPath, unitMark, "ExecStart=%h/.local/bin/pfm mcp serve", "WantedBy=default.target",
+		},
+		"systemd/pfm-statusline.service": {
+			unitPath, unitMark, "ExecStart=%h/.local/bin/pfm internal statusline-source", "WantedBy=default.target",
 		},
 		"systemd/pfm-name-sync.service": {unitPath, unitMark, "ExecStart=%h/.local/bin/pfm name-sync --apply"},
 		"systemd/pfm-schedule.service":  {unitPath, unitMark, "ExecStart=%h/.local/bin/pfm internal schedule-fire"},

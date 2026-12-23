@@ -3,14 +3,17 @@ package statusline
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 )
 
 func weeklyRuntime(t *testing.T) Runtime {
@@ -21,22 +24,17 @@ func weeklyRuntime(t *testing.T) Runtime {
 		Home: root, CacheDir: filepath.Join(root, "cache"),
 		RateLimitDir: filepath.Join(root, "rates"), SIDDir: filepath.Join(root, "sid"),
 		TmuxDir: filepath.Join(root, "tmux"), ProcRoot: filepath.Join(root, "proc"),
-		Columns: 120, UID: 1000, Env: map[string]string{}, Command: quietRunner{},
+		Columns: 120, UID: 1000, Env: map[string]string{},
 	}
 }
 
-func weeklyCache(t *testing.T, runtime Runtime, body string, age time.Duration) {
-	t.Helper()
-	if err := os.MkdirAll(runtime.CacheDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(runtime.CacheDir, "cc-gpt-usage-1000.json")
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stamp := runtime.now().Add(-age)
-	if err := os.Chtimes(path, stamp, stamp); err != nil {
-		t.Fatal(err)
+func weeklyCache(runtime *Runtime, body string, age time.Duration) {
+	held, others := codexHeld(runtime.now(), body, age), runtime.Source
+	runtime.Source = func(name, key string) (source.Answer, error) {
+		if name != pfmconfig.StatuslineSourceCodexQuota && others != nil {
+			return others(name, key)
+		}
+		return held(name, key)
 	}
 }
 
@@ -79,9 +77,11 @@ func TestClaudeCodexWeeklyMatchesRenderedRows(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := weeklyRuntime(t)
 			runtime.Columns = 256
-			weeklyCache(t, runtime,
+			weeklyCache(
+				&runtime,
 				`{"primary":{"usedPercent":52,"windowDurationMins":10080,"resetsAt":1787122800},"secondary":null}`,
-				time.Minute)
+				time.Minute,
+			)
 			lines := weeklyLines(t, runtime, test.payload)
 			widest := 0
 			for i, line := range lines[:len(lines)-1] {
@@ -123,8 +123,7 @@ func TestClaudeCodexWeeklyFitsSiblingWidth(t *testing.T) {
 			runtime := weeklyRuntime(t)
 			runtime.Columns = test.columns
 			weeklyCache(
-				t,
-				runtime,
+				&runtime,
 				`{"primary":{"usedPercent":99,"windowDurationMins":300},"secondary":{"usedPercent":62.6,"windowDurationMins":10080,"resetsAt":1787122800}}`,
 				time.Minute,
 			)
@@ -165,15 +164,10 @@ func TestClaudeCodexWeeklyUsesSecondaryColor(t *testing.T) {
 	} {
 		t.Run(fmt.Sprint(test.percent), func(t *testing.T) {
 			runtime := weeklyRuntime(t)
-			refreshes := 0
-			runtime.Spawn = func(RefreshKind) error { refreshes++; return nil }
-			weeklyCache(
-				t,
-				runtime,
-				fmt.Sprintf(
-					`{"primary":{"usedPercent":17,"windowDurationMins":300},"secondary":{"usedPercent":%g,"windowDurationMins":10080,"resetsAt":1787122800}}`,
-					test.percent,
-				),
+			weeklyCache(&runtime, fmt.Sprintf(
+				`{"primary":{"usedPercent":17,"windowDurationMins":300},"secondary":{"usedPercent":%g,"windowDurationMins":10080,"resetsAt":1787122800}}`,
+				test.percent,
+			),
 				time.Minute,
 			)
 			lines := weeklyLines(
@@ -182,13 +176,27 @@ func TestClaudeCodexWeeklyUsesSecondaryColor(t *testing.T) {
 				`{"rate_limits":{"five_hour":{"used_percentage":4},"seven_day":{"used_percentage":4}}}`,
 			)
 			last := lines[len(lines)-1]
+			plain := styleANSI.ReplaceAllString(last, "")
+			if cells := strings.Count(
+				plain,
+				"▰",
+			) + strings.Count(
+				plain,
+				"▱",
+			); strings.Count(
+				plain,
+				"▰",
+			) != test.want*cells/100 {
+				t.Fatalf("weekly bar is not proportional: %q", plain)
+			}
+			_, got, _ := strings.Cut(plain, "codex-7d-used:")
+			if want := fmt.Sprintf("%d%% ↻3d7h", test.want); got != want {
+				t.Fatalf("weekly reading %q, want %q in %q", got, want, plain)
+			}
 			want := test.color + fmt.Sprintf("codex-7d-used:%d%%", test.want) + reset
 			if !strings.Contains(last, want) || !strings.Contains(last, "↻3d7h") ||
 				!strings.Contains(last, test.color+"▰") && test.want > 0 {
 				t.Fatalf("weekly row lacks secondary percent/reset/color %q: %q", want, last)
-			}
-			if refreshes != 0 {
-				t.Fatalf("fresh weekly cache armed %d refreshes", refreshes)
 			}
 		})
 	}
@@ -196,15 +204,20 @@ func TestClaudeCodexWeeklyUsesSecondaryColor(t *testing.T) {
 
 func TestClaudeCodexWeeklyUnavailableAndStale(t *testing.T) {
 	for _, test := range []struct {
-		name      string
-		body      string
-		age       time.Duration
-		want      string
-		refreshes int
-		warn      bool
+		name   string
+		body   string
+		age    time.Duration
+		want   string
+		source func(string, string) (source.Answer, error)
+		warn   bool
 	}{
-		{name: "unreadable", want: "codex-7d: error", warn: true},
-		{name: "missing", want: "codex-7d: no data", refreshes: 1},
+		{name: "missing", want: "codex-7d: no data"},
+		{name: "first fetch still running", want: "codex-7d: …", source: func(string, string) (source.Answer, error) {
+			return source.Answer{}, nil
+		}},
+		{name: "daemon down", want: "codex-7d: source daemon down", source: func(string, string) (source.Answer, error) {
+			return source.Answer{}, errors.New("refused")
+		}},
 		{name: "no weekly window is hidden", body: `{"primary":{"usedPercent":17}}`},
 		{name: "malformed", body: `{`, want: "codex-7d: error", warn: true},
 		{name: "invalid percent", body: `{"secondary":{"usedPercent":-1,"windowDurationMins":10080,"resetsAt":1787122800}}`, want: "codex-7d: error", warn: true},
@@ -215,28 +228,18 @@ func TestClaudeCodexWeeklyUnavailableAndStale(t *testing.T) {
 		{name: "primary missing percent", body: `{"primary":{"windowDurationMins":10080,"resetsAt":1787122800}}`, want: "codex-7d: error", warn: true},
 		{name: "primary null percent", body: `{"primary":{"usedPercent":null,"windowDurationMins":10080,"resetsAt":1787122800}}`, want: "codex-7d: error", warn: true},
 		{name: "primary unknown reset keeps the reading", body: `{"primary":{"usedPercent":42,"windowDurationMins":10080}}`, want: "codex-7d-used:42%"},
-		{name: "primary stale", body: `{"primary":{"usedPercent":42,"windowDurationMins":10080,"resetsAt":1787122800},"secondary":null}`, age: 2 * time.Hour, want: "codex-7d-used:42% ↻3d7h stale 2h00m", refreshes: 1},
-		{name: "stale", body: `{"secondary":{"usedPercent":42,"windowDurationMins":10080,"resetsAt":1787122800}}`, age: 2 * time.Hour, want: "codex-7d-used:42% ↻3d7h stale 2h00m", refreshes: 1},
+		{name: "primary stale", body: `{"primary":{"usedPercent":42,"windowDurationMins":10080,"resetsAt":1787122800},"secondary":null}`, age: 2 * time.Hour, want: "codex-7d-used:42% ↻3d7h stale 2h00m"},
+		{name: "stale", body: `{"secondary":{"usedPercent":42,"windowDurationMins":10080,"resetsAt":1787122800}}`, age: 2 * time.Hour, want: "codex-7d-used:42% ↻3d7h stale 2h00m"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := weeklyRuntime(t)
 			var warnings bytes.Buffer
 			runtime.Warn = &warnings
-			refreshes := 0
-			runtime.Spawn = func(kind RefreshKind) error {
-				if kind != RefreshKindCodex {
-					t.Fatalf("wrong refresher kind %q", kind)
-				}
-				refreshes++
-				return nil
-			}
-			if test.name == "unreadable" {
-				if err := os.MkdirAll(filepath.Join(runtime.CacheDir, "cc-gpt-usage-1000.json"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-			}
 			if test.body != "" {
-				weeklyCache(t, runtime, test.body, test.age)
+				weeklyCache(&runtime, test.body, test.age)
+			}
+			if test.source != nil {
+				runtime.Source = test.source
 			}
 			lines := weeklyLines(
 				t,
@@ -257,10 +260,7 @@ func TestClaudeCodexWeeklyUnavailableAndStale(t *testing.T) {
 				t.Fatalf("unavailable/stale weekly row must follow Claude quotas: %q", lines)
 			}
 			assertWeeklySiblingWidth(t, lines, runtime.Columns)
-			if refreshes != test.refreshes {
-				t.Fatalf("refreshes=%d, want %d", refreshes, test.refreshes)
-			}
-			if test.warn && !strings.Contains(warnings.String(), "cc-gpt-usage-1000.json") {
+			if test.warn && !strings.Contains(warnings.String(), "Codex weekly quota ") {
 				t.Fatalf("cache failure lacks contextual warning: %q", warnings.String())
 			}
 		})
@@ -290,7 +290,7 @@ func TestClaudeCodexWeeklySelectsDurationAcrossWindows(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := weeklyRuntime(t)
-			weeklyCache(t, runtime, test.body, time.Minute)
+			weeklyCache(&runtime, test.body, time.Minute)
 			lines := weeklyLines(t, runtime, `{}`)
 			if test.want == "" && len(lines) == 2 {
 				return
@@ -315,7 +315,7 @@ func TestClaudeCodexWeeklyNarrowWidths(t *testing.T) {
 				runtime.Columns = columns
 				var warnings bytes.Buffer
 				runtime.Warn = &warnings
-				weeklyCache(t, runtime, body, 2*time.Hour)
+				weeklyCache(&runtime, body, 2*time.Hour)
 				last := weeklyRowAt(runtime, "Claude quota fallback")
 				contentColumns := max(0, columns-4)
 				if got := ansi.StringWidth(last); got > contentColumns || got == 0 && contentColumns > 0 {
@@ -350,8 +350,7 @@ func TestClaudeCodexWeeklyUnknownWidth(t *testing.T) {
 		for _, claudeLine := range []string{"", green + strings.Repeat("quota ", 10) + reset} {
 			runtime := weeklyRuntime(t)
 			runtime.Columns = columns
-			weeklyCache(t, runtime,
-				`{"primary":{"usedPercent":52,"windowDurationMins":10080,"resetsAt":1787122800}}`,
+			weeklyCache(&runtime, `{"primary":{"usedPercent":52,"windowDurationMins":10080,"resetsAt":1787122800}}`,
 				time.Minute)
 			line := weeklyRowAt(runtime, claudeLine)
 			if !strings.HasSuffix(ansi.Strip(line), "codex-7d-used:52% ↻3d7h") {
@@ -384,7 +383,7 @@ func TestClaudeCodexWeeklyLabelFitsShortSiblings(t *testing.T) {
 				runtime := weeklyRuntime(t)
 				runtime.Columns = columns
 				if test.body != "" {
-					weeklyCache(t, runtime, test.body, test.age)
+					weeklyCache(&runtime, test.body, test.age)
 				}
 				line := weeklyRowAt(runtime, green+"界"+reset, "tiny")
 				if got := ansi.Strip(line); got != test.want {
@@ -392,27 +391,6 @@ func TestClaudeCodexWeeklyLabelFitsShortSiblings(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestClaudeCodexWeeklyFailedRefreshIsThrottled(t *testing.T) {
-	runtime := weeklyRuntime(t)
-	now := runtime.now()
-	runtime.Now = func() time.Time { return now }
-	refreshes := 0
-	runtime.Spawn = func(RefreshKind) error {
-		refreshes++
-		return fmt.Errorf("codex unavailable")
-	}
-	weeklyLines(t, runtime, `{}`)
-	weeklyLines(t, runtime, `{}`)
-	if refreshes != 1 {
-		t.Fatalf("missing Codex spawned %d refreshes inside TTL", refreshes)
-	}
-	now = now.Add(6 * time.Minute)
-	weeklyLines(t, runtime, `{}`)
-	if refreshes != 2 {
-		t.Fatalf("failed refresh never retried after TTL: %d", refreshes)
 	}
 }
 

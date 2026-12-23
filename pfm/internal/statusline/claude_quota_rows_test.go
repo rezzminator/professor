@@ -2,8 +2,6 @@ package statusline
 
 import (
 	"context"
-	"crypto/md5"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +12,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 	"github.com/rezzminator/professor/pfm/internal/usagehook"
 )
 
@@ -41,7 +40,7 @@ func quotaLines(t *testing.T, columns int, payload string) []string {
 	t.Helper()
 	runtime := fableRuntime(t.TempDir(), 2, quotaNow)
 	runtime.Columns = columns
-	weeklyCache(t, runtime, quotaCodexCache, time.Minute)
+	weeklyCache(&runtime, quotaCodexCache, time.Minute)
 	return renderQuotaLines(t, runtime, payload)
 }
 
@@ -193,7 +192,7 @@ func TestClaudeQuotaRowsAbsentReadingsTakeNoPlace(t *testing.T) {
 		strconv.FormatInt(quotaNow.Add(24*time.Hour).Unix(), 10) + `},"limits":[]}}`
 	runtime := fableRuntime(t.TempDir(), 2, quotaNow)
 	runtime.Columns = 120
-	weeklyCache(t, runtime, quotaCodexCache, time.Minute)
+	weeklyCache(&runtime, quotaCodexCache, time.Minute)
 	lines := renderQuotaLines(t, runtime, payload)
 	if len(lines) != 4 {
 		t.Fatalf("want one Claude row and codex: %q", lines)
@@ -248,7 +247,7 @@ func TestClaudeQuotaRowsStates(t *testing.T) {
 	})
 	t.Run("error", func(t *testing.T) {
 		runtime := fableRuntime(t.TempDir(), 2, quotaNow)
-		weeklyCache(t, runtime, quotaCodexCache, time.Minute)
+		weeklyCache(&runtime, quotaCodexCache, time.Minute)
 		writeFableCacheRecord(t, runtime.CacheDir, runtime.UID, 2, usagehook.CacheRecord{
 			Usage:     carriedAll,
 			Backoff:   &usagehook.CacheBackoff{Message: "rate limited", RetryAfter: quotaNow.Add(time.Hour)},
@@ -263,7 +262,7 @@ func TestClaudeQuotaRowsStates(t *testing.T) {
 	})
 	t.Run("stale cache stays missing", func(t *testing.T) {
 		runtime := fableRuntime(t.TempDir(), 2, quotaNow)
-		weeklyCache(t, runtime, quotaCodexCache, time.Minute)
+		weeklyCache(&runtime, quotaCodexCache, time.Minute)
 		stale := quotaNow.Add(-2 * time.Hour)
 		writeFableCacheRecord(t, runtime.CacheDir, runtime.UID, 2, usagehook.CacheRecord{
 			Usage:     carriedAll,
@@ -293,7 +292,7 @@ func TestClaudeQuotaRowsShareOneRightEdge(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%v/%d", test.name, age, columns), func(t *testing.T) {
 					runtime := fableRuntime(t.TempDir(), 2, quotaNow)
 					runtime.Columns = columns
-					weeklyCache(t, runtime, test.codex, age)
+					weeklyCache(&runtime, test.codex, age)
 					payload := `{"session_name":"A session title long and odd enough to widen the identity row ok",` +
 						`"rate_limits":{"five_hour":{"used_percentage":` + test.five + `,"resets_at":` + reset(39*time.Minute) + `},` +
 						`"seven_day":{"used_percentage":` + test.seven + `,"resets_at":` + reset(6*24*time.Hour+23*time.Hour) + `},` +
@@ -325,7 +324,7 @@ func TestClaudeQuotaRowsShrinkBelowWidestSibling(t *testing.T) {
 		plain := func(columns int) []string {
 			runtime := fableRuntime(t.TempDir(), 2, quotaNow)
 			runtime.Columns = columns
-			weeklyCache(t, runtime, quotaCodexCache, time.Minute)
+			weeklyCache(&runtime, quotaCodexCache, time.Minute)
 			payload := strings.Replace(
 				quotaPayload(),
 				"A long enough session title to widen the identity row past the quota labels",
@@ -371,18 +370,21 @@ func TestClaudeQuotaRowsShrinkBelowWidestSibling(t *testing.T) {
 	}
 }
 
+// fitGit is the source daemon's answer for fitPayload's repository.
+func fitGit(string, string) (source.Answer, error) {
+	return gitAnswer("flight/strip-look-every-width", 2, 5), nil
+}
+
 // fitPayload is a chat whose every line is wider than a narrow terminal: long
 // directory, worktree, branch, agent and session names, the vim mode, a
 // growing context, a spend in words and a live cache window.
 func fitPayload(t *testing.T, runtime Runtime) string {
 	t.Helper()
 	directory := filepath.Join(runtime.Home, "professor-workbench")
-	digest := md5.Sum([]byte(directory))
-	git := filepath.Join(runtime.CacheDir, "cc-sl-"+hex.EncodeToString(digest[:]))
+	testRepository(t, directory)
 	transcript := filepath.Join(runtime.Home, "main.jsonl")
 	before := `[{"at":` + strconv.FormatInt(quotaNow.Add(-pulseStep).UnixMilli(), 10) + `,"tokens":168000}]`
 	for path, body := range map[string]string{
-		git: "flight/strip-look-every-width|2|5",
 		transcript: `{"type":"assistant","message":{"model":"claude-fable-5","usage":{"input_tokens":32500,` +
 			`"cache_read_input_tokens":140000,"output_tokens":32400}}}` + "\n",
 		filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1"): before,
@@ -393,10 +395,6 @@ func fitPayload(t *testing.T, runtime Runtime) string {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	// The branch cache is fresh at the render's clock: git is never run.
-	if err := os.Chtimes(git, quotaNow, quotaNow); err != nil {
-		t.Fatal(err)
 	}
 	expires := strconv.FormatInt(quotaNow.Add(59*time.Minute+54*time.Second).Unix(), 10)
 	return strings.TrimSuffix(quotaPayload(), "}") + `,"session_id":"session-1","transcript_path":"` + transcript +
@@ -468,8 +466,8 @@ func TestRenderFitsEveryLineToTheTerminal(t *testing.T) {
 	} {
 		t.Run(fmt.Sprint(tc.columns), func(t *testing.T) {
 			runtime := fableRuntime(t.TempDir(), 2, quotaNow)
-			runtime.Columns = tc.columns
-			weeklyCache(t, runtime, quotaCodexCache, time.Minute)
+			runtime.Columns, runtime.Source = tc.columns, fitGit
+			weeklyCache(&runtime, quotaCodexCache, time.Minute)
 			lines := renderQuotaLines(t, runtime, fitPayload(t, runtime))
 			for i, line := range lines {
 				if i < len(tc.want) && ansi.Strip(line) != tc.want[i] {
@@ -496,8 +494,8 @@ func TestRenderFitsEveryLineToTheTerminal(t *testing.T) {
 	// width table's form for that width.
 	for columns := 80; columns <= 260; columns++ {
 		runtime := fableRuntime(t.TempDir(), 2, quotaNow)
-		runtime.Columns = columns
-		weeklyCache(t, runtime, quotaCodexCache, time.Minute)
+		runtime.Columns, runtime.Source = columns, fitGit
+		weeklyCache(&runtime, quotaCodexCache, time.Minute)
 		lines := renderQuotaLines(t, runtime, fitPayload(t, runtime))
 		block := "🟢 ▰▱▱▱▱▱▱▱  17%"
 		switch {

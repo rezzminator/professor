@@ -49,7 +49,13 @@ func Hook(ctx context.Context, name string, stdout, stderr io.Writer) (io.Writer
 			if exitCode == 129 && (name == "seat-host" || name == "claude-launch" || name == "launch") {
 				decision, level = "interrupted", slog.LevelInfo
 			}
-			if decision == "error" {
+			// The status line's source daemon steps aside for its successor on
+			// every upgrade and config edit: a handover, not a failure. 75 is
+			// binwatch.ExitReplaced, whose tests import this package.
+			if exitCode == 75 && name == "statusline-source" {
+				decision, level = "replaced", slog.LevelInfo
+			}
+			if decision == "error" || decision == "replaced" {
 				reason = complaint.lastLine()
 			}
 		}

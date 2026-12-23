@@ -10,9 +10,9 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// installedServices is what pfm's install and its theme on leave loaded: the name-sync, schedule and
-// theme follower agents.
-const installedServices = "com.professor.pfm.name-sync\ncom.professor.pfm.schedule\ncom.professor.pfm.theme"
+// installedServices is what pfm's install and its theme on leave loaded: the name-sync, schedule,
+// status-line source and theme follower agents.
+const installedServices = "com.professor.pfm.name-sync\ncom.professor.pfm.schedule\ncom.professor.pfm.statusline\ncom.professor.pfm.theme"
 
 // services is pfm's launchd agents as launchctl lists them for the owner, one label a line.
 func services(c *harness.Ctx) string {

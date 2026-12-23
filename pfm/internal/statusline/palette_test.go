@@ -63,7 +63,7 @@ func TestMainLineWearsTheSubagentPalette(t *testing.T) {
 	got, err := Render(context.Background(), []byte(`{"transcript_path":`+string(encoded)+`}`), Runtime{
 		Home: root, CacheDir: filepath.Join(root, "cache"), TmuxDir: filepath.Join(root, "tmux"),
 		ProcRoot: filepath.Join(root, "proc"), Columns: 120, UID: 1000, Engine: pfmengine.Codex,
-		Env: map[string]string{}, Command: quietRunner{},
+		Env: map[string]string{},
 	})
 	if err != nil {
 		t.Fatal(err)

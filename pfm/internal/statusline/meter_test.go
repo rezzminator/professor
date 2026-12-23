@@ -14,6 +14,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -219,7 +220,7 @@ func TestPacedWorkerMetersItsChatAndWaitsForTheRun(t *testing.T) {
 	runner.Handle([]string{script, "meter"}, func(context.Context, deps.RunCall) (deps.RunResult, error) {
 		// The run outlasts the worker's last render: it ends once Work gave its lock up.
 		err := testwait.UntilErr("the worker gives its lock up", func() (bool, string) {
-			lock, held, err := takePacedLock(rig.base() + ".lock")
+			lock, held, err := source.TakeLock("paced lock", rig.base()+".lock")
 			if err != nil || !held {
 				return false, fmt.Sprintf("held %t, %v", held, err)
 			}

@@ -17,11 +17,12 @@ import (
 // schedule-fire every five minutes. The timer is armed when installed,
 // enabled and running: only then does anything fire a due schedule.
 var systemdServiceManager = serviceManagerProbe{
-	manager:      "systemd",
-	binary:       servicemanager.SystemctlBinary,
-	mcpUnit:      "pfm-mcp.service",
-	scheduleUnit: "pfm-schedule.timer",
-	probeUnit:    probeSystemdUnit,
+	manager:        "systemd",
+	binary:         servicemanager.SystemctlBinary,
+	mcpUnit:        "pfm-mcp.service",
+	scheduleUnit:   "pfm-schedule.timer",
+	statuslineUnit: "pfm-statusline.service",
+	probeUnit:      probeSystemdUnit,
 	armed: func(unit serviceManagerUnitState) bool {
 		return unit.Present && unit.Enabled && unit.Active
 	},

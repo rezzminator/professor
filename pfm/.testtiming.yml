@@ -105,6 +105,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/stale: 2
       github.com/rezzminator/professor/pfm/internal/stats: 4
       github.com/rezzminator/professor/pfm/internal/statusline: 6
+      github.com/rezzminator/professor/pfm/internal/statusline/source: 6
       github.com/rezzminator/professor/pfm/internal/store: 10
       github.com/rezzminator/professor/pfm/internal/testjail: 12
       github.com/rezzminator/professor/pfm/internal/testjail/fakegit: 2

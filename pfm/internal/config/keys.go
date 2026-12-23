@@ -109,6 +109,7 @@ func Keys() []KeyDefault {
 		{KeyEnvs, map[string]any{}},
 		{KeyHarnessPrompt, nil},
 		{KeyInstallPing, true},
+		{keyStatuslineSources, []any{}},
 		{KeySelf, nil},
 		{KeyLinks, map[string]any{}},
 		{"codex.yolo", true},

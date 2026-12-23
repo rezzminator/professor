@@ -17,12 +17,13 @@ import (
 // loaded and waiting between fires and reads `running` only mid-fire, so
 // Active would report a healthy schedule as dead.
 var launchdServiceManager = serviceManagerProbe{
-	manager:      "launchd",
-	binary:       servicemanager.LaunchctlBinary,
-	mcpUnit:      "com.professor.pfm.mcp",
-	scheduleUnit: "com.professor.pfm.schedule",
-	probeUnit:    probeLaunchdLabel,
-	armed:        func(unit serviceManagerUnitState) bool { return unit.Present },
+	manager:        "launchd",
+	binary:         servicemanager.LaunchctlBinary,
+	mcpUnit:        "com.professor.pfm.mcp",
+	scheduleUnit:   "com.professor.pfm.schedule",
+	statuslineUnit: "com.professor.pfm.statusline",
+	probeUnit:      probeLaunchdLabel,
+	armed:          func(unit serviceManagerUnitState) bool { return unit.Present },
 }
 
 // probeLaunchdLabel reads `launchctl print gui/<uid>/<label>`: a zero exit is

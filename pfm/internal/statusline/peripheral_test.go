@@ -3,10 +3,8 @@ package statusline
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +31,7 @@ func TestParityIdentityAndFailuresVisible(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := parityRuntime(t)
 			r.Engine = pfmengine.Codex
-			r.Command = failedStatusCommand{}
+			r.Source = codexHeld(r.now(), "", 0)
 			r.TmuxDir = tc.tmuxDir(r.Home)
 			got, err := Render(context.Background(), []byte(`{"model":{"id":"gpt-6.1-sol"},"cwd":"/work"}`), r)
 			if err != nil {
@@ -43,30 +41,6 @@ func TestParityIdentityAndFailuresVisible(t *testing.T) {
 				t.Errorf("render = %q, want %q", plain, tc.want)
 			}
 		})
-	}
-}
-
-type failedStatusCommand struct{}
-
-func (failedStatusCommand) Output(context.Context, string, ...string) ([]byte, error) {
-	return nil, fmt.Errorf("fixture command failed")
-}
-
-type branchFailureCommand struct{}
-
-func (branchFailureCommand) Output(_ context.Context, _ string, args ...string) ([]byte, error) {
-	if strings.Contains(strings.Join(args, " "), "symbolic-ref") {
-		return nil, context.DeadlineExceeded
-	}
-	return []byte("true"), nil
-}
-
-func TestGitBranchFailureIsNotDetachedHEAD(t *testing.T) {
-	r := parityRuntime(t)
-	r.Command = branchFailureCommand{}
-	r.Warn = &bytes.Buffer{}
-	if got, want := stripANSICodes(gitRead(context.Background(), r, "/fixture").text(0)), "git!"; got != want {
-		t.Fatalf("failed branch read segment = %q, want %q", got, want)
 	}
 }
 
@@ -88,19 +62,11 @@ func TestCodexQuotaMissingErrorUnknownStaleAndZero(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := parityRuntime(t)
 			r.Warn = &bytes.Buffer{}
-			path := filepath.Join(r.CacheDir, "cc-gpt-usage-0.json")
-			if tc.body != "" {
-				if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				stamp := r.now()
-				if tc.stale {
-					stamp = stamp.Add(-6 * time.Minute)
-				}
-				if err := os.Chtimes(path, stamp, stamp); err != nil {
-					t.Fatal(err)
-				}
+			age := time.Duration(0)
+			if tc.stale {
+				age = 6 * time.Minute
 			}
+			r.Source = codexHeld(r.now(), tc.body, age)
 			if got := stripANSICodes(codexQuotaSegment(r, r.now())); got != tc.want {
 				t.Errorf("quota segment = %q, want %q", got, tc.want)
 			}

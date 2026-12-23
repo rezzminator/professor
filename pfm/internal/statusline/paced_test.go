@@ -13,6 +13,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 )
 
 const pacedTestInput = `{"session_id":"paced-chat","model":{"display_name":"Opus"}}`
@@ -184,7 +185,7 @@ func TestPacedFrontSpawnsTheWorkerOnlyWhenTheLockIsFree(t *testing.T) {
 	if !slices.Equal(rig.spawned, []string{rig.paced.Key}) {
 		t.Fatalf("spawned %v; want the chat's worker once", rig.spawned)
 	}
-	lock, held, err := takePacedLock(rig.base() + ".lock")
+	lock, held, err := source.TakeLock("paced lock", rig.base()+".lock")
 	if err != nil || !held {
 		t.Fatalf("take lock held=%v err=%v", held, err)
 	}
@@ -413,7 +414,7 @@ func TestPacedWorkerRenderErrorKeepsThePreviousOutput(t *testing.T) {
 func TestPacedSecondWorkerExitsWhenTheLockIsHeld(t *testing.T) {
 	rig := newPacedRig(t)
 	rig.writeInput(pacedTestInput, rig.now)
-	lock, held, err := takePacedLock(rig.base() + ".lock")
+	lock, held, err := source.TakeLock("paced lock", rig.base()+".lock")
 	if err != nil || !held {
 		t.Fatalf("take lock held=%v err=%v", held, err)
 	}
@@ -435,20 +436,30 @@ func TestPacedWorkerRefusesAKeyThatIsNoDigest(t *testing.T) {
 	}
 }
 
-func TestSpawnDetachedStartsThePacedWorkerWithItsKey(t *testing.T) {
-	runner := &deps.FakeRunner{}
+func TestSpawnDetachedStartsEachKindAsItsOwnCommand(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner.ScriptStart([]string{executable}, 7, nil, nil)
-	if err := SpawnDetached(RefreshKindPaced, runner, "0123"); err != nil {
-		t.Fatal(err)
-	}
-	starts := runner.Starts()
-	if len(starts) != 1 || !slices.Equal(starts[0].Argv[1:], []string{"statusline", "--paced", "0123"}) ||
-		!starts[0].Opts.Detach {
-		raw, _ := json.Marshal(starts)
-		t.Fatalf("starts %s; want one detached `statusline --paced 0123`", raw)
+	for _, tc := range []struct {
+		kind RefreshKind
+		args []string
+		argv []string
+		dir  string
+	}{
+		{kind: RefreshKindPaced, args: []string{"0123"}, argv: []string{"statusline", "--paced", "0123"}},
+		{kind: RefreshKindSource, argv: []string{"internal", "statusline-source", "--detached"}, dir: "/"},
+	} {
+		runner := &deps.FakeRunner{}
+		runner.ScriptStart([]string{executable}, 7, nil, nil)
+		if err := SpawnDetached(tc.kind, runner, tc.args...); err != nil {
+			t.Fatal(err)
+		}
+		starts := runner.Starts()
+		if len(starts) != 1 || !slices.Equal(starts[0].Argv[1:], tc.argv) || !starts[0].Opts.Detach ||
+			starts[0].Opts.Dir != tc.dir {
+			raw, _ := json.Marshal(starts)
+			t.Fatalf("%s: starts %s; want one detached %q in %q", tc.kind, raw, tc.argv, tc.dir)
+		}
 	}
 }

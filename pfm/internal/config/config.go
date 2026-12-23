@@ -13,6 +13,7 @@
 // doctor_agent_tools.go: doctor.agentTools, the tools agent chats run that pfm doctor checks on a chat's PATH.
 // links.go: links and self, the SSH links to other machines' pfm and this machine's name on its own rows.
 // plugin_defaults.go: a default plugin added once to an explicit claude.plugins in the machine file by install.
+// statusline.go: statusline.sources, the commands the status-line source daemon runs, and its built-in sources' names.
 package config
 
 import (
@@ -233,6 +234,7 @@ type Config struct {
 	OpenCode         OpenCode
 	Tmux             Tmux
 	NameSync         NameSync
+	Statusline       Statusline
 	Doctor           Doctor
 	Projects         Projects
 	Log              Log
@@ -282,12 +284,14 @@ type rawConfig struct {
 	OpenCode *rawOpenCode  `json:"opencode,omitempty"`
 	Tmux     *rawTmux      `json:"tmux,omitempty"`
 	NameSync *rawNameSync  `json:"nameSync,omitempty"`
-	Doctor   *rawDoctor    `json:"doctor,omitempty"`
-	Projects *rawProjects  `json:"projects,omitempty"`
-	MCP      *rawMCP       `json:"mcp,omitempty"`
-	Log      *rawLog       `json:"log,omitempty"`
-	Ask      *rawAsk       `json:"ask,omitempty"`
-	Herdr    *rawHerdr     `json:"herdr,omitempty"`
+	// Statusline is the statusline block (statusline.go).
+	Statusline *rawStatusline `json:"statusline,omitempty"`
+	Doctor     *rawDoctor     `json:"doctor,omitempty"`
+	Projects   *rawProjects   `json:"projects,omitempty"`
+	MCP        *rawMCP        `json:"mcp,omitempty"`
+	Log        *rawLog        `json:"log,omitempty"`
+	Ask        *rawAsk        `json:"ask,omitempty"`
+	Herdr      *rawHerdr      `json:"herdr,omitempty"`
 	rawLinkKeys
 	// InstallPing is installPing, held raw so a non-boolean is refused with its value.
 	InstallPing json.RawMessage `json:"installPing,omitempty"`
@@ -892,6 +896,9 @@ func loadWithMCPServers(
 		result.NameSync.Interval = interval
 		result.Sources["nameSync.interval"] = SourceFile
 	}
+	if err := applyStatusline(&result, raw.Statusline); err != nil {
+		return Config{}, err
+	}
 	if len(raw.InstallPing) != 0 {
 		var enabled bool
 		if jsonNull(raw.InstallPing) || json.Unmarshal(raw.InstallPing, &enabled) != nil {
@@ -1434,6 +1441,7 @@ func Marshal(config Config, redact bool) ([]byte, error) {
 		value["doctor"] = doctor
 	}
 	marshalProjects(config, value)
+	marshalStatusline(config, value)
 	marshalLinks(config, value)
 	marshalScope(config, value, value[claudeName].(map[string]any))
 	content, err := json.MarshalIndent(value, "", "  ")

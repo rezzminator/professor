@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Fetch the status-line sources once for every chat (pfm internal
+  statusline-source).
+
+  ProgramArguments[0] is the stable launcher script (agentlauncher), never pfm
+  itself, as in com.professor.pfm.mcp.plist. PATH is the one service search path
+  every pfm unit shares (paths.ServicePath). KeepAlive restarts the daemon on
+  any exit. The installer creates ~/Library/Logs/pfm before loading this agent.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.professor.pfm.statusline</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__PFM_AGENT_LAUNCHER__</string>
+		<string>internal</string>
+		<string>statusline-source</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>__PFM_SERVICE_PATH__</string>
+		<key>PFM_INSTALL_MARK</key>
+		<string>__PFM_INSTALL_MARK__</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>__PFM_HOME__/Library/Logs/pfm/statusline.log</string>
+	<key>StandardErrorPath</key>
+	<string>__PFM_HOME__/Library/Logs/pfm/statusline.log</string>
+</dict>
+</plist>

@@ -13,7 +13,7 @@ func TestIdentityLineGivesUpPartsAsTheTerminalNarrows(t *testing.T) {
 	data.Effort.Level = "xhigh"
 	facts := identityFacts{
 		badge: "🥈 ", data: data, directory: "professor-workbench", worktree: "strip-look-every-width",
-		git:   gitState{branch: "flight/strip-look-every-width", staged: 2, modified: 5},
+		git:   gitState{gitStatus: gitStatus{Branch: "flight/strip-look-every-width", Staged: 2, Modified: 5}},
 		agent: "foreman-sonnet", vim: "INSERT", session: "A long enough session title", fleet: "fleet 3",
 	}
 	// Each rank at the fewest columns that hold it (its cells and the footer's

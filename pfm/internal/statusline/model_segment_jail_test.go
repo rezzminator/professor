@@ -225,7 +225,6 @@ func renderEffort(t *testing.T, home, payload string) (string, string) {
 			Columns:  120,
 			UID:      1000,
 			Env:      map[string]string{},
-			Command:  quietRunner{},
 			Warn:     &warn,
 		})
 		done <- rendered{text, err}

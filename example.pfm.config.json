@@ -22,6 +22,9 @@
     "db": "~/.local/state/pfm/pfm.db",
     "cacheDb": "~/.local/state/pfm/pfm-cache.db"
   },
+  "statusline": {
+    "sources": []
+  },
   "claude": {
     "permissionMode": "bypass",
     "binary": "claude",

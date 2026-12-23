@@ -41,7 +41,6 @@ func parityRuntime(t *testing.T) Runtime {
 		Now:      func() time.Time { return now },
 		Engine:   pfmengine.Claude,
 		Env:      map[string]string{gatewayModelsPathEnv: path, paths.EnvCostLedgerDir: root},
-		Command:  quietRunner{},
 	}
 }
 

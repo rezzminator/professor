@@ -196,7 +196,7 @@ func TestRenderFreshInteractive(t *testing.T) {
 		)
 		want := map[string]any{
 			"type": "command", "command": row.command, "padding": float64(0),
-			"refreshInterval": float64(2), "hideVimModeIndicator": true,
+			"refreshInterval": float64(5), "hideVimModeIndicator": true,
 		}
 		if got := rendered.Settings["statusLine"]; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: statusLine=%#v, want %#v", row.name, got, want)

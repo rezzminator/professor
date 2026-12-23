@@ -71,8 +71,10 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 		ids                  []string
 		plugins              []pfmconfig.ClaudePlugin
 		// sourceErr is a checkout host whose source clone, and so its marketplace list, is unread.
-		sourceErr          string
-		settingsDir        bool
+		sourceErr   string
+		settingsDir bool
+		// successor is set for ids a successor retired that a checkout host has no checkout of.
+		successor          string
 		warnings, failures int
 	}{
 		{
@@ -108,6 +110,17 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 				"doctor: claude_plugins could not look for renamed plugins' traces: read {store}/settings.json: is a directory\n",
 			failures: 2,
 		},
+		{
+			name:     "successor cannot be installed",
+			installs: `{"version":2,"plugins":{"auto-effort@professor":[{"scope":"user","installPath":"{store}/plugins/cache/professor/auto-effort/1.0"}]}}`,
+			ids:      []string{"auto-effort@professor"}, successor: "thinking-harder",
+			plugins: []pfmconfig.ClaudePlugin{{ID: "thinking-harder"}},
+			want: "doctor: claude_plugins plugin auto-effort@professor is retired but kept: its successor " +
+				"thinking-harder cannot be installed: no checkout at {home}/src/thinking-harder/plugins/thinking-harder/" +
+				".claude-plugin/plugin.json (claude.pluginCheckoutRoot) — repair that, then run pfm install --yes: " +
+				"it retires this one\n",
+			warnings: 1,
+		},
 		{name: "clean", installs: `{"version":2,"plugins":{}}`, ids: []string{"tinsel@professor"}},
 		{name: "nothing retired", installs: `{"plugins":`},
 		{
@@ -120,7 +133,7 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			home := t.TempDir()
 			store := filepath.Join(home, ".claude")
-			fill := strings.NewReplacer("{store}", store)
+			fill := strings.NewReplacer("{store}", store, "{home}", home)
 			file := filepath.Join(store, "plugins", "installed_plugins.json")
 			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 				t.Fatal(err)
@@ -136,11 +149,20 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 			var stdout bytes.Buffer
 			tally := &doctorTally{}
 			build := installer.ClaudePluginBuild{Home: home, Plugins: testCase.plugins}
+			lists := retired.Lists{ClaudePluginsRemoved: testCase.ids}
+			if testCase.successor != "" {
+				lists = retired.Lists{ClaudePlugins: map[string][]string{testCase.successor: testCase.ids}}
+				build.FromCheckout, build.CheckoutRoot = true, filepath.Join(home, "src")
+				// Its old state folder stays with it: no row says install merges it.
+				if err := os.MkdirAll(filepath.Join(home, ".local", "state", "auto-effort"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if testCase.sourceErr != "" {
 				build.FromCheckout, build.SourceRepoErr = true, errors.New(testCase.sourceErr)
 			}
 			printRetiredClaudePluginsDoctor(
-				&stdout, home, "", nil, retired.Lists{ClaudePluginsRemoved: testCase.ids}, build, true, tally,
+				&stdout, home, "", nil, lists, build, true, tally,
 			)
 			want := fill.Replace(testCase.want)
 			if got := stdout.String(); got != want || tally.warnings != testCase.warnings ||

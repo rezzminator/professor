@@ -40,15 +40,21 @@ func tmuxStopped(c *harness.Ctx, s State) State {
 		}
 		return server != 0, "no tmux server names its window " + held
 	})
-	c.Cleanup(func() {
+	resume := func() {
 		if r := c.Read("kill", "-CONT", fmt.Sprint(server)); r.Code != 0 {
 			c.Logf("teardown: kill -CONT %d exited %d: %s", server, r.Code, r.Stderr)
 		}
-	})
+	}
+	c.Cleanup(resume)
 	// The service manager's jobs inherit nothing from the typed commands, and theme sync holds the
-	// lock a launch waits for while it asks this server: they take the same floor, and a run started
-	// before they did is waited out while the server still answers.
+	// lock a launch waits for while it asks this server, itself held up by a name sync that asks it:
+	// they take the same floor, and a run started before they did is waited out while the server still
+	// answers.
 	floorServiceBounds(c, stoppedBound)
+	c.Poll("the name-sync and schedule runs older than the floor to end", func() (bool, string) {
+		running := jobsRunning(c)
+		return running == "", running
+	})
 	if code := shellRun(term, "stop-"+held, fmt.Sprintf("clear && kill -STOP %d", server)); code != 0 {
 		c.Failf("kill -STOP %d exited %d", server, code)
 	}
@@ -70,7 +76,10 @@ func tmuxStopped(c *harness.Ctx, s State) State {
 	typed := State{Home: s.Home, Term: "tmux-stopped-claude", Project: filepath.Join(s.Home, "work", "demo")}
 	launched := c.Terminal(typed.Term)
 	launched.WaitFor(prompt)
-	c.Cleanup(func() { stopPlainChat(c, &typed, launched) })
+	c.Cleanup(func() {
+		resume() // stopPlainChat asks every tmux server
+		stopPlainChat(c, &typed, launched)
+	})
 	launched.Type("cd $HOME/work/demo && " + stoppedBound + " claude\r")
 	launched.WaitFor("❯")
 	own := attached(c, launched)

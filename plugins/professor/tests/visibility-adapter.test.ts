@@ -1539,6 +1539,25 @@ suite('reload', () => {
     expect(run.logs).toEqual([]);
   });
 
+  it('takes a session offering no /reload-plugins as having nothing to repair: an info row, no error and no screen line', async () => {
+    const dir = await logTemp();
+    const files: Record<string, string> = {};
+    const caller = engine(files);
+    const absent = 'professor: $.command.run: no command named /reload-plugins in this session';
+    const other = engine(files, { failCommand: absent, env: { HOME, PLUGIN_LOG_DIR: dir }, runProcess: realProcess });
+    await caller.startSession();
+    await other.startSession();
+    vi.setSystemTime(T0 + 1000);
+    await caller.tool(TOOL);
+    await other.tick();
+    await other.tick();
+    await other.endSession();
+    expect(other.commands()).toEqual([RELOAD]);
+    const logs = join(dir, 'professor');
+    expect((await logRows(logs, 'info')).filter((row) => row.event === 'reload-unavailable').map((row) => row.msg)).toEqual([`professor: this session offers no /reload-plugins, so nothing is reloaded: ${absent}`]);
+    expect([await logRows(logs, 'errors'), other.logs]).toEqual([[], []]);
+  });
+
   it('keeps a reload a stopped session refuses due until it runs, one debug row per streak, off screen; a real failure after it still shows', async () => {
     const dir = await logTemp();
     const files: Record<string, string> = {};

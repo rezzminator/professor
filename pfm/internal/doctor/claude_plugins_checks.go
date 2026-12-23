@@ -55,7 +55,8 @@ func printEngineSyncHookDoctor(stdout io.Writer, plugins []pfmconfig.ClaudePlugi
 // plugin with no checkout a gap, and each id of retiredPlugins (the retired
 // lists' plugin ids once ours, keyed by their successor's bare name; nil when
 // the lists could not be read, a failure the caller reports) a gap while it is
-// enabled, listed or configured (installer.ClaudePluginGaps). A checkout host also checks
+// enabled, listed or configured (installer.ClaudePluginGaps), unless install
+// keeps it (installer.KeptRetiredClaudePlugins, over store and dirs). A checkout host also checks
 // every plugin the source clone's marketplace lists that claude.plugins does
 // not, installed with no copy enabled; a marketplace list it cannot read is a
 // failure. On a checkout host each gap of a plugin of ours claude.plugins
@@ -81,6 +82,7 @@ func printClaudePluginsDoctor(
 	build installer.ClaudePluginBuild,
 	retiredPlugins map[string][]string,
 	tally *doctorTally,
+	dirs ...string,
 ) {
 	build, listErr := build.WithMarketplacePlugins()
 	if listErr != nil {
@@ -88,6 +90,9 @@ func printClaudePluginsDoctor(
 		fmt.Fprintf(stdout, "doctor: claude_plugins %v — repair it, then run pfm install --yes\n", listErr)
 	}
 	targets := tally.ignored.targets(installer.ClaudePluginTargets(build))
+	// An id install keeps gets no row telling the user to remove it.
+	retiredPlugins = installer.WithoutKeptRetired(
+		retiredPlugins, installer.KeptRetiredClaudePlugins(build.Home, dirs, retiredPlugins, build))
 	failing := listedPluginGaps(build.FromCheckout, targets)
 	var cannotInstall []installer.ClaudePluginGap
 	for index := range targets {

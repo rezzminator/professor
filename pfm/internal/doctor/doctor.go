@@ -290,6 +290,7 @@ func Run(
 		pluginBuild,
 		retiredLists.ClaudePlugins,
 		tally,
+		runtime.Config.ClaudeConfigDirs()...,
 	)
 	printRetiredClaudePluginsDoctor(
 		stdout, resolved.Home, runtime.Config.Path, runtime.Config.ClaudeConfigDirs(), retiredLists, pluginBuild,

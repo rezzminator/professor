@@ -529,7 +529,7 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 		"checkout unlisted plugin disabled", "checkout unlisted plugin enabled", "checkout unlisted plugin disabled, list unset",
 		"checkout cache behind", "checkout cache differs",
 		"checkout cache unreadable", "checkout cache unversioned", "checkout cache behind with its snapshot gone",
-		"checkout marketplace empty",
+		"checkout marketplace empty", "checkout successor blocked",
 	} {
 		t.Run(state, func(t *testing.T) {
 			home := t.TempDir()
@@ -679,6 +679,13 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 			if state == "checkout retired copy enabled" {
 				enabled[retiredID] = true
 			}
+			if state == "checkout successor blocked" {
+				// The successor cannot be installed, so install keeps the retired id: no row says uninstall it.
+				enabled[retiredID], enabled[doctorPluginIDs[0]] = true, false
+				if err := os.RemoveAll(filepath.Join(root, names[0])); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if unlisted {
 				enabled["callmeter@professor"] = state == "checkout unlisted plugin enabled"
 				ensured = append(slices.Clone(ensured), "callmeter@professor")
@@ -779,6 +786,17 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 			case "checkout unlisted plugin enabled":
 				want, warnings = "doctor: claude_plugins plugin callmeter enabled (callmeter@professor) in "+path+
 					", but claude.plugins does not list it — run pfm install --yes\n", 1
+			case "checkout successor blocked":
+				want, failures = "doctor: claude_plugins FAIL plugin "+doctorPluginIDs[0]+" not enabled in "+path+
+					" (its install record holds version 1.0.0, which may be behind its marketplace) — run pfm install --yes; "+
+					"if it keeps failing, claude.plugins entry \""+names[0]+"\" is a bare name: pfm installs it from the "+
+					"professor marketplace github.com/rezzminator/professor — fix or remove the entry in claude.plugins "+
+					"if that marketplace does not list it\n"+
+					"doctor: claude_plugins FAIL plugin "+names[0]+
+					" is not installed with claude.pluginSource checkout: no checkout at "+
+					filepath.Join(root, names[0], "plugins", names[0], manifest)+
+					" (claude.pluginCheckoutRoot) — check the plugin out where named, or set "+
+					"claude.pluginCheckoutRoot, then run pfm install --yes\n", 2
 			case "checkout fallback":
 				want, failures = "", len(names)
 				for _, name := range names {

@@ -57,6 +57,16 @@ func serviceStarts(c *harness.Ctx) string {
 	return strings.TrimSpace(read(c, argv...))
 }
 
+// statuslinePID is the status-line daemon's running pid, its unit's MainPID, "" while it is not running.
+func statuslinePID(c *harness.Ctx) string {
+	pid := strings.TrimSpace(read(c, "systemctl", "--user", "show", "--property=MainPID", "--value",
+		"pfm-statusline.service"))
+	if pid == "0" {
+		return ""
+	}
+	return pid
+}
+
 // serviceDefinitions is every unit file pfm's units run from, "== {path}" then its bytes.
 func serviceDefinitions(c *harness.Ctx) string {
 	return read(c, "sh", "-c", `for f in "$HOME"/.config/systemd/user/pfm-*; do printf '== %s\n' "$f"; cat "$f"; done`)

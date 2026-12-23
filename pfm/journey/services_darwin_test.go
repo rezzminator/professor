@@ -51,16 +51,30 @@ launchctl bootstrap "gui/$(id -u)" "$1"`, "sh",
 }
 
 // serviceStarts is each of pfm's agents with the pid launchctl lists for it ("-" while it is not
-// running): an agent an install booted out and bootstrapped again runs under a new pid.
+// running): an agent an install booted out and bootstrapped again runs under a new pid. The status-line
+// daemon is left out: it restarts itself when pfm's binary is swapped (statuslinePID reads it).
 func serviceStarts(c *harness.Ctx) string {
 	var rows []string
 	for _, line := range strings.Split(read(c, "launchctl", "list"), "\n") {
-		if f := strings.Fields(line); len(f) == 3 && strings.HasPrefix(f[2], "com.professor.pfm.") {
+		if f := strings.Fields(line); len(f) == 3 && strings.HasPrefix(f[2], "com.professor.pfm.") &&
+			f[2] != statuslineAgent {
 			rows = append(rows, f[0]+" "+f[2])
 		}
 	}
 	slices.Sort(rows)
 	return strings.Join(rows, "\n")
+}
+
+const statuslineAgent = "com.professor.pfm.statusline"
+
+// statuslinePID is the status-line daemon's running pid as launchctl lists it, "" while it is not running.
+func statuslinePID(c *harness.Ctx) string {
+	for _, line := range strings.Split(read(c, "launchctl", "list"), "\n") {
+		if f := strings.Fields(line); len(f) == 3 && f[2] == statuslineAgent && f[0] != "-" {
+			return f[0]
+		}
+	}
+	return ""
 }
 
 // serviceDefinitions is every plist pfm's agents run from, "== {path}" then its bytes, and the digest of

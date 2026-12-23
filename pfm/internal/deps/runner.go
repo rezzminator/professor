@@ -151,13 +151,11 @@ func (RealRunner) Run(ctx context.Context, argv []string, opts RunOptions) (RunR
 	if opts.ProcessGroup || opts.Setsid {
 		command.SysProcAttr = &syscall.SysProcAttr{Setpgid: !opts.Setsid, Setsid: opts.Setsid}
 		command.Cancel = func() error {
-			if err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL); err != nil {
-				if GroupGone(command.Process.Pid, err) {
-					return os.ErrProcessDone
-				}
-				return err
+			err := killGroup(command.Process.Pid)
+			if GroupGone(command.Process.Pid, err) {
+				return os.ErrProcessDone
 			}
-			return nil
+			return err
 		}
 	}
 	if opts.Stdin != nil {
@@ -334,12 +332,15 @@ func (p *realProcess) SignalGroup(sig syscall.Signal) error {
 	if p.command.Process == nil {
 		return errors.New("deps: process has not started")
 	}
-	err := syscall.Kill(-p.command.Process.Pid, sig)
+	err := signalGroup(p.command.Process.Pid, sig)
 	if GroupGone(p.command.Process.Pid, err) {
 		return nil
 	}
 	return err
 }
+
+// sendGroupSignal is one signal to process group pgid, the raw send under signalGroup and killGroup.
+func sendGroupSignal(pgid int, sig syscall.Signal) error { return syscall.Kill(-pgid, sig) }
 
 // releasedProcess is what Start(Detach: true) hands back: the child's pid.
 // Its background reaper owns the wait, so the caller cannot wait on the

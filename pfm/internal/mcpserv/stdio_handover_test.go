@@ -301,6 +301,11 @@ func TestStdioHandoverMovesAnInstalledPfmAnInstallReplacedAgain(t *testing.T) {
 	if err := handover.finish(); err != nil || warnings.String() != "" || len(runner.starts) != 2 {
 		t.Fatalf("finish = %v, warnings %q, %d starts; want nil, none, 2", err, warnings.String(), len(runner.starts))
 	}
+	// A frame read after the end starts no child that nothing would wait for.
+	installHandoverBuild(t, binary, "third build, longer still")
+	if !handover.carry([]byte(handoverTestCallAgain)) || len(runner.starts) != 2 {
+		t.Fatalf("ended server: %d starts, want the frame dropped at 2", len(runner.starts))
+	}
 }
 
 func TestRunStdioEndsWithTheInstalledPfmsExitStatus(t *testing.T) {
@@ -311,7 +316,8 @@ func TestRunStdioEndsWithTheInstalledPfmsExitStatus(t *testing.T) {
 	local := stdioTestService("local", io.Discard)
 	input, client := io.Pipe()
 	output := &handoverOutput{}
-	options := StdioOptions{Warnings: io.Discard, Handover: &handover.options}
+	home := t.TempDir()
+	options := StdioOptions{Home: home, Warnings: io.Discard, Handover: &handover.options}
 	returned := make(chan error, 1)
 	go func() {
 		returned <- stdioTestProfessor(t, local).RunStdio(context.Background(), input, output, options)
@@ -321,6 +327,10 @@ func TestRunStdioEndsWithTheInstalledPfmsExitStatus(t *testing.T) {
 	}
 	answered := func() bool { return strings.Contains(output.String(), `"id":1`) }
 	waitHandover(t, "the running image's initialize answer", answered)
+	// Served in process, it is still moved by an install: never one doctor calls left behind.
+	if _, err := os.Stat(filepath.Join(home, ".local", "state", "pfm", "mcp-proxy-compatible")); err != nil {
+		t.Fatalf("in-process server an install moves holds no compatible-proxy marker: %v", err)
+	}
 	installHandoverBuild(t, binary, "new build")
 	if _, err := client.Write([]byte(handoverTestCall)); err != nil {
 		t.Fatal(err)

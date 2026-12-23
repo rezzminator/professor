@@ -2,9 +2,12 @@ package deps
 
 import (
 	"errors"
+	"fmt"
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/rezzminator/professor/pfm/internal/clock"
 )
 
 // darwinZombie is SZOMB and darwinExiting P_WEXIT in Darwin's sys/proc.h: a process that has exited
@@ -26,14 +29,28 @@ func GroupGone(pgid int, err error) bool {
 	if !errors.Is(err, syscall.EPERM) {
 		return false
 	}
-	members, listErr := unix.SysctlKinfoProcSlice("kern.proc.pgrp", pgid)
-	if listErr != nil {
-		return false
+	members, listErr := liveGroupMembers(pgid)
+	return listErr == nil && len(members) == 0
+}
+
+// killGroup SIGKILLs the whole process group pgid. Darwin signals the members it lists, so a child
+// whose fork is in flight joins afterwards and is missed: the kill repeats until none is left.
+func killGroup(pgid int) error {
+	kill := func() error { return sendGroupSignal(pgid, syscall.SIGKILL) }
+	return killGroupUntilEmpty(clock.Real, pgid, kill, liveGroupMembers)
+}
+
+// liveGroupMembers lists the pids of group pgid that are neither zombie nor exiting.
+func liveGroupMembers(pgid int) ([]int, error) {
+	members, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", pgid)
+	if err != nil {
+		return nil, fmt.Errorf("list process group %d: %w", pgid, err)
 	}
+	var live []int
 	for i := range members {
 		if members[i].Proc.P_stat != darwinZombie && members[i].Proc.P_flag&darwinExiting == 0 {
-			return false
+			live = append(live, int(members[i].Proc.P_pid))
 		}
 	}
-	return true
+	return live, nil
 }

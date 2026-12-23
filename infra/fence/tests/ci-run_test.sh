@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ci-run_test.sh — infra/fence/journey/ci-run.sh (run.sh --ci-linux|--ci-mac) against a fake gh and local bare
-# repositories standing in for origin and one plugin origin: the snapshot holds the disk, the caller's checkout
-# stays untouched, unpushed plugin commits reach the plugin origin, the dispatch names exactly the selected
+# repositories standing in for origin and the repository .gitmodules records for one plugin, whose own origin is a
+# local copy, as in a worktree populated from the main checkout: the snapshot holds the disk, the caller's checkout
+# stays untouched, unpublished plugin commits reach the recorded repository, the dispatch names exactly the selected
 # jobs and ci.yml's plan job turns them into those entries, every temporary branch goes, a red leak gate
 # pushes nothing.
 set -uo pipefail
@@ -12,7 +13,6 @@ SUT="$REPO_ROOT/infra/fence/journey/ci-run.sh"
 shtest_isolate_host
 unset LEAK_TERMS # the fence sets its own; the script derives the main checkout's
 ZERO=0000000000000000000000000000000000000000
-EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904 # git's empty tree: the base of a scan of a new ref
 
 # The fake gh: logs every call, answers from FAKE_GH_* and, at the dispatch, records the remotes' ci-tmp refs.
 mkdir -p "$T/bin"
@@ -52,14 +52,15 @@ view() {
     echo ']}'; } >"$f"
 }
 
-# fixture <dir>: origin.git and plug.git, a plugin seeded on develop, and main: a checkout with the script, the
+# fixture <dir>: origin.git, plug.git, a plugin seeded on develop, copy.git, the local copy the plugin checkout
+# has as its origin, and main: a checkout with the script, the
 # fake pre-push hook armed, a pushed develop, then on disk an edit, a deletion, an untracked and an ignored file,
 # and in the plugin an unpushed commit plus an untracked file.
 fixture() {
   local S="$1"
   mkdir -p "$S" && cd "$S" || exit 1
   export GIT_CONFIG_GLOBAL="$S/gitconfig" HOOK_LOG="$S/hook.log" GH_LOG="$S/gh.log" DISPATCH_REFS="$S/dispatch-refs"
-  export FAKE_REMOTES="$S/origin.git $S/plug.git" PLUGIN_SCAN_LOG="$S/plugin-scan.log"
+  export FAKE_REMOTES="$S/origin.git $S/plug.git $S/copy.git" PLUGIN_SCAN_LOG="$S/plugin-scan.log"
   git config --global user.name tester && git config --global user.email tester@example.invalid &&
     git config --global protocol.file.allow always && git config --global init.defaultBranch develop &&
     git config --global "url.$S/origin.git.insteadOf" https://github.com/acme/widget.git &&
@@ -81,18 +82,20 @@ done
 EOF
     cat >main/scripts/leak-check.sh <<'EOF2' &&
 #!/usr/bin/env bash
-# The fake gate of a plugin push: --range OLD NEW --remote NAME, the plugin named by PFM_DEV_REPO_*.
-echo "$2 $3 $5 $PFM_DEV_REPO_GIT_DIR $PFM_DEV_REPO_WORK_TREE ${LEAK_TERMS:-}" >>"$PLUGIN_SCAN_LOG"
+# The fake gate of a plugin push: --range OLD NEW, the plugin named by PFM_DEV_REPO_*.
+echo "$* $PFM_DEV_REPO_GIT_DIR $PFM_DEV_REPO_WORK_TREE ${LEAK_TERMS:-}" >>"$PLUGIN_SCAN_LOG"
 [ "${FAKE_PLUGIN_LEAK:-clean}" = clean ] || { echo "leak-check: fake leak in plugin commit $3" >&2; exit 1; }
 EOF2
     chmod +x main/.githooks/pre-push main/scripts/leak-check.sh && git -C main remote add origin https://github.com/acme/widget.git &&
-    git -C main submodule add -q https://github.com/acme/plug.git plugins/plug && git -C main add -A &&
+    git -C main submodule add -q https://github.com/acme/plug.git plugins/plug && git clone -q --bare plug.git copy.git &&
+    git -C main/plugins/plug remote set-url origin "$S/copy.git" && git -C main add -A &&
     git -C main commit -qm base && git -C main push -q origin develop &&
     git -C main config core.hooksPath .githooks || { echo "fixture $S failed" >&2; exit 1; }
 }
 dirty() { # dirty <main>: the disk state the snapshot must hold
   echo edited >"$1/a.txt" && rm "$1/b.txt" && echo new >"$1/new.txt" && echo no >"$1/ignored.txt" &&
     echo q >"$1/plugins/plug/q.txt" && git -C "$1/plugins/plug" add q.txt && git -C "$1/plugins/plug" commit -qm unpushed &&
+    git -C "$1/plugins/plug" push -q origin HEAD:develop && # held by the local copy, not by the recorded repository
     echo u >"$1/plugins/plug/untracked.txt"
 }
 # state <checkout>: everything the caller owns, read without taking git's optional index lock.
@@ -119,7 +122,7 @@ S="$T/a"
 fixture "$S"
 dirty "$S/main"
 before="$(state "$S/main")" before_plug="$(state "$S/main/plugins/plug")"
-plug_head="$(git -C "$S/main/plugins/plug" rev-parse HEAD)"
+plug_head="$(git -C "$S/main/plugins/plug" rev-parse HEAD)" plug_base="$(git -C "$S/plug.git" rev-parse develop)"
 
 # --ci-linux, every selected job green.
 view "$S/view-ok" "plan=success" "gate (e2e)=success" "journey (linux)=success" "journey (macos)=skipped" "ci=success"
@@ -143,11 +146,11 @@ link="$(git -C "$S/origin.git" ls-tree "$snap" plugins/plug | awk '{print $3}')"
   [ "$(git -C "$S/plug.git" ls-tree -r --name-only "$link" | tr '\n' ' ')" = 'p.txt q.txt untracked.txt ' ] &&
   ok "linux: the plugin gitlink is a snapshot of the plugin's disk over its unpushed commit" ||
   bad 'linux: plugin snapshot' "link $link, plugin HEAD $plug_head"
-[ "$(cat "$S/plugin-scan.log")" = "$EMPTY_TREE $link origin $S/main/.git/modules/plugins/plug $S/main/plugins/plug $S/main/scripts/leak-terms.txt" ] &&
-  ok "linux: the leak gate scanned the plugin's one leaving commit, from the empty tree, against origin" ||
+[ "$(cat "$S/plugin-scan.log")" = "--range $plug_base $link $S/main/.git/modules/plugins/plug $S/main/plugins/plug $S/main/scripts/leak-terms.txt" ] &&
+  ok "linux: the leak gate scanned the plugin's leaving commits, from what the recorded repository holds" ||
   bad 'linux: plugin scan log' "link $link" "$(cat "$S/plugin-scan.log")"
 want="$(printf 'origin.git %s refs/heads/%s\nplug.git %s refs/heads/%s' "$snap" "$branch" "$link" "$branch")"
-[ "$(cat "$S/dispatch-refs")" = "$want" ] && ok 'linux: at the dispatch both origins hold the temporary branch' ||
+[ "$(cat "$S/dispatch-refs")" = "$want" ] && ok 'linux: at the dispatch origin and the recorded plugin repository hold the temporary branch, the local copy none' ||
   bad 'linux: refs at dispatch' "expected: $want" "actual: $(cat "$S/dispatch-refs")"
 [ "$(state "$S/main")" = "$before" ] && [ "$(state "$S/main/plugins/plug")" = "$before_plug" ] &&
   ok "linux: the caller's HEAD, index, status, stash and refs are unchanged" ||
@@ -221,7 +224,7 @@ refused() { # refused <label> <expected line> <env…> -- <args…>
   local label="$1" want="$2" o r
   shift 2
   : >"$S/hook.log"
-  o="$(env "$@" 2>&1)" r=$?
+  o="$(env JOURNEY_CI_WAIT_S=0 "$@" 2>&1)" r=$? # a run that was not refused ends at once, red
   if [ "$r" = 2 ] && [ "$(grep 'REFUSED' <<<"$o" | sed -E 's|ci-tmp/[^ ]+|ci-tmp/BRANCH|; s|[0-9a-f]{40}|SNAP|g')" = "$want" ] && [ -z "$(tmp_refs "$S/origin.git")$(tmp_refs "$S/plug.git")" ]; then
     ok "refusal: $label exits 2 and pushes nothing"
   else bad "refusal: $label" "expected rc 2 and: $want" "actual rc $r: $o"; fi
@@ -234,6 +237,13 @@ refused 'a red leak gate on a plugin' "journey-ci: REFUSED the leak gate refused
 [ ! -s "$S/hook.log" ] && ok "refusal: a red plugin gate stops before the parent's push" ||
   bad 'refusal: the parent was pushed before the plugin gate' "$(cat "$S/hook.log")"
 refused 'gh not authenticated' 'journey-ci: REFUSED gh is not authenticated (gh auth login)' FAKE_GH_AUTH=1 "${run_sh[@]}" --ci-mac
+cp "$S/main/.gitmodules" "$S/gitmodules"
+git config -f "$S/main/.gitmodules" submodule.plugins/plug.url "$S/absent.git"
+refused 'an unreadable plugin repository' "journey-ci: REFUSED cannot read what $S/absent.git, the repository .gitmodules records for plugin plugins/plug, holds (above)" \
+  "${run_sh[@]}" --ci-linux
+git config -f "$S/main/.gitmodules" --unset submodule.plugins/plug.url
+refused 'a plugin with no recorded repository' 'journey-ci: REFUSED .gitmodules records no url for plugin plugins/plug' "${run_sh[@]}" --ci-linux
+cp "$S/gitmodules" "$S/main/.gitmodules"
 refused 'a go test flag' "journey-ci: REFUSED '-run': with --ci-linux or --ci-mac only CI flags are taken (CI runs the whole suite; go test flags and --keep are local)" \
   "${run_sh[@]}" --ci-linux -run x
 printf '!structural-only\n' >"$S/terms-structural"
@@ -249,21 +259,36 @@ git -C "$S/main" config core.hooksPath .githooks
 W="$T/w"
 fixture "$W"
 echo pin >"$W/main/plugins/plug/pin.txt" && git -C "$W/main/plugins/plug" add pin.txt && git -C "$W/main/plugins/plug" commit -qm pin &&
+  git -C "$W/main/plugins/plug" push -q origin HEAD:develop &&
   git -C "$W/main" add plugins/plug && git -C "$W/main" commit -qm pin && git -C "$W/main" worktree add -q "$W/wt" -b feature ||
   { bad 'worktree fixture'; shtest_end; exit 1; }
-pin="$(git -C "$W/main/plugins/plug" rev-parse HEAD)"
+pin="$(git -C "$W/main/plugins/plug" rev-parse HEAD)" plug_base="$(git -C "$W/plug.git" rev-parse develop)"
 view "$W/view" "journey (linux)=success" "gate (e2e)=success"
 out="$(FAKE_GH_VIEW="$W/view" bash "$W/wt/infra/fence/journey/run.sh" --ci-linux 2>&1)" rc=$?
 [ "$rc" = 0 ] && ok 'worktree: exit 0' || bad 'worktree: exit' "$rc" "$out"
 [ "$(cat "$W/hook.log")" = "$(git -C "$W/wt" rev-parse HEAD) refs/heads/$(sed -n 's|^journey-ci: pushed origin refs/heads/\(ci-tmp/[^ ]*\) .*|\1|p' <<<"$out") $W/main/scripts/leak-terms.txt" ] &&
   ok "worktree: a clean checkout pushes HEAD itself, the gate reading the main checkout's terms" || bad 'worktree: hook log' "$(cat "$W/hook.log")"
-[ "$(cat "$W/plugin-scan.log")" = "$EMPTY_TREE $pin origin $W/main/.git/modules/plugins/plug $W/wt/plugins/plug $W/main/scripts/leak-terms.txt" ] &&
+[ "$(cat "$W/plugin-scan.log")" = "--range $plug_base $pin $W/main/.git/modules/plugins/plug $W/wt/plugins/plug $W/main/scripts/leak-terms.txt" ] &&
   ok "worktree: the unpopulated plugin's pin is scanned from the main repository's modules/" ||
   bad 'worktree: plugin scan log' "pin $pin" "$(cat "$W/plugin-scan.log")"
 [[ "$(grep '^plug.git' "$W/dispatch-refs")" == "plug.git $pin refs/heads/ci-tmp/feature-"* ]] &&
   ok "worktree: the unpopulated plugin's local-only pin is pushed from the main repository's modules/" ||
   bad 'worktree: plugin push' "pin $pin" "$(cat "$W/dispatch-refs")"
 gone worktree "$W"
+
+# A commit the recorded repository holds under a branch tip this machine has never fetched is not pushed again.
+git -C "$W/seed" fetch -q "$W/copy.git" develop && git -C "$W/seed" reset -q --hard FETCH_HEAD &&
+  git -C "$W/seed" commit -q --allow-empty -m newer && git -C "$W/seed" push -q https://github.com/acme/plug.git develop ||
+  bad 'published pin fixture'
+: >"$W/plugin-scan.log"
+before_plug="$(state "$W/main/plugins/plug")"
+out="$(FAKE_GH_VIEW="$W/view" bash "$W/wt/infra/fence/journey/run.sh" --ci-linux 2>&1)" rc=$?
+[ "$rc" = 0 ] && [ ! -s "$W/plugin-scan.log" ] && [ "$(cut -d' ' -f1 "$W/dispatch-refs")" = origin.git ] &&
+  ok "published pin: only the parent's branch is pushed" ||
+  bad 'published pin' "rc $rc, refs at dispatch: $(cat "$W/dispatch-refs")" "$(cat "$W/plugin-scan.log")" "$out"
+[ "$(state "$W/main/plugins/plug")" = "$before_plug" ] && ok "published pin: reading the recorded repository moves no ref of the plugin" ||
+  bad 'published pin: plugin state changed' "$(diff <(echo "$before_plug") <(state "$W/main/plugins/plug"))"
+gone 'published pin' "$W"
 
 # ci.yml's plan job turns each dispatched `only` into exactly those jobs and entries.
 plan() { # plan <only>: the plan step's outputs, one per line

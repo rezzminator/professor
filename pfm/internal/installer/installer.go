@@ -14,7 +14,8 @@
 // claude_plugins_service_command.go: the commands of the installed binary that swap and report the service.
 // claude_plugins_unwire.go: uninstall takes back what install wrote into the Claude settings and plugin records.
 // claude_plugins_take.go: the take-back of plugin keys and copies from one Claude config dir, uninstall's and retirement's.
-// claude_plugins_retire.go: install removes every trace of a retired plugin; doctor names one left.
+// claude_plugins_retire.go: install removes every trace of a retired plugin it does not keep; doctor names one left.
+// claude_plugins_retire_kept.go: the retired ids install keeps: still planned, or their successor cannot be installed.
 // claude_plugins_retire_dev.go: a retired plugin's entry and copy in the local professor marketplace.
 // claude_plugins_retire_logs.go: the plugin log folder of a retired plugin, and whether it is still held.
 // claude_plugins_settle.go: a retired id set off in settings.json, its options moved to the successor.
@@ -90,9 +91,12 @@ type engine struct {
 	// claudePluginTimer is the test seam of the clock every `claude plugin`
 	// command's deadline runs on; nil is the real context timeout.
 	claudePluginTimer clock.Clock
-	// retiredPluginIDs holds true for each retired plugin id this pass found on
-	// the host and removes: open chats still run it.
+	// retiredPluginIDs holds true for each retired plugin id the plugin step
+	// found on the host: open chats still run it.
 	retiredPluginIDs map[string]bool
+	// pluginsEnsured is set once the plugin step ran: from then on a retired id
+	// goes only when its successor runs.
+	pluginsEnsured bool
 	// removedPaths are the paths this pass removed, or — in a dry run, where
 	// nothing is removed at all — planned to remove. retireEmptyDir discounts
 	// them before refusing a non-empty directory (retire_empty_dir.go).
@@ -312,8 +316,11 @@ func (installer *engine) install(ctx context.Context) error {
 	// copies this step refreshes, and before the global skills, which withhold
 	// a source-fetched skill from a Claude dir by the plugin state this step
 	// leaves, so one install converges.
-	installer.deferFailure(installer.retireClaudePlugins())
 	installer.deferFailure(installer.ensureClaudePlugins(ctx))
+	// After the plugin step: an old plugin, its state folder included, goes
+	// only once its successor runs.
+	installer.deferFailure(installer.mergeRenamedStates())
+	installer.deferFailure(installer.retireClaudePlugins())
 	installer.deferFailure(installer.wirePluginPrePushGates(ctx))
 	installer.deferFailure(installer.wireGlobalSkills())
 	installer.deferFailure(installer.retireStaleLinkStages())

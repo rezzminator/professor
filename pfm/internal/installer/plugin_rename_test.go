@@ -63,6 +63,7 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 		ownConfig       string // the successor's pluginConfigs entry before the install
 		envFrom, envTo  string // "" when the former name carries no variables of its own
 		mergesOldFolder bool   // false for a former name whose folders the successor never takes over
+		blocked         bool   // a first install cannot install the successor: its submodule is not checked out
 	}{
 		{
 			name: "release", from: "forward-compaction", to: "handoff-compaction",
@@ -71,6 +72,11 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 		{
 			name: "checkout", from: "forward-compaction", to: "handoff-compaction", checkout: true,
 			envFrom: "FORWARD_COMPACTION_DEBUG", envTo: "HANDOFF_COMPACTION_DEBUG", mergesOldFolder: true,
+		},
+		{
+			name: "successor blocked, then installable", from: "auto-effort", to: "thinking-harder",
+			envFrom: "AUTO_EFFORT_FLOOR", envTo: "THINKING_HARDER_FLOOR", mergesOldFolder: true,
+			checkout: true, blocked: true,
 		},
 		{
 			name: "thinking harder", from: "auto-effort", to: "thinking-harder",
@@ -131,12 +137,46 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 				if err := inst.migrateRenamedPlugins(); err != nil {
 					t.Fatalf("migrateRenamedPlugins: %v\n%s", err, out.String())
 				}
-				if err := inst.retireClaudePlugins(); err != nil {
-					t.Fatalf("retireClaudePlugins: %v\n%s", err, out.String())
-				}
 				if err := inst.ensureClaudePlugins(context.Background()); err != nil {
 					t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
 				}
+				if err := inst.mergeRenamedStates(); err != nil {
+					t.Fatalf("mergeRenamedStates: %v\n%s", err, out.String())
+				}
+				if err := inst.retireClaudePlugins(); err != nil {
+					t.Fatalf("retireClaudePlugins: %v\n%s", err, out.String())
+				}
+			}
+			if tc.blocked {
+				ready := inst.options.SourceRepo
+				inst.options.SourceRepo = writeMarketplaceClone(t, []string{tc.to}, nil)
+				before := readFixture(t, settingsPath)
+				if err := inst.migrateRenamedPlugins(); err != nil {
+					t.Fatalf("blocked install: %v\n%s", err, out.String())
+				}
+				if err := inst.ensureClaudePlugins(context.Background()); err == nil {
+					t.Fatalf("ensureClaudePlugins = nil, want the successor's failure\n%s", out.String())
+				}
+				for _, step := range []func() error{inst.mergeRenamedStates, inst.retireClaudePlugins} {
+					if err := step(); err != nil {
+						t.Fatalf("blocked install: %v\n%s", err, out.String())
+					}
+				}
+				// The plugin still installed keeps the only variable names it reads.
+				if got := readFixture(t, config); !strings.Contains(got, `"`+tc.envFrom+`"`) {
+					t.Fatalf("%s = %s, want %s kept while %s is blocked", config, got, tc.envFrom, tc.to)
+				}
+				if got := readFixture(t, settingsPath); got != before {
+					t.Fatalf("%s = %s, want it as it was: %s", settingsPath, got, before)
+				}
+				for _, path := range []string{
+					filepath.Join(stateOld, "app", "s1", "state.json"), filepath.Join(logs, tc.from, "info.jsonl"),
+				} {
+					if _, err := os.Lstat(path); err != nil {
+						t.Fatalf("%s gone while %s is blocked: %v\n%s", path, tc.to, err, out.String())
+					}
+				}
+				inst.options.SourceRepo = ready
 			}
 			install()
 

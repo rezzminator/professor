@@ -20,11 +20,13 @@ import (
 // enabled and its log folders are judged by ClaudePluginGaps and
 // RetiredClaudePluginGaps. A plugin named in ignored leaves no row. In the Professor clone (clone, "" for none) the
 // old plugin's checkout left at plugins/{old name} after a pull crossing the
-// rename is one too. A file it cannot read is an error, never a clean answer.
+// rename is one too. A plugin in kept, which install keeps, leaves no state
+// folder row. A file it cannot read is an error, never a clean answer.
 func PluginRenameGaps(
 	home, clone, configPath string,
 	dirs []string,
 	claudePlugins map[string][]string,
+	kept []KeptRetiredPlugin,
 	ignored ...string,
 ) ([]ClaudePluginGap, error) {
 	var gaps []ClaudePluginGap
@@ -34,19 +36,20 @@ func PluginRenameGaps(
 	renames := slices.DeleteFunc(slices.Clone(pluginRenames), func(rename pluginRename) bool {
 		return skip(rename.from) || skip(rename.to)
 	})
-	kept := map[string][]string{}
+	listed := map[string][]string{}
 	for successor, ids := range claudePlugins {
 		if !skip(successor) {
-			kept[successor] = slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+			listed[successor] = slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
 				name, _, _ := strings.Cut(id, "@")
 				return skip(name)
 			})
 		}
 	}
-	config := PluginRenameConfig(kept)
+	config := PluginRenameConfig(listed)
 	// PluginRenameConfig maps every rename's env prefix.
 	for _, rename := range pluginRenames {
-		if !slices.Contains(renames, rename) {
+		// A kept plugin reads its old variables only: they are no gap.
+		if !slices.Contains(renames, rename) || keepsPluginName(kept, rename.from) {
 			delete(config.EnvPrefixes, pluginEnvPrefix(rename.from))
 		}
 	}
@@ -70,6 +73,9 @@ func PluginRenameGaps(
 		}
 	}
 	for _, rename := range renames {
+		if keepsPluginName(kept, rename.from) {
+			continue
+		}
 		old := pluginStateDir(home, rename.from)
 		if _, err := os.Lstat(old); err == nil {
 			gaps = append(gaps, ClaudePluginGap{

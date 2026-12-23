@@ -71,9 +71,15 @@ func replayedPrompt(prompt string) string {
 	return ""
 }
 
-// failOpen names the error a hook run ends on: INFO when Herdr only stalled
-// and the event is carried to a settle process, else a reporter error.
+// failOpen names the error a hook run ends on: INFO when only the chat's tmux
+// server is gone, or when Herdr only stalled and the event is carried to a
+// settle process, else a reporter error.
 func (reporter *herdrReporter) failOpen(payload herdrPayload, err error) {
+	if gather.OnlyServerGone(err) {
+		reporter.note("pfm internal herdr-state %s: seat gone: %v", reporter.options.event, err)
+		return
+	}
+	err = withoutSeatGone(err)
 	if herdr.Stalled(err) && !reporter.carried && reporter.seatID != "" {
 		err = errors.Join(err, reporter.settleSeatLater(payload))
 	}
@@ -157,21 +163,7 @@ func (reporter *herdrReporter) settleSeat(seq uint64, stored herdrStored, payloa
 
 // onlyStalls reports whether every error joined in err is a call that ran past
 // its deadline, so no other fault hides behind a slow Herdr.
-func onlyStalls(err error) bool {
-	if joined, ok := err.(interface{ Unwrap() []error }); ok {
-		errs := joined.Unwrap()
-		for _, one := range errs {
-			if !onlyStalls(one) {
-				return false
-			}
-		}
-		return len(errs) > 0
-	}
-	if inner := errors.Unwrap(err); inner != nil {
-		return onlyStalls(inner)
-	}
-	return herdr.Stalled(err)
-}
+func onlyStalls(err error) bool { return gather.EveryCause(err, herdr.Stalled) }
 
 // retrying names one settle attempt's failure: a stall is expected under load
 // and retried, so only the give-up makes it a reporter error.

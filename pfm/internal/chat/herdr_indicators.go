@@ -572,7 +572,7 @@ func (reader *tabViewReader) views(
 				d.Validate = func(ctx context.Context) (bool, error) {
 					current, err := reader.stored(ctx, tmuxSocket, target)
 					if err != nil {
-						return false, err
+						return false, reader.tabGone(target, err)
 					}
 					if current != raw {
 						return false, nil

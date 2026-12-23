@@ -236,6 +236,7 @@ func (installer *engine) claudePluginBuild() (ClaudePluginBuild, error) {
 // by reading every listed plugin of ours back: one not installed from its
 // checkout copy and enabled is a failure (checkListedClaudePlugins).
 func (installer *engine) ensureClaudePlugins(ctx context.Context) error {
+	installer.pluginsEnsured = true // the retirement after this step judges what it left running
 	dir := installer.options.PrimaryConfigDir
 	if dir == "" {
 		dir = installer.options.ConfigDir
@@ -262,6 +263,7 @@ func (installer *engine) ensureClaudePlugins(ctx context.Context) error {
 		// A failed read is deferred once by install; without the list no plugin is retired.
 		run.retiredPlugins = lists.ClaudePlugins
 	}
+	installer.retiredPluginIDs = installer.retiredPluginsOnHost(run.retiredPlugins)
 	targets := ClaudePluginTargets(build)
 	var err error
 	run.document, err = claudeplugin.ReadSettings(run.settingsPath)

@@ -151,6 +151,31 @@ func ProbeContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, clock.Bound(ProbeTimeout))
 }
 
+// OnlyServerGone reports whether err is nothing but ErrServerGone, so every
+// cause joined in it is a server that ended. Any other failure beside it keeps
+// err a failure, which errors.Is would not tell.
+func OnlyServerGone(err error) bool {
+	return EveryCause(err, func(cause error) bool { return cause == ErrServerGone })
+}
+
+// EveryCause reports whether every error joined in err ends in a cause holds
+// accepts.
+func EveryCause(err error, holds func(error) bool) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		errs := joined.Unwrap()
+		for _, one := range errs {
+			if !EveryCause(one, holds) {
+				return false
+			}
+		}
+		return len(errs) > 0
+	}
+	if inner := errors.Unwrap(err); inner != nil {
+		return EveryCause(inner, holds)
+	}
+	return holds(err)
+}
+
 // classifyProbe reads one failed list-panes: past its own deadline the server
 // is unresponsive, tmux's words name a dead or an empty (alive) server, and
 // everything else is a probe that could not tell.

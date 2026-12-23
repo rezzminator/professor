@@ -323,7 +323,8 @@ func watchHerdrAgentsWithWait(args []string, stderr io.Writer, deps herdrDeps, w
 	}
 	reporter.session = args[0]
 	return reporter.retry("Claude agent watchdog", func() (bool, error) {
-		return reporter.expireAgents(args[0], generation)
+		done, err := reporter.expireAgents(args[0], generation)
+		return done, withoutSeatGone(err)
 	}, wait)
 }
 
@@ -368,6 +369,9 @@ func (reporter *herdrReporter) expireAgents(session string, generation ...int64)
 		defer tmuxUnlock()
 		stored, err := reporter.readState(ctx, state.TmuxSession)
 		if err != nil {
+			if seatGone(err) { // the chat ended: its record still loses the expired agents
+				err = errors.Join(err, reporter.writeActivity(session, state))
+			}
 			return true, err
 		}
 		if stored.SessionID == session && stored.State == string(herdr.StateWorking) {

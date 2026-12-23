@@ -69,7 +69,8 @@ type Lists struct {
 	HookShimHints []HookShimHint `json:"hookShimHints"`
 	// ClaudePlugins are plugin ids once ours, keyed by their successor's bare
 	// name: doctor flags an enabled one; install disables it while its
-	// successor runs, and removes every trace of it (ClaudePluginsRetired). The key
+	// successor runs, and removes every trace of it (ClaudePluginsRetired),
+	// except while the successor it plans cannot be installed. The key
 	// ClaudePluginsNoSuccessor never reaches it: ParseLists lifts its ids into
 	// ClaudePluginsRemoved.
 	ClaudePlugins map[string][]string `json:"claudePlugins"`

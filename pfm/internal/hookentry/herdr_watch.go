@@ -357,7 +357,7 @@ func parseHerdrWatch(args []string, reporter *herdrReporter) (*herdrWatch, error
 
 // fail logs a watch error to the session's reporter error log.
 func (watch *herdrWatch) fail(err error) {
-	if err != nil {
+	if err := withoutSeatGone(err); err != nil {
 		watch.reporter.warn("pfm internal herdr-state watch: %v (the pane stays as reported)", err)
 	}
 }

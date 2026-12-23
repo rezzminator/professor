@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -285,32 +283,4 @@ func realProcInfo(procfs gather.ProcFS) func(int) (int, string, error) {
 		}
 		return stat.ParentPID, argv[0], nil
 	}
-}
-
-// tmuxReadFailure distinguishes a late SessionEnd from a failed live read.
-// Killing a chat server disconnects all of its clients. Herdr clears the
-// agent on foreground exit; stale inherited pane names cannot safely release it.
-func (reporter *herdrReporter) tmuxReadFailure(readErr error) error {
-	if reporter.options.event != herdr.EventEnd || !gather.IsChatSocketName(filepath.Base(reporter.options.socket)) {
-		return readErr
-	}
-	_, statErr := os.Stat(reporter.options.socket)
-	if statErr == nil {
-		return readErr
-	}
-	if !os.IsNotExist(statErr) {
-		return errors.Join(readErr, fmt.Errorf("confirm ended tmux socket %s: %w", reporter.options.socket, statErr))
-	}
-	message := fmt.Sprintf(
-		"pfm internal herdr-state end: tmux server %s already gone; foreground client exited: %v",
-		reporter.options.socket,
-		readErr,
-	)
-	fmt.Fprintln(reporter.stderr, "INFO", message)
-	if reporter.deps.logInfo != nil {
-		if err := reporter.deps.logInfo(herdrNoSession, reporter.deps.now(), message); err != nil {
-			return fmt.Errorf("persist ended-server info: %w", err)
-		}
-	}
-	return nil
 }

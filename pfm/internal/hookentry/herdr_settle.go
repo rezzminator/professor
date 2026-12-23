@@ -35,7 +35,7 @@ const (
 
 // herdrUndelivered marks a failure that left an event's state unstored or
 // unsent: the lock, read, store or send a settle process retries. Any other
-// failure (a proof, a name, Herdr's own refusal) a retry would only repeat.
+// failure (a proof, a name, Herdr's own refusal, a gone seat) a retry would only repeat.
 type herdrUndelivered struct{ err error }
 
 func (failure herdrUndelivered) Error() string { return failure.err.Error() }
@@ -44,7 +44,7 @@ func (failure herdrUndelivered) Unwrap() error { return failure.err }
 
 func undelivered(err error) error {
 	var refusal *herdr.Refusal
-	if err == nil || errors.As(err, &refusal) {
+	if err == nil || errors.As(err, &refusal) || seatGone(err) {
 		return err
 	}
 	return herdrUndelivered{err: err}
@@ -405,7 +405,7 @@ func (reporter *herdrReporter) settled(err error) (bool, error) {
 	if isUndelivered(err) {
 		return false, err
 	}
-	if err != nil {
+	if err := withoutSeatGone(err); err != nil {
 		reporter.warn("pfm internal herdr-state settle: stopped, a retry would repeat: %v", err)
 	}
 	return true, nil

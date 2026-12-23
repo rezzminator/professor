@@ -33,6 +33,10 @@ type StdioOptions struct {
 	Warnings      io.Writer
 	// Handover moves this server onto a newly installed pfm; nil never moves.
 	Handover *Handover
+	// HandedOver marks the installed pfm a hand-over started: the server that
+	// started it moves it on the next install.
+	HandedOver bool
+	moving     *stdioHandover // Handover's running state, set by RunStdio
 }
 
 // RunStdio serves the professor server over stdio: it forwards to the daemon's
@@ -61,6 +65,7 @@ func (professor *FamilyServers) RunStdio(
 		// The installed pfm ending ends this server: close what the transport reads.
 		end := func() { cancel(); _ = writer.Close() }
 		handover = &stdioHandover{options: *options.Handover, warnings: warnings, output: serialized, end: end}
+		options.moving = handover
 	}
 	done := make(chan struct{})
 	go func() {

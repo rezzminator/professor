@@ -75,7 +75,6 @@ func TestWireAdoptedProjectsWritesKeepsAndRemovesTheRule(t *testing.T) {
 	}
 	input := AdoptedProjectsInput{ChatCwds: []string{filepath.Join(project, "src"), project}}
 	wantRule := adoptedProjectsBegin + "\n# Professor-adopted projects on this host\n\n" +
-		"Professor manages these projects on this machine (`pfm install` rewrites this list):\n\n" +
 		"- alpha — `" + project + "`\n" + adoptedProjectsEnd + "\n"
 	readRule := func() string {
 		t.Helper()
@@ -161,10 +160,18 @@ func TestPlanAdoptedProjectsKeepsWhatAPartialLookCannotDisprove(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantNext := "# mine\n\n" + adoptedProjectsBegin + "\n# Professor-adopted projects on this host\n\n" +
-		"Professor manages these projects on this machine (`pfm install` rewrites this list):\n\n" +
 		"- kept — `" + kept + "`\n- \"un`read\" — \"" + unread + "\"\n" + adoptedProjectsEnd + "\n"
 	if plan.Partial == nil || plan.State != "STALE" || plan.Next != wantNext {
 		t.Fatalf("plan partial=%v state=%q next=\n%s\nwant a partial STALE plan with next=\n%s",
 			plan.Partial, plan.State, plan.Next, wantNext)
+	}
+}
+
+// A name that would end the line or open a code span is quoted like such a root.
+func TestRenderAdoptedProjectsQuotesASpecialName(t *testing.T) {
+	want := adoptedProjectsBegin + "\n# Professor-adopted projects on this host\n\n" +
+		"- \"a`b\" — \"/srv/a\"\n" + adoptedProjectsEnd + "\n"
+	if got := renderAdoptedProjects([]professor.Adopted{{Name: "a`b", Root: "/srv/a"}}); got != want {
+		t.Fatalf("block =\n%q\nwant\n%q", got, want)
 	}
 }

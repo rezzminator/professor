@@ -125,8 +125,9 @@ func compatibleProxyMarkerTarget(home string) (string, error) {
 	return filepath.Clean(target), nil
 }
 
-// HoldCompatibleProxy marks this process as a stdio proxy that can reconnect
-// after the daemon and installed binary are replaced.
+// HoldCompatibleProxy marks this process as a stdio server an install does not
+// leave behind: a proxy that reconnects after the daemon and installed binary
+// are replaced, or an in-process server that moves onto the installed one.
 func HoldCompatibleProxy(home string) (*os.File, error) {
 	marker := compatibleProxyMarker(home)
 	if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
@@ -140,7 +141,7 @@ func HoldCompatibleProxy(home string) (*os.File, error) {
 }
 
 // ClassifyCompatibleProxies separates obsolete replaced-binary processes from
-// compatible stdio proxies that hold the canonical marker descriptor. It only
+// compatible stdio servers that hold the canonical marker descriptor. It only
 // reads descriptors and liveness; it does not signal or filter the scan.
 func ClassifyCompatibleProxies(
 	table gather.ProcFS,

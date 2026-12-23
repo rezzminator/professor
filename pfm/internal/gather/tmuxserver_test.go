@@ -3,6 +3,7 @@ package gather
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"testing"
 
@@ -58,5 +59,25 @@ func TestTmuxReadClassifiesAFailureAsEveryProbeDoes(t *testing.T) {
 					err, gone, unresponsive, tc.want, tc.sentinel)
 			}
 		})
+	}
+}
+
+func TestOnlyServerGoneRefusesAnyOtherCause(t *testing.T) {
+	gone := fmt.Errorf("read: %w: /s", ErrServerGone)
+	denied := errors.New("permission denied")
+	for _, row := range []struct {
+		err  error
+		want bool
+	}{
+		{nil, false},
+		{denied, false},
+		{gone, true},
+		{errors.Join(gone, gone), true},
+		{errors.Join(gone, denied), false},
+		{fmt.Errorf("sync: %w", errors.Join(denied, gone)), false},
+	} {
+		if got := OnlyServerGone(row.err); got != row.want {
+			t.Errorf("OnlyServerGone(%v) = %t, want %t", row.err, got, row.want)
+		}
 	}
 }

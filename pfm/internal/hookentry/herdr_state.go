@@ -21,7 +21,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/themesync"
-	"github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
 const (
@@ -151,17 +150,6 @@ func realHerdrDeps() herdrDeps {
 // with tmux.Exec's default binary.
 func listTmuxPanesForHerdr(ctx context.Context, socket string) ([]gather.ProbePane, error) {
 	return gather.ProbePanes(ctx, "", socket)
-}
-
-func runTmuxForHerdr(ctx context.Context, socket string, args ...string) (string, error) {
-	var stderr strings.Builder
-	command := tmux.Exec(ctx, "", socket, args...)
-	command.Stderr = &stderr
-	output, err := command.Output()
-	if err != nil {
-		return "", fmt.Errorf("tmux %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return string(output), nil
 }
 
 // herdrClient (a tmux client attached from a Herdr pane: the pane its chat reports
@@ -425,7 +413,7 @@ func (reporter *herdrReporter) runTmux(ctx context.Context, payload herdrPayload
 	}
 	session, panePID, err := reporter.tmuxSession(ctx)
 	if err != nil {
-		return errors.Join(reporter.tmuxReadFailure(err), reporter.settleUnprovedLater(ctx, payload))
+		return errors.Join(err, reporter.settleUnprovedLater(ctx, payload))
 	}
 	reporter.session = session
 	if reporter.firedByEngine() {

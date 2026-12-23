@@ -19,6 +19,7 @@ func TestPluginRenameGaps(t *testing.T) {
 		want                          []ClaudePluginGap
 		wantErr                       bool
 		ignored                       []string
+		kept                          []KeptRetiredPlugin
 	}{
 		{
 			name: "every trace", stateDir: true, oldCheckout: true,
@@ -63,6 +64,12 @@ func TestPluginRenameGaps(t *testing.T) {
 			config:   `{"claude":{"plugins":["forward-compaction"],"env":{"FORWARD_COMPACTION_DEBUG":"1"}}}`,
 			settings: `{"env":{"FORWARD_COMPACTION_LIMIT":"9"}}`,
 		},
+		{
+			name: "a kept plugin's state folder and old variables are not named", stateDir: true,
+			config:   `{"claude":{"plugins":["handoff-compaction"],"env":{"FORWARD_COMPACTION_DEBUG":"1"}}}`,
+			settings: `{"env":{"FORWARD_COMPACTION_LIMIT":"9"}}`,
+			kept:     []KeptRetiredPlugin{{ID: "forward-compaction@professor", Successor: "handoff-compaction"}},
+		},
 		{name: "settings unreadable", settings: `{"env":`, wantErr: true},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -87,7 +94,7 @@ func TestPluginRenameGaps(t *testing.T) {
 				mustWrite(t, filepath.Join(home, ".local", "state", "forward-compaction", "notes.json"), "{}")
 			}
 			got, err := PluginRenameGaps(home, filepath.Join(home, "clone"), configPath, []string{store}, retired,
-				testCase.ignored...)
+				testCase.kept, testCase.ignored...)
 			if (err != nil) != testCase.wantErr {
 				t.Fatalf("err = %v, want error %v", err, testCase.wantErr)
 			}

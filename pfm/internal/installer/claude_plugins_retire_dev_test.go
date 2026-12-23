@@ -58,7 +58,8 @@ func TestRetireClaudePluginsDevMarketplace(t *testing.T) {
 	lists := &retired.Lists{ClaudePlugins: map[string][]string{"cache-live": {"cache-keep@professor"}}}
 	gaps := func() []ClaudePluginGap {
 		t.Helper()
-		got, gapErr := RetiredClaudePluginGaps(home, nil, lists.ClaudePluginsRetired(), ClaudePluginBuild{Home: home})
+		got, gapErr := RetiredClaudePluginGaps(home, nil, lists.ClaudePluginsRetired(),
+			lists.ClaudePlugins, ClaudePluginBuild{Home: home})
 		if gapErr != nil {
 			t.Fatalf("RetiredClaudePluginGaps error = %v, want nil", gapErr)
 		}

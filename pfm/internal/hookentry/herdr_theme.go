@@ -42,13 +42,14 @@ func (reporter *herdrReporter) themeAgentState(payload herdrPayload) (state stri
 
 // themeState marks the chat's own tmux server with its agent state while the
 // `pfm theme` sync is on. It is fail-open like the rest of the reporter: a
-// refusal is logged and the Herdr report goes on.
+// refusal is logged and the Herdr report goes on; a gone server shows no state.
 func (reporter *herdrReporter) themeState(ctx context.Context, payload herdrPayload) {
 	state, option := reporter.themeAgentState(payload)
 	if option == nil {
 		return
 	}
-	if _, err := reporter.deps.tmux(ctx, reporter.options.socket, option...); err != nil {
+	_, err := reporter.deps.tmux(ctx, reporter.options.socket, option...)
+	if err := withoutSeatGone(err); err != nil {
 		reporter.warn(
 			"pfm internal herdr-state %s: tmux theme state %s: %v (fail-open)",
 			reporter.options.event,

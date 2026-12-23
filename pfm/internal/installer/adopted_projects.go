@@ -162,10 +162,9 @@ func renderAdoptedProjects(projects []professor.Adopted) string {
 	}
 	var text strings.Builder
 	text.WriteString(adoptedProjectsBegin + "\n# Professor-adopted projects on this host\n\n")
-	text.WriteString("Professor manages these projects on this machine (`pfm install` rewrites this list):\n\n")
 	for _, project := range projects {
 		// A backtick or line break would end the code span or the line.
-		if strings.ContainsAny(project.Root, "`\r\n") {
+		if strings.ContainsAny(project.Name+project.Root, "`\r\n") {
 			fmt.Fprintf(&text, "- %q — %q\n", project.Name, project.Root)
 			continue
 		}

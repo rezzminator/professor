@@ -88,7 +88,7 @@ internal/deps/probe_home_jail_test.go 3
 internal/deps/probe_jail_test.go 12
 internal/deps/resolve_jail_test.go 4
 internal/deps/runner_group_darwin_jail_test.go 2
-internal/deps/runner_group_jail_test.go 1
+internal/deps/runner_group_jail_test.go 2
 internal/deps/runner_jail_test.go 16
 internal/doctor/engine_roster_jail_test.go 1
 internal/doctor/logged_out_home_jail_test.go 1

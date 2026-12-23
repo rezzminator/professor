@@ -5,7 +5,7 @@ import { createLimit, inOrder, type Limit, type Rows } from '../src/bounded-call
 import { VERSION } from '../src/version';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
 import { boxAction, readSignal, reloadAction, reloadActivityKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_FILL_TEXT, RELOAD_POLL_MS, RELOAD_TOOL, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText, type EngineNeed } from '../src/reload';
-import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
+import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, noReloadCommand, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
 import { readDefinition, SETS, type SetName } from '../src/visibility-frontmatter';
 import { filterDeferredTools, filterEntries, filterMcpInstructions } from '../src/visibility-listings';
 import { directoryLocation, enabledPlugins, installedRoot, listedRoot, type PluginRef } from '../src/visibility-plugin-roots';
@@ -52,7 +52,7 @@ type LogState = { logger?: Promise<Logger>; work: Promise<void>; failing: boolea
 /** `tool`: the reload tool's full name once registered; `watching`: the signal watch runs; `failing` keeps a failing watch to one row per streak. */
 /** `refusedSaid`: a host mode that takes no tools was said once, for the module's life. `failing` names the streak's kind:
  * a stopped session's refusal does not hide a real failure after it. */
-type Reload = { watch: ReloadWatch; tool?: string; watching: boolean; failing: false | 'stopped' | 'failed'; refusedSaid: boolean };
+type Reload = { watch: ReloadWatch; tool?: string; watching: boolean; failing: false | 'stopped' | 'absent' | 'failed'; refusedSaid: boolean };
 /** `doors`: the plugin's failure screen and log doors, shared with its other features. */
 export type VisibilityState = Cache;
 type Cache = { policy?: Promise<Policy>; missing: Set<string>; types: AgentTypes; spawns: SpawnCalls; log: LogState; logDrain: Promise<void>; reload: Reload; doors: DoorsState };
@@ -712,8 +712,10 @@ async function watchReloads($: EngineInterface, cache: Cache): Promise<void> {
       await reloadTick($, cache);
       cache.reload.failing = false;
     } catch (error) {
-      const failing = sessionStopped(error) ? 'stopped' : 'failed';
-      if (cache.reload.failing !== failing) plog($, cache, failing === 'stopped' ? 'debug' : 'error', 'reload-failed', `${PLUGIN}: the reload watch failed: ${message(error)}; this chat keeps the plugins it has loaded`, 'watchReloads', { error: message(error) });
+      const failing = sessionStopped(error) ? 'stopped' : noReloadCommand(error) ? 'absent' : 'failed';
+      if (failing === 'absent') {
+        if (cache.reload.failing !== failing) plog($, cache, 'info', 'reload-unavailable', `${PLUGIN}: this session offers no /reload-plugins, so nothing is reloaded: ${message(error)}`, 'watchReloads', { error: message(error) });
+      } else if (cache.reload.failing !== failing) plog($, cache, failing === 'stopped' ? 'debug' : 'error', 'reload-failed', `${PLUGIN}: the reload watch failed: ${message(error)}; this chat keeps the plugins it has loaded`, 'watchReloads', { error: message(error) });
       cache.reload.failing = failing;
     }
   }

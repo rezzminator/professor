@@ -14,6 +14,7 @@
 // bounded, backing-off retry of a Herdr state the host's load left undelivered.
 // herdr_settle_seat.go carries a native seat's event a slow Herdr kept from its pane to a settle process
 // that proves the seat again, and keeps a stall out of the reporter errors.
+// herdr_seat_gone.go is the tmux door of the herdr-state verbs, telling a chat server that is gone from a failed call.
 // herdr_state_clock.go gives a Herdr reporter its clock and the deadline context its hook runs under.
 // herdr_reload_rule.go keeps Herdr's Claude override carrying pfm's plugin-reload rule on Claude's SessionStart.
 // herdr_watch_scan.go reads a watch's transcript for Claude's interrupt entry, waiting for one not yet created.

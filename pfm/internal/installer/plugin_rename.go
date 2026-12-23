@@ -74,23 +74,58 @@ func configBackupDir(home string) string {
 // change row that a second install finds done: pfm.config.json's
 // claude.plugins entries and variables take the successor's names, the file
 // backed up first (migrateRenamedConfig), and this install plans those names
-// whatever the write did; then each old state folder merges into the
-// successor's (mergePluginDir). The plugin log folders merge in
-// retirePluginLogDirs, where every retired plugin's folders are judged.
+// whatever the write did. The old state folders merge in mergeRenamedStates,
+// the plugin log folders in retirePluginLogDirs, where every retired plugin's
+// folders are judged.
 func (installer *engine) migrateRenamedPlugins() error {
 	lists, _ := installer.retiredLists() // A failed read is deferred once by Run.
 	renames := PluginRenameConfig(lists.ClaudePlugins)
-	failed := installer.migrateRenamedConfig(renames)
 	options := &installer.options
 	options.ClaudePlugins = pfmconfig.RenamedClaudePlugins(options.ClaudePlugins, renames.Names)
+	installer.keepOldVariables(&renames, lists.ClaudePlugins)
+	failed := installer.migrateRenamedConfig(renames)
 	options.ClaudeEnv, _ = pfmconfig.RenamedEnv(options.ClaudeEnv, renames.EnvPrefixes, pfmconfig.KeyClaudeEnv)
 	if env, ok := options.ClaudeSettings["env"].(map[string]any); ok {
 		settings := maps.Clone(options.ClaudeSettings)
 		settings["env"], _ = pfmconfig.RenamedEnv(env, renames.EnvPrefixes, "claude.settings.env")
 		options.ClaudeSettings = settings
 	}
+	return failed
+}
+
+// keepOldVariables drops from renames the env prefix of each renamed plugin
+// install keeps: that plugin reads its old variables only. With the plugin list
+// unread nothing is retired, so no variable is renamed.
+func (installer *engine) keepOldVariables(renames *pfmconfig.PluginRenames, successors map[string][]string) {
+	build, err := installer.claudePluginBuild() // the retire step names an unread list
+	if err != nil {
+		renames.EnvPrefixes = nil
+		return
+	}
+	kept := KeptRetiredClaudePlugins(installer.options.Home, installer.claudePluginDirs(), successors, build)
 	for _, rename := range pluginRenames {
-		home := installer.options.Home
+		if keepsPluginName(kept, rename.from) {
+			delete(renames.EnvPrefixes, pluginEnvPrefix(rename.from))
+		}
+	}
+}
+
+// mergeRenamedStates merges each renamed plugin's old state folder into the
+// successor's (mergePluginDir), once the planned plugins are final. A plugin
+// install keeps (KeptRetiredClaudePlugins) keeps its folder.
+func (installer *engine) mergeRenamedStates() error {
+	lists, listsErr := installer.retiredLists()
+	build, buildErr := installer.claudePluginBuild()
+	if listsErr != nil || buildErr != nil {
+		return nil // each is reported elsewhere; with either unread no plugin is retired, so no folder moves
+	}
+	home := installer.options.Home
+	kept := installer.keptAfterPluginStep(lists.ClaudePlugins, build)
+	var failed error
+	for _, rename := range pluginRenames {
+		if keepsPluginName(kept, rename.from) {
+			continue
+		}
 		old, target := pluginStateDir(home, rename.from), pluginStateDir(home, rename.to)
 		failed = errors.Join(failed, installer.mergeRenamedDir(old, target, rename))
 	}

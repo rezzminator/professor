@@ -834,7 +834,13 @@ func addSnapshotFile(path, home string, snapshot surfaceSnapshot) error {
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256([]byte(normalizeHome(string(body), home)))
+	text := string(body)
+	if key == e2eStatuslineRecord {
+		if text, err = normalizeStatuslineRecord(text, home); err != nil {
+			return err
+		}
+	}
+	sum := sha256.Sum256([]byte(normalizeHome(text, home)))
 	snapshot[key] = "file:" + hex.EncodeToString(sum[:])
 	return nil
 }

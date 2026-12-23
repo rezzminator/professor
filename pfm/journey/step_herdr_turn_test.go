@@ -222,14 +222,34 @@ func statusRow(screen string) (row string, found bool) {
 const fleetCounts = ` [·✦✹]\d* [·✦✹]\d*$`
 
 // requireStatusRow waits for the branch's chat to draw its status line under the box: the account's
-// medal, the model and the project exactly, then the fleet's counts by shape; an ERR segment or a blank
-// row never matches.
-func requireStatusRow(c *harness.Ctx, s State) {
-	want := regexp.MustCompile(`^🥇 ◇ Sonnet·effort unknown │ ` + regexp.QuoteMeta(filepath.Base(s.Project)) +
-		` │` + fleetCounts)
-	c.Terminal(s.Term).WaitScreen("the status line "+want.String()+" under the box",
-		func(screen string) bool {
-			row, found := statusRow(screen)
-			return found && want.MatchString(row)
-		})
+// medal, the model, the project and the segments after it exactly, then the fleet's counts by shape; an
+// ERR, fleet! or git! segment or a blank row never matches. The fake Claude re-runs its statusline on its
+// refresh tick, which moves on a signal, and a first render may still wait on pfm's source daemon: each
+// look short of the row fires the next tick, once the box shows the engine is past its start and no
+// statusline run is in flight, as a tick then would end a start-up hook or that run at its bound.
+func requireStatusRow(c *harness.Ctx, s State, segments ...string) {
+	line := strings.Join(append([]string{"🥇 ◇ Sonnet·effort unknown", filepath.Base(s.Project)}, segments...), " │ ")
+	want := regexp.MustCompile(`^` + regexp.QuoteMeta(line) + ` │` + fleetCounts)
+	term, engine := c.Terminal(s.Term), sessionEngine(c, s.Chat.Session)
+	c.Poll("terminal "+s.Term+": the status line "+want.String()+" under the box", func() (bool, string) {
+		screen := term.Screen()
+		row, found := statusRow(screen)
+		if found && want.MatchString(row) {
+			return true, ""
+		}
+		if found && !statuslineRunning(c, engine) {
+			tickEngine(c, engineControl(engine))
+		}
+		return false, "the screen:\n" + screen
+	})
+}
+
+// statuslineRunning is whether the fake engine pid has a run of its statusLine command in flight.
+func statuslineRunning(c *harness.Ctx, pid int) bool {
+	for _, p := range processes(c) {
+		if p.Ppid == pid && strings.Contains(p.Args, "statusline") {
+			return true
+		}
+	}
+	return false
 }

@@ -133,6 +133,7 @@ func runMCPStdio(_, stderr io.Writer, runtime commandRuntime, family string) (ex
 		fmt.Fprintf(stderr, "pfm mcp serve --stdio: %v\n", err)
 		return 1
 	}
+	handover, handedOver := mcpserv.OwnHandover(os.Args[1:], commandRunner, stderr)
 	// Claude Code never relaunches an exited stdio server: an install hands it over (mcpserv.Handover).
 	err = professor.RunStdio(context.Background(), os.Stdin, os.Stdout, mcpserv.StdioOptions{
 		Family:        family,
@@ -140,7 +141,8 @@ func runMCPStdio(_, stderr io.Writer, runtime commandRuntime, family string) (ex
 		Home:          runtime.Paths.Home,
 		SIDDir:        runtime.Paths.SIDDir,
 		Warnings:      stderr,
-		Handover:      mcpserv.OwnHandover(os.Args[1:], commandRunner, stderr),
+		Handover:      handover,
+		HandedOver:    handedOver,
 	})
 	if handedExit := (*mcpserv.HandoverExitError)(nil); errors.As(err, &handedExit) {
 		return handedExit.Code

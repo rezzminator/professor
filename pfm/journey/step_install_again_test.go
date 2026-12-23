@@ -20,7 +20,8 @@ var installRow = regexp.MustCompile(`^\s+(change|warn|skip|fail|FAIL|block|BLOCK
 // stats-cache.json replaced by a plain file, as Claude's /stats does, the owner runs pfm install
 // --yes twice. Each finishes with no FAIL row; the first changes nothing but the repair, the second
 // nothing at all and refreshes no marketplace; the account's stats file is kept, and the live chat
-// still answers a turn.
+// still answers a turn. The status-line daemon keeps its pid across the first install and, pfm's binary
+// swapped before the second, comes back under a new one.
 func installAgain(c *harness.Ctx, s State) State {
 	expectInstallErrors(c)
 	chat := State{Home: s.Home, Term: "again-chat"}
@@ -53,9 +54,17 @@ func installAgain(c *harness.Ctx, s State) State {
 	}
 	starts, definitions := serviceStarts(c), serviceDefinitions(c)
 	renamed, rule := renameRule(c, s, term)
+	var daemon string
+	c.Poll("the status-line daemon to run", func() (bool, string) {
+		daemon = statuslinePID(c)
+		return daemon != "", "pid " + daemon
+	})
 	var second time.Time
 	for i, label := range []string{"install-1", "install-2"} {
 		if i == 1 {
+			if got := statuslinePID(c); got != daemon {
+				c.Failf("the status-line daemon runs as pid %q after the first install, want %q as before", got, daemon)
+			}
 			swapBinary(c, s)
 			second = time.Now()
 		}
@@ -141,6 +150,10 @@ func installAgain(c *harness.Ctx, s State) State {
 		c.Failf("pfm's services were restarted by installs that changed none of them:\n%s\nwant as before:\n%s",
 			got, starts)
 	}
+	c.Poll("the status-line daemon to come back on the swapped binary", func() (bool, string) {
+		got := statuslinePID(c)
+		return got != "" && got != daemon, fmt.Sprintf("pid %q, before the swap %q", got, daemon)
+	})
 	if got := serviceDefinitions(c); got != definitions {
 		c.Failf("pfm's service definitions after the installs and the binary swap:\n%s\nwant as before:\n%s",
 			got, definitions)

@@ -393,11 +393,14 @@ func jailTest(t *testing.T) string {
 	testjail.StageHerdrClaudeHook(t, filepath.Join(root, "home", ".cc", "1"))
 	// The jailed home reaches no user service manager: macOS always has
 	// launchctl, whose real gui domain holds no plist in this home.
-	previous := doctor.ScheduleTimerProbeOverride
-	doctor.ScheduleTimerProbeOverride = func(context.Context, deps.Runner) doctor.ServiceManagerReport {
+	unmanaged := func(context.Context, deps.Runner) doctor.ServiceManagerReport {
 		return doctor.ServiceManagerReport{}
 	}
-	t.Cleanup(func() { doctor.ScheduleTimerProbeOverride = previous })
+	schedule, statusline := doctor.ScheduleTimerProbeOverride, doctor.StatuslineProbeOverride
+	doctor.ScheduleTimerProbeOverride, doctor.StatuslineProbeOverride = unmanaged, unmanaged
+	t.Cleanup(func() {
+		doctor.ScheduleTimerProbeOverride, doctor.StatuslineProbeOverride = schedule, statusline
+	})
 	return root
 }
 

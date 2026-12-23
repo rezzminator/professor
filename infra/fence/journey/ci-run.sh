@@ -10,15 +10,17 @@
 # repository's modules/ directory). The caller's branch, HEAD, index, working tree and stash stay untouched, and
 # no local ref is made. It pushes the snapshot with a plain `git push` to
 # origin's ci-tmp/{branch}-{UTC stamp}-{short id}, so .githooks/pre-push runs the leak gate on it, then each
-# plugin commit its origin holds no ref to under the same branch name in that origin, each scanned by
-# scripts/leak-check.sh before anything is pushed; it starts the run, prints
+# plugin commit that no branch of the repository .gitmodules records for the plugin holds, under the same branch
+# name in that repository, each scanned by scripts/leak-check.sh before anything is pushed. CI clones plugins from
+# those recorded URLs, while a plugin checkout's own origin may be a local copy (a worktree populated from the
+# main checkout), so that origin is never read or pushed to. It starts the run, prints
 # its URL, waits for it (bound JOURNEY_CI_WAIT_S, an hour), prints one line per job (name, result, duration)
 # and keeps each failed job's failed-step log and the run's journey artifacts in {checkout}/tmp/journey/ci/{run
 # id}/. Every pushed branch is deleted on any exit, an interrupt or a timeout first cancelling the run; a branch
 # that would not go is named with the command that deletes it.
 # A push is publication: a person runs this, or an agent on the owner's ask in that turn.
 # BROKEN STATE: `journey-ci: REFUSED {cause}` and exit 2 before anything is dispatched (no gh, gh not
-# authenticated, origin not on GitHub, the leak gate not armed, with no terms or red on a plugin, a push refused); exit 1 when
+# authenticated, origin not on GitHub, a plugin's recorded repository unreadable, the leak gate not armed, with no terms or red on a plugin, a push refused); exit 1 when
 # a selected job did not succeed or the run outlived the bound; 130 on an interrupt.
 set -uo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -68,21 +70,21 @@ grep -qx '!structural-only' "$LEAK_TERMS" && refuse "the leak gate has no privat
 grep -qvE '^[[:space:]]*(#|!|$)' "$LEAK_TERMS" || refuse "the leak gate has no terms: $LEAK_TERMS holds none"
 
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/journey-ci.XXXXXX")" || refuse "cannot create a scratch directory"
-pushed=() # one "{-C|--git-dir}\t{path}\t{ref}" per remote branch made, so cleanup deletes exactly those
+pushed=() # one "{-C|--git-dir}\t{path}\t{remote}\t{ref}" per remote branch made, so cleanup deletes exactly those
 run_id='' completed=0
 # cleanup cancels a run that has not completed, deletes every branch this run pushed and removes the scratch.
 cleanup() {
-  local rc=$? line opt dir ref
+  local rc=$? line opt dir remote ref
   set +e
   if [ -n "$run_id" ] && [ "$completed" = 0 ]; then
     if gh run cancel "$run_id" --repo "$repo" >/dev/null 2>&1; then say "cancelled run $run_id"
     else say "could not cancel run $run_id: gh run cancel $run_id --repo $repo" >&2; fi
   fi
   for line in "${pushed[@]}"; do
-    IFS=$'\t' read -r opt dir ref <<<"$line"
-    if git "$opt" "$dir" push -q origin --delete "$ref" >/dev/null 2>&1; then say "deleted origin $ref ($dir)"
-    elif git "$opt" "$dir" ls-remote --exit-code origin "$ref" >/dev/null 2>&1; [ $? = 2 ]; then :
-    else say "could not delete origin $ref: git $opt $(printf '%q' "$dir") push origin --delete $ref" >&2; rc=1; fi
+    IFS=$'\t' read -r opt dir remote ref <<<"$line"
+    if git "$opt" "$dir" push -q "$remote" --delete "$ref" >/dev/null 2>&1; then say "deleted $remote $ref ($dir)"
+    elif git "$opt" "$dir" ls-remote --exit-code "$remote" "$ref" >/dev/null 2>&1; [ $? = 2 ]; then :
+    else say "could not delete $remote $ref: git $opt $(printf '%q' "$dir") push $remote --delete $ref" >&2; rc=1; fi
   done
   rm -rf "$SCRATCH"
   exit "$rc"
@@ -108,9 +110,31 @@ snapshot() {
   git -C "$dir" commit-tree "$tree" -p "$head" -m "journey-ci: snapshot of the checkout on disk at $STAMP"
 }
 
+# unpublished_base <opt> <dir> <sha> <url> prints nothing when a branch of <url> holds <sha>, else the commit its
+# leak scan starts from: the branch tip there with the fewest commits missing, or the empty tree when it has none.
+# Another run's temporary branch holds nothing for long, so it does not count. Tips not on this machine are fetched
+# as objects alone; no ref moves.
+unpublished_base() {
+  local heads head count least='' base="$empty" absent=()
+  heads="$(git "$1" "$2" ls-remote "$4" 'refs/heads/*')" || return 1
+  heads="$(awk '$2 !~ "^refs/heads/ci-tmp/" { print $1 }' <<<"$heads")"
+  for head in $heads; do
+    git "$1" "$2" cat-file -e "$head^{commit}" 2>/dev/null || absent+=("$head")
+  done
+  [ "${#absent[@]}" = 0 ] || git "$1" "$2" fetch -q --no-write-fetch-head --no-tags --no-recurse-submodules \
+    --no-auto-maintenance "$4" "${absent[@]}" || return 1
+  for head in $heads; do
+    count="$(git "$1" "$2" rev-list --count "$3" "^$head")" || return 1
+    [ "$count" != 0 ] || return 0
+    if [ -z "$least" ] || [ "$count" -lt "$least" ]; then least="$count" base="$head"; fi
+  done
+  echo "$base"
+}
+
 # 2. The snapshot: each plugin's commit first, then the parent's tree with those gitlinks.
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 links=() plugin_push=()
+empty="$(git -C "$ROOT" hash-object -t tree /dev/null)"
 while read -r key path; do
   [ -n "$path" ] || continue
   name="${key#submodule.}" name="${name%.path}"
@@ -125,8 +149,12 @@ while read -r key path; do
       refuse "plugin $path is not populated and its recorded commit $sha is not in $common/modules/$name"
   fi
   links+=("$path=$sha")
-  [ -n "$(git "$opt" "$dir" for-each-ref --contains "$sha" --format=x refs/remotes/origin)" ] ||
-    plugin_push+=("$opt"$'\t'"$dir"$'\t'"$sha"$'\t'"$path")
+  recorded="$(git config -f "$ROOT/.gitmodules" --get "submodule.$name.url")" ||
+    refuse ".gitmodules records no url for plugin $path"
+  base="$(unpublished_base "$opt" "$dir" "$sha" "$recorded" </dev/null)" ||
+    refuse "cannot read what $recorded, the repository .gitmodules records for plugin $path, holds (above)"
+  [ -z "$base" ] ||
+    plugin_push+=("$opt"$'\t'"$dir"$'\t'"$sha"$'\t'"$path"$'\t'"$recorded"$'\t'"$base")
 done < <(git -C "$ROOT" config -f "$ROOT/.gitmodules" --get-regexp '^submodule\..*\.path$' 2>/dev/null)
 snap="$(snapshot "$ROOT" "${links[@]}")" || refuse "cannot snapshot $ROOT (above)"
 current="$(git -C "$ROOT" symbolic-ref --short -q HEAD || echo detached)"
@@ -136,26 +164,25 @@ say "snapshot $snap of $ROOT ($current) for: $only"
 
 # 3. The plugins' leak gate: a plugin push runs no hook of this repository, so every plugin commit about to
 # leave is scanned here by the gate the parent's push runs, before anything is pushed.
-empty="$(git -C "$ROOT" hash-object -t tree /dev/null)"
 for p in "${plugin_push[@]}"; do
-  IFS=$'\t' read -r opt dir sha path <<<"$p"
+  IFS=$'\t' read -r opt dir sha path recorded base <<<"$p"
   PFM_DEV_REPO_GIT_DIR="$(git "$opt" "$dir" rev-parse --absolute-git-dir)" PFM_DEV_REPO_WORK_TREE="$ROOT/$path" \
-    "$ROOT/scripts/leak-check.sh" --range "$empty" "$sha" --remote origin ||
+    "$ROOT/scripts/leak-check.sh" --range "$base" "$sha" ||
     refuse "the leak gate refused plugin $path's $sha (above); nothing was pushed"
 done
 
 # 4. The pushes: the parent first, through .githooks/pre-push.
 # Each branch is recorded before its push: a signal after origin took the ref still deletes it.
-pushed+=("-C"$'\t'"$ROOT"$'\t'"refs/heads/$BRANCH")
+pushed+=("-C"$'\t'"$ROOT"$'\t'origin$'\t'"refs/heads/$BRANCH")
 git -C "$ROOT" push origin "$snap:refs/heads/$BRANCH" ||
   refuse "the push of $snap to origin $BRANCH was refused (above: the leak gate or origin)"
 say "pushed origin refs/heads/$BRANCH ($url)"
 for p in "${plugin_push[@]}"; do
-  IFS=$'\t' read -r opt dir sha path <<<"$p"
-  pushed+=("$opt"$'\t'"$dir"$'\t'"refs/heads/$BRANCH")
-  git "$opt" "$dir" push origin "$sha:refs/heads/$BRANCH" ||
-    refuse "the push of plugin $path's $sha to its origin $BRANCH was refused (above)"
-  say "pushed $path origin refs/heads/$BRANCH ($(git "$opt" "$dir" config --get remote.origin.url))"
+  IFS=$'\t' read -r opt dir sha path recorded base <<<"$p"
+  pushed+=("$opt"$'\t'"$dir"$'\t'"$recorded"$'\t'"refs/heads/$BRANCH")
+  git "$opt" "$dir" push "$recorded" "$sha:refs/heads/$BRANCH" ||
+    refuse "the push of plugin $path's $sha to $recorded $BRANCH was refused (above)"
+  say "pushed $path refs/heads/$BRANCH ($recorded)"
 done
 
 # 5. The run.

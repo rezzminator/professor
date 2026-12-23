@@ -989,17 +989,34 @@ suite('discovery and failure', () => {
 });
 
 const logDirs: string[] = [];
-afterEach(async () => { await Promise.all(logDirs.splice(0).map((d) => rm(d, { recursive: true, force: true }))); });
+/** The log writers started and not yet ended. The hooks queue their writes behind session.end, which not every test calls. */
+const writing = new Set<Promise<unknown>>();
+// Every write is over before its folder goes: the engine stand-in answers in memory, so a writer's next one has started
+// by the turn after it ends.
+afterEach(async () => {
+  do {
+    await Promise.allSettled([...writing]);
+    await new Promise((resolve) => setImmediate(resolve));
+  } while (writing.size > 0);
+  await Promise.all(logDirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+});
 const logTemp = async () => { const dir = await mkdtemp(join(tmpdir(), 'visibility-logs-')); logDirs.push(dir); return dir; };
 const processExec = promisify(execFile);
-const realProcess: NonNullable<Options['runProcess']> = async (argv, init) => {
-  expect(init?.timeoutMs).toBe(15_000);
+const runWriter = async (argv: readonly string[]) => {
   try {
     return { exitCode: 0, ...await processExec(argv[0]!, argv.slice(1)) };
   } catch (error) {
     const failure = error as Error & { code?: number; stdout?: string; stderr?: string };
     return { exitCode: typeof failure.code === 'number' ? failure.code : 1, stdout: failure.stdout ?? '', stderr: failure.stderr ?? failure.message };
   }
+};
+const realProcess: NonNullable<Options['runProcess']> = (argv, init) => {
+  expect(init?.timeoutMs).toBe(15_000);
+  const run = runWriter(argv);
+  writing.add(run);
+  const ended = () => { writing.delete(run); };
+  void run.then(ended, ended);
+  return run;
 };
 const logRows = async (dir: string, file: string) => {
   const text = await readFile(join(dir, `${file}.jsonl`), 'utf8').catch((error) => {

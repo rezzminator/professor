@@ -15,11 +15,11 @@ set -euo pipefail
 # shellcheck is the linter the plugins' scripts/gate.sh runs over their shell scripts, pinned to
 # the release those gates pin (gpt-gateway SHELLCHECK_VERSION): apt's older release reports
 # different findings.
-SHELLCHECK_VERSION=0.11.0
+SHELLCHECK_VERSION=0.12.0
 # rumdl is the Markdown linter .claude/scripts/test.sh runs on every named .md file, pinned to the
 # release `pfm install` installs on a host (pfm/internal/installer/markdown_tool.go
 # rumdlPinnedVersion): bump both together. The static musl build.
-RUMDL_VERSION=0.2.73
+RUMDL_VERSION=0.4.3
 # Node pinned to the mirror compilers' minimum supported release.
 NODE_VERSION=22.13.1
 HERDR_VERSION=0.9.5
@@ -55,10 +55,10 @@ fetch() { # fetch <url> <sha256> <file>
 
 for tool in "$@"; do
   case "$tool:$os:$arch" in
-    shellcheck:Linux:x86_64) sum=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 ;;
-    shellcheck:Linux:aarch64) sum=12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588 ;;
-    rumdl:Linux:x86_64) sum=dc4aa9bf98f936f667039224a34fc2e26ddf6be3589bf59d63e4d6b038be4f5c ;;
-    rumdl:Linux:aarch64) sum=f51548adfc71c4982cb5cc239d847bcd4c884e6ac8dc67efd68efd3eea9753a4 ;;
+    shellcheck:Linux:x86_64) sum=28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754 ;;
+    shellcheck:Linux:aarch64) sum=ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491 ;;
+    rumdl:Linux:x86_64) sum=e414f025a8577a63c4b635ecce610a40a28f3de7dc6a378f6ee08af5ae321431 ;;
+    rumdl:Linux:aarch64) sum=117b1350cd8ca846ebf93160c88940acbbbc2e6d7d7b4b69d92ef1b275ed468c ;;
     herdr:Linux:x86_64) sum=14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d ;;
     herdr:Linux:aarch64) sum=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c ;;
     herdr:Darwin:x86_64) sum=5fb0a908ec7f6745e3e245738b06bfad56c46391c391ab3c0955fbead01f1369 ;;

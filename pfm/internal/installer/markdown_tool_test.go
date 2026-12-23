@@ -69,18 +69,18 @@ func TestInstallMarkdownToolProvisioningBranches(t *testing.T) {
 		wantUVBinDir bool
 	}{
 		{
-			name: "present exactly at the pin", rumdl: version("0.2.73"), uv: true,
-			wantOutput: []string{"rumdl already present (0.2.73)"}, wantOK: 1,
+			name: "present exactly at the pin", rumdl: version("0.4.3"), uv: true,
+			wantOutput: []string{"rumdl already present (0.4.3)"}, wantOK: 1,
 			wantCalls: []string{"/fixture/rumdl --version"},
 		},
 		{
-			name: "present newer than the pin", rumdl: version("0.3.0"),
-			wantOutput: []string{"rumdl already present (0.3.0)"}, wantOK: 1,
+			name: "present newer than the pin", rumdl: version("0.5.0"),
+			wantOutput: []string{"rumdl already present (0.5.0)"}, wantOK: 1,
 			wantCalls: []string{"/fixture/rumdl --version"},
 		},
 		{
-			name: "one patch below the pin falls through", rumdl: version("0.2.72"), offline: true,
-			wantOutput:  []string{"rumdl: offline, will not attempt uv tool install rumdl==0.2.73"},
+			name: "one patch below the pin falls through", rumdl: version("0.4.2"), offline: true,
+			wantOutput:  []string{"rumdl: offline, will not attempt uv tool install rumdl==0.4.3"},
 			wantSkipped: 1, wantCalls: []string{"/fixture/rumdl --version"},
 		},
 		{
@@ -89,14 +89,14 @@ func TestInstallMarkdownToolProvisioningBranches(t *testing.T) {
 			uv:     true,
 			dryRun: true,
 			wantOutput: []string{
-				"rumdl dry-run: would install rumdl==0.2.73 via uv tool install (uv=",
+				"rumdl dry-run: would install rumdl==0.4.3 via uv tool install (uv=",
 				"  change  write rumdl user config -> {config}\n",
 			},
 			wantCalls: []string{"/fixture/rumdl --version"},
 		},
 		{
 			name: "offline never touches uv", uv: true, offline: true,
-			wantOutput:  []string{"rumdl: offline, will not attempt uv tool install rumdl==0.2.73"},
+			wantOutput:  []string{"rumdl: offline, will not attempt uv tool install rumdl==0.4.3"},
 			wantSkipped: 1,
 		},
 		{
@@ -108,15 +108,15 @@ func TestInstallMarkdownToolProvisioningBranches(t *testing.T) {
 			name: "uv exit failure skips with its output", uv: true,
 			uvInstall: &deps.RunResult{Stderr: []byte("boom: dependency resolution failed\n"), ExitCode: 1},
 			wantOutput: []string{
-				"rumdl: uv tool install rumdl==0.2.73 failed:",
+				"rumdl: uv tool install rumdl==0.4.3 failed:",
 				"boom: dependency resolution failed",
 			},
-			wantSkipped: 1, wantCalls: []string{"/fixture/uv tool install rumdl==0.2.73"},
+			wantSkipped: 1, wantCalls: []string{"/fixture/uv tool install rumdl==0.4.3"},
 		},
 		{
 			name: "uv success installs into HOME/.local/bin", uv: true, uvInstall: &deps.RunResult{},
-			wantOutput: []string{"rumdl installed via uv tool install rumdl==0.2.73"},
-			wantOK:     1, wantCalls: []string{"/fixture/uv tool install rumdl==0.2.73"}, wantUVBinDir: true,
+			wantOutput: []string{"rumdl installed via uv tool install rumdl==0.4.3"},
+			wantOK:     1, wantCalls: []string{"/fixture/uv tool install rumdl==0.4.3"}, wantUVBinDir: true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -130,7 +130,7 @@ func TestInstallMarkdownToolProvisioningBranches(t *testing.T) {
 				runner.ScriptLookPath("uv", "/fixture/uv", nil)
 			}
 			if test.uvInstall != nil {
-				runner.Script([]string{"/fixture/uv", "tool", "install", "rumdl==0.2.73"}, *test.uvInstall, nil)
+				runner.Script([]string{"/fixture/uv", "tool", "install", "rumdl==0.4.3"}, *test.uvInstall, nil)
 			}
 			home := t.TempDir()
 			config := filepath.Join(home, ".config", "rumdl", "rumdl.toml")
@@ -302,7 +302,7 @@ func presentRumdlEngine(t *testing.T, home string, env paths.Env) (*engine, *byt
 	t.Helper()
 	runner := &deps.FakeRunner{}
 	runner.ScriptLookPath("rumdl", "/fixture/rumdl", nil)
-	runner.Script([]string{"/fixture/rumdl", "--version"}, deps.RunResult{Stdout: []byte("rumdl 0.2.73\n")}, nil)
+	runner.Script([]string{"/fixture/rumdl", "--version"}, deps.RunResult{Stdout: []byte("rumdl 0.4.3\n")}, nil)
 	var output bytes.Buffer
 	installer := &engine{options: Options{Home: home, Env: env, Stdout: &output, ProcessRunner: runner}, apply: true}
 	return installer, &output

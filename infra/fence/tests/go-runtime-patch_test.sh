@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# infra/fence/go-runtime-patch.sh: one case per outcome over a GOROOT fixture under $T — a Go 1.27.1-shaped
+# infra/fence/go-runtime-patch.sh: one case per outcome over a GOROOT fixture under $T — a Go 1.27.5-shaped
 # traceback.go gains PR 83102's guard; one already holding it fails with the delete message; one whose
 # context differs fails naming the file and version, left as it was; a missing GOROOT is a usage error.
 #   bash infra/fence/tests/go-runtime-patch_test.sh
@@ -15,7 +15,7 @@ cp "$FENCE/go-runtime-patch.diff" "$T/" 2>/dev/null || true
 [ "$SUT" = "$FENCE/go-runtime-patch.sh" ] || cp "$SUT" "$T/go-runtime-patch.sh"
 [ "$SUT" = "$FENCE/go-runtime-patch.sh" ] || SUT="$T/go-runtime-patch.sh"
 
-# The tail of Go 1.27.1's tracebackHexdump, around the line the hunk anchors on.
+# The tail of Go 1.27.5's tracebackHexdump, around the line the hunk anchors on.
 before() {
   cat <<'EOF'
 	// And don't go outside the stack bounds.
@@ -52,9 +52,9 @@ guard() {
 	}
 EOF
 }
-goroot() { # goroot <name> <traceback.go content>: a GOROOT fixture at $T/<name> holding Go 1.27.1
+goroot() { # goroot <name> <traceback.go content>: a GOROOT fixture at $T/<name> holding Go 1.27.5
   mkdir -p "$T/$1/src/runtime"
-  printf 'go1.27.1\ntime 2026-08-28T16:20:06Z\n' >"$T/$1/VERSION"
+  printf 'go1.27.5\ntime 2026-08-28T16:20:06Z\n' >"$T/$1/VERSION"
   printf '%s\n' "$2" >"$T/$1/src/runtime/traceback.go"
 }
 run_sut() { OUT="$(bash "$SUT" "$@" 2>"$T/err")"; RC=$?; ERR="$(cat "$T/err")"; }
@@ -64,15 +64,15 @@ patched="$(before; guard; after)"
 
 goroot fresh "$unpatched"
 run_sut "$T/fresh"
-want_out="go-runtime-patch: patched $T/fresh/src/runtime/traceback.go (Go 1.27.1) with golang/go PR 83102"
+want_out="go-runtime-patch: patched $T/fresh/src/runtime/traceback.go (Go 1.27.5) with golang/go PR 83102"
 if [ "$RC" = 0 ] && [ "$OUT" = "$want_out" ] && [ "$(cat "$T/fresh/src/runtime/traceback.go")" = "$patched" ]; then
-  ok 'a Go 1.27.1 traceback.go gains the guard right after the stack print line'
+  ok 'a Go 1.27.5 traceback.go gains the guard right after the stack print line'
 else bad 'fresh GOROOT' "rc=$RC (want 0)" "out=$OUT" "want=$want_out" "err=$ERR" \
   "$(diff <(printf '%s\n' "$patched") "$T/fresh/src/runtime/traceback.go")"; fi
 
 goroot upstream "$patched"
 run_sut "$T/upstream"
-want_err="go-runtime-patch: Go 1.27.1 carries golang/go PR 83102 upstream ($T/upstream/src/runtime/traceback.go already holds its guard): delete infra/fence/go-runtime-patch.diff, infra/fence/go-runtime-patch.sh and every call of the script (infra/fence/pfm-dev.Dockerfile, infra/fence/journey/machine.Dockerfile and run.sh, .github/workflows/*.yml)"
+want_err="go-runtime-patch: Go 1.27.5 carries golang/go PR 83102 upstream ($T/upstream/src/runtime/traceback.go already holds its guard): delete infra/fence/go-runtime-patch.diff, infra/fence/go-runtime-patch.sh and every call of the script (infra/fence/pfm-dev.Dockerfile, infra/fence/journey/machine.Dockerfile and run.sh, .github/workflows/*.yml)"
 if [ "$RC" = 1 ] && [ "$ERR" = "$want_err" ] && [ -z "$OUT" ] && [ "$(cat "$T/upstream/src/runtime/traceback.go")" = "$patched" ]; then
   ok 'a GOROOT already holding the guard fails, telling the upgrade to delete the patch and its calls'
 else bad 'upstream GOROOT' "rc=$RC (want 1)" "err=$ERR" "want=$want_err" "out=$OUT"; fi
@@ -80,7 +80,7 @@ else bad 'upstream GOROOT' "rc=$RC (want 1)" "err=$ERR" "want=$want_err" "out=$O
 moved="${unpatched/print(\"stack: frame=\{sp:\"/print(\"stack: frame=\{SP:\"}"
 goroot moved "$moved"
 run_sut "$T/moved"
-want_first="go-runtime-patch: the golang/go PR 83102 hunk does not apply to $T/moved/src/runtime/traceback.go (Go 1.27.1); git apply says:"
+want_first="go-runtime-patch: the golang/go PR 83102 hunk does not apply to $T/moved/src/runtime/traceback.go (Go 1.27.5); git apply says:"
 if [ "$RC" = 1 ] && [ "${ERR%%$'\n'*}" = "$want_first" ] && [ "$ERR" != "$want_first" ] && [ -z "$OUT" ] &&
   [ "$moved" != "$unpatched" ] && [ "$(cat "$T/moved/src/runtime/traceback.go")" = "$moved" ]; then
   ok 'a traceback.go whose context differs fails naming the file and Go version, git'"'"'s reason after, and stays as it was'

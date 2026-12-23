@@ -95,7 +95,10 @@ case "$1" in
       *) echo "Error response from daemon: builder boom" >&2; return 1 ;;
     esac ;;
   run) # a trim in place (`--entrypoint bash`) leaves a marker: df then reports STUB_MB_AFTER
-    case "$*" in *"--entrypoint bash"*) [ "${STUB_TRIM:-ok}" = ok ] || { echo "trim boom" >&2; return 1; }; : >"$S/trimmed"; return 0 ;; esac
+    case "$*" in *"--entrypoint bash"*) [ "${STUB_TRIM:-ok}" = ok ] || { echo "trim boom" >&2; return 1; }; : >"$S/trimmed"
+      # STUB_CACHE: a directory the container's own script then trims to nothing it may keep
+      [ -z "${STUB_CACHE:-}" ] || { a="${!#}"; TARGET_KB=0 PATH="$S/trimbin:$PATH" bash -c "${a/cd \/c/cd $STUB_CACHE}"; return; }
+      return 0 ;; esac
     # the pre-fix sizer (`docker run … alpine du -sm /c`) fails with the df probe
     case "$*" in *"--entrypoint rm"*)
       all="$*"; a="${all#*-v }"; a="${a%%:/reap*}"; want="${all##*/reap/}"
@@ -227,6 +230,20 @@ fresh; printf 'pfm-dev-gomod\n' >"$STUB_DIR/inuse"; echo img1 >"$STUB_DIR/fencei
 warned cache-budget && [ -f "$PFM_FENCE_STAMP_DIR/pfm-dev-gomod.over-budget" ] && ! grep -q -- '--entrypoint bash' "$STUB_DOCKER_LOG" && r5=1
 if [ "$r1$r2$r3$r4$r5" = 11111 ]; then ok "budget: a mounted gocache is trimmed in place and unmarked; a short, failed or imageless trim and a mounted gomod keep the WARN and the mark"
 else bad "budget trim" "ok=$r1 short=$r2 fail=$r3 noimg=$r4 gomod=$r5" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
+
+# 8d — budget: the trim deletes by the mtime at the deletion, never the listing's: a file a build touches
+#      between the two (the sort stand-in does it) stays, and so does one 90 minutes old, which Go may
+#      have used without moving its mtime
+fresh; printf 'pfm-dev-gocache\n' >"$STUB_DIR/inuse"; echo img1 >"$STUB_DIR/fenceimg"
+mkdir -p "$STUB_DIR/cache/af" "$STUB_DIR/trimbin"
+echo x >"$STUB_DIR/cache/af/old-d"; echo x >"$STUB_DIR/cache/af/used-d"; echo x >"$STUB_DIR/cache/af/recent-d"
+touch -d '5 hours ago' "$STUB_DIR/cache/af/old-d" "$STUB_DIR/cache/af/used-d"; touch -d '90 minutes ago' "$STUB_DIR/cache/af/recent-d"
+printf '#!/usr/bin/env bash\ntouch "%s"\nexec %s "$@"\n' "$STUB_DIR/cache/af/used-d" "$(command -v sort)" >"$STUB_DIR/trimbin/sort"
+chmod +x "$STUB_DIR/trimbin/sort"
+STUB_CACHE="$STUB_DIR/cache" STUB_MB=250 STUB_MB_AFTER=80 hk
+left="$(cd "$STUB_DIR/cache/af" && printf '%s ' *)"
+if [ "$left" = 'recent-d used-d ' ] && nowarn; then ok "budget: a trim beside a running build keeps what the build touched after the listing"
+else bad "budget trim beside a build" "left=$left" "$(cat "$T/err")"; fi
 
 # 8b — fence_cache_budget_pending, the container start's half: a marked volume nothing mounts
 #      is removed and unmarked; a still-mounted one stays marked with a WARN; a gone one is

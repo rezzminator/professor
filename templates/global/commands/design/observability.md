@@ -111,7 +111,7 @@ One record per door, every field filled; a kept door marks each field `has` or `
 - redaction: inside the door, denying by default: an undeclared field, or a value shaped like a secret, an email or a body, loses its value, inside nested values and error messages too. Its test sends each through the door and reads the output.
 - destination: per environment (test run, local, production) its own, shared by every unit that can reach it; the path or stream, the rotation or retention with its size limit, what production ships where. A program whose stdout is its output logs elsewhere. A browser batches to an endpoint of the backend's door, which redacts again and limits size and rate.
 - reading: the command that prints the log and its filter by id, the same for a person and an agent.
-- guard: the `facade-<name>` check of `/design:codebase` § Mechanical gates, or the linter's own rule. Given here: its patterns (the census commands), the door's path, the baseline, and each exemption with its reason.
+- guard: the `facade-<name>` check of `/design:codebase` § Mechanical gates, or the linter's own rule. Given here: its patterns (the census commands), the door's path, the baseline, each exemption with its reason, and its failure message.
 
 One field, filled for an invented worker:
 
@@ -145,14 +145,11 @@ Binds every agent editing <unit> code; exempt: <the door, the function that repo
 - Never call <print, console, stock logger, library constructor>.
 - Move an existing bare call to the door when an edit changes its line.
 - Read the log: `<command>`; one piece of work: `<filter>`.
-- Guard: `<command>` fails a call outside the door.
+- Guard: `<command>` fails a call outside the door; review alone holds the other lines.
 - Production: <level, destination, retention>.
 ```
 
-The guard holds the shell writes on which no path-scoped rule loads. The rule states only what the code does today: a line whose mechanism is missing stays out, and the build step that adds the mechanism adds the line.
-
-- The door exists (the rule's own example compiles or imports in a scratch copy of the unit): place the rule in the project's `.claude/rules/` in this run. Where a `pcm` agent is registered it places the rule, since its guard refuses every other writer; a run that cannot dispatch it returns the rule as the caller's next step. Elsewhere, write it by hand. A rule or orientation-file line already governing logging is merged into it, never left beside it.
-- No door yet: the rule waits in `rules/`, and the build order places it in the same change that adds the door, since a rule naming a missing module misleads every agent.
+Placed by `/law:rules` § Placing a rule from a design. The rule's right call is the door's: with no door yet, the rule waits in `rules/` for the change that adds it. The guard's message gives the import and call of the rule's first item; the pointer line, in the orientation file, reads `Before adding a log line under <unit dir>: read <rule path>`.
 
 ## The mock
 
@@ -174,13 +171,12 @@ Run on every file written, before the reply; a logging-only run skips `numbers`,
 - `tabs`: in a rendered browser, every tab, state and drill-down opened — FAIL on a blank region, a console error or a network request; ERROR when no browser ran.
 - `census`: every logger-census command, run again, gives the recorded counts per file — FAIL lists file and both counts; ERROR when a command failed or the unit listed no source file.
 - `events`: every gap whose fix is unrecorded data has its event row — FAIL lists the gaps; ERROR when no gap and no `none` line was parsed.
-- `rule`: in each placed rule, every path, symbol and command exists, the guard fails a bare print planted in a scratch copy, and `/law:rules check` approves — FAIL lists each; ERROR when a rule the reply calls placed cannot be read or its guard did not run. A placed rule whose guard is still to be built prints PASS with `no guard` and its build step; a waiting rule prints PASS with `waiting` and its build step.
-- `globs`: every glob of every rule matches a tracked file (`git ls-files -- ':(glob)<glob>'`), and together they cover every source file of the unit — FAIL lists the empty globs and the uncovered files; ERROR when git listed nothing. A glob of a planned unit is listed as planned.
+- `rule`, `globs`: the two checks of `/law:rules` § Placing a rule from a design. The planted violation is a bare print; `globs` also FAILs on a source file of the unit no glob covers, listing it.
 
 ## Output and hand-off
 
 Written to `/tmp/{project}/observability/<target>/`, `{project}` the target repository's directory name minus any leading dot: `index.html`, `design.md` and `rules/`. Sections of `design.md`, in this order: Purpose · Census · Conclusions, each tied to its data · Metrics · Views, per tab its question, metrics and drill-downs, then the headline · Gaps · Logging: the logger census with its commands, then per unit the door, coverage and migration, then the events for the metrics and each rule with its state (placed at a path, or waiting) · Data for the build (the data model, or the tested queries) · Build order, the door first with its redaction test, guard and rule · Open rulings, each with the recommendation first, then the alternative with its cost. A logging-only run rewrites Logging and its part of Build order and Open rulings in the target's existing `design.md`; with none, the document holds those three.
 
-The reply, short: the mock's path, the design document's path, what the data says in three lines, the worst gaps, each unit's door (kept or new) with its census totals, each rule with its state, the open rulings, the check lines. The owner's corrections change every file they touch, a placed rule included, and rerun § Checks. The placed rule is the run's one edit to the project; building starts only on the owner's word.
+The reply, short: the mock's path, the design document's path, what the data says in three lines, the worst gaps, each unit's door (kept or new) with its census totals, each rule with its state, the open rulings, the check lines. The owner's corrections change every file they touch, a placed rule included, and rerun § Checks. The placed rule and its pointer line are the run's only edits to the project; building starts only on the owner's word.
 
 A dashboard run that reaches no real data delivers no dashboard and names each source with its error: a dashboard document without the mock, or a mock on invented numbers, is not a delivery. Its logging part still runs, since it reads code.

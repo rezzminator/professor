@@ -199,7 +199,9 @@ describe('plugin log writer', () => {
       for (let n = 0; n < 80; n += 1) queue.add(levelRow({ plugin: 'p', version: '1.2.3', level: 'info', event: `w${w}-${n}`, msg: big, where: 'test' }, Date.parse('2026-12-01T10:00:00.000Z')));
       return queue;
     });
-    const results = await Promise.all(writers.map((queue) => queue.flush(nodeIo())));
+    // A contended writer waits for the release itself, not 0.05 s a round: a slow host spends no round on a held lock.
+    const sleep = await fakeSleep(`while [ -e '${join(dir, '.lock')}' ]; do /bin/sleep 0.05; done`);
+    const results = await Promise.all(writers.map((queue) => queue.flush(nodeIo({ path: sleep.bin }))));
     expect(results).toEqual(writers.map(() => ({ held: 0, lost: 0 })));
     const written = await lines(join(dir, 'info.jsonl'));
     const expected = writers.flatMap((_, w) => Array.from({ length: 80 }, (__, n) => `w${w}-${n}`));
@@ -259,11 +261,13 @@ describe('plugin log writer', () => {
   it('a live holder exactly 30 s old is waited on, not broken', async () => {
     const dir = await fresh();
     const lock = join(dir, '.lock');
-    await writeFile(lock, `${process.pid} ${nowEpoch() - 30} b0\n`);
+    // One epoch for holder and writer: a second ticking between two clock reads would make the holder 31 s old.
+    const epoch = nowEpoch();
+    await writeFile(lock, `${process.pid} ${epoch - 30} b0\n`);
     // The holder releases while the writer waits.
     const sleep = await fakeSleep(`/bin/rm -f '${lock}'`);
-    const queue = new PluginLogQueue(dir, 'p', '1.2.3'); queue.add(row('one'));
-    expect(await queue.flush(nodeIo({ path: sleep.bin }))).toEqual({ held: 0, lost: 0 });
+    const out = await nodeIo({ path: sleep.bin }).run(appendArgv(dir, 'p', '1.2.3', { epoch, id: 'b1', over: [] }, [row('one')]), '/');
+    expect([out.exitCode, out.stderr]).toEqual([0, '']);
     expect(await sleep.slept()).toBe(1);
     expect(await lines(join(dir, 'info.jsonl'))).toEqual(['one']);
   });

@@ -14,8 +14,8 @@
     "validate:plugin": "claude plugin validate --strict plugins/professor"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
-    "typescript": "^5.7.2",
-    "vitest": "^5.0.5"
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

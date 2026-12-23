@@ -60,7 +60,7 @@ rr:
 
 1. Born with one digger per rabbit hole, up to 8 a round and a 6-round ceiling (bfa8c33b).
 2. Its first live run spent 21 diggers over 3 rounds, so the lead batched the frontier into at most 4 diggers a round (5563b950).
-3. Lenses and a red-team digger were added (642f6254); the red team was dropped the same day, the lenses kept (c58aac7e). The lenses rest on the essay `docs/design/RR/rr.md` § What the evidence says quotes for Range (a question read as verbs, through several fields) and Depth (the rawest material, the field's methods), the two steps `/ultimate`'s § Raise the ask, before the first edit carries under those names.
+3. Lenses and a red-team digger were added (642f6254); the red team was dropped the same day, the lenses kept (c58aac7e). The lenses rest on the essay `docs/design/RR/rr.md` § What the evidence says quotes for Range (a question read as verbs, through several fields) and Depth (the rawest material, the field's methods), the two steps `/ultimate`'s § Raise the ask carries under those names.
 4. Each run saves a directory holding every digger's report (27c37fab), and the deeper tiers became pinned declarations (bb3a550b).
 
 The method's own record: `/improve:iterative` was committed (3a17d3e6) 68 minutes after the tracer tree (c1e79562), its rules — the ladder, replay of the heaviest past runs, blind grading, a change kept only beyond the spread, a rule disobeyed twice moved into a mechanism — the tree bench's practice written down. `/ultimate` predates the tree (265825ed).

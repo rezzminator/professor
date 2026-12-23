@@ -4,7 +4,7 @@ description: INTERACTION-FAULTS-ONLY maps where systems meet — spawned by inte
 visibility:
   visible-to:
     include: [interaction-faults]
-tools: Read, Grep, Write, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
+tools: Read, Grep, Write, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 model: sonnet
 effort: medium
 ---

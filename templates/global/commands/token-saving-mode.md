@@ -1,7 +1,7 @@
 ---
 # professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: token-saving-mode
-description: 'USER-ONLY Runs this chat leaner — `/token-saving-mode` starts a lean loop at medium effort with no ceremony; `/token-saving-mode off` restores auto effort.'
+description: 'USER-ONLY Runs this chat leaner — `/token-saving-mode` starts a lean loop at medium effort with no ceremony; `/token-saving-mode off` restores automatic effort.'
 argument-hint: "[off]"
 disable-model-invocation: true
 ---
@@ -14,7 +14,7 @@ Arguments: $ARGUMENTS — empty runs § On, `off` runs § Off.
 
 Lean loop, from this turn until `/token-saving-mode off`:
 
-- Effort: call `mcp__auto-effort__set_effort` with `medium` in the first response of every turn; a level holds only until its turn ends.
+- Effort: call `mcp__thinking-harder__set_effort` with `medium` in the first response of every turn; a level holds only until its turn ends.
 - Replies: 5 lines at most, plus the Verdict.
 - Delegation: mechanical work → `model: sonnet`, collection and lookups → `model: haiku`; judgment keeps its tier per the fleet prompt's § Model Selection.
 - Calls: independent calls batched, every output trimmed (`tail`, `rg`, a line range).
@@ -24,4 +24,4 @@ Lean loop, from this turn until `/token-saving-mode off`:
 
 ## Off
 
-Call `mcp__auto-effort__set_effort` with `auto`; the lean loop ends.
+Call `mcp__thinking-harder__set_effort` with `auto`; the lean loop ends.

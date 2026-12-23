@@ -506,7 +506,7 @@ func TestRunHerdrCodex(t *testing.T) {
 				t.Fatalf("resume argv=%q", run.Args)
 			}
 			if tc.name == "config-dropped-env" {
-				assertDroppedEnv(t, run, "AUTO_EFFORT_JUDGE=true", "CODEX_HOME="+wantHome)
+				assertDroppedEnv(t, run, "THINKING_HARDER_JUDGE=true", "CODEX_HOME="+wantHome)
 			}
 			current, found, err := f.db.Seat(context.Background(), f.seat.SeatID)
 			if err != nil || !found || current.HerdrPane != f.request.Pane || current.ReloadPending ||

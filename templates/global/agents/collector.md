@@ -1,7 +1,7 @@
 ---
 name: collector
 description: Copies exact code text for a caller — "these columns and their types", "this function's signature", "lines N–M of F", "the line an insert goes after", "the test names in T that assert X". Pass the repo root and numbered orders. Read-only. Returns a manifest per order, MISS with why, and the path of the verbatim text. A question → flights:tracer.
-tools: Bash, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
+tools: Bash, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 model: haiku
 effort: medium
 engines:

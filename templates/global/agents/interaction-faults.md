@@ -3,7 +3,7 @@ name: interaction-faults
 description: 'Forecasts where systems break together — pass SYSTEMS, SCOPE, OUT, optional SINCE, MODE (history|code|both), TESTS, K and REPO. Any language; history mode mines past fixes, code mode maps today''s code and needs no history. Returns the faults.json path first.'
 model: opus
 effort: medium
-tools: Bash, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
+tools: Bash, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 engines:
   codex:
     sandbox: workspace-write

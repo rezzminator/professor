@@ -3,7 +3,7 @@
 name: rr-pro
 role: rr
 description: rr tier 2 on opus medium
-tools: WebSearch, WebFetch, Read, Write, Agent, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_literature, mcp__plugin_harvester_harvester__search_web, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
+tools: WebSearch, WebFetch, Read, Write, Agent, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_literature, mcp__plugin_harvester_harvester__search_web, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 model: opus
 effort: medium
 ---

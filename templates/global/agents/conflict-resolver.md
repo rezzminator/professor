@@ -6,7 +6,7 @@ visibility:
     include: [gitter]
 model: opus
 effort: high
-tools: Read, Edit, Write, Bash, Glob, Grep, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
+tools: Read, Edit, Write, Bash, Glob, Grep, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 engines:
   codex:
     sandbox: workspace-write

@@ -116,5 +116,5 @@ The older ledger is [flights-lander-bench.md](flights-lander-bench.md).
 
 ## Declaration
 
-- `plugins/flights/plugins/flights/agents/lander.md`: sonnet, effort medium, no `effortControl`; `tools:` Read, Write, Edit, Bash, Agent (gitter), `mcp__flights__review`, `mcp__flights__wait-4-min`, the two handoff-compaction tools.
+- `plugins/flights/plugins/flights/agents/lander.md`: sonnet, effort medium, no `effortControl`; `tools:` Read, Write, Edit, Bash, Agent (gitter), `mcp__flights__review`, `mcp__flights__wait-4-min`, the two handoff-compaction tools, `mcp__thinking-harder__effort_ask`.
 - Kits: `skills/review/`, `skills/wait-4-min/`; tools: `hooks/review.ts`, `hooks/wait-4-min.ts`, sharing `hooks/ask.ts`.

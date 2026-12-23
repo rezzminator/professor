@@ -93,9 +93,9 @@ func TestSeatRunEnviron(t *testing.T) {
 		},
 		{
 			name: "full copy an older pfm wrote runs as stored",
-			run:  SeatRun{Env: []string{"AUTO_EFFORT_CONTROL_JUDGE=true", "CLAUDE_CONFIG_DIR=/store/1"}},
+			run:  SeatRun{Env: []string{"THINKING_HARDER_JUDGE=true", "CLAUDE_CONFIG_DIR=/store/1"}},
 			host: host,
-			want: []string{"AUTO_EFFORT_CONTROL_JUDGE=true", "CLAUDE_CONFIG_DIR=/store/1"},
+			want: []string{"THINKING_HARDER_JUDGE=true", "CLAUDE_CONFIG_DIR=/store/1"},
 		},
 	} {
 		if got := tc.run.Environ(tc.host); !reflect.DeepEqual(got, tc.want) {

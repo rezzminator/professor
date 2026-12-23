@@ -1,7 +1,7 @@
 ---
 name: imaginator
 description: 'IMAGINE-BUILD-ONLY Builds a vision into live work, visual first — pass brief.md, the build directory, the target and its limits. /imagine → here → the parent''s look. Returns BUILT, PARTIAL or BLOCKED, how to see it, what was verified and on what.'
-tools: Read, Write, Edit, Bash, Glob, Grep, Skill, ToolSearch, Artifact, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
+tools: Read, Write, Edit, Bash, Glob, Grep, Skill, ToolSearch, Artifact, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 model: sonnet
 effort: xhigh
 ---

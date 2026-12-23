@@ -98,7 +98,7 @@ func closeSeat(
 			return 1
 		}
 	}
-	deadline := clock.Real.NewTimer(10 * time.Second)
+	deadline := clock.Real.NewTimer(clock.Bound(10 * time.Second))
 	defer deadline.Stop()
 	tick := clock.Real.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()

@@ -46,6 +46,12 @@ func (installer *engine) retireClaudePlugins() error {
 	}
 	dirs := retiredPluginDirs(installer.options.Home, installer.claudePluginDirs())
 	take := retiredPluginTake(ids)
+	installer.retiredPluginIDs = map[string]bool{}
+	for _, id := range ids {
+		// the take reports what cannot be read
+		traces, _, _ := retiredPluginTraces(dirs, retiredPluginTake([]string{id}))
+		installer.retiredPluginIDs[id] = len(traces) != 0
+	}
 	seen := map[string]bool{}
 	var failed error
 	for _, dir := range dirs {

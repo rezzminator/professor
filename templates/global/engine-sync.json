@@ -168,13 +168,14 @@
   },
   "mcp": {
     "globalServers": [
-      "auto-effort",
       "chat-professor",
       "handoff-compaction",
-      "harvester"
+      "harvester",
+      "thinking-harder"
     ],
     "renamed": {
-      "auto-effort-control": "auto-effort",
+      "auto-effort": "thinking-harder",
+      "auto-effort-control": "thinking-harder",
       "forward-compaction": "handoff-compaction"
     }
   },

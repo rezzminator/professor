@@ -133,6 +133,20 @@ func (jail *tmuxJail) killServer(socket string) error {
 	return jail.command("-L", socket, "kill-server").Run()
 }
 
+// createListeningSocket is a socket something listens on for the whole test:
+// the kernel passes it, so the fake tmux's answer decides.
+func createListeningSocket(t *testing.T, path string, modified time.Time) {
+	t.Helper()
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatalf("listen on %q: %v", path, err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	if err := os.Chtimes(path, modified, modified); err != nil {
+		t.Fatalf("set socket mtime %q: %v", path, err)
+	}
+}
+
 func createCorpseSocket(t *testing.T, path string, modified time.Time) {
 	t.Helper()
 

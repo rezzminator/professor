@@ -89,6 +89,17 @@ func replaceCommandEnv(environment []string, name, value string) []string {
 	return append(replaced, prefix+value)
 }
 
+// appServerErrorText is a JSON-RPC error's message, else the whole error as sent.
+func appServerErrorText(raw json.RawMessage) string {
+	var refusal struct {
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(raw, &refusal) != nil || refusal.Message == "" {
+		return string(raw)
+	}
+	return refusal.Message
+}
+
 func readCodexRateLimitsCommand(ctx context.Context, command *exec.Cmd) ([]byte, error) {
 	stdin, err := command.StdinPipe()
 	if err != nil {
@@ -131,12 +142,17 @@ func readCodexRateLimitsCommand(ctx context.Context, command *exec.Cmd) ([]byte,
 	for scanner.Scan() {
 		line := append([]byte(nil), scanner.Bytes()...)
 		var envelope struct {
-			ID json.RawMessage `json:"id"`
+			ID    json.RawMessage  `json:"id"`
+			Error *json.RawMessage `json:"error"`
 		}
 		if json.Unmarshal(line, &envelope) == nil && string(envelope.ID) == "1" {
 			_ = stdin.Close()
 			_ = command.Process.Kill()
 			_ = wait()
+			if envelope.Error != nil {
+				reason := appServerErrorText(*envelope.Error)
+				return nil, fmt.Errorf("rate-limits read refused by the Codex App Server: %s", reason)
+			}
 			return append(line, '\n'), nil
 		}
 	}

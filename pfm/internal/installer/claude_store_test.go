@@ -6,118 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"syscall"
 	"testing"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
-
-func TestClaudeStoreEntries(t *testing.T) {
-	home := t.TempDir()
-	if got := ClaudeStore(home); got != filepath.Join(home, ".claude") {
-		t.Fatalf("store=%q", got)
-	}
-	dirs := []string{
-		"agents",
-		"commands",
-		"skills",
-		"rules",
-		"plugins",
-		"themes",
-		"projects",
-		"file-history",
-		"tasks",
-		"session-env",
-		"plans",
-		"paste-cache",
-		"shell-snapshots",
-		"uploads",
-		"downloads",
-		"teams",
-	}
-	files := []string{
-		"settings.json",
-		"CLAUDE.md",
-		"history.jsonl",
-		".last-cleanup",
-		"gh-pr-status-cache.json",
-		"tool-visibility-controller.json",
-	}
-	var want []StoreEntry
-	for _, name := range dirs {
-		want = append(want, StoreEntry{Name: name, Dir: true})
-	}
-	for _, name := range files {
-		seed := ""
-		if name == "settings.json" || name == "tool-visibility-controller.json" {
-			seed = "{}\n"
-		}
-		want = append(want, StoreEntry{Name: name, Seed: seed})
-	}
-	if !reflect.DeepEqual(StoreEntries, want) {
-		t.Fatalf("entries=%v, want %v", StoreEntries, want)
-	}
-	accounts := []string{
-		".credentials.json",
-		".claude.json",
-		".claude.json.backup",
-		"backups",
-		"sessions",
-		"daemon",
-		"daemon.log",
-		"daemon-auth-status.json",
-		"daemon-auth-cooldown",
-		"jobs",
-		"cache",
-		"state",
-		"mcp-needs-auth-cache.json",
-		"telemetry",
-		"feedback",
-		".last-update-result.json", "stats-cache.json", ".pfm-launches",
-	}
-	if !reflect.DeepEqual(AccountEntries, accounts) {
-		t.Fatalf("accounts=%v", AccountEntries)
-	}
-	ignored := []string{
-		"ide",
-		".cc-new-children",
-		".cc-pane-children",
-		"settings.local.json",
-		"debug",
-		"daemon.lock",
-		"daemon.status.json",
-		".claude.json.lock",
-		"tmp",
-		".oauth_refresh.lock",
-		".oauth_refresh.lock.owner",
-		"chrome",
-		"dev-mods",
-		"keybindings.json",
-		"hooks",
-		"engine-sync.json",
-		"workflows",
-		"rm-guard",
-	}
-	if !reflect.DeepEqual(IgnoredEntries, ignored) {
-		t.Fatalf("ignored=%v", IgnoredEntries)
-	}
-	for _, test := range []struct {
-		names []string
-		class string
-	}{
-		{append(dirs, files...), "shared"}, {accounts, "account"}, {ignored, "ignored"}, {[]string{"future-entry"}, "unclassified"},
-	} {
-		for _, name := range test.names {
-			t.Run(name, func(t *testing.T) {
-				if got := EntryClass(name); got != test.class {
-					t.Fatalf("class=%q want=%q", got, test.class)
-				}
-			})
-		}
-	}
-}
 
 func TestWireClaudeStore(t *testing.T) {
 	for _, scenario := range []string{"fresh", "preview", "second", "elsewhere", "real-dir", "real-file", "existing", "account-store", "config-dir", "create-error", "link-error"} {

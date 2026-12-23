@@ -233,19 +233,19 @@ func TestMarshalClaudeKeysAddedSinceTheLastReleaseAreWrittenOnlyWhenSet(t *testi
 		{
 			"every key set to a non-default",
 			`{"version":2,"claude":{"pluginCheckoutRoot":"/opt/plugins","pluginSource":"checkout",` +
-				`"plugins":["auto-effort"],"costLedger":false,"statusLine":"~/bin/quota-statusline"}}`,
+				`"plugins":["thinking-harder"],"costLedger":false,"statusLine":"~/bin/quota-statusline"}}`,
 			map[string]any{
 				"pluginCheckoutRoot": "/opt/plugins", "pluginSource": "checkout",
-				"plugins": []any{"auto-effort"}, "costLedger": false, "statusLine": "~/bin/quota-statusline",
+				"plugins": []any{"thinking-harder"}, "costLedger": false, "statusLine": "~/bin/quota-statusline",
 			},
 		},
 		{
 			"keys the user set to their defaults",
 			`{"version":2,"claude":{"costLedger":true,"pluginSource":"release",` +
-				`"plugins":["cache-live-control","handoff-compaction","auto-effort","engine-sync"]}}`,
+				`"plugins":["cache-live-control","handoff-compaction","thinking-harder","engine-sync"]}}`,
 			map[string]any{
 				"costLedger": true, "pluginSource": "release",
-				"plugins": []any{"cache-live-control", "handoff-compaction", "auto-effort", "engine-sync"},
+				"plugins": []any{"cache-live-control", "handoff-compaction", "thinking-harder", "engine-sync"},
 			},
 		},
 		{"an explicitly empty list", `{"version":2,"claude":{"plugins":[]}}`, map[string]any{"plugins": []any{}}},

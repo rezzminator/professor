@@ -1,6 +1,6 @@
 //go:build jail
 
-// Subject: auto-effort's keeper as a real process (kill 0, /proc argv) behind the effort segment.
+// Subject: thinking-harder's keeper as a real process (kill 0, /proc argv) behind the effort segment.
 
 package statusline
 
@@ -21,7 +21,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// While auto-effort's live keeper holds a level, the line shows that
+// While thinking-harder's live keeper holds a level, the line shows that
 // level marked "requested", the same in every mode: the plugin rewrites each
 // request's effort, so the payload's session level is not what is sent. Off, no
 // level, no file or no live keeper reads exactly as without the plugin; only a
@@ -49,11 +49,11 @@ func TestModelSegmentCarriesEffort(t *testing.T) {
 		if keeper != "" {
 			keeperField = `,"keeper":` + keeper
 		}
-		return `{"version":3,"mode":"` + mode + `","level":` + level + `,"reason":"a lookup over logs"` +
+		return `{"version":4,"mode":"` + mode + `","level":` + level + `,"reason":"a lookup over logs"` +
 			keeperField + `,"updatedAt":"2026-10-17T09:30:00.000Z"}` + "\n"
 	}
 	state := func(mode, level string) string { return line(mode, level, live) }
-	const sess1 = ".local/state/auto-effort/state.sess-1.json"
+	const sess1 = ".local/state/thinking-harder/state.sess-1.json"
 	for _, testcase := range []struct {
 		name, payload, file, content, want, colour, frame, warn string
 		// barColour is the level's own colour on the bar of a segment in the
@@ -75,35 +75,35 @@ func TestModelSegmentCarriesEffort(t *testing.T) {
 		{name: "auto's level replaces the session's", payload: withSession, file: sess1, content: state("auto", `"medium"`), want: "◆ Opus 4·▰▰ medium · requested │ ", colour: cEffort, barColour: cGood},
 		{name: "the pin's level replaces the session's", payload: withSession, file: sess1, content: state("pin", `"xhigh"`), want: "◆ Opus 4·▰▰▰▰ xhigh · requested │ ", colour: cEffort, barColour: cElapsed},
 		{name: "the model's level shows without a session level", payload: withoutEffort, file: sess1, content: state("model", `"high"`), want: "◆ Opus 4·▰▰▰ high · requested │ ", colour: cEffort, barColour: cWarn},
-		{name: "session from the transcript name", payload: byTranscript, file: ".local/state/auto-effort/state.sess-2.json", content: state("auto", `"high"`), want: "◆ Opus 4·▰▰▰ high · requested │ ", colour: cEffort, barColour: cWarn},
-		{name: "unreadable", payload: withSession, file: sess1, directory: true, want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): read: not a regular file (d---------)\n"},
-		{name: "a pipe, never waited on", payload: withSession, file: sess1, fifo: true, want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): read: not a regular file (p---------)\n"},
-		{name: "garbage", payload: withSession, file: sess1, content: "not json\n", want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): parse \"not json\": invalid character 'o' in literal null (expecting 'u')\n"},
-		{name: "empty file", payload: withSession, file: sess1, content: "", want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): parse \"\": unexpected end of JSON input\n"},
-		{name: "unknown version", payload: withSession, file: sess1, content: strings.Replace(state("auto", `"medium"`), `"version":3`, `"version":4`, 1), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): version 4, want 3\n"},
-		{name: "version 2", payload: withSession, file: sess1, content: strings.Replace(state("auto", `"medium"`), `"version":3`, `"version":2`, 1), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): version 2, want 3\n"},
-		{name: "version 2 the retired plugin's keeper holds: as without the plugin", payload: withSession, file: sess1, content: strings.Replace(line("model", `"high"`, self), `"version":3`, `"version":2`, 1), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
-		{name: "version 2 left by a gone keeper: as without the plugin", payload: withSession, file: sess1, content: strings.Replace(line("model", `"high"`, dead), `"version":3`, `"version":2`, 1), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
+		{name: "session from the transcript name", payload: byTranscript, file: ".local/state/thinking-harder/state.sess-2.json", content: state("auto", `"high"`), want: "◆ Opus 4·▰▰▰ high · requested │ ", colour: cEffort, barColour: cWarn},
+		{name: "unreadable", payload: withSession, file: sess1, directory: true, want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): read: not a regular file (d---------)\n"},
+		{name: "a pipe, never waited on", payload: withSession, file: sess1, fifo: true, want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): read: not a regular file (p---------)\n"},
+		{name: "garbage", payload: withSession, file: sess1, content: "not json\n", want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): parse \"not json\": invalid character 'o' in literal null (expecting 'u')\n"},
+		{name: "empty file", payload: withSession, file: sess1, content: "", want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): parse \"\": unexpected end of JSON input\n"},
+		{name: "unknown version", payload: withSession, file: sess1, content: strings.Replace(state("auto", `"medium"`), `"version":4`, `"version":5`, 1), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): version 5, want 4\n"},
+		{name: "version 3", payload: withSession, file: sess1, content: strings.Replace(state("auto", `"medium"`), `"version":4`, `"version":3`, 1), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): version 3, want 4\n"},
+		{name: "version 3 the retired plugin's keeper holds: as without the plugin", payload: withSession, file: sess1, content: strings.Replace(line("model", `"high"`, self), `"version":4`, `"version":3`, 1), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
+		{name: "version 3 left by a gone keeper: as without the plugin", payload: withSession, file: sess1, content: strings.Replace(line("model", `"high"`, dead), `"version":4`, `"version":3`, 1), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
 		{name: "no keeper: a retired producer's line reads as without the plugin", payload: withSession, file: sess1, content: line("auto", `"medium"`, ""), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
-		{name: "keeper not an integer", payload: withSession, file: sess1, content: line("auto", `"medium"`, "1.5"), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): keeper \"1.5\" is no pid\n"},
-		{name: "keeper a string", payload: withSession, file: sess1, content: line("auto", `"medium"`, `"`+live+`"`), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): keeper \"\\\"{live}\\\"\" is no pid\n"},
-		{name: "keeper negative", payload: withSession, file: sess1, content: line("auto", `"medium"`, "-3"), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): keeper \"-3\" is no pid\n"},
+		{name: "keeper not an integer", payload: withSession, file: sess1, content: line("auto", `"medium"`, "1.5"), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): keeper \"1.5\" is no pid\n"},
+		{name: "keeper a string", payload: withSession, file: sess1, content: line("auto", `"medium"`, `"`+live+`"`), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): keeper \"\\\"{live}\\\"\" is no pid\n"},
+		{name: "keeper negative", payload: withSession, file: sess1, content: line("auto", `"medium"`, "-3"), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): keeper \"-3\" is no pid\n"},
 		{name: "keeper null", payload: withSession, file: sess1, content: line("auto", `"medium"`, "null"), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
 		{name: "no keeper vouches: as without the plugin", payload: withSession, file: sess1, content: line("model", `"high"`, "0"), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
 		{name: "stale without a payload level: as without the plugin", payload: withoutEffort, file: sess1, content: line("auto", `"medium"`, "0"), want: "◆ Opus 4·effort unknown │ ", colour: cEffort},
 		{name: "the keeper is gone", payload: withSession, file: sess1, content: line("pin", `"xhigh"`, dead), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
 		{name: "the pid is no keeper", payload: withSession, file: sess1, content: line("auto", `"medium"`, self), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
-		{name: "the keeper's argv unreadable", payload: withSession, file: sess1, content: line("auto", `"medium"`, self), unreadableArgs: true, want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): read keeper {self} argv: read {home}/proc/{self}/cmdline: is a directory\n"},
-		{name: "unknown mode", payload: withSession, file: sess1, content: state("turbo", `"medium"`), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): unknown mode \"turbo\"\n"},
+		{name: "the keeper's argv unreadable", payload: withSession, file: sess1, content: line("auto", `"medium"`, self), unreadableArgs: true, want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): read keeper {self} argv: read {home}/proc/{self}/cmdline: is a directory\n"},
+		{name: "unknown mode", payload: withSession, file: sess1, content: state("turbo", `"medium"`), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): unknown mode \"turbo\"\n"},
 		{name: "level not in the five shows its word as requested", payload: withSession, file: sess1, content: state("auto", `"ultra"`), want: "◆ Opus 4·effort ultra (unknown) · requested │ ", colour: cEffort},
-		{name: "the main chat's level missing", payload: withSession, file: sess1, content: state("model", "null"), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): mode model without a level\n"},
-		{name: "the pin's level missing", payload: withSession, file: sess1, content: state("pin", "null"), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): mode pin without a level\n"},
-		{name: "error without a payload level", payload: withoutEffort, file: sess1, content: "{", want: "◆ Opus 4·effort unknown · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): parse \"{\": unexpected end of JSON input\n"},
+		{name: "the main chat's level missing", payload: withSession, file: sess1, content: state("model", "null"), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): mode model without a level\n"},
+		{name: "the pin's level missing", payload: withSession, file: sess1, content: state("pin", "null"), want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): mode pin without a level\n"},
+		{name: "error without a payload level", payload: withoutEffort, file: sess1, content: "{", want: "◆ Opus 4·effort unknown · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): parse \"{\": unexpected end of JSON input\n"},
 		{name: "no state file", payload: withSession, want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
-		{name: "no session to name a file", payload: styledPayload, file: ".local/state/auto-effort/state.json", content: state("auto", `"medium"`), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
+		{name: "no session to name a file", payload: styledPayload, file: ".local/state/thinking-harder/state.json", content: state("auto", `"medium"`), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
 		{name: "thinking off keeps the requested level", payload: thinkingOff, file: sess1, content: state("auto", `"high"`), want: "◆ Opus 4·▰▰▰ high · requested │ ", colour: cEffort, barColour: cWarn},
 		{name: "thinking absent keeps effort", payload: strings.Replace(withSession, `"thinking":{"enabled":true},`, "", 1), want: "◆ Opus 4·▰▰▰ high │ ", colour: cEffort, barColour: cWarn},
-		{name: "thinking off still reports state errors", payload: thinkingOff, file: sess1, content: "{", want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: auto-effort state {home}/.local/state/auto-effort/state.sess-1.json (effort shows ERR): parse \"{\": unexpected end of JSON input\n"},
+		{name: "thinking off still reports state errors", payload: thinkingOff, file: sess1, content: "{", want: "◆ Opus 4·▰▰▰ high · ERR │ ", colour: cBad, warn: "statusline: thinking-harder state {home}/.local/state/thinking-harder/state.sess-1.json (effort shows ERR): parse \"{\": unexpected end of JSON input\n"},
 		{name: "without effort", payload: withoutEffort, want: "◆ Opus 4·effort unknown │ ", colour: cEffort},
 		{name: "gpt without thinking keeps reported effort", payload: strings.Replace(strings.Replace(withSession, "Opus 4", "gpt-6-Astra", 1), `"thinking":{"enabled":true},`, "", 1), file: sess1, content: state("off", "null"), want: "·▰▰▰ high │ ", colour: cEffort, barColour: cWarn, frame: "\x1b[0m\x1b[38;5;51m● gpt-6-Astra\x1b[0m\x1b[38;5;245m·\x1b[0m{effort} \x1b[2m│\x1b[0m \x1b[1;34msample\x1b[0m \x1b[2m│\x1b[0m \x1b[97m🔖 BUILDER:1\x1b[0m \x1b[2m│\x1b[0m \x1b[2;90m·\x1b[m \x1b[2;90m·\x1b[m"},
 		{name: "gpt effort unproved remains unknown", payload: strings.Replace(strings.Replace(withoutEffort, "Opus 4", "gpt-6-Astra", 1), `"enabled":true`, `"enabled":false`, 1), file: sess1, content: state("off", "null"), want: "·effort unknown │ ", colour: cEffort, frame: "\x1b[0m\x1b[38;5;51m● gpt-6-Astra\x1b[0m\x1b[38;5;245m·\x1b[0m{effort} \x1b[2m│\x1b[0m \x1b[1;34msample\x1b[0m \x1b[2m│\x1b[0m \x1b[97m🔖 BUILDER:1\x1b[0m \x1b[2m│\x1b[0m \x1b[2;90m·\x1b[m \x1b[2;90m·\x1b[m"},
@@ -164,13 +164,13 @@ func TestModelSegmentCarriesEffort(t *testing.T) {
 	}
 }
 
-// startKeeper starts a process with auto-effort's keeper argv (its src/state.ts
+// startKeeper starts a process with thinking-harder's keeper argv (its src/state.ts
 // KEEPER_ARGV, last element KEEPER_MARK) for the test's life and returns its pid.
 func startKeeper(t *testing.T) int {
 	t.Helper()
 	// The keeper blocks reading its stdin, which the test holds open: it ends
 	// when the test kills it or the test process goes (the pipe closes).
-	keeper := exec.Command("/bin/sh", "-c", `read -r _`, "auto-effort-keeper")
+	keeper := exec.Command("/bin/sh", "-c", `read -r _`, "thinking-harder-keeper")
 	hold, err := keeper.StdinPipe()
 	if err != nil {
 		t.Fatalf("hold the keeper's stdin: %v", err)

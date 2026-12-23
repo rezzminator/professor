@@ -239,11 +239,11 @@ func TestClaudePluginTargets(t *testing.T) {
 		}, pro(local(extra, root))},
 		{"full ids are ensured as named, on any build", ClaudePluginBuild{
 			FromCheckout: true, Home: home, CheckoutRoot: root, Plugins: []pfmconfig.ClaudePlugin{
-				{ID: "typesafe@typesafe-ai", Source: "typesafe-ai/skills"}, {ID: "auto-effort@some-market"},
+				{ID: "typesafe@typesafe-ai", Source: "typesafe-ai/skills"}, {ID: "thinking-harder@some-market"},
 			},
 		}, []ClaudePluginTarget{
 			{Name: "typesafe", ID: "typesafe@typesafe-ai", Source: "typesafe-ai/skills", MarketplaceName: "typesafe-ai"},
-			{Name: "auto-effort", ID: "auto-effort@some-market", MarketplaceName: "some-market"},
+			{Name: "thinking-harder", ID: "thinking-harder@some-market", MarketplaceName: "some-market"},
 		}},
 		{"a checkout host keeps every unlisted marketplace plugin disabled", ClaudePluginBuild{
 			FromCheckout: true, Home: home, CheckoutRoot: root,
@@ -663,7 +663,7 @@ func TestEnsureClaudePluginsUndecidedLeavesEveryID(t *testing.T) {
 // between pfm's read and its rename; pfm re-reads before the rename and
 // re-applies its edit to that content, so neither write is lost.
 func TestSettingsEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
-	const name = "auto-effort"
+	const name = "thinking-harder"
 	target := &ClaudePluginTarget{Name: name, ID: ownID(name), Own: true}
 	installOnly := &ClaudePluginTarget{Name: name, ID: ownID(name), Own: true, InstallOnly: true}
 	for _, test := range []struct {
@@ -675,7 +675,7 @@ func TestSettingsEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
 			return planInstallOnlyDisable(path, installOnly)
 		}, ownID(name)},
 		{"retired plugin disable", func(path string) (string, func() error, error) {
-			return planRetiredPluginDisable(path, target, testRetiredPlugins[name])
+			return planRetiredPluginDisable(path, target, testRetiredPlugins[name], "fixture")
 		}, "old-effort@old-effort"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -13,7 +13,7 @@ type identityFacts struct {
 	alarm     string
 	badge     string
 	data      input
-	effort    autoEffortState
+	effort    thinkingHarderState
 	directory string
 	worktree  string
 	git       gitState

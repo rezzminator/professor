@@ -25,6 +25,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -697,6 +698,8 @@ func init() {
 	if os.Getenv("PFM_S3_FIXTURE") != "1" {
 		return
 	}
+	// This child runs before TestMain, whose jail lifts the product's time limits for a slow machine.
+	clock.SetBoundFloor(clock.TestFloor)
 	if len(os.Args) >= 4 && os.Args[1] == "internal" && os.Args[2] == "seat-host" {
 		TestSeatHostPTY(nil)
 		return

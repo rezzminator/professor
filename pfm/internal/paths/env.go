@@ -182,12 +182,12 @@ const (
 	EnvLogLevel      = "PFM_LOG_LEVEL"
 	EnvLogComponents = "PFM_LOG_COMPONENTS"
 	EnvLogMirror     = "PFM_LOG"
-	// EnvAutoEffortStateFile is the auto-effort plugin's own variable naming
-	// its per-session state file (AutoEffortStateFile); pfm only reads it.
-	EnvAutoEffortStateFile = "AUTO_EFFORT_STATE_FILE"
-	// EnvFormerAutoEffortStateFile is the variable under the plugin's former
-	// name, which the plugin reads in place of an unset EnvAutoEffortStateFile.
-	EnvFormerAutoEffortStateFile = "AUTO_EFFORT_CONTROL_STATE_FILE"
+	// EnvThinkingHarderStateFile is the thinking-harder plugin's own variable naming
+	// its per-session state file (ThinkingHarderStateFile); pfm only reads it.
+	EnvThinkingHarderStateFile = "THINKING_HARDER_STATE_FILE"
+	// EnvFormerThinkingHarderStateFile is the variable under the plugin's former
+	// name, which the plugin reads in place of an unset EnvThinkingHarderStateFile.
+	EnvFormerThinkingHarderStateFile = "AUTO_EFFORT_STATE_FILE"
 )
 
 // ApplyEnv is environ with every name in unset and every name an assignment

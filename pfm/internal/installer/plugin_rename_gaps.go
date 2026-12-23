@@ -102,7 +102,7 @@ func PluginRenameGaps(
 		env, _ := document["env"].(map[string]any)
 		keys := slices.Sorted(func(yield func(string) bool) {
 			for key := range env {
-				if renamedEnvName(renames, key) != "" && !yield(key) {
+				if pfmconfig.RenamedEnvKey(key, config.EnvPrefixes) != key && !yield(key) {
 					return
 				}
 			}
@@ -112,7 +112,7 @@ func PluginRenameGaps(
 				Problem: fmt.Sprintf("%s sets %s in env, a renamed plugin's old variable", path, key),
 				Fix: fmt.Sprintf(
 					"rename it %s there by hand; the plugin honours the old name until then",
-					renamedEnvName(renames, key),
+					pfmconfig.RenamedEnvKey(key, config.EnvPrefixes),
 				),
 			})
 		}
@@ -128,14 +128,4 @@ func pluginRenameSettingsFiles(home string, dirs []string) []string {
 		files = append(files, filepath.Join(dir, "settings.json"), filepath.Join(dir, "settings.local.json"))
 	}
 	return files
-}
-
-// renamedEnvName is a renamed plugin's old variable's new name; "" for any other variable.
-func renamedEnvName(renames []pluginRename, key string) string {
-	for _, rename := range renames {
-		if rest, ok := strings.CutPrefix(key, pluginEnvPrefix(rename.from)); ok {
-			return pluginEnvPrefix(rename.to) + rest
-		}
-	}
-	return ""
 }

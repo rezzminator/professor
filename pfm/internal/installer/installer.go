@@ -15,9 +15,11 @@
 // claude_plugins_retire.go: install removes every trace of a retired plugin; doctor names one left.
 // claude_plugins_retire_dev.go: a retired plugin's entry and copy in the local professor marketplace.
 // claude_plugins_retire_logs.go: the plugin log folder of a retired plugin, and whether it is still held.
+// claude_plugins_settle.go: a retired id set off in settings.json, its options moved to the successor.
 // claude_plugins_reload.go: a refreshed plugin copy reaches the chats already open, through the reload signal.
 // plugin_rename.go: a renamed plugin's config entries, variables, state and log folders carried to its successor.
 // plugin_defaults.go: a new default plugin added once to an explicit claude.plugins, and the per-host record of each offered.
+// plugin_rename_merge.go: a renamed plugin's old folder merged into its successor's, what a running chat holds left in place.
 // plugin_rename_gaps.go: what pfm doctor warns of while a renamed plugin's traces remain.
 // log_root.go: install moves the logs pfm wrote before the log root into it, once.
 // claude_registry_defaults.go: install sets the launch defaults' registry values in each account's .claude.json.
@@ -86,6 +88,9 @@ type engine struct {
 	// claudePluginTimer is the test seam of the clock every `claude plugin`
 	// command's deadline runs on; nil is the real context timeout.
 	claudePluginTimer clock.Clock
+	// retiredPluginIDs holds true for each retired plugin id this pass found on
+	// the host and removes: open chats still run it.
+	retiredPluginIDs map[string]bool
 	// removedPaths are the paths this pass removed, or — in a dry run, where
 	// nothing is removed at all — planned to remove. retireEmptyDir discounts
 	// them before refusing a non-empty directory (retire_empty_dir.go).

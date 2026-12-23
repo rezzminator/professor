@@ -45,7 +45,7 @@ func keepwarmShield(runtime Runtime, sessionID string) string {
 		state = readKeepwarmState(
 			path,
 			sessionID,
-			readAutoEffortCapped,
+			readThinkingHarderCapped,
 			keepwarmProbe(gather.NewProcFS(runtime.ProcRoot), gather.ProcessAlive),
 		)
 	}

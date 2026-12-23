@@ -53,7 +53,7 @@ func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 func TestInstallConfigSeedKeepsNonDefaultNewKeys(t *testing.T) {
 	document, claude := installSeedClaude(t, []byte(`{"version":2,"installPing":false,"envs":{"TEAM_MODE":"strict"},`+
 		`"harnessPrompt":{"replace":"team.md"},"herdr":{"keys":{"close_pane":null}},"doctor":{"agentTools":[]},"claude":{"settings":{"cleanupPeriodDays":30},"costLedger":false,`+
-		`"plugins":["auto-effort"],"pluginSource":"checkout","remoteControl":false,"statusLine":"~/bin/quota-statusline","theme":null}}`))
+		`"plugins":["thinking-harder"],"pluginSource":"checkout","remoteControl":false,"statusLine":"~/bin/quota-statusline","theme":null}}`))
 	for key, want := range map[string]string{
 		"envs": `{"TEAM_MODE":"strict"}`, "harnessPrompt": `{"replace":"team.md"}`, "herdr": `{"keys":{"close_pane":null}}`,
 		"installPing": "false", "doctor": `{"agentTools":[]}`,
@@ -63,7 +63,7 @@ func TestInstallConfigSeedKeepsNonDefaultNewKeys(t *testing.T) {
 		}
 	}
 	for key, want := range map[string]string{
-		"settings": `{"cleanupPeriodDays":30}`, "costLedger": "false", "plugins": `["auto-effort"]`,
+		"settings": `{"cleanupPeriodDays":30}`, "costLedger": "false", "plugins": `["thinking-harder"]`,
 		"remoteControl": "false", "pluginSource": `"checkout"`, "statusLine": `"~/bin/quota-statusline"`,
 	} {
 		if got := strings.Join(strings.Fields(string(claude[key])), ""); got != want {

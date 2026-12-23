@@ -20,7 +20,7 @@ import (
 var doctorPluginIDs = []string{
 	"cache-live-control@professor",
 	"handoff-compaction@professor",
-	"auto-effort@professor",
+	"thinking-harder@professor",
 	"god-speed@professor",
 	"engine-sync@professor",
 	"flights@professor",
@@ -145,13 +145,13 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 		}, 2, 0, nil},
 		{
 			"an unreadable marketplace record",
-			pfmconfig.ClaudePlugin{ID: "auto-effort"},
+			pfmconfig.ClaudePlugin{ID: "thinking-harder"},
 			false, `{`,
 			func(path, store string) string {
 				return "doctor: claude_plugins could not read the plugin records in " + store + ": parse " +
 					filepath.Join(store, "plugins", "known_marketplaces.json") + ": unexpected end of JSON input\n" +
-					"doctor: claude_plugins plugin auto-effort@professor not enabled in " + path + " — " + bareNameFix("auto-effort") + "\n" +
-					"doctor: claude_plugins plugin auto-effort@professor not installed in " + store + " — " + bareNameFix("auto-effort") + "\n" +
+					"doctor: claude_plugins plugin thinking-harder@professor not enabled in " + path + " — " + bareNameFix("thinking-harder") + "\n" +
+					"doctor: claude_plugins plugin thinking-harder@professor not installed in " + store + " — " + bareNameFix("thinking-harder") + "\n" +
 					"doctor: claude_plugins plugin typesafe@typesafe-ai cannot be checked: marketplace typesafe-ai cannot be looked up" +
 					" while the plugin records are unreadable, and its claude.plugins entry has no source — " +
 					"repair the unreadable file named above, then run pfm doctor again\n"
@@ -517,7 +517,7 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 	names := []string{
 		"cache-live-control",
 		"handoff-compaction",
-		"auto-effort",
+		"thinking-harder",
 		"god-speed",
 		"engine-sync",
 		"flights",

@@ -10,7 +10,7 @@ import (
 )
 
 // ClaudePlugin is one claude.plugins entry. ID is a bare plugin name of ours
-// ("auto-effort": {name}@professor, from the GitHub professor
+// ("thinking-harder": {name}@professor, from the GitHub professor
 // marketplace, or with claude.pluginSource checkout from its checkout under
 // claude.pluginCheckoutRoot, else under the source clone's plugins/) or a full
 // "name@marketplace" id.
@@ -35,7 +35,7 @@ func DefaultClaudePlugins() []ClaudePlugin {
 	return []ClaudePlugin{
 		{ID: "cache-live-control"},
 		{ID: "handoff-compaction"},
-		{ID: "auto-effort"},
+		{ID: "thinking-harder"},
 		{ID: "god-speed"},
 		{ID: "engine-sync"},
 		{ID: "flights"},

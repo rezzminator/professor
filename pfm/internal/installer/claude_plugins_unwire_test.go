@@ -27,10 +27,10 @@ func TestUnwireClaudePlugins(t *testing.T) {
 		ownerKnown    = `{"other":{"source":{"source":"github","repo":"o/other"},"installLocation":"{cc1}/plugins/marketplaces/other"}}`
 		devManifest   = `{"name":"professor","plugins":[{"name":"flights","source":"./plugins/flights"}]}`
 	)
-	fullSettings := `{"enabledPlugins":{"auto-effort@professor":true,"flights@professor":false,"mine@other":true},` +
+	fullSettings := `{"enabledPlugins":{"thinking-harder@professor":true,"flights@professor":false,"mine@other":true},` +
 		`"ownerKeep":"kept","theme":"dark"}`
 	fullInstalls := `{"version":2,"plugins":{` +
-		`"auto-effort@professor":[{"scope":"user","installPath":"{cc1}/plugins/cache/professor/auto-effort/1.0.0","version":"1.0.0"}],` +
+		`"thinking-harder@professor":[{"scope":"user","installPath":"{cc1}/plugins/cache/professor/thinking-harder/1.0.0","version":"1.0.0"}],` +
 		`"flights@professor":[{"scope":"user","installPath":"{cc1}/plugins/cache/flights@professor"}],` +
 		`"outside@professor":[{"scope":"user","installPath":"{home}/mine/outside"}],` +
 		`"mine@other":[{"scope":"user","installPath":"{cc1}/plugins/cache/other/mine/2.0","version":"2.0"}]}}`
@@ -38,18 +38,18 @@ func TestUnwireClaudePlugins(t *testing.T) {
 		`"installLocation":"{cc1}/plugins/marketplaces/professor"},` +
 		`"other":{"source":{"source":"github","repo":"o/other"},"installLocation":"{cc1}/plugins/marketplaces/other"}}`
 	copies := []string{
-		"{store}/plugins/cache/flights@professor", "{store}/plugins/cache/professor/auto-effort/1.0.0",
+		"{store}/plugins/cache/flights@professor", "{store}/plugins/cache/professor/thinking-harder/1.0.0",
 		"{store}/plugins/marketplaces/professor", "{store}/plugins/cache/professor", "{home}/mine/outside",
 		"{store}/plugins/cache/other/mine/2.0", "{store}/plugins/marketplaces/other", "{dev}",
 	}
 	ownerCopies := []string{"{store}/plugins/cache/other/mine/2.0", "{store}/plugins/marketplaces/other"}
 	takeRows := []string{
-		"  change  remove auto-effort@professor, flights@professor from enabledPlugins in {cc1}/settings.json",
-		"  change  remove auto-effort@professor, flights@professor, outside@professor from plugins in " +
+		"  change  remove flights@professor, thinking-harder@professor from enabledPlugins in {cc1}/settings.json",
+		"  change  remove flights@professor, outside@professor, thinking-harder@professor from plugins in " +
 			"{cc1}/plugins/installed_plugins.json",
 		"  change  remove professor from {cc1}/plugins/known_marketplaces.json",
 		"  change  remove {cc1}/plugins/cache/flights@professor",
-		"  change  remove {cc1}/plugins/cache/professor/auto-effort/1.0.0",
+		"  change  remove {cc1}/plugins/cache/professor/thinking-harder/1.0.0",
 		"  skip    claude plugin copy {home}/mine/outside lies outside {store}/plugins/cache and " +
 			"{store}/plugins/marketplaces: not Claude's copy, kept",
 		"  change  remove {cc1}/plugins/marketplaces/professor",

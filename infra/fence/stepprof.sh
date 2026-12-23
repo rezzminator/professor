@@ -185,7 +185,7 @@ trap '"'"'__sp_rc=$?; if [[ ${FUNCNAME[0]-} != stepprof_* ]]; then { printf "ERR
     printf '%s\n' "$trace_body"
   } > "$env_file" || { echo "stepprof: cannot write $env_file" >&2; exit 71; }
 
-  local psi0 psi1 start finish deadline_us deadline bound_us pid sleeper first wrc rc ended=exit tree tick p
+  local psi0 psi1 start finish deadline_us deadline bound_us pid watchdog rc ended=exit tree tick p
   psi0=$(stepprof_psi_snapshot)
   start=${EPOCHREALTIME/,/.}
   stepprof_us bound_us "$bound"
@@ -204,14 +204,17 @@ trap '"'"'__sp_rc=$?; if [[ ${FUNCNAME[0]-} != stepprof_* ]]; then { printf "ERR
     exit $?
   ) &
   pid=$!
-  sleep "$bound" &
-  sleeper=$!
-  wait -n -p first "$pid" "$sleeper"
-  wrc=$?
-  if [[ ${first:-} == "$sleeper" ]] && kill -0 "$pid" 2>/dev/null; then
-    ended=timeout
+  # The bound is a watchdog beside the step, and the step is awaited by its PID alone: `wait -n` over the two can
+  # miss a step Bash reaps while the call starts, and then waits out the whole bound.
+  ( # a read nothing answers, never a `sleep` of its own to clean up
+    exec {clock_fd}<> <(:)
+    read -r -t "$bound" -u "$clock_fd"
+    (($? > 128)) || { echo "stepprof: the bound of $name could not be timed: it runs unbounded" >&2; exit 71; }
+    trap '' TERM # past the bound the watchdog ends on its own
+    kill -0 "$pid" 2>/dev/null || exit 0
     stepprof_snapshot_tree "$hang" "$bound" "$pid"
     tree=$(stepprof_descendants "$pid")
+    : > "$hang/timeout"
     kill -TERM $tree 2>/dev/null
     for ((tick = 0; tick < grace; tick++)); do # 0.1 s ticks
       stepprof_alive $tree || break
@@ -226,19 +229,17 @@ trap '"'"'__sp_rc=$?; if [[ ${FUNCNAME[0]-} != stepprof_* ]]; then { printf "ERR
     if stepprof_alive $tree; then
       echo "# still alive after KILL: $(for p in $tree; do stepprof_alive "$p" && printf '%s ' "$p"; done)" >> "$hang/tree.txt"
     fi
-    wait "$pid" 2>/dev/null
-    rc=124
-  else
-    kill "$sleeper" 2>/dev/null
-    if [[ ${first:-} == "$pid" ]]; then
-      rc=$wrc
-    else
-      wait "$pid"
-      rc=$?
-    fi
+  ) &
+  watchdog=$!
+  wait "$pid" 2>/dev/null
+  rc=$?
+  kill -TERM "$watchdog" 2>/dev/null
+  wait "$watchdog" 2>/dev/null
+  if [[ -e $hang/timeout ]]; then
+    ended=timeout rc=124
+    rm -f "$hang/timeout"
   fi
   finish=${EPOCHREALTIME/,/.}
-  wait "$sleeper" 2>/dev/null
   psi1=$(stepprof_psi_snapshot)
 
   local lines cu cs wall_s start_us finish_us cpu_us cpu_s k v d err_records=0

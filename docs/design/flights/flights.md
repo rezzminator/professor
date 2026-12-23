@@ -172,14 +172,14 @@ In the build/land lifecycle:
 
 ## Effort buttons
 
-The `auto-effort` plugin gives an agent whose frontmatter carries `effortControl` three tools, `effort_up`, `effort_down` and `effort_auto` (`mcp__auto-effort__…`), and steers its effort while it works (`plugins/auto-effort/README.md`). `effortControl: on` takes the plugin's default band, floor medium and ceiling xhigh. The two foremen take a narrower band, below.
+The `thinking-harder` plugin gives an agent whose frontmatter carries `effortControl` three tools, `effort_up`, `effort_down` and `effort_auto` (`mcp__thinking-harder__…`), and steers its effort while it works (`plugins/thinking-harder/README.md`). `effortControl: on` takes the plugin's default band, floor medium and ceiling xhigh. The two foremen take a narrower band, below.
 
 | Agent | `effortControl` |
 | --- | --- |
 | `flights:foreman`, `flights:foreman-sonnet` | floor medium, ceiling high; both start at medium |
 | `documenter` | `on` |
 
-`pcm` does not carry `effortControl`. `flights:lander` carries no `effortControl` and no buttons. Every steered agent but the two foremen lists the three tools in its own `tools:` line under the `mcp__auto-effort__` prefix; the two foremen carry no effort buttons and a `tools:` line without them. The plugin steers a foreman: one step up at a failing test run, home at the next green ([flights-foreman.md](flights-foreman.md#effort)).
+`pcm` does not carry `effortControl`. `flights:lander` carries no `effortControl` and no buttons. Every steered agent but the two foremen lists the three tools in its own `tools:` line under the `mcp__thinking-harder__` prefix; the two foremen carry no effort buttons and a `tools:` line without them. The plugin steers a foreman: one step up at a failing test run, home at the next green ([flights-foreman.md](flights-foreman.md#effort)).
 
 ## Decisions
 

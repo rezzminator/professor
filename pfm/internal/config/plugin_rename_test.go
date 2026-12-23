@@ -27,10 +27,10 @@ func TestPluginRenameMigration(t *testing.T) {
 	}{
 		{
 			name: "bare name, object entry, both env maps",
-			file: `{"version":2,"claude":{"plugins":["auto-effort",{"id":"forward-compaction@professor","source":"o/r"}],` +
+			file: `{"version":2,"claude":{"plugins":["god-speed",{"id":"forward-compaction@professor","source":"o/r"}],` +
 				`"env":{"FORWARD_COMPACTION_DEBUG":"1","OTHER":"x"},"settings":{"cleanupPeriodDays":5,"env":{"FORWARD_COMPACTION_MAIN_FORK":"1"}}}}`,
 			want: map[string]any{"version": 2.0, "claude": map[string]any{
-				"plugins":  []any{"auto-effort", map[string]any{"id": "handoff-compaction@professor", "source": "o/r"}},
+				"plugins":  []any{"god-speed", map[string]any{"id": "handoff-compaction@professor", "source": "o/r"}},
 				"env":      map[string]any{"HANDOFF_COMPACTION_DEBUG": "1", "OTHER": "x"},
 				"settings": map[string]any{"cleanupPeriodDays": 5.0, "env": map[string]any{"HANDOFF_COMPACTION_MAIN_FORK": "1"}},
 			}},

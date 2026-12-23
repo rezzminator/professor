@@ -258,7 +258,7 @@ func Render(ctx context.Context, raw []byte, runtime Runtime) (string, error) {
 	}
 	l1 := identityLine(runtime, identityFacts{
 		alarm: diskAlarm(runtime, data),
-		badge: badge, data: data, effort: sessionAutoEffort(runtime, data), directory: directoryName,
+		badge: badge, data: data, effort: sessionThinkingHarder(runtime, data), directory: directoryName,
 		worktree: worktree, git: gitSegment(runtime, directory), agent: data.Agent.Name, vim: data.Vim.Mode,
 		session: data.SessionName, fleet: fleetSegment(runtime),
 	})

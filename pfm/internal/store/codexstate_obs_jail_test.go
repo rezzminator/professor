@@ -3,11 +3,15 @@
 package store
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
 // TestReadCodexThreadsRecordsForeignReadsUnderTheDBComponent: the Codex
@@ -17,12 +21,17 @@ import (
 func TestReadCodexThreadsRecordsForeignReadsUnderTheDBComponent(t *testing.T) {
 	ctx, recorder := obs.Test(t)
 	root := t.TempDir()
+	testjail.DatabaseFiles(t, root) // only a file has the change stamp a repeated read is spared by
 	buildCodexState(t, filepath.Join(root, "state_4.sqlite"), codexStateThread{
 		ID: "thread-1", RolloutPath: "/codex/sessions/rollout.jsonl", CWD: "/work", Name: "n",
 		FirstUserMessage: "PLANTED first prompt", ThreadSource: "user", CreatedAt: 100, UpdatedAt: 100,
 	})
-	if _, err := ReadCodexThreads(ctx, []string{filepath.Join(root, "state_4.sqlite")}); err != nil {
-		t.Fatal(err)
+	// Asked again before any commit, the store is not read again.
+	for range 2 {
+		threads, err := ReadCodexThreads(ctx, []string{filepath.Join(root, "state_4.sqlite")})
+		if err != nil || len(threads) != 1 || threads[0].ID != "thread-1" {
+			t.Fatalf("ReadCodexThreads() = %+v, %v; want thread-1 alone", threads, err)
+		}
 	}
 	var pragma, threads int
 	for _, record := range recorder.Records() {
@@ -48,5 +57,19 @@ func TestReadCodexThreadsRecordsForeignReadsUnderTheDBComponent(t *testing.T) {
 	}
 	if strings.Contains(recorder.Raw(), "PLANTED") {
 		t.Fatalf("store content reached the file: %s", recorder.Raw())
+	}
+
+	// A commit ends the spared read: the next answer holds it.
+	owner, err := sqlitedb.OpenReadWrite(filepath.Join(root, "state_4.sqlite"), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = owner.ExecContext(ctx, "UPDATE threads SET name='renamed' WHERE id='thread-1'")
+	if err := errors.Join(err, owner.Close()); err != nil {
+		t.Fatal(err)
+	}
+	renamed, err := ReadCodexThreads(ctx, []string{filepath.Join(root, "state_4.sqlite")})
+	if err != nil || len(renamed) != 1 || renamed[0].Name != "renamed" {
+		t.Fatalf("ReadCodexThreads() after a commit = %+v, %v; want thread-1 renamed", renamed, err)
 	}
 }

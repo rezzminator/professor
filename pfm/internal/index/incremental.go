@@ -9,6 +9,24 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
+// newestCopies keeps one file per session id, the last written: a session
+// copied into a second project directory shares one row, and parsing every copy
+// would hand that row from one to the other on each pass.
+func newestCopies(files []diskFile) []diskFile {
+	newest := make(map[string]int, len(files))
+	kept := files[:0]
+	for _, file := range files {
+		position, copied := newest[file.ID]
+		if !copied {
+			newest[file.ID] = len(kept)
+			kept = append(kept, file)
+		} else if file.MTimeNS > kept[position].MTimeNS {
+			kept[position] = file
+		}
+	}
+	return kept
+}
+
 func prioritizeClaudeFiles(
 	files []diskFile,
 	cwd string,

@@ -213,9 +213,10 @@ if [ "$rc" = 0 ]; then ok "a private run has lo up and no outside connection"; e
 # --- the heartbeat kill -----------------------------------------------------------------------------------
 # Each run's command holds until killed (hold_cmd): a run that ends at all was killed, and the door's
 # hung-only limit turns a kill that never comes into a failure.
-# The heartbeat EOF: one beat, then the caller closes the stream once the run's command holds.
+# The heartbeat EOF: one beat, then the caller closes the stream once the run's command holds; no stall limit, which
+# on a slow host would kill the run before its command holds.
 ( { printf '.\n'; shtest_wait_until "run r-eof holds its command" holding r-eof; } \
-  | bash "$SUT" run r-eof shared "$TREE" - wt -- bash -c "$(hold_cmd r-eof)" >"$T/eof.out" 2>&1; echo "${PIPESTATUS[1]}" >"$T/eof.rc" ) &
+  | PFM_FENCE_HEARTBEAT_S= bash "$SUT" run r-eof shared "$TREE" - wt -- bash -c "$(hold_cmd r-eof)" >"$T/eof.out" 2>&1; echo "${PIPESTATUS[1]}" >"$T/eof.rc" ) &
 eof_run=$!
 shtest_wait_gone "run r-eof is killed" "$eof_run" || { bad "a heartbeat EOF kill" "run r-eof was not killed: the test kills it"; bash "$SUT" kill r-eof; }
 wait "$eof_run"

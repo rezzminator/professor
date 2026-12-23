@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 
+	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -135,4 +136,27 @@ func Gather(
 		}
 	}
 	return live, nil
+}
+
+// rowsForKill shares the no-index snapshot used for explicit and self targets.
+func rowsForKill(
+	ctx context.Context,
+	database *store.Store,
+	stderr io.Writer,
+	runtime *pfmconfig.Runtime,
+) ([]compose.Row, error) {
+	request := Request{View: compose.AllView, Runtime: runtime}
+	env, err := ResolveEnv(request)
+	if err != nil {
+		return nil, fmt.Errorf("resolve env: %w", err)
+	}
+	data, err := LoadData(ctx, database)
+	if err != nil {
+		return nil, fmt.Errorf("load data: %w", err)
+	}
+	live, err := Gather(ctx, database, env, data, false, PrintWarn(stderr), stderr)
+	if err != nil {
+		return nil, fmt.Errorf("gather: %w", err)
+	}
+	return ComposeFleet(env, request.View, data, live).Rows, nil
 }

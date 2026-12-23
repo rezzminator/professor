@@ -2,9 +2,12 @@ package index
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -193,4 +196,40 @@ func firstNonEmptyCodexField(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// codexHomeRead is what one Codex home holds on disk.
+type codexHomeRead struct {
+	files        []diskFile
+	walkComplete bool
+	walkErr      error
+	threads      []store.CodexThread
+	stateErr     error
+}
+
+// readCodexHomes reads every home's rollout walk beside the rows it is compared
+// with, and its state store after them: a thread another process indexed from
+// the store alone is never a row the store seems not to hold. files is every
+// home's rollouts by path.
+func readCodexHomes(
+	ctx context.Context, database *store.Store, roots []string,
+) (homes []codexHomeRead, files []diskFile, existing []store.Rollout, err error) {
+	homes = make([]codexHomeRead, len(roots))
+	var reading sync.WaitGroup
+	for position, root := range roots {
+		home := &homes[position]
+		reading.Go(func() { home.files, home.walkComplete, home.walkErr = walkCodexRollouts(ctx, root) })
+	}
+	existing, err = database.Rollouts(ctx)
+	for position, root := range roots {
+		home := &homes[position]
+		reading.Go(func() { home.threads, home.stateErr = loadIndexedCodexThreads(ctx, root) })
+	}
+	reading.Wait()
+	for position := range homes {
+		err = cmp.Or(homes[position].walkErr, err)
+		files = append(files, homes[position].files...)
+	}
+	slices.SortFunc(files, func(left, right diskFile) int { return cmp.Compare(left.Path, right.Path) })
+	return homes, files, existing, err
 }

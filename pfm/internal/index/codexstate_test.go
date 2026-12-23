@@ -1040,13 +1040,13 @@ func defaultCodexIDs(t *testing.T, database *store.Store) []string {
 	t.Helper()
 
 	ctx := context.Background()
-	_, candidates, _, err := database.DefaultCandidates(ctx)
+	view, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatalf("DefaultCandidates() error = %v", err)
 	}
-	cached := make([]string, 0, len(candidates))
-	for i := range candidates {
-		candidate := &candidates[i]
+	cached := make([]string, 0, len(view.Rollouts))
+	for i := range view.Rollouts {
+		candidate := &view.Rollouts[i]
 		cached = append(cached, candidate.LineageRoot)
 	}
 	sort.Strings(cached)
@@ -1069,7 +1069,7 @@ func defaultCodexIDs(t *testing.T, database *store.Store) []string {
 	sort.Strings(composed)
 	if !reflect.DeepEqual(cached, composed) {
 		t.Fatalf(
-			"cached candidates %v and compose %v disagree about the default listing",
+			"cached view.Rollouts %v and compose %v disagree about the default listing",
 			cached,
 			composed,
 		)

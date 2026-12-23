@@ -1,5 +1,7 @@
 # flights:lander bench ledger
 
+The Opus lander with its checker agents, replaced by the `review` tool; kept as the ledger its successor was measured against.
+
 The bench behind [flights-lander.md](flights-lander.md): inputs, judges, prices, versions and every result.
 
 ## Contents

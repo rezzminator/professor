@@ -128,7 +128,7 @@ func TestClaudeCWDFillsRowsAPreviousParserIndexed(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.SetMeta(ctx, claudeParserVersionKey, preFirstRecordCWDParserVersion); err != nil {
+	if err := database.SetMeta(ctx, claudeParser.key, preFirstRecordCWDParserVersion); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,7 +136,7 @@ func TestClaudeCWDFillsRowsAPreviousParserIndexed(t *testing.T) {
 		t.Fatalf("upgrade Run() = %v", err)
 	}
 	if filled := mustTranscript(t, database, session); filled.CWD != "/work/app" {
-		t.Fatalf("/clear successor's CWD after upgrade = %q, want %q — claudeParserVersion must move past %q "+
+		t.Fatalf("/clear successor's CWD after upgrade = %q, want %q — claudeParser.current must move past %q "+
 			"so rows indexed before the first record's directory was read are reparsed",
 			filled.CWD, "/work/app", preFirstRecordCWDParserVersion)
 	}

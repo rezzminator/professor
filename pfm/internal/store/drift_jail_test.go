@@ -49,11 +49,12 @@ ON CONFLICT(uuid) DO UPDATE SET
 		killed[0].Engine != pfmengine.Claude || killed[0].KilledAt != 1700000000 {
 		t.Fatalf("KilledChats() after a CLI kill = %#v, want the zsh kill", killed)
 	}
-	transcripts, _, counts, err := database.DefaultCandidates(ctx)
+	view, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, transcript := range transcripts {
+	counts := view.Hidden.Counts(LiveClaims{})
+	for _, transcript := range view.Transcripts {
 		if transcript.UUID == "zsh-hid" {
 			t.Fatal("the cached first frame still lists an externally killed chat")
 		}

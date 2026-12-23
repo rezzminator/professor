@@ -84,7 +84,7 @@ func TestCodexCachedExecRolloutsReclassifyOnUpgrade(t *testing.T) {
 	if err := database.UpsertRollout(ctx, stale); err != nil {
 		t.Fatalf("UpsertRollout() error = %v", err)
 	}
-	if err := database.SetMeta(ctx, codexParserVersionKey, "4"); err != nil {
+	if err := database.SetMeta(ctx, codexParser.key, "4"); err != nil {
 		t.Fatalf("set previous parser version: %v", err)
 	}
 	if _, err := indexer.Run(ctx, Options{}); err != nil {

@@ -3,6 +3,7 @@
 package journey
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
@@ -53,8 +56,13 @@ func newChatSelected(term *harness.Terminal) {
 
 // pickerSelect steps the picker's cursor down, a row at a time, until the selected row is the one is
 // accepts, what naming it in a failure. A row is told from the next by its mark and name, the cells before
-// its first gap: its age cell ticks every second.
+// its first gap: its age cell ticks every second. The walk starts once the terminal has shown a whole
+// synchronized update: until the picker hears that the terminal keeps them, late on a loaded machine, any of
+// its frames may show half drawn, and a row read beside another frame's dossier walks past the row asked for.
 func pickerSelect(term *harness.Terminal, what string, is func(cells string) bool) {
+	term.WaitScreen("the picker drawing in synchronized updates", func(string) bool {
+		return bytes.Contains(term.Raw(), []byte(ansi.ResetModeSynchronizedOutput))
+	})
 	selected := func(screen string) string {
 		cells, _, _ := strings.Cut(selectedRow(screen), "  ")
 		return cells

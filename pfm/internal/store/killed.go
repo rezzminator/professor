@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -19,8 +18,7 @@ const (
 	busyRetryDelay = 25 * time.Millisecond
 
 	// effectiveKilled is a per-connection mirror of the shared store's killed
-	// set, so the cached
-	// first-frame queries can still express "not killed" as a join. It is
+	// set, so the store health counts can express "killed" as a join. It is
 	// refilled from the shared store on every read that consults it, which is
 	// what lets a concurrent kill show up with no sync step in between.
 	effectiveKilled = "temp.effective_killed"
@@ -202,7 +200,11 @@ func (s *Store) KilledChats(ctx context.Context) ([]Killed, error) {
 		killedAt[id] = record.KilledAt
 	}
 	ids := fleetdb.SortedIDs(killedAt)
-	engines, err := s.deriveEngines(ctx, ids)
+	derive := s.deriveEngines
+	if !s.readOnly && s.transcripts != nil {
+		derive = s.cachedEngines
+	}
+	engines, err := derive(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -324,11 +326,10 @@ func (s *Store) transcriptPromptCounts(
 	if len(unresolved) == 0 {
 		return counts, nil
 	}
-	rollouts, err := s.Rollouts(ctx)
+	lineages, _, err := s.codexLineages(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("query clear-kill Codex prompt counts: %w", err)
 	}
-	lineages, _ := ResolveCodexLineages(rollouts)
 	for index := range lineages {
 		lineage := &lineages[index]
 		if _, found := unresolved[lineage.RootID]; found {
@@ -341,89 +342,6 @@ func (s *Store) transcriptPromptCounts(
 		}
 	}
 	return counts, nil
-}
-
-// deriveEngines answers which engine owns an id from the index rather than from a
-// stored column. The shared killed table is keyed by uuid alone, so the engine
-// is read back out of whichever index table claims the id:
-// a transcript uses engine.Claude, a rollout or lineage root uses engine.Codex,
-// and an OpenCode mirror row uses engine.OpenCode. An id no table knows is an
-// orphaned kill and keeps an empty engine, which
-// compose reads as "killed whatever the engine".
-func (s *Store) deriveEngines(
-	ctx context.Context,
-	ids []string,
-) (map[string]pfmengine.ID, error) {
-	engines := make(map[string]pfmengine.ID, len(ids))
-	if len(ids) == 0 {
-		return engines, nil
-	}
-	for start := 0; start < len(ids); start += BatchSize {
-		end := min(start+BatchSize, len(ids))
-		chunk := ids[start:end]
-		if err := s.deriveEngineChunk(ctx, chunk, engines); err != nil {
-			return nil, err
-		}
-	}
-	return engines, nil
-}
-
-func (s *Store) deriveEngineChunk(
-	ctx context.Context,
-	ids []string,
-	engines map[string]pfmengine.ID,
-) (returnErr error) {
-	marks := placeholders(len(ids))
-	query := `
-SELECT uuid, ? FROM transcripts WHERE uuid IN (` + marks + `)
-UNION ALL
-SELECT id, ? FROM rollouts WHERE id IN (` + marks + `)
-UNION ALL
-SELECT DISTINCT lineage_root, ? FROM rollouts WHERE lineage_root IN (` + marks + `)
-UNION ALL
-SELECT id, ? FROM cx_names WHERE id IN (` + marks + `)
-UNION ALL
-SELECT id, ? FROM oc_sessions WHERE id IN (` + marks + `)`
-	// One bound id list per IN clause: five clauses, five copies.
-	arguments := make([]any, 0, (len(ids)+1)*5)
-	for _, id := range []pfmengine.ID{pfmengine.Claude, pfmengine.Codex, pfmengine.Codex, pfmengine.Codex, pfmengine.OpenCode} {
-		arguments = append(arguments, string(id))
-		for _, id := range ids {
-			arguments = append(arguments, id)
-		}
-	}
-
-	rows, err := s.logged().QueryContext(ctx, query, arguments...)
-	if err != nil {
-		return fmt.Errorf("derive killed chat engines: %w", err)
-	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close killed chat engine rows: %w", err))
-		}
-	}()
-	for rows.Next() {
-		var id, engine string
-		if err := rows.Scan(&id, &engine); err != nil {
-			return fmt.Errorf("scan killed chat engine: %w", err)
-		}
-		engineID, err := pfmengine.Parse(engine)
-		if err != nil {
-			return fmt.Errorf("pfm.db row %s: %w", id, err)
-		}
-		// A transcript wins a collision, whatever order the union arms come
-		// back in: SQL does not promise that order, and an id that resolved
-		// one way this run and the other way next run would flicker a chat in
-		// and out of the listing.
-		_, alreadyDerived := engines[id]
-		if engineID == pfmengine.Claude || !alreadyDerived {
-			engines[id] = engineID
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate killed chat engines: %w", err)
-	}
-	return nil
 }
 
 // scanKilled reads a row of the RETIRED local killed table, which still has the

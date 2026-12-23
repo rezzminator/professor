@@ -102,7 +102,7 @@ func Run(
 		view = compose.AllView
 	}
 	ctx := context.Background()
-	database, err := store.Open(store.WithWarningWriter(stderr))
+	database, err := store.Open(store.WithWarningWriter(stderr), store.WithRowCache())
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm ls: %v\n", err)
 		return 1

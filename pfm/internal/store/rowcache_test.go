@@ -2,11 +2,15 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
 // rowCacheReads lists the rows each select on table returned, in order: a
@@ -46,7 +50,7 @@ func transcriptStates(t *testing.T, ctx context.Context, store *Store) []string 
 // write count that went back (a file restored in place) reads it whole again,
 // and a Store opened without the cache reads whole every time.
 func TestRowCacheRereadsOnlyWrittenRows(t *testing.T) {
-	store := openTestStore(t, withRowCache())
+	store := openTestStore(t, WithRowCache())
 	ctx, recorder := obs.Test(t)
 	upsert := func(uuid, continuedIn string, size int64) {
 		t.Helper()
@@ -116,6 +120,70 @@ func TestRowCacheRereadsOnlyWrittenRows(t *testing.T) {
 		}
 		if got := rowCacheReads(recorder, "transcripts"); !reflect.DeepEqual(got, step.reads) {
 			t.Fatalf("%s: transcripts selects returned rows %q, want %q", step.name, got, step.reads)
+		}
+	}
+}
+
+// TestRowCacheReadsBesideAWriter: while another connection writes, every read
+// is the table at one commit (its two rows, always written together, agree),
+// and the first read after the last write returns it.
+func TestRowCacheReadsBesideAWriter(t *testing.T) {
+	root := t.TempDir()
+	testjail.DatabaseFiles(t, root)
+	t.Setenv(paths.EnvCacheDB, filepath.Join(root, "pfm-cache.db"))
+	t.Setenv(paths.EnvStateDB, filepath.Join(root, "shared.db"))
+	ctx := t.Context()
+	writer, reader := openFileTestStore(t), openFileTestStore(t, WithRowCache())
+	t.Cleanup(func() {
+		if err := errors.Join(writer.Close(), reader.Close()); err != nil {
+			t.Error(err)
+		}
+	})
+	const last = 40
+	write := func(size int64) error {
+		return writer.WithImmediateTx(ctx, func(tx *ImmediateTx) error {
+			for _, id := range []string{"a", "b"} {
+				if err := tx.UpsertTranscript(
+					ctx,
+					Transcript{UUID: id, Path: "/fixture/" + id, Size: size},
+				); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	if err := write(0); err != nil {
+		t.Fatal(err)
+	}
+	written := make(chan error, 1)
+	go func() {
+		for size := int64(1); size <= last; size++ {
+			if err := write(size); err != nil {
+				written <- err
+				return
+			}
+		}
+		written <- nil
+	}()
+	for done := false; !done; {
+		select {
+		case err := <-written:
+			if err != nil {
+				t.Fatal(err)
+			}
+			done = true
+		default:
+		}
+		transcripts, err := reader.Transcripts(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(transcripts) != 2 || transcripts[0].Size != transcripts[1].Size {
+			t.Fatalf("read beside the writer = %+v, want two rows of one commit", transcripts)
+		}
+		if done && transcripts[0].Size != last {
+			t.Fatalf("read after the last write = size %d, want %d", transcripts[0].Size, last)
 		}
 	}
 }

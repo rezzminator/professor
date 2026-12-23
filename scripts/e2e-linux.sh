@@ -14,7 +14,7 @@ docker run --rm \
   -e PFM_E2E_SOURCE_REPO=/workspace \
   -v "${repo_root}:/workspace:ro" \
   -w /workspace \
-  golang:1.27.1-bookworm@sha256:8d48e12ec56735e9358640898b9d9b9fcca110612ed8a5567438c0a1baa24e66 \
+  golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e \
   bash -euo pipefail -c '
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git tmux zsh python3

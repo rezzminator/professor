@@ -83,6 +83,8 @@ func Tool[In, Out any](name string, handler mcp.ToolHandlerFor[In, Out]) mcp.Too
 			if _, protocolError := err.(*jsonrpc.Error); !protocolError {
 				var errorResult mcp.CallToolResult
 				errorResult.SetError(err)
+				// go-sdk leaves an error result's structuredContent to the handler.
+				errorResult.StructuredContent = output
 				return &errorResult, output, nil
 			}
 		}

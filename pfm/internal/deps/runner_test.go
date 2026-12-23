@@ -132,8 +132,8 @@ func TestFakeRunnerInteractiveProcessCanReleaseBlockedWrite(t *testing.T) {
 		return len(input.entered) != 0 || len(writeDone) != 0, "the write neither reached the pipe nor returned"
 	})
 	select {
-	case <-writeDone:
-		t.Fatal("write completed before pipe close")
+	case writeErr := <-writeDone:
+		t.Fatalf("write completed before pipe close: %v", writeErr)
 	default:
 	}
 	if err := input.Close(); err != nil {

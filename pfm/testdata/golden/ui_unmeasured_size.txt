@@ -1,7 +1,7 @@
  ◆ pfm   no live chats   ↻ 2 resumable                                                                                                           ·           ·  
  tabs   Chats   Stats   Limits   cosmos    tab/shift+tab                                                                                                        
  Chats · 🥈 account 2 · ⚡ 1h · 2 rows · 1 hidden · 0 empty                                                                                              ·      
-find › t                                                                                                                                             2/2 visible
+find › type to find · @ to go                                                                                                                        2/2 visible
 ╭─ fleet 2 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────  ╭─ dossier ───────────────────────────
 │╭─ alpha ───────────────────────────────────────────────────────────────────────────────────────────────────────── ↻ 2     RESUMABLE   OpenCode                
 │› ↻ OC session                                               ◇                              1p     — ◖▶ open◗        1m   OC session                           

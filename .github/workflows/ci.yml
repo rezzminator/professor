@@ -93,6 +93,7 @@ jobs:
     needs: plan
     if: ${{ !contains(fromJSON(needs.plan.outputs.exclude), 'gate') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +107,7 @@ jobs:
           submodules: true
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
@@ -206,6 +207,7 @@ jobs:
     needs: plan
     if: ${{ !contains(fromJSON(needs.plan.outputs.exclude), 'macos') }}
     runs-on: macos-15
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -217,7 +219,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
@@ -245,6 +247,7 @@ jobs:
     needs: plan
     if: ${{ !contains(fromJSON(needs.plan.outputs.exclude), 'journey') }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -262,7 +265,7 @@ jobs:
 
       - name: Set up Go
         if: matrix.os == 'macos'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
@@ -320,6 +323,7 @@ jobs:
     needs: plan
     if: ${{ !contains(fromJSON(needs.plan.outputs.exclude), 'fresh-install') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -331,7 +335,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
@@ -362,6 +366,7 @@ jobs:
     needs: plan
     if: ${{ !contains(fromJSON(needs.plan.outputs.exclude), 'build') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -375,7 +380,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
@@ -397,6 +402,7 @@ jobs:
     needs: plan
     if: ${{ !contains(fromJSON(needs.plan.outputs.exclude), 'scan') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -404,7 +410,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: pfm/go.mod
           cache-dependency-path: pfm/go.sum
@@ -426,7 +432,7 @@ jobs:
         run: make check
 
       - name: Scan
-        uses: hashgraph-online/ai-plugin-scanner-action@8c2dd4f9cc381ad56496ca44aab10ce19f6bdd0f # v1.2.813
+        uses: hashgraph-online/ai-plugin-scanner-action@13283b4a4ad4b645560639cf6648f3cf3014ca61 # v1.2.829
         with:
           plugin_dir: "."
           min_score: 80
@@ -456,7 +462,7 @@ jobs:
       # two never drift apart.
       - name: Set up Node for the professor plugin
         if: ${{ !cancelled() }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -486,7 +492,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 

@@ -31,12 +31,16 @@ const ANSWERED = '1/3 ▰▱▱▱▱▱▱▱ ••••••   +4.5K  17% 1
 const refused = (cause: string) => ` ▱▱▱▱▱▱▱▱ ······   +4.5K  17% 171.9K/1.0M │ planner │ medium │ running 12m04s │ $0.46 own │ 💾5m✓3m08s ?% │ pfm ✗ ${cause} │ Map the parser › Reading lexer.go`;
 
 const homes: string[] = [];
-afterEach(async () => { await Promise.all(homes.splice(0).map((home) => rm(home, { recursive: true, force: true }))); });
+/** The real child processes started and not yet ended. */
+const children = new Set<Promise<unknown>>();
+afterEach(async () => {
+  await Promise.allSettled([...children]);
+  await Promise.all(homes.splice(0).map((home) => rm(home, { recursive: true, force: true })));
+});
 
-/** Polls `met`, each turn after pending callbacks; `ms` bounds a wait on a real child process. */
-async function until(what: string, met: () => boolean, ms = 0): Promise<void> {
-  const end = Date.now() + ms;
-  for (let turn = 0; turn < 200 || Date.now() < end; turn += 1) {
+/** Polls `met`, each turn after pending callbacks, for as long as a real child process runs and 200 turns past it. */
+async function until(what: string, met: () => boolean): Promise<void> {
+  for (let turn = 0; turn < 200; turn = children.size > 0 ? 0 : turn + 1) {
     if (met()) return;
     await new Promise((resolve) => setImmediate(resolve));
   }
@@ -282,22 +286,28 @@ describe('the agent list', () => {
     await writeFile(join(home, '.local/bin/pfm'), `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(ANSWER)}\nJSON\n`);
     await chmod(join(home, '.local/bin/pfm'), 0o755);
     // The engine's own run: the hook process's PATH, which lacks ~/.local/bin; a missing program is its ENOENT throw.
-    const run = (argv: string[]) => new Promise<Run>((resolve, reject) => {
-      execFile(argv[0]!, argv.slice(1), { env: { PATH: '/usr/bin:/bin', HOME: home } }, (error, stdout, stderr) => {
-        if (error && (error as NodeJS.ErrnoException).code === 'ENOENT') reject(new Error(`professor: $.process.run(${argv[0]}) failed: ENOENT`));
-        else resolve({ exitCode: error ? Number(error.code) : 0, stdout, stderr });
+    const run = (argv: string[]) => {
+      const child = new Promise<Run>((resolve, reject) => {
+        execFile(argv[0]!, argv.slice(1), { env: { PATH: '/usr/bin:/bin', HOME: home } }, (error, stdout, stderr) => {
+          if (error && (error as NodeJS.ErrnoException).code === 'ENOENT') reject(new Error(`professor: $.process.run(${argv[0]}) failed: ENOENT`));
+          else resolve({ exitCode: error ? Number(error.code) : 0, stdout, stderr });
+        });
       });
-    });
+      children.add(child);
+      const ended = () => { children.delete(child); };
+      void child.then(ended, ended);
+      return child;
+    };
     const eng = engine(run, home);
     eng.sleeps.length = 0;
     const drawing = eng.draw(PLANNER, ['a1'], undefined);
-    await until('the answer redraws the rows', () => eng.redraws.length === 1, 2_000);
+    await until('the answer redraws the rows', () => eng.redraws.length === 1);
     eng.sleeps[0]?.wake();
     await drawing;
     expect(plain(await eng.draw(PLANNER, ['a1'], undefined))).toBe(ANSWERED);
     eng.clock.now = NOW + 4_000;
     await eng.draw(PLANNER, ['a1'], undefined);
-    await until('the second answer redraws the rows', () => eng.redraws.length === 2, 2_000);
+    await until('the second answer redraws the rows', () => eng.redraws.length === 2);
     const pfm = `${home}/.local/bin/pfm`;
     expect(eng.doorRuns).toEqual([door('a1=claude-opus-9'), [pfm, ...door('a1=claude-opus-9').slice(1)], [pfm, ...door('a1=claude-opus-9').slice(1)]]);
     expect(await eng.rows()).toEqual([]);

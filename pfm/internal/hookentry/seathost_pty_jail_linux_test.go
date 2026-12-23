@@ -271,7 +271,9 @@ func TestSeatHostPTY(t *testing.T) {
 				if err := master.Close(); err != nil {
 					t.Fatal(err)
 				}
-				<-done
+				if waitErr := <-done; command.ProcessState == nil {
+					t.Fatalf("wait for the seat host: %v", waitErr)
+				}
 				if got := command.ProcessState.ExitCode(); got != 129 ||
 					strings.Contains(output.String(), "read retry choice") {
 					t.Fatalf(
@@ -303,7 +305,9 @@ func TestSeatHostPTY(t *testing.T) {
 				_, reloadErr := reload.RunHerdr(ctx, request, options, io.Discard)
 				// Stop the helper before reading its shared output buffer on either path.
 				cancel()
-				<-done
+				if waitErr := <-done; command.ProcessState == nil {
+					t.Fatalf("wait for the seat host: %v", waitErr)
+				}
 				current, found, readErr := db.Seat(context.Background(), "native-seat")
 				if reloadErr == nil || !strings.Contains(reloadErr.Error(), "new engine failed") ||
 					!strings.Contains(reloadErr.Error(), "missing-next-engine") {
@@ -497,7 +501,9 @@ func TestSeatHostPTY(t *testing.T) {
 				if err := master.Close(); err != nil {
 					t.Fatal(err)
 				}
-				<-done
+				if waitErr := <-done; command.ProcessState == nil {
+					t.Fatalf("wait for the seat host: %v", waitErr)
+				}
 				if command.ProcessState.ExitCode() != 129 {
 					t.Fatalf("terminal loss status=%d output=%s", command.ProcessState.ExitCode(), &output)
 				}

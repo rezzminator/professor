@@ -86,7 +86,7 @@
 #                   refresh a cache entry's mtime on use) are instead trimmed in
 #                   place on a refusal, through a throwaway container of the local
 #                   fence image (none: WARN, mark kept): regular files oldest mtime
-#                   first, none modified in the last 60 minutes, until the volume
+#                   first, none modified in the last 120 minutes, until the volume
 #                   is at most 80% of its budget; trimmed to under budget, the mark
 #                   is removed, else the WARN and the mark stay. pfm-dev-gomod is
 #                   only marked: its module files are not mtime-refreshed.
@@ -244,8 +244,11 @@ _fence_hk_local_image() { docker image ls --filter label=pfm.fence=1 --filter da
 
 # _fence_hk_trim <volume> <used MB> <budget MB> <stamp dir>: a mounted cache volume is trimmed in place
 # through a throwaway container of the local fence image (Ubuntu: GNU find and sort): regular files
-# oldest mtime first, none modified in the last 60 minutes, until the volume is at most 80% of its
-# budget. Returns 0 only when df then reports it within budget (its mark is removed and one line said);
+# oldest mtime first, none modified in the last 120 minutes, until the volume is at most 80% of its
+# budget. Go moves a used entry's mtime only once it is an hour old, so 120 minutes spares whatever a
+# build used in the last hour, and each file's mtime is read again as it is deleted: a build running
+# beside the trim keeps what it touched after the listing. A file gone meanwhile is no failure; the df
+# after judges the result. Returns 0 only when df then reports it within budget (its mark is removed and one line said);
 # any other outcome warns and returns 1, the caller keeping its mark.
 _fence_hk_trim() {
   local v="$1" used="$2" budget="$3" dir="$4" img out after target_kb=$(( $3 * 8 * 1000000 / 10 / 1024 ))
@@ -256,9 +259,9 @@ _fence_hk_trim() {
   if ! out="$(docker run --rm --network none --label pfm.fence=1 -e "TARGET_KB=$target_kb" -v "$v:/c" --entrypoint bash "$img" -c '
     cd /c || exit 1
     used=$(du -sk . | cut -f1)
-    find . -type f -mmin +60 -printf "%T@ %k %p\0" | sort -z -n | while [ "$used" -gt "$TARGET_KB" ] && IFS= read -r -d "" rec; do
-      rest="${rec#* }"; rm -f -- "${rest#* }" && used=$((used - ${rest%% *}))
-    done' 2>&1)"; then
+    find . -type f -mmin +120 -printf "%T@ %k %p\0" | sort -z -n | while [ "$used" -gt "$TARGET_KB" ] && IFS= read -r -d "" rec; do
+      rest="${rec#* }"; used=$((used - ${rest%% *})); printf "%s\0" "${rest#* }"
+    done | find -files0-from - -mmin +120 -delete || :' 2>&1)"; then
     _fence_hk_warn cache-budget "$v is $used MB > $budget MB and was kept — trim in place: $(_fence_hk_line "$out")"; return 1
   fi
   out="$(_fence_hk_df)" && after="$(_fence_hk_mb "$(awk -F'\t' -v v="$v" '$1 == v { print $2; exit }' <<<"$out")")" || after=""

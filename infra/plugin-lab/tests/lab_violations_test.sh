@@ -66,7 +66,7 @@ bash -c 'exec -a "$0" tail -f /dev/null 2>/dev/null' "$FAKES/claude --setting-so
 printf '%s\n' "$decoy" > "$RUN/claude.pid"
 "$LAB_DIR/lab" stop "$RUN" >/dev/null 2>&1
 expect_eq 'live chat on the same binary survives lab stop' "$(kill -0 "$decoy" 2>/dev/null && echo alive || echo gone)" alive
-ps -o args= -p "$decoy" | grep -qF "$FAKES/claude --setting-sources project --settings $T/live/settings.json -f /dev/null" && kill "$decoy"
+grep -qF "$FAKES/claude --setting-sources project --settings $T/live/settings.json -f /dev/null" < <(ps -o args= -p "$decoy") && kill "$decoy"
 
 # D9: a run interrupted after boot is in the ledger at its cap (its own ledger: a run id from another root's run
 # in the same second is refused in a shared one)
@@ -74,7 +74,7 @@ ILEDGER=$T/flight/interrupted.tsv
 FAKE_MODE=slow LAB_ROOT=$T/r1 "$LAB_DIR/lab" run fake/hello --plugin "$T/plugin" --auth-from "$T/live" --claude "$FAKES/claude" --ledger "$ILEDGER" >/dev/null 2>&1 & labpid=$!
 claude_booted() { compgen -G "$T/r1/*/claude.pid" >/dev/null; }
 shtest_wait_until 'the interrupted run boots its claude' claude_booted
-ps -o args= -p "$labpid" | grep -qF "run fake/hello --plugin $T/plugin" && kill -TERM "$labpid"
+grep -qF "run fake/hello --plugin $T/plugin" < <(ps -o args= -p "$labpid") && kill -TERM "$labpid"
 wait "$labpid" 2>/dev/null
 expect_eq 'interrupted run leaves one ledger row' "$(wc -l < "$ILEDGER" | tr -d ' ')" 1
 expect_eq 'interrupted run counts at its cap' "$(awk -F '\t' '{ print $6, $7, $8 }' "$ILEDGER")" 'RUNNING ? 0.25'

@@ -6,7 +6,7 @@
 # a real Google Chrome and a display) and `pfm-dev` (build, test, e2e). pfm-dev
 # is the LAST stage, so an untargeted `docker build` of this file still
 # produces pfm-dev, never the Chrome image.
-FROM ubuntu:24.04@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3 AS pfm-base
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS pfm-base
 # A network that blocks archive.ubuntu.com names its mirror in PFM_APT_MIRROR (an
 # Ubuntu archive URL such as https://mirror.example/ubuntu); every Ubuntu archive
 # and security URI in the apt sources (deb822 ubuntu.sources on 24.04, a legacy
@@ -47,7 +47,7 @@ RUN if [ -n "$PFM_EXTRA_CA_PEM_B64" ]; then \
 ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt \
     SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 # Go pinned to pfm/go.mod — bump both together or the fence tests a different compiler.
-ARG GO_VERSION=1.27.1
+ARG GO_VERSION=1.27.5
 ARG TARGETARCH
 RUN case "${TARGETARCH}" in amd64|arm64) ;; *) echo "unsupported build architecture: ${TARGETARCH}" >&2; exit 1 ;; esac \
  && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz" | tar -C /usr/local -xz

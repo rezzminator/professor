@@ -10,7 +10,7 @@ The workflows every plugin repository carries under its own `.github/workflows/`
 
 ## Fixed in every plugin
 
-- `ci.yml`: its `pull_request` trigger into `main` (`opened, synchronize, reopened`), the per-pull-request `concurrency`, `check` as a `fail-fast: false` matrix over `ubuntu-latest` and `macos-15` running `make check`, `release` running `make release` once, and the `ci` job verbatim.
+- `ci.yml`: its `pull_request` trigger into `main` (`opened, synchronize, reopened`), the per-pull-request `concurrency`, `check` as a `fail-fast: false` matrix over `ubuntu-latest` and `macos-15` running `make check`, `release` running `make release` once, `timeout-minutes` on every job that runs tests (the tests carry no limit of their own), and the `ci` job verbatim.
 - `publish.yml`: its `pull_request` `closed` trigger into `main`, `publish` gated on the merge, checking out the merge commit, failing when the tag exists or its lookup fails, and creating the release `--target` that commit with notes from the version's `CHANGELOG.md` section.
 - `check.yml`: `workflow_dispatch` alone, `concurrency` per ref, and the plugin's own `ci.yml` `check` job verbatim except its leak-terms env, which reads `secrets.LEAK_TERMS` on every run, and steps that need a pull request's context (an engine-sync style base-sha compare drops its `if:` and base ref; a fork-only step is dropped).
 

@@ -1,5 +1,7 @@
 # flights:reviewer bench ledger
 
+The Opus reviewer with its checker agents, replaced by the `review` tool; kept as the ledger its successor was measured against.
+
 The bench behind [reviewer.md](reviewer.md): inputs, the metric, judges, prices, versions and every run.
 
 ## Contents

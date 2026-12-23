@@ -41,14 +41,13 @@ Each row names its transcript `path:line`.
 
 | Check | Finding |
 | --- | --- |
-| Tier fit | a foreman tier above or below the work's difficulty; a lander spawn off its inventory PLAN — a child added, dropped or re-cut |
+| Tier fit | a foreman tier above or below the work's difficulty |
 | Re-reads | a file read again by an agent after a tracer answer covering it reached that agent |
 | Store hits | tracer questions answered fresh from the store, and questions walked again with unchanged files |
 | Full suites outside the lander | any full suite or gate run by a foreman |
 | Gate repeats | a lander full gate run again with no red gate between, or a red gate's fix checked by rerunning the gate |
 | Idle gaps | a gap over 5 minutes, with who waited on what |
-| Reading rounds | a foreman's requests before its first edit, past the third; a read-only request of its that carries one command |
-| Unprobed returns | a foreman return whose `PROBES` line carries no printed result over a change that runs code |
+| Reading rounds | a foreman that opened files itself before `scout` answered, called `scout` with `show` more than once for one group of work, or read in single-command requests |
 | Silent agents | agents that wrote nothing, ranked by input tokens |
 
 ## The report

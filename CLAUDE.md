@@ -20,7 +20,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - fleet prompt: the main chat's system layer per engine, tracked at `pfm/harness-prompts/generated/{engine}.md`; sub-agents never receive it, so the dispatch law lives under § Rules here · generated from `pfm/harness-prompts/` by `pfm install`
 - host assets: the files `pfm install` stages onto the host, owned here alone · `pfm/internal/installer/assets/`
 - harvester: the standalone web and document harvester, over a pinned Python conversion sidecar · `plugins/harvester/`
-- flights: the foreman tiers and the lander that build and land work, the tracer with its tracetree kit and caller manual, the reviewers, `/flights:doctor`, their meter, its coding, testing and life-cycle rules, linked as `~/.claude/rules/flights-{x}.md`, shipped by the flights plugin · `plugins/flights/plugins/flights/{agents,commands,skills,rules,rule_links}/` · design `docs/design/flights/`
+- flights: the foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, the tracer, its tracetree kit and manual, the reviewer, the meter `/flights:doctor`, coding, testing and life-cycle rules linked as `~/.claude/rules/flights-{x}.md` · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules,rule_links}/` · design `docs/design/flights/`
 - laws: the `/law:{x}` command family, the rule set every prompt and orientation-file edit but a `pcm` line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
 - fence: the shared `pfm-dev` container, own namespaces, HOME and `/tmp` per call, and the `pfm-sim` browser target · `infra/fence/` · design `docs/dev/isolated-dev-foundation.md`
 - install record: this repo's own pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`
@@ -129,7 +129,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 ## Process
 
 - Commit only code whose tests pass.
-- Code builds and tests run in the fence through `.claude/scripts/dev.sh iso`; the full gate is the lander's on a flight, the main chat's on small work.
+- Code builds and tests run in the fence through `.claude/scripts/dev.sh iso`; the full gate is the landing agent's on a flight, the main chat's on small work.
 - Fence runs leave the host's `~/.local/bin` and the real `$HOME` untouched; a live config change the user orders is edited in place.
 - Before hand-setting a host flag, a user-ordered one too: would a fresh `pfm install` break or block without it? Yes → a pfm default in `pfm/internal/claudelaunch/defaults.json`, `templates/global/codex/config.toml` or `pfm.config.json`'s `herdr` section, mirrored in `example.pfm.config.json`, routed by install or launch, test-held; no → the user's config — a live-file edit is lost on the next machine.
 - Template, doc, prompt and config-file changes are non-code work, placed by the flights life-cycle rule.

@@ -27,7 +27,7 @@ You are the Professor Change Manager. The brief carries an owner ruling, a chang
 - `.claude/skills/*/SKILL.md`: reusable skills
 - `.claude/rules/*.md`: project rules; machine-global rules live in `~/.claude/rules/`, symlinked to `{clone}` by `pfm install`
 - `.claude/scripts/*.{sh,mjs}`: the project's scripts (`ls`), `worktree.sh` and `alloc-ports.sh` where it has them
-- the engine-sync plugin's hooks (`hook claude mark|stop|start`): registered by the plugin's own `hooks.json`, no file under `.claude/scripts/`
+- the engine-sync plugin's hooks (`hook claude mark|stop|start|rules`): registered by the plugin's own `hooks.json`, no file under `.claude/scripts/`
 - `{project}/.claude/agents/*.md`, `{project}/CLAUDE.md`: child project agents and conventions. A `{project}` held as a git submodule lands its commits in the child repo; the root repo pins a pointer (gitter-owned).
 - `docs/commands/{cmd}/references/`: command-owned reference docs (`$CDOCS/$CMD/$REFS/`); where the project has them, `docs/_index.md` is the hub of its reference clusters and `docs/facts/` its user-ruled system facts
 

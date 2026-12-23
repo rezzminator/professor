@@ -4,6 +4,7 @@ package journey
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -63,11 +64,51 @@ func install(c *harness.Ctx, s State) State {
 	if len(rows) != len(want) || !strings.HasPrefix(rows[0], want[0]) || !strings.HasPrefix(rows[1], want[1]) {
 		c.Failf("pfm doctor (exit %d) FAIL rows = %q, want exactly the two prefixed %q", doctor.Code, rows, want)
 	}
+	ruleHooksTrusted(c, s)
 	themeOn(c, term)
 	if got := services(c); got != installedServices {
 		c.Failf("pfm's services after the install and the theme on:\n%s\nwant:\n%s", got, installedServices)
 	}
 	return s
+}
+
+// ruleHooksTrusted: the four rule-delivery entries the real engine-sync wrote into Codex's hooks.json are
+// each in pfm's trust receipt, so pfm expects engine-sync's command text byte for byte.
+func ruleHooksTrusted(c *harness.Ctx, s State) {
+	codex := filepath.Join(s.Home, ".codex")
+	var document struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ Command string }
+		}
+	}
+	var receipt map[string]string
+	for name, into := range map[string]any{"hooks.json": &document, ".professor-hook-trust.json": &receipt} {
+		if err := json.Unmarshal([]byte(read(c, "cat", filepath.Join(codex, name))), into); err != nil {
+			c.Failf("decode %s: %v", filepath.Join(codex, name), err)
+		}
+	}
+	for event, key := range map[string]string{
+		"SessionStart": "session_start", "PreToolUse": "pre_tool_use",
+		"PostToolUse": "post_tool_use", "PostCompact": "post_compact",
+	} {
+		var places []string
+		for group, entry := range document.Hooks[event] {
+			for index, hook := range entry.Hooks {
+				if strings.Contains(hook.Command, " hook codex rules ") {
+					places = append(places, fmt.Sprintf("/hooks.json:%s:%d:%d", key, group, index))
+				}
+			}
+		}
+		trusted := 0
+		for recorded := range receipt {
+			if len(places) == 1 && strings.HasSuffix(recorded, places[0]) {
+				trusted++
+			}
+		}
+		if trusted != 1 {
+			c.Failf("Codex %s rule hook at %q: %d trust receipt rows of %v, want one", event, places, trusted, receipt)
+		}
+	}
 }
 
 // themeOn: the owner turns pfm's theme sync on (`pfm theme on`), the step that links pfm's Herdr plugin,

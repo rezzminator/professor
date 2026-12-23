@@ -168,7 +168,7 @@ Run on the draft before returning, each printing the three-state line of `/desig
 
 ## Output and hand-off
 
-The draft tree goes to `/tmp/{project}/ui-runbook/`, `{project}` the target repository's directory name minus any leading dot: `skills/ui-design-runbook/SKILL.md`, `skills/ui-design-runbook/references/*.md`, `rules/ui-tokens.md`. Nothing in the project is edited. The reply, in order:
+The draft tree goes to `$HOME/.local/state/pfm/designs/{project}/ui-runbook/`, `{project}` the target repository's directory name minus any leading dot: `skills/ui-design-runbook/SKILL.md`, `skills/ui-design-runbook/references/*.md`, `rules/ui-tokens.md`. Nothing in the project is edited. The reply, in order:
 
 1. The draft path.
 2. The install list: `skills/ui-design-runbook/` → `<repo>/.claude/skills/ui-design-runbook/`, `rules/ui-tokens.md` → `<repo>/.claude/rules/ui-tokens.md`, its pointer line → the orientation file.

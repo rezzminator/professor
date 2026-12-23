@@ -21,7 +21,7 @@ import (
 const reloadSignalBy = "pfm install"
 
 // signalPluginReload writes the reload signal when this pass refreshed a plugin
-// copy or updated a plugin from its marketplace. A failed write is a warning
+// copy, updated a plugin from its marketplace or replaced a retired one. A failed write is a warning
 // naming the manual reload: the new files are in place and every new chat runs them.
 func (installer *engine) signalPluginReload(refreshed []string) {
 	if len(refreshed) == 0 {

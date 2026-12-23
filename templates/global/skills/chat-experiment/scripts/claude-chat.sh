@@ -175,7 +175,8 @@ cmd_say() {
   sed -n "${stop_at}p" "$dir/marks.jsonl" | sed -n 's/.*"transcript_path": *"\([^"]*\)".*/\1/p'
 }
 
-# Processes whose command line holds the run dir, minus this script's own ancestors and process group.
+# Processes whose command line holds the run dir, minus this script's own ancestors and process group. The dir counts
+# only at the line's end or before a character that ends its last name, so a sibling run-2 or runs/ is no holder.
 holders() {
   local snap anc=" " p=$$
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do
@@ -184,7 +185,15 @@ holders() {
   done
   snap=$(ps -axo pid=,pgid=,command=)
   D="$dir" ANC="$anc" PG="$(ps -o pgid= -p $$ | tr -d ' ')" awk '
-    index($0, ENVIRON["D"]) && index(ENVIRON["ANC"], " " $1 " ") == 0 && $2 != ENVIRON["PG"] { print }' <<<"$snap"
+    function holds(s, d,   i, c) {
+      while ((i = index(s, d)) > 0) {
+        c = substr(s, i + length(d), 1)
+        if (c == "" || index("/ \t\"\047:,;=)", c)) return 1
+        s = substr(s, i + 1)
+      }
+      return 0
+    }
+    holds($0, ENVIRON["D"]) && index(ENVIRON["ANC"], " " $1 " ") == 0 && $2 != ENVIRON["PG"] { print }' <<<"$snap"
 }
 
 cmd_stop() {

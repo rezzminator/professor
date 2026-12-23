@@ -257,9 +257,6 @@
   "hookBinaries": [],
   "hookShimHints": [],
   "claudePlugins": {
-    "auto-effort": [
-      "auto-effort-control@professor"
-    ],
     "cache-live-control": [
       "cache-keepwarm@professor"
     ],
@@ -269,6 +266,10 @@
     "professor": [
       "tool-visibility-controller@professor",
       "rule-control@professor"
+    ],
+    "thinking-harder": [
+      "auto-effort@professor",
+      "auto-effort-control@professor"
     ],
     "(none)": [
       "buddy@professor",

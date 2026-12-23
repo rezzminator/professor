@@ -34,10 +34,10 @@ func writeReleaseMarketplace(t *testing.T, home, configDir, version string, list
 func TestEnsureClaudePluginsUpdatesReleasedPlugins(t *testing.T) {
 	const (
 		refresh     = "plugin marketplace update professor"
-		userUpdate  = "plugin update auto-effort@professor --scope user -y"
-		scopeUpdate = "plugin update auto-effort@professor --scope project -y"
+		userUpdate  = "plugin update thinking-harder@professor --scope user -y"
+		scopeUpdate = "plugin update thinking-harder@professor --scope project -y"
 		gitSource   = `{"source":"git-subdir","url":"https://example.invalid/x.git","path":"p"}`
-		pathSource  = `"./plugins/auto-effort"`
+		pathSource  = `"./plugins/thinking-harder"`
 	)
 	for _, test := range []struct {
 		name, source, listing string
@@ -61,7 +61,7 @@ func TestEnsureClaudePluginsUpdatesReleasedPlugins(t *testing.T) {
 			name: "current", source: pathSource, listing: "1.0.0",
 			wantCalls:    []string{refresh},
 			wantVersions: []string{"1.0.0", "1.0.0"},
-			wantLines:    []string{"  ok      claude plugin auto-effort@professor installed and enabled in "},
+			wantLines:    []string{"  ok      claude plugin thinking-harder@professor installed and enabled in "},
 		},
 		{
 			name: "unreadable version that moves", source: gitSource, listing: "2.0.0",
@@ -91,7 +91,7 @@ func TestEnsureClaudePluginsUpdatesReleasedPlugins(t *testing.T) {
 			name: "a failing update", source: pathSource, listing: "2.0.0", failing: userUpdate,
 			wantCalls:    []string{refresh, userUpdate, scopeUpdate},
 			wantVersions: []string{"1.0.0", "2.0.0"},
-			wantLines:    []string{"  FAIL    claude plugin auto-effort@professor in "},
+			wantLines:    []string{"  FAIL    claude plugin thinking-harder@professor in "},
 			wantChanged:  3,
 			wantError:    userUpdate + `: exit 1 stderr="offline" — ` + ClaudePluginRepair,
 		},
@@ -104,13 +104,13 @@ func TestEnsureClaudePluginsUpdatesReleasedPlugins(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			home, binary, first, second := pluginFixture(t)
 			project := t.TempDir()
-			const id, unmanaged = "auto-effort@professor", "stranger@professor"
+			const id, unmanaged = "thinking-harder@professor", "stranger@professor"
 			writeFixture(t, filepath.Join(first, "settings.json"),
 				`{"enabledPlugins":{"`+id+`":true,"`+unmanaged+`":true,"off@professor":false}}`)
 			old := cacheFixtureEntry{scope: "user", version: "1.0.0"}
 			writeCacheRecord(t, first, id, old,
 				cacheFixtureEntry{scope: "project", projectPath: project, version: "1.0.0"})
-			writeReleaseMarketplace(t, home, first, test.listing, map[string]string{"auto-effort": test.source})
+			writeReleaseMarketplace(t, home, first, test.listing, map[string]string{"thinking-harder": test.source})
 			runner := &pluginRunner{}
 			if test.failing != "" {
 				runner.fail = map[string]string{first + " " + test.failing: "offline"}
@@ -127,7 +127,7 @@ func TestEnsureClaudePluginsUpdatesReleasedPlugins(t *testing.T) {
 				binary += "-absent"
 			}
 			inst := pluginEngine(home, binary, first, second, runner, &out, !test.preview)
-			inst.options.ClaudePlugins = bareList("auto-effort")
+			inst.options.ClaudePlugins = bareList("thinking-harder")
 			err := inst.ensureClaudePlugins(context.Background())
 			if (test.wantError == "") != (err == nil) ||
 				err != nil && !strings.Contains(err.Error(), test.wantError) {
@@ -156,16 +156,16 @@ func TestEnsureClaudePluginsUpdatesReleasedPlugins(t *testing.T) {
 func TestEnsureClaudePluginsUpdateFailureLeavesTheRestRunning(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	writeFixture(t, filepath.Join(first, "settings.json"),
-		`{"enabledPlugins":{"auto-effort@professor":true,"god-speed@professor":true}}`)
-	writeInstalledPlugins(t, first, "auto-effort@professor", "god-speed@professor")
+		`{"enabledPlugins":{"thinking-harder@professor":true,"god-speed@professor":true}}`)
+	writeInstalledPlugins(t, first, "thinking-harder@professor", "god-speed@professor")
 	writeReleaseMarketplace(t, home, first, "9.0.0", map[string]string{
-		"auto-effort": `{"source":"url"}`, "god-speed": `{"source":"url"}`,
+		"thinking-harder": `{"source":"url"}`, "god-speed": `{"source":"url"}`,
 	})
-	failing := "plugin update auto-effort@professor --scope user -y"
+	failing := "plugin update thinking-harder@professor --scope user -y"
 	runner := &pluginRunner{fail: map[string]string{first + " " + failing: "timed out"}}
 	var out bytes.Buffer
 	inst := pluginEngine(home, binary, first, second, runner, &out, true)
-	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: "auto-effort"}, {ID: "god-speed"}}
+	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: "thinking-harder"}, {ID: "god-speed"}}
 	err := inst.ensureClaudePlugins(context.Background())
 	want := []string{
 		"plugin marketplace update professor", failing, "plugin update god-speed@professor --scope user -y",
@@ -184,7 +184,7 @@ func TestEnsureClaudePluginsUpdateFailureLeavesTheRestRunning(t *testing.T) {
 func TestEnsureClaudePluginsAcceptsNoChangedCommandForAThirdParty(t *testing.T) {
 	const (
 		third = "plugin update tool@elsewhere --scope user"
-		own   = "plugin update auto-effort@professor --scope user -y"
+		own   = "plugin update thinking-harder@professor --scope user -y"
 	)
 	for _, test := range []struct {
 		name, failing string
@@ -196,8 +196,8 @@ func TestEnsureClaudePluginsAcceptsNoChangedCommandForAThirdParty(t *testing.T) 
 		t.Run(test.name, func(t *testing.T) {
 			home, binary, first, second := pluginFixture(t)
 			writeFixture(t, filepath.Join(first, "settings.json"),
-				`{"enabledPlugins":{"tool@elsewhere":true,"auto-effort@professor":true}}`)
-			writeInstalledPlugins(t, first, "tool@elsewhere", "auto-effort@professor")
+				`{"enabledPlugins":{"tool@elsewhere":true,"thinking-harder@professor":true}}`)
+			writeInstalledPlugins(t, first, "tool@elsewhere", "thinking-harder@professor")
 			writeFixture(t, filepath.Join(first, "plugins", "known_marketplaces.json"),
 				`{"professor":{"source":{"source":"github","repo":"rezzminator/professor"}},"elsewhere":{}}`)
 			runner := &pluginRunner{}
@@ -206,7 +206,7 @@ func TestEnsureClaudePluginsAcceptsNoChangedCommandForAThirdParty(t *testing.T) 
 			}
 			var out bytes.Buffer
 			inst := pluginEngine(home, binary, first, second, runner, &out, true)
-			inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: "tool@elsewhere"}, {ID: "auto-effort"}}
+			inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: "tool@elsewhere"}, {ID: "thinking-harder"}}
 			err := inst.ensureClaudePlugins(context.Background())
 			want := []string{
 				"plugin marketplace update elsewhere", third, "plugin marketplace update professor", own,

@@ -4,7 +4,7 @@ description: "RR-ONLY searches and fetches the web — rr, rr-pro or rr-pro-max 
 visibility:
   visible-to:
     include: [rr, rr-pro, rr-pro-max]
-tools: WebSearch, WebFetch, Write, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_literature, mcp__plugin_harvester_harvester__search_web
+tools: WebSearch, WebFetch, Write, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_literature, mcp__plugin_harvester_harvester__search_web, mcp__thinking-harder__effort_ask
 model: haiku
 effort: medium
 ---

@@ -18,9 +18,9 @@
 	url = https://github.com/rezzminator/handoff-compaction.git
 	branch = develop
 	ignore = dirty
-[submodule "auto-effort"]
-	path = plugins/auto-effort
-	url = https://github.com/rezzminator/auto-effort.git
+[submodule "thinking-harder"]
+	path = plugins/thinking-harder
+	url = https://github.com/rezzminator/thinking-harder.git
 	branch = develop
 	ignore = dirty
 [submodule "gpt-gateway"]

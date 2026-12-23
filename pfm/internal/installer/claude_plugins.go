@@ -323,8 +323,9 @@ type claudePluginRun struct {
 	retiredPlugins map[string][]string
 	// refreshed is each marketplace this pass refreshed, with the refresh's failure.
 	refreshed map[string]error
-	// copiesRefreshed names each plugin whose local copy this pass refreshed, or
-	// that it updated from its marketplace.
+	// copiesRefreshed names each plugin whose local copy this pass refreshed,
+	// that it updated from its marketplace, or that it installed in place of a
+	// retired one.
 	copiesRefreshed []string
 	// installed: the target in hand got past its install or update step, whatever
 	// one of its scopes or settings edits failed at.
@@ -440,6 +441,14 @@ func (installer *engine) ensureClaudePluginTarget(
 			fail(err)
 			return
 		}
+		replaces := slices.ContainsFunc(
+			run.retiredPlugins[target.Name],
+			func(id string) bool { return installer.retiredPluginIDs[id] },
+		)
+		if replaces && !slices.Contains(run.copiesRefreshed, target.Name) {
+			// It replaces a plugin open chats still run.
+			run.copiesRefreshed = append(run.copiesRefreshed, target.Name)
+		}
 		if installed && !target.Own {
 			// The install enables a recorded copy as it is.
 			if err := installer.updateReleasedClaudePlugin(ctx, run, target); err != nil {
@@ -468,19 +477,7 @@ func (installer *engine) ensureClaudePluginTarget(
 		// that is touched, and no other id is its twin to retire.
 		return
 	}
-	// settle runs one planned settings.json edit, reporting whether the next may follow.
-	settle := func(message string, edit func() error, err error) bool {
-		if err == nil && message != "" {
-			err = installer.change(message, edit)
-		}
-		if err != nil {
-			fail(err)
-		}
-		return err == nil
-	}
-	if settle(planInstallOnlyDisable(run.settingsPath, target)) {
-		settle(planRetiredPluginDisable(run.settingsPath, target, run.retiredPlugins[target.Name]))
-	}
+	installer.settleClaudePluginSettings(run, target, fail)
 }
 
 // refreshClaudePluginMarketplace runs `claude plugin marketplace update

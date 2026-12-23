@@ -84,7 +84,7 @@ func TestPathListKeysLoadValidateAndRoundTrip(t *testing.T) {
 func TestDoctorIgnorePluginsLoadsValidatesAndRoundTrips(t *testing.T) {
 	const bad = "doctor.ignorePlugins[0] must be a plugin name, unpadded and without @marketplace"
 	for _, test := range []struct{ name, names, err string }{
-		{"valid", `"callmeter","auto-effort"`, ""},
+		{"valid", `"callmeter","thinking-harder"`, ""},
 		{"empty", `""`, bad},
 		{"padded", `" callmeter"`, bad},
 		{"qualified", `"callmeter@professor"`, bad},
@@ -98,7 +98,7 @@ func TestDoctorIgnorePluginsLoadsValidatesAndRoundTrips(t *testing.T) {
 				}
 				return
 			}
-			want := []string{"callmeter", "auto-effort"}
+			want := []string{"callmeter", "thinking-harder"}
 			if err != nil || !slices.Equal(got.Doctor.IgnorePlugins, want) ||
 				got.Source(keyDoctorIgnorePlugins) != SourceFile {
 				t.Fatalf("Load = %q from %q, %v", got.Doctor.IgnorePlugins, got.Source(keyDoctorIgnorePlugins), err)

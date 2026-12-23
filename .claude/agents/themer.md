@@ -1,7 +1,7 @@
 ---
 name: themer
 description: 'Owns pfm profiles, file to pixel — "make a new pfm theme", restyle a profile or one surface, a colour or glyph rendering wrong on screen, pfm''s theme engine code. Pass the ask, the profile, what is seen, a .worktrees/{flight}/ worktree for Go. Returns DONE, PARTIAL, QUESTION or BLOCKED, files, check rows, screen evidence. Not for switching → `pfm theme use`.'
-tools: Read, Write, Edit, Bash, Glob, Grep, Agent, SendMessage, Skill, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
+tools: Read, Write, Edit, Bash, Glob, Grep, Agent, SendMessage, Skill, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 model: opus
 effort: high
 ---

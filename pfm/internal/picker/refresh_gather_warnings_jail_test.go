@@ -69,18 +69,16 @@ func TestInteractiveRefreshBuffersGatherWarningsUntilFlushed(t *testing.T) {
 	}
 	root := jailTest(t)
 	tmuxDir := filepath.Join(root, "tmux")
-	const socketName = "cc-failing-1-2-3"
-	// A socket with no server behind it is swept in SILENCE, so it cannot be the
-	// warning this test buffers. Something answers on this one, and tmux fails
-	// for a reason worth reading — the anomaly class buffering exists for.
-	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	const socketName = "cc-dead-1-2-3"
+	// Something listens, or the probe reads the socket as dead without asking tmux.
 	listener, err := net.Listen("unix", filepath.Join(tmuxDir, socketName))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
+	// A socket with no server behind it is swept in SILENCE now, so it can no
+	// longer be the warning this test buffers. Stand in a tmux that fails for a
+	// reason worth reading instead — the anomaly class buffering exists for.
 	stubFailingTmux(t, root)
 
 	database, err := store.Open()

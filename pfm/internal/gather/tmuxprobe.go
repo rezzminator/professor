@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -123,17 +122,6 @@ func serverEmpty(err error) bool {
 	return ok && strings.Contains(string(stderr), "no current target")
 }
 
-// withStderr carries the reason tmux wrote to stderr into the error text,
-// which an ExitError alone renders as a bare "exit status 1".
-func withStderr(err error) error {
-	if stderr, ok := pfmtmux.ExitStderr(err); ok {
-		if reason := strings.TrimSpace(string(stderr)); reason != "" {
-			return fmt.Errorf("%w: %s", err, reason)
-		}
-	}
-	return err
-}
-
 // TmuxProbe invokes a tmux binary on the sockets of one socket directory:
 // TmuxDir (paths.Values.TmuxDir, PFM_TMUX_DIR honoured), else the directory
 // tmux derives from TmuxTmpDir.
@@ -162,10 +150,12 @@ func (tmux TmuxProbe) probeCommand(ctx context.Context, socket string, arguments
 	return pfmtmux.ExecWithin(ctx, ProbeTimeout, tmux.Binary, tmux.socketPath(socket), arguments...)
 }
 
-// ListPanes performs one list-panes -a call for socket, and none on a leftover
-// socket file, whose refused connect() already says the server is gone.
+// ListPanes performs one list-panes -a call for socket. A socket nothing
+// listens on is ErrServerGone from the kernel's own refusal, tmux installed or
+// not: the server's absence was looked at, never inferred from a tmux that
+// could not run.
 func (tmux TmuxProbe) ListPanes(ctx context.Context, socket string) ([]ProbePane, error) {
-	if errors.Is(pfmtmux.Accepts(tmux.socketPath(socket)), syscall.ECONNREFUSED) {
+	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
 		return nil, fmt.Errorf("%w: %s", ErrServerGone, socket)
 	}
 	probeCtx, cancel := ProbeContext(ctx)

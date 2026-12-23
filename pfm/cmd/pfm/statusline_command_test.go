@@ -522,14 +522,14 @@ func TestStatuslineWarningsReachTheActivityLog(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, ".cc", "1"))
 	t.Setenv("PFM_TMUX_DIR", filepath.Join(root, "tmux"))
 	t.Setenv("PFM_SID_DIR", filepath.Join(root, "sid"))
-	stateDir := filepath.Join(root, "auto-effort")
+	stateDir := filepath.Join(root, "thinking-harder")
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(stateDir, "state.sess-w.json"), []byte("not json\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AUTO_EFFORT_STATE_FILE", filepath.Join(stateDir, "state.json"))
+	t.Setenv("THINKING_HARDER_STATE_FILE", filepath.Join(stateDir, "state.json"))
 	// No worker in this test: the front renders inline, through the runtime the
 	// detached worker renders with, whose stderr nobody reads.
 	original := statuslinePacedSpawn
@@ -562,7 +562,7 @@ func TestStatuslineWarningsReachTheActivityLog(t *testing.T) {
 	if got, want := fmt.Sprintf(
 		"%q",
 		causes,
-	), "[\"pfm statusline: paced render (rendering inline): spawn paced worker {hash}: no worker in this test\" \"statusline: auto-effort state {root}/auto-effort/state.sess-w.json (effort shows ERR): parse \\\"not json\\\": invalid character 'o' in literal null (expecting 'u')\"]"; got != want {
+	), "[\"pfm statusline: paced render (rendering inline): spawn paced worker {hash}: no worker in this test\" \"statusline: thinking-harder state {root}/thinking-harder/state.sess-w.json (effort shows ERR): parse \\\"not json\\\": invalid character 'o' in literal null (expecting 'u')\"]"; got != want {
 		t.Fatalf("statusline.warn causes = %q, want %q", got, want)
 	}
 }

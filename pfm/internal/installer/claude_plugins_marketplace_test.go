@@ -196,7 +196,7 @@ func bareList(names ...string) []pfmconfig.ClaudePlugin {
 // build with no clone are untouched; a list that cannot be read is an error
 // beside the unchanged build, never an empty list.
 func TestClaudePluginBuildWithMarketplacePlugins(t *testing.T) {
-	names := []string{"handoff-compaction", "engine-sync", "callmeter", "auto-effort", "example-plugin"}
+	names := []string{"handoff-compaction", "engine-sync", "callmeter", "thinking-harder", "example-plugin"}
 	clone := writeMarketplaceClone(t, names, nil)
 	manifest := func(t *testing.T, content string) string {
 		dir := t.TempDir()
@@ -221,7 +221,7 @@ func TestClaudePluginBuildWithMarketplacePlugins(t *testing.T) {
 			}}
 		}, []pfmconfig.ClaudePlugin{
 			{ID: "handoff-compaction"}, {ID: "engine-sync@professor"}, {ID: "typesafe@typesafe-ai"},
-		}, []string{"callmeter", "auto-effort", "example-plugin"}, ""},
+		}, []string{"callmeter", "thinking-harder", "example-plugin"}, ""},
 		{"a plugin the clone's retired lists retire is not planned", func(t *testing.T) ClaudePluginBuild {
 			shim := writeMarketplaceClone(t, []string{"handoff-compaction", "forward-compaction", "callmeter"}, nil)
 			writeFixture(t, filepath.Join(shim, filepath.FromSlash(retired.FileRel)),
@@ -377,7 +377,7 @@ func simulateClaude(t *testing.T, runner *pluginRunner) {
 // professor marketplace registered from GitHub is re-pointed at the copies,
 // never removed, and every option value stays.
 func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
-	names := []string{"handoff-compaction", "engine-sync", "callmeter", "auto-effort"}
+	names := []string{"handoff-compaction", "engine-sync", "callmeter", "thinking-harder"}
 	defaultNames := make([]string, 0, len(pfmconfig.DefaultClaudePlugins())+1)
 	for _, plugin := range pfmconfig.DefaultClaudePlugins() {
 		defaultNames = append(defaultNames, plugin.ID)
@@ -396,14 +396,14 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 				return []string{
 					"plugin marketplace add " + marketplace,
 					"plugin marketplace add " + marketplace, "plugin install engine-sync@professor -y",
-					"plugin marketplace add " + marketplace, "plugin install auto-effort@professor -y",
+					"plugin marketplace add " + marketplace, "plugin install thinking-harder@professor -y",
 				}
 			},
 			map[string]any{
 				"handoff-compaction@professor": true,
 				"engine-sync@professor":        true,
 				"callmeter@professor":          false,
-				"auto-effort@professor":        false,
+				"thinking-harder@professor":    false,
 			},
 		},
 		{
@@ -421,7 +421,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 			map[string]any{
 				"cache-live-control@professor": true,
 				"handoff-compaction@professor": true,
-				"auto-effort@professor":        true,
+				"thinking-harder@professor":    true,
 				"god-speed@professor":          true,
 				"engine-sync@professor":        true,
 				"flights@professor":            true,
@@ -463,7 +463,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 				t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
 			}
 			if test.preview {
-				for _, name := range []string{"engine-sync", "auto-effort"} {
+				for _, name := range []string{"engine-sync", "thinking-harder"} {
 					want := "  change  disable " + name + "@professor in "
 					if !strings.Contains(out.String(), want) {
 						t.Fatalf("preview lacks %q:\n%s", want, out.String())
@@ -513,8 +513,8 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 			if test.names == nil {
 				lines = append(
 					lines,
-					"  change  disable auto-effort@professor in "+filepath.Join(first, "settings.json")+
-						": claude.plugins does not list auto-effort\n",
+					"  change  disable thinking-harder@professor in "+filepath.Join(first, "settings.json")+
+						": claude.plugins does not list thinking-harder\n",
 				)
 			}
 			for _, line := range lines {
@@ -688,7 +688,7 @@ func TestEnsureClaudePluginsFromCheckoutUnlistedPluginLeftEnabled(t *testing.T) 
 // version is brought current before the install enables it, and an update
 // that fails leaves it disabled.
 func TestEnsureClaudePluginsRefreshesAKnownProfessorMarketplace(t *testing.T) {
-	notListed := `plugin "auto-effort" not found in marketplace "professor"`
+	notListed := `plugin "thinking-harder" not found in marketplace "professor"`
 	for _, test := range []struct {
 		name     string
 		plugins  []pfmconfig.ClaudePlugin
@@ -700,11 +700,11 @@ func TestEnsureClaudePluginsRefreshesAKnownProfessorMarketplace(t *testing.T) {
 	}{
 		{
 			name:    "refreshed once for every install",
-			plugins: []pfmconfig.ClaudePlugin{{ID: "auto-effort"}, {ID: "engine-sync"}},
+			plugins: []pfmconfig.ClaudePlugin{{ID: "thinking-harder"}, {ID: "engine-sync"}},
 			want: []string{
 				"plugin marketplace update professor",
 				"plugin marketplace add rezzminator/professor",
-				"plugin install auto-effort@professor -y",
+				"plugin install thinking-harder@professor -y",
 				"plugin marketplace add rezzminator/professor",
 				"plugin install engine-sync@professor -y",
 			},
@@ -716,17 +716,17 @@ func TestEnsureClaudePluginsRefreshesAKnownProfessorMarketplace(t *testing.T) {
 		},
 		{
 			name:    "a failed refresh is the failed install's repair",
-			plugins: []pfmconfig.ClaudePlugin{{ID: "auto-effort"}},
-			fail:    []string{"plugin marketplace update professor", "plugin install auto-effort@professor -y"},
+			plugins: []pfmconfig.ClaudePlugin{{ID: "thinking-harder"}},
+			fail:    []string{"plugin marketplace update professor", "plugin install thinking-harder@professor -y"},
 			want: []string{
 				"plugin marketplace update professor",
 				"plugin marketplace add rezzminator/professor",
-				"plugin install auto-effort@professor -y",
+				"plugin install thinking-harder@professor -y",
 			},
 			err: func(first, binary string) string {
-				return "claude plugin auto-effort@professor in " + first + ": plugin install auto-effort@professor -y: exit 1" +
+				return "claude plugin thinking-harder@professor in " + first + ": plugin install thinking-harder@professor -y: exit 1" +
 					` stderr="` + strings.ReplaceAll(notListed, `"`, `\"`) + `" — Claude Code's listing of marketplace` +
-					" professor may predate auto-effort and could not be refreshed: run CLAUDE_CONFIG_DIR=" + first + " " +
+					" professor may predate thinking-harder and could not be refreshed: run CLAUDE_CONFIG_DIR=" + first + " " +
 					binary + " plugin marketplace update professor, then pfm install --yes"
 			},
 			line: func(first, _ string) string {
@@ -736,33 +736,33 @@ func TestEnsureClaudePluginsRefreshesAKnownProfessorMarketplace(t *testing.T) {
 		},
 		{
 			name:     "a disabled old record is brought current before it is enabled",
-			plugins:  []pfmconfig.ClaudePlugin{{ID: "auto-effort"}},
+			plugins:  []pfmconfig.ClaudePlugin{{ID: "thinking-harder"}},
 			disabled: "0.9.0",
 			want: []string{
 				"plugin marketplace update professor",
-				"plugin update auto-effort@professor --scope user -y",
+				"plugin update thinking-harder@professor --scope user -y",
 				"plugin marketplace add rezzminator/professor",
-				"plugin install auto-effort@professor -y",
+				"plugin install thinking-harder@professor -y",
 			},
 			err: func(string, string) string { return "" },
 			line: func(first, binary string) string {
 				return "  change  run CLAUDE_CONFIG_DIR=" + first + " " + binary +
-					" plugin update auto-effort@professor --scope user -y: plugin auto-effort@professor is disabled at" +
+					" plugin update thinking-harder@professor --scope user -y: plugin thinking-harder@professor is disabled at" +
 					" version 0.9.0, brought to its marketplace's current version before it is enabled"
 			},
 		},
 		{
 			name:     "a failed update leaves the old record disabled",
-			plugins:  []pfmconfig.ClaudePlugin{{ID: "auto-effort"}},
+			plugins:  []pfmconfig.ClaudePlugin{{ID: "thinking-harder"}},
 			disabled: "0.9.0",
-			fail:     []string{"plugin update auto-effort@professor --scope user -y"},
+			fail:     []string{"plugin update thinking-harder@professor --scope user -y"},
 			want: []string{
 				"plugin marketplace update professor",
-				"plugin update auto-effort@professor --scope user -y",
+				"plugin update thinking-harder@professor --scope user -y",
 			},
 			err: func(first, _ string) string {
-				return "claude plugin auto-effort@professor in " + first +
-					": plugin update auto-effort@professor --scope user -y: exit 1" +
+				return "claude plugin thinking-harder@professor in " + first +
+					": plugin update thinking-harder@professor --scope user -y: exit 1" +
 					` stderr="` + strings.ReplaceAll(notListed, `"`, `\"`) + `"`
 			},
 			line: func(string, string) string { return "" },
@@ -773,13 +773,13 @@ func TestEnsureClaudePluginsRefreshesAKnownProfessorMarketplace(t *testing.T) {
 			writeKnownMarketplaces(t, first, pfmconfig.ProfessorMarketplace)
 			if test.disabled != "" {
 				writeFixture(t, filepath.Join(first, "settings.json"),
-					`{"enabledPlugins":{"auto-effort@professor":false}}`)
-				installPath := filepath.Join(first, "plugins", "cache", "professor", "auto-effort", test.disabled)
+					`{"enabledPlugins":{"thinking-harder@professor":false}}`)
+				installPath := filepath.Join(first, "plugins", "cache", "professor", "thinking-harder", test.disabled)
 				if err := os.MkdirAll(installPath, 0o700); err != nil {
 					t.Fatal(err)
 				}
 				raw, err := json.Marshal(map[string]any{"version": 2, "plugins": map[string]any{
-					"auto-effort@professor": []any{
+					"thinking-harder@professor": []any{
 						map[string]any{"scope": "user", "installPath": installPath, "version": test.disabled},
 					},
 				}})

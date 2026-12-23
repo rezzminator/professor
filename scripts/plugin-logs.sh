@@ -207,7 +207,8 @@ read_rows() { # path plugin level -> normalized valid rows
       ($row | fromjson) as $r |
       select(($row|utf8bytelength)+1 <= 4096) |
       select(($r|type)=="object") |
-      select(($r|keys)-["ts","plugin","level","event","msg","where","session","detail"] == []) |
+      select(($r|keys)-["ts","plugin","version","level","event","msg","where","session","detail"] == []) |
+      select(($r|has("version")|not) or ($r.version|type)=="string") |
       select($r.plugin==$p and $r.level==$l) |
       select(($r.event|type)=="string" and ($r.event|test("^[a-z0-9]+(-[a-z0-9]+)*$"))) |
       select(($r.msg|type)=="string" and ($r.where|type)=="string" and ($r.where|length)>0) |

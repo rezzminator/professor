@@ -30,28 +30,28 @@ var defaultPluginsBeforeRecord = []string{
 	"cache-live-control", "forward-compaction", "auto-effort", "engine-sync", "flights", "professor",
 }
 
-// readOfferedDefaultPlugins is the record at OfferedDefaultPluginsPath; no
-// record yet is defaultPluginsBeforeRecord, as renames maps them, one that
-// cannot be read or parsed an error.
+// readOfferedDefaultPlugins is the record at OfferedDefaultPluginsPath, or
+// defaultPluginsBeforeRecord when there is none, each name as renames maps it
+// (a default offered under its old name was offered); a record that cannot be
+// read or parsed is an error.
 func readOfferedDefaultPlugins(home string, renames map[string]string) ([]string, error) {
 	path := OfferedDefaultPluginsPath(home)
 	raw, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		names := make([]string, 0, len(defaultPluginsBeforeRecord))
-		for _, name := range defaultPluginsBeforeRecord {
-			if successor, renamed := renames[name]; renamed {
-				name = successor
-			}
-			names = append(names, name)
-		}
-		return names, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read the offered default plugins: %w", err)
-	}
 	var names []string
-	if err := json.Unmarshal(raw, &names); err != nil {
-		return nil, fmt.Errorf("parse the offered default plugins %s: %w", path, err)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		names = slices.Clone(defaultPluginsBeforeRecord)
+	case err != nil:
+		return nil, fmt.Errorf("read the offered default plugins: %w", err)
+	default:
+		if err := json.Unmarshal(raw, &names); err != nil {
+			return nil, fmt.Errorf("parse the offered default plugins %s: %w", path, err)
+		}
+	}
+	for index, name := range names {
+		if successor, renamed := renames[name]; renamed {
+			names[index] = successor
+		}
 	}
 	return names, nil
 }

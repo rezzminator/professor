@@ -92,7 +92,7 @@ func mustSettings(t *testing.T, file string) map[string]any {
 }
 
 // TestEnsureClaudePluginsDisablesARetiredPlugin: a plugin the retired lists
-// name renamed to auto-effort; install ensures the successor and then sets
+// name renamed to thinking-harder; install ensures the successor and then sets
 // each enabled retired id false (never uninstalls it).
 func TestEnsureClaudePluginsDisablesARetiredPlugin(t *testing.T) {
 	const retiredGitHub, retiredDev = "old-effort@old-effort", "old-effort@old-effort-dev"
@@ -127,13 +127,13 @@ func TestEnsureClaudePluginsDisablesARetiredPlugin(t *testing.T) {
 		}
 		installed := false
 		for _, call := range runner.calls {
-			installed = installed || call.argv == "plugin install auto-effort@professor -y"
+			installed = installed || call.argv == "plugin install thinking-harder@professor -y"
 		}
 		if !installed {
 			t.Fatalf("the successor was not installed: %v", runner.calls)
 		}
 		if line := "disable " + retiredGitHub + ", " + retiredDev + " in " + filepath.Join(first, "settings.json") +
-			": retired, auto-effort@professor replaces it"; !strings.Contains(out.String(), line) {
+			": retired, thinking-harder@professor replaces it"; !strings.Contains(out.String(), line) {
 			t.Fatalf("no %q line:\n%s", line, out.String())
 		}
 	})
@@ -268,10 +268,10 @@ func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 }
 
 // TestRetiredSuccessorSparesTheSuccessorsOwnName: a successor whose own name
-// is retired under another marketplace (auto-effort@old-market) is no retired
+// is retired under another marketplace (thinking-harder@old-market) is no retired
 // name when claude.plugins lists it; a name it retired still is.
 func TestRetiredSuccessorSparesTheSuccessorsOwnName(t *testing.T) {
-	for name, want := range map[string]string{"auto-effort": "", "old-effort": "auto-effort"} {
+	for name, want := range map[string]string{"thinking-harder": "", "old-effort": "thinking-harder"} {
 		target := ClaudePluginTarget{Name: name, ID: ownID(name), Own: true}
 		if got := target.retiredSuccessor(testRetiredPlugins); got != want {
 			t.Errorf("retiredSuccessor of %s = %q, want %q", name, got, want)
@@ -375,7 +375,7 @@ func TestClaudePluginGapsNamesTheBuildsID(t *testing.T) {
 // warn on; a successor's own entry is never overwritten, and a dry run writes
 // nothing.
 func TestEnsureClaudePluginsSettlesTheRetiredPluginConfigs(t *testing.T) {
-	const name = "auto-effort"
+	const name = "thinking-harder"
 	successor := ownID(name)
 	retiredGitHub, retiredDev := "old-effort@old-effort", "old-effort@old-effort-dev"
 	patterns := `{"options":{"testCommandPatterns":["make test"]}}`
@@ -473,7 +473,7 @@ func TestEnsureClaudePluginsSettlesTheRetiredPluginConfigs(t *testing.T) {
 // TestClaudePluginGapsNamesAStaleRetiredPluginConfig: doctor reports a
 // pluginConfigs entry of a retired copy beside its successor's.
 func TestClaudePluginGapsNamesAStaleRetiredPluginConfig(t *testing.T) {
-	const name = "auto-effort"
+	const name = "thinking-harder"
 	target := ClaudePluginTarget{Name: name, ID: ownID(name), Own: true}
 	file := filepath.Join(t.TempDir(), "settings.json")
 	writeFixture(t, file, `{"enabledPlugins":{"`+target.ID+`":true},"pluginConfigs":{"`+target.ID+`":{"options":{}},`+

@@ -268,4 +268,20 @@ done
 printf '#!/usr/bin/env bash\nif [ "${1:-}" = -rs ]; then echo "injected report jq failure" >&2; exit 3; fi\nexec %q "$@"\n' "$REAL_JQ" > "$T/bin/jq"
 PATH="$T/bin:$PATH" run_sut report --dir "$T/report"
 expect 'report-stage errors remain visible on caller stderr' '[ "$RC" = 3 ] && grep -Fxq "injected report jq failure" "$T/err"'
+# The contract row carries a string version after plugin; older rows carry none.
+mkdir -p "$T/version-logs/callmeter"
+while IFS='|' read -r event filter; do
+  row callmeter error "$event" 2026-10-14T15:20:31.123Z "$event" | jq -c "$filter" >> "$T/version-logs/callmeter/errors.jsonl"
+done <<'ROWS'
+with-version|{ts,plugin,version:"1.2.3"} + .
+unknown-version|.version="unknown"
+without-version|.
+number-version|.version=5
+null-version|.version=null
+object-version|.version={}
+version-and-extra|.version="1.2.3" | .extra=true
+ROWS
+run_sut report --dir "$T/version-logs"
+reported=$(grep -F ' · internal/hookentry/callmeter.go#store · ' "$T/out" | awk '{print $1}' | sort | paste -sd, -)
+expect 'string version and no version are reported, other version types and unknown keys skipped' '[ "$RC" = 0 ] && [ "$reported" = unknown-version,with-version,without-version ] && grep -Fq "contract-skipped: 4" "$T/out"'
 shtest_end

@@ -11,6 +11,7 @@ The foreman exists to raise the ratio of code written to tokens read. That ratio
 - [Choosing a tier](#choosing-a-tier)
 - [What passes between agents](#what-passes-between-agents)
 - [Reading and the trace store](#reading-and-the-trace-store)
+- [Scout](#scout)
 - [Waiting](#waiting)
 - [Tests](#tests)
 - [Effort buttons](#effort-buttons)
@@ -32,7 +33,7 @@ Reading is the cost; writing is the product. The family raises the ratio three w
 
 - **One builder reads once.** The foreman reads what the build needs and writes the change itself; it spawns nothing, and the main chat splits work that divides by area.
 - **A big reading may go to a tracer once.** The answer is reused while its files are unchanged.
-- **Review and the full gate run once per worktree.** They happen at the very end, inside one lander, whose cheap children read what it spawns them for. Small code work, every edit fixed in advance, has no lander; docs and framework files (prompts, rules, commands, agent definitions, config, scripts) are never a flight.
+- **Review and the full gate run once per worktree.** They happen at the very end, inside one lander, whose `review` tool has small readers go through the change. Small code work, every edit fixed in advance, has no lander; docs and framework files (prompts, rules, commands, agent definitions, config, scripts) are never a flight.
 
 ## Why the foreman builds by its own hand
 
@@ -52,9 +53,9 @@ Flight merges over the prior 60 days averaged 1.42 Go test lines per code line, 
 | --- | --- | --- | --- |
 | `flights:foreman-sonnet` | agent | sonnet · medium | The default foreman, for settled work of any size: the pattern is in the code, a rule or the finished core; the same protocol as `flights:foreman`, in its own file |
 | `flights:foreman` | agent | opus · medium | Foreman for work with an open design choice, ambiguity, an unknown cause, or a contract or first pattern others copy |
-| `flights:lander` | agent | opus · medium | Reviews, fixes and gates a worktree change, then returns it for the merge |
+| `flights:lander` | agent | sonnet · medium | Reviews, fixes and gates a worktree change, then returns it for the merge |
 | `flights:speccer` | agent | opus · xhigh | On-demand specification outside the build/land lifecycle; returns a `spec.md` path and token price to its caller |
-| `flights:diff-checker`, `flights:spec-checker`, `flights:usage-checker` | agents | opus · sonnet · haiku | The lander's read-only children ([flights-lander.md](flights-lander.md#the-children)) |
+| `review`, `scout`, `wait-4-min` | tools | Haiku or none | Read a change for the lander and reviewer, read the repository for the foremen, wait for long commands |
 | `/flights:spec` | command | the main chat | Grills the user until no decision is open, writes `requirements.md`, hands it to `flights:speccer`; the spec waits for the user's go to build |
 | `/flights:doctor` | command | the main chat | Measures a flight: the measure first, then where the reading went |
 
@@ -67,30 +68,36 @@ Flight merges over the prior 60 days averaged 1.42 Go test lines per code line, 
 ```text
 main chat -> worktree.sh create (gitter without the script; or develop) -> foreman tier, worktree path in its brief
 foreman -> reads, writes the whole change, runs the affected tests once -> one return message
-every foreman on the worktree returned -> main chat -> flights:lander -> its own review, children in the background
+every foreman on the worktree returned -> main chat -> flights:lander -> the `review` tool, then its own judging
 lander fixes all findings -> affected tests until green -> full gate until green -> lander returns
 main chat -> worktree.sh land (gitter commits / merges on a refusal or without the script) -> verified teardown (or KEEP lock, gitter's)
 flight abandoned without merge -> writers stopped -> main chat -> worktree.sh remove (gitter on a refusal or without the script)
 ```
 
 1. **Settle.** The main chat settles open requirements with the user before any dispatch. Before the first dispatch or edit of every build, a flight or the small and non-code work made on the current branch, its reply opens by telling the user plainly what will be built: first any difference from what the user literally asked, then what it does, when it runs and what stays as it is. It is a statement, not a gate: the build goes on without waiting for approval (`plugins/flights/plugins/flights/rules/life-cycle.md` rule 1).
+
 2. **Place.** The main chat makes the worktree with the repo's `worktree.sh create` where it has one (gitter makes it on a refusal and in a repo without the script), or names `develop` or the checkout, and passes the path in the brief. Several foremen may share one worktree, cut by tier into the fewest foremen and built core first (`plugins/flights/plugins/flights/rules/life-cycle.md` rules 3–5). A flight builds software, program source and its tests; docs and framework files (prompts, rules, commands, agent definitions, config, scripts) are never a flight, whatever judgment they hold: the main chat edits them on the current branch with no worktree, foreman or lander (through the agent a guard reserves the files to, such as `pcm`, else by hand), and gitter commits on the passing check. Size counts the code edits alone, never the file count: code work whose every edit is fixed in advance (a rename, a move, a known fix, a spec fixing every line), with no other agent writing its files, is small at any file count, made by hand on the current branch with no worktree and no lander; an edit still to design or debug, or a new function or test, is never small; code work with judgment left is a flight in `.worktrees/{flight}/`, its code written by foremen, never by the main chat (`plugins/flights/plugins/flights/rules/life-cycle.md` rule 2). Related work joins the open flight's worktree, code or not, small or not; that is the only way non-code work enters a worktree.
+
 3. **Build.** A foreman builds the request by its own hand.
-   - **Reads:** what the build needs, in three rounds; see [reading](#reading-and-the-trace-store).
-   - **Writes:** the tests and the change in one round, the new tests run on the unchanged code first, then one foreground run of the affected tests and static checks, then one probe script, then the whole unit suite of each project its files sit in, once, before the return.
+   - **Reads:** one `scout` call, at most one `scout` with `show` for what it lacks, only the contract files below the root opened before the answer; see [scout](#scout).
+   - **Writes:** one message holding the tests, their red proof on the unchanged code, the code and one run of the affected tests and static checks; a group at a time when the work is too large for one. No probe script and no whole unit suite.
    - **Children:** none; the foreman spawns no agent.
    - **Returns:** one message; every item the brief names is built, or the return is `PARTIAL` naming it.
+
 4. **Land.** Once every foreman on a worktree has returned, the main chat spawns one `flights:lander`. The lander:
    1. syncs the worktree to TARGET's tip;
-   2. reviews the whole change itself, spawning the children its inventory's PLAN computes;
+   2. has the whole change read by the `review` tool and judges what comes back;
    3. fixes every finding;
    4. runs the affected tests until green;
    5. runs the full gate, fixing every red until every suite is green;
    6. returns.
 
    One worktree gets one lander: no separate reviewer, no second round, no second lander.
+
 5. **Merge and tear down.** On `PASS` or `FIXED`, the main chat runs `worktree.sh land {name}` where the repo has it: it commits a dirty worktree (`-m`), fast-forwards the base and removes the worktree and branch, one stderr line and a non-zero exit on every refusal. Gitter takes every refusal and every repo without the script: it commits and merges with the lander's report path as its REPORT_PATH, and teardown belongs to that same MERGE dispatch. Either way `git worktree list` verifies it. The return ends `worktree removed: {path} · branch {deleted|kept}` or `worktree kept (locked): {path} — {reason}`. A needed keep is `KEEP: {reason}` in the brief, never a teardown ban; gitter keeps the branch and locks the worktree with that reason. A reasonless removal ban becomes a lock with reason `kept by caller, no reason given`. The main chat that kept it carries the `kept (locked)` line in its Verdict until it orders gitter to unlock and remove it.
+
 6. **Close without a merge.** A lander `FAIL` not retried, an abandoned foreman `PARTIAL`, a dropped flight or an abandoned dead agent's flight still closes, after its writers stop. The main chat removes the clean linked worktree with `worktree.sh remove` where the repo has it (gitter on a refusal and without the script), keeping and naming any unmerged branch (`-d` only, never `-D`). Dirty work is locked with the reason it waits and the user is asked what to do with its changes; the Verdict names what stayed. The main checkout is never a close target.
+
 7. **Measure.** `/flights:doctor`, run by the user, reports the measure for the tree.
 
 ## Choosing a tier
@@ -100,7 +107,6 @@ The main chat chooses at dispatch; a foreman spawns nothing.
 | Choice | Decided by | Rule |
 | --- | --- | --- |
 | Foreman tier | open decisions, unknown causes and what others copy; never size, module count, risk or hard-looking cases | `flights:foreman-sonnet`: the rest, kept maximal — edits a pattern fixes (existing code, a rule, the finished core), its brief naming that pattern, a large rest split by area · `flights:foreman`: the core, built first — what the rest depends on or copies, each pattern's first instance, every open decision and unknown cause, its brief ending at its last open decision · before either, the laziest rung that reaches the whole acceptance: what exists, small work by hand, judgment-free toil to a `haiku` agent, else `sonnet` |
-| Lander children | the lander's inventory PLAN, computed from the diff and the spec files | diff-checkers k = min(4, ceil(production diff lines / 600)) · spec-checkers per spec with 10+ numbered rows · usage-checkers by inventory row ranges |
 
 The lander itself has no tiers: `flights:lander` lands every worktree.
 
@@ -109,7 +115,7 @@ The lander itself has no tiers: `flights:lander` lands every worktree.
 In the build/land lifecycle:
 
 - **Messages only.** A brief is the spawn prompt, and a return is the final message.
-- **One build/land file.** The build/land protocol creates no run log, brief file, return file, gate file or spec file; its one file is the lander's review, `review.md` in the flight directory `$HOME/.local/state/pfm/flights/{project}/{flight}/` (its inventory and wait files beside it), which the main chat names as REPORT_PATH and the lander creates if absent, so one directory per flight holds its requirements, spec, research and review.
+- **One build/land file.** The build/land protocol creates no run log, brief file, return file, gate file or spec file; its one file is the lander's review, `review.md` in the flight directory `$HOME/.local/state/pfm/flights/{project}/{flight}/` which the main chat names as REPORT_PATH, so one directory per flight holds its requirements, spec, research and review.
 - **The other path that travels** is a tracer run, when one exists, named in a brief so the receiver may reuse it (a foreman spawns no tracer).
 - **A foreman's brief carries:**
   - the work and its acceptance;
@@ -118,7 +124,7 @@ In the build/land lifecycle:
   - a tracer run path, when one exists.
 - **A foreman's return:**
   - first line `DONE {name}` or `PARTIAL {name}: {what is left}`;
-  - the fixed block of 25 lines at most: `ACCEPTANCE`, `DECISIONS`, `CRITICAL`, `FILES`, `TESTS`, `PROBES`, `UNTESTED`, `SKIPPED`, `RISK`, `OUTSIDE` ([flights-foreman.md](flights-foreman.md#the-return)).
+  - the fixed block: `ACCEPTANCE`, `DECISIONS`, `FILES`, `TESTS`, `OPEN`, `OUTSIDE`; `DONE` only when no row is open ([flights-foreman.md](flights-foreman.md#the-return)).
 - **A lander's return:**
   - first line `PASS`, `FIXED` or `FAIL {worktree}`;
   - then each finding, fixed or listed;
@@ -130,24 +136,34 @@ In the build/land lifecycle:
 ## Reading and the trace store
 
 - **The foreman reads what the build needs:** the files it changes, the code it calls at its signatures and contracts, and the closest pattern once.
-- **A foreman calls no tracer.** It reads in three Bash-batched rounds; a tracer run path in its brief may be reused.
+- **A foreman calls no tracer.** It reads through [`scout`](#scout); a tracer run path in its brief may be reused.
 - **The store is per repo.** Every tracer run lives under `/tmp/{project}/tracer/`, and each answer records the sha256 of every file it cited.
 - **The tracer checks the store first.** Recall searches every earlier run of the same repo root, with no age limit.
   - An answer whose cited files all match their recorded hashes is fresh: it is returned with no walk.
   - An answer with changed files re-walks only the threads that cite them.
 - **No hook prepares, forces or gates a tracer.** The tracer opens its own run and recalls as its first command.
 
+## Scout
+
+`scout` is the plugin tool (`plugins/flights/plugins/flights/hooks/scout.ts`, kit `skills/scout/`) that reads the repository for `flights:foreman` and `flights:foreman-sonnet`. Why: a foreman paid most of its price for finding and rereading code.
+
+- **Rounds:** `seek` ranks the files the brief points at and asks which to open, `read` opens them and keeps line ranges, `more` does the same for what those readers named and did not see, `check` takes places out and names what is missing, then `lines` prints what is left. Haiku answers the asks; the rest is Python.
+- **Pages:** a long answer has a second and a third page, asked for with `page`; a later page never reads the repository again.
+- **`show`:** the same tool prints what the foreman names (definitions with their uses and tests, a file, a line range). It runs no model and leaves out lines the foreman has already been shown.
+- **Claude Code's limits on plugin tools** shape `hooks/ask.ts` and the tools on it: a hook ends after 40 s of its own time, so a wait sits inside an engine call, and a tool ends after 20 minutes and keeps nothing, so a round of asks is capped.
+- **Codex:** the Codex foremen keep the codebase map instead.
+
 ## Waiting
 
-- **Agents** are waited on by ending the turn, except the lander's and the reviewer's own checkers: with its own work done and a checker still out, each makes one wait call of at most 170 s (`timeout 170 bash -c 'until [ -e "$1" ]; do sleep 15; done' _ {INV}.wait{n}`, a path nothing writes: the call is the wait; a checker's return reaches the agent when a call of its own ends), repeated 4 times in a row at most. A checker still out after that is waited for no longer ([flights-lander.md](flights-lander.md#waiting-for-the-children) holds the rule and its evidence).
-- **Commands** run in the foreground with a timeout of at most 170 s (Bash `timeout` 175000 at most), in `flights:lander`, `flights:foreman` and `flights:foreman-sonnet`. One that can run longer runs in the background (`{command} > {log} 2>&1; echo $? > {log}.rc`) and is awaited by repeating `timeout 170 bash -c 'until [ -s "$1" ]; do sleep 15; done; cat "$1"' _ {log}.rc` until it prints. Why 170 s: Claude Code moves a sub-agent's foreground call still running at 180 s to the background, so a 270 s wait never ended in the foreground; an adopter's landing on 2026-11-16 had 14 calls moved that way, and every move seen in six days of sub-agent transcripts was at 180 s. Slices also stay short of the 300 s the prompt cache lives: over 239 past landings the requests that followed one wait of 290 s or more cost $77, against $9 in 270 s slices.
-- **A lander message that opens with none of `PASS`, `FIXED`, `FAIL`, `REVIEWED` or `BLOCKED` is a stall, never a return.** The main chat reads which children finished with `pfm transcript agents {session}` and resumes that lander by `SendMessage` at once. Why: in an adopter's landing on 2026-11-16 a lander ended its turn waiting for checkers that had already returned and sat idle 297.5 minutes.
+- **Agents** are waited on by ending the turn; the lander's one child is `gitter`.
+- **Commands** that can run long, in `flights:lander`, `flights:foreman` and `flights:foreman-sonnet`, go to the background as `rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc` and are awaited with the plugin's `wait-4-min` tool: at most 4 minutes a call, then each log's exit code and last lines, or `RUNNING`. Claude Code moves a sub-agent's Bash call to the background at 180 s, a plugin's tool it lets run, and 4 minutes stay inside the 5-minute prompt cache. Why it matters: over 239 past landings the requests that followed one wait of 290 s or more cost $77, against $9 in slices under 300 s. Without the tool the wait is a Bash loop of 170 s.
+- **A lander message that opens with none of `PASS`, `FIXED`, `FAIL`, `REVIEWED` or `BLOCKED` is a stall, never a return.** The main chat reads which children finished with `pfm transcript agents {session}` and resumes that lander by `SendMessage` at once. Why: in an adopter's landing on 2026-11-16 a lander ended its turn waiting for agents that had already returned and sat idle 297.5 minutes.
 - **Never end a turn while your own command runs.** An agent woken by its own finished background command can have its final notice delivered to the main chat instead of its parent.
 
 ## Tests
 
 - **Who runs what:**
-  - a foreman runs the new tests red on the unchanged code, then the affected tests and static checks once after the change, then one probe script, then once before it returns the whole unit suite of each project its files sit in, every red there read to its cause (one its change causes is fixed, any other goes under `OUTSIDE`); the gate past those unit suites is the lander's;
+  - a foreman runs the new tests red on the unchanged code and then the affected tests and static checks, never the whole unit suite, also where the acceptance names it (that row goes under `OPEN` as `lander's gate`); a red in a file it did not touch goes under `OUTSIDE`; the full gate is the lander's;
   - on a flight, only the lander runs the full gate, once per worktree right before its merge, after every review finding is fixed and the affected tests are green; the gate reruns only after a fixed red;
   - on small code work, the main chat runs the full gate when the change spans layers or the project's done-gate requires it, then hands gitter the passing check.
 - **A red full gate:** a red anywhere, inside the change or outside it, is the lander's: it fixes the cause, gets the failing tests green with the affected-test command, then reruns that gate, until every suite is green, with no repeat cap.
@@ -163,13 +179,13 @@ The `auto-effort` plugin gives an agent whose frontmatter carries `effortControl
 | `flights:foreman`, `flights:foreman-sonnet` | floor medium, ceiling high; both start at medium |
 | `documenter` | `on` |
 
-`pcm` does not carry `effortControl`. `flights:lander` and its children carry no `effortControl` and no buttons. Every steered agent but the two foremen lists the three tools in its own `tools:` line under the `mcp__auto-effort__` prefix; the two foremen carry no effort buttons and a `tools:` line without them. The plugin steers a foreman: one step up at a failing test run, home at the next green ([flights-foreman.md](flights-foreman.md#effort)).
+`pcm` does not carry `effortControl`. `flights:lander` carries no `effortControl` and no buttons. Every steered agent but the two foremen lists the three tools in its own `tools:` line under the `mcp__auto-effort__` prefix; the two foremen carry no effort buttons and a `tools:` line without them. The plugin steers a foreman: one step up at a failing test run, home at the next green ([flights-foreman.md](flights-foreman.md#effort)).
 
 ## Decisions
 
 - **A failing gate is fixed in the code.** A foreman raises a limit only through the project's documented exception route, the reason recorded there and in its `DECISIONS`; the lander judges it.
-- **Never ask.** A foreman or lander never asks the user. It decides, and lists every decision first in its return.
-- **Critical decisions go to the main chat, without stopping.** A critical decision is one where being wrong costs data, privacy or patient data, money, security, or anything irreversible. The agent sends it to the main chat (`SendMessage(to: "main")`) with the choice it is proceeding with, then keeps working. If an answer arrives that differs, it adopts it.
+- **Never ask.** A foreman or lander never asks the user. It decides, and lists its decisions in its return.
+- **Critical decisions go to the main chat.** A critical decision is one where being wrong costs data, privacy or patient data, money, security, or anything irreversible. `flights:foreman` sends it to the main chat (`SendMessage(to: "main")`) with the choice it is proceeding with, keeps working, and adopts an answer that differs, and does the same for a choice others will build on; `flights:foreman-sonnet` and the lander, which hold no `SendMessage`, list it first in their return's `DECISIONS`.
 - **The place is the parent's.** A foreman's prompt names no worktree: it works where its parent points it, and the main chat owns the place, the landing and git.
 
 ## What the build/land lifecycle never carries
@@ -177,10 +193,10 @@ The `auto-effort` plugin gives an agent whose frontmatter carries `effortControl
 | Absent | Instead |
 | --- | --- |
 | Agent hooks (cut gate, call cap, stop hooks, wait denial) | the protocol in the agent file |
-| A call or round cap | the foreman's three reading rounds and one write round are its protocol |
+| A call or round cap | the foreman's `scout` call, one `show` for what it lacks and one write round are its protocol |
 | A foreman's child | the main chat splits work across foremen |
 | Flight files and a run log | messages |
-| Review lenses (a security seat, fixed tracers) | the lander's hunt and the children its computed PLAN spawns |
+| Review lenses (a security seat, fixed tracers) | the `review` tool's questions and the lander's judging |
 | A second gate round | fixes inside the one lander |
 | A required specification or requirements interview step | the main chat settles requirements; the user may independently request `flights:speccer` |
 
@@ -193,7 +209,9 @@ The deepest chain is main → `flights:speccer` → `flights:tracer` → `flight
 | Surface | File | Holds |
 | --- | --- | --- |
 | The agents | `plugins/flights/plugins/flights/agents/*.md`, shipped by the `flights` plugin as `flights:{name}`; Codex and OpenCode keep the hyphen names `flights-{name}` | The protocols |
-| The lander's kit | `plugins/flights/plugins/flights/skills/lander-inventory/` | The inventory and the computed spawn |
+| The lander's kit | `plugins/flights/plugins/flights/skills/review/`, `hooks/review.ts` | The `review` tool |
+| The foremen's kits | `plugins/flights/plugins/flights/skills/scout/`, `skills/show/`, `hooks/scout.ts` | The `scout` tool |
+| The wait kit | `plugins/flights/plugins/flights/skills/wait-4-min/`, `hooks/wait-4-min.ts` | The `wait-4-min` tool |
 | The command | `plugins/flights/plugins/flights/commands/doctor.md` | The meter |
 | The measurement | `pfm tokens --tree` in `pfm/internal/tokens/` | The measure's numbers |
 | Dispatch routing | `plugins/flights/plugins/flights/agents/foreman.md`, `plugins/flights/plugins/flights/agents/foreman-sonnet.md` — `description:` | Foreman suitability; main chat → foreman → main chat → flights:lander → gitter |
@@ -204,5 +222,3 @@ The deepest chain is main → `flights:speccer` → `flights:tracer` → `flight
 ## Open items
 
 - The baseline before this design: a median of 41 landed lines per million input tokens over 166 flights in the 14 days to 2026-10-18. Agents that wrote no code took 61% of the input. The first flights on this design are measured against it with `/flights:doctor`.
-- Unbenched: the 4-wait cap on the lander's and reviewer's checker waits and the foremen's whole-unit-suite step rest on field data only (the 2026-11-16 adopter landing and 338 past checker runs); no bench run has measured their cost.
-- The lander's PLAN constants (600 lines per diff-checker, 10 rows per spec-checker, the caps) are first values; tune them from `/flights:doctor` reports.

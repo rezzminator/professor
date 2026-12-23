@@ -48,3 +48,8 @@
 	url = https://github.com/rezzminator/quote-reply.git
 	branch = develop
 	ignore = dirty
+[submodule "fix-your-prompt-files"]
+	path = plugins/fix-your-prompt-files
+	url = https://github.com/rezzminator/fix-your-prompt-files.git
+	branch = develop
+	ignore = dirty

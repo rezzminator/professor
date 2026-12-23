@@ -98,6 +98,24 @@ mark_nul() {
   perl -pe "$MARK_NUL"
 }
 
+# unescape_text: stdin to stdout, one line per input line, each \uXXXX (surrogate pairs joined), \u{X…} and \xHH (a
+# code point) replaced by its character in UTF-8, every other byte kept. A line is judged by what its escapes
+# stand for: JSON writes a middle dot as \u00b7, which no ignore token spelling the dot matched, and a private term
+# written in escapes scanned clean. A term starting inside an escape is gone once decoded: hidden_hit judges those. An escape for a control character, a line break, NUL or a lone surrogate
+# becomes U+FFFD, so no escape splits, joins or ends a line. Every path that judges content passes a line through
+# here once, before PATTERN, benign tokens and ignore tokens (and hidden_hit reads it raw), and reports the line as written. A backslash before
+# the escape is not read: \\u0041 decodes too. Proven at load.
+# shellcheck disable=SC2016 # perl's variables, not the shell's
+UNESCAPE='s{\\(?:u([Dd][89ABab][0-9A-Fa-f]{2})\\u([Dd][C-Fc-f][0-9A-Fa-f]{2})|u\{0*([0-9A-Fa-f]{1,6})\}|u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2}))}{
+  my $c = defined $1 ? 0x10000 + ((hex($1) & 0x3FF) << 10 | (hex($2) & 0x3FF)) : hex($+);
+  $c = 0xFFFD if $c < 0x20 || ($c >= 0x7F && $c <= 0x9F) || ($c >= 0xD800 && $c <= 0xDFFF) || $c == 0x2028 || $c == 0x2029 || $c > 0x10FFFF;
+  my $char = chr $c;
+  utf8::encode($char);
+  $char }ge'
+unescape_text() {
+  perl -pe "$UNESCAPE"
+}
+
 # clean_grep <grep args>: match_grep over stdin made well-formed by utf8_clean. A match stands even when grep
 # stopped reading early and the cleaner took SIGPIPE; any other answer needs the cleaner's whole output, so a
 # failed cleaner is rc 2, never "no match".
@@ -109,24 +127,49 @@ clean_grep() {
   return "${status[1]}"
 }
 
-# True when the line still matches PATTERN after benign tokens and the configured
-# ignore tokens are removed. Ignore tokens are lowercase regexes (the terms-file
-# convention), so they are applied to the lowercased line; PATTERN matches with -i.
+# strip_tokens: stdin line to stdout with benign tokens and the configured ignore tokens removed. Ignore tokens
+# are lowercase regexes (the terms-file convention), so they are applied to the lowercased line.
+strip_tokens() {
+  local line tok
+  line="$(benign_strip)" || return 1
+  if (( ${#ignore_tokens[@]} > 0 )); then
+    line="$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')" || return 1
+    for tok in "${ignore_tokens[@]}"; do
+      line="$(printf '%s' "$line" | sed -E "s#${tok}#<IGNORED>#g")" || return 1
+    done
+  fi
+  printf '%s' "$line"
+}
+
+# A term starting inside an escape (`\xbeef` for "beef", `\u00dead` for "dead") is eaten by unescape_text, so
+# the line as written is also matched, for matches starting there only: a term elsewhere is the decoded line's.
+ESCAPE_HEAD='\\(x[0-9a-f]?|u[0-9a-f]{0,3}|u\{[0-9a-f]*)?'
+
+# hidden_hit <raw line> <pattern>: rc 0 the pattern starts inside an escape, 1 it does not, 3 it does not and a
+# benign or ignore token was removed from the line, 2 the line could not be judged.
+hidden_hit() {
+  local line rc
+  [[ "$1" == *\\* ]] || return 1
+  line="$(printf '%s ' "$1" | strip_tokens)" || return 2
+  clean_grep -qiE "$ESCAPE_HEAD($2)" <<<"$line" && return 0 || rc=$?
+  (( rc == 1 )) || return 2
+  [[ "$line" != *'<BENIGN>'* && "$line" != *'<benign>'* && "$line" != *'<IGNORED>'* ]] || return 3
+  return 1
+}
+
+# True when the line still matches PATTERN after benign and ignore tokens are removed, decoded (PATTERN
+# matches with -i) or raw (hidden_hit).
 # The space appended for the benign token's trailing-character match is removed again, so a term anchored
 # with '$' still sees the line's own end. A line that no longer matches although nothing was removed from it
 # was never judged (the matcher disagrees with itself): rc 2, the caller's SCAN-ERROR, never a suppression.
 line_is_real_hit() {
-  local line tok rc
-  line="$(printf '%s ' "$1" | benign_strip)" || return 2
-  if (( ${#ignore_tokens[@]} > 0 )); then
-    line="$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')" || return 2
-    for tok in "${ignore_tokens[@]}"; do
-      line="$(printf '%s' "$line" | sed -E "s#${tok}#<IGNORED>#g")" || return 2
-    done
-  fi
+  local line rc hidden
+  hidden_hit "$1" "$PATTERN" && return 0 || hidden=$?
+  (( hidden != 2 )) || return 2
+  line="$(printf '%s ' "$1" | unescape_text | strip_tokens)" || return 2
   clean_grep -qiE "$PATTERN" <<<"$line" && return 0 || rc=$?
   (( rc >= 2 )) && return 2
-  [[ "$line" == *'<BENIGN>'* || "$line" == *'<benign>'* || "$line" == *'<IGNORED>'* ]] || return 2
+  (( hidden == 3 )) || [[ "$line" == *'<BENIGN>'* || "$line" == *'<benign>'* || "$line" == *'<IGNORED>'* ]] || return 2
   return 1
 }
 
@@ -252,6 +295,13 @@ fi
 # BSD grep silently misses a term after an undecodable byte.
 if [[ "$(printf 'a\377b\000c\303\251\n' | utf8_clean)" != $'a\357\277\275b\357\277\275c\303\251' ]]; then
   echo "leak-check: FAILED — utf8_clean (perl) did not turn undecodable bytes into U+FFFD; BSD grep misses a term after such a byte; refusing to scan" >&2
+  exit 1
+fi
+
+# The decoder turns each escape form into its character and a line break's escape into U+FFFD, or the scan
+# refuses: without it a term written in escapes scans clean.
+if [[ "$(printf '%s\n' 'a\u00e9\uD83D\uDE00\u{41}\x42\u000a\uD800b' | unescape_text)" != $'a\303\251\360\237\230\200AB\357\277\275\357\277\275b' ]]; then
+  echo "leak-check: FAILED — unescape_text (perl) did not decode the escapes of its probe line; a term written in escapes would scan clean; refusing to scan" >&2
   exit 1
 fi
 
@@ -417,8 +467,22 @@ scan_diff_stream() {
       fi
     done
 
-    local matches rc
-    matches="$(printf '%s\n' "${contents[@]}" | clean_grep -niE "$PATTERN")" && rc=0 || rc=$?
+    local matches rc decoded hidden hrc
+    # Decoded apart from the grep: in one pipeline a grep that finds nothing would hide a failed decoder.
+    if decoded="$(printf '%s\n' "${contents[@]}" | unescape_text)"; then
+      matches="$(clean_grep -niE "$PATTERN" <<<"$decoded")" && rc=0 || rc=$?
+      # Plus the lines whose raw text holds a match inside an escape (hidden_hit), one entry a line, in order.
+      if (( rc < 2 )); then
+        hidden="$(printf '%s\n' "${contents[@]}" | clean_grep -niE "$ESCAPE_HEAD($PATTERN)")" && hrc=0 || hrc=$?
+        if (( hrc >= 2 )); then
+          rc=$hrc
+        elif (( hrc == 0 )); then
+          matches="$(printf '%s\n%s\n' "$matches" "$hidden" | sed '/^$/d' | sort -t: -k1,1n -u)" || rc=2
+        fi
+      fi
+    else
+      rc=2
+    fi
     if (( rc >= 2 )); then
       local error_seen=$'\n'
       for f in "${files[@]}"; do
@@ -430,7 +494,7 @@ scan_diff_stream() {
       return 1
     fi
     if [[ -n "$matches" ]]; then
-      # grep printed the cleaned line; the raw added line is judged and reported.
+      # grep printed the decoded, cleaned line; the raw added line is judged and reported.
       local idx content
       while IFS=: read -r idx _; do
         content="${contents[idx-1]}"
@@ -473,19 +537,26 @@ real_file="$coverage_file.real"
 trap 'rm -f "$hits_file" "$coverage_file" "$commits_file" "$stripped_file" "$normalized_file" "$lower_file" "$real_file"; rm -rf "$clean_dir"' EXIT
 
 # hit_source <grepped path> <lnum> <grepped line>: sets hit_file and hit_content to the scanned file and its
-# hit line. A cleaned copy's line is read back raw from the file it came from, each NUL marked as mark_nul
-# marks it; if that read fails, the cleaned line is reported — a hit is never lost to its display.
+# hit line. A copy's line is read back raw from the file it came from, each NUL marked as mark_nul marks it;
+# grep lists a file's hits together, so each such file is read once. If that read fails, the copy's line is
+# reported — a hit is never lost to its display.
+raw_file=""
+raw_lines=()
 hit_source() {
   local raw
   hit_file="$1"
   hit_content="$3"
   [[ "$1" == "$clean_dir/"* ]] || return 0
-  hit_file="${regular[${1#"$clean_dir"/}]}"
-  raw="$(perl -e '
-    my ($n, $f) = @ARGV;
-    open(my $in, "<:raw", $f) or die "leak-check: cannot read $f: $!\n";
-    while (<$in>) { next if $. != $n; chomp; '"$MARK_NUL"'; print; exit 0 }
-    exit 1' "$2" "$hit_file")" && hit_content="$raw"
+  raw="${1#"$clean_dir"/}"
+  hit_file="${regular[${raw%.raw}]}"
+  if [[ "$raw_file" != "$hit_file" ]]; then
+    raw_file="$hit_file"
+    raw_lines=()
+    while IFS= read -r raw || [[ -n "$raw" ]]; do
+      raw_lines+=("$raw")
+    done < <(mark_nul < "$hit_file")
+  fi
+  [[ -z "${raw_lines[$2-1]+set}" ]] || hit_content="${raw_lines[$2-1]}"
   return 0
 }
 
@@ -583,7 +654,7 @@ range_diff_stream() {
 # match every gmail identity's own trailers. Prints one `LEAK commit {sha12}: …` per hit; rc 1 when a
 # commit could not be read or judged, or no `!identity` is configured, never a pass.
 scan_commit_metadata() {
-  local commit meta line judged tok rc n count=0
+  local commit meta line judged rc n count=0
   (( structural_only )) && return 0
   if (( ${#identities[@]} == 0 )); then
     echo "leak-check: FAILED — no '!identity <address regex>' line in $terms_file names the addresses commits may be published under; refusing to push commit identities unjudged" >&2
@@ -612,12 +683,12 @@ scan_commit_metadata() {
           continue
           ;;
       esac
-      judged="$(printf '%s ' "$line" | benign_strip)" || return 1
-      for tok in ${ignore_tokens[@]+"${ignore_tokens[@]}"}; do
-        judged="$(printf '%s' "$judged" | tr '[:upper:]' '[:lower:]' | sed -E "s#${tok}#<IGNORED>#g")" || return 1
-      done
+      judged="$(printf '%s ' "$line" | unescape_text | strip_tokens)" || return 1
       clean_grep -qiE "($terms_alt)" <<<"$judged" && rc=0 || rc=$?
-      (( rc == 1 )) && continue
+      if (( rc == 1 )); then
+        hidden_hit "$line" "($terms_alt)" && rc=0 || rc=$?
+        (( rc != 1 && rc != 3 )) || continue
+      fi
       if (( rc != 0 )); then
         echo "leak-check: FAILED — a message line of $commit could not be judged (rc=$rc)" >&2
         return 1
@@ -675,9 +746,12 @@ case "$mode" in
       fi
     done
     if (( ${#regular[@]} > 0 )); then
-      # A NUL-bearing or undecodable file is grepped as its cleaned copy, $clean_dir/{index}, in its own place
-      # in the list (see utf8_clean); a hit in a copy is reported with the raw line read back from the file.
+      # A file holding escapes, a NUL or an undecodable byte is grepped as its decoded, cleaned copy,
+      # $clean_dir/{index}, in its own place in the list (see unescape_text and utf8_clean); a hit in a copy is
+      # reported with the raw line read back from the file.
       grep_paths=("${regular[@]}")
+      # The raw text of each decoded file, matched only inside escapes (hidden_hit).
+      raw_paths=()
       mkdir "$clean_dir"
       if cleaned="$(perl -e '
         my $dir = shift;
@@ -688,14 +762,31 @@ case "$mode" in
           local $/;
           $_ = <$in>;
           close $in;
-          next unless defined $_ && '"$UTF8_CLEAN"';
-          open(my $out, ">:raw", "$dir/$i") or die "leak-check: cannot write $dir/$i: $!\n";
-          print {$out} $_ or die "leak-check: cannot write $dir/$i: $!\n";
-          close $out or die "leak-check: cannot write $dir/$i: $!\n";
-          print "$i\n";
+          next unless defined $_;
+          my $raw = $_;
+          my $decoded = '"$UNESCAPE"';
+          my $cleaned = '"$UTF8_CLEAN"';
+          next unless $decoded || $cleaned;
+          my @copies = ([$i, $_]);
+          if ($decoded) {
+            local $_ = $raw;
+            '"$UTF8_CLEAN"';
+            push @copies, ["$i.raw", $_];
+          }
+          for (@copies) {
+            my ($name, $text) = @$_;
+            open(my $out, ">:raw", "$dir/$name") or die "leak-check: cannot write $dir/$name: $!\n";
+            print {$out} $text or die "leak-check: cannot write $dir/$name: $!\n";
+            close $out or die "leak-check: cannot write $dir/$name: $!\n";
+            print "$name\n";
+          }
         }' "$clean_dir" "${regular[@]}")"; then
         while IFS= read -r i; do
-          [[ -n "$i" ]] && grep_paths[i]="$clean_dir/$i"
+          case "$i" in
+            '') ;;
+            *.raw) raw_paths+=("$clean_dir/$i") ;;
+            *) grep_paths[i]="$clean_dir/$i" ;;
+          esac
         done <<< "$cleaned"
         rc=0
       else
@@ -707,10 +798,22 @@ case "$mode" in
     fi
     if (( ${#regular[@]} > 0 && rc == 0 )); then
       match_grep -niEH --null -e "$PATTERN" -- "${grep_paths[@]}" > "$coverage_file" 2>/dev/null && rc=0 || rc=$?
+      if (( rc < 2 && ${#raw_paths[@]} > 0 )); then
+        match_grep -niEH --null -e "$ESCAPE_HEAD($PATTERN)" -- "${raw_paths[@]}" >> "$coverage_file" 2>/dev/null && hrc=0 || hrc=$?
+        (( hrc < 2 )) || rc=$hrc
+      fi
       if (( rc >= 2 )); then
         for (( i=0; i<${#regular[@]}; i++ )); do
           f="${regular[i]}"
           matches="$(match_grep -niE -e "$PATTERN" -- "${grep_paths[i]}")" && rc=0 || rc=$?
+          if (( rc < 2 )) && [[ -f "$clean_dir/$i.raw" ]]; then
+            hidden="$(match_grep -niE -e "$ESCAPE_HEAD($PATTERN)" -- "$clean_dir/$i.raw")" && hrc=0 || hrc=$?
+            if (( hrc >= 2 )); then
+              rc=$hrc
+            elif (( hrc == 0 )); then
+              matches="$(printf '%s\n%s\n' "$matches" "$hidden" | sed '/^$/d' | sort -t: -k1,1n -u)" || rc=2
+            fi
+          fi
           if (( rc >= 2 )); then
             printf 'SCAN-ERROR %s: leak-check could NOT read this file (grep rc=%d) — treated as FAILURE, never as clean\n' "$f" "$rc" >> "$hits_file"
           elif [[ -n "$matches" ]]; then
@@ -732,16 +835,24 @@ case "$mode" in
       else
         matched_files=()
         matched_contents=()
+        # A line both greps matched is taken once.
+        seen_hits=$'\n'
         while IFS= read -r -d '' f && IFS=: read -r lnum content; do
+          if [[ "$f" == "$clean_dir/"* ]]; then
+            [[ "$seen_hits" != *$'\n'"${f%.raw}:$lnum"$'\n'* ]] || continue
+            seen_hits+="${f%.raw}:$lnum"$'\n'
+          fi
           hit_source "$f" "$lnum" "$content"
           matched_files+=("$hit_file")
           matched_contents+=("$hit_content")
         done < "$coverage_file"
         if (( ${#matched_files[@]} > 0 )); then
-          # Apply line_is_real_hit's substitutions to the candidate lines together;
-          # forking its sed and grep pipeline per line dominates a whole-tree scan.
-          printf '%s \n' "${matched_contents[@]}" \
-            | benign_strip > "$stripped_file"
+          # Apply line_is_real_hit's decoding and substitutions to the candidate lines together; forking its
+          # pipeline per line dominates a whole-tree scan. Only a line holding a backslash is also read raw.
+          if ! printf '%s \n' "${matched_contents[@]}" | unescape_text | benign_strip > "$stripped_file"; then
+            echo "leak-check: FAILED — could NOT decode and strip the matched lines; refusing to report clean" >&2
+            exit 1
+          fi
           if (( ${#ignore_tokens[@]} > 0 )); then
             tr '[:upper:]' '[:lower:]' < "$stripped_file" > "$lower_file"
             sed_args=()
@@ -775,7 +886,9 @@ case "$mode" in
             for (( i=0; i<${#matched_files[@]}; i++ )); do
               if [[ -n "${real_indices[i+1]:-}" ]]; then
                 printf 'LEAK %s: %s\n' "${matched_files[i]}" "${matched_contents[i]}" >> "$hits_file"
-              elif [[ "${normalized_lines[i]}" == *'<BENIGN>'* || "${normalized_lines[i]}" == *'<benign>'* || "${normalized_lines[i]}" == *'<IGNORED>'* ]]; then
+              elif hidden_hit "${matched_contents[i]}" "$PATTERN" && hrc=0 || hrc=$?; (( hrc == 0 )); then
+                printf 'LEAK %s: %s\n' "${matched_files[i]}" "${matched_contents[i]}" >> "$hits_file"
+              elif (( hrc == 3 )) || [[ "${normalized_lines[i]}" == *'<BENIGN>'* || "${normalized_lines[i]}" == *'<benign>'* || "${normalized_lines[i]}" == *'<IGNORED>'* ]]; then
                 suppressed=$((suppressed + 1))
               else
                 # Nothing was removed from the line, yet the judge no longer matches it: never judged.

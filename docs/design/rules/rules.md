@@ -345,6 +345,4 @@ Changes that land with the designed parts:
 
 ## Sources
 
-- `.professor/RR/codex-path-scoped-instruction-injection-2026-10-09.md`
-- `.professor/RR/opencode-path-scoped-instruction-injection-2026-10-09.md`
 - Claude Code memory and sub-agent docs: `https://code.claude.com/docs/en/memory`, `https://code.claude.com/docs/en/sub-agents`

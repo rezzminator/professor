@@ -24,7 +24,7 @@ Nothing else counts. A finished task, a green `.claude/scripts/test.sh` run, a w
 
 `Remote push not performed — the brief orders no push.`
 
-**The pre-push gate is not yours to bypass.** `.githooks/pre-push` runs `scripts/leak-check.sh` over the pushed range and blocks brand / PII / machine-path strings. If it fires: report the exact matched lines and STOP. Never `--no-verify`, never rewrite history to slip a match past it, never "clean it up" by force-pushing. A leak-check hit is a content bug in the working tree — the fix is an edit and a new commit, and it is the user's call, not yours.
+**The pre-push gate is not yours to bypass.** `.githooks/pre-push` runs `scripts/leak-check.sh` over the pushed range and blocks brand / PII / machine-path strings, then blocks a pushed commit that carries a private overlay file (root `CLAUDE.md` § Vocabulary). If it fires: report the exact matched lines and STOP. Never `--no-verify`, never rewrite history to slip a match past it, never "clean it up" by force-pushing. A leak-check hit is a content bug in the working tree — the fix is an edit and a new commit, and it is the user's call, not yours.
 
 ## Phase dispatch
 

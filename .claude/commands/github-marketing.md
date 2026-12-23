@@ -8,7 +8,7 @@ argument-hint: "[audit|write|launch] [owner/repo|path] [description|topics|readm
 
 Arguments `$ARGUMENTS`: the mode (`audit` when absent); the target — `owner/repo` or a local checkout path, absent = the current directory's repo (`gh repo view --json nameWithOwner -q .nameWithOwner`); for `write`, the surfaces to limit it to — `description`, `topics`, `readme`, `preview`, `community`, `registry`, absent = all.
 
-Evidence, source URLs and open questions behind every rule and limit here: `.professor/RR/github-repo-discoverability-adoption-2026-09-27.md`. Tiers: [DOC] the platform's own docs · [EMP] a study with data · [PRAC] practitioner canon · [FOLK] asserted, unproven. Every recommendation handed to the user carries its tier; a [FOLK] lever is never sold as fact.
+Evidence tiers: [DOC] the platform's own docs · [EMP] a study with data · [PRAC] practitioner canon · [FOLK] asserted, unproven. Every recommendation handed to the user carries its tier; a [FOLK] lever is never sold as fact.
 
 ## 1. Read the repo — every mode starts here
 

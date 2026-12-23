@@ -13,7 +13,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - placeholder: the registered token for a project-specific value in a template · `docs/PLACEHOLDERS.md`
 - spec: the adopter install interview and generation law · `docs/SETUP.md`
 - design docs: one directory per family, indexed by its `_index.md` · `docs/design/{family}/`
-- refresh: `pcm`'s pass re-deriving `templates/project/**` from a live project, run on request and detached from the release; without it, hand-authored template edits ship as they are · `$CDOCS/pcm/$REFS/refresh.md`, `templates/refresh-map.json`, `scripts/refresh-scope.sh`, `scripts/genericize.sh`
+- refresh: `pcm`'s pass re-deriving `templates/project/**` from a live project, run on request and detached from the release · `$CDOCS/pcm/$REFS/refresh.md`, `templates/refresh-map.json`, `scripts/refresh-scope.sh`, `scripts/genericize.sh`
 - public face: the files a visitor or adopter reads first · `README.md`, `INSTALL.md`, `CHANGELOG.md`, `VERSION`, `releases/v{X.Y.Z}.md`
 - leak gate: the identifying-content scan, run `pre-push` · `scripts/leak-check.sh`, `.githooks/pre-push`
 - pfm: the fleet engine, Go · `pfm/cmd/pfm/`, `pfm/internal/` · child `pfm/CLAUDE.md`
@@ -23,7 +23,8 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - flights: the foreman tiers and the lander that build and land work, the tracer with its tracetree kit and caller manual, the reviewers, `/flights:doctor`, their meter, its coding, testing and life-cycle rules, linked as `~/.claude/rules/flights-{x}.md`, shipped by the flights plugin · `plugins/flights/plugins/flights/{agents,commands,skills,rules,rule_links}/` · design `docs/design/flights/`
 - laws: the `/law:{x}` command family, the rule set every prompt and orientation-file edit but a `pcm` line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
 - fence: the shared `pfm-dev` container, own namespaces, HOME and `/tmp` per call, and the `pfm-sim` browser target · `infra/fence/` · design `docs/dev/isolated-dev-foundation.md`
-- install record: this repo's own pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) and its saved rr reports (`.professor/RR/`) · `.professor/`
+- install record: this repo's own pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`
+- private overlay: maintainers' private files, listed in `{checkout}/.private/paths`, tracked only by a second repo over it, `{origin}-private`, which the git hooks commit and push to · `.githooks/private-overlay`
 - this repo's install: the project tier this repo runs, source of truth for its engine mirrors; machine-global originals reach it only through `~/.claude/` symlinks, never a local copy · `.claude/`
 - engine-sync: the single writer of every Codex and OpenCode artifact derived from a Claude source, a Go binary and Claude plugin; pfm execs it, and `pfm install` links it as `~/.local/bin/engine-sync` · `plugins/engine-sync/` · design `docs/design/engine-sync/`
 - engine mirrors: `AGENTS.md`, `.codex/**`, `.opencode/**`, untracked, so a fresh clone generates before it checks · generated from `CLAUDE.md` and `.claude/` by engine-sync
@@ -56,7 +57,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 ## OpenCode
 
-- Reads the same `AGENTS.md` (preferred over `CLAUDE.md`) plus `.opencode/`: `agent/*.md`, flat `/name` commands, skill symlinks, and `opencode.jsonc` pinning the Git-write denies.
+- Reads the same `AGENTS.md` (preferred over `CLAUDE.md`) plus `.opencode/`: `agent/*.md`, flat `/name` commands, skill links, and `opencode.jsonc` pinning the Git-write denies.
 
 ## Local
 
@@ -72,14 +73,14 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 ## CI
 
-- `.github/workflows/ci.yml` runs on a pull request into `main`: `gate ({unit|e2e|race|mirrors|rest})`, the fence gate's step list sliced by `PFM_GATE_ONLY`/`PFM_GATE_SKIP` and run natively on the runner; `macos ({unit|e2e})`; `journey ({linux|macos})`, pfm's end-to-end suite; `fresh-install ({ubuntu-latest|macos-15})`; `build`; `scan` (the HOL plugin scan, every plugin's workflow shape, `scripts/check-plugin-workflows.py`, then the in-tree professor plugin's checks, `make plugin-check`); `release` (`make release`).
-- Its `ci` job fails unless every other job succeeded and is `main`'s only required status check: no release merges or publishes until it is green.
+- `.github/workflows/ci.yml` runs on a pull request into `main`: `gate ({unit|e2e|race|mirrors|rest})`, the fence gate's step list sliced by `PFM_GATE_ONLY`/`PFM_GATE_SKIP` and run natively; `macos ({unit|e2e})`; `journey ({linux|macos})`, pfm's end-to-end suite; `fresh-install ({ubuntu-latest|macos-15})`; `build`; `scan` (the HOL scan, `scripts/check-plugin-workflows.py`, `make plugin-check`); `release` (`make release`).
+- Its `ci` job fails unless every other job succeeded and is `main`'s only required status check.
 - `ci.yml` also runs on `workflow_dispatch` from any branch: `gh workflow run ci.yml --ref {branch} -f exclude='{jobs}'` skips the named jobs (macOS alone: `gate journey fresh-install build scan release`), and `-f only='{job or entry},…'` runs just the jobs and matrix entries it names (`journey (linux),gate (e2e)`); no workflow runs on a push.
-- `.github/workflows/publish.yml` runs only when a pull request into `main` closes: on a merge, `publish` tags `v{VERSION}` on the merge commit and creates the GitHub release, and `verify` checks the published assets against `SHA256SUMS`, the binary's version and the note.
+- `.github/workflows/publish.yml` runs only when a pull request into `main` closes: on a merge, `publish` tags `v{VERSION}` on the merge commit and creates the GitHub release, which `verify` checks.
 
 ## Host
 
-- The host mirror build is `make -C pfm host-install`; `/pfm:update` sequences every installation here.
+- The host mirror build is `make -C pfm host-install`.
 
 # On demand
 
@@ -92,6 +93,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - **No push, tag or release without an explicit request in the current turn.** A finished task, a green build, a "finish it" or a completed release document is NEVER permission; the authorized Git writer publishes only on the user's plain ask in that turn.
 - **`main` is release-only:** all work lands on `develop`; `main` moves only when `/pfm:release` merges the release PR from `release/v{X.Y.Z}` into `main` (gitter Phase RELEASE) — GitHub's ruleset refuses every other route; the merge tags the release, and no tag is pushed by hand · guard `.githooks/pre-push`
 - **Nothing identifying ships:** no source-project brand, user PII, client domain content or machine-absolute path (`/home/…`, `/Users/…`) in any tracked file; write it clean the first time · guard `scripts/leak-check.sh`, run by `.githooks/pre-push`
+- **A private overlay file is NEVER `git add`ed to this repo;** delete one with `.private/sync.sh rm {path}`: a missing file is restored · guard `.githooks/pre-push`
 - **Template example values are invented placeholders**, NEVER mined from a live private repo.
 - **Version discipline:** `VERSION`, `CHANGELOG.md`, `releases/v{X.Y.Z}.md` and the tag MUST agree; between releases `develop`'s `VERSION` is the next `{X.Y.Z}-alpha`; `/pfm:release` owns the sequence.
 - **Release notes are NEVER written during development:** `/pfm:release` derives them from `develop`'s diff against `main` and its commit messages.

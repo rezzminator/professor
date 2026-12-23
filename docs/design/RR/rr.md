@@ -225,7 +225,7 @@ An error and an absence never share a mark: `SEARCH FAILED` against `NOTHING FOU
 
 ## What the evidence says
 
-The rulings rest on the research survey saved in the ledger as `.professor/RR/deep-research-agent-implementations-2026-09-20.md`, and the lens on Felix Rieseberg's essay. Each source below was fetched and its sentence found in the page text; a figure that could not be matched that way is not cited here.
+The rulings rest on a survey of deep-research agent implementations, and the lens on Felix Rieseberg's essay. Each source below was fetched and its sentence found in the page text; a figure that could not be matched that way is not cited here.
 
 - Briefs are self-contained and bounded: "Each subagent needs an objective, an output format" and clear task boundaries ([Anthropic, multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system)). The same post attributes most of the performance variance to tokens spent, which is why the budget counts lead calls.
 - Stop on convergence, and default to fewer agents: "Your last 2 searches returned similar information" and "Bias towards single agent" ([open_deep_research prompts](https://raw.githubusercontent.com/langchain-ai/open_deep_research/main/src/open_deep_research/prompts.py)).

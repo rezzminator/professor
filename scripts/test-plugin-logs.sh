@@ -186,6 +186,8 @@ expect 'rotate moves level and capped rows into date archive' '[ "$RC" = 0 ] && 
 expect 'retention strictly older than 28 days, decision mtime and outside sentinel' '[ ! -e "$T/logs/callmeter/archive/2026-09-17" ] && [ -d "$T/logs/callmeter/archive/2026-09-18" ] && [ ! -e "$T/logs/callmeter/decisions/old.jsonl" ] && [ -f "$T/logs/callmeter/decisions/recent.jsonl" ] && [ "$(cat "$T/logs/callmeter/untouched")" = sentinel ]'
 run_sut report --dir "$T/logs" --archive 2026-10-16
 expect 'archive report reads moved rows and newest rotate' '[ "$RC" = 0 ] && grep -Fq "store-failed · internal/hookentry/callmeter.go#store · 2" "$T/out" && grep -Fq "last rotate: 2026-10-16" "$T/out"'
+run_sut report --dir "$T/logs"
+expect 'report right after a rotate reads the rows it moved and says so' '[ "$RC" = 0 ] && grep -Fxq "archive: 2026-10-16 (no row since that rotate)" "$T/out" && grep -Fq "store-failed · internal/hookentry/callmeter.go#store · 2" "$T/out"'
 row callmeter error store-failed 2026-10-16T15:20:31.123Z again > "$T/logs/callmeter/errors.jsonl"
 run_sut rotate --dir "$T/logs" --today 2026-10-16
 expect 'same-day collision uses errors-2.jsonl without overwriting' '[ "$RC" = 0 ] && [ -s "$T/logs/callmeter/archive/2026-10-16/errors-2.jsonl" ] && [ "$(wc -l < "$T/logs/callmeter/archive/2026-10-16/errors.jsonl")" = 3 ]'

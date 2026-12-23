@@ -231,29 +231,40 @@ read_rows() { # path plugin level -> normalized valid rows
   done
   exec 9<&-
 }
-while IFS= read -r plugin; do
-  pdir="$dir/$plugin"
-  [ -e "$pdir" ] || continue
-  check_dir "$pdir"
-  archive_dates "$pdir/archive"
-  cat "$scratch/dates" >> "$scratch/rotates"
-  folder=$pdir; archived=0
-  if [ -n "$archive" ]; then
-    folder="$pdir/archive/$archive"; archived=1
-    if [ -e "$folder" ]; then check_dir "$folder"; archive_found=1; fi
-  fi
-  list_levels "$folder" "$archived"
-  while IFS= read -r -d '' path; do
-    name=${path##*/}
-    case "$name" in errors*) level=error ;; warnings*) level=warning ;; info*) level=info ;; esac
-    read_rows "$path" "$plugin" "$level"
-  done < "$scratch/levels"
-done < "$scratch/plugins"
-span=$(jq -rs 'if length==0 then "none" else sort_by(._time)|.[0].ts+" .. "+.[-1].ts end' "$scratch/rows")
+collect() { # the live level files, or those of $archive
+  : > "$scratch/rotates"
+  while IFS= read -r plugin; do
+    pdir="$dir/$plugin"
+    [ -e "$pdir" ] || continue
+    check_dir "$pdir"
+    archive_dates "$pdir/archive"
+    cat "$scratch/dates" >> "$scratch/rotates"
+    folder=$pdir; archived=0
+    if [ -n "$archive" ]; then
+      folder="$pdir/archive/$archive"; archived=1
+      if [ -e "$folder" ]; then check_dir "$folder"; archive_found=1; fi
+    fi
+    list_levels "$folder" "$archived"
+    while IFS= read -r -d '' path; do
+      name=${path##*/}
+      case "$name" in errors*) level=error ;; warnings*) level=warning ;; info*) level=info ;; esac
+      read_rows "$path" "$plugin" "$level"
+    done < "$scratch/levels"
+  done < "$scratch/plugins"
+}
+collect
 last=$(LC_ALL=C sort "$scratch/rotates" | tail -1)
+# A rotate just before the report leaves the live files empty: the rows it moved are the ones to report.
+moved=0
+if [ -z "$archive" ] && [ ! -s "$scratch/rows" ] && [ -n "$last" ]; then
+  archive=$last; moved=1
+  collect
+fi
+span=$(jq -rs 'if length==0 then "none" else sort_by(._time)|.[0].ts+" .. "+.[-1].ts end' "$scratch/rows")
 printf 'plugin logs: %s · span: %s · last rotate: %s · contract-skipped: %s\n' "$dir" "$span" "${last:-none}" "$skipped"
 if [ -n "$archive" ]; then
-  if [ "$archive_found" = 1 ]; then printf 'archive: %s\n' "$archive";
+  if [ "$moved" = 1 ]; then printf 'archive: %s (no row since that rotate)\n' "$archive"
+  elif [ "$archive_found" = 1 ]; then printf 'archive: %s\n' "$archive";
   else printf 'no archive %s\n' "$archive"; fi
 fi
 for level in error warning; do

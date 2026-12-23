@@ -478,7 +478,7 @@ func CodexTitleThreads(
 		}
 		files = append(files, rootFiles...)
 	}
-	threads, err := store.ReadCodexThreads(ctx, files)
+	threads, err := store.ReadCodexThreads(ctx, nil, files)
 	if err != nil {
 		if ctx.Err() == nil {
 			warn(fmt.Sprintf("codex pane reconcile: read Codex state stores: %v", err))
@@ -558,11 +558,11 @@ func codexLineageRoots(ctx context.Context, database *store.Store) func(string) 
 		}
 		if !loaded {
 			loaded = true
-			rollouts, err := database.Rollouts(ctx)
+			_, resolved, err := database.RolloutsResolved(ctx)
 			if err != nil {
 				broken = true
 			} else {
-				_, roots = store.ResolveCodexLineages(rollouts)
+				roots = resolved.Roots
 			}
 		}
 		if broken {

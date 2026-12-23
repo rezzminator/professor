@@ -8,11 +8,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/filestat"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -210,27 +211,18 @@ func WalkRollouts(ctx context.Context, codexHome string, subtrees ...string) (ro
 			errs = append(errs, fmt.Errorf("resolve Codex rollout root %q: %w", root, err))
 			continue
 		}
-		var found []Rollout
-		err = filepath.WalkDir(resolved, func(path string, entry fs.DirEntry, walkErr error) error {
-			if err := ctx.Err(); err != nil {
-				return err
+		files, unread := filestat.Walk(ctx, resolved, filestat.AllLevels, IsRolloutName)
+		for _, missed := range unread {
+			if missed.Dir {
+				errs = append(errs, missed.Err)
+			} else {
+				errs = append(errs, fmt.Errorf("stat %q: %w", missed.Path, missed.Err))
 			}
-			if walkErr != nil {
-				errs = append(errs, walkErr)
-				return nil
-			}
-			name := entry.Name()
-			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !IsRolloutName(name) {
-				return nil
-			}
-			info, err := entry.Info()
-			if err != nil {
-				errs = append(errs, fmt.Errorf("stat %q: %w", path, err))
-				return nil
-			}
-			found = append(found, Rollout{Path: path, Size: info.Size(), ModTime: info.ModTime()})
-			return nil
-		})
+		}
+		found := make([]Rollout, 0, len(files))
+		for _, file := range files {
+			found = append(found, Rollout{Path: file.Path, Size: file.Size(), ModTime: file.ModTime()})
+		}
 		sort.Slice(found, func(left, right int) bool { return found[left].Path < found[right].Path })
 		listed := make(map[string]bool, len(found))
 		for _, rollout := range found {
@@ -239,36 +231,54 @@ func WalkRollouts(ctx context.Context, codexHome string, subtrees ...string) (ro
 		rollouts = append(rollouts, slices.DeleteFunc(found, func(rollout Rollout) bool {
 			return shadowed(rollout.Path, listed)
 		})...)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return rollouts, append(errs, err)
 		}
 	}
 	return rollouts, errs
 }
 
-// rolloutName is Codex's rollout file name, rollout-<local date>T<HH-MM-SS>-<thread id>.jsonl
-// with .zst once compressed. The id class excludes JavaScript's line terminators, the Node engine's `.`.
-var rolloutName = regexp.MustCompile(
-	`^rollout-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-([^\n\r\x{2028}\x{2029}]+)\.jsonl(?:\.zst)?$`,
-)
+// rolloutStamp is the shape of the start stamp in a rollout's name, 0 any digit.
+const rolloutStamp = "0000-00-00T00-00-00-"
+
+// splitRolloutName reads Codex's rollout file name,
+// rollout-<local date>T<HH-MM-SS>-<thread id>.jsonl with .zst once compressed.
+// A thread id holds no JavaScript line terminator, the Node engine's `.`.
+func splitRolloutName(name string) (stamp, id string, ok bool) {
+	rest, prefixed := strings.CutPrefix(name, rolloutPrefix)
+	if !prefixed || len(rest) < len(rolloutStamp) {
+		return "", "", false
+	}
+	for index := range len(rolloutStamp) {
+		want, got := rolloutStamp[index], rest[index]
+		if want == '0' && (got < '0' || got > '9') || want != '0' && got != want {
+			return "", "", false
+		}
+	}
+	id, ok = strings.CutSuffix(strings.TrimSuffix(rest[len(rolloutStamp):], compressedExt), rolloutExt)
+	if !ok || id == "" || strings.ContainsAny(id, "\n\r\u2028\u2029") {
+		return "", "", false
+	}
+	return rest[:len(rolloutStamp)-1], id, true
+}
 
 // ParseRolloutName reads a rollout file's base name: the thread id, and the
 // start stamp, which Codex writes in the host's local time (loc). ok is false
 // for a name off the pattern; stamped is false when the stamp is no real
 // instant.
 func ParseRolloutName(name string, loc *time.Location) (id string, started time.Time, stamped, ok bool) {
-	match := rolloutName.FindStringSubmatch(name)
-	if match == nil {
+	stamp, id, ok := splitRolloutName(name)
+	if !ok {
 		return "", time.Time{}, false, false
 	}
-	started, err := time.ParseInLocation("2006-01-02T15:04:05", match[1]+"T"+match[2]+":"+match[3]+":"+match[4], loc)
-	return match[5], started, err == nil, true
+	started, err := time.ParseInLocation("2006-01-02T15-04-05", stamp, loc)
+	return id, started, err == nil, true
 }
 
 // RolloutID is the thread id a rollout's file name carries, or the name's
 // stem without its rollout- prefix when the name is off the pattern.
 func RolloutID(name string) string {
-	if id, _, _, ok := ParseRolloutName(name, time.UTC); ok {
+	if _, id, ok := splitRolloutName(name); ok {
 		return id
 	}
 	if stem, ok := RolloutStem(name); ok {

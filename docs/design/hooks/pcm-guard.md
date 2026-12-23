@@ -28,7 +28,7 @@ An earlier guard (`pcm-guard.sh`, renamed `pfm-guard.sh`, shipped from v0.40.0 t
 
 ## Where it runs
 
-`claudelaunch.HookTemplates` names it — event `PreToolUse`, matcher `Edit|Write|MultiEdit|NotebookEdit|Bash` (`claudelaunch.HookPcmGuardMatcher`), command `pfm internal pcm-guard` (`pfm/internal/claudelaunch/hooks.go`) — and `claudelaunch.Render` carries it in the launch-line `--settings` of every Claude chat a pfm door starts ([hooks.md](hooks.md)); `pfm doctor` spawn-audit expects it in each live chat's payload like every pfm hook. It is an internal verb (`internalSubcommands` and the `pcm-guard` branch of `runInternal`, `pfm/cmd/pfm/main.go`). Because it rides every launch and not one project's settings, it runs in every repository, whether pfm manages it or not.
+`claudelaunch.HookJobs` names it — event `PreToolUse`, matcher `Edit|Write|MultiEdit|NotebookEdit|Bash` (`claudelaunch.HookPcmGuardMatcher`), command `pfm internal pcm-guard` (`pfm/internal/claudelaunch/hooks.go`) — and `claudelaunch.Render` carries it in the launch-line `--settings` of every Claude chat a pfm door starts ([hooks.md](hooks.md)); `pfm doctor` spawn-audit expects it in each live chat's payload like every pfm hook. It is an internal verb (`internalSubcommands` and the `pcm-guard` branch of `runInternal`, `pfm/cmd/pfm/main.go`). Because it rides every launch and not one project's settings, it runs in every repository, whether pfm manages it or not.
 
 Codex and OpenCode carry no pcm-guard: their [engine-guard](engine-guard.md) denies every framework-file write there, to every caller (see [Named gaps](#named-gaps)).
 

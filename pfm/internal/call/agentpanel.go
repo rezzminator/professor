@@ -1,16 +1,17 @@
 package call
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // claudeAgentPanelHint is the agents panel's own footer, drawn only while the
 // panel holds keyboard focus.
-var claudeAgentPanelHint = regexp.MustCompile(`to select · Enter to view`)
+var claudeAgentPanelHint = lazyregexp.MustCompile(`to select · Enter to view`)
 
 // agentPanelFocused reports whether Claude's background-agents panel holds the
 // keyboard: its footer hint is among the pane's last 16 non-blank rows and the cursor sits on an agent row.

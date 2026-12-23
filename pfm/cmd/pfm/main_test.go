@@ -497,8 +497,8 @@ func TestTopLevelSubcommandsReachTheirHandler(t *testing.T) {
 
 // Advertised internal subcommands must reach their dispatcher handlers.
 func TestInternalSubcommandsReachTheirHandler(t *testing.T) {
-	body := findFuncDecl(t, "runInternalEntry")
-	comparisons := argsZeroStringLiterals(body)
+	comparisons := argsZeroStringLiterals(findFuncDecl(t, "runInternalEntry"))
+	comparisons["hook-event"] = true // HookEntries.Run takes it: TestHookEventDecidesAsItsSeparateCommands.
 	for _, name := range internalSubcommands {
 		if !comparisons[name] {
 			t.Fatalf(

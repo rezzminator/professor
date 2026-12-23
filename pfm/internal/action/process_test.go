@@ -42,13 +42,22 @@ func TestRealProcessesReadsAJailTable(t *testing.T) {
 	if err := os.Symlink("/dev/pts/7", filepath.Join(process, "fd", "0")); err != nil {
 		t.Fatal(err)
 	}
-	processes, err := (RealProcesses{Root: root}).Processes(context.Background())
+	// A process whose argv does not match is passed over.
+	shell := filepath.Join(root, "4243")
+	if err := os.MkdirAll(shell, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shell, "cmdline"), []byte("zsh\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	isResume := func(argv []string) bool { return slices.Contains(argv, "--resume") }
+	processes, err := (RealProcesses{Root: root}).Processes(context.Background(), isResume)
 	if err != nil || len(processes) != 1 || processes[0].PID != 4242 || processes[0].TTY != "pts/7" ||
 		!slices.Equal(processes[0].Argv, []string{"claude", "--resume"}) {
 		t.Fatalf("Processes(%s) = %+v, %v; want pid 4242 on pts/7", root, processes, err)
 	}
 	missing := filepath.Join(root, "missing-proc")
-	if processes, err := (RealProcesses{Root: missing}).Processes(context.Background()); processes != nil ||
+	if processes, err := (RealProcesses{Root: missing}).Processes(context.Background(), isResume); processes != nil ||
 		!errors.Is(err, gather.ErrNoProcRoot) {
 		t.Fatalf("Processes(%s) = %+v, %v; want gather.ErrNoProcRoot", missing, processes, err)
 	}

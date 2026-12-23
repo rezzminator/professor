@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // The languages pcm-guard reads a program in.
@@ -107,12 +108,12 @@ var pcmGuardEscapes = map[string]*regexp.Regexp{
 
 var (
 	// pcmGuardIdent is one bare name.
-	pcmGuardIdent = regexp.MustCompile(`^[A-Za-z_]\w*$`)
+	pcmGuardIdent = lazyregexp.MustCompile(`^[A-Za-z_]\w*$`)
 	// pcmGuardPyOpen is python's builtin open; pcmGuardPyAttr every attribute read.
-	pcmGuardPyOpen = regexp.MustCompile(`(?:^|[^.\w])(open)\b`)
-	pcmGuardPyAttr = regexp.MustCompile(`\.\s*([A-Za-z_]\w*)\b`)
+	pcmGuardPyOpen = lazyregexp.MustCompile(`(?:^|[^.\w])(open)\b`)
+	pcmGuardPyAttr = lazyregexp.MustCompile(`\.\s*([A-Za-z_]\w*)\b`)
 	// pcmGuardPyKeyword is one keyword argument of a python call.
-	pcmGuardPyKeyword = regexp.MustCompile(`(?s)^\s*([A-Za-z_]\w*)\s*=([^=].*)$`)
+	pcmGuardPyKeyword = lazyregexp.MustCompile(`(?s)^\s*([A-Za-z_]\w*)\s*=([^=].*)$`)
 	// pcmGuardPyAssign is an assignment to NAME as text, wherever it stands.
 	pcmGuardPyAssign = `\bNAME\s*(?:[-+*/%&|^@]|//|\*\*|>>|<<)?=(?:[^=]|$)`
 	// pcmGuardPyBinders are python's other ways to bind NAME.
@@ -156,20 +157,20 @@ var (
 	// pcmGuardPyOpeners are the modules whose open(path, mode) opens a file.
 	pcmGuardPyOpeners = strings.Fields("io codecs gzip bz2 lzma tarfile")
 	// pcmGuardNodeSites are node's fs writes; open is judged by its flags.
-	pcmGuardNodeSites = regexp.MustCompile(`\b(writeFile|appendFile|rm|unlink|rmdir|mkdir|mkdtemp|rename|copyFile` +
+	pcmGuardNodeSites = lazyregexp.MustCompile(`\b(writeFile|appendFile|rm|unlink|rmdir|mkdir|mkdtemp|rename|copyFile` +
 		`|cp|symlink|link|truncate|chmod|chown|lchown|lchmod|utimes|lutimes|open)(?:Sync)?\b` +
 		`|\b(?:create)?WriteStream\b`)
 	pcmGuardNodeTwoPaths = strings.Fields("rename copyFile cp symlink link")
 	// pcmGuardPerlSites are perl's writes; a sigil before one makes it a variable.
-	pcmGuardPerlSites = regexp.MustCompile(`(?:^|[^$@%\w])(open|unlink|rename|mkdir|rmdir|symlink|link|truncate` +
+	pcmGuardPerlSites = lazyregexp.MustCompile(`(?:^|[^$@%\w])(open|unlink|rename|mkdir|rmdir|symlink|link|truncate` +
 		`|copy|move|cp|mv|rmtree|make_path|remove_tree|mkpath)\b`)
 	pcmGuardPerlTwoPaths = strings.Fields("rename symlink link copy move cp mv")
 	pcmGuardPerlOnePath  = strings.Fields("mkdir rmdir truncate")
 	// pcmGuardRubySites are ruby's class writes and Kernel#open.
-	pcmGuardRubySites = regexp.MustCompile(`\b(File|IO|Dir|FileUtils|Kernel|URI)\s*(?:\.|::)\s*(\w+[?!]?)`)
-	pcmGuardRubyOpen  = regexp.MustCompile(`(?:^|[^.\w:])(open)\b`)
+	pcmGuardRubySites = lazyregexp.MustCompile(`\b(File|IO|Dir|FileUtils|Kernel|URI)\s*(?:\.|::)\s*(\w+[?!]?)`)
+	pcmGuardRubyOpen  = lazyregexp.MustCompile(`(?:^|[^.\w:])(open)\b`)
 	// pcmGuardRubyKeyword is one keyword argument of a ruby call.
-	pcmGuardRubyKeyword = regexp.MustCompile(`(?s)^\s*:?(\w+)\s*(?::\s|=>)(.*)$`)
+	pcmGuardRubyKeyword = lazyregexp.MustCompile(`(?s)^\s*:?(\w+)\s*(?::\s|=>)(.*)$`)
 	// pcmGuardLowOps end a call written without brackets.
 	pcmGuardLowOps = strings.Fields("or and if unless do while until")
 )

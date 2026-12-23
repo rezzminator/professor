@@ -7,9 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // vscodeColorIDSource is VS Code's colour registry, one id per line, `#`
@@ -41,15 +42,15 @@ func parseVSCodeColorIDs(source string) map[string]bool {
 }
 
 var (
-	vscodeColorID = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)*$`)
+	vscodeColorID = lazyregexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)*$`)
 	// vscodeSemanticSelector is a semanticTokenColors key: a token type or
 	// `*`, then modifiers, then an optional `:language`.
-	vscodeSemanticSelector = regexp.MustCompile(
+	vscodeSemanticSelector = lazyregexp.MustCompile(
 		`^(\*|[a-zA-Z][a-zA-Z0-9_-]*)(\.[a-zA-Z][a-zA-Z0-9_-]*)*(:[a-zA-Z][a-zA-Z0-9_-]*)?$`,
 	)
 	// vscodeTextMateScope is one TextMate scope selector: dotted scope names,
 	// descendant-separated by spaces, an optional leading `-` excluding one.
-	vscodeTextMateScope = regexp.MustCompile(
+	vscodeTextMateScope = lazyregexp.MustCompile(
 		`^-?[a-zA-Z0-9_+-]+(\.[a-zA-Z0-9_+-]+)*( -?[a-zA-Z0-9_+-]+(\.[a-zA-Z0-9_+-]+)*)*$`,
 	)
 )

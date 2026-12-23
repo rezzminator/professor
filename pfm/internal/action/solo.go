@@ -171,12 +171,13 @@ func (executor *Executor) Solo(
 	if keepTTYProbeFailed {
 		return nil
 	}
-	processes, err := executor.processes.Processes(ctx)
+	stray := func(argv []string) bool { return isStrayClaude(argv, id, claudeBinaries...) }
+	processes, err := executor.processes.Processes(ctx, stray)
 	if err != nil {
 		return fmt.Errorf("scan solo processes: %w", err)
 	}
 	for _, process := range processes {
-		if !isStrayClaude(process, id, claudeBinaries...) {
+		if !stray(process.Argv) {
 			continue
 		}
 		if _, keep := keepTTYs[strings.TrimPrefix(process.TTY, "/dev/")]; keep {
@@ -280,16 +281,16 @@ func paneExists(panes []ActionPane, paneID string) bool {
 // a Claude binary, not the background pty host, whose argv names id as a
 // session the way Claude takes one (gather.ClaudeSessionIDs). An id that only
 // appears inside another argument is no claim on the session.
-func isStrayClaude(process Process, id string, claudeBinaries ...string) bool {
-	if len(process.Argv) == 0 {
+func isStrayClaude(argv []string, id string, claudeBinaries ...string) bool {
+	if len(argv) == 0 {
 		return false
 	}
-	for _, argument := range process.Argv {
+	for _, argument := range argv {
 		if argument == "--bg-pty-host" {
 			return false
 		}
 	}
-	executable := process.Argv[0]
+	executable := argv[0]
 	executableName := filepath.Base(executable)
 	configured := false
 	for _, binary := range claudeBinaries {
@@ -303,7 +304,7 @@ func isStrayClaude(process Process, id string, claudeBinaries ...string) bool {
 		!pathMatchesHints(executable, descriptor.BinaryPathHints) {
 		return false
 	}
-	return slices.Contains(gather.ClaudeSessionIDs(process.Argv), id)
+	return slices.Contains(gather.ClaudeSessionIDs(argv), id)
 }
 
 func pathMatchesHints(path string, hints []string) bool {

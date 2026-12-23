@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sync"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -77,10 +78,24 @@ func Gather(
 	warn Warn,
 	stderr io.Writer,
 ) (gather.Snapshot, error) {
-	codexNamesByPath, codexNamesByID := naming.CodexNameIndex(
-		store.CodexThreads(data.Rollouts),
-		data.CxNames,
-	)
+	return gatherBeside(ctx, database, env, func() Data { return data }, readOnly, warn, stderr)
+}
+
+// gatherBeside is Gather over data still being read: it probes at once and
+// waits for load only to name what it found.
+func gatherBeside(
+	ctx context.Context,
+	database *store.Store,
+	env Env,
+	load func() Data,
+	readOnly bool,
+	warn Warn,
+	stderr io.Writer,
+) (gather.Snapshot, error) {
+	codexNames := sync.OnceValues(func() (byPath, byID map[string]naming.CodexName) {
+		data := load()
+		return naming.CodexNameIndex(store.CodexThreads(data.Rollouts), data.CxNames)
+	})
 	tmuxClient := gather.TmuxProbe{TmuxDir: env.Paths.TmuxDir}
 	// The pane-binding manager lets the rollout-less live-process resolver
 	// (store.NewCodexThreadResolverRoots) rank a pane's fleet-recorded thread
@@ -94,19 +109,21 @@ func Gather(
 		Paths: &env.Paths,
 		Tmux:  tmuxClient,
 		CodexName: func(rolloutPath string) naming.CodexName {
-			return codexNamesByPath[filepath.Clean(rolloutPath)]
+			byPath, _ := codexNames()
+			return byPath[filepath.Clean(rolloutPath)]
 		},
 		CodexIDName: func(threadID string) naming.CodexName {
-			return codexNamesByID[threadID]
+			_, byID := codexNames()
+			return byID[threadID]
 		},
 		CodexThread: store.NewCodexThreadResolverRoots(
-			ctx, env.Config.CodexHomes(), bindingManager.CodexPaneBound(ctx),
+			ctx, database, env.Config.CodexHomes(), bindingManager.CodexPaneBound(ctx),
 		),
 		CodexHomes:       env.Config.CodexHomes(),
 		ClaudeBinary:     env.Config.Claude.Binary,
 		CodexBinary:      env.Config.Codex.Binary,
 		OpenCodeBinary:   env.Config.OpenCode.Binary,
-		OpenCodeSessions: openCodeProbeSessions(data.OpenCodeSessions),
+		OpenCodeSessions: func() []gather.OpenCodeSession { return openCodeProbeSessions(load().OpenCodeSessions) },
 		LabelEmojis:      env.Config.LabelEmojis(),
 		ReadOnly:         readOnly,
 	})

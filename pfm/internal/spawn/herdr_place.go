@@ -137,6 +137,15 @@ func HerdrSeatHostLine(seatID string) string {
 	return "exec command pfm internal seat-host " + seatID
 }
 
+// HerdrSeatHostArguments is the argv, pfm first, of a HerdrSeatHostLine, run with no shell.
+func HerdrSeatHostArguments(line string) ([]string, bool) {
+	seatID, found := strings.CutPrefix(line, HerdrSeatHostLine(""))
+	if !found || !nativeSeatID.MatchString(seatID) {
+		return nil, false
+	}
+	return strings.Fields(line)[2:], true
+}
+
 // HerdrOpensInPlace decides, by the decision the reconcile makes
 // (placementOf), where an open of the chat id, which runs in cwd, asked from the
 // caller's own Herdr pane (choice), happens: in that pane when its workspace

@@ -35,6 +35,10 @@ func (probe *fakeProbe) ShowGlobalOption(context.Context, string, string) (strin
 	return "", probe.showErr
 }
 
+func (probe *fakeProbe) ShowGlobalOptions(context.Context, string, []string) (map[string]string, error) {
+	return nil, probe.showErr
+}
+
 func (*fakeProbe) ApplyGlobalOptions(context.Context, string, [][]string) error { return nil }
 
 func listenSocket(t *testing.T, directory, name string) {

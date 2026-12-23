@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +21,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	headlessrun "github.com/rezzminator/professor/pfm/internal/headless/run"
 	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -75,21 +75,21 @@ func configuredHarnessCaptureWithDeps(
 // harnessBuildStamp is the CLI build stamp inside the billing-header system
 // block. Every Claude Code release changes it, so both the live capture and
 // the stored baseline are masked before hashing — DRIFT means prose drift.
-var harnessBuildStamp = regexp.MustCompile(`cc_version=[^; ]*;`)
+var harnessBuildStamp = lazyregexp.MustCompile(`cc_version=[^; ]*;`)
 
 // Only complete, known metadata lines are excluded. Trailing instructions and
 // metadata-like prose elsewhere remain visible to the comparison. Code fences
 // never establish metadata sections or carry removable metadata.
 var (
-	harnessModelIdentity = regexp.MustCompile(
+	harnessModelIdentity = lazyregexp.MustCompile(
 		`^ - You are powered by the model named [A-Za-z0-9 _-]+(?:\.[0-9]+[A-Za-z0-9 _-]*)*\. The exact model ID is [A-Za-z0-9._:-]+\.$`,
 	)
-	harnessKnowledgeCutoff = regexp.MustCompile(`^ - Assistant knowledge cutoff is [A-Za-z]+ \d{4}\.$`)
+	harnessKnowledgeCutoff = lazyregexp.MustCompile(`^ - Assistant knowledge cutoff is [A-Za-z]+ \d{4}\.$`)
 	// harnessModelCatalog is the whole model-catalog line: every Claude release
 	// adds or drops an entry, so the line is masked to one placeholder — its
 	// trailing "default to the latest models" sentence included, by ruling.
 	// The line vanishing still changes the hash.
-	harnessModelCatalog = regexp.MustCompile(`^ - The most recent Claude models are .*Model IDs — .*$`)
+	harnessModelCatalog = lazyregexp.MustCompile(`^ - The most recent Claude models are .*Model IDs — .*$`)
 )
 
 // Model and release tokens change with every Claude catalog update without
@@ -101,9 +101,9 @@ var (
 // word "version" (any case, an optional `v`) or is a `cc_version=` value. Any
 // other dotted number (`127.0.0.1`, a schema number) is instruction text.
 var (
-	harnessModelID       = regexp.MustCompile(`\bclaude-[a-z]+(?:-\d+)+`)
-	harnessModelName     = regexp.MustCompile(`\b(?:Claude|Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)*`)
-	harnessDottedVersion = regexp.MustCompile(
+	harnessModelID       = lazyregexp.MustCompile(`\bclaude-[a-z]+(?:-\d+)+`)
+	harnessModelName     = lazyregexp.MustCompile(`\b(?:Claude|Opus|Sonnet|Haiku|Fable)\s+\d+(?:\.\d+)*`)
+	harnessDottedVersion = lazyregexp.MustCompile(
 		`((?i:\bversion\s+v?)|\bcc_version=)\d+\.\d+\.\d+(?:[.-][A-Za-z0-9]+)*`,
 	)
 )

@@ -81,6 +81,28 @@ func (fake *fakeTmux) Show(_ context.Context, socket, name string) (string, erro
 	return value, nil
 }
 
+func (fake *fakeTmux) ShowAll(ctx context.Context, socket string, names []string) (map[string]string, error) {
+	return showEach(ctx, fake.Show, socket, names)
+}
+
+// showEach is a fake's ShowAll over its own Show.
+func showEach(
+	ctx context.Context, show func(context.Context, string, string) (string, error), socket string, names []string,
+) (map[string]string, error) {
+	values := map[string]string{}
+	for _, name := range names {
+		value, err := show(ctx, socket, name)
+		if errors.Is(err, ErrTmuxOptionUnset) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", name, err)
+		}
+		values[name] = value
+	}
+	return values, nil
+}
+
 func (fake *fakeTmux) Apply(_ context.Context, socket string, commands [][]string) error {
 	fake.applyCalls++
 	if err := fake.failApply[socket]; err != nil {

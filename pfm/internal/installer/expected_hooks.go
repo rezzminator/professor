@@ -1,6 +1,8 @@
 package installer
 
 import (
+	"slices"
+
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -20,8 +22,15 @@ type ExpectedHook struct {
 	Async bool
 }
 
+// claudeHookTemplates is every pfm hook command an account file may hold: each
+// job's own, then the rows a launch merges them into.
 func claudeHookTemplates(home string) []ExpectedHook {
-	registrations := claudelaunch.HookTemplates(home)
+	registrations := claudelaunch.HookJobs(home)
+	for _, hook := range claudelaunch.HookTemplates(home) {
+		if !slices.Contains(registrations, hook) {
+			registrations = append(registrations, hook)
+		}
+	}
 	templates := make([]ExpectedHook, 0, len(registrations))
 	for _, hook := range registrations {
 		templates = append(templates, ExpectedHook{

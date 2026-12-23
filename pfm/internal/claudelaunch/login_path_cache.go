@@ -1,10 +1,12 @@
 package claudelaunch
 
 import (
+	"context"
 	"sync"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // loginPATHRetry is how long a failed probe's answer stands before the next caller probes again.
@@ -67,4 +69,11 @@ func (memo *loginPATHMemo) get(shell string, c clock.Clock, probe func() loginPA
 		call.retryAt = c.Now().Add(loginPATHRetry)
 	}
 	return call.result
+}
+
+// WarmLoginPATH asks the login shell for its PATH now, so the first launch this
+// process renders finds the answer kept or joins the wait for it: the shell's
+// startup files are the slowest part of a render.
+func WarmLoginPATH() {
+	loginPATH(context.Background(), clock.Real, paths.OSEnv{}.Get(envUserShell), nil)
 }

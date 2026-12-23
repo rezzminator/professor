@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -33,7 +33,7 @@ const pluginDoctorWaitDelay = 5 * time.Second
 const pluginDoctorOutputLimit = 1 << 20
 
 // pluginDoctorLine is the contract's grammar of every stdout line of a plugin doctor.
-var pluginDoctorLine = regexp.MustCompile(`^(ok|WARN|FAIL) [a-z0-9][a-z0-9.-]*: .+$`)
+var pluginDoctorLine = lazyregexp.MustCompile(`^(ok|WARN|FAIL) [a-z0-9][a-z0-9.-]*: .+$`)
 
 // pluginDoctorPassEnv are the variables of pfm's own environment a plugin
 // doctor inherits beside the contract's and its config dir's settings env, one

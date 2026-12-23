@@ -7,13 +7,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	"github.com/rezzminator/professor/pfm/internal/index"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pyvalue"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
@@ -22,9 +22,9 @@ import (
 const nameTail = 256 * 1024
 
 var (
-	agentPathTarget = regexp.MustCompile(`^/root(?:/[0-9A-Za-z_-]+)+$`)
-	idTarget        = regexp.MustCompile(`^[0-9A-Za-z_-]{6,}$`)
-	tailStamp       = regexp.MustCompile(`"timestamp"[ \t\n\r\f\v]*:[ \t\n\r\f\v]*"([^"]+)"`)
+	agentPathTarget = lazyregexp.MustCompile(`^/root(?:/[0-9A-Za-z_-]+)+$`)
+	idTarget        = lazyregexp.MustCompile(`^[0-9A-Za-z_-]{6,}$`)
+	tailStamp       = lazyregexp.MustCompile(`"timestamp"[ \t\n\r\f\v]*:[ \t\n\r\f\v]*"([^"]+)"`)
 )
 
 // resolver turns a target into one transcript path over pfm's roots and the

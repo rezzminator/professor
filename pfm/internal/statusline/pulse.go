@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // The context strip is two instruments side by side. The gauge (fillBar) is
@@ -31,7 +31,7 @@ var (
 	// pulseSteps is the fewest tokens one step must add to reach each level above the first.
 	pulseSteps = [...]int64{1, 5_000}
 	// pulseSession is a session id a pulse file may be named by: one path element.
-	pulseSession = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	pulseSession = lazyregexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
 
 const (

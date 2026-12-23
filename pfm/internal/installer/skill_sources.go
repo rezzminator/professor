@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -19,6 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/globallink"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -40,8 +40,8 @@ const (
 )
 
 var (
-	skillSourceName       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	unresolvedPlaceholder = regexp.MustCompile(`\{[A-Z][A-Z0-9_]*\}`)
+	skillSourceName       = lazyregexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	unresolvedPlaceholder = lazyregexp.MustCompile(`\{[A-Z][A-Z0-9_]*\}`)
 )
 
 type skillSourceRecord struct {

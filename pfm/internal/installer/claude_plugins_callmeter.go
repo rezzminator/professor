@@ -9,11 +9,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -28,7 +28,7 @@ const callmeterPlugin = "callmeter"
 const callmeterBuildTimeout = 10 * time.Minute
 
 // callmeterVersionPattern is a version the wrapper accepts as a path element.
-var callmeterVersionPattern = regexp.MustCompile(`^[0-9A-Za-z._+-]+$`)
+var callmeterVersionPattern = lazyregexp.MustCompile(`^[0-9A-Za-z._+-]+$`)
 
 // callmeterEnvDropped are the variables a callmeter build does not inherit:
 // each would build another binary than the wrapper runs on this host.

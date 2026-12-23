@@ -2,7 +2,7 @@
 // binary's cache (schema.sql, migration_v*.sql, migrated here) and the fleet's
 // shared state (internal/fleetdb).
 //
-// candidates.go: DefaultCandidates, DefaultCounts and LiveClaims, the default view's candidates and hidden totals.
+// candidates.go: DefaultCandidates, HiddenChats and LiveClaims, the default view's candidates and hidden totals.
 // clearname.go: ReserveClearName and SeedClearTranscript, a /clear successor's name across both databases.
 // codexstate.go: CodexThread, a conversation read from the Codex CLI's own SQLite state store.
 // continuation.go: CarryContinuedSchedules and ContinuationTail, schedules that follow a continued chat.
@@ -26,6 +26,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
 	"errors"
@@ -101,9 +102,15 @@ type Store struct {
 	readOnly bool
 
 	// transcripts and rollouts hold the index tables as last read (rowcache.go),
-	// nil unless opened withRowCache.
+	// nil unless opened WithRowCache.
 	transcripts *rowCache[Transcript]
 	rollouts    *rowCache[Rollout]
+
+	// lineages is the cached rollouts' conversations as last resolved
+	// (RolloutsResolved), at the write count lineageSeq.
+	lineageMu  sync.Mutex
+	lineageSeq int64
+	lineages   *CodexLineages
 
 	warnMu sync.Mutex
 	warn   io.Writer
@@ -174,6 +181,15 @@ func (s *Store) migrate(ctx context.Context, existed bool) (returnErr error) {
 		}
 	}
 
+	if version == SchemaVersion {
+		// Every open would otherwise queue for the write lock to change nothing.
+		if ensured, _, err := s.Meta(ctx, ensuredSchemaMeta); err != nil {
+			return err
+		} else if ensured == ensuredSchema {
+			return nil
+		}
+	}
+
 	if err := s.WithImmediateTx(ctx, func(tx *ImmediateTx) error {
 		for next := version + 1; next <= 8; next++ {
 			if _, err := tx.ExecContext(ctx, migrations[next-1]); err != nil {
@@ -191,22 +207,15 @@ func (s *Store) migrate(ctx context.Context, existed bool) (returnErr error) {
 				return fmt.Errorf("migrate Codex lineage kills: %w", err)
 			}
 		}
-		// assistant_count is ensured here rather than given its own migration:
-		// an older binary's explicit column list ignores the additive column.
-		// The later v9 bump retires the cache's hidden table, not this column.
-		if err := ensureColumn(
-			ctx, tx, "oc_sessions", "assistant_count", "INTEGER NOT NULL DEFAULT 0",
-		); err != nil {
-			return err
+		for _, column := range ensuredColumns {
+			if err := ensureColumn(ctx, tx, column.table, column.name, column.definition); err != nil {
+				return err
+			}
 		}
-		// continued_in is ensured the same way and for the same reason: an
-		// older binary's explicit transcript column list never names it, and
-		// its upsert leaves it alone. The claude parser version bump that ships
-		// with it is what fills the rows indexed before it existed.
-		if err := ensureColumn(ctx, tx, "transcripts", "continued_in", "TEXT NOT NULL DEFAULT ''"); err != nil {
-			return err
+		if _, err := tx.ExecContext(ctx, rowSeqSchema); err != nil {
+			return fmt.Errorf("ensure the index write count: %w", err)
 		}
-		return ensureRowSeq(ctx, tx)
+		return tx.SetMeta(ctx, ensuredSchemaMeta, ensuredSchema)
 	}); err != nil {
 		return err
 	}
@@ -236,20 +245,26 @@ func (s *Store) applyMigration(ctx context.Context, next int) error {
 	})
 }
 
-// ensureRowSeq ensures the index tables' write count (row_seq.sql) the same
-// way as the columns above, so the schema stays at 9 and an older binary keeps
-// opening the cache.
-func ensureRowSeq(ctx context.Context, tx *ImmediateTx) error {
-	for _, table := range []string{"transcripts", "rollouts"} {
-		if err := ensureColumn(ctx, tx, table, "seq", "INTEGER NOT NULL DEFAULT 0"); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, rowSeqSchema); err != nil {
-		return fmt.Errorf("ensure the index write count: %w", err)
-	}
-	return nil
+// ensuredColumns are the additive columns ensured rather than given their own
+// migration: an older binary's explicit column list never names them and its
+// upsert leaves them alone, so the schema stays at 9 and it keeps opening the
+// cache. The later v9 bump retires the cache's hidden table, not these. The
+// claude parser generation that shipped with continued_in fills the rows
+// indexed before it existed; seq is what row_seq.sql stamps.
+var ensuredColumns = []struct{ table, name, definition string }{
+	{"oc_sessions", "assistant_count", "INTEGER NOT NULL DEFAULT 0"},
+	{"transcripts", "continued_in", "TEXT NOT NULL DEFAULT ''"},
+	{"transcripts", "seq", "INTEGER NOT NULL DEFAULT 0"},
+	{"rollouts", "seq", "INTEGER NOT NULL DEFAULT 0"},
 }
+
+// ensuredSchemaMeta holds the ensuredSchema this file last had ensured, set in
+// the transaction that ensured it.
+const ensuredSchemaMeta = "ensured_schema"
+
+// ensuredSchema fingerprints ensuredColumns and row_seq.sql, so a binary that
+// ensures more than the file has says so by a stamp of its own.
+var ensuredSchema = fmt.Sprintf("%x", sha256.Sum256(fmt.Append(nil, ensuredColumns, rowSeqSchema)))
 
 // ensureColumn adds one additive column when the table lacks it. table,
 // column and definition are compile-time constants, never user input.
@@ -382,8 +397,10 @@ func (s *Store) Stats() sql.DBStats {
 	return s.db.Stats()
 }
 
-// Close closes both SQLite handles.
+// Close saves the row snapshots that fell behind (rowsnapshot.go) and closes
+// both SQLite handles.
 func (s *Store) Close() error {
+	s.saveSnapshots(context.Background())
 	return errors.Join(s.db.Close(), s.state.Close())
 }
 

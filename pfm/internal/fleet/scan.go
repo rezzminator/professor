@@ -7,6 +7,7 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
@@ -94,30 +96,26 @@ func Scan(
 	if err != nil {
 		return Result{}, err
 	}
+	seats := startNativeSeats(ctx, env, request)
+	defer seats()
 	indexer, err := fleetindex.NewWithRoots(database, env.Paths, env.Paths.Roots)
 	if err != nil {
 		return Result{}, err
 	}
-	counters, err := indexer.Run(ctx, fleetindex.Options{
-		PriorityCWD: env.CurrentDir,
-	})
-	var partial *fleetindex.PartialError
-	if errors.As(err, &partial) {
+	// The machine is probed while the index is brought up to date; the probe
+	// waits for the rows only to name what it found.
+	indexed := startIndexed(ctx, indexer, database, env)
+	live, gatherErr := gatherBeside(ctx, database, env, func() Data { return indexed().data },
+		request.ReadOnly, PrintWarn(stderr), stderr)
+	read := indexed()
+	if read.partial != nil {
 		// Failed engines keep their prior rows: list from the index and say so.
-		fmt.Fprintf(stderr, "pfm: index warning: %v\n", err)
-		err = nil
+		fmt.Fprintf(stderr, "pfm: index warning: %v\n", read.partial)
 	}
-	if err != nil {
+	if err := cmp.Or(read.err, gatherErr); err != nil {
 		return Result{}, err
 	}
-	data, err := LoadData(ctx, database)
-	if err != nil {
-		return Result{}, err
-	}
-	live, err := Gather(ctx, database, env, data, request.ReadOnly, PrintWarn(stderr), stderr)
-	if err != nil {
-		return Result{}, err
-	}
+	data := read.data
 	// The one-shot path reconciles too: a /clear observed here must not wait
 	// for somebody to open the picker before the fleet stops pointing at the
 	// thread it replaced. A read-only scan still writes nothing.
@@ -137,17 +135,47 @@ func Scan(
 		if err != nil {
 			return Result{}, err
 		}
+		seats()
+		seats = startNativeSeats(ctx, env, request)
 	}
-	output, failures := composeNativeFleet(ctx, database, env, request, data, live)
+	output, failures := composeNativeFleet(ctx, database, env, request, data, live, seats())
 	failures = append(slices.Clone(env.Faults), failures...)
 	return Result{
 		Errors:   failures,
 		Output:   output,
 		Live:     live,
-		Counters: counters,
+		Counters: read.counters,
 		Env:      env,
 		Data:     data,
 	}, nil
+}
+
+// indexedRead is the index brought up to date and the rows it then holds.
+type indexedRead struct {
+	counters fleetindex.Counters
+	partial  *fleetindex.PartialError
+	data     Data
+	err      error
+}
+
+// startIndexed runs the index delta and reads its rows, and returns the wait
+// for them.
+func startIndexed(
+	ctx context.Context, indexer *fleetindex.Indexer, database *store.Store, env Env,
+) func() indexedRead {
+	done := make(chan indexedRead, 1)
+	go func() {
+		var read indexedRead
+		read.counters, read.err = indexer.Run(ctx, fleetindex.Options{PriorityCWD: env.CurrentDir})
+		if errors.As(read.err, &read.partial) {
+			read.err = nil
+		}
+		if read.err == nil {
+			read.data, read.err = LoadData(ctx, database)
+		}
+		done <- read
+	}()
+	return sync.OnceValue(func() indexedRead { return <-done })
 }
 
 // ScanCached composes from the index as it stands — no index delta, no live
@@ -161,6 +189,8 @@ func ScanCached(
 	if err != nil {
 		return Result{}, err
 	}
+	seats := startNativeSeats(ctx, env, request)
+	defer seats()
 	var data Data
 	if request.View == compose.DefaultView {
 		data, err = LoadDefaultData(ctx, database)
@@ -177,6 +207,7 @@ func ScanCached(
 		request,
 		data,
 		gather.Snapshot{},
+		seats(),
 	)
 	failures = append(slices.Clone(env.Faults), failures...)
 	return Result{
@@ -339,7 +370,7 @@ func ResolveEnv(request Request) (Env, error) {
 				faults = append(faults, workbench.WalkError{Root: currentDir, Path: currentDir, Err: rootsErr})
 			}
 			var walkErrors []workbench.WalkError
-			env.Workbenches, walkErrors = workbench.Discover(roots)
+			env.Workbenches, walkErrors = workbench.Discover(context.Background(), roots)
 			faults = append(faults, walkErrors...)
 			env.WorkbenchErrors = faults
 		}
@@ -369,6 +400,7 @@ func ComposeFleet(
 		HerdrSeats:       native,
 		Transcripts:      data.Transcripts,
 		Rollouts:         data.Rollouts,
+		CodexLineages:    data.CodexLineages,
 		OpenCodeSessions: data.OpenCodeSessions,
 		CxNames:          data.CxNames,
 		Killed:           data.Killed,

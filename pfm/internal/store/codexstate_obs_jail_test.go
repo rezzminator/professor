@@ -21,7 +21,7 @@ func TestReadCodexThreadsRecordsForeignReadsUnderTheDBComponent(t *testing.T) {
 		ID: "thread-1", RolloutPath: "/codex/sessions/rollout.jsonl", CWD: "/work", Name: "n",
 		FirstUserMessage: "PLANTED first prompt", ThreadSource: "user", CreatedAt: 100, UpdatedAt: 100,
 	})
-	if _, err := ReadCodexThreads(ctx, []string{filepath.Join(root, "state_4.sqlite")}); err != nil {
+	if _, err := ReadCodexThreads(ctx, nil, []string{filepath.Join(root, "state_4.sqlite")}); err != nil {
 		t.Fatal(err)
 	}
 	var pragma, threads int

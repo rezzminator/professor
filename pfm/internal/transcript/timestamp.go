@@ -1,15 +1,16 @@
 package transcript
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // isoDate is the ISO date-time grammar Date.parse reads, plus the space
 // separator V8 also accepts.
-var isoDate = regexp.MustCompile(`^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?` +
+var isoDate = lazyregexp.MustCompile(`^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?` +
 	`(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(Z|[+-]\d{2}:?\d{2})?)?$`)
 
 // ParseTimestamp is the one timestamp parser for transcript stamps, in the

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
+	"github.com/rezzminator/professor/pfm/internal/filestat"
 )
 
 type diskFile struct {
@@ -48,64 +49,30 @@ func walkClaudeRoots(ctx context.Context, roots []string) ([]diskFile, bool, err
 		}
 		seenRoots[absolute] = struct{}{}
 
-		// The trailing "/." makes WalkDir descend a symlinked root; filepath.Join would clean it away.
-		walkRoot := fmt.Sprintf("%s%c.", absolute, os.PathSeparator)
-		err = filepath.WalkDir(walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if errors.Is(walkErr, fs.ErrNotExist) {
-				return nil // removed mid-walk: gone, not unread
-			}
-			if walkErr != nil {
-				warnUnreadable(ctx, "claude directory", path, walkErr)
-				complete = false
-				if entry != nil && entry.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-
-			relative, err := filepath.Rel(walkRoot, path)
-			if err != nil {
-				return err
-			}
-			depth := 0
-			if relative != "." {
-				depth = strings.Count(relative, string(os.PathSeparator)) + 1
-			}
-			if entry.IsDir() {
-				if depth >= 2 {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if depth > 2 ||
-				entry.Type()&os.ModeSymlink != 0 ||
-				filepath.Ext(entry.Name()) != ".jsonl" {
-				return nil
-			}
-
-			info, err := entry.Info()
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil // removed mid-walk: gone, not unread
-			}
-			if err != nil {
-				warnUnreadable(ctx, "claude transcript", path, err)
-				complete = false
-				return nil
-			}
-			path = filepath.Clean(path)
-			filesByPath[path] = diskFile{
-				ID:      strings.TrimSuffix(entry.Name(), ".jsonl"),
-				Path:    path,
-				Size:    info.Size(),
-				MTimeNS: info.ModTime().UnixNano(),
-			}
-			return nil
+		files, unread := filestat.Walk(ctx, absolute, 1, func(name string) bool {
+			return filepath.Ext(name) == ".jsonl"
 		})
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return nil, false, fmt.Errorf("walk Claude root %q: %w", absolute, err)
+		}
+		for _, missed := range unread {
+			if errors.Is(missed.Err, fs.ErrNotExist) {
+				continue // removed mid-walk: gone, not unread
+			}
+			kind := "claude transcript"
+			if missed.Dir {
+				kind = "claude directory"
+			}
+			warnUnreadable(ctx, kind, missed.Path, missed.Err)
+			complete = false
+		}
+		for _, file := range files {
+			filesByPath[file.Path] = diskFile{
+				ID:      strings.TrimSuffix(file.Name(), ".jsonl"),
+				Path:    file.Path,
+				Size:    file.Size(),
+				MTimeNS: file.ModTime().UnixNano(),
+			}
 		}
 	}
 

@@ -8,12 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -25,8 +25,8 @@ const (
 )
 
 var (
-	herdrOpenPattern   = regexp.MustCompile(`^# >>> pfm theme · \S+ · gen (\d+) >>>$`)
-	herdrHeaderPattern = regexp.MustCompile(`^\s*\[\[?\s*([^\]\s][^\]]*?)\s*\]\]?\s*(#.*)?$`)
+	herdrOpenPattern   = lazyregexp.MustCompile(`^# >>> pfm theme · \S+ · gen (\d+) >>>$`)
+	herdrHeaderPattern = lazyregexp.MustCompile(`^\s*\[\[?\s*([^\]\s][^\]]*?)\s*\]\]?\s*(#.*)?$`)
 )
 
 // herdrToken is one `[theme.custom]` token.

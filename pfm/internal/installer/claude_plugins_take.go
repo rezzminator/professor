@@ -7,12 +7,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -193,4 +193,4 @@ func retiredPluginDataName(id string) string {
 
 // claudePluginDataUnsafe is what Claude Code (2.1.330, its plugin data dir
 // helper) replaces in a plugin id to name its data dir.
-var claudePluginDataUnsafe = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
+var claudePluginDataUnsafe = lazyregexp.MustCompile(`[^a-zA-Z0-9_-]`)

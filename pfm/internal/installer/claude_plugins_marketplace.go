@@ -7,12 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
@@ -82,7 +82,7 @@ const ProfessorMarketplaceRepository = claudePluginOwner + "/" + pfmconfig.Profe
 
 // marketplacePluginName is a plugin name the source clone's marketplace may
 // list: one safe path element, as a bare claude.plugins entry is.
-var marketplacePluginName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var marketplacePluginName = lazyregexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // MarketplacePluginNames reads the plugin names the source clone's
 // marketplace, {sourceRepo}/.claude-plugin/marketplace.json, lists, in its
@@ -170,7 +170,7 @@ func (build ClaudePluginBuild) WithMarketplacePlugins() (ClaudePluginBuild, erro
 }
 
 // claudeGitHubShorthand is an owner/repo source, with an optional #ref.
-var claudeGitHubShorthand = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+(#\S+)?$`)
+var claudeGitHubShorthand = lazyregexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+(#\S+)?$`)
 
 // claudeMarketplaceSourceMatches reports whether record is what `plugin
 // marketplace add source` registers, or a record pfm cannot compare with it. An

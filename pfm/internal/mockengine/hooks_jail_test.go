@@ -89,7 +89,7 @@ func TestClaudePfmsRenderedSettingsRunPlayedHooks(t *testing.T) {
 			hook.Event != hookSessionEnd {
 			continue
 		}
-		if hook.Event == hookPreToolUse && hook.Matcher != "Bash" && hook.Matcher != "*" && hook.Matcher != "" {
+		if hook.Event == hookPreToolUse && !hook.Selects("Bash") {
 			continue
 		}
 		// A SessionStart matcher selects the start source; this run is a fresh

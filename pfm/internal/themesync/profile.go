@@ -9,11 +9,11 @@ import (
 	"io"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // claudeTokenSource is Claude Code's theme token ids, one per line, `#` lines
@@ -24,7 +24,7 @@ import (
 var claudeTokenSource string
 
 var (
-	claudeTokenID = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
+	claudeTokenID = lazyregexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
 	claudeTokens  = parseClaudeTokens(claudeTokenSource)
 )
 

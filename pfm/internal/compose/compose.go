@@ -156,7 +156,11 @@ func Compose(input Input) Output {
 }
 
 func (current *composer) buildIndexes() {
-	current.codexLineages, current.lineageRootByID = store.ResolveCodexLineages(current.input.Rollouts)
+	if resolved := current.input.CodexLineages; resolved != nil {
+		current.codexLineages, current.lineageRootByID = resolved.Lineages, resolved.Roots
+	} else {
+		current.codexLineages, current.lineageRootByID = store.ResolveCodexLineages(current.input.Rollouts)
+	}
 	current.lineageByRoot = make(
 		map[string]store.CodexLineage,
 		len(current.codexLineages),
@@ -194,6 +198,17 @@ func (current *composer) buildIndexes() {
 		map[string]store.Transcript,
 		len(wantedTranscriptPaths),
 	)
+	cwds := make(map[string]struct{})
+	for index := range current.input.Transcripts {
+		cwds[current.input.Transcripts[index].CWD] = struct{}{}
+	}
+	for index := range current.input.Rollouts {
+		if current.input.Rollouts[index].UserThread {
+			cwds[current.input.Rollouts[index].CWD] = struct{}{}
+		}
+	}
+	delete(cwds, "")
+	current.projects.warm(cwds)
 	directories := make(map[string]projectDir)
 	if current.input.Options.CurrentDir != "" {
 		project := current.projects.of(current.input.Options.CurrentDir)

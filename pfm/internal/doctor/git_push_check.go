@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // gitPushFix is the one command that points git's github.com credentials at gh.
@@ -16,7 +16,7 @@ const gitPushFix = "gh auth setup-git --hostname github.com"
 
 // githubOrigin matches an https or ssh github.com remote, capturing the
 // scheme marker, owner and repository.
-var githubOrigin = regexp.MustCompile(
+var githubOrigin = lazyregexp.MustCompile(
 	`^(?:(https)://(?:[^@/]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([^/]+)/([^/]+?)(?:\.git)?/?$`,
 )
 

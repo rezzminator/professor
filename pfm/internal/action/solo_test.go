@@ -120,7 +120,7 @@ type doorProcesses struct {
 	scans        int
 }
 
-func (processes *doorProcesses) Processes(context.Context) ([]Process, error) {
+func (processes *doorProcesses) Processes(context.Context, func([]string) bool) ([]Process, error) {
 	processes.scans++
 	pids, err := processes.table.PIDs()
 	if err != nil {

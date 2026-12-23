@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/cli"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pricing"
 )
 
@@ -57,7 +58,7 @@ type flags struct {
 	json           bool
 }
 
-var sinceForm = regexp.MustCompile(`^(\d+(?:\.\d+)?)([hd])$`)
+var sinceForm = lazyregexp.MustCompile(`^(\d+(?:\.\d+)?)([hd])$`)
 
 // listFlag collects a repeated flag in command-line order.
 type listFlag []string

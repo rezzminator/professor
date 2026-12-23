@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // renderProjectReport is the one report-writing path both entries share: it
@@ -220,7 +220,7 @@ func projectTerminal(report projectReport) string {
 // gitObjectName is the only shape a pinned SHA may take before it reaches
 // `git diff`: baseline.json ships inside the project, and a value git reads as
 // an option (`--output=<file>`) would write wherever the project says.
-var gitObjectName = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
+var gitObjectName = lazyregexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
 
 // diffUpdatedTemplate runs the pinned→working-tree diff for one UPDATED
 // item. The user's gitconfig never shapes it (--no-ext-diff, --no-textconv,

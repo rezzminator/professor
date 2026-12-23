@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -30,6 +31,20 @@ func NativeSeats(
 	if err != nil {
 		return nil, nil, fmt.Errorf("read durable seats: %w", err)
 	}
+	seats := probeSeats(ctx, values, durable, readOnly)
+	var failures []string
+	for index := range seats {
+		if seats[index].Seat.State == liveSeat && seats[index].Err != nil {
+			failures = append(failures, seats[index].Err.Error())
+		}
+	}
+	return seats, failures, nil
+}
+
+// probeSeats is each durable seat's row: a live one probed, any other with its loss.
+func probeSeats(
+	ctx context.Context, values paths.Values, durable []fleetdb.Seat, readOnly bool,
+) []gather.HerdrSeat {
 	seats := gather.ProbeHerdrSeats(ctx, values, durable, readOnly)
 	for index := range durable {
 		seat := &durable[index]
@@ -40,23 +55,16 @@ func NativeSeats(
 			})
 		}
 	}
-	var failures []string
-	for index := range seats {
-		if seats[index].Seat.State == liveSeat && seats[index].Err != nil {
-			failures = append(failures, seats[index].Err.Error())
-		}
-	}
-	return seats, failures, nil
+	return seats
 }
 
 // ComposeNative composes view's rows from loaded data, the live snapshot and
 // the native seats: the one door every scan and picker pass composes native
 // seats through. It enriches the seats (enrichNative) and composes; over
 // default data (LoadDefaultData) whose live rows claim a chat, it recounts the
-// hidden totals around those claims (store.Store.DefaultCounts) and swaps them
+// hidden totals around those claims (store.HiddenChats.Counts) and swaps them
 // into the output's counts, so a default frame counts what a full frame does.
-// Every read failure is joined in the error beside an output still composed: a
-// failed recount keeps the first composition's counts.
+// Every read failure is joined in the error beside an output still composed.
 func ComposeNative(
 	ctx context.Context,
 	database *store.Store,
@@ -72,10 +80,7 @@ func ComposeNative(
 	if data.CachedCounts == nil || len(claims.Transcripts)+len(claims.Rollouts) == 0 {
 		return output, enrichErr
 	}
-	counts, err := database.DefaultCounts(ctx, claims)
-	if err != nil {
-		return output, errors.Join(enrichErr, fmt.Errorf("recount default totals: %w", err))
-	}
+	counts := data.Hidden.Counts(claims)
 	// compose adds CachedCounts to its own counts and reads them nowhere else
 	// (compose.resumeCounters), so swapping the totals equals composing the
 	// whole uncapped frame again.
@@ -126,11 +131,30 @@ func enrichNative(ctx context.Context, database *store.Store, data Data, native 
 			}
 			rollouts[seat.SessionID] = struct{}{}
 			if found {
-				data.Rollouts = append(data.Rollouts, rollout)
+				data.Rollouts, data.CodexLineages = append(data.Rollouts, rollout), nil
 			}
 		}
 	}
 	return data, errors.Join(failures...)
+}
+
+// nativeRead is one NativeSeats answer.
+type nativeRead struct {
+	seats    []gather.HerdrSeat
+	failures []string
+	err      error
+}
+
+// startNativeSeats probes the seats while the caller reads the index, and
+// returns the wait for them: the probe is mostly time spent on other processes'
+// answers.
+func startNativeSeats(ctx context.Context, environment Env, request Request) func() nativeRead {
+	done := make(chan nativeRead, 1)
+	go func() {
+		seats, failures, err := NativeSeats(ctx, environment.Paths, request.ReadOnly)
+		done <- nativeRead{seats: seats, failures: failures, err: err}
+	}()
+	return sync.OnceValue(func() nativeRead { return <-done })
 }
 
 // composeNativeFleet is the shared native-read policy after a scan has loaded
@@ -143,14 +167,15 @@ func composeNativeFleet(
 	request Request,
 	data Data,
 	live gather.Snapshot,
+	native nativeRead,
 ) (compose.Output, []string) {
-	native, failures, err := NativeSeats(ctx, environment.Paths, request.ReadOnly)
-	if err != nil {
-		failures = append(failures, err.Error())
+	failures := native.failures
+	if native.err != nil {
+		failures = append(failures, native.err.Error())
 	}
 	// An unreadable continued-in chain or rollout leaves only its seat
 	// unenriched: the scan error names it and every other row still composes.
-	output, err := ComposeNative(ctx, database, environment, request.View, data, live, native)
+	output, err := ComposeNative(ctx, database, environment, request.View, data, live, native.seats)
 	if err != nil {
 		failures = append(failures, err.Error())
 	}

@@ -73,6 +73,7 @@ type rotator struct {
 	path         string
 	segmentBytes int64
 	keepBytes    int64
+	leaveRoll    bool // a full segment is another writer's to roll, up to twice segmentBytes
 	reduce       bool // a segment past keepBytes keeps its warnings and errors; without, it is deleted
 	timing       clock.Clock
 	stderr       io.Writer
@@ -184,7 +185,7 @@ func (writer *rotator) Write(record []byte) (int, error) {
 	end, err := writer.file.Seek(0, io.SeekCurrent)
 	if err != nil {
 		err = fmt.Errorf("read activity log offset %s: %w", writer.path, err)
-	} else if end > writer.segmentBytes {
+	} else if end > writer.segmentBytes && (!writer.leaveRoll || end > 2*writer.segmentBytes) {
 		err = writer.rollLocked()
 	}
 	if err != nil {
@@ -198,7 +199,8 @@ func (writer *rotator) Write(record []byte) (int, error) {
 // rollLocked closes the full segment under the home-wide lock: renamed into
 // {name}.segments/ when it is still the file at path, else left to the process
 // that already rolled it; then the writer attaches to the fresh file and, when
-// it rolled, applies retention. The caller holds the mutex.
+// it rolled, applies retention. A held lock, another process rolling, is never
+// waited for: reattachAfter finds the fresh file. The caller holds the mutex.
 func (writer *rotator) rollLocked() (err error) {
 	lock, err := os.OpenFile(writer.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -210,10 +212,13 @@ func (writer *rotator) rollLocked() (err error) {
 		}
 	}()
 	for {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if !errors.Is(err, syscall.EINTR) {
 			break
 		}
+	}
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("lock activity log %s: %w", writer.path+".lock", err)

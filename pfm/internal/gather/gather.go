@@ -3,6 +3,7 @@
 // A seat is judged dead, its supervisor exited or its Herdr socket file gone, in herdrgone.go.
 // A seat whose pane a restarted Herdr server restored, its restored launch not started yet, is judged in herdrrestore.go.
 // The Gatherer, its Dependencies and New, which builds it from the caller's paths, live in gatherer.go.
+// Many options of a tmux server are read at once in tmuxoptions.go.
 // A Linux-shaped proc table reads each /proc/<pid> file in procfs_read.go, a process exiting mid-read reading as gone.
 package gather
 
@@ -82,12 +83,16 @@ func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 		return err
 	})
 	group.Go(func() error {
+		var sessions []OpenCodeSession
+		if gatherer.openCodeSessions != nil {
+			sessions = gatherer.openCodeSessions()
+		}
 		var err error
 		openCode, err = detectOpenCodeFrom(
 			cmdlines,
 			gatherer.proc,
 			tmuxProbe.Panes,
-			gatherer.openCodeSessions,
+			sessions,
 			gatherer.openCodeBinary,
 		)
 		return err

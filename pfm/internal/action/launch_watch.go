@@ -140,15 +140,16 @@ func (executor *Executor) paneEngines(ctx context.Context, pane LaunchPaneState,
 	if pane.TTY == "" {
 		return nil
 	}
-	processes, err := executor.processes.Processes(ctx)
+	processes, err := executor.processes.Processes(ctx, func(argv []string) bool {
+		return isEngineCommand(filepath.Base(argv[0]), engines)
+	})
 	if err != nil {
 		obs.Logger(ctx).WarnContext(ctx, "launch watch: read the process table failed", "err", err, "tty", pane.TTY)
 		return nil
 	}
 	var running []int
 	for _, process := range processes {
-		if process.TTY == pane.TTY && len(process.Argv) > 0 &&
-			isEngineCommand(filepath.Base(process.Argv[0]), engines) {
+		if process.TTY == pane.TTY {
 			running = append(running, process.PID)
 		}
 	}

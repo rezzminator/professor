@@ -37,6 +37,10 @@ func (gated *gatedTmux) Show(ctx context.Context, socket, name string) (string, 
 	return gated.fakeTmux.Show(ctx, socket, name)
 }
 
+func (gated *gatedTmux) ShowAll(ctx context.Context, socket string, names []string) (map[string]string, error) {
+	return showEach(ctx, gated.Show, socket, names)
+}
+
 func TestApplyTmuxServerNeverFinishesAfterAnOffThatRestoredTheServer(t *testing.T) {
 	h := newHarness(t)
 	h.on()
@@ -110,6 +114,10 @@ func (flaky flakyPriorTmux) Show(ctx context.Context, socket, name string) (stri
 		return "", errors.New("tmux: server timed out")
 	}
 	return flaky.fakeTmux.Show(ctx, socket, name)
+}
+
+func (flaky flakyPriorTmux) ShowAll(ctx context.Context, socket string, names []string) (map[string]string, error) {
+	return showEach(ctx, flaky.Show, socket, names)
 }
 
 func TestReapplyNeverRecapturesThePriorOfAThemedServer(t *testing.T) {

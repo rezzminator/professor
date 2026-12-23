@@ -119,6 +119,7 @@ internal/gather/signal_linux_jail_test.go 1
 internal/gather/stress_jail_test.go 1
 internal/gather/tmux_jail_test.go 9
 internal/gather/tmux_stopped_jail_test.go 1
+internal/gather/tmuxoptions_jail_test.go 1
 internal/gather/tmuxprobe_jail_test.go 11
 internal/gather/tmuxprobe_obs_jail_test.go 1
 internal/gather/tmuxserver_jail_test.go 2

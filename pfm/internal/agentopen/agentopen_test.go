@@ -76,7 +76,7 @@ type fakeProcesses struct {
 	parent string
 }
 
-func (p *fakeProcesses) Processes(context.Context) ([]Process, error) {
+func (p *fakeProcesses) Processes(context.Context, func([]string) bool) ([]Process, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]Process(nil), p.rows...), nil

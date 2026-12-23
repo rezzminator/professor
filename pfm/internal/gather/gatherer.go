@@ -42,9 +42,9 @@ type Dependencies struct {
 	// recognise an OpenCode process whose executable is not the default name.
 	OpenCodeBinary string
 	// OpenCodeSessions is the indexed OpenCode session set DetectOpenCode
-	// names a live pane from. gather never opens opencode.db itself — the
-	// rows arrive already read (fleet.Gather).
-	OpenCodeSessions []OpenCodeSession
+	// names a live pane from, asked for once a pane needs it. gather never
+	// opens opencode.db itself — the rows arrive already read (fleet.Gather).
+	OpenCodeSessions func() []OpenCodeSession
 	LabelEmojis      []string
 	ReadOnly         bool
 }
@@ -62,7 +62,7 @@ type Gatherer struct {
 	claudeBinary     string
 	codexBinary      string
 	openCodeBinary   string
-	openCodeSessions []OpenCodeSession
+	openCodeSessions func() []OpenCodeSession
 	labelEmojis      []string
 	readOnly         bool
 }
@@ -106,20 +106,19 @@ func New(dependencies Dependencies) (*Gatherer, error) {
 		codexHomes = append([]string{}, codexHomes...)
 	}
 	return &Gatherer{
-		paths:          resolved,
-		proc:           proc,
-		tmux:           tmux,
-		now:            now,
-		codexName:      dependencies.CodexName,
-		codexIDName:    dependencies.CodexIDName,
-		codexThread:    dependencies.CodexThread,
-		codexHomes:     codexHomes,
-		claudeBinary:   dependencies.ClaudeBinary,
-		codexBinary:    dependencies.CodexBinary,
-		openCodeBinary: dependencies.OpenCodeBinary,
-		openCodeSessions: append(
-			[]OpenCodeSession(nil), dependencies.OpenCodeSessions...),
-		labelEmojis: append([]string(nil), dependencies.LabelEmojis...),
-		readOnly:    dependencies.ReadOnly,
+		paths:            resolved,
+		proc:             proc,
+		tmux:             tmux,
+		now:              now,
+		codexName:        dependencies.CodexName,
+		codexIDName:      dependencies.CodexIDName,
+		codexThread:      dependencies.CodexThread,
+		codexHomes:       codexHomes,
+		claudeBinary:     dependencies.ClaudeBinary,
+		codexBinary:      dependencies.CodexBinary,
+		openCodeBinary:   dependencies.OpenCodeBinary,
+		openCodeSessions: dependencies.OpenCodeSessions,
+		labelEmojis:      append([]string(nil), dependencies.LabelEmojis...),
+		readOnly:         dependencies.ReadOnly,
 	}, nil
 }

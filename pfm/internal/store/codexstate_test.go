@@ -79,7 +79,7 @@ func TestCodexThreadResolverNamesUnreadableThreads(t *testing.T) {
 			if test.cancelled {
 				ctx = &cancelledAfterFirstCheck{Context: ctx}
 			}
-			resolver := NewCodexThreadResolverRoots(ctx, []string{home}, nil)
+			resolver := NewCodexThreadResolverRoots(ctx, nil, []string{home}, nil)
 			if id, rollout := resolver("exported", "", 0, "", ""); id != "exported" || rollout != "" {
 				t.Fatalf("resolver = %q, %q; want the exported id with no rollout", id, rollout)
 			}
@@ -176,7 +176,7 @@ func TestReadCodexThreadsErrorsWhenEveryGenerationIsUnreadable(t *testing.T) {
 			}
 			previousStderr := os.Stderr
 			os.Stderr = writer
-			threads, err := ReadCodexThreads(test.ctx, files)
+			threads, err := ReadCodexThreads(test.ctx, nil, files)
 			os.Stderr = previousStderr
 			if err := writer.Close(); err != nil {
 				t.Fatal(err)
@@ -247,11 +247,12 @@ func TestKillStoreOnlyCodexLineageIsPermanent(t *testing.T) {
 
 	assertStoreOnlyKilled := func(stage string) {
 		t.Helper()
-		_, rollouts, counts, err := database.DefaultCandidates(ctx)
+		view, err := database.DefaultCandidates(ctx)
 		if err != nil {
 			t.Fatalf("%s DefaultCandidates() error = %v", stage, err)
 		}
-		for _, rollout := range rollouts {
+		counts := view.Hidden.Counts(LiveClaims{})
+		for _, rollout := range view.Rollouts {
 			if rollout.ID == storeOnly.ID {
 				t.Fatalf("%s: killed store-only lineage reappeared", stage)
 			}

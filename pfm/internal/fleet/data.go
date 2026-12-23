@@ -13,8 +13,10 @@ import (
 // Data is the index DB's side of one scan: every indexed chat the view can
 // compose, plus the operator's kills.
 type Data struct {
-	Transcripts      []store.Transcript
-	Rollouts         []store.Rollout
+	Transcripts []store.Transcript
+	Rollouts    []store.Rollout
+	// CodexLineages is Rollouts' conversations when the read resolved them.
+	CodexLineages    *store.CodexLineages
 	OpenCodeSessions []store.OpenCodeSession
 	CxNames          map[string]string
 	Killed           []store.Killed
@@ -25,6 +27,8 @@ type Data struct {
 	// totals — LoadDefaultData reads only the default view's candidates, so
 	// compose cannot count the hidden chats from the rows it was given.
 	CachedCounts *store.CachedCounts
+	// Hidden is the chats CachedCounts totals, for a recount around live rows.
+	Hidden store.HiddenChats
 }
 
 // LoadData reads every indexed chat — the all and killed views.
@@ -33,7 +37,7 @@ func LoadData(ctx context.Context, database *store.Store) (Data, error) {
 	if err != nil {
 		return Data{}, err
 	}
-	rollouts, err := database.Rollouts(ctx)
+	rollouts, lineages, err := database.RolloutsResolved(ctx)
 	if err != nil {
 		return Data{}, err
 	}
@@ -56,6 +60,7 @@ func LoadData(ctx context.Context, database *store.Store) (Data, error) {
 	return Data{
 		Transcripts:      transcripts,
 		Rollouts:         rollouts,
+		CodexLineages:    lineages,
 		OpenCodeSessions: openCodeSessions,
 		CxNames:          cxNames,
 		Killed:           killed,
@@ -66,10 +71,11 @@ func LoadData(ctx context.Context, database *store.Store) (Data, error) {
 // LoadDefaultData reads the default view's resume candidates: every chat
 // not killed, empty or background, the hidden ones only counted.
 func LoadDefaultData(ctx context.Context, database *store.Store) (Data, error) {
-	transcripts, rollouts, counts, err := database.DefaultCandidates(ctx)
+	view, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		return Data{}, err
 	}
+	counts := view.Hidden.Counts(store.LiveClaims{})
 	// The OpenCode mirror is a full read (it has no per-file delta machinery),
 	// so it bypasses DefaultCandidates by design and compose filters it itself.
 	openCodeSessions, err := database.OpenCodeSessions(ctx)
@@ -80,22 +86,19 @@ func LoadDefaultData(ctx context.Context, database *store.Store) (Data, error) {
 	if err != nil {
 		return Data{}, err
 	}
-	killed, err := database.KilledChats(ctx)
-	if err != nil {
-		return Data{}, err
-	}
 	spaces, err := database.ChatSpaces(ctx)
 	if err != nil {
 		return Data{}, err
 	}
 	return Data{
-		Transcripts:      transcripts,
-		Rollouts:         rollouts,
+		Transcripts:      view.Transcripts,
+		Rollouts:         view.Rollouts,
 		OpenCodeSessions: openCodeSessions,
 		CxNames:          cxNames,
-		Killed:           killed,
+		Killed:           view.Killed,
 		Spaces:           spaces,
 		CachedCounts:     &counts,
+		Hidden:           view.Hidden,
 	}, nil
 }
 
@@ -161,7 +164,7 @@ func EnrichLive(
 			if _, found := rolloutIDs[rollout.ID]; found {
 				continue
 			}
-			data.Rollouts = append(data.Rollouts, rollout)
+			data.Rollouts, data.CodexLineages = append(data.Rollouts, rollout), nil
 			rolloutIDs[id] = struct{}{}
 			rolloutIDs[rollout.ID] = struct{}{}
 		}

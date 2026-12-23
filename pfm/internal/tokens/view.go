@@ -2,8 +2,9 @@ package tokens
 
 import (
 	"math"
-	"regexp"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // findingCount is the page's findings: fat context, small/poll calls,
@@ -162,7 +163,7 @@ func viewText(text, projectPath string) string {
 	return "…" + utf16Tail(text, 63)
 }
 
-var worktreePrefix = regexp.MustCompile(`^\.worktrees/[^/]+/`)
+var worktreePrefix = lazyregexp.MustCompile(`^\.worktrees/[^/]+/`)
 
 // writeView writes --view: the compact per-project dataset the page draws
 // (findings, runs, timeline).

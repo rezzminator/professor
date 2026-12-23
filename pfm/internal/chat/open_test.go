@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,9 @@ func (fake *fakeOpenTmux) SetRemainOnExit(context.Context, string, bool) error {
 // open must never sweep the operator's real ones.
 type emptyProcesses struct{}
 
-func (emptyProcesses) Processes(context.Context) ([]action.Process, error) { return nil, nil }
+func (emptyProcesses) Processes(context.Context, func([]string) bool) ([]action.Process, error) {
+	return nil, nil
+}
 
 func (emptyProcesses) Terminate(gather.Target) (gather.Outcome, error) {
 	return gather.OutcomeGone, nil
@@ -320,7 +323,7 @@ type openAgentProcesses struct {
 	killed []int
 }
 
-func (processes *openAgentProcesses) Processes(context.Context) ([]action.Process, error) {
+func (processes *openAgentProcesses) Processes(context.Context, func([]string) bool) ([]action.Process, error) {
 	return []action.Process{{PID: 4242, Argv: []string{"claude", "--session-id", processes.id}}}, nil
 }
 
@@ -432,9 +435,15 @@ func TestOpenRowClearsUnseenSchedule(t *testing.T) {
 			tmux := &fakeOpenTmux{alive: map[string]bool{"cc-live": testCase.live}}
 			stubOpenExecutor(t, tmux)
 			var stdout, stderr bytes.Buffer
-			code := OpenRow(context.Background(), testCase.row, 1, false, "", &stdout, &stderr, &runtime)
+			finished := []string{}
+			ctx := BeforeDispatch(context.Background(), func() { finished = append(finished, stdout.String()) })
+			code := OpenRow(ctx, testCase.row, 1, false, "", &stdout, &stderr, &runtime)
 			if code != 0 {
 				t.Fatalf("OpenRow() = %d, stderr %q", code, stderr.String())
+			}
+			if stdout.Len() == 0 || !slices.Equal(finished, []string{""}) {
+				t.Fatalf("BeforeDispatch ran with stdout %q, then stdout %q; want one run before the action line",
+					finished, stdout.String())
 			}
 			requireUnseen(t, runtime, testCase.row.ID, false)
 			requireUnseen(t, runtime, "other-session", true)

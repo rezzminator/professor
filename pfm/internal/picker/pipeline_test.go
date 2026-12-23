@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -755,8 +756,8 @@ func TestPickerWorkbenchRefreshWalkErrors(t *testing.T) {
 		updates,
 		refreshDependencies{
 			newIndexer: func(*store.Store) (indexRunner, error) { return &immediateIndexRunner{}, nil },
-			discover: func(roots []string) ([]workbench.Bench, []workbench.WalkError) {
-				benches, _ := workbench.Discover(roots)
+			discover: func(ctx context.Context, roots []string) ([]workbench.Bench, []workbench.WalkError) {
+				benches, _ := workbench.Discover(ctx, roots)
 				return benches, []workbench.WalkError{fault}
 			},
 			// The loop the first pass starts arms its cadence on this clock,
@@ -804,8 +805,8 @@ func TestPickerWorkbenchRefreshNamesUnresolvableRoot(t *testing.T) {
 	if err := os.Symlink(".professor", filepath.Join(looped, ".professor")); err != nil {
 		t.Fatal(err)
 	}
-	none := func([]string) ([]workbench.Bench, []workbench.WalkError) { return nil, nil }
-	if err := refreshWorkbenches(scanRequest{RepoRoots: []string{looped}}, none); err != nil {
+	none := func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError) { return nil, nil }
+	if err := refreshWorkbenches(context.Background(), scanRequest{RepoRoots: []string{looped}}, none); err != nil {
 		t.Fatal(err)
 	}
 	_, faults, err := workbench.ReadCache(paths.WorkbenchCache(values))
@@ -822,7 +823,7 @@ func TestPickerWorkbenchRefreshCachesDeletedDirectory(t *testing.T) {
 	if err := os.Remove(cwd); err != nil {
 		t.Fatal(err)
 	}
-	if err := refreshWorkbenches(scanRequest{RepoRoots: []string{root}}, nil); err != nil {
+	if err := refreshWorkbenches(context.Background(), scanRequest{RepoRoots: []string{root}}, nil); err != nil {
 		t.Fatalf("refresh with a deleted discovery directory: %v", err)
 	}
 	benches, faults, err := workbench.ReadCache(paths.WorkbenchCache(values))
@@ -832,6 +833,18 @@ func TestPickerWorkbenchRefreshCachesDeletedDirectory(t *testing.T) {
 	if len(faults) != 1 || faults[0].Root != "." || faults[0].Path != "." ||
 		!strings.Contains(faults[0].Error(), "read workbench discovery directory") {
 		t.Fatalf("cached faults = %#v; want one naming the unreadable discovery directory", faults)
+	}
+
+	// A picker on its way out stops the walk, and the cache keeps the last whole one.
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = refreshWorkbenches(ended, scanRequest{RepoRoots: []string{root}}, nil)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("refresh cut short = %v, want %v", err, context.Canceled)
+	}
+	kept, _, err := workbench.ReadCache(paths.WorkbenchCache(values))
+	if err != nil || !reflect.DeepEqual(kept, benches) {
+		t.Fatalf("cache after a refresh cut short = %#v, %v; want %#v", kept, err, benches)
 	}
 }
 

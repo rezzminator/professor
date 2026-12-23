@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"uuid"
 
@@ -318,7 +317,7 @@ func mcpConfig(home string, machine pfmconfig.Config) map[string]any {
 		if !machine.MCPServers[family].Enabled {
 			continue
 		}
-		command := filepath.Join(home, ".local", "bin", "pfm")
+		command := installedPfm(home)
 		args := []string{knobMCP, "serve", "--stdio", "--family", family}
 		servers[pfmconfig.MCPRegistrationName(family)] = map[string]any{
 			typeWord:    "stdio",

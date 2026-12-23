@@ -203,7 +203,7 @@ func (reporter *herdrReporter) planActivity(payload herdrPayload, state *herdrSt
 		if payload.AgentID == "" {
 			return nil, errors.New("claude subagent lifecycle missing agent_id (skipped)")
 		}
-		expected := "SubagentStart"
+		expected := subagentStartEvent
 		if event == herdr.EventAgentStop {
 			expected = "SubagentStop"
 		}

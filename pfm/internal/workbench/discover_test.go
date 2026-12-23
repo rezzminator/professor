@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -29,13 +30,18 @@ func TestDiscoverEligibility(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(root, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	got, walkErrors := Discover([]string{root})
+	got, walkErrors := Discover(context.Background(), []string{root})
 	var dirs []string
 	for _, bench := range got {
 		dirs = append(dirs, bench.Dir)
 	}
 	if len(walkErrors) != 0 || !reflect.DeepEqual(dirs, []string{lab, workbenchesLab, scribe}) {
 		t.Fatalf("Discover = %v, errors %v; want only %v", dirs, walkErrors, []string{lab, workbenchesLab, scribe})
+	}
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got, walkErrors := Discover(ended, []string{root}); len(got) != 0 || len(walkErrors) != 0 {
+		t.Fatalf("Discover once its context ended = %v, errors %v; want none", got, walkErrors)
 	}
 	for _, rel := range []string{"node_modules/x", ".git/x", ".worktrees/f/docs/scribe", "a/b/c/d/e/f/g", "vendor/x", "venv/x", ".hidden/x", ".other/x", "linked"} {
 		if bench, found, err := Nearest(filepath.Join(root, rel)); found || err != nil {
@@ -56,7 +62,7 @@ func TestDiscoverNestedRepository(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, ".professor", ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	benches, walkErrors := Discover([]string{root})
+	benches, walkErrors := Discover(context.Background(), []string{root})
 	if len(walkErrors) != 0 || len(benches) != 2 || benches[0].Dir != lab || benches[0].Project != "acme" {
 		t.Fatalf("nested repo = %#v, %v", benches, walkErrors)
 	}
@@ -77,7 +83,7 @@ func nestedManagedRootFixture(t *testing.T) (repo, root, bench string) {
 
 func TestDiscoverManagedRootNestedInRepository(t *testing.T) {
 	_, root, _ := nestedManagedRootFixture(t)
-	benches, walkErrors := Discover([]string{root})
+	benches, walkErrors := Discover(context.Background(), []string{root})
 	if len(walkErrors) != 0 || len(benches) != 1 || benches[0].Project != "acme" ||
 		benches[0].Key != "acme › Scribe" || benches[0].Root != root {
 		t.Fatalf("nested managed root = %#v, walk errors %v", benches, walkErrors)
@@ -90,7 +96,7 @@ func TestDiscoverUnreadableDirectory(t *testing.T) {
 	// even in a root-run fence where a chmod denial would not.
 	unreadable := filepath.Join(filepath.Dir(root), "zeta")
 	writeBenchFile(t, unreadable, "not a directory")
-	benches, walkErrors := Discover([]string{unreadable, root})
+	benches, walkErrors := Discover(context.Background(), []string{unreadable, root})
 	if len(benches) != 1 || benches[0].Dir != scribe || len(walkErrors) != 1 {
 		t.Fatalf("Discover = %#v, %v; want readable bench and one error", benches, walkErrors)
 	}
@@ -118,11 +124,11 @@ func TestDiscoverSkipsPermissionDeniedBelowRoot(t *testing.T) {
 		}
 		return osReadDir(dir)
 	}
-	benches, walkErrors := Discover([]string{root})
+	benches, walkErrors := Discover(context.Background(), []string{root})
 	if len(benches) != 1 || benches[0].Dir != scribe || len(walkErrors) != 0 {
 		t.Fatalf("below root: Discover = %#v, %v; want bench %s and no error", benches, walkErrors, scribe)
 	}
-	_, walkErrors = Discover([]string{locked})
+	_, walkErrors = Discover(context.Background(), []string{locked})
 	want := "workbench discovery under " + locked + " could not read " + locked + ": open " + locked + ": permission denied"
 	if len(walkErrors) != 1 || walkErrors[0].Error() != want {
 		t.Fatalf("root: walkErrors = %v; want one %q", walkErrors, want)
@@ -144,7 +150,7 @@ func TestProfessorFileIsNotAWorkbench(t *testing.T) {
 	if persona, err := ForLaunch(cwd, "", pfmengine.Claude, New); err != nil || persona.Applies() {
 		t.Fatalf("ForLaunch = %#v, %v; want the fleet persona", persona, err)
 	}
-	benches, walkErrors := Discover([]string{root})
+	benches, walkErrors := Discover(context.Background(), []string{root})
 	if len(walkErrors) != 0 || len(benches) != 1 || benches[0].Dir != scribe {
 		t.Fatalf("Discover = %#v, %v; want the scribe bench alone", benches, walkErrors)
 	}
@@ -154,7 +160,7 @@ func TestDiscoverDuplicateTitles(t *testing.T) {
 	root, scribe := benchFixture(t)
 	notes := filepath.Join(root, "notes", "scribe")
 	seedBench(t, notes, exampleManifest)
-	benches, walkErrors := Discover([]string{root})
+	benches, walkErrors := Discover(context.Background(), []string{root})
 	if len(walkErrors) != 0 || len(benches) != 2 || benches[0].Key != "acme › docs/scribe" ||
 		benches[1].Key != "acme › notes/scribe" {
 		t.Fatalf("keys = %#v, %v", benches, walkErrors)
@@ -171,7 +177,7 @@ func TestDiscoverDuplicateTitlesAcrossManagedRoots(t *testing.T) {
 	writeBenchFile(t, professor.BaselinePath(kioskRoot), "{}")
 	seedBench(t, filepath.Join(kioskRoot, "docs", "scribe"), `{"prompt":"scribe.md","title":"Scribe"}`)
 
-	benches, walkErrors := Discover([]string{portalRoot, kioskRoot})
+	benches, walkErrors := Discover(context.Background(), []string{portalRoot, kioskRoot})
 	wantKeys := []string{"acme › apps/kiosk/docs/scribe", "acme › apps/portal/docs/scribe"}
 	if len(walkErrors) != 0 || len(benches) != len(wantKeys) {
 		t.Fatalf("benches = %#v, walk errors %v", benches, walkErrors)
@@ -187,7 +193,7 @@ func TestOwnerAndNearestInnerWins(t *testing.T) {
 	root, scribe := benchFixture(t)
 	docs := filepath.Join(root, "docs")
 	seedBench(t, docs, exampleManifest)
-	benches, _ := Discover([]string{root})
+	benches, _ := Discover(context.Background(), []string{root})
 	cwd := filepath.Join(scribe, "notes")
 	owner, found := Owner(benches, cwd)
 	nearest, nearFound, err := Nearest(cwd)

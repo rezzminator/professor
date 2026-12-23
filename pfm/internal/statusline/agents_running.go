@@ -6,11 +6,11 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
@@ -130,11 +130,11 @@ func metaTask(dir, id string) (task subagentTask, meta transcript.SubagentMeta, 
 
 // agentIDPattern is an id a caller may name an agent by: one file-name
 // element, so it never reaches outside the subagents directory.
-var agentIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+var agentIDPattern = lazyregexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
 // agentModelPattern is a model id a caller may name an agent's model by: an id,
 // alias, gateway asset or Bedrock id, a window tag included, never a blank.
-var agentModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
+var agentModelPattern = lazyregexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`)
 
 // agentAsk is one agent a caller names: its id, and the model its engine
 // knows it by, "" when the caller gave none.

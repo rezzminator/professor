@@ -8,14 +8,14 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/gather"
 )
 
-// RealProcesses reads the process subset the stray sweep needs through
+// RealProcesses reads the processes a caller matches by argv through
 // gather's table: Root "" is the kernel's own, an existing directory a jail.
 type RealProcesses struct {
 	Root string
 }
 
 func (processes RealProcesses) Processes(
-	ctx context.Context,
+	ctx context.Context, matches func(argv []string) bool,
 ) ([]Process, error) {
 	// A jail root that does not exist is an error, never the live table: a
 	// stray sweep that could not enumerate processes would conclude there are
@@ -32,23 +32,29 @@ func (processes RealProcesses) Processes(
 	if !ok {
 		return nil, fmt.Errorf("read process table: %T reports no terminals", table)
 	}
-	ttys, err := terminals.Terminals()
-	if err != nil {
-		return nil, err
-	}
-	result := make([]Process, 0, len(pids))
+	result := make([]Process, 0)
 	for _, pid := range pids {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// A process whose argv is withheld is not one of ours: the sweep
-		// matches on argv, so it could not have been a target anyway.
-		process, found := scanProcess(table, pid)
-		if !found {
+		// The argv alone passes over every other process, before the reads an
+		// identity takes. One whose argv is withheld could not have matched.
+		if argv, err := table.Cmdline(pid); err != nil || len(argv) == 0 || !matches(argv) {
 			continue
 		}
-		process.TTY = ttys[pid]
-		result = append(result, process)
+		if process, found := scanProcess(table, pid); found && matches(process.Argv) {
+			result = append(result, process)
+		}
+	}
+	if len(result) == 0 {
+		return result, nil
+	}
+	ttys, err := terminals.Terminals()
+	if err != nil {
+		return nil, err
+	}
+	for index := range result {
+		result[index].TTY = ttys[result[index].PID]
 	}
 	return result, nil
 }

@@ -3,31 +3,31 @@ package modelcost
 import (
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pricing"
 )
 
 var (
-	footnotePattern = regexp.MustCompile(`(?i)<sup>[^<]*</sup>`)
-	amountPattern   = regexp.MustCompile(`(?i)^\$\s*(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*/\s*(?:MTok|1M tokens))?$`)
-	promptTier      = regexp.MustCompile(`(?i)for prompts (up to|over) ([\d,]+) tokens`)
-	anyPromptTier   = regexp.MustCompile(`(?i)for prompts`)
-	serviceMode     = regexp.MustCompile(`(?m)^\s*(Standard|Batch|Flex|Priority|Fast|Ultrafast)\s*$`)
-	perMillion      = regexp.MustCompile(`(?i)prices per 1m tokens`)
-	longBoundary    = regexp.MustCompile(
+	footnotePattern = lazyregexp.MustCompile(`(?i)<sup>[^<]*</sup>`)
+	amountPattern   = lazyregexp.MustCompile(`(?i)^\$\s*(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*/\s*(?:MTok|1M tokens))?$`)
+	promptTier      = lazyregexp.MustCompile(`(?i)for prompts (up to|over) ([\d,]+) tokens`)
+	anyPromptTier   = lazyregexp.MustCompile(`(?i)for prompts`)
+	serviceMode     = lazyregexp.MustCompile(`(?m)^\s*(Standard|Batch|Flex|Priority|Fast|Ultrafast)\s*$`)
+	perMillion      = lazyregexp.MustCompile(`(?i)prices per 1m tokens`)
+	longBoundary    = lazyregexp.MustCompile(
 		`(?i)long context:\s*>\s*([\d,.]+[kKmM]?)\s*input tokens|up to\s*([\d,.]+[kKmM]?)\s*input tokens\.\s*above that, use \W*long`,
 	)
-	thresholdPattern = regexp.MustCompile(`(\d+(?:,\d{3})*(?:\.\d+)?)\s*([kKmM]?)`)
+	thresholdPattern = lazyregexp.MustCompile(`(\d+(?:,\d{3})*(?:\.\d+)?)\s*([kKmM]?)`)
 	// loneWord is a context line of one word alone, as the page sets a
 	// service-mode tab: on a modeless table it is a mode no rule knows.
-	loneWord = regexp.MustCompile(`(?m)^\s*[A-Za-z]+\s*$`)
+	loneWord = lazyregexp.MustCompile(`(?m)^\s*[A-Za-z]+\s*$`)
 	// namedMode is a non-Standard service mode named anywhere in a context,
 	// in prose or markup ("Flex processing", "**Batch**").
-	namedMode = regexp.MustCompile(`\b(Batch|Flex|Priority|Fast|Ultrafast)\b`)
+	namedMode = lazyregexp.MustCompile(`\b(Batch|Flex|Priority|Fast|Ultrafast)\b`)
 )
 
 // Derive turns both providers' catalogs into the price table: only the

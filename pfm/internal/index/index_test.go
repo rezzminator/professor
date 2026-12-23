@@ -591,7 +591,7 @@ func TestSDKSpawnedSessionsIndexAsBackgroundAndReparseOnVersionBump(t *testing.T
 		t.Fatal("stale row was repaired without a parser version bump")
 	}
 
-	if err := database.SetMeta(ctx, claudeParserVersionKey, "0"); err != nil {
+	if err := database.SetMeta(ctx, claudeParser.key, "0"); err != nil {
 		t.Fatal(err)
 	}
 	bumped, err := indexer.Run(ctx, Options{})
@@ -605,9 +605,86 @@ func TestSDKSpawnedSessionsIndexAsBackgroundAndReparseOnVersionBump(t *testing.T
 	if err != nil || !found || !repaired.IsBG {
 		t.Fatalf("repaired row = %#v found=%t err=%v, want is_bg set", repaired, found, err)
 	}
-	version, found, err := database.Meta(ctx, claudeParserVersionKey)
-	if err != nil || !found || version != claudeParserVersion {
-		t.Fatalf("stored parser version = %q found=%t err=%v", version, found, err)
+	// The generation is the parser's own; the key older builds compare keeps
+	// the version they expect, so none of them reparses this index in turn.
+	for key, want := range map[string]string{"claude_parser_generation": "6", "claude_parser_version": "5"} {
+		stored, found, err := database.Meta(ctx, key)
+		if err != nil || !found || stored != want {
+			t.Fatalf("stored %s = %q found=%t err=%v, want %q", key, stored, found, err, want)
+		}
+	}
+
+	// A newer build's generation is never lowered, nor its rows reparsed.
+	if err := database.SetMeta(ctx, claudeParser.key, "99"); err != nil {
+		t.Fatal(err)
+	}
+	newer, err := indexer.Run(ctx, Options{})
+	if err != nil || newer.FullParsed != 0 || newer.FilesSkipped != 2 {
+		t.Fatalf("run under a newer generation: counters = %+v err=%v, want both files skipped", newer, err)
+	}
+	if stored, _, err := database.Meta(ctx, claudeParser.key); err != nil || stored != "99" {
+		t.Fatalf("generation after an older build's run = %q err=%v, want 99", stored, err)
+	}
+
+	// While another process reparses a stale index, this one reads only what changed.
+	if err := database.SetMeta(ctx, claudeParser.key, "0"); err != nil {
+		t.Fatal(err)
+	}
+	other, err := claudeParser.begin(ctx, database)
+	if err != nil || !other.reparse {
+		t.Fatalf("first process: pass = %+v err=%v, want it to reparse", other, err)
+	}
+	waiting, err := indexer.Run(ctx, Options{})
+	if err != nil || waiting.FullParsed != 0 || waiting.FilesSkipped != 2 {
+		t.Fatalf("run beside a reparse: counters = %+v err=%v, want both files skipped", waiting, err)
+	}
+	if stored, _, err := database.Meta(ctx, claudeParser.key); err != nil || stored != "0" {
+		t.Fatalf("generation stamped beside a reparse = %q err=%v, want 0", stored, err)
+	}
+	if err := other.end(); err != nil {
+		t.Fatal(err)
+	}
+	if last, err := indexer.Run(ctx, Options{}); err != nil || last.FullParsed != 2 {
+		t.Fatalf("run after the reparse was dropped: counters = %+v err=%v, want a full reparse", last, err)
+	}
+}
+
+func TestSessionCopiedIntoASecondProjectKeepsItsNewestFile(t *testing.T) {
+	ctx := context.Background()
+	projects := t.TempDir()
+	setupIndexFixture(t)
+	database := openIndexStore(t)
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	})
+	const session = "copied-session"
+	content := `{"type":"user","cwd":"/work/copied","message":{"content":"copied"}}` + "\n"
+	older := filepath.Join(projects, "a-older", session+".jsonl")
+	newer := filepath.Join(projects, "b-newer", session+".jsonl")
+	written := time.Unix(1_700_000_000, 0)
+	for path, at := range map[string]time.Time{older: written, newer: written.Add(time.Hour)} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for pass, wantParsed := range []int{1, 0, 0} {
+		counters := Counters{}
+		if err := SyncClaude(ctx, database, []string{projects}, &counters); err != nil {
+			t.Fatal(err)
+		}
+		row, found, err := database.Transcript(ctx, session)
+		if err != nil || !found || row.Path != newer || counters.FullParsed != wantParsed {
+			t.Fatalf("pass %d: path=%q parsed=%d found=%t err=%v, want %q parsed %d",
+				pass, row.Path, counters.FullParsed, found, err, newer, wantParsed)
+		}
 	}
 }
 

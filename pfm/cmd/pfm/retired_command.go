@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
 	"slices"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
@@ -50,7 +51,7 @@ func answerUnknownInternal(args []string, stdout, stderr io.Writer, runtime comm
 		// A session launched before the rename holds the old name in its
 		// start-time hooks; the successor keeps the hook's job, in the one obs
 		// record runInternal opened under the name the session ran.
-		return runInternalEntry(append([]string{successor}, args[1:]...), stdout, stderr, runtime)
+		return runInternalEntry(append([]string{successor}, args[1:]...), os.Stdin, stdout, stderr, runtime)
 	}
 	retiredHook, listsErr := installer.RetiredInternalHook(runtime.Paths.Home, args[0])
 	if retiredHook {

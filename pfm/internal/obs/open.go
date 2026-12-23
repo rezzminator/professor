@@ -41,6 +41,7 @@ type Settings struct {
 	Components map[string]string
 	KeepFiles  int
 	MaxMB      int
+	LeaveRoll  bool // a process a user waits on: it rolls no segment under twice MaxMB, leaving it to another writer
 	Path       string
 	Env        paths.Env
 	Timing     clock.Clock
@@ -159,6 +160,7 @@ func openDestination(
 	if err != nil {
 		return mirrorOnly(mirror, stderr, options), nil, err
 	}
+	writer.leaveRoll = settings.LeaveRoll
 	processMutex.Lock()
 	processWriter = writer
 	processMutex.Unlock()

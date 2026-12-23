@@ -19,6 +19,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -174,6 +175,29 @@ func Busy(err error) bool {
 // a statement waits on the writer, so a hot moment is an error, never a hang.
 func OpenReadOnly(path string, busy time.Duration) (*sql.DB, error) {
 	return openForeign(path, "readonly", "mode=ro&", busy)
+}
+
+// ChangeStamp fingerprints the database file at path by size and mtime, its own
+// and those of the WAL a live writer commits to: two equal stamps mean no commit
+// between them. It is empty, which equals no stamp, when there is no file to
+// read it from: none at path, one that cannot be read, or one served from memory.
+func ChangeStamp(path string) string {
+	if served(path) {
+		return ""
+	}
+	stamp := ""
+	for _, file := range []string{path, path + "-wal"} {
+		info, err := os.Stat(file)
+		switch {
+		case err == nil:
+			stamp += fmt.Sprintf("%d %d;", info.Size(), info.ModTime().UnixNano())
+		case errors.Is(err, fs.ErrNotExist) && file != path:
+			stamp += "none;"
+		default:
+			return ""
+		}
+	}
+	return stamp
 }
 
 // OpenReadWrite opens a database another program owns for a write, on one

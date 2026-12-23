@@ -3,7 +3,6 @@ package call
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -11,16 +10,17 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 var (
-	claudeMenuPattern = regexp.MustCompile(`❯[\s\v]*\d+\.[\s\v]`)
-	claudeTrustOption = regexp.MustCompile(
+	claudeMenuPattern = lazyregexp.MustCompile(`❯[\s\v]*\d+\.[\s\v]`)
+	claudeTrustOption = lazyregexp.MustCompile(
 		`^❯[\s\v]*(?:\d+\.[\s\v]*)?(?:Yes, I trust this folder|No, exit|No, continue without these permissions)[\s\v]*$`,
 	)
-	codexMenuPattern = regexp.MustCompile(`›[\s\v]*\d+\.[\s\v]`)
-	numberedOption   = regexp.MustCompile(`^[\s\v]*›?[\s\v]*\d+\.[\s\v]`)
-	busyPattern      = regexp.MustCompile(`(?i)esc to interrupt|\(\d+s ·|· \d+s|\d+ tokens`)
+	codexMenuPattern = lazyregexp.MustCompile(`›[\s\v]*\d+\.[\s\v]`)
+	numberedOption   = lazyregexp.MustCompile(`^[\s\v]*›?[\s\v]*\d+\.[\s\v]`)
+	busyPattern      = lazyregexp.MustCompile(`(?i)esc to interrupt|\(\d+s ·|· \d+s|\d+ tokens`)
 	// claudeBusyPattern is a running Claude turn, read only from the shapes the
 	// engine itself draws: "esc to interrupt"; the spinner's parenthesised
 	// timer, minutes included ("(12s ·", "(1m 50s ·"); a column-0 spinner glyph
@@ -30,31 +30,31 @@ var (
 	// background agents behind an idle input box say exactly that. The finished
 	// row ("✻ Worked for 12s") and the idle agent-wait row ("✻ Waiting for 1
 	// background agent to finish") match none of it.
-	claudeBusyPattern = regexp.MustCompile(
+	claudeBusyPattern = lazyregexp.MustCompile(
 		`(?im)esc to interrupt|\((?:\d+[hm] )*\d+s ·|^[✻✢✶✳✽·*] +\S[^\n]*…|…\s*·\s*(?:\d+[hm] )*\d+s`,
 	)
 	// exitDialogPattern is the selected row of Claude Code's background-work
 	// exit confirmation ("❯ 1. Exit and stop tasks"). The marker has to sit on
 	// the Exit row: a human who moved it to "Stay" gets that choice respected.
-	exitDialogPattern = regexp.MustCompile(`❯[\s\v]*\d+\.[\s\v]*Exit`)
+	exitDialogPattern = lazyregexp.MustCompile(`❯[\s\v]*\d+\.[\s\v]*Exit`)
 	// The receipt Claude Code prints once a compaction has actually happened.
 	// It is the only positive evidence a pane carries that the turn a --then
 	// waiter was sent to ride out was a compaction AND that it finished.
 	// NAMED GAP: the Codex receipt spelling is unconfirmed, so a Codex
 	// compaction falls back to the turn-boundary path in waitForSettledTurn
 	// rather than being silently treated as proven.
-	compactReceipt  = regexp.MustCompile(`(?i)compacted \(|(?:context|conversation) compacted`)
-	menuHintPattern = regexp.MustCompile(`(?i)enter to (confirm|continue|select)|esc to (cancel|go back)`)
+	compactReceipt  = lazyregexp.MustCompile(`(?i)compacted \(|(?:context|conversation) compacted`)
+	menuHintPattern = lazyregexp.MustCompile(`(?i)enter to (confirm|continue|select)|esc to (cancel|go back)`)
 	// ansiPattern finds one CSI sequence for the SGR walkers; ansi.Strip removes them all.
-	ansiPattern = regexp.MustCompile(`\x1b\[[0-?]*[\x20-\x2f]*[\x40-\x7e]`)
+	ansiPattern = lazyregexp.MustCompile(`\x1b\[[0-?]*[\x20-\x2f]*[\x40-\x7e]`)
 	// A row of Claude's agents panel under the cursor: a status bullet, then the
 	// bare main row, or a name (a count such as "(+3)" may follow) and a
 	// two-space gap before its status.
-	claudeAgentRow = regexp.MustCompile(
+	claudeAgentRow = lazyregexp.MustCompile(
 		`^❯[[:space:]]+[●⏺◯○][[:space:]]+(main[[:space:]]*$|[^[:space:]].*?[^[:space:]][[:space:]]{2,}[^[:space:]])`,
 	)
-	compactPattern    = regexp.MustCompile(`^[\s\v]*/compact([\s\v]|$)`)
-	queueProofPattern = regexp.MustCompile(
+	compactPattern    = lazyregexp.MustCompile(`^[\s\v]*/compact([\s\v]|$)`)
+	queueProofPattern = lazyregexp.MustCompile(
 		`(?i)press up to edit queued messages|queued messages?|pending messages?|message (will be|was) (queued|submitted)|submitted after (the )?next tool call`,
 	)
 )

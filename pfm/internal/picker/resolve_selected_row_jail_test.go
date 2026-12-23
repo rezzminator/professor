@@ -5,6 +5,7 @@ package picker
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +16,45 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
+
+// resolvePicked is Run's own OutcomeSelected step: a look begun at the Enter,
+// and the row resolved from it.
+func resolvePicked(t *testing.T, database *store.Store, row compose.Row, stderr io.Writer) (compose.Row, error) {
+	t.Helper()
+	look, err := fleet.StartLook(context.Background(), database, &pfmconfig.Runtime{Paths: jailPaths(t)}, stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer look.Wait()
+	return resolveSelectedRow(context.Background(), look, row)
+}
+
+// indexedTranscript is path's row as an index pass leaves it: current with its
+// file, so the picked chat's own rows answer; stale is one a pass must reread.
+func indexedTranscript(t *testing.T, id, path string, stale bool) store.Transcript {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := store.Transcript{
+		UUID:        id,
+		Path:        path,
+		CWD:         "/work/project",
+		PromptCount: 3,
+		Size:        info.Size(),
+		MTimeNS:     info.ModTime().UnixNano(),
+	}
+	if stale {
+		row.Size = 1
+	}
+	return row
+}
 
 // TestResolveSelectedRowAttachesALiveChatInsteadOfResumingAStaleCachedRow pins
 // the picker's own re-resolve guard (Run's OutcomeSelected case →
@@ -30,6 +66,13 @@ import (
 // conversation. Re-resolving against the current fleet before OpenRow acts
 // is what turns the outcome into an attach instead.
 func TestResolveSelectedRowAttachesALiveChatInsteadOfResumingAStaleCachedRow(t *testing.T) {
+	for name, stale := range map[string]bool{"index row current": false, "index row stale": true} {
+		t.Run(name, func(t *testing.T) { attachesALiveChat(t, stale) })
+	}
+}
+
+func attachesALiveChat(t *testing.T, stale bool) {
+	t.Helper()
 	testjail.TmuxServer(t)
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed")
@@ -57,9 +100,10 @@ func TestResolveSelectedRowAttachesALiveChatInsteadOfResumingAStaleCachedRow(t *
 			t.Errorf("close database: %v", err)
 		}
 	}()
-	if err := database.UpsertTranscript(context.Background(), store.Transcript{
-		UUID: id, Path: transcriptPath, CWD: "/work/project", Size: 1, PromptCount: 3,
-	}); err != nil {
+	if err := database.UpsertTranscript(
+		context.Background(),
+		indexedTranscript(t, id, transcriptPath, stale),
+	); err != nil {
 		t.Fatal(err)
 	}
 
@@ -129,9 +173,7 @@ func TestResolveSelectedRowAttachesALiveChatInsteadOfResumingAStaleCachedRow(t *
 	}
 
 	var stderr bytes.Buffer
-	resolved, err := resolveSelectedRow(
-		context.Background(), database, staleRow, &pfmconfig.Runtime{Paths: jailPaths(t)}, &stderr,
-	)
+	resolved, err := resolvePicked(t, database, staleRow, &stderr)
 	if err != nil {
 		t.Fatalf("resolveSelectedRow() error = %v: stderr=%q", err, stderr.String())
 	}
@@ -168,9 +210,7 @@ func TestResolveSelectedRowNamesAChatGoneFromASuccessfulRescan(t *testing.T) {
 	}
 
 	var stderr bytes.Buffer
-	resolved, err := resolveSelectedRow(
-		context.Background(), database, staleRow, &pfmconfig.Runtime{Paths: jailPaths(t)}, &stderr,
-	)
+	resolved, err := resolvePicked(t, database, staleRow, &stderr)
 	if err == nil {
 		t.Fatalf(
 			"resolveSelectedRow() opened a row absent from a successful rescan: %#v",
@@ -190,6 +230,13 @@ func TestResolveSelectedRowNamesAChatGoneFromASuccessfulRescan(t *testing.T) {
 // with Killed set. Opening it would resurrect a chat the user just killed,
 // so the refusal is the same as for a chat gone from the rescan.
 func TestResolveSelectedRowRefusesAChatKilledAfterThePaint(t *testing.T) {
+	for name, stale := range map[string]bool{"index row current": false, "index row stale": true} {
+		t.Run(name, func(t *testing.T) { refusesAKilledChat(t, stale) })
+	}
+}
+
+func refusesAKilledChat(t *testing.T, stale bool) {
+	t.Helper()
 	root := jailTest(t)
 	const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 	transcriptPath := filepath.Join(root, "claude", "project", id+".jsonl")
@@ -212,9 +259,10 @@ func TestResolveSelectedRowRefusesAChatKilledAfterThePaint(t *testing.T) {
 			t.Errorf("close database: %v", err)
 		}
 	}()
-	if err := database.UpsertTranscript(context.Background(), store.Transcript{
-		UUID: id, Path: transcriptPath, CWD: "/work/project", Size: 1, PromptCount: 3,
-	}); err != nil {
+	if err := database.UpsertTranscript(
+		context.Background(),
+		indexedTranscript(t, id, transcriptPath, stale),
+	); err != nil {
 		t.Fatal(err)
 	}
 	paintedRow := compose.Row{ID: id, Kind: compose.ResumeClaude, Name: "killed-after-paint"}
@@ -223,9 +271,7 @@ func TestResolveSelectedRowRefusesAChatKilledAfterThePaint(t *testing.T) {
 	}
 
 	var stderr bytes.Buffer
-	resolved, err := resolveSelectedRow(
-		context.Background(), database, paintedRow, &pfmconfig.Runtime{Paths: jailPaths(t)}, &stderr,
-	)
+	resolved, err := resolvePicked(t, database, paintedRow, &stderr)
 	if err == nil {
 		t.Fatalf("resolveSelectedRow() opened a chat killed after the paint: %#v", resolved)
 	}
@@ -238,9 +284,7 @@ func TestResolveSelectedRowRefusesAChatKilledAfterThePaint(t *testing.T) {
 	// operator's own choice, not a race: it re-resolves as it always did.
 	paintedKilled := paintedRow
 	paintedKilled.Killed = true
-	resolved, err = resolveSelectedRow(
-		context.Background(), database, paintedKilled, &pfmconfig.Runtime{Paths: jailPaths(t)}, &stderr,
-	)
+	resolved, err = resolvePicked(t, database, paintedKilled, &stderr)
 	if err != nil || resolved.ID != id {
 		t.Fatalf("resolveSelectedRow(painted killed) = %#v, %v; want the rescanned row %s", resolved, err, id)
 	}

@@ -139,10 +139,11 @@ func TestPickThenDrainEndsTheStreamBeforeTheClose(t *testing.T) {
 	}()
 	picked := ui.Outcome{Kind: ui.OutcomeCancelled, Query: "demo"}
 	pickErr := errors.New("tty gone")
-	outcome, err := pickThenDrain(func() (ui.Outcome, error) {
+	outcome, drained, err := pickThenDrain(func() (ui.Outcome, error) {
 		record("picked")
 		return picked, pickErr
 	}, stopStream, updates)
+	drained()
 	record("databases closed")
 	// A stream the drain left behind is released here so the trail completes.
 	go func() {

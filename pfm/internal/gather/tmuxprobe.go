@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -161,8 +162,12 @@ func (tmux TmuxProbe) probeCommand(ctx context.Context, socket string, arguments
 	return pfmtmux.ExecWithin(ctx, ProbeTimeout, tmux.Binary, tmux.socketPath(socket), arguments...)
 }
 
-// ListPanes performs one list-panes -a call for socket.
+// ListPanes performs one list-panes -a call for socket, and none on a leftover
+// socket file, whose refused connect() already says the server is gone.
 func (tmux TmuxProbe) ListPanes(ctx context.Context, socket string) ([]ProbePane, error) {
+	if errors.Is(pfmtmux.Accepts(tmux.socketPath(socket)), syscall.ECONNREFUSED) {
+		return nil, fmt.Errorf("%w: %s", ErrServerGone, socket)
+	}
 	probeCtx, cancel := ProbeContext(ctx)
 	defer cancel()
 	command := tmux.probeCommand(probeCtx, socket, "list-panes", "-a", "-F", paneFormat)
@@ -433,7 +438,7 @@ func (tmux TmuxProbe) ApplyGlobalOptions(
 	socket string,
 	options [][]string,
 ) error {
-	for _, arguments := range options {
+	for _, arguments := range pfmtmux.Sequences(options) {
 		command := tmux.probeCommand(ctx, socket, arguments...)
 		if output, err := command.CombinedOutput(); err != nil {
 			return fmt.Errorf(

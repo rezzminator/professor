@@ -3,12 +3,12 @@ package hookentry
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // The inline code an interpreter call carries (python -c, node -e, --eval) and its reading by the
@@ -128,4 +128,4 @@ func pcmGuardWrites(lang, code string) ([]string, bool) {
 }
 
 // pcmGuardWholeLiteral is one quoted string whose whole text is a single word.
-var pcmGuardWholeLiteral = regexp.MustCompile("(['\"`])([^'\"`\\s]+)['\"`]")
+var pcmGuardWholeLiteral = lazyregexp.MustCompile("(['\"`])([^'\"`\\s]+)['\"`]")

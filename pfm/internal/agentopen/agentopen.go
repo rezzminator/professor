@@ -142,7 +142,7 @@ type Commands interface {
 }
 
 type Processes interface {
-	Processes(context.Context) ([]Process, error)
+	Processes(ctx context.Context, matches func(argv []string) bool) ([]Process, error)
 	Alive(int) bool
 }
 
@@ -439,15 +439,16 @@ func (opener *Opener) resumeFresh(ctx context.Context, request Request, config, 
 }
 
 func (opener *Opener) holdsSession(ctx context.Context, id string) (bool, error) {
-	rows, err := opener.processes.Processes(ctx)
+	isClaude := func(argv []string) bool {
+		return len(argv) > 0 && filepath.Base(argv[0]) == filepath.Base(opener.claudeBinary)
+	}
+	rows, err := opener.processes.Processes(ctx, isClaude)
 	if err != nil {
 		fmt.Fprintf(opener.stderr, "pfm internal agent-open: scan live claude holders for %s: %v\n", id, err)
 		return false, err
 	}
 	for _, row := range rows {
-		isClaude := len(row.Argv) > 0 &&
-			filepath.Base(row.Argv[0]) == filepath.Base(opener.claudeBinary)
-		if !isClaude {
+		if !isClaude(row.Argv) {
 			continue
 		}
 		for _, argument := range row.Argv[1:] {

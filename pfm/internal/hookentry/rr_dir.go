@@ -43,7 +43,7 @@ func RRDir(input io.Reader, stdout, stderr io.Writer, home string) int {
 		line = fmt.Sprintf(rrDirError, err)
 	}
 	response := map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName": "SubagentStart", "additionalContext": line,
+		"hookEventName": subagentStartEvent, "additionalContext": line,
 	}}
 	if err := json.NewEncoder(stdout).Encode(response); err != nil {
 		fmt.Fprintf(stderr, "pfm internal rr-dir: write hook response (fail-open): %v\n", err)

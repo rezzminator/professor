@@ -13,7 +13,13 @@ import (
 func TestClaudeHookTemplatesMatchLaunchRegistry(t *testing.T) {
 	home := t.TempDir()
 	var want []ExpectedHook
+	rows := claudelaunch.HookJobs(home)
 	for _, hook := range claudelaunch.HookTemplates(home) {
+		if hook.Name == hook.Event {
+			rows = append(rows, hook)
+		}
+	}
+	for _, hook := range rows {
 		want = append(
 			want,
 			ExpectedHook{

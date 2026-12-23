@@ -2,9 +2,10 @@ package themesync
 
 import (
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // rgb is one colour, the unit every derivation computes in.
@@ -34,8 +35,8 @@ var xterm16 = []struct{ name, hex string }{
 }
 
 var (
-	rgbCall    = regexp.MustCompile(`^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$`)
-	ansi256Num = regexp.MustCompile(`^ansi256\(\s*(\d{1,3})\s*\)$`)
+	rgbCall    = lazyregexp.MustCompile(`^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$`)
+	ansi256Num = lazyregexp.MustCompile(`^ansi256\(\s*(\d{1,3})\s*\)$`)
 )
 
 // parseColor reads every colour spelling Claude Code's theme files use:

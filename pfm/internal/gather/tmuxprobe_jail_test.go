@@ -185,10 +185,10 @@ func TestProbeTmuxFailsWholeWhenTmuxCannotRun(t *testing.T) {
 		{name: "read-only", run: ProbeTmuxReadOnly},
 	} {
 		t.Run(probe.name, func(t *testing.T) {
-			tmuxDir := t.TempDir()
+			tmuxDir := testjail.ShortRoot(t)
 			now := time.Now()
-			createCorpseSocket(t, filepath.Join(tmuxDir, "cc-7-8-9"), now.Add(-2*time.Hour))
-			client := TmuxProbe{Binary: "pfm-test-missing-tmux", TmuxTmpDir: tmuxDir}
+			listenChatSocket(t, tmuxDir, "cc-7-8-9")
+			client := TmuxProbe{Binary: "pfm-test-missing-tmux", TmuxDir: tmuxDir}
 
 			result, err := probe.run(context.Background(), tmuxDir, client, now)
 			if err == nil {
@@ -207,6 +207,11 @@ func TestProbeTmuxFailsWholeWhenTmuxCannotRun(t *testing.T) {
 			// A probe that could not read a socket must never sweep it.
 			if _, statErr := os.Stat(filepath.Join(tmuxDir, "cc-7-8-9")); statErr != nil {
 				t.Fatalf("probe that could not run removed a socket it never read: %v", statErr)
+			}
+			// A leftover socket refuses its connect: gone, whether or not tmux runs.
+			createCorpseSocket(t, filepath.Join(tmuxDir, "cc-7-8-10"), now)
+			if panes, err := client.ListPanes(context.Background(), "cc-7-8-10"); !errors.Is(err, ErrServerGone) {
+				t.Fatalf("ListPanes of a leftover socket = %v, %v; want ErrServerGone", panes, err)
 			}
 		})
 	}

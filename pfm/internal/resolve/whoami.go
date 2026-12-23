@@ -403,41 +403,6 @@ func (identifier *Whoami) ancestors() ([]int, error) {
 	return chain, nil
 }
 
-func (identifier *Whoami) paneOwners(ctx context.Context) ([]PaneOwner, error) {
-	entries, err := os.ReadDir(identifier.tmuxDir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("look up the caller: list tmux sockets: %w", err)
-	}
-	owners := make([]PaneOwner, 0)
-	var failures []error
-	for _, entry := range entries {
-		info, err := entry.Info()
-		if errors.Is(err, os.ErrNotExist) {
-			continue // the server ended between the listing and the stat
-		}
-		if err != nil {
-			failures = append(failures, fmt.Errorf("look up the caller: stat tmux socket %s: %w", entry.Name(), err))
-			continue
-		}
-		if info.Mode()&os.ModeSocket == 0 {
-			continue
-		}
-		socketPath := filepath.Join(identifier.tmuxDir, entry.Name())
-		rows, err := identifier.owners.PaneOwners(ctx, socketPath)
-		if gather.TmuxServerGone(err) {
-			continue
-		}
-		if err != nil {
-			failures = append(failures, fmt.Errorf("look up the caller: read tmux panes on %s: %w", socketPath, err))
-		}
-		owners = append(owners, rows...)
-	}
-	return owners, errors.Join(failures...)
-}
-
 func engineForSocket(socketName string) string {
 	id, ok := pfmengine.FromSocket(socketName)
 	if !ok {

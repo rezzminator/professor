@@ -34,9 +34,11 @@ func WithWarningWriter(w io.Writer) OpenOption {
 	}
 }
 
-// withRowCache keeps the index tables in memory between reads (rowcache.go):
-// only a Held Store, read again for a process's whole life, pays its memory.
-func withRowCache() OpenOption {
+// WithRowCache keeps the index tables in memory between reads (rowcache.go),
+// so a reader that needs them more than once pays the whole-table decode once:
+// a Held Store, and a fleet scan, whose kill, count, space and lineage
+// questions each read the rollouts.
+func WithRowCache() OpenOption {
 	return func(options *openOptions) { options.rowCache = true }
 }
 
@@ -105,7 +107,7 @@ func openMigrated(
 		clock: settings.clock,
 	}
 	if settings.rowCache {
-		store.transcripts, store.rollouts = newTranscriptCache(), newRolloutCache()
+		store.transcripts, store.rollouts = newTranscriptCache(path), newRolloutCache(path)
 	}
 	if err := store.migrate(ctx, existed); err != nil {
 		return nil, errors.Join(err, store.Close())

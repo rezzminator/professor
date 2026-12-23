@@ -266,7 +266,7 @@ type fakeProcesses struct {
 }
 
 func (processes *fakeProcesses) Processes(
-	context.Context,
+	context.Context, func([]string) bool,
 ) ([]Process, error) {
 	processes.mutex.Lock()
 	defer processes.mutex.Unlock()

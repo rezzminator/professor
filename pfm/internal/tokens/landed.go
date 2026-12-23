@@ -10,11 +10,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // landedRules names the exclusion rules landed code lines are counted by;
@@ -49,7 +49,7 @@ var (
 	}
 	testSegments  = map[string]bool{"test": true, "tests": true, "testdata": true, "__tests__": true, "fixtures": true}
 	generatedDirs = []string{"templates/generated/", "pfm/harness-prompts/generated/"}
-	generatedMark = regexp.MustCompile(`(?s)Code generated.*DO NOT EDIT`)
+	generatedMark = lazyregexp.MustCompile(`(?s)Code generated.*DO NOT EDIT`)
 )
 
 // generatedLines is how many first lines carry a generated-file mark;

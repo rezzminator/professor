@@ -5,10 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 )
 
@@ -19,10 +17,10 @@ t.uuid, t.path, t.size, t.mtime_ns, t.activity_ns, t.parsed_offset, t.cwd, t.cus
 t.ai_title, t.first_prompt, t.last_prompt, t.prompt_count, t.is_bg, t.continued_in,
 ` + transcriptSupersededSQL
 
-// transcriptSupersededSQL is the one spelling of Transcript.Superseded. The
-// cached first frame filters on it and fleet.followContinuations drops the
-// segments whose field it fills, so the two frames cannot disagree about
-// which segment is the chat.
+// transcriptSupersededSQL is the one spelling of Transcript.Superseded: the
+// cached first frame and fleet.followContinuations both drop the segments
+// whose field it fills, so the two frames cannot disagree about which segment
+// is the chat.
 const transcriptSupersededSQL = `(t.continued_in!='' AND t.continued_in!=t.uuid AND EXISTS (
   SELECT 1 FROM transcripts AS successor WHERE successor.uuid=t.continued_in))`
 
@@ -30,26 +28,13 @@ const rolloutColumns = `
 id, path, size, mtime_ns, parsed_offset, cwd, user_thread, session_id,
 parent_thread, lineage_root, first_prompt, prompt_count, is_bg`
 
-// transcriptLabelSQL is naming.DisplayName's precedence in SQL; labelKilledSQL is
-// naming.LabelKilled over it, a parenthesized OR of one test per naming.KillPrefixes
-// entry, so it never drifts from compose's applyKill. upper() folds ASCII, as LabelKilled does.
-const transcriptLabelSQL = `COALESCE(NULLIF(t.custom_title,''), NULLIF(t.ai_title,''), t.first_prompt)`
-
-var labelKilledSQL = func() (sql string) {
-	for _, prefix := range naming.KillPrefixes() {
-		folded := strings.ToUpper(prefix)
-		sql += fmt.Sprintf(` OR upper(substr(%s, 1, %d))='%s'`, transcriptLabelSQL, len(folded), folded)
-	}
-	return "(" + strings.TrimPrefix(sql, " OR ") + ")"
-}()
-
 type rowScanner interface {
 	Scan(...any) error
 }
 
 // codexLineageSuppressed is the cached frame's copy of compose's
 // default-eligibility test for a Codex conversation, and the two must stay
-// identical: a row the SQL half omits and compose keeps (or the reverse) is a
+// identical: a row this half omits and compose keeps (or the reverse) is a
 // chat that flickers between the cached first frame and the rescan.
 func codexLineageSuppressed(lineage CodexLineage) bool {
 	return lineage.Newest.IsBG ||
@@ -60,7 +45,7 @@ func codexLineageSuppressed(lineage CodexLineage) bool {
 // codexLineageKilled is the cached frame's copy of compose's own kill test
 // for a Codex conversation (composer.killedMatch, compose/compose.go), and
 // the two must stay identical for the same reason codexLineageSuppressed
-// does: a lineage the SQL half counts killed and compose does not (or the
+// does: a lineage this half counts killed and compose does not (or the
 // reverse) is a chat that flickers between the cached first frame and the
 // rescan.
 //
@@ -105,41 +90,6 @@ func codexLineageLabelKilled(
 		lineage.Newest.FirstPrompt,
 		cxNames,
 	))
-}
-
-func (s *Store) codexLineageRows(
-	ctx context.Context,
-) ([]CodexLineage, map[string]Killed, map[string]string, error) {
-	rollouts, err := s.Rollouts(ctx)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("query cached rollout lineages: %w", err)
-	}
-	lineages, _ := ResolveCodexLineages(rollouts)
-	sort.Slice(lineages, func(left, right int) bool {
-		if lineages[left].Newest.MTimeNS != lineages[right].Newest.MTimeNS {
-			return lineages[left].Newest.MTimeNS > lineages[right].Newest.MTimeNS
-		}
-		return lineages[left].RootID < lineages[right].RootID
-	})
-	killedRows, err := s.KilledChats(ctx)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("query cached lineage kills: %w", err)
-	}
-	cxNames, err := s.CxNames(ctx)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("query cached lineage names: %w", err)
-	}
-	// Anything but a derived engine.Claude counts. An engine derives empty when neither
-	// index table claims the id, and an empty engine means "killed whatever the
-	// engine" everywhere else in the tree (compose.go:665) — a kill must not
-	// quietly lapse because the row that named its engine was pruned.
-	killedByID := make(map[string]Killed, len(killedRows))
-	for _, killed := range killedRows {
-		if killed.Engine != pfmengine.Claude {
-			killedByID[killed.ID] = killed
-		}
-	}
-	return lineages, killedByID, cxNames, nil
 }
 
 // CodexThreads projects rollout rows onto the naming package's own thread
@@ -230,10 +180,14 @@ func (s *Store) Transcript(
 	return s.clearName(ctx, transcript), true, nil
 }
 
-func scanTranscript(row rowScanner) (Transcript, error) {
-	var transcript Transcript
-	var isBG, superseded int
-	err := row.Scan(
+func scanTranscript(row rowScanner) (transcript Transcript, err error) {
+	err = row.Scan(transcriptFields(&transcript)...)
+	return transcript, err
+}
+
+// transcriptFields addresses transcript's fields in transcriptColumns' order.
+func transcriptFields(transcript *Transcript) []any {
+	return []any{
 		&transcript.UUID,
 		&transcript.Path,
 		&transcript.Size,
@@ -246,13 +200,10 @@ func scanTranscript(row rowScanner) (Transcript, error) {
 		&transcript.FirstPrompt,
 		&transcript.LastPrompt,
 		&transcript.PromptCount,
-		&isBG,
+		&transcript.IsBG,
 		&transcript.ContinuedIn,
-		&superseded,
-	)
-	transcript.IsBG = isBG != 0
-	transcript.Superseded = superseded != 0
-	return transcript, err
+		&transcript.Superseded,
+	}
 }
 
 // DeleteTranscript deletes a transcript by UUID.
@@ -353,27 +304,28 @@ func queryRows[T any](
 	return items, nil
 }
 
-func scanRollout(row rowScanner) (Rollout, error) {
-	var rollout Rollout
-	var userThread, isBG int
-	err := row.Scan(
+func scanRollout(row rowScanner) (rollout Rollout, err error) {
+	err = row.Scan(rolloutFields(&rollout)...)
+	return rollout, err
+}
+
+// rolloutFields addresses rollout's fields in rolloutColumns' order.
+func rolloutFields(rollout *Rollout) []any {
+	return []any{
 		&rollout.ID,
 		&rollout.Path,
 		&rollout.Size,
 		&rollout.MTimeNS,
 		&rollout.ParsedOffset,
 		&rollout.CWD,
-		&userThread,
+		&rollout.UserThread,
 		&rollout.SessionID,
 		&rollout.ParentThread,
 		&rollout.LineageRoot,
 		&rollout.FirstPrompt,
 		&rollout.PromptCount,
-		&isBG,
-	)
-	rollout.UserThread = userThread != 0
-	rollout.IsBG = isBG != 0
-	return rollout, err
+		&rollout.IsBG,
+	}
 }
 
 // DeleteRollout deletes a rollout by ID.

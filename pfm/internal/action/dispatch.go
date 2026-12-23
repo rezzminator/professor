@@ -58,6 +58,14 @@ func execute(line string) error {
 		return Exec(path, append([]string{pfmtmux.Binary}, arguments...), pfmtmux.Environment())
 	}
 
+	if arguments, seatHost := spawn.HerdrSeatHostArguments(line); seatHost {
+		path, err := LookPath(arguments[0])
+		if err != nil {
+			return fmt.Errorf("find pfm: %w", err)
+		}
+		return Exec(path, arguments, os.Environ())
+	}
+
 	path, err := LookPath("zsh")
 	if err != nil {
 		return fmt.Errorf("find zsh: %w", err)

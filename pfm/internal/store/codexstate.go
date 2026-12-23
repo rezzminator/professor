@@ -159,14 +159,16 @@ func codexStateGeneration(name string) (int, bool) {
 // but skipping every generation is not the same as there being nothing to
 // read, so each skip is logged and an all-skipped run is an error, never a
 // silent empty list. A cancelled or timed-out read returns its context's error.
-func ReadCodexThreads(ctx context.Context, files []string) ([]CodexThread, error) {
+// The reads are saved beside database for the next process; nil saves nothing.
+// The threads are shared: never written.
+func ReadCodexThreads(ctx context.Context, database *Store, files []string) ([]CodexThread, error) {
 	threadByID := make(map[string]CodexThread)
 	skipped := 0
 	for _, file := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		threads, err := readCodexState(ctx, file)
+		threads, err := cachedCodexState(ctx, database, file)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
@@ -179,6 +181,9 @@ func ReadCodexThreads(ctx context.Context, files []string) ([]CodexThread, error
 				err,
 			)
 			continue
+		}
+		if len(files) == 1 {
+			return threads, nil // one generation: its own rows, ordered by id
 		}
 		for index := range threads {
 			thread := &threads[index]
@@ -211,9 +216,10 @@ func ReadCodexThreads(ctx context.Context, files []string) ([]CodexThread, error
 type CodexPaneBound func(socket, paneID string) (id string, found bool)
 
 // NewCodexThreadResolverRoots resolves rollout-less live processes across the
-// complete config-owned Codex roster.
+// complete config-owned Codex roster; database is ReadCodexThreads'.
 func NewCodexThreadResolverRoots(
 	ctx context.Context,
+	database *Store,
 	codexHomes []string,
 	bound CodexPaneBound,
 ) func(exported, cwd string, birth int64, socket, paneID string) (id, rolloutPath string) {
@@ -227,7 +233,7 @@ func NewCodexThreadResolverRoots(
 			}
 			files = append(files, rootFiles...)
 		}
-		threads, err := ReadCodexThreads(ctx, files)
+		threads, err := ReadCodexThreads(ctx, database, files)
 		if err != nil {
 			// No candidates: a pane matches only by its binding or exported id.
 			// A cancelled or timed-out pass read no store: it is no unreadable one.
@@ -294,15 +300,19 @@ func readCodexState(ctx context.Context, file string) (threads []CodexThread, re
 		}
 	}
 
+	// title and preview repeat the first message on nearly every row: a NULL
+	// title is that message, and a preview is read only where both are empty.
+	title := codexStateColumn(columns, "title", "''")
+	firstMessage := codexStateColumn(columns, "first_user_message", "''")
 	query := "SELECT id, COALESCE(cwd, ''), COALESCE(created_at, 0), " +
 		codexStateColumn(columns, "source", "''") + ", " +
 		codexStateColumn(columns, "thread_source", "''") + ", " +
 		codexStateColumn(columns, "archived", "0") + ", " +
 		codexStateColumn(columns, "rollout_path", "''") + ", " +
 		codexStateColumn(columns, "name", "''") + ", " +
-		codexStateColumn(columns, "title", "''") + ", " +
-		codexStateColumn(columns, "first_user_message", "''") + ", " +
-		codexStateColumn(columns, "preview", "''") + ", " +
+		"NULLIF(" + title + ", " + firstMessage + "), " + firstMessage + ", " +
+		"CASE WHEN " + title + " = '' AND " + firstMessage + " = '' THEN " +
+		codexStateColumn(columns, "preview", "''") + " ELSE '' END, " +
 		codexStateColumn(columns, "updated_at", "0") + ", " +
 		codexStateColumn(columns, "recency_at", "0") + ", " +
 		codexStateColumn(columns, "tokens_used", "0") +
@@ -332,7 +342,8 @@ func readCodexState(ctx context.Context, file string) (threads []CodexThread, re
 	}()
 	for rows.Next() {
 		var thread CodexThread
-		var threadSource, title, firstUserMessage, preview string
+		var threadSource, firstUserMessage, preview string
+		var ownTitle sql.NullString
 		var archived, updatedAt, recencyAt, tokensUsed int64
 		if err := rows.Scan(
 			&thread.ID,
@@ -343,7 +354,7 @@ func readCodexState(ctx context.Context, file string) (threads []CodexThread, re
 			&archived,
 			&thread.RolloutPath,
 			&thread.Name,
-			&title,
+			&ownTitle,
 			&firstUserMessage,
 			&preview,
 			&updatedAt,
@@ -358,6 +369,10 @@ func readCodexState(ctx context.Context, file string) (threads []CodexThread, re
 		}
 		if thread.ID == "" {
 			continue
+		}
+		title := firstUserMessage
+		if ownTitle.Valid {
+			title = ownTitle.String
 		}
 		thread.UserThread = threadSource == "user"
 		thread.Archived = archived != 0

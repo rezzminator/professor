@@ -40,7 +40,7 @@ func TestSchema9CacheGainsTheWriteCountAndAnOlderBinarysWritesMoveIt(t *testing.
 		}
 	}
 
-	held := openFileTestStore(t, withRowCache())
+	held := openFileTestStore(t, WithRowCache())
 	t.Cleanup(func() { _ = held.Close() })
 	assertSchemaVersion(t, held, 9)
 	states := func(want ...string) {

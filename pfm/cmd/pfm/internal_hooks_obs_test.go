@@ -2,8 +2,13 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
@@ -48,5 +53,84 @@ func TestRunInternalRecordsEveryDispatchUnderTheHooksComponent(t *testing.T) {
 	}
 	if exit, _ := records[1].Field(obs.FieldExit); exit != float64(1) {
 		t.Fatalf("unknown subcommand exit = %v, want 1", exit)
+	}
+}
+
+// TestHookEventDecidesAsItsSeparateCommands: a Bash call judged by the one
+// merged PreToolUse command gets the decision, and every reason, that the four
+// commands of a chat opened before it give one by one.
+func TestHookEventDecidesAsItsSeparateCommands(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	type answer struct {
+		Specific struct {
+			Decision string `json:"permissionDecision"`
+			Reason   string `json:"permissionDecisionReason"`
+		} `json:"hookSpecificOutput"`
+	}
+	decode := func(raw string) (decoded answer) {
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+				t.Fatalf("answer %q: %v", raw, err)
+			}
+		}
+		return decoded
+	}
+	for _, tc := range []struct {
+		payload string
+		denying int // how many of the separate commands deny
+	}{
+		{`{"tool_name":"Bash","tool_input":{"command":"ls -la"}}`, 0},
+		{`{"tool_name":"Bash","agent_type":"flights:speccer","tool_input":{"command":"echo waiting"}}`, 1},
+		{`{"tool_name":"Bash","tool_input":{"command":"CLAUDE_CONFIG_DIR=~/.claude claude plugin list"}}`, 1},
+		{`{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}`, 1},
+		{
+			`{"tool_name":"Bash","tool_input":{"command":"git commit -m x; ` +
+				`CLAUDE_CONFIG_DIR=~/.claude claude plugin list > .claude/agents/a.md"}}`, 3,
+		},
+		{`{"tool_name":"Write","tool_input":{"file_path":"/x/.claude/agents/a.md"}}`, 1},
+		{`{"tool_name":"Read","tool_input":{"file_path":"/x/.claude/agents/a.md"}}`, 0},
+		{`{"tool_name":"Bash","tool_input":`, 0},
+	} {
+		tool := "Bash"
+		if value := strings.Split(tc.payload, `"`); len(value) > 3 {
+			tool = value[3]
+		}
+		var reasons []string
+		var separateStderr strings.Builder
+		for _, job := range claudelaunch.HookJobs(home) {
+			if job.Event != "PreToolUse" || !job.Selects(tool) {
+				continue
+			}
+			var stdout, stderr bytes.Buffer
+			if code := internalEntries(commandRuntime{}).Job(
+				strings.Fields(job.Command)[1:], strings.NewReader(tc.payload), &stdout, &stderr,
+			); code != 0 {
+				t.Fatalf("%s: %s exit %d", tc.payload, job.Name, code)
+			}
+			separateStderr.WriteString(stderr.String())
+			if one := decode(stdout.String()); one.Specific.Decision == "deny" {
+				reasons = append(reasons, one.Specific.Reason)
+			}
+		}
+		if len(reasons) != tc.denying {
+			t.Errorf("%s: %d separate denies, want %d: %q", tc.payload, len(reasons), tc.denying, reasons)
+		}
+		var stdout, stderr bytes.Buffer
+		code := internalEntries(commandRuntime{}).Run(
+			clock.NewFake(time.Unix(0, 0)), []string{"hook-event", "PreToolUse"},
+			strings.NewReader(tc.payload), &stdout, &stderr,
+		)
+		want := answer{}
+		if tc.denying != 0 {
+			want.Specific.Decision, want.Specific.Reason = "deny", strings.Join(reasons, "\n\n")
+		}
+		if got := decode(stdout.String()); code != 0 || got != want {
+			t.Errorf("%s: merged = %d %+v, separate %+v", tc.payload, code, got, want)
+		}
+		if stderr.String() != separateStderr.String() {
+			t.Errorf("%s: merged stderr %q, separate %q", tc.payload, stderr.String(), separateStderr.String())
+		}
 	}
 }

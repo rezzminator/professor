@@ -6,12 +6,12 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // pinKind is what a pinned value must be.
@@ -28,7 +28,7 @@ const (
 )
 
 // vscodeHexColour is a colour VS Code reads: 3, 4, 6 or 8 hex digits.
-var vscodeHexColour = regexp.MustCompile(`^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
+var vscodeHexColour = lazyregexp.MustCompile(`^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 
 // pinKeys are the keys a profile may pin on each surface, each with the kind
 // of value it takes; herdrGlyphs are the tab states, each taking glyph frames

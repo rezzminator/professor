@@ -20,11 +20,10 @@ func RefreshCodexLineage(ctx context.Context, database *store.Store, id string) 
 	if len(family) == 0 {
 		return fmt.Errorf("clear lineage for Codex %q is not indexed yet", id)
 	}
-	version, found, err := database.Meta(ctx, codexParserVersionKey)
+	full, _, err := codexParser.state(ctx, database)
 	if err != nil {
-		return fmt.Errorf("read Codex clear parser version: %w", err)
+		return fmt.Errorf("read Codex clear parser generation: %w", err)
 	}
-	full := !found || version != codexParserVersion
 	updates := make([]store.Rollout, 0, len(family))
 	for i := range family {
 		previous := &family[i]

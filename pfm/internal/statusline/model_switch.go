@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -155,8 +155,8 @@ func sessionModelSwitch(runtime Runtime, data input) modelSwitch {
 }
 
 var (
-	modelBracketMarker = regexp.MustCompile(`\[[^\]]*\]$`)
-	modelSnapshotDate  = regexp.MustCompile(`-\d{8}$`)
+	modelBracketMarker = lazyregexp.MustCompile(`\[[^\]]*\]$`)
+	modelSnapshotDate  = lazyregexp.MustCompile(`-\d{8}$`)
 )
 
 // sameModelID is the plugin's sameModel (src/model-switch.ts): two ids name one

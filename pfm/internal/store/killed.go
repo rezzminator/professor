@@ -201,7 +201,11 @@ func (s *Store) KilledChats(ctx context.Context) ([]Killed, error) {
 		killedAt[id] = record.KilledAt
 	}
 	ids := fleetdb.SortedIDs(killedAt)
-	engines, err := s.deriveEngines(ctx, ids)
+	derive := s.deriveEngines
+	if !s.readOnly && s.transcripts != nil {
+		derive = s.cachedEngines
+	}
+	engines, err := derive(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -283,9 +287,22 @@ func (s *Store) transcriptPromptCounts(
 	ids []string,
 ) (map[string]int64, error) {
 	counts := make(map[string]int64, len(ids))
-	for start := 0; start < len(ids); start += BatchSize {
-		end := min(start+BatchSize, len(ids))
-		chunk := ids[start:end]
+	queried := ids
+	if !s.readOnly && s.transcripts != nil {
+		queried = nil
+		if err := s.transcripts.view(ctx, s.db, supersede, func() {
+			for _, id := range ids {
+				if position, found := s.transcripts.find(id); found {
+					counts[id] = s.transcripts.sorted[position].PromptCount
+				}
+			}
+		}); err != nil {
+			return nil, fmt.Errorf("read clear-kill prompt counts: %w", err)
+		}
+	}
+	for start := 0; start < len(queried); start += BatchSize {
+		end := min(start+BatchSize, len(queried))
+		chunk := queried[start:end]
 		arguments := make([]any, len(chunk))
 		for index, id := range chunk {
 			arguments[index] = id
@@ -323,11 +340,10 @@ func (s *Store) transcriptPromptCounts(
 	if len(unresolved) == 0 {
 		return counts, nil
 	}
-	rollouts, err := s.Rollouts(ctx)
+	lineages, _, err := s.codexLineages(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("query clear-kill Codex prompt counts: %w", err)
 	}
-	lineages, _ := ResolveCodexLineages(rollouts)
 	for index := range lineages {
 		lineage := &lineages[index]
 		if _, found := unresolved[lineage.RootID]; found {
@@ -363,6 +379,59 @@ func (s *Store) deriveEngines(
 		if err := s.deriveEngineChunk(ctx, chunk, engines); err != nil {
 			return nil, err
 		}
+	}
+	return engines, nil
+}
+
+// cachedEngines answers as deriveEngines does, from the cached index tables: a
+// fleet's thousands of kills cost one pass over rows already in memory instead
+// of five index probes each.
+func (s *Store) cachedEngines(ctx context.Context, ids []string) (map[string]pfmengine.ID, error) {
+	engines := make(map[string]pfmengine.ID, len(ids))
+	if len(ids) == 0 {
+		return engines, nil
+	}
+	wanted := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		wanted[id] = struct{}{}
+	}
+	claim := func(id string, engine pfmengine.ID) {
+		if _, killed := wanted[id]; !killed {
+			return
+		}
+		if _, derived := engines[id]; !derived {
+			engines[id] = engine
+		}
+	}
+	if err := s.transcripts.view(ctx, s.db, supersede, func() {
+		for index := range s.transcripts.sorted {
+			claim(s.transcripts.sorted[index].UUID, pfmengine.Claude)
+		}
+	}); err != nil {
+		return nil, err
+	}
+	if err := s.rollouts.view(ctx, s.db, nil, func() {
+		for index := range s.rollouts.sorted {
+			claim(s.rollouts.sorted[index].ID, pfmengine.Codex)
+			claim(s.rollouts.sorted[index].LineageRoot, pfmengine.Codex)
+		}
+	}); err != nil {
+		return nil, err
+	}
+	names, err := s.CxNames(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for id := range names {
+		claim(id, pfmengine.Codex)
+	}
+	sessions, err := queryRows(ctx, s.logged(), "SELECT id FROM oc_sessions", "opencode session id",
+		func(row rowScanner) (id string, err error) { return id, row.Scan(&id) })
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range sessions {
+		claim(id, pfmengine.OpenCode)
 	}
 	return engines, nil
 }

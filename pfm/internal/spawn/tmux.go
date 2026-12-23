@@ -206,7 +206,7 @@ func (tmux TmuxSpawner) NewSession(
 			return tmux.terminateUnrecorded(ctx, guard, spec.Socket, recordErr)
 		}
 	}
-	for _, options := range pfmconfig.ChatServerOptions(tmux.Titles, tmux.pfmBinary()) {
+	for _, options := range pfmtmux.Sequences(pfmconfig.ChatServerOptions(tmux.Titles, tmux.pfmBinary())) {
 		if output, err := tmux.command(
 			ctx,
 			spec.Socket,

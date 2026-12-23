@@ -46,7 +46,7 @@ func transcriptStates(t *testing.T, ctx context.Context, store *Store) []string 
 // write count that went back (a file restored in place) reads it whole again,
 // and a Store opened without the cache reads whole every time.
 func TestRowCacheRereadsOnlyWrittenRows(t *testing.T) {
-	store := openTestStore(t, withRowCache())
+	store := openTestStore(t, WithRowCache())
 	ctx, recorder := obs.Test(t)
 	upsert := func(uuid, continuedIn string, size int64) {
 		t.Helper()

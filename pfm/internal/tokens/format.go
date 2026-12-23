@@ -9,6 +9,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/rezzminator/professor/pfm/internal/jsvalue"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pricing"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
@@ -137,9 +138,9 @@ func pctText(value, total float64) string {
 func millions(value float64) string { return fixed(value/1e6, 1) + "M" }
 
 var (
-	modelPrefix = regexp.MustCompile(`^claude-`)
-	modelDate   = regexp.MustCompile(`-\d{8}$`)
-	codexPrefix = regexp.MustCompile(`^gpt-`)
+	modelPrefix = lazyregexp.MustCompile(`^claude-`)
+	modelDate   = lazyregexp.MustCompile(`-\d{8}$`)
+	codexPrefix = lazyregexp.MustCompile(`^gpt-`)
 )
 
 // modelStem drops a Claude id's family prefix and snapshot date, after the

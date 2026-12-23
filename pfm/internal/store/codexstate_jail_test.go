@@ -171,7 +171,7 @@ func TestReadCodexThreadsHighestGenerationWinsAndClassifies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CodexStateFiles() error = %v", err)
 	}
-	threads, err := ReadCodexThreads(context.Background(), files)
+	threads, err := ReadCodexThreads(context.Background(), nil, files)
 	if err != nil {
 		t.Fatalf("ReadCodexThreads() error = %v", err)
 	}
@@ -268,7 +268,7 @@ INSERT INTO threads SELECT * FROM garbled`,
 		t.Fatalf("CodexStateFiles() error = %v", err)
 	}
 	ctx, recorder := obs.Test(t)
-	threads, err := ReadCodexThreads(ctx, files)
+	threads, err := ReadCodexThreads(ctx, nil, files)
 	if err != nil {
 		t.Fatalf("ReadCodexThreads() error = %v", err)
 	}
@@ -299,7 +299,7 @@ func TestCodexThreadResolverNamesAnUnreadableHome(t *testing.T) {
 		ThreadSource: "user", CreatedAt: 100, UpdatedAt: 100,
 	})
 	ctx, recorder := obs.Test(t)
-	resolver := NewCodexThreadResolverRoots(ctx, []string{unreadable, home}, nil)
+	resolver := NewCodexThreadResolverRoots(ctx, nil, []string{unreadable, home}, nil)
 	id, rollout := resolver("kept", "", 0, "", "")
 	if id != "kept" || rollout != "/codex/sessions/rollout-kept.jsonl" {
 		t.Fatalf("resolver = %q, %q; want the other home's thread", id, rollout)
@@ -343,7 +343,7 @@ func TestReadCodexThreadsExposesTitleTrimmed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CodexStateFiles() error = %v", err)
 	}
-	threads, err := ReadCodexThreads(context.Background(), files)
+	threads, err := ReadCodexThreads(context.Background(), nil, files)
 	if err != nil {
 		t.Fatalf("ReadCodexThreads() error = %v", err)
 	}

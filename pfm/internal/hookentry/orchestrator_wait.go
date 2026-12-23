@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 type orchestratorWaitHookInput struct {
@@ -23,20 +24,20 @@ const orchestratorWaitReturnWatchReason = "A sub-agent's return needs no watcher
 // orchestratorWaitAgents is the one set of loops the hook judges, by the
 // payload's exact agent_type: every other loop, the main chat (no
 // agent_type) included, exits 0 silently. The hook rides every launch
-// (claudelaunch.HookTemplates) because a plugin agent's frontmatter hooks
+// (claudelaunch.HookJobs) because a plugin agent's frontmatter hooks
 // never load.
 var orchestratorWaitAgents = map[string]bool{"flights:speccer": true}
 
 var (
 	// orchestratorWaitFileLoop matches a polling loop on a file's existence:
 	// "until [ -s F ]", "while [ ! -f F ]", "until test -e F".
-	orchestratorWaitFileLoop = regexp.MustCompile(`\b(until|while)\s+(!\s*)?(\[\[?|test)\s+(!\s*)?-[sfe]\s`)
+	orchestratorWaitFileLoop = lazyregexp.MustCompile(`\b(until|while)\s+(!\s*)?(\[\[?|test)\s+(!\s*)?-[sfe]\s`)
 	// orchestratorWaitReturnsDir matches a path segment that is exactly
 	// "returns", never one that merely ends in it ("acme-returns/").
-	orchestratorWaitReturnsDir = regexp.MustCompile(`(^|[\s/'"=:])returns/`)
-	orchestratorWaitEchoPrintf = regexp.MustCompile(`^(echo|printf)(\s.*)?$`)
-	orchestratorWaitForbidden  = regexp.MustCompile("[><|;&$`\n]")
-	orchestratorWaitSleep      = regexp.MustCompile(`^sleep\s+\d+(\.\d+)?[smh]?$`)
+	orchestratorWaitReturnsDir = lazyregexp.MustCompile(`(^|[\s/'"=:])returns/`)
+	orchestratorWaitEchoPrintf = lazyregexp.MustCompile(`^(echo|printf)(\s.*)?$`)
+	orchestratorWaitForbidden  = lazyregexp.MustCompile("[><|;&$`\n]")
+	orchestratorWaitSleep      = lazyregexp.MustCompile(`^sleep\s+\d+(\.\d+)?[smh]?$`)
 )
 
 // OrchestratorWait is the fail-open PreToolUse hook. For an agent in

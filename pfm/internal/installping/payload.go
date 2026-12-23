@@ -2,17 +2,18 @@ package installping
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // The contract's field patterns (infra/install-ping/src/ping.mjs holds the
 // server's copy; the two judge the same body).
 var (
-	idPattern      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	versionPattern = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]{1,32})?$`)
-	archPattern    = regexp.MustCompile(`^[a-z0-9_]{1,16}$`)
-	pluginPattern  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	idPattern      = lazyregexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	versionPattern = lazyregexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]{1,32})?$`)
+	archPattern    = lazyregexp.MustCompile(`^[a-z0-9_]{1,16}$`)
+	pluginPattern  = lazyregexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 )
 
 // maxPlugins is the most plugin names one ping carries.

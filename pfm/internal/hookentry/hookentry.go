@@ -20,6 +20,8 @@
 // into: pfm internal command-intercept clear, started detached.
 // herdr_tmux_seat.go binds and ends a tmux chat's seat on its engine's session start and end.
 // herdr_tmux_exit.go closes the terminals a tmux chat is attached from when its end is a full close.
+// hook_event.go runs every synchronous pfm hook of one Claude event in this one process, each under its own record.
+// hook_event_answer.go folds the answers of one event's hooks into the one Claude Code reads.
 // install_ping.go sends pfm install's install ping and the daily one, printing nothing.
 // pcm_guard_inline.go reads the inline code an interpreter call carries (python -c, node -e,
 // --eval) by the paths it names, for pcm-guard, the literal paths a program's write calls name, and a

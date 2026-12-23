@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
@@ -161,17 +161,17 @@ func (s *Fetcher) fetchSource(ctx context.Context, sourceURL string) (Source, er
 const claudePriceTable = "model pricing"
 
 var (
-	linkPattern       = regexp.MustCompile(`\[([^]]+)\]\([^)]*\)`)
-	tagPattern        = regexp.MustCompile(`<[^>]*>`)
-	claudeNamePattern = regexp.MustCompile(`(?i)claude\s+[a-z]+(?:\s+\d+(?:\.\d+)?)?`)
+	linkPattern       = lazyregexp.MustCompile(`\[([^]]+)\]\([^)]*\)`)
+	tagPattern        = lazyregexp.MustCompile(`<[^>]*>`)
+	claudeNamePattern = lazyregexp.MustCompile(`(?i)claude\s+[a-z]+(?:\s+\d+(?:\.\d+)?)?`)
 	// previewPattern is the word that makes a label a preview ("Claude Mythos
 	// Preview", "Claude Sonnet 4.5 Preview"): wherever a version sits in it, it
 	// names no model the catalog serves.
-	previewPattern = regexp.MustCompile(`(?i)\bpreview\b`)
+	previewPattern = lazyregexp.MustCompile(`(?i)\bpreview\b`)
 	// groupPattern is a whole label of generation ranges ("Claude 4.6 and
 	// earlier models"), preview names and the catch-all "All other models",
 	// joined by "and" or commas: it names no model.
-	groupPattern = regexp.MustCompile(`(?i)^(?:` + groupPart + `)(?:\s*,?\s+(?:and\s+)?(?:` + groupPart + `))*$`)
+	groupPattern = lazyregexp.MustCompile(`(?i)^(?:` + groupPart + `)(?:\s*,?\s+(?:and\s+)?(?:` + groupPart + `))*$`)
 )
 
 // groupPart is one part of a group label: a generation range, a preview name

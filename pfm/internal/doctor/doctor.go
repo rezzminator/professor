@@ -997,7 +997,7 @@ func liveCodexSnapshot(ctx context.Context, runtime config.Runtime, manager *kil
 		return snapshot, err
 	}
 	roots := runtime.Config.CodexHomes()
-	resolver := store.NewCodexThreadResolverRoots(ctx, roots, manager.CodexPaneBound(ctx))
+	resolver := store.NewCodexThreadResolverRoots(ctx, nil, roots, manager.CodexPaneBound(ctx))
 	snapshot.Codex, err = gather.DetectCodexThreadsInRoots(
 		gather.NewProcFS(runtime.Paths.ProcRoot),
 		roots,

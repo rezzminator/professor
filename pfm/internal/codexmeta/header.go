@@ -1,5 +1,3 @@
-// Package codexmeta reads bounded rollout identity metadata without indexing a
-// transcript or depending on fleet state.
 package codexmeta
 
 import (

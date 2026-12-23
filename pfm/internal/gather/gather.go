@@ -83,16 +83,12 @@ func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 		return err
 	})
 	group.Go(func() error {
-		var sessions []OpenCodeSession
-		if gatherer.openCodeSessions != nil {
-			sessions = gatherer.openCodeSessions()
-		}
 		var err error
 		openCode, err = detectOpenCodeFrom(
 			cmdlines,
 			gatherer.proc,
 			tmuxProbe.Panes,
-			sessions,
+			gatherer.openCodeSessions,
 			gatherer.openCodeBinary,
 		)
 		return err

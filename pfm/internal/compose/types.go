@@ -180,15 +180,12 @@ type Options struct {
 
 // Input is the complete immutable input to one composition pass.
 type Input struct {
-	Workbenches     []workbench.Bench
-	WorkbenchErrors []workbench.WalkError
-	Snapshot        gather.Snapshot
-	HerdrSeats      []gather.HerdrSeat
-	Transcripts     []store.Transcript
-	Rollouts        []store.Rollout
-	// CodexLineages is Rollouts' conversations when the caller already
-	// resolved them; nil resolves them here.
-	CodexLineages    *store.CodexLineages
+	Workbenches      []workbench.Bench
+	WorkbenchErrors  []workbench.WalkError
+	Snapshot         gather.Snapshot
+	HerdrSeats       []gather.HerdrSeat
+	Transcripts      []store.Transcript
+	Rollouts         []store.Rollout
 	OpenCodeSessions []store.OpenCodeSession
 	CxNames          map[string]string
 	Killed           []store.Killed

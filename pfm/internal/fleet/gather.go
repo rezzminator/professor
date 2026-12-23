@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"sync"
 
+	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -78,24 +78,10 @@ func Gather(
 	warn Warn,
 	stderr io.Writer,
 ) (gather.Snapshot, error) {
-	return gatherBeside(ctx, database, env, func() Data { return data }, readOnly, warn, stderr)
-}
-
-// gatherBeside is Gather over data still being read: it probes at once and
-// waits for load only to name what it found.
-func gatherBeside(
-	ctx context.Context,
-	database *store.Store,
-	env Env,
-	load func() Data,
-	readOnly bool,
-	warn Warn,
-	stderr io.Writer,
-) (gather.Snapshot, error) {
-	codexNames := sync.OnceValues(func() (byPath, byID map[string]naming.CodexName) {
-		data := load()
-		return naming.CodexNameIndex(store.CodexThreads(data.Rollouts), data.CxNames)
-	})
+	codexNamesByPath, codexNamesByID := naming.CodexNameIndex(
+		store.CodexThreads(data.Rollouts),
+		data.CxNames,
+	)
 	tmuxClient := gather.TmuxProbe{TmuxDir: env.Paths.TmuxDir}
 	// The pane-binding manager lets the rollout-less live-process resolver
 	// (store.NewCodexThreadResolverRoots) rank a pane's fleet-recorded thread
@@ -109,21 +95,19 @@ func gatherBeside(
 		Paths: &env.Paths,
 		Tmux:  tmuxClient,
 		CodexName: func(rolloutPath string) naming.CodexName {
-			byPath, _ := codexNames()
-			return byPath[filepath.Clean(rolloutPath)]
+			return codexNamesByPath[filepath.Clean(rolloutPath)]
 		},
 		CodexIDName: func(threadID string) naming.CodexName {
-			_, byID := codexNames()
-			return byID[threadID]
+			return codexNamesByID[threadID]
 		},
 		CodexThread: store.NewCodexThreadResolverRoots(
-			ctx, database, env.Config.CodexHomes(), bindingManager.CodexPaneBound(ctx),
+			ctx, env.Config.CodexHomes(), bindingManager.CodexPaneBound(ctx),
 		),
 		CodexHomes:       env.Config.CodexHomes(),
 		ClaudeBinary:     env.Config.Claude.Binary,
 		CodexBinary:      env.Config.Codex.Binary,
 		OpenCodeBinary:   env.Config.OpenCode.Binary,
-		OpenCodeSessions: func() []gather.OpenCodeSession { return openCodeProbeSessions(load().OpenCodeSessions) },
+		OpenCodeSessions: openCodeProbeSessions(data.OpenCodeSessions),
 		LabelEmojis:      env.Config.LabelEmojis(),
 		ReadOnly:         readOnly,
 	})
@@ -152,4 +136,27 @@ func gatherBeside(
 		}
 	}
 	return live, nil
+}
+
+// rowsForKill shares the no-index snapshot used for explicit and self targets.
+func rowsForKill(
+	ctx context.Context,
+	database *store.Store,
+	stderr io.Writer,
+	runtime *pfmconfig.Runtime,
+) ([]compose.Row, error) {
+	request := Request{View: compose.AllView, Runtime: runtime}
+	env, err := ResolveEnv(request)
+	if err != nil {
+		return nil, fmt.Errorf("resolve env: %w", err)
+	}
+	data, err := LoadData(ctx, database)
+	if err != nil {
+		return nil, fmt.Errorf("load data: %w", err)
+	}
+	live, err := Gather(ctx, database, env, data, false, PrintWarn(stderr), stderr)
+	if err != nil {
+		return nil, fmt.Errorf("gather: %w", err)
+	}
+	return ComposeFleet(env, request.View, data, live).Rows, nil
 }

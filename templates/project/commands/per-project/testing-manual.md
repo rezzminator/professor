@@ -16,6 +16,7 @@ Fixed headings, fixed order; a section that does not apply says `none`. State th
 ## Where a test lives
 
 - A test lives in the module that owns its contract; the path convention: {source path → test path}.
+- Before writing {the test files a rule binds}: read {rule path}. One line per rule on test files; for a suite above the unit tier, `~/.claude/rules/integration-tests.md`.
 
 ## Suite duties
 

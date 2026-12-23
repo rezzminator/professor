@@ -86,6 +86,9 @@ func IndicatorEvents() []string {
 const (
 	blinkHalfPeriod  = 500 * time.Millisecond
 	maxPaintFailures = 3
+	// maxPaintStall is how long a blinker waits out a Herdr that answers no
+	// repaint in time before it names it a reporter error and gives up.
+	maxPaintStall = 2 * time.Minute
 	// maxSettleRounds bounds the extra list-and-paint rounds a run makes
 	// after paints that wrote with nothing blocked.
 	maxSettleRounds = 3
@@ -118,8 +121,9 @@ type indicatorPainter struct {
 	// seq numbers the request ids; reported holds the unexpected agent_status
 	// strings and id-less list entries already named on stderr, so a blinking
 	// pane names one once.
-	seq      uint64
-	reported map[string]bool
+	seq          uint64
+	reported     map[string]bool
+	stalledSince time.Time // zero while Herdr answers repaints in time
 	// hasDone keeps the blinker reconciling unseen completions: marking an
 	// already-focused tab seen need not emit any focus or agent-state event.
 	hasDone         bool
@@ -205,6 +209,7 @@ func (painter *indicatorPainter) nextSeq() uint64 {
 // advances on every tick, and stops once no tab is decorated and nothing is
 // blocked or done (runTabs).
 func (painter *indicatorPainter) run(ctx context.Context) error {
+	ctx = Patient(ctx) // a loaded Herdr is waited out, never dropped at the short default
 	if painter.socket == "" {
 		err := fmt.Errorf("herdr indicators: no Herdr socket: %s is not set", EnvSocket)
 		painter.logf("%v", err)

@@ -289,7 +289,14 @@ func (installer *engine) ensureClaudePlugins(ctx context.Context) error {
 			continue
 		}
 		before := len(run.failures)
+		run.installed = false
 		installer.ensureClaudePluginTarget(ctx, run, &targets[index])
+		// A failed update of one scope leaves the build put in place by the rest: it still takes over.
+		if run.installed {
+			if err := installer.refreshPluginService(ctx, run, &targets[index]); err != nil {
+				run.failures = append(run.failures, installer.pluginFailure(run.dir, targets[index].ID, err))
+			}
+		}
 		failed[index] = len(run.failures) > before
 	}
 	installer.signalPluginReload(run.copiesRefreshed)
@@ -316,8 +323,12 @@ type claudePluginRun struct {
 	retiredPlugins map[string][]string
 	// refreshed is each marketplace this pass refreshed, with the refresh's failure.
 	refreshed map[string]error
-	// copiesRefreshed names each plugin whose local copy this pass refreshed.
+	// copiesRefreshed names each plugin whose local copy this pass refreshed, or
+	// that it updated from its marketplace.
 	copiesRefreshed []string
+	// installed: the target in hand got past its install or update step, whatever
+	// one of its scopes or settings edits failed at.
+	installed bool
 }
 
 // ensureClaudePluginTarget ensures one target, appending each failure to run.
@@ -392,6 +403,13 @@ func (installer *engine) ensureClaudePluginTarget(
 		installer.ok(line)
 	case ensured:
 		installer.ok("claude plugin " + target.ID + " installed and enabled in " + run.dir)
+		// A checkout host takes ours from their checkouts; a third party's
+		// comes from its marketplace on every build.
+		if !installer.options.ClaudePluginsFromCheckout || !target.Own {
+			if err := installer.updateReleasedClaudePlugin(ctx, run, target); err != nil {
+				fail(err)
+			}
+		}
 	case run.resolveErr != nil:
 		installer.skip(fmt.Sprintf(
 			"claude plugin %s in %s: real claude binary not resolved: %v", target.ID, run.dir, run.resolveErr,
@@ -403,7 +421,7 @@ func (installer *engine) ensureClaudePluginTarget(
 		installer.skip("claude plugin " + target.FallbackNote())
 	default:
 		if target.Own && !target.Local {
-			installer.refreshClaudePluginMarketplace(ctx, run, target)
+			installer.refreshClaudePluginMarketplace(ctx, run, target, installer.change)
 			if installed {
 				// A disabled record may hold any older copy: the install would enable it as it is.
 				if err := installer.updateClaudePluginRecord(ctx, run, target); err != nil {
@@ -412,12 +430,21 @@ func (installer *engine) ensureClaudePluginTarget(
 				}
 			}
 		}
+		if !target.Own {
+			installer.refreshClaudePluginMarketplace(ctx, run, target, installer.uncounted(run, target))
+		}
 		if err := installer.installClaudePlugin(ctx, run.binary, run.dir, target); err != nil {
 			if target.Own && !target.Local {
 				err = fmt.Errorf("%w — %s", err, run.ownPluginRepair(target))
 			}
 			fail(err)
 			return
+		}
+		if installed && !target.Own {
+			// The install enables a recorded copy as it is.
+			if err := installer.updateReleasedClaudePlugin(ctx, run, target); err != nil {
+				fail(err)
+			}
 		}
 		// An applied install snapshots the user scope; another scope may still be behind.
 		installed = installed || installer.apply
@@ -428,6 +455,7 @@ func (installer *engine) ensureClaudePluginTarget(
 				pfmconfig.KeyClaudePlugins+" does not list "+target.Name, nil)
 		}
 	}
+	run.installed = true
 	if target.Local && installed {
 		// Claude records an installed copy's version, which moves only here and
 		// at the install above.
@@ -456,17 +484,18 @@ func (installer *engine) ensureClaudePluginTarget(
 }
 
 // refreshClaudePluginMarketplace runs `claude plugin marketplace update
-// {marketplace}` once per pass, before the first install of a plugin of ours a
-// release build takes from GitHub, when Claude Code already knows that
+// {marketplace}` once per pass, through step, before the first install or
+// update of a plugin a release build takes from it, when Claude Code already knows that
 // marketplace: its cached listing may predate a plugin this release adds or
 // renames, and the `plugin marketplace add` the install runs refreshes nothing
 // on a known name. A marketplace not yet known is fetched fresh by that add. A
-// failed refresh is a warning, never a failure by itself: the install that
+// failed refresh is a warning, never a failure by itself: the command that
 // follows is the judge, and its repair names the refresh (ownPluginRepair).
 func (installer *engine) refreshClaudePluginMarketplace(
 	ctx context.Context,
 	run *claudePluginRun,
 	target *ClaudePluginTarget,
+	step func(message string, action func() error) error,
 ) {
 	_, marketplace, _ := strings.Cut(target.ID, "@")
 	if _, done := run.refreshed[marketplace]; done {
@@ -484,7 +513,7 @@ func (installer *engine) refreshClaudePluginMarketplace(
 	update := []string{run.binary, claudePluginCommand, claudeMarketplaceCommand, "update", marketplace}
 	message := fmt.Sprintf("run %s=%s %s: Claude Code's listing of marketplace %s may predate this release",
 		claudeConfigDirEnv, run.dir, shellCommandLine(update...), marketplace)
-	err := installer.change(message, func() error {
+	err := step(message, func() error {
 		options := deps.RunOptions{Env: pluginCommandEnvironment(run.dir)}
 		return installer.runClaudePluginCommand(ctx, update, options)
 	})
@@ -532,7 +561,7 @@ func (installer *engine) updateClaudePluginRecord(
 			}
 			return "plugin " + target.ID + " is disabled " + recorded +
 				", brought to its marketplace's current version before it is enabled"
-		})
+		}, installer.change, true)
 	return errors.Join(failures...)
 }
 
@@ -556,7 +585,7 @@ func (installer *engine) repointClaudePluginMarketplace(
 		return fmt.Errorf("%s, and the real claude binary that re-points it is not resolved: %w",
 			gaps[0].Problem, run.resolveErr)
 	}
-	add := []string{run.binary, claudePluginCommand, claudeMarketplaceCommand, "add", target.Source}
+	add := claudeMarketplaceAddCommand(run.binary, target.Source)
 	message := fmt.Sprintf("run %s=%s %s: %s", claudeConfigDirEnv, run.dir, shellCommandLine(add...), gaps[0].Problem)
 	return installer.change(message, func() error {
 		options := deps.RunOptions{Env: pluginCommandEnvironment(run.dir)}
@@ -645,15 +674,29 @@ func (installer *engine) installClaudePlugin(
 	binary, dir string,
 	target *ClaudePluginTarget,
 ) error {
-	install := []string{binary, claudePluginCommand, "install", target.ID, "-y"}
+	install := []string{binary, claudePluginCommand, "install", target.ID}
+	// -y accepts a command a marketplace declares: for a third party's plugin
+	// only at its first install, which listing it asked for.
+	accept := target.Own
+	if !accept {
+		record, err := claudeplugin.ReadInstalls(dir)
+		if err != nil {
+			return err
+		}
+		accept = len(record[target.ID]) == 0
+	}
+	if accept {
+		install = append(install, "-y")
+	}
 	var add []string
 	message := fmt.Sprintf("run %s=%s %s", claudeConfigDirEnv, dir, shellCommandLine(install...))
 	if target.Source != "" {
-		add = []string{binary, claudePluginCommand, claudeMarketplaceCommand, "add", target.Source}
+		add = claudeMarketplaceAddCommand(binary, target.Source)
 		message = fmt.Sprintf(
 			"run %s=%s %s && %s", claudeConfigDirEnv, dir, shellCommandLine(add...), shellCommandLine(install...),
 		)
 	}
+	line := strings.TrimPrefix(message, "run ")
 	return installer.change(message, func() error {
 		options := deps.RunOptions{Env: pluginCommandEnvironment(dir)}
 		var addErr error
@@ -663,6 +706,9 @@ func (installer *engine) installClaudePlugin(
 			addErr = installer.runClaudePluginCommand(ctx, add, options)
 		}
 		if err := installer.runClaudePluginCommand(ctx, install, options); err != nil {
+			if !accept {
+				err = fmt.Errorf("%w — review it in a terminal: run %s", err, line)
+			}
 			if addErr != nil {
 				return errors.Join(addErr, err)
 			}

@@ -51,6 +51,17 @@ func RRDir(input io.Reader, stdout, stderr io.Writer, home string) int {
 	return 0
 }
 
+// RRDirEntry is `pfm internal rr-dir`: RRDir under the environment's home, an
+// unreadable one said on stderr and passed on as empty.
+func RRDirEntry(input io.Reader, stdout, stderr io.Writer, env paths.Env) int {
+	home, err := env.Home()
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm internal rr-dir: resolve home directory: %v\n", err)
+		home = ""
+	}
+	return RRDir(input, stdout, stderr, home)
+}
+
 func rrDirLine(input io.Reader, home string) (string, error) {
 	raw, err := io.ReadAll(input)
 	if err != nil {

@@ -131,7 +131,7 @@ func enrichNative(ctx context.Context, database *store.Store, data Data, native 
 			}
 			rollouts[seat.SessionID] = struct{}{}
 			if found {
-				data.Rollouts, data.CodexLineages = append(data.Rollouts, rollout), nil
+				data.Rollouts = append(data.Rollouts, rollout)
 			}
 		}
 	}

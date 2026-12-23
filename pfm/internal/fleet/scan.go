@@ -7,7 +7,6 @@
 package fleet
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
@@ -96,26 +94,34 @@ func Scan(
 	if err != nil {
 		return Result{}, err
 	}
-	seats := startNativeSeats(ctx, env, request)
-	defer seats()
 	indexer, err := fleetindex.NewWithRoots(database, env.Paths, env.Paths.Roots)
 	if err != nil {
 		return Result{}, err
 	}
-	// The machine is probed while the index is brought up to date; the probe
-	// waits for the rows only to name what it found.
-	indexed := startIndexed(ctx, indexer, database, env)
-	live, gatherErr := gatherBeside(ctx, database, env, func() Data { return indexed().data },
-		request.ReadOnly, PrintWarn(stderr), stderr)
-	read := indexed()
-	if read.partial != nil {
+	counters, err := indexer.Run(ctx, fleetindex.Options{
+		PriorityCWD: env.CurrentDir,
+	})
+	var partial *fleetindex.PartialError
+	if errors.As(err, &partial) {
 		// Failed engines keep their prior rows: list from the index and say so.
-		fmt.Fprintf(stderr, "pfm: index warning: %v\n", read.partial)
+		fmt.Fprintf(stderr, "pfm: index warning: %v\n", err)
+		err = nil
 	}
-	if err := cmp.Or(read.err, gatherErr); err != nil {
+	if err != nil {
 		return Result{}, err
 	}
-	data := read.data
+	// After the index pass, which can take many seconds: a seat opened, closed
+	// or moved during it is composed as it is now.
+	seats := startNativeSeats(ctx, env, request)
+	defer seats()
+	data, err := LoadData(ctx, database)
+	if err != nil {
+		return Result{}, err
+	}
+	live, err := Gather(ctx, database, env, data, request.ReadOnly, PrintWarn(stderr), stderr)
+	if err != nil {
+		return Result{}, err
+	}
 	// The one-shot path reconciles too: a /clear observed here must not wait
 	// for somebody to open the picker before the fleet stops pointing at the
 	// thread it replaced. A read-only scan still writes nothing.
@@ -144,38 +150,10 @@ func Scan(
 		Errors:   failures,
 		Output:   output,
 		Live:     live,
-		Counters: read.counters,
+		Counters: counters,
 		Env:      env,
 		Data:     data,
 	}, nil
-}
-
-// indexedRead is the index brought up to date and the rows it then holds.
-type indexedRead struct {
-	counters fleetindex.Counters
-	partial  *fleetindex.PartialError
-	data     Data
-	err      error
-}
-
-// startIndexed runs the index delta and reads its rows, and returns the wait
-// for them.
-func startIndexed(
-	ctx context.Context, indexer *fleetindex.Indexer, database *store.Store, env Env,
-) func() indexedRead {
-	done := make(chan indexedRead, 1)
-	go func() {
-		var read indexedRead
-		read.counters, read.err = indexer.Run(ctx, fleetindex.Options{PriorityCWD: env.CurrentDir})
-		if errors.As(read.err, &read.partial) {
-			read.err = nil
-		}
-		if read.err == nil {
-			read.data, read.err = LoadData(ctx, database)
-		}
-		done <- read
-	}()
-	return sync.OnceValue(func() indexedRead { return <-done })
 }
 
 // ScanCached composes from the index as it stands — no index delta, no live
@@ -271,29 +249,6 @@ func ResolveRow(
 		}
 	}
 	return RowAddress{}, false, nil
-}
-
-// rowsForKill shares the no-index snapshot used for explicit and self targets.
-func rowsForKill(
-	ctx context.Context,
-	database *store.Store,
-	stderr io.Writer,
-	runtime *pfmconfig.Runtime,
-) ([]compose.Row, error) {
-	request := Request{View: compose.AllView, Runtime: runtime}
-	env, err := ResolveEnv(request)
-	if err != nil {
-		return nil, fmt.Errorf("resolve env: %w", err)
-	}
-	data, err := LoadData(ctx, database)
-	if err != nil {
-		return nil, fmt.Errorf("load data: %w", err)
-	}
-	live, err := Gather(ctx, database, env, data, false, PrintWarn(stderr), stderr)
-	if err != nil {
-		return nil, fmt.Errorf("gather: %w", err)
-	}
-	return ComposeFleet(env, request.View, data, live).Rows, nil
 }
 
 // ResolveEnv reads the machine state a scan composes against: the request's
@@ -400,7 +355,6 @@ func ComposeFleet(
 		HerdrSeats:       native,
 		Transcripts:      data.Transcripts,
 		Rollouts:         data.Rollouts,
-		CodexLineages:    data.CodexLineages,
 		OpenCodeSessions: data.OpenCodeSessions,
 		CxNames:          data.CxNames,
 		Killed:           data.Killed,

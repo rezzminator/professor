@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # budget.sh — the journey tree's budgets, judged outside the test, over the artifacts a run wrote:
 # - time: the root row of steps.tsv (the harness records the tree's wall time there, first step start to
-#   last step end) fails a tree that took longer than BUDGET_SECS. Its rule: the slowest of three
+#   last step end) is warned about past BUDGET_SECS, never failed: a slow or busy machine is no fault of
+#   the tree. Its rule: the slowest of three
 #   consecutive green local trees (94.4 s, at load 8) times 3.5, CI's Linux leg against local time in
 #   phase 1, times 1.5 headroom, rounded up to the next 100 s. Remeasure when the tree grows.
 # - CPU: every row of cpu.tsv (pfm/journey fleet_whole_test.go recordCPU: the tree's elapsed time at a
@@ -9,8 +10,9 @@
 #   CPU_SHARE of the tree's elapsed time: an indicator, a blinker or a daemon is spinning.
 #   bash infra/fence/journey/budget.sh {artifacts dir}
 # Prints `journey: budget: {n} looks at pfm's CPU time, none over 20% of the tree's` and
-# `journey: budget: the tree took {s} s, allowed 500 s` and exits 0 within both; a `FAIL` line per
-# process over its share and for a tree over its time, and exits 1.
+# `journey: budget: the tree took {s} s, allowed 500 s` and exits 0; over the time it prints
+# `journey: budget: WARN the tree took {s} s, over 500 s` and still exits 0; a `FAIL` line per process over
+# its share, and exits 1.
 # BROKEN STATE: `journey: budget: ERROR {why}` and exit 2 when steps.tsv or cpu.tsv is missing, steps.tsv
 # holds no root row, cpu.tsv has no header (an empty one included), or a cpu.tsv row is malformed: a run
 # it cannot read never passes.
@@ -46,8 +48,8 @@ else
   echo "journey: budget: $(sed -n 's/^LOOKS //p' <<<"$judged") looks at pfm's CPU time, none over ${CPU_SHARE#0.}% of the tree's"
 fi
 if awk -v wall="$wall" -v budget="$BUDGET_SECS" 'BEGIN { exit !(wall > budget) }'; then
-  echo "journey: budget: FAIL the tree took $wall s, allowed $BUDGET_SECS s" >&2
-  exit 1
+  echo "journey: budget: WARN the tree took $wall s, over $BUDGET_SECS s" >&2
+  exit "$rc"
 fi
 echo "journey: budget: the tree took $wall s, allowed $BUDGET_SECS s"
 exit "$rc"

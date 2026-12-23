@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	config "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -426,7 +427,7 @@ func captureHarnessPrompt(
 	if binary == "" {
 		binary = pfmengine.MustLookup(pfmengine.Claude).Binary
 	}
-	versionCtx, versionCancel := context.WithTimeout(ctx, 5*time.Second)
+	versionCtx, versionCancel := context.WithTimeout(ctx, clock.Bound(5*time.Second))
 	versionResult, versionErr := dependencies.Runner.Run(versionCtx, []string{binary, "--version"}, deps.RunOptions{
 		Env:       claudelaunch.ProbeEnv(os.Environ(), "http://"+listener.Addr().String(), configDir),
 		WaitDelay: 500 * time.Millisecond,

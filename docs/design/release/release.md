@@ -164,7 +164,7 @@ The release reviews in full only the `pfm-update` area, and only when the cut ch
 
 ## Evidence
 
-The research behind these rulings is `.professor/RR/release-notes-for-upgrading-adopters-2026-09-25.md`. The facts the design rests on:
+The facts the design rests on:
 
 - Omission is the measured failure of release notes, most of all for breaking changes (Wu et al., ICPC 2022); most notes list 6–26 % of the issues a release addressed (Abebe et al., EMSE 2016).
 - LLM-written notes capture the what better than the why (arXiv 2404.14824); no study measures how often they invent entries. Grounding in authored commit messages and a coverage count answer both.

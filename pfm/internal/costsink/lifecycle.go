@@ -87,7 +87,7 @@ func Meter(ctx context.Context, cfg Config) error {
 
 	runErr := waitForChatExit(ctx, cfg, sink, served)
 	drain(cfg, sink)
-	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutdown, cancel := context.WithTimeout(context.Background(), clock.Bound(5*time.Second))
 	defer cancel()
 	if err := server.Shutdown(shutdown); err != nil {
 		sink.Logf("shutdown: %v", err)

@@ -21,5 +21,5 @@
 //   - probe_home.go: the throwaway engine home a probe runs an engine in.
 //   - commit_gate.go: the commit section a deadline may not interrupt once it starts.
 //   - environment.go: the child environments: one key set once, git's repository variables dropped.
-//   - dial.go: the unix socket client door.
+//   - dial.go: the unix socket doors, a client's and an owner-only server's.
 package deps

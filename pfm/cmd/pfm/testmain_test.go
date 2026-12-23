@@ -20,6 +20,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
@@ -80,6 +81,8 @@ func TestMain(m *testing.M) {
 	// would run the whole suite again, detached. A test that counts spawns
 	// replaces this stub.
 	statuslinePacedSpawn = func(string) error { return nil }
+	// Nor is there a source daemon: a render with no source reads no reading.
+	statuslineSource = func(string, paths.Env, io.Writer) func(string, string) (source.Answer, error) { return nil }
 	// The same holds for a kill's detached exit finisher: a test that reads
 	// the start replaces this recorder.
 	fleet.KillFinisherRunner = &deps.FakeRunner{}

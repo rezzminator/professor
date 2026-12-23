@@ -427,7 +427,7 @@ func LaunchWith(
 		fmt.Fprintf(stderr, "pfm internal launch: print socket: %v\n", err)
 		return 1
 	}
-	waitCtx, cancelWait := context.WithTimeout(ctx, launcherWaitTimeout)
+	waitCtx, cancelWait := context.WithTimeout(ctx, clock.Bound(launcherWaitTimeout))
 	defer cancelWait()
 	// One client releases the pane and then waits for done: tmux runs both in
 	// one pass, so the wait is registered before the pane can signal. A done

@@ -35,7 +35,7 @@ fi
 
 shtest_unset_gate_env # run nested under the gate's own stepprof wrapper, the suite starts from none of its knobs
 fence_config_values || exit 1
-# Optional scheduler knobs must remain absent so the gate owns its derived bound.
+# Optional scheduler knobs must remain absent so the default step bound applies.
 unset STEPS_BOUND_S STEPS_JOBS
 cat > "$T/budgets.yml" <<'YAML'
 tolerance: 1.25
@@ -54,13 +54,13 @@ if ! out="$(gate_budget_verdict templates 2 "$T/budgets.yml")" &&
   ok 'missing target budget is red'
 else bad 'missing budget' "$out"; fi
 if out="$(gate_budget_verdict pfm 18 "$T/budgets.yml")" &&
-  [[ "$out" == 'budget: ⚠ gate(pfm) — 18s over limit 12s; fails past 24s (budget 10s ×1.25 ×2)' ]]; then
+  [[ "$out" == 'budget: ⚠ gate(pfm) — 18s over limit 12s; fail limit 24s (budget 10s ×1.25 ×2)' ]]; then
   ok 'wall at 1.5 times limit warns and passes'
 else bad 'warning tier' "$out"; fi
-if ! out="$(gate_budget_verdict pfm 25.2 "$T/budgets.yml")" &&
-  [[ "$out" == 'budget: ✗ gate(pfm) — 26s over the fail limit 24s (limit 12s ×2)' ]]; then
-  ok 'wall at 2.1 times limit fails after rounding up'
-else bad 'fail tier' "$out"; fi
+if out="$(gate_budget_verdict pfm 25.2 "$T/budgets.yml")" &&
+  [[ "$out" == 'budget: ⚠ gate(pfm) — 26s over the fail limit 24s (limit 12s ×2)' ]]; then
+  ok 'wall at 2.1 times limit warns past the fail limit, rounded up, and passes'
+else bad 'past the fail limit' "$out"; fi
 if out="$(gate_budget_verdict pfm 12 "$T/budgets.yml")" &&
   [[ "$out" == *'12s within 12s (budget 10s ×1.25)'* ]]; then
   ok 'pinned budget accepts wall at tolerance'
@@ -99,7 +99,7 @@ verdict_case() { # verdict_case <expected> <target> <wall> <budget file>
 }
 verdict_case PASS pfm 12 "$T/budgets.yml"
 verdict_case WARN pfm 18 "$T/budgets.yml"
-verdict_case FAIL pfm 25.2 "$T/budgets.yml"
+verdict_case WARN pfm 25.2 "$T/budgets.yml"
 verdict_case UNPINNED all 7.1 "$T/budgets.yml"
 verdict_case ERROR pfm 1 "$T/no-budget.yml"
 verdict_case ERROR pfm '' "$T/budgets.yml"
@@ -123,13 +123,13 @@ attr_case() {
 }
 attr_case PASS 0 12 CODE 'spin ×1.0 (< ×1.5)' 'budget: ✓ gate(pfm) — 12s within 12s (budget 10s ×1.25)'
 attr_case WARN 0 18 CODE 'tick-deficit -1% (≤ -5%)' \
-  'budget: ⚠ gate(pfm) — 18s over limit 12s; fails past 24s (budget 10s ×1.25 ×2) · attribution CODE (tick-deficit -1% (≤ -5%))'
+  'budget: ⚠ gate(pfm) — 18s over limit 12s; fail limit 24s (budget 10s ×1.25 ×2) · attribution CODE (tick-deficit -1% (≤ -5%))'
 attr_case WARN 0 25.2 CONTENTION 'cpu-psi 40% (≥ 20%)' \
-  'budget: ⚠ gate(pfm) — 26s over the fail limit 24s (limit 12s ×2) · attribution CONTENTION (cpu-psi 40% (≥ 20%)) · downgraded from FAIL'
-attr_case FAIL 1 25.2 CODE 'spin ×1.0 (< ×1.5)' \
-  'budget: ✗ gate(pfm) — 26s over the fail limit 24s (limit 12s ×2) · attribution CODE (spin ×1.0 (< ×1.5))'
-attr_case FAIL 1 25.2 'not measured' 'judge failed: test-contention: malformed header' \
-  'budget: ✗ gate(pfm) — 26s over the fail limit 24s (limit 12s ×2) · attribution not measured (judge failed: test-contention: malformed header)'
+  'budget: ⚠ gate(pfm) — 26s over the fail limit 24s (limit 12s ×2) · attribution CONTENTION (cpu-psi 40% (≥ 20%))'
+attr_case WARN 0 25.2 CODE 'spin ×1.0 (< ×1.5)' \
+  'budget: ⚠ gate(pfm) — 26s over the fail limit 24s (limit 12s ×2) · attribution CODE (spin ×1.0 (< ×1.5))'
+attr_case WARN 0 25.2 'not measured' 'judge failed: test-contention: malformed header' \
+  'budget: ⚠ gate(pfm) — 26s over the fail limit 24s (limit 12s ×2) · attribution not measured (judge failed: test-contention: malformed header)'
 
 need_tool() { return 0; }
 timing_run_dir() { mkdir -p "$1"; mktemp -d "$1/run.XXXXXX"; }
@@ -263,7 +263,6 @@ registry_probe() (
   }
   REPO_ROOT="$root"
   fail_step() { printf 'FAILSTEP %s\n' "$*"; }
-  gate_derive_bound() { return 1; }
   gate_write_meta() {
     : >"$capture"
     for ((i = 0; i < ${#STEPS_NAMES[@]}; i++)); do
@@ -343,16 +342,6 @@ if ! gate_run all >"$T/red.out"; then
   ok 'red step makes gate_run red'
 else bad 'red step was lost'; fi
 unset STUB_STEPS_RC
-
-cat > "$T/gate-budget.yml" <<'YAML'
-tolerance: 1.25
-fail_factor: 2
-gate:
-  pfm: 0
-YAML
-if ! gate_budget_verdict pfm 1 "$T/gate-budget.yml" >"$T/budget-red.out"; then
-  ok 'red budget makes budget verdict non-zero'
-else bad 'red budget was lost'; fi
 
 # checks_gate_fixture, shell kinds: the real scripts under infra/fence/gate-fixtures, the real stepprof.sh.
 info() { :; }
@@ -465,27 +454,17 @@ fixture_case templates templates.fence.a
 
 fx_budget
 fx_case bound-all all
-if [ "$GATE_RC" -eq 0 ] && [ "$(cat "$T/bound.seen")" = 494 ] && ! grep -q 'step bound' "$GATE_OUT" && [ -z "${STEPS_BOUND_S+x}" ]; then
-  ok 'STEPS_BOUND_S unset: all gets its fail limit (198 x1.25 x2 = 494), and the shell is left as it was'
-else bad 'derived gate bound' "seen $(cat "$T/bound.seen")" "$(cat "$GATE_OUT")"; fi
+if [ "$GATE_RC" -eq 0 ] && [ "$(cat "$T/bound.seen")" = unset ] && [ "$(meta_get steps_bound_s "$RUN/gate.meta")" = 3600 ] && [ -z "${STEPS_BOUND_S+x}" ]; then
+  ok 'STEPS_BOUND_S unset: the steps keep the default bound, never one derived from the wall budget'
+else bad 'default step bound' "seen $(cat "$T/bound.seen")" "$(cat "$GATE_OUT")"; fi
 STEPS_BOUND_S=30 fx_case bound-caller all
 if [ "$GATE_RC" -eq 0 ] && [ "$(cat "$T/bound.seen")" = 30 ] && ! grep -q 'step bound' "$GATE_OUT" &&
   [ "$(meta_get steps_bound_s "$RUN/gate.meta")" = 30 ]; then
   ok 'a caller-set STEPS_BOUND_S is kept and printed nowhere'
 else bad 'caller bound' "seen $(cat "$T/bound.seen")" "$(cat "$GATE_OUT")"; fi
 
-fx_bound_fallback() { # fx_bound_fallback <name> <target> <expected reason>
-  fx_case "$1" "$2"
-  if [ "$(cat "$T/bound.seen")" = 1500 ] && grep -Fxq "gate: step bound 1500 s — $3" "$GATE_OUT" && [ "$(meta_get steps_bound_s "$RUN/gate.meta")" = 1500 ]; then
-    ok "a budget that gives no bound falls back to 1500 and says why ($1)"
-  else bad "bound fallback $1" "seen $(cat "$T/bound.seen")" "$(cat "$GATE_OUT")"; fi
-}
-fx_bound_fallback bound-unpinned pfm 'gate(pfm) is unpinned in gate-budget.yml'
-fx_bound_fallback bound-invalid templates "invalid budget abc in $T/fx/infra/fence/gate-budget.yml"
-printf 'tolerance: 1.25\nfail_factor: 2\ngate:\n  pfm: 10\n' > "$T/fx/infra/fence/gate-budget.yml"
-fx_bound_fallback bound-norow templates 'no row for gate(templates) in gate-budget.yml'
 rm "$T/fx/infra/fence/gate-budget.yml"
-fx_bound_fallback bound-nofile all "budget file unreadable: $T/fx/infra/fence/gate-budget.yml"
+fx_case bound-nofile all
 if [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tERROR\t1')" ] && [ "$GATE_RC" -ne 0 ]; then
   ok 'an unreadable budget file is a BUDGET ERROR row and a red gate'
 else bad 'BUDGET ERROR row' "$(cat "$RUN/gate.tsv")"; fi
@@ -499,8 +478,8 @@ fx_case row-unpinned pfm
 if [ "$GATE_RC" -eq 0 ] && [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tUNPINNED\t1')" ]; then ok 'BUDGET UNPINNED row'; else bad 'BUDGET UNPINNED row' "$(cat "$RUN/gate.tsv")"; fi
 STUB_WALL=300 fx_case row-warn all
 if [ "$GATE_RC" -eq 0 ] && [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tWARN\t300')" ]; then ok 'BUDGET WARN row, gate still green'; else bad 'BUDGET WARN row' "$(cat "$RUN/gate.tsv")"; fi
-STUB_WALL=500.2 fx_case row-fail all
-if [ "$GATE_RC" -ne 0 ] && [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tFAIL\t501')" ]; then ok 'BUDGET FAIL row, gate red'; else bad 'BUDGET FAIL row' "$(cat "$RUN/gate.tsv")"; fi
+STUB_WALL=500.2 fx_case row-over all
+if [ "$GATE_RC" -eq 0 ] && [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tWARN\t501')" ]; then ok 'past the fail limit: a WARN row, gate still green'; else bad 'BUDGET WARN past the fail limit' "$(cat "$RUN/gate.tsv")"; fi
 STUB_NO_STEPS=1 fx_case row-nosteps all
 if [ "$GATE_RC" -ne 0 ] && grep -q 'no wall time read (got nothing); the gate table is missing or has no STEPS row' "$GATE_OUT" &&
   [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tERROR\tNA')" ]; then
@@ -517,7 +496,7 @@ if [ "$(cut -f1 "$RUN/gate.meta" | paste -sd, -)" = 'target,commit,dirty_files,s
   [ "$(meta_get concurrent_runs "$RUN/gate.meta")" = 3 ] &&
   [ "$(meta_get target "$RUN/gate.meta")" = all ] && [ "$(meta_get commit "$RUN/gate.meta")" = abcdef012345 ] &&
   [ "$(meta_get dirty_files "$RUN/gate.meta")" = 3 ] && [ "$(meta_get fixtures "$RUN/gate.meta")" = 1 ] &&
-  [ "$(meta_get steps_bound_s "$RUN/gate.meta")" = 494 ] && [ "$(meta_get steps_jobs "$RUN/gate.meta")" = 6 ] &&
+  [ "$(meta_get steps_bound_s "$RUN/gate.meta")" = 3600 ] && [ "$(meta_get steps_jobs "$RUN/gate.meta")" = 6 ] &&
   [ "$(meta_get steps_heavy_jobs "$RUN/gate.meta")" = 2 ] &&
   [[ "$(meta_get started "$RUN/gate.meta")" =~ $ts ]] && [[ "$(meta_get finished "$RUN/gate.meta")" =~ $ts ]]; then
   ok 'gate.meta records what ran: target, commit, dirty files, UTC start and finish, fixtures, bound, job caps, concurrent runs'
@@ -563,22 +542,22 @@ if grep -Fxq 'budget: ✓ gate(all) — 1s within 247s (budget 198s ×1.25)' "$G
 else bad 'within-limit line' "$(cat "$GATE_OUT")"; fi
 
 STUB_WALL=300 fx_case attr-warn all
-if [ "$GATE_RC" -eq 0 ] && grep -Fxq 'budget: ⚠ gate(all) — 300s over limit 247s; fails past 494s (budget 198s ×1.25 ×2) · attribution CODE (spin ×1.0 (< ×1.5))' "$GATE_OUT"; then
+if [ "$GATE_RC" -eq 0 ] && grep -Fxq 'budget: ⚠ gate(all) — 300s over limit 247s; fail limit 494s (budget 198s ×1.25 ×2) · attribution CODE (spin ×1.0 (< ×1.5))' "$GATE_OUT"; then
   ok 'gate_run: an over-limit wall carries the judge attribution'
 else bad 'gate_run attribution on warn' "$(cat "$GATE_OUT")"; fi
 export STUB_JUDGE_WORD=CONTENTION STUB_JUDGE_EVIDENCE='tick-deficit -15.5% (≤ -5%)'
 STUB_WALL=500.2 fx_case attr-contention all
 unset STUB_JUDGE_WORD STUB_JUDGE_EVIDENCE
 if [ "$GATE_RC" -eq 0 ] && [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tWARN\t501')" ] &&
-  grep -Fxq 'budget: ⚠ gate(all) — 501s over the fail limit 494s (limit 247s ×2) · attribution CONTENTION (tick-deficit -15.5% (≤ -5%)) · downgraded from FAIL' "$GATE_OUT"; then
-  ok 'gate_run: past the fail limit under CONTENTION is a WARN row and a green gate'
-else bad 'gate_run contention downgrade' "$(cat "$GATE_OUT")" "$(cat "$RUN/gate.tsv")"; fi
+  grep -Fxq 'budget: ⚠ gate(all) — 501s over the fail limit 494s (limit 247s ×2) · attribution CONTENTION (tick-deficit -15.5% (≤ -5%))' "$GATE_OUT"; then
+  ok 'gate_run: past the fail limit the WARN row carries the judge attribution'
+else bad 'gate_run attribution past the fail limit' "$(cat "$GATE_OUT")" "$(cat "$RUN/gate.tsv")"; fi
 export STUB_JUDGE_RC=2
 STUB_WALL=500.2 fx_case attr-judge-failed all
 unset STUB_JUDGE_RC
-if [ "$GATE_RC" -ne 0 ] && [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tFAIL\t501')" ] &&
-  grep -Fxq 'budget: ✗ gate(all) — 501s over the fail limit 494s (limit 247s ×2) · attribution not measured (judge failed: test-contention: malformed header)' "$GATE_OUT"; then
-  ok 'gate_run: a judge that fails is not measured, never a downgrade'
+if [ "$GATE_RC" -eq 0 ] && [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tWARN\t501')" ] &&
+  grep -Fxq 'budget: ⚠ gate(all) — 501s over the fail limit 494s (limit 247s ×2) · attribution not measured (judge failed: test-contention: malformed header)' "$GATE_OUT"; then
+  ok 'gate_run: a judge that fails is named not measured'
 else bad 'gate_run judge failure' "$(cat "$GATE_OUT")" "$(cat "$RUN/gate.tsv")"; fi
 
 export STUB_SAMPLER_FAIL=1

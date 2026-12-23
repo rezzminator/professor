@@ -19,11 +19,12 @@ const trustDialogScreen = " Accessing workspace:\n\n /work/alpha\n\n" +
 // records every key sent to it.
 type trustDialogTmux struct {
 	fakeReloadTmux
-	keys []string
+	screen string
+	keys   []string
 }
 
-func (*trustDialogTmux) CaptureScreen(context.Context, pfmcall.Target) (string, error) {
-	return trustDialogScreen, nil
+func (tmux *trustDialogTmux) CaptureScreen(context.Context, pfmcall.Target) (string, error) {
+	return tmux.screen, nil
 }
 
 func (tmux *trustDialogTmux) SendKey(_ context.Context, _ pfmcall.Target, key string) error {
@@ -32,23 +33,29 @@ func (tmux *trustDialogTmux) SendKey(_ context.Context, _ pfmcall.Target, key st
 }
 
 func TestDeliverThenRefusesTheClaudeFolderTrustDialogWithoutAKey(t *testing.T) {
-	tmux := &trustDialogTmux{}
-	err := deliverThenOnFake(t,
-		context.Background(),
-		Request{
-			Engine: pfmengine.Claude, SocketPath: "/tmp/tmux-1000/probe-trust", Pane: "%7",
-			Then: "continue the task",
-		},
-		Options{ThenTries: 2},
-		tmux,
-		fakeReloadProc{},
-		io.Discard,
-	)
-	if err == nil ||
-		err.Error() != "reload --then: pane %7 is held at Claude Code's folder-trust dialog; pfm pressed nothing (Enter there selects \"No, exit\"); attach it and choose \"Yes, I trust this folder\"" {
-		t.Fatalf("deliverThen error = %v, want it to name the folder-trust dialog", err)
-	}
-	if len(tmux.keys) != 0 {
-		t.Fatalf("keys sent to the trust dialog: %v", tmux.keys)
+	// The newer wording of a git repository; the jail leaves the package
+	// directory, so it is spelled here rather than read from engine/testdata.
+	const repositoryScreen = " Trust this repository?\n\n /work/alpha\n\n" +
+		" ❯ No, exit\n   Yes, I trust this repository\n\n enter to confirm · esc to cancel\n"
+	for _, screen := range []string{trustDialogScreen, repositoryScreen} {
+		tmux := &trustDialogTmux{screen: screen}
+		err := deliverThenOnFake(t,
+			context.Background(),
+			Request{
+				Engine: pfmengine.Claude, SocketPath: "/tmp/tmux-1000/probe-trust", Pane: "%7",
+				Then: "continue the task",
+			},
+			Options{ThenTries: 2},
+			tmux,
+			fakeReloadProc{},
+			io.Discard,
+		)
+		if err == nil ||
+			err.Error() != "reload --then: pane %7 is held at Claude Code's folder-trust dialog; pfm pressed nothing (Enter there selects \"No, exit\"); attach it and choose the \"Yes, I trust …\" option" {
+			t.Fatalf("deliverThen error = %v, want it to name the folder-trust dialog", err)
+		}
+		if len(tmux.keys) != 0 {
+			t.Fatalf("keys sent to the trust dialog: %v", tmux.keys)
+		}
 	}
 }

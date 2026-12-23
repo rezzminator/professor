@@ -11,6 +11,7 @@ A rule is a Markdown instruction file under `.claude/rules/`. Claude Code reads 
 - [Decisions](#decisions)
 - [Engine facts](#engine-facts)
 - [Claude Code, native](#claude-code-native)
+- [Reach, measured](#reach-measured)
 - [Delivery matrix](#delivery-matrix)
 - [Always-on project rules](#always-on-project-rules)
 - [Path-scoped rules](#path-scoped-rules)
@@ -52,7 +53,7 @@ Verified against Claude Code 2.1.295 and 2.1.312 (probes), Codex 0.161.0 (source
 | Rule targeting by agent | not natively (`paths` only); the professor plugin's `visible-to:` key | no | no |
 | Mid-session injection point | built in (`nested_memory`) | `PreToolUse`/`PostToolUse` `additionalContext` | plugin `tool.execute.after` mutating `output.output` |
 | Injected text lands as | a system-reminder after the tool result | a `developer`-role message | part of the tool result |
-| File read tool | Read (also `cat`/`head` on one file) | none: `exec_command`, matched as `Bash` | `read` (`filePath`) |
+| File read tool | Read (also a plain shell read, [Triggers](#claude-code-native)) | none: `exec_command`, matched as `Bash` | `read` (`filePath`) |
 | File edit tools | Edit, Write | `apply_patch`, matched as `apply_patch`, `Edit`, `Write` | `edit`, `write` (`filePath`), `apply_patch` (`patchText`) |
 | Hooks in sub-agents | built in, fires (probed) | yes, child inherits hook config | yes, `task` runs the same prompt loop |
 | Unknown `paths:` in a skill | n/a | dropped silently | dropped silently |
@@ -62,7 +63,7 @@ Verified against Claude Code 2.1.295 and 2.1.312 (probes), Codex 0.161.0 (source
 
 **Mechanism:** a path-scoped rule is not a user hook. The session transcript records a `nested_memory` attachment, the one that also loads a subdirectory's `CLAUDE.md`, rendered as `<system-reminder>Contents of {path}:` plus the body, after the tool result that touched the file. It loads once per agent per session and loads again on demand after compaction.
 
-**Triggers:** Read, Write or Edit on a matching file, and a Bash command that counts as a read (`cat`, `head` on one file). Glob and Grep do not trigger, nor does a Bash write: in a live test, a chat in a plugin directory edited `CLAUDE.md` with `sed -i` and a user rule globbing `**/CLAUDE.md` never loaded. A law that must bind every write to a file is therefore always-on.
+**Triggers:** Read, Write or Edit on a matching file, and a Bash command that is nothing but plain reads: `sed -n 1,80p path` or `cat path`, alone or several chained with `;`, `&&` and `echo`. The same read loads nothing behind a leading `cd` to another directory or piped into another command; a leading `cd` into the directory the shell is already in is stripped by the harness and does not block. Glob and Grep do not trigger; a shell `grep`, a script, a heredoc write and `sed -i` almost never do: in a live test, a chat in a plugin directory edited `CLAUDE.md` with `sed -i` and a user rule globbing `**/CLAUDE.md` never loaded. A path-scoped rule therefore needs a guard and a pointer line beside it ([Reach, measured](#reach-measured)).
 
 **Sub-agents:** a sub-agent's own Read loads the rule into the sub-agent only. Probe: the `InstructionsLoaded` hook logged `agent_type: general-purpose`, `load_reason: path_glob_match`, `trigger_file_path: …/x_test.go`, and the parent reported no canary.
 
@@ -92,6 +93,52 @@ So a user rule guards files only by project-relative globs, and only in sessions
 **Built** by the professor plugin (`plugins/professor/`, in-tree, shipped in Professor's release), on the probe results above. A top-level `visible-to: {include: [...], exclude: [...]}` key in a rule's frontmatter names the loops that receive the rule: `main` (the main chat) or an agent type, exact or a `*` glob. A targeted rule leaves the instruction context every loop shares (`prompt.context`) and is given to each loop it names as hook context: the main chat at `SessionStart`, a sub-agent at `SubagentStart`, a compacted loop again at the `SessionStart` its `session.compact` pairs with; a path-scoped rule with `visible-to` is withheld (`prompt.attachment`) from a loop it leaves out. It fails open: a malformed key, an unreadable rule or a failing hook is logged and the rule reaches every loop. What the user writes and what each loop then receives: `plugins/professor/plugins/professor/README.md` § Rules for chosen loops.
 
 **The engine-sync gap:** Codex and OpenCode have no per-loop delivery. engine-sync reads only `paths:`, so a rule with `visible-to:` and no `paths:` stays always-on: it compiles into the Codex block and the OpenCode file like any other, frontmatter stripped, and reaches every loop there. `engine-sync doctor --machine` names each one in a `global-rules VISIBLE-TO {rule} delivered to every Codex and OpenCode loop` row, level `ok`: a known gap with no repair, never a failure.
+
+## Reach, measured
+
+How many agents a path-scoped rule reaches before they write, from one month of agent transcripts joined with the files each agent wrote (measured 2026-12-23):
+
+| Project | Agents that wrote a file under a path-scoped rule | Rule in context before the first write | Never got the rule | First write made by shell | Opened the testing manual before the first test write |
+| --- | --- | --- | --- | --- | --- |
+| this repo, pfm tests | 120 | 29 (24%) | 73 | 91 | 70 of 120 |
+| a second project | 49 | 9 (18%) | 34 | 41 | 30 of 36 |
+| a third project | 117 | 11 (9%) | 88 | 95 | 20 of 56 |
+
+About four writers in five start without the rule. An agent whose first touch is an Edit or a Write gets it only with that write, and a shell command loads it in one shape only.
+
+Which shell command loads it, from this repo's transcripts since the rule existed: each call naming a matching pfm Go file before the rule had loaded, counted as loading when the rule arrived right after it (measured 2026-12-23):
+
+| Command | Loaded the rule |
+| --- | --- |
+| a plain read, nothing else in the command (`sed -n 1,80p path`, `cat path`), or several chained with `;`, `&&` and `echo` | 39 of 41 |
+| the same reads behind a leading `cd` to another directory | 0 of 223 |
+| a read piped into another command (`sed -n … \| head`) | 0 of 291 |
+| a piped read with a leading `cd` as well | 1 of 728 |
+| `grep`, a script, a heredoc write, `sed -i` | about 1 in 200 or fewer, the few hits not individually explained |
+
+A live check the same day, one chat, one file, one change per call, agrees: `cd {other dir} && sed -n 1,3p f` and `sed -n 1,3p f | cat` loaded nothing, `sed -n 1,3p f` loaded the rule.
+
+Of the 555 agents that touched such a file, 98 ever got the rule. What stood in the way of the other 457:
+
+| Agents | How they touched the files |
+| --- | --- |
+| 201 | read only through a pipe or mixed with other commands |
+| 186 | only `grep`, scripts or other commands |
+| 69 | plain reads with nothing but a leading `cd` in the way |
+| 1 | unexplained |
+
+What moves a habit, counted as violations per 1,000 added test lines:
+
+| Habit | Held by | Before | After |
+| --- | --- | --- | --- |
+| fixed sleeps, pfm | a path-scoped rule and three checks without exceptions | 1.24 (406 in 326,615 lines) | 0 (28,796 lines) |
+| fixed sleeps, five plugin repos | one sentence in an always-on rule | 1.65 | 1.29 (24 in 18,563 lines, some of them zero-delay yields) |
+| substring assertions | a check that catches only a test asserting nothing but substrings | 14.4 | 3.7 |
+| substring assertions | the sentence alone | 16.4 | 5.5 |
+
+pfm reached zero although most of its writers never saw the rule, so the checks did it. The substring rows do not repeat the gap: there the sentence moved the habit about as far as the partial check. So a sentence can move a habit, only a check without exceptions ends one, and a check holds exactly what it matches.
+
+The placement law built on this, a rule file with a guard whose message carries the law and a pointer line in the text writers load first (the writer then reads the rule file by its own path, which works in any command shape), is `/law:rules` § Placing a rule from a design.
 
 ## Delivery matrix
 
@@ -345,6 +392,4 @@ Changes that land with the designed parts:
 
 ## Sources
 
-- `.professor/RR/codex-path-scoped-instruction-injection-2026-10-09.md`
-- `.professor/RR/opencode-path-scoped-instruction-injection-2026-10-09.md`
 - Claude Code memory and sub-agent docs: `https://code.claude.com/docs/en/memory`, `https://code.claude.com/docs/en/sub-agents`

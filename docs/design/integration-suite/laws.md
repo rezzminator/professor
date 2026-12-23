@@ -367,7 +367,7 @@ The declared parallel mode is the third way: it is admitted only where the cross
 
 ## Sources
 
-The citations were gathered in two research reports: [the literature on hermetic, trustworthy test gates](../../../.professor/RR/hermetic-trustworthy-test-gates-2026-09-17.md) and [how neighbour developer tools test and gate releases](../../../.professor/RR/agent-fleet-testing-release-chain-2026-09-17.md). A finding those reports marked unverified stays unverified here. The table also serves [validity.md](validity.md).
+The citations were gathered by two research passes: the literature on hermetic, trustworthy test gates, and how neighbour developer tools test and gate releases. A finding the research could not verify is marked unverified here. The table also serves [validity.md](validity.md).
 
 | Source | Finding | Laws |
 | --- | --- | --- |

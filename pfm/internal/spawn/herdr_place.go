@@ -40,7 +40,7 @@ func lockHerdrPlaces(ctx context.Context, values paths.Values, socket string) (f
 	if err := os.MkdirAll(filepath.Dir(values.StateDB), 0o700); err != nil {
 		return nil, fmt.Errorf("lock Herdr placement on %s: create state directory: %w", socket, err)
 	}
-	lockCtx, cancel := context.WithTimeout(ctx, herdrPlacesLockWait)
+	lockCtx, cancel := context.WithTimeout(ctx, clock.Bound(herdrPlacesLockWait))
 	defer cancel()
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(socket)))
 	unlock, err := fleetdb.LockMigration(lockCtx, values.StateDB+".herdr-places-"+key)
@@ -290,7 +290,7 @@ func placeHerdrSeat(
 	if !found || seat.Backend != BackendHerdr || seat.State != seatLiveState {
 		return false, errHerdrSeatUnplaced
 	}
-	lockCtx, cancel := context.WithTimeout(ctx, herdrSeatLockWait)
+	lockCtx, cancel := context.WithTimeout(ctx, clock.Bound(herdrSeatLockWait))
 	unlock, err := fleetdb.LockSeat(lockCtx, values, fleetdb.ConversationIdentity(seat.SessionID, seat.SeatID))
 	cancel()
 	if err != nil {

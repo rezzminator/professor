@@ -61,7 +61,12 @@ func TestClaudePluginInstallFixture(t *testing.T) {
 		}
 		return
 	}
-	if len(args) >= 4 && args[0] == "plugin" && args[1] == "marketplace" && args[2] == "remove" {
+	if len(args) >= 4 && args[0] == "plugin" && args[1] == "marketplace" &&
+		(args[2] == "remove" || args[2] == "update") {
+		return
+	}
+	// An update of the fixture's one version moves no record.
+	if len(args) >= 3 && args[0] == "plugin" && args[1] == "update" {
 		return
 	}
 	if len(args) < 3 || args[0] != "plugin" || (args[1] != "install" && args[1] != "uninstall") {

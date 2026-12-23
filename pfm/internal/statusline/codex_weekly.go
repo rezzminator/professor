@@ -3,8 +3,6 @@ package statusline
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -21,44 +19,41 @@ type codexWindow struct {
 	ResetsAt           int64   `json:"resetsAt"`
 }
 
-// codexWeeklyRow reads the shared Codex cache into a drawable reading, arming
-// the Codex renderer's detached refresher; claudeQuotaRows sizes and draws it.
-// No cache yet reads "no data"; an answer that reports no weekly window (an
-// account on credits) draws no row, a zero label.
+// codexWeeklyRow reads the source daemon's Codex limits into a drawable
+// reading; claudeQuotaRows sizes and draws it. No good answer yet says why;
+// an answer that reports no weekly window (an account on credits) draws no
+// row, a zero label.
 func codexWeeklyRow(runtime Runtime, now time.Time) quotaRow {
-	path := filepath.Join(runtime.CacheDir, fmt.Sprintf("cc-gpt-usage-%d.json", runtime.UID))
-	armRefresh(runtime, RefreshKindCodex, path, 5*time.Minute)
-	window, age, answered, err := readCodexWeekly(path, now)
-	row := quotaRow{label: dim + "codex-7d: no data" + reset}
+	reading := readCodexQuota(runtime)
+	switch {
+	case reading.mark == codexFailed:
+		return quotaRow{label: dim + "codex-7d: no data" + reset}
+	case reading.mark == codexPending:
+		return quotaRow{label: dim + "codex-7d: " + string(codexPending) + reset}
+	case reading.mark != "":
+		return quotaRow{label: cWarn + "codex-7d: " + string(reading.mark) + reset}
+	case reading.body == nil:
+		return quotaRow{}
+	}
+	window, err := readCodexWeekly(reading.body)
+	row := quotaRow{}
 	if err != nil {
-		fmt.Fprintf(runtime.Warn, "statusline: Codex weekly cache %s: %v\n", path, err)
+		fmt.Fprintf(runtime.Warn, "statusline: Codex weekly quota %s: %v\n", reading.home, err)
 		row.label = red + "codex-7d: error" + reset
-	} else if answered && window == nil {
-		row.label = ""
 	} else if window != nil {
 		row.hasData = true
 		row.percent = gaugePercent(window.UsedPercent)
 		row.label = percentColor(row.percent) + "codex-7d-used:" + strconv.Itoa(row.percent) + "%" + reset +
 			resetCountdown(now, window.ResetsAt)
-		if age > 5*time.Minute {
-			row.label += " " + yellow + "stale " + spanText(age) + reset
+		if reading.stale {
+			row.label += " " + yellow + "stale " + spanText(now.Sub(reading.goodAt)) + reset
 		}
 	}
 	return row
 }
 
-// Missing, unreadable and answered-without-a-weekly-window are different
-// visible states: answered is false only when no cache exists yet. File age
-// follows the existing refresher's mtime rule, including caches from before ts
-// was written.
-func readCodexWeekly(path string, now time.Time) (*codexWindow, time.Duration, bool, error) {
-	body, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, 0, false, nil
-		}
-		return nil, 0, false, fmt.Errorf("read cache: %w", err)
-	}
+// readCodexWeekly is the answer's seven-day window, nil when it reports none.
+func readCodexWeekly(body []byte) (*codexWindow, error) {
 	// An absent or null percent is unknown, not a measured zero. Reuse the
 	// shared window fields while decoding this required value with presence.
 	type weeklyWindow struct {
@@ -70,7 +65,7 @@ func readCodexWeekly(path string, now time.Time) (*codexWindow, time.Duration, b
 		Secondary *weeklyWindow `json:"secondary"`
 	}
 	if err := json.Unmarshal(body, &usage); err != nil {
-		return nil, 0, false, fmt.Errorf("decode cache: %w", err)
+		return nil, fmt.Errorf("decode the source's value: %w", err)
 	}
 	var window *codexWindow
 	// Slots are not durations: a weekly-only plan reports its week as primary.
@@ -80,22 +75,15 @@ func readCodexWeekly(path string, now time.Time) (*codexWindow, time.Duration, b
 			continue
 		}
 		if candidate.UsedPercent == nil {
-			return nil, 0, false, fmt.Errorf("weekly window has no used percent")
+			return nil, fmt.Errorf("weekly window has no used percent")
 		}
 		window = &candidate.codexWindow
 		window.UsedPercent = *candidate.UsedPercent
 		// An unknown reset only drops the countdown (resetCountdown).
 		if window.UsedPercent < 0 || window.UsedPercent > 100 {
-			return nil, 0, false, fmt.Errorf("invalid weekly window")
+			return nil, fmt.Errorf("invalid weekly window")
 		}
 		break
 	}
-	if window == nil {
-		return nil, 0, true, nil
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, 0, false, fmt.Errorf("stat cache: %w", err)
-	}
-	return window, now.Sub(info.ModTime()), true, nil
+	return window, nil
 }

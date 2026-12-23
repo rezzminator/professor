@@ -23,8 +23,9 @@ func launcherInstaller(home string, runner CommandRunner, apply bool) *engine {
 			Runner:     runner,
 			Sleep:      func(time.Duration) {},
 		},
-		apply: apply,
-		stamp: "test",
+		managedRoot: managedRootForHome(home),
+		apply:       apply,
+		stamp:       "test",
 	}
 }
 
@@ -32,9 +33,10 @@ func wireAllLaunchAgents(t *testing.T, installer *engine) {
 	t.Helper()
 	ctx := context.Background()
 	for name, wire := range map[string]func(context.Context) error{
-		"name-sync": installer.wireLaunchAgent,
-		"schedule":  installer.wireScheduleLaunchAgent,
-		"mcp":       installer.wireMCPLaunchAgent,
+		"name-sync":  installer.wireLaunchAgent,
+		"schedule":   installer.wireScheduleLaunchAgent,
+		"mcp":        installer.wireMCPLaunchAgent,
+		"statusline": installer.wireStatuslineLaunchAgent,
 	} {
 		if err := wire(ctx); err != nil {
 			t.Fatalf("wire %s launch agent: %v", name, err)
@@ -230,22 +232,22 @@ func TestLaunchAgentLauncherDrift(t *testing.T) {
 		{"no agents installed", func(*testing.T, string) {}, 0, 0, "", ""},
 		{"all on the launcher", func(t *testing.T, home string) {
 			wireAllLaunchAgents(t, launcherInstaller(home, &loadedRunner{}, true))
-		}, 3, 0, "", ""},
+		}, 4, 0, "", ""},
 		{"follower on the raw binary, sync on", func(t *testing.T, home string) {
 			rawFollower(t, home)
 			syncState(t, home, `{"enabled":true}`)
-		}, 4, 1, "not the launcher", installFix},
+		}, 5, 1, "not the launcher", installFix},
 		{"follower on the raw binary, sync off", func(t *testing.T, home string) {
 			rawFollower(t, home)
 			syncState(t, home, `{"enabled":false}`)
-		}, 4, 1, "not the launcher", "pfm theme off"},
-		{"follower on the raw binary, no sync state", rawFollower, 4, 1, "not the launcher", "launchctl bootout"},
+		}, 5, 1, "not the launcher", "pfm theme off"},
+		{"follower on the raw binary, no sync state", rawFollower, 5, 1, "not the launcher", "launchctl bootout"},
 		{"launcher missing", func(t *testing.T, home string) {
 			wireAllLaunchAgents(t, launcherInstaller(home, &loadedRunner{}, true))
 			if err := os.Remove(agentlauncher.Program(home)); err != nil {
 				t.Fatal(err)
 			}
-		}, 3, 1, "missing or differs", installFix},
+		}, 4, 1, "missing or differs", installFix},
 		{"unparsable plist", func(t *testing.T, home string) {
 			writeFixture(t, filepath.Join(agentsDir(home), mcpLaunchdLabel+".plist"), "bplist00\x00")
 			if _, err := agentlauncher.Ensure(home); err != nil {

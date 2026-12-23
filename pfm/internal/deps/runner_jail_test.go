@@ -302,7 +302,7 @@ func TestRealRunnerStartOwnsInteractivePipesAndProcessGroup(t *testing.T) {
 // its background child keeps stdout open; Wait must still return at the
 // configured delay instead of waiting for that child.
 func TestRealRunnerStartWaitDelayClosesInheritedPipe(t *testing.T) {
-	t.Parallel()
+	testwait.ExactBounds(t) // WaitDelay is the subject, and only the held pipe can reach it
 	var stdout bytes.Buffer
 	process, err := (RealRunner{}).Start(
 		context.Background(),
@@ -324,7 +324,7 @@ func TestRealRunnerStartWaitDelayClosesInheritedPipe(t *testing.T) {
 // TestRealRunnerRunWaitDelayClosesInheritedPipe covers the synchronous seam
 // separately from Start: RunOptions must reach exec.Cmd.WaitDelay too.
 func TestRealRunnerRunWaitDelayClosesInheritedPipe(t *testing.T) {
-	t.Parallel()
+	testwait.ExactBounds(t) // WaitDelay is the subject, and only the held pipe can reach it
 	pidFile := filepath.Join(t.TempDir(), "child.pid")
 	script := fmt.Sprintf(testwait.Hold+" & echo $! > %s; exit 0", shellQuote(pidFile))
 	t.Cleanup(func() {

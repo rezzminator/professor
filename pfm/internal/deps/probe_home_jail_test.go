@@ -12,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // probeHomeJail is a target HOME with an empty Claude store, a SID dir outside
@@ -55,6 +57,7 @@ func probeHomeJail(t *testing.T, doctor string) (home, sid, record string, entry
 func TestClaudeProbeRunsInAThrowawayHomeOnEveryPath(t *testing.T) {
 	for _, testcase := range []struct {
 		name, doctor, inherit string
+		held                  bool // the self-doctor never returns: the test fires its bound once it is running
 		want                  func(deps.Result) bool
 	}{
 		{name: "healthy", want: func(result deps.Result) bool {
@@ -66,18 +69,36 @@ func TestClaudeProbeRunsInAThrowawayHomeOnEveryPath(t *testing.T) {
 		{name: "failing self-doctor", doctor: "printf 'boom\\n'; exit 3", want: func(result deps.Result) bool {
 			return result.State == deps.StateBroken && strings.Contains(result.Error, "boom")
 		}},
-		{name: "self-doctor timeout", doctor: "exec /bin/sleep 30", want: func(result deps.Result) bool {
+		{name: "self-doctor timeout", held: true, want: func(result deps.Result) bool {
 			return result.State == deps.StateOK && strings.HasPrefix(result.SelfDoctor, "timeout")
 		}},
 	} {
 		t.Run(testcase.name, func(t *testing.T) {
-			home, sid, record, entry := probeHomeJail(t, testcase.doctor)
+			reached := filepath.Join(t.TempDir(), "reached")
+			doctor := testcase.doctor
+			if testcase.held {
+				doctor = ": > " + "'" + reached + "'; " + testwait.Hold
+			}
+			home, sid, record, entry := probeHomeJail(t, doctor)
 			if testcase.inherit != "" {
 				t.Setenv(pfmengine.MustLookup(pfmengine.Claude).HomeEnv, filepath.Join(home, testcase.inherit))
 			}
-			result := deps.Probe(context.Background(), []deps.Entry{entry}, deps.ProbeOptions{
-				GOOS: runtime.GOOS, Timeout: 10 * time.Second, SelfDoctorTimeout: time.Second,
-			})[0]
+			// Every probe bound is timed on a fake, so only the advance below can expire one.
+			fake := clock.NewFake(time.Unix(0, 0))
+			probed := make(chan deps.Result, 1)
+			go func() {
+				probed <- deps.Probe(context.Background(), []deps.Entry{entry}, deps.ProbeOptions{
+					GOOS: runtime.GOOS, Timeout: 10 * time.Second, SelfDoctorTimeout: time.Second, Clock: fake,
+				})[0]
+			}()
+			if testcase.held {
+				testwait.Until(t, "the fake self-doctor to start", func() (bool, string) {
+					_, err := os.Stat(reached)
+					return err == nil, fmt.Sprintf("stat %s: %v", reached, err)
+				})
+				fake.Advance(time.Second)
+			}
+			result, _ := testwait.Receive(t, "the probe to return", probed)
 			if !testcase.want(result) {
 				t.Errorf("verdict = %#v", result)
 			}

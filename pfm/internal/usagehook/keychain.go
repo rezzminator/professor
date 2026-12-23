@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
@@ -26,7 +27,7 @@ func runKeychain(ctx context.Context, binary, service string) ([]byte, error) {
 }
 
 func runKeychainWithRunner(ctx context.Context, binary, service string, runner deps.Runner) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, deps.ProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(deps.ProbeTimeout))
 	defer cancel()
 	result, err := runner.Run(ctx, []string{binary, "find-generic-password", "-s", service, "-w"}, deps.RunOptions{
 		WaitDelay: time.Second,

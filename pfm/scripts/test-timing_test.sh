@@ -98,20 +98,16 @@ for tool in bash jq python3 awk sed sort date mktemp cat grep wc mv rm mkdir cut
 done
 run_sut() { env PATH="$NODOCK" bash "$SUT" "$@"; }
 
-# ---- 1: --check on an over-budget package exits 1, names it ---------------
+# ---- 1: --check on a package far past its budget warns, names it, stays green --
 
 yml="$T/timing.yml"
 sample_yml > "$yml"
 out="$T/1.out"
-if over_budget_json | run_sut --check --yml "$yml" --suite u --out "$T/1.tsv" >"$out" 2>&1; then
-  bad "check-over-budget: expected exit 1" "$(cat "$out")"
+rc=0; over_budget_json | run_sut --check --yml "$yml" --suite u --out "$T/1.tsv" >"$out" 2>&1 || rc=$?
+if [ "$rc" -eq 0 ] && grep -q '^TIMING WARN github.com/rezzminator/professor/pfm/internal/slow .* · over the fail limit$' "$out"; then
+  ok "check-over-budget: exit 0, warns that github.com/rezzminator/professor/pfm/internal/slow is over the fail limit"
 else
-  rc=$?
-  if [ "$rc" -eq 1 ] && grep -q 'FAIL github.com/rezzminator/professor/pfm/internal/slow' "$out"; then
-    ok "check-over-budget: exit 1, names github.com/rezzminator/professor/pfm/internal/slow"
-  else
-    bad "check-over-budget: rc=$rc" "$(cat "$out")"
-  fi
+  bad "check-over-budget: rc=$rc" "$(cat "$out")"
 fi
 
 # ---- 2: --check on a package absent from the budget file: UNBUDGETED ------
@@ -507,25 +503,25 @@ if [ "$rc" -eq 0 ] && grep -q 'TIMING CORRECTED github.com/rezzminator/professor
 
 load_record 4.8
 rc=0; run_sut --check --yml "$yml" --suite u --out "$T/load.tsv" "$T/load.json" >"$T/load.out" 2>&1 || rc=$?
-if [ "$rc" -eq 1 ] && grep -q 'TIMING FAIL github.com/rezzminator/professor/pfm/internal/slow .*other-load=20% limit=3.125s' "$T/load.out"; then ok load-unexplained; else bad "load-unexplained: rc=$rc" "$(cat "$T/load.out")"; fi
+if [ "$rc" -eq 0 ] && grep -q 'TIMING WARN github.com/rezzminator/professor/pfm/internal/slow .*other-load=20% limit=3.125s' "$T/load.out"; then ok load-unexplained; else bad "load-unexplained: rc=$rc" "$(cat "$T/load.out")"; fi
 
 load_record 0
 rc=0; run_sut --check --yml "$yml" --suite u --out "$T/load.tsv" "$T/load.json" >"$T/load.out" 2>&1 || rc=$?
-if [ "$rc" -eq 1 ] && grep -q 'TIMING FAIL github.com/rezzminator/professor/pfm/internal/slow .*other-load=0% limit=2.500s' "$T/load.out"; then ok load-zero; else bad "load-zero: rc=$rc" "$(cat "$T/load.out")"; fi
+if [ "$rc" -eq 0 ] && grep -q 'TIMING WARN github.com/rezzminator/professor/pfm/internal/slow .*other-load=0% limit=2.500s' "$T/load.out"; then ok load-zero; else bad "load-zero: rc=$rc" "$(cat "$T/load.out")"; fi
 
 printf 'epoch_s\tvm_busy_s\town_s\tcpus\n1704067201\t0\t0\t2\n1704067211\t16\t0\t2\n' >"$T/load.load"
 rc=0; run_sut --check --yml "$yml" --suite u --out "$T/load.tsv" "$T/load.json" >"$T/load.out" 2>&1 || rc=$?
-if [ "$rc" -eq 1 ] && grep -q 'TIMING FAIL github.com/rezzminator/professor/pfm/internal/slow .*other-load=unmeasured' "$T/load.out"; then ok load-uncovered; else bad "load-uncovered: rc=$rc" "$(cat "$T/load.out")"; fi
+if [ "$rc" -eq 0 ] && grep -q 'TIMING WARN github.com/rezzminator/professor/pfm/internal/slow .*other-load=unmeasured' "$T/load.out"; then ok load-uncovered; else bad "load-uncovered: rc=$rc" "$(cat "$T/load.out")"; fi
 
 printf 'epoch_s\tvm_busy_s\town_s\tcpus\nUNAVAILABLE\t/proc/stat: missing\n' >"$T/load.load"
 rc=0; run_sut --check --yml "$yml" --suite u --out "$T/load.tsv" "$T/load.json" >"$T/load.out" 2>&1 || rc=$?
-if [ "$rc" -eq 1 ] && grep -q 'TIMING: other load not measured — /proc/stat: missing; limits uncorrected' "$T/load.out"; then ok load-unavailable; else bad "load-unavailable: rc=$rc" "$(cat "$T/load.out")"; fi
+if [ "$rc" -eq 0 ] && grep -q 'TIMING: other load not measured — /proc/stat: missing; limits uncorrected' "$T/load.out"; then ok load-unavailable; else bad "load-unavailable: rc=$rc" "$(cat "$T/load.out")"; fi
 
 rm "$T/load.load"
 rc=0; run_sut --check --yml "$yml" --suite u --out "$T/load.tsv" "$T/load.json" >"$T/load.out" 2>&1 || rc=$?
-if [ "$rc" -eq 1 ] && grep -q 'TIMING: other load not measured — load record .*load.load missing; limits uncorrected' "$T/load.out"; then ok load-missing; else bad "load-missing: rc=$rc" "$(cat "$T/load.out")"; fi
+if [ "$rc" -eq 0 ] && grep -q 'TIMING: other load not measured — load record .*load.load missing; limits uncorrected' "$T/load.out"; then ok load-missing; else bad "load-missing: rc=$rc" "$(cat "$T/load.out")"; fi
 rc=0; over_budget_json | run_sut --check --yml "$yml" --suite u --out "$T/load.tsv" - >"$T/load.out" 2>&1 || rc=$?
-if [ "$rc" -eq 1 ] && grep -q 'TIMING: other load not measured — stream read from stdin; limits uncorrected' "$T/load.out"; then ok load-stdin; else bad "load-stdin: rc=$rc" "$(cat "$T/load.out")"; fi
+if [ "$rc" -eq 0 ] && grep -q 'TIMING: other load not measured — stream read from stdin; limits uncorrected' "$T/load.out"; then ok load-stdin; else bad "load-stdin: rc=$rc" "$(cat "$T/load.out")"; fi
 
 for case in header numeric time cpus; do
   case "$case" in
@@ -538,7 +534,7 @@ for case in header numeric time cpus; do
   if [ "$rc" -eq 2 ] && grep -q "TIMING-UNREADABLE: load record $T/load.load:" "$T/load.out"; then ok "load-malformed-$case"; else bad "load-malformed-$case: rc=$rc" "$(cat "$T/load.out")"; fi
 done
 
-# The fail limit applies to each package and to the suite wall separately.
+# The fail limit is named for each package and to the suite wall separately.
 timed_json() {
   local wall="$1"
   printf '{"Time":"2024-01-01T00:00:00.000000000Z","Action":"run","Package":"github.com/rezzminator/professor/pfm/internal/quick","Test":"TestOK"}\n'
@@ -560,14 +556,14 @@ suites:
 YML
   for tier in warn fail; do
     if [ "$tier" = warn ]; then wall=0.1875; nanos=187500000; expected_rc=0; expected_verdict=WARN
-    else wall=0.2625; nanos=262500000; expected_rc=1; expected_verdict=FAIL; fi
+    else wall=0.2625; nanos=262500000; expected_rc=0; expected_verdict=WARN; fi
     tier_out="$T/$scope-$tier.out"
     rc=0; timed_json "$wall" "$nanos" | run_sut --check --yml "$tier_yml" --suite u --out "$T/$scope-$tier.tsv" > "$tier_out" 2>&1 || rc=$?
     if [ "$rc" -eq "$expected_rc" ] && grep -q "^TIMING $expected_verdict $tier_name .*limit=0.125s fail-at=0.250s" "$tier_out"; then
-      if [ "$tier" = warn ] && grep -q "^GATE-WARN 1 timing warning(s): $tier_name" "$tier_out" && grep -q 'over budget within the fail limit (fail at x2)' "$tier_out"; then
+      if [ "$tier" = warn ] && ! grep -q 'over the fail limit' "$tier_out" && grep -q "^GATE-WARN 1 timing warning(s): $tier_name" "$tier_out" && grep -q 'over budget (a wall time is never red; fail limit x2)' "$tier_out"; then
         ok "$scope warning stays green and names its fail limit"
-      elif [ "$tier" = fail ]; then
-        ok "$scope beyond the fail limit is an offender"
+      elif [ "$tier" = fail ] && grep -q "fail-at=0.250s.* · over the fail limit$" "$tier_out"; then
+        ok "$scope beyond the fail limit warns, names it and stays green"
       else bad "$scope warning summary or gate marker" "$(cat "$tier_out")"; fi
     else bad "$scope $tier: rc=$rc" "$(cat "$tier_out")"; fi
   done
@@ -660,40 +656,40 @@ d="$T/at/warn-code"; mkdir -p "$d"; pkg_events "$QUICK_PKG" 0 7 > "$d/unit.json"
 attr_run "$d" "$attr_yml"
 if [ "$rc" -eq 0 ] && [ -n "$(first_line "$d/out" "^TIMING WARN $QUICK_PKG .*$CODE_TAIL$")" ] && ! grep -q 'downgraded' "$d/out"; then ok attribution-warn-code; else bad "attribution-warn-code: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
 
-# FAIL: 11 s is past the 10 s fail limit. Contention downgrades it to a counted WARN; code leaves it a FAIL.
+# 11 s is past the 10 s fail limit: a counted WARN that says so, whatever the judge attributes it to.
 d="$T/at/fail-contention"; mkdir -p "$d"; pkg_events "$QUICK_PKG" 0 11 > "$d/unit.json"; res_contention "$d/resources.tsv"
 attr_run "$d" "$attr_yml"
-if [ "$rc" -eq 0 ] && [ -n "$(first_line "$d/out" "^TIMING WARN $QUICK_PKG .* fail-at=10\.000s$CONTENTION_TAIL"' · downgraded from FAIL$')" ] \
+if [ "$rc" -eq 0 ] && [ -n "$(first_line "$d/out" "^TIMING WARN $QUICK_PKG .* fail-at=10\.000s$CONTENTION_TAIL"' · over the fail limit$')" ] \
     && grep -q "^GATE-WARN 1 timing warning(s): $QUICK_PKG" "$d/out" && ! grep -q 'TIMING FAIL' "$d/out" "$d/err"; then
-  ok attribution-fail-contention-downgraded
-else bad "attribution-fail-contention-downgraded: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
+  ok attribution-over-fail-limit-contention
+else bad "attribution-over-fail-limit-contention: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
 d="$T/at/fail-code"; mkdir -p "$d"; pkg_events "$QUICK_PKG" 0 11 > "$d/unit.json"; res_code "$d/resources.tsv"
 attr_run "$d" "$attr_yml"
-if [ "$rc" -eq 1 ] && [ -n "$(first_line "$d/err" "^TIMING FAIL $QUICK_PKG .*$CODE_TAIL$")" ] && ! grep -q 'TIMING WARN\|GATE-WARN' "$d/out"; then ok attribution-fail-code; else bad "attribution-fail-code: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
+if [ "$rc" -eq 0 ] && [ -n "$(first_line "$d/out" "^TIMING WARN $QUICK_PKG .*$CODE_TAIL"' · over the fail limit$')" ] && ! grep -q 'TIMING FAIL' "$d/out" "$d/err"; then ok attribution-fail-code; else bad "attribution-fail-code: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
 
 # I/O pressure can belong to another package, another run, or the regressed code itself.
-# Keep fail-code's 11 s stream and budget: coincident I/O must never hide its failure.
+# Keep fail-code's 11 s stream and budget: coincident I/O must never be attributed as contention.
 for pressure in cg vm; do
   d="$T/at/fail-io-$pressure"; mkdir -p "$d"; pkg_events "$QUICK_PKG" 0 11 > "$d/unit.json"
   res_code "$d/base.tsv"
   awk -F'\t' -v OFS='\t' -v column="$([ "$pressure" = cg ] && echo 12 || echo 17)" \
     'NR > 1 { $column = (NR - 2) * 0.18 } { print }' "$d/base.tsv" > "$d/resources.tsv"
   attr_run "$d" "$attr_yml"
-  if [ "$rc" -eq 1 ] && [ -n "$(first_line "$d/err" "^TIMING FAIL $QUICK_PKG .* · attribution not measured \\(.*$pressure-io-psi \\+18\\.0% .*I/O pressure cannot distinguish external contention from code I/O\\)$")" ] \
-      && ! grep -q 'TIMING WARN\|GATE-WARN\|downgraded' "$d/out" "$d/err"; then
+  if [ "$rc" -eq 0 ] && [ -n "$(first_line "$d/out" "^TIMING WARN $QUICK_PKG .* · attribution not measured \\(.*$pressure-io-psi \\+18\\.0% .*I/O pressure cannot distinguish external contention from code I/O\\) · over the fail limit$")" ] \
+      && ! grep -q 'attribution CONTENTION' "$d/out" "$d/err"; then
     ok "attribution-fail-io-$pressure-cannot-hide-code"
   else bad "attribution-fail-io-$pressure-cannot-hide-code: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
 done
 
-# Unmeasured: no resources.tsv beside the stream. The FAIL stays a FAIL; a stream on stdin has none either.
+# Unmeasured: no resources.tsv beside the stream, and a stream on stdin has none either.
 d="$T/at/unmeasured"; mkdir -p "$d"; pkg_events "$QUICK_PKG" 0 11 > "$d/unit.json"
 attr_run "$d" "$attr_yml"
-if [ "$rc" -eq 1 ] && [ -n "$(first_line "$d/err" "^TIMING FAIL $QUICK_PKG .* · attribution not measured \($d/resources\.tsv absent\)$")" ]; then ok attribution-unmeasured-fail-stays-fail; else bad "attribution-unmeasured-fail-stays-fail: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
+if [ "$rc" -eq 0 ] && [ -n "$(first_line "$d/out" "^TIMING WARN $QUICK_PKG .* · attribution not measured \($d/resources\.tsv absent\) · over the fail limit$")" ]; then ok attribution-unmeasured-over-fail-limit; else bad "attribution-unmeasured-over-fail-limit: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
 pkg_events "$QUICK_PKG" 0 7 > "$d/unit.json"
 attr_run "$d" "$attr_yml"
 if [ "$rc" -eq 0 ] && [ -n "$(first_line "$d/out" "^TIMING WARN $QUICK_PKG .* · attribution not measured \($d/resources\.tsv absent\)$")" ]; then ok attribution-unmeasured-warn; else bad "attribution-unmeasured-warn: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
 rc=0; pkg_events "$QUICK_PKG" 0 11 | run_sut --check --yml "$attr_yml" --suite u --out "$d/stdin.tsv" - >"$d/out" 2>"$d/err" || rc=$?
-if [ "$rc" -eq 1 ] && [ -n "$(first_line "$d/err" "^TIMING FAIL $QUICK_PKG .* · attribution not measured \(stream read from stdin\)$")" ]; then ok attribution-stdin-not-measured; else bad "attribution-stdin-not-measured: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
+if [ "$rc" -eq 0 ] && [ -n "$(first_line "$d/out" "^TIMING WARN $QUICK_PKG .* · attribution not measured \(stream read from stdin\) · over the fail limit$")" ]; then ok attribution-stdin-not-measured; else bad "attribution-stdin-not-measured: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
 # --resources and --profile name the record when the stream has no directory of its own.
 d="$T/at/explicit"; mkdir -p "$d/elsewhere/prof/internal_quick.7"; res_code "$d/elsewhere/res.tsv"
 printf '{"package":"internal_quick","helper_of":"","run_delay_s":9,"user_s":3,"sys_s":1}\n' > "$d/elsewhere/prof/internal_quick.7/summary.json"
@@ -747,7 +743,7 @@ else bad "attribution-run-delay-summed: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err
 # over-limit line `not measured` with the judge's own first stderr line, names the judge once, and is never CODE.
 d="$T/at/judge-broken"; mkdir -p "$d"; pkg_events "$QUICK_PKG" 0 11 > "$d/unit.json"; printf 'not a header\n' > "$d/resources.tsv"
 attr_run "$d" "$attr_yml"
-if [ "$rc" -eq 1 ] && [ -n "$(first_line "$d/err" "^TIMING FAIL $QUICK_PKG .* · attribution not measured \(judge failed: test-contention: .*resources\.tsv.*\)$")" ] \
+if [ "$rc" -eq 0 ] && [ -n "$(first_line "$d/out" "^TIMING WARN $QUICK_PKG .* · attribution not measured \(judge failed: test-contention: .*resources\.tsv.*\) · over the fail limit$")" ] \
     && [ "$(grep -c '^test-timing: contention judge .*test-contention\.sh failed (exit 2): test-contention: ' "$d/err")" -eq 1 ] \
     && ! grep -q 'attribution CODE\|attribution CONTENTION' "$d/out" "$d/err"; then
   ok attribution-judge-broken

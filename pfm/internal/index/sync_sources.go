@@ -5,24 +5,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
-// indexedRow returns path's row, an empty one when the index has none.
-func indexedRow[T any](byPath map[string]*T, path string) (row *T, found bool) {
-	if row, found = byPath[path]; found {
-		return row, true
-	}
-	return new(T), false
-}
-
 // SyncClaude runs Claude's complete incremental transcript pass. It is
 // exported only so the Claude capability package can implement Source
 // without creating an import cycle back into cmd/pfm's composition root.
 func SyncClaude(ctx context.Context, database *store.Store, roots []string, counters *Counters) (returnErr error) {
+	parser, err := claudeParser.begin(ctx, database)
+	if err != nil {
+		return err
+	}
+	defer func() { returnErr = errors.Join(returnErr, parser.end()) }()
+	forceFull := counters.options.Full || parser.reparse
 	// The rows are read beside the walk they are compared with.
 	var existing []store.Transcript
 	var existingErr error
@@ -37,16 +35,10 @@ func SyncClaude(ctx context.Context, database *store.Store, roots []string, coun
 	files = prioritizeClaudeFiles(files, counters.options.PriorityCWD, existing, counters.options.PriorityOnly)
 	counters.FilesSeen += len(files)
 
-	parser, err := claudeParser.begin(ctx, database)
-	if err != nil {
-		return err
-	}
-	defer func() { returnErr = errors.Join(returnErr, parser.end()) }()
-	forceFull := counters.options.Full || parser.reparse
-	byPath := make(map[string]*store.Transcript, len(existing))
+	byPath := make(map[string]store.Transcript, len(existing))
 	for i := range existing {
 		transcript := &existing[i]
-		byPath[transcript.Path] = transcript
+		byPath[transcript.Path] = *transcript
 	}
 
 	updates := make([]store.Transcript, 0)
@@ -56,16 +48,16 @@ func SyncClaude(ctx context.Context, database *store.Store, roots []string, coun
 	for _, file := range files {
 		presentPaths[file.Path] = struct{}{}
 		presentIDs[file.ID] = struct{}{}
-		previous, found := indexedRow(byPath, file.Path)
+		previous, found := byPath[file.Path]
 		if shouldSkip(file, found, previous.Size, previous.MTimeNS, forceFull) {
 			counters.FilesSkipped++
 			continue
 		}
 		start := int64(0)
 		base := store.Transcript{}
-		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull) {
+		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull || parser.older) {
 			start = previous.ParsedOffset
-			base = *previous
+			base = previous
 			counters.DeltaParsed++
 		} else {
 			counters.FullParsed++
@@ -113,45 +105,10 @@ func SyncClaude(ctx context.Context, database *store.Store, roots []string, coun
 	return nil
 }
 
-// codexHomeRead is what one Codex home holds on disk.
-type codexHomeRead struct {
-	files        []diskFile
-	walkComplete bool
-	walkErr      error
-	threads      []store.CodexThread
-	stateErr     error
-}
-
 // SyncCodex runs Codex's complete rollout, state-store, and rename pass.
 func SyncCodex(ctx context.Context, database *store.Store, roots []string, counters *Counters) (returnErr error) {
 	if counters.options.PriorityOnly {
 		return nil
-	}
-	// Every home's rollout walk and state store is read beside the rows they
-	// are compared with.
-	homes := make([]codexHomeRead, len(roots))
-	var reading sync.WaitGroup
-	for position, root := range roots {
-		home := &homes[position]
-		reading.Go(func() { home.files, home.walkComplete, home.walkErr = walkCodexRollouts(ctx, root) })
-		reading.Go(func() { home.threads, home.stateErr = loadIndexedCodexThreads(ctx, database, root) })
-	}
-	existing, err := database.Rollouts(ctx)
-	reading.Wait()
-	files := make([]diskFile, 0)
-	walkComplete := true
-	for position := range homes {
-		home := &homes[position]
-		if home.walkErr != nil {
-			return home.walkErr
-		}
-		walkComplete = walkComplete && home.walkComplete
-		files = append(files, home.files...)
-	}
-	sort.Slice(files, func(left, right int) bool { return files[left].Path < files[right].Path })
-	counters.FilesSeen += len(files)
-	if err != nil {
-		return err
 	}
 	parser, err := codexParser.begin(ctx, database)
 	if err != nil {
@@ -159,12 +116,18 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 	}
 	defer func() { returnErr = errors.Join(returnErr, parser.end()) }()
 	forceFull := counters.options.Full || parser.reparse
-	byPath := make(map[string]*store.Rollout, len(existing))
-	byID := make(map[string]*store.Rollout, len(existing))
+	homes, files, existing, err := readCodexHomes(ctx, database, roots)
+	if err != nil {
+		return err
+	}
+	walkComplete := !slices.ContainsFunc(homes, func(home codexHomeRead) bool { return !home.walkComplete })
+	counters.FilesSeen += len(files)
+	byPath := make(map[string]store.Rollout, len(existing))
+	byID := make(map[string]store.Rollout, len(existing))
 	for i := range existing {
 		rollout := &existing[i]
-		byPath[rollout.Path] = rollout
-		byID[rollout.ID] = rollout
+		byPath[rollout.Path] = *rollout
+		byID[rollout.ID] = *rollout
 	}
 
 	updates := make([]store.Rollout, 0)
@@ -173,7 +136,7 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 	unreadable := 0
 	for _, file := range files {
 		presentPaths[file.Path] = struct{}{}
-		previous, found := indexedRow(byPath, file.Path)
+		previous, found := byPath[file.Path]
 		if shouldSkip(file, found, previous.Size, previous.MTimeNS, forceFull) {
 			counters.FilesSkipped++
 			presentIDs[previous.ID] = struct{}{}
@@ -181,9 +144,9 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 		}
 		start := int64(0)
 		base := store.Rollout{}
-		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull) {
+		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull || parser.older) {
 			start = previous.ParsedOffset
-			base = *previous
+			base = previous
 			counters.DeltaParsed++
 		} else {
 			counters.FullParsed++
@@ -219,6 +182,14 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 		}
 		threads = append(threads, found...)
 		updates = reconcileCodexState(found, root, updates, byID, presentIDs, counters)
+	}
+	if parser.older {
+		// A row the state store corrected with no parse of its file: the next
+		// pass corrects it again, over the reparsed row.
+		updates = slices.DeleteFunc(updates, func(row store.Rollout) bool {
+			previous, found := byID[row.ID]
+			return found && row.Size == previous.Size && row.MTimeNS == previous.MTimeNS
+		})
 	}
 	deletes := make([]string, 0)
 	for i := range existing {

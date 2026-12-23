@@ -45,10 +45,14 @@ func tmuxStopped(c *harness.Ctx, s State) State {
 			c.Logf("teardown: kill -CONT %d exited %d: %s", server, r.Code, r.Stderr)
 		}
 	})
+	// The service manager's jobs inherit nothing from the typed commands, and theme sync holds the
+	// lock a launch waits for while it asks this server: they take the same floor, and a run started
+	// before they did is waited out while the server still answers.
+	floorServiceBounds(c, stoppedBound)
 	if code := shellRun(term, "stop-"+held, fmt.Sprintf("clear && kill -STOP %d", server)); code != 0 {
 		c.Failf("kill -STOP %d exited %d", server, code)
 	}
-	term.Type("clear && pfm\r")
+	term.Type("clear && " + stoppedBound + " pfm\r")
 	term.WaitFor("New chat")
 	term.WaitFor(fmt.Sprintf("● %d Claude", len(s.Chats)))
 	// The picker opens on the cached fleet; its warnings come from its own probe, the first refresh.
@@ -67,7 +71,7 @@ func tmuxStopped(c *harness.Ctx, s State) State {
 	launched := c.Terminal(typed.Term)
 	launched.WaitFor(prompt)
 	c.Cleanup(func() { stopPlainChat(c, &typed, launched) })
-	launched.Type("cd $HOME/work/demo && claude\r")
+	launched.Type("cd $HOME/work/demo && " + stoppedBound + " claude\r")
 	launched.WaitFor("❯")
 	own := attached(c, launched)
 	wantErr := "look up the caller: read tmux panes on " + socket + ": tmux server did not answer within 2s: " + socket
@@ -106,6 +110,11 @@ func tmuxStopped(c *harness.Ctx, s State) State {
 	typed = plainClaudeLive(c, typed, own)
 	return s
 }
+
+// stoppedBound makes the test build's product bounds expire for one command (internal/clock): the
+// stopped server answers nobody, so the bound this step is about must fire, and no healthy call takes
+// this long on any machine that can run the tree.
+const stoppedBound = "PFM_TEST_BOUND_FLOOR=1m"
 
 // unwrapped is a screen with its line breaks taken out, so a line the terminal wrapped reads whole.
 func unwrapped(screen string) string { return strings.ReplaceAll(screen, "\n", "") }

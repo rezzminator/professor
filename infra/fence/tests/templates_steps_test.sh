@@ -65,7 +65,7 @@ sed -i '/^checks_templates_fence_serial /d' "$ROOT/serial"
     printf '%s\t%s\n' "$1" heavy >> "$ROOT/registrations"
   }
   # Stop at the registration boundary: never run suites, builds or samplers.
-  gate_derive_bound() { exit 0; }
+  gate_write_meta() { exit 0; }
   unset PFM_GATE_FIXTURES
   gate_run templates
 ) > "$ROOT/gate"

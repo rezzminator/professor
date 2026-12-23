@@ -162,7 +162,8 @@ done
 // an Enter submits it. Deaf is unrecoverable, overlay is what a retry saves.
 //
 // CC_STUB_TRUST models Claude Code's folder-trust dialog, whose default row is
-// "No, exit": "now" draws it at boot, "late" draws a composer first and the
+// "No, exit": "now" draws it at boot, "repository" the newer "Trust this
+// repository?" wording at boot, "late" draws a composer first and the
 // dialog once the test writes the FIFO CC_STUB_TRUST_RELEASE names, then marks
 // it drawn (CC_STUB_KEYS.drawn). It logs one line to CC_STUB_KEYS for every key it is
 // sent, so a test can prove pfm pressed none; a Z it types itself is the
@@ -177,9 +178,14 @@ if [ -n "$CC_STUB_TRUST" ]; then
     printf 'claude ready\n❯ \n'
     read -r _ < "$CC_STUB_TRUST_RELEASE"
   fi
+  if [ "$CC_STUB_TRUST" = repository ]; then
+    printf '\033[2J\033[H Trust this repository?\n\n %s\n\n' "$PWD"
+    printf ' ❯ No, exit\n   Yes, I trust this repository\n\n enter to confirm · esc to cancel\n'
+  else
   printf '\033[2J\033[H Accessing workspace:\n\n %s\n\n' "$PWD"
   printf ' Quick safety check: Is this a project you created or one you trust?\n\n'
   printf ' ❯ 1. Yes, I trust this folder\n   2. No, exit\n\n Enter to confirm · Esc to cancel\n'
+  fi
   : > "$CC_STUB_KEYS.drawn"
   while IFS= read -r -d '' -n1 ch; do
     if [ "$ch" = Z ]; then : > "$CC_STUB_KEYS.sentinel"; else printf 'key\n' >> "$CC_STUB_KEYS"; fi

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 )
@@ -464,7 +465,7 @@ func saveHookReceipt(account string, receipt map[string]string, h hook) error {
 // keep pipes open: however it ends, its private process group is killed and
 // the pipes closed before the helper is reaped.
 func rpc(parent context.Context, binary, account, method string, params any) (json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	ctx, cancel := context.WithTimeout(parent, clock.Bound(15*time.Second))
 	defer cancel()
 	// The helper runs no turn: it is never the chat bound to the parent's Herdr pane.
 	var env []string

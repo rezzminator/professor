@@ -251,11 +251,10 @@ type herdrReporter struct {
 	// seq orders EVENTS: the start time of this process. sent orders the
 	// REQUESTS to Herdr: each is taken under the session lock, so Herdr sees
 	// them in the order they were made.
-	seq  uint64
-	sent uint64
-	// fired is when Claude fired a hook's main-turn event (firedSeq), the
-	// clock main_seq orders by; zero is seq.
-	fired uint64
+	seq   uint64
+	sent  uint64
+	fired uint64 // Claude's main-turn event time (firedSeq), main_seq's clock; zero is seq
+	herdrSeatDelivery
 	// session is the chat session once known: the name its error log carries.
 	session string
 	// tmuxPane is the engine's tmux pane (tmuxOrigin, or a Codex session's

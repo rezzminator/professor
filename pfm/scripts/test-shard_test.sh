@@ -254,7 +254,7 @@ cat >"$T/order-history.json" <<JSON
 {"Action":"fail","Package":"$P/tiea","Elapsed":5}
 {"Action":"skip","Package":"$P/tieb","Elapsed":5}
 JSON
-unsharded_args() { grep '^test -timeout 25m ' "$STUB_LOG" | sed 's/.* -json //; s#github.com/rezzminator/professor/pfm/internal/##g'; }
+unsharded_args() { grep '^test -timeout 30m ' "$STUB_LOG" | sed 's/.* -json //; s#github.com/rezzminator/professor/pfm/internal/##g'; }
 : >"$STUB_LOG"
 rc=0; bash "$SUT" run --out "$T/order.json" --history "$T/order-history.json" -- -p 4 >"$T/run.log" 2>&1 || rc=$?
 if [ "$(unsharded_args)" = 'quick fresh slow mid tiea tieb' ]; then ok longest-first-order; else bad "longest-first-order: rc=$rc" "$(cat "$STUB_LOG")" "$(cat "$T/run.log")"; fi

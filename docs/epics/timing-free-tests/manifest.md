@@ -42,7 +42,7 @@ Every wait a test needs goes through a door; three checks hold it, none with an 
 | Shell test wait | `scripts/shtest-wait.sh` | loaded through `scripts/shtest.sh` and `infra/plugin-lab/tests/testlib.sh` |
 | Production time bound | `pfm/internal/clock/timeout.go` | `clock.WithTimeout(parent, c, d)` is the one door for a bound made as a context; `clock.Wall()` reads the time; `clock.Real` is read at the call; no production limit changed its value |
 | Mock engine | `pfm/internal/mockengine/control*.go`, test side `pfm/internal/mockengine/control/` | one clock only a test moves, through a control FIFO; a scenario declaring a timed act with no control is refused at load |
-| Journey | `infra/fence/journey/budget.sh` | judges the 500 s time budget and the 20 % CPU share limit after the run |
+| Journey | `infra/fence/journey/budget.sh` | after the run, warns past the 500 s time budget and fails a pfm process over the 20 % CPU share |
 
 | Check | Run alone | Judges |
 | --- | --- | --- |
@@ -54,9 +54,9 @@ Every wait a test needs goes through a door; three checks hold it, none with an 
 
 "Zero" means no test outcome decided by elapsed time. Real time remains in three places:
 
-- Inside the door: look pacing (1 ms doubling to 50 ms) and the one 2-minute hung-only limit, cut by the test's own deadline. A test waiting on another process must look again somehow; the limit ends a hung test, it never decides a pass.
-- Production's own limits, where a test runs the real binary and does not replace the clock: the journey (pfm's 5 s launch watch) and two jail-tier tests that wait for a production limit to fire against a frozen real server (`TestOpenRefusesAnUnresponsiveLiveServer`, `TestWatchLadderAFrozenTmuxServerIsNeverAnExit`). Load cannot fail them; a slow machine only makes them slower.
-- Limits whose timer lives outside pfm, kept short on purpose and verified by hand, not by a check: `pfm/cmd/pfm/headless_exec_jail_test.go` (`--timeout 0.05`, enforced by the child) and the os/exec grace periods (`WaitDelay`) in `pfm/internal/deps/runner_jail_test.go`, `pfm/internal/installer/skill_sources_jail_test.go` and `pfm/internal/headless/run/web_search_budget_test.go`. The clock check does not see a `WaitDelay` set inside an options literal.
+- Inside the door: look pacing (1 ms doubling to 50 ms) and the one 30-minute hung-only limit, cut by the test's own deadline. A test waiting on another process must look again somehow; the limit ends a hung test, it never decides a pass.
+- Production's own limits, where a test runs the real binary and does not replace the clock: the journey (pfm's 5 s launch watch) and one jail-tier test that waits for a production limit to fire against a frozen real server (`TestWatchLadderAFrozenTmuxServerIsNeverAnExit`). Load cannot fail them; a slow machine only makes them slower.
+- Limits whose timer lives outside pfm, kept short on purpose and verified by hand, not by a check: `pfm/cmd/pfm/headless_exec_jail_test.go` (`--timeout 0.000001`, enforced by the child) and the os/exec grace periods (`WaitDelay`) in `pfm/internal/deps/runner_jail_test.go`, `pfm/internal/installer/skill_sources_jail_test.go` and `pfm/internal/headless/run/web_search_budget_test.go`. The clock check does not see a `WaitDelay` set inside an options literal.
 
 ## Progress Log
 

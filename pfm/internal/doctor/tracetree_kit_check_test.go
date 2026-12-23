@@ -16,6 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 const (
@@ -389,6 +390,7 @@ func TestTracetreeKitDoctor(t *testing.T) {
 // TestTracetreeKitDoctorTimesOut pins R3's rule that a check which could not
 // finish is a FAIL naming why, never ok and never absent.
 func TestTracetreeKitDoctorTimesOut(t *testing.T) {
+	testwait.ExactBounds(t)
 	runtime := buildCleanDoctorHome(t)
 	home := runtime.Paths.Home
 	previous := tracetreeKitBound

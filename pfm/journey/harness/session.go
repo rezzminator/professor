@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/vt"
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 
@@ -27,7 +27,7 @@ type session struct {
 	name   string
 	master *os.File
 	cmd    *exec.Cmd
-	emu    *vt.SafeEmulator
+	emu    *cvt.SafeEmulator
 	done   chan struct{} // closed once the shell has exited and been reaped
 
 	// drawing is held by whatever changes the emulator's screen (draw, resize) while it changes it and
@@ -63,7 +63,7 @@ func openSession(name string, shell, env []string) (*session, error) {
 	if master, err = pollable(master); err != nil {
 		return nil, errors.Join(err, cmd.Process.Kill(), cmd.Wait())
 	}
-	s := &session{name: name, master: master, cmd: cmd, emu: vt.NewSafeEmulator(Cols, Rows)}
+	s := &session{name: name, master: master, cmd: cmd, emu: cvt.NewSafeEmulator(Cols, Rows)}
 	s.followUpdates()
 	s.done = make(chan struct{})
 	go s.pumpOut()
@@ -141,7 +141,7 @@ func (s *session) followUpdates() {
 			s.updating = open
 		}
 	}
-	s.emu.SetCallbacks(vt.Callbacks{EnableMode: follow(true), DisableMode: follow(false)})
+	s.emu.SetCallbacks(cvt.Callbacks{EnableMode: follow(true), DisableMode: follow(false)})
 }
 
 // draw feeds the emulator out, one read of the PTY, and shows the screen that leaves.

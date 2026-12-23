@@ -189,7 +189,7 @@ func TestGoRegistryInstallHintNamesTheModuleToolchainFloor(t *testing.T) {
 		if entry.Name != "go" {
 			continue
 		}
-		const want = "install Go 1.27.1 or newer to use pfm update"
+		const want = "install Go 1.27.5 or newer to use pfm update"
 		if entry.InstallHint != want {
 			t.Errorf("go InstallHint = %q, want %q", entry.InstallHint, want)
 		}

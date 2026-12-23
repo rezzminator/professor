@@ -12,17 +12,17 @@ import (
 )
 
 // A chat loads its plugins' hook modules and tools once, at its start: a
-// refreshed copy reaches a new chat, while a chat already open keeps the code
+// refreshed or updated plugin reaches a new chat, while a chat already open keeps the code
 // it loaded until its plugins reload. The professor plugin's reload signal is
 // that reload for every open chat on the host: install writes it after
-// refreshing a copy, so an update reaches the chats it was run for.
+// refreshing a copy or updating a plugin, so an update reaches the chats it was run for.
 
 // reloadSignalBy is the signal's "by": who asked, where a chat would name its session.
 const reloadSignalBy = "pfm install"
 
-// signalPluginReload writes the reload signal when this pass refreshed a
-// plugin copy. A failed write is a warning naming the manual reload: the copies
-// are in place and every new chat runs them.
+// signalPluginReload writes the reload signal when this pass refreshed a plugin
+// copy or updated a plugin from its marketplace. A failed write is a warning
+// naming the manual reload: the new files are in place and every new chat runs them.
 func (installer *engine) signalPluginReload(refreshed []string) {
 	if len(refreshed) == 0 {
 		return

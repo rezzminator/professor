@@ -137,14 +137,14 @@ func TestAnAccountWithNoWindowsShowsNoLimitRow(t *testing.T) {
 	writeFableCacheRecord(t, runtime.CacheDir, runtime.UID, 2, usagehook.CacheRecord{
 		ConfigDir: runtime.ConfigDir, FetchedAt: &fetched,
 	})
-	weeklyCache(t, runtime, `{"credits":"120.5","planType":"pro","primary":null,"secondary":null}`, time.Minute)
+	weeklyCache(&runtime, `{"credits":"120.5","planType":"pro","primary":null,"secondary":null}`, time.Minute)
 	plain := renderPlain(t, runtime, now, `{"model":{"id":"claude-opus-4"}}`)
 	if plain != `🥈 ◆ opus·effort unknown │ ~ │ · ·
 🟢 ▱▱▱▱▱▱▱▱ ················ ?%      ?/? ctx unknown │ ⏳ 0s │ Σ $? · ? in · ? out · ? tools
 ` {
 		t.Fatalf("no window answered, so no limit row may show: %q", plain)
 	}
-	weeklyCache(t, runtime, `{"credits":"1","planType":"pro","primary":{"usedPercent":82,"windowDurationMins":10080,`+
+	weeklyCache(&runtime, `{"credits":"1","planType":"pro","primary":{"usedPercent":82,"windowDurationMins":10080,`+
 		`"resetsAt":`+strconv.FormatInt(now.Add(48*time.Hour).Unix(), 10)+`},"secondary":null}`, time.Minute)
 	if plain := renderPlain(
 		t,
@@ -163,15 +163,10 @@ func TestAnAccountWithNoWindowsShowsNoLimitRow(t *testing.T) {
 // never "quota unknown"; no cache yet still says it is missing.
 func TestCodexSegmentWithNoWindowNamesThePlanOnly(t *testing.T) {
 	r := parityRuntime(t)
-	path := filepath.Join(r.CacheDir, "cc-gpt-usage-0.json")
-	if err := os.WriteFile(
-		path,
-		[]byte(`{"credits":"9","planType":"pro","primary":null,"secondary":null}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if got := stripANSICodes(codexQuotaSegment(r, r.now())); got != "ChatGPT pro" {
-		t.Fatalf("segment %q, want the plan alone", got)
+	for age, want := range map[time.Duration]string{0: "ChatGPT pro", time.Hour: "ChatGPT pro stale"} {
+		r.Source = codexHeld(r.now(), `{"credits":"9","planType":"pro","primary":null,"secondary":null}`, age)
+		if got := stripANSICodes(codexQuotaSegment(r, r.now())); got != want {
+			t.Fatalf("read %s ago: segment %q, want %q", age, got, want)
+		}
 	}
 }

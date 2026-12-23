@@ -21,6 +21,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/doctor"
+	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/stale"
@@ -43,15 +44,20 @@ func TestRRDirEntryUsesInjectedHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := runRRDirEntry(bytes.NewReader(payload), &stdout, &stderr, &paths.MapEnv{HomeDir: home}); code != 0 {
-		t.Fatalf("runRRDirEntry code = %d, want fail-open 0; stderr = %q", code, stderr.String())
+	if code := hookentry.RRDirEntry(
+		bytes.NewReader(payload),
+		&stdout,
+		&stderr,
+		&paths.MapEnv{HomeDir: home},
+	); code != 0 {
+		t.Fatalf("RRDirEntry code = %d, want fail-open 0; stderr = %q", code, stderr.String())
 	}
 	want := filepath.Join(home, ".local", "share", "pfm", "RR")
 	if got := stdout.String(); !strings.Contains(got, want) {
-		t.Fatalf("runRRDirEntry stdout = %q, want injected fallback %q", got, want)
+		t.Fatalf("RRDirEntry stdout = %q, want injected fallback %q", got, want)
 	}
 	if stderr.Len() != 0 {
-		t.Fatalf("runRRDirEntry stderr = %q, want empty", stderr.String())
+		t.Fatalf("RRDirEntry stderr = %q, want empty", stderr.String())
 	}
 }
 
@@ -65,22 +71,22 @@ func TestRRDirEntryReportsHomeErrorAndContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := runRRDirEntry(
+	if code := hookentry.RRDirEntry(
 		bytes.NewReader(payload),
 		&stdout,
 		&stderr,
 		&paths.MapEnv{HomeErr: errors.New("home unavailable")},
 	); code != 0 {
-		t.Fatalf("runRRDirEntry code = %d, want fail-open 0; stderr = %q", code, stderr.String())
+		t.Fatalf("RRDirEntry code = %d, want fail-open 0; stderr = %q", code, stderr.String())
 	}
 	if got := stderr.String(); !strings.Contains(
 		got,
 		"pfm internal rr-dir: resolve home directory: home unavailable\n",
 	) {
-		t.Fatalf("runRRDirEntry stderr = %q, want visible home error", got)
+		t.Fatalf("RRDirEntry stderr = %q, want visible home error", got)
 	}
 	if got := stdout.String(); !strings.Contains(got, "RR-DIR: "+filepath.Join(root, ".professor", "RR")+" (fallback") {
-		t.Fatalf("runRRDirEntry stdout = %q, want the in-project fallback for an empty home", got)
+		t.Fatalf("RRDirEntry stdout = %q, want the in-project fallback for an empty home", got)
 	}
 }
 

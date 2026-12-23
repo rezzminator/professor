@@ -158,99 +158,13 @@ func initialLineageRoot(rollout Rollout) string {
 	return rollout.ID
 }
 
-// CodexLineages is a set of rollouts' conversations resolved (ResolveCodexLineages).
-type CodexLineages struct {
-	Lineages []CodexLineage
-	// Roots is every rollout's conversation root by its id.
-	Roots map[string]string
-}
-
-// RolloutsResolved is Rollouts with their conversations, resolved once per
-// state of the cached table. The conversations are shared: never written.
-func (s *Store) RolloutsResolved(ctx context.Context) ([]Rollout, *CodexLineages, error) {
-	if s.readOnly || s.rollouts == nil {
-		rollouts, err := s.Rollouts(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		lineages, roots := ResolveCodexLineages(rollouts)
-		return rollouts, &CodexLineages{lineages, roots}, nil
-	}
-	rollouts, seq, err := s.rollouts.rows(ctx, s.db, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	s.lineageMu.Lock()
-	defer s.lineageMu.Unlock()
-	if s.lineages == nil || s.lineageSeq != seq {
-		lineages, roots := ResolveCodexLineages(rollouts)
-		s.lineages, s.lineageSeq = &CodexLineages{lineages, roots}, seq
-	}
-	return rollouts, s.lineages, nil
-}
-
-// codexLineages is RolloutsResolved for a reader of the conversations alone.
-func (s *Store) codexLineages(ctx context.Context) ([]CodexLineage, map[string]string, error) {
-	_, resolved, err := s.RolloutsResolved(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	return resolved.Lineages, resolved.Roots, nil
-}
-
-// CodexLineage returns the conversation containing id.
-func (s *Store) CodexLineage(
-	ctx context.Context,
-	id string,
-) (CodexLineage, bool, error) {
-	lineages, roots, err := s.codexLineages(ctx)
-	if err != nil {
-		return CodexLineage{}, false, err
-	}
-	root := roots[id]
-	if root == "" {
-		root = id
-	}
-	for index := range lineages {
-		lineage := &lineages[index]
-		if lineage.RootID == root {
-			return *lineage, true, nil
-		}
-	}
-	return CodexLineage{}, false, nil
-}
-
-// RolloutLineage returns all indexed files in id's conversation.
-func (s *Store) RolloutLineage(
-	ctx context.Context,
-	id string,
-) ([]Rollout, error) {
-	rollouts, resolved, err := s.RolloutsResolved(ctx)
-	if err != nil {
-		return nil, err
-	}
-	roots := resolved.Roots
-	root := roots[id]
-	if root == "" {
-		root = id
-	}
-	family := make([]Rollout, 0)
-	for index := range rollouts {
-		rollout := &rollouts[index]
-		if roots[rollout.ID] == root {
-			family = append(family, *rollout)
-		}
-	}
-	return family, nil
-}
-
 // ReconcileCodexLineageRoots refreshes denormalized roots after an index pass.
 func (s *Store) ReconcileCodexLineageRoots(ctx context.Context) error {
-	rollouts, resolved, err := s.RolloutsResolved(ctx)
+	rollouts, err := s.Rollouts(ctx)
 	if err != nil {
 		return err
 	}
-	roots := resolved.Roots
+	_, roots := ResolveCodexLineages(rollouts)
 	updates := make([]Rollout, 0)
 	for index := range rollouts {
 		rollout := &rollouts[index]

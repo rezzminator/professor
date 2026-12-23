@@ -79,7 +79,7 @@ func simulateClaudeUpdate(t *testing.T, runner *pluginRunner, home string) {
 	runner.onRun = func(configDir, argv string) {
 		fields := strings.Fields(argv)
 		install := len(fields) == 4 && fields[1] == "install"
-		if !install && (len(fields) != 6 || fields[1] != "update" || fields[3] != "--scope") {
+		if !install && (len(fields) < 5 || len(fields) > 6 || fields[1] != "update" || fields[3] != "--scope") {
 			return
 		}
 		id, scope, cwd := fields[2], "user", runner.dirs[len(runner.dirs)-1]

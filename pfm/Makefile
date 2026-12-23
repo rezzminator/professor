@@ -150,7 +150,7 @@ else
 cover: ## Unit coverage (cross-package) + any e2e GOCOVERDIR run, merged and thresholded
 	$(call need-tool,COVER)
 	rm -rf "$(COVER_DIR)/unit" && mkdir -p "$(COVER_DIR)/unit"
-	go test -tags jail ./... -count=1 -coverpkg=./... -covermode=atomic -args -test.gocoverdir="$(COVER_DIR)/unit"
+	go test -tags jail ./... -count=1 -timeout 30m -coverpkg=./... -covermode=atomic -args -test.gocoverdir="$(COVER_DIR)/unit"
 	@dirs="$(COVER_DIR)/unit"; \
 	if ls "$(COVER_DIR)/e2e"/covmeta.* >/dev/null 2>&1; then dirs="$$dirs,$(COVER_DIR)/e2e"; fi; \
 	echo "cover: merging $$dirs"; \

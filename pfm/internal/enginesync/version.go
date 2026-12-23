@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/semver"
 )
 
@@ -32,7 +33,7 @@ func validVersion(value string) bool {
 
 // Version reads the selected binary's version without loading its configuration.
 func (runner Runner) Version(ctx context.Context) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(5*time.Second))
 	defer cancel()
 	result, err := runner.run(ctx, []string{"version"})
 	if err != nil {

@@ -63,7 +63,7 @@ func reportToHerdr(args []string, stdin io.Reader, stderr io.Writer, deps herdrD
 	}
 	reporter.syncReloadRule(ctx)
 	if err := reporter.runActivity(ctx, payload); err != nil {
-		reporter.warn("pfm internal herdr-state %s: %v (fail-open)", options.event, err)
+		reporter.failOpen(payload, err)
 	}
 	return 0
 }

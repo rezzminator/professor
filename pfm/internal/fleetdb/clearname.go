@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
@@ -105,7 +106,7 @@ func (s *Store) ReserveClearName(
 		return name, fmt.Errorf("attach clear name cache: %w", err)
 	}
 	defer func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), clock.Bound(time.Second))
 		defer cancel()
 		returnErr = errors.Join(returnErr, clearNameExec(cleanup, conn, "DETACH DATABASE clear_cache"))
 	}()
@@ -115,7 +116,7 @@ func (s *Store) ReserveClearName(
 	committed := false
 	defer func() {
 		if !committed {
-			cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+			cleanup, cancel := context.WithTimeout(context.Background(), clock.Bound(time.Second))
 			defer cancel()
 			returnErr = errors.Join(returnErr, clearNameExec(cleanup, conn, "ROLLBACK"))
 		}
@@ -151,9 +152,8 @@ func (s *Store) ReserveClearName(
 	return name, nil
 }
 
-// clearNameDecisions reads every reservation. A listing skips an unreadable
-// row with a warning; a reservation refuses it, since the number that row
-// holds is unknown and picking around it could hand out a duplicate name.
+// clearNameDecisions reads every reservation. A listing skips an unreadable row with a warning; a reservation
+// refuses it, since the number that row holds is unknown and picking around it could hand out a duplicate name.
 func clearNameDecisions(
 	ctx context.Context, conn *sql.Conn, skipUnreadable bool,
 ) (decisions map[string]naming.ClearName, returnErr error) {

@@ -27,13 +27,13 @@ import (
 // stderr tail. The timeout is timed on a fake, fired once the fake git has
 // printed its line; the grace after the kill is os/exec's own WaitDelay.
 func TestRunSkillGitReturnsWithinItsBound(t *testing.T) {
-	t.Parallel()
+	testwait.ExactBounds(t) // the grace after the kill is the subject
 	dir := t.TempDir()
 	printed := filepath.Join(dir, "printed")
 	script := filepath.Join(dir, "git")
 	if err := testjail.WriteExecutable(
 		script,
-		[]byte("#!/bin/sh\necho 'fatal: slow remote' >&2\n: > '"+printed+"'\n"+
+		[]byte("#!/bin/sh\necho 'fatal: slow remote' >&2\nprintf '%200000s' '' >&2\n: > '"+printed+"'\n"+
 			testwait.Hold+" &\n"+testwait.Hold+"\n"),
 		0o755,
 	); err != nil {

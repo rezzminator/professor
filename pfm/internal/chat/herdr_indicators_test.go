@@ -187,6 +187,16 @@ func TestHerdrTabProviderReadFailureIsVisible(t *testing.T) {
 		info.String() != "Herdr tab status of s1: read Herdr endpoint: read unix: i/o timeout\n" {
 		t.Fatalf("stalled read: tabs=%+v err=%v warnings=%q info=%q", got, err, warnings, info)
 	}
+	// The painter's own shutdown cancelling a read is no reporter error.
+	info.Reset()
+	ticking.inspect = func(context.Context, headless.Chat, time.Time) (headless.Status, error) {
+		return headless.Status{}, fmt.Errorf("read fleet store: %w", context.Canceled)
+	}
+	if _, err := ticking.tabs(context.Background(), "endpoint", true); err != nil ||
+		warnings.String() != "Herdr tab status of s1: transcript denied\n" ||
+		info.String() != "Herdr tab status of s1: read fleet store: context canceled\n" {
+		t.Fatalf("cancelled read: err=%v warnings=%q info=%q", err, warnings, info)
+	}
 	provider.scan = func(context.Context) (FleetScan, error) { return FleetScan{}, fmt.Errorf("fleet denied") }
 	if _, err := provider.tabs(
 		context.Background(),

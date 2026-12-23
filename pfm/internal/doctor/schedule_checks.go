@@ -48,11 +48,12 @@ type scheduleSource interface {
 }
 
 // printSupervisionDoctor prints the supervision rows: the MCP daemon, the
-// schedule timer and the launch agents' launcher. It returns their warnings.
+// status-line source daemon, the schedule timer and the launch agents' launcher. It returns their warnings.
 func printSupervisionDoctor(
 	ctx context.Context, stdout io.Writer, dependencies Dependencies, runtime config.Runtime,
 ) int {
 	return printServiceManagerDoctor(ctx, stdout, dependencies.Runner, runtime) +
+		printStatuslineServiceDoctor(ctx, stdout, dependencies.Runner) +
 		printScheduleDoctor(ctx, stdout, dependencies.Runner, runtime.Paths, dependencies.Clock.Now()) +
 		printLaunchAgentsDoctor(stdout, runtime.Paths.Home)
 }
@@ -201,4 +202,27 @@ func scheduleDatabasePart(ctx context.Context, source scheduleSource, now time.T
 		))
 	}
 	return fmt.Sprintf("due=%d overdue=%d failed=%d", len(due), overdue, failed), hints, len(hints) > 0
+}
+
+// StatuslineProbeOverride replaces the status-line daemon's probe in a test.
+// Production leaves it nil.
+var StatuslineProbeOverride func(context.Context, deps.Runner) ServiceManagerReport
+
+// statuslineUnmanaged is what a host with no service manager does instead.
+const statuslineUnmanaged = "a chat's status line starts the source daemon itself"
+
+// printStatuslineServiceDoctor reports the status-line source daemon's service
+// in the MCP daemon row's states; every chat draws from it, so it is never
+// disabled by config.
+func printStatuslineServiceDoctor(ctx context.Context, stdout io.Writer, runner deps.Runner) int {
+	if runner == nil {
+		runner = obs.Runner(deps.RealRunner{})
+	}
+	var report ServiceManagerReport
+	if StatuslineProbeOverride != nil {
+		report = StatuslineProbeOverride(ctx, runner)
+	} else {
+		report = hostServiceManager.report(ctx, runner, hostServiceManager.statuslineUnit)
+	}
+	return printServiceUnit(stdout, report, statuslineUnmanaged)
 }

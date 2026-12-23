@@ -125,7 +125,7 @@ func (sampler *LimitsSampler) client() *http.Client {
 	if sampler.Client != nil {
 		return obs.WrapClient(sampler.Client)
 	}
-	return obs.WrapClient(&http.Client{Timeout: 6 * time.Second})
+	return obs.WrapClient(&http.Client{Timeout: clock.Bound(6 * time.Second)})
 }
 
 func (sampler *LimitsSampler) codexClient() *http.Client {
@@ -133,7 +133,7 @@ func (sampler *LimitsSampler) codexClient() *http.Client {
 		return obs.WrapClient(sampler.CodexClient)
 	}
 	return obs.WrapClient(&http.Client{
-		Timeout:       20 * time.Second,
+		Timeout:       clock.Bound(20 * time.Second),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	})
 }

@@ -140,7 +140,7 @@ func ProbeContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if c, carried := ctx.Value(probeClockKey{}).(clock.Clock); carried && c != nil {
 		return clock.WithTimeout(ctx, c, ProbeTimeout)
 	}
-	return context.WithTimeout(ctx, ProbeTimeout)
+	return context.WithTimeout(ctx, clock.Bound(ProbeTimeout))
 }
 
 // classifyProbe reads one failed list-panes: past its own deadline the server

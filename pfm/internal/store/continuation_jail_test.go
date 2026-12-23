@@ -82,6 +82,7 @@ func TestContinuedInColumnIsEnsuredOnAnOlderSchema8Database(t *testing.T) {
 				t.Fatalf("pass %d: DefaultCandidates offered the superseded segment", pass)
 			}
 		}
+		counts := view.Hidden.Counts(LiveClaims{})
 		if len(view.Transcripts) != 2 || counts.Killed != 0 || counts.Suppressed != 0 {
 			t.Fatalf(
 				"pass %d: candidates=%d counts=%+v, want 2 candidates and nothing counted",

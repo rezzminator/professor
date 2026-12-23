@@ -98,9 +98,9 @@ while [ "$#" -gt 0 ]; do
   if [ "$1" = -w ]; then pcap="$2"; shift 2; else shift; fi
 done
 case "$STUB_MODE" in
-  # silent: alive and mute until egress.sh gives up and INTs it (an async child starts with INT ignored,
-  # which perl resets; a shell cannot)
-  silent) exec perl -MPOSIX -e '$SIG{INT} = sub { exit 0 }; POSIX::pause() while 1' ;;
+  # silent: alive and mute until egress.sh gives up on it, and still deaf to INT, as a recorder is until
+  # it installs its handler (an async child starts with INT ignored)
+  silent) exec perl -MPOSIX -e '$SIG{INT} = "IGNORE"; POSIX::pause() while 1' ;;
   no-listen) echo 'recorder unavailable' >&2; exit 1 ;;
 esac
 echo 'tcpdump: listening on any, link-type LINUX_SLL2' >&2
@@ -154,7 +154,7 @@ run_case env STUB_MODE=good bash "$SUT" run bash -c 'printf command-output; exit
 expect 'command rc retained with verdict' 7 'EGRESS PASS 0 DNS queries, 0 outside destinations'
 if [[ "$OUT" == command-output* ]]; then ok 'recorded command output kept'; else bad 'recorded command output kept' "$OUT"; fi
 # A shared fence run's pid namespace restarts $$ at 1: the run id keeps two concurrent runs' recordings apart.
-run_case env STUB_MODE=good EGRESS_END_WAIT_S=0.2 PFM_TEST_TIMING_DIR="$T/td" PFM_FENCE_RUN_ID=run-xyz bash "$SUT" run true
+run_case env STUB_MODE=good PFM_TEST_TIMING_DIR="$T/td" PFM_FENCE_RUN_ID=run-xyz bash "$SUT" run true
 expect 'a shared fence run records' 0 'EGRESS PASS 0 DNS queries, 0 outside destinations'
 named=("$T"/td/egress/*-run-xyz-*.pcap)
 if [ -f "${named[0]}" ]; then ok 'the recording carries the shared fence run id'; else bad 'the recording carries the run id' "$(ls "$T/td/egress" 2>&1)"; fi

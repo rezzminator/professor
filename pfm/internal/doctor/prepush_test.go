@@ -133,6 +133,19 @@ func TestDoctorPluginPrePushRowsPerRepository(t *testing.T) {
 		t.Fatalf("checkout host: warnings=%d out=%q, want 1 and %q", warnings, out.String(), want)
 	}
 	out.Reset()
+	ignoring := checkout
+	ignoring.Doctor.IgnorePlugins = []string{"unwired"}
+	warnings = printPluginPrePushDoctor(context.Background(), &out, home, ignoring, git)
+	kept := strings.Replace(
+		want,
+		"doctor: pre-push gate=UNWIRED plugin=unwired no pre-push hook — run pfm install --yes\n",
+		"",
+		1,
+	)
+	if out.String() != kept || warnings != 0 {
+		t.Fatalf("unwired ignored: warnings=%d out=%q, want 0 and %q", warnings, out.String(), kept)
+	}
+	out.Reset()
 	warnings = printPluginPrePushDoctor(context.Background(), &out, home, release, git)
 	if warnings != 0 || out.String() != "" {
 		t.Fatalf("release host: warnings=%d out=%q, want none", warnings, out.String())

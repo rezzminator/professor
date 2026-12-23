@@ -37,13 +37,20 @@ type fakeRunner struct {
 	// mcpState is pfm-mcp.service's ActiveState after its restart ("" is
 	// active).
 	mcpState string
-	failSudo bool
-	calls    []string
+	// statuslineState is pfm-statusline.service's ActiveState. "" is what a
+	// host answers: inactive until enabled, then active.
+	statuslineState   string
+	statuslineEnabled bool
+	failSudo          bool
+	calls             []string
 }
 
 func (runner *fakeRunner) Run(_ context.Context, name string, args ...string) error {
 	call := name + " " + strings.Join(args, " ")
 	runner.calls = append(runner.calls, call)
+	if runner.manager && call == "systemctl --user enable --now pfm-statusline.service" {
+		runner.statuslineEnabled = true
+	}
 	if name == "sudo" && runner.failSudo {
 		return os.ErrPermission
 	}
@@ -140,6 +147,15 @@ func (runner *fakeRunner) Output(_ context.Context, name string, args ...string)
 			return []byte("active\n"), nil
 		}
 		return []byte(runner.mcpState + "\n"), nil
+	}
+	if runner.manager && call == "systemctl --user show --property=ActiveState --value pfm-statusline.service" {
+		if runner.statuslineState == "" {
+			if runner.statuslineEnabled {
+				return []byte("active\n"), nil
+			}
+			return []byte("inactive\n"), nil
+		}
+		return []byte(runner.statuslineState + "\n"), nil
 	}
 	return nil, errors.New("fakeRunner: no output for " + call)
 }

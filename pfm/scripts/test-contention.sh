@@ -40,7 +40,7 @@
 #                 spin_ratio_min.
 #   run-delay     run_delay_s ÷ cpu_s. Crosses at ≥ run_delay_ratio_min.
 # Verdict: CONTENTION when a CPU/scheduler signal crosses; I/O alone cannot
-# authorize a downgrade. With only I/O crossing, attribution is `not measured`
+# mark contention. With only I/O crossing, attribution is `not measured`
 # (external contention and code I/O cannot be distinguished). Otherwise CODE
 # when a CPU/scheduler signal is measured, `not measured` when none is. The
 # evidence names every signal with its value and its line. A missing or empty

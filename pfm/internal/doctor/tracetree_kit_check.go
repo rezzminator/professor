@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 )
@@ -197,7 +198,7 @@ func runTracetreeKit(
 	ctx context.Context, runner deps.Runner, environment []string, python, kit string, fail tracerFailer,
 ) (ok bool) {
 	checked := python + " " + kit
-	bounded, cancel := context.WithTimeout(ctx, tracetreeKitBound)
+	bounded, cancel := context.WithTimeout(ctx, clock.Bound(tracetreeKitBound))
 	defer cancel()
 	result, err := runner.Run(bounded, []string{python, kit}, deps.RunOptions{
 		Env: environment, WaitDelay: 2 * time.Second, ProcessGroup: true,

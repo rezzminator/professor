@@ -100,6 +100,7 @@ func TestPluginLogsDoctor(t *testing.T) {
 	for _, test := range []struct {
 		name               string
 		release            bool
+		ignored            ignoredPlugins
 		mutate             func(t *testing.T, fixture pluginLogsFixture)
 		want               func(fixture pluginLogsFixture) string
 		warnings, failures int
@@ -267,6 +268,18 @@ func TestPluginLogsDoctor(t *testing.T) {
 			warnings: 1,
 		},
 		{
+			name:    "an ignored plugin's stranded and unreadable fallback adds nothing",
+			ignored: ignoredPlugins{"alpha-plug"},
+			mutate: func(t *testing.T, fixture pluginLogsFixture) {
+				t.Helper()
+				logs := filepath.Join(fixture.home, ".local", "state", "alpha-plug", "logs")
+				writePluginLogsFile(t, filepath.Join(logs, "errors.jsonl"), "{\"a\":1}\n")
+			},
+			want: func(fixture pluginLogsFixture) string {
+				return "doctor: plugin_logs ok: PLUGIN_LOG_DIR=" + fixture.folder + " in every config dir\n"
+			},
+		},
+		{
 			name: "callmeter's fallback is the shared one, whatever CALLMETER_HOME and XDG_STATE_HOME say",
 			mutate: func(t *testing.T, fixture pluginLogsFixture) {
 				t.Helper()
@@ -349,7 +362,7 @@ func TestPluginLogsDoctor(t *testing.T) {
 				SourceRepo:   fixture.clone,
 			}
 			var stdout bytes.Buffer
-			tally := &doctorTally{}
+			tally := &doctorTally{ignored: test.ignored}
 			printPluginLogsDoctor(&stdout, []string{fixture.store, fixture.linked, fixture.own}, build,
 				unix.Access, tally)
 			if got, want := stdout.String(), test.want(fixture); got != want {

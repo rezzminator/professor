@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 type modelCostTransport func(*http.Request) (*http.Response, error)
@@ -316,6 +318,7 @@ func TestPublishedIDsNamesNoModelForAnyPreviewLabel(t *testing.T) {
 }
 
 func TestFetcherUsesBoundedHTTPAndPublisherUserAgent(t *testing.T) {
+	testwait.ExactBounds(t)
 	fetcher := NewFetcher(nil, nil)
 	if fetcher.client.Timeout != 45*time.Second {
 		t.Fatalf("HTTP timeout = %s", fetcher.client.Timeout)

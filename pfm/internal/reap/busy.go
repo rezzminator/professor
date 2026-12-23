@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -91,7 +92,7 @@ func (agents ClaudeAgents) BusySessions(
 	}
 	busy := make(map[string]struct{})
 	for _, directory := range agents.ConfigDirs {
-		queryCtx, cancel := context.WithTimeout(ctx, agents.timeout())
+		queryCtx, cancel := context.WithTimeout(ctx, clock.Bound(agents.timeout()))
 		// A registry read starts no conversation, so it carries no prompt
 		// material and no autonomy flags — but it still takes the fleet's one
 		// hygiene strip, so a probe fired from inside a chat cannot inherit

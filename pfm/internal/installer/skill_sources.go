@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/globallink"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
@@ -377,7 +378,7 @@ func (installer *engine) fetchSkillSource(source skillSource, store string) (lin
 			func() error { return nil },
 		)
 	}
-	deadline := installer.now().Add(skillSourceBudget)
+	deadline := installer.now().Add(clock.Bound(skillSourceBudget))
 	keeping := ""
 	if exists {
 		keeping = " (keeping " + store + ")"
@@ -582,8 +583,8 @@ func (installer *engine) runSkillGit(deadline time.Time, args ...string) (string
 		return "", fmt.Errorf("resolve git: %w", err)
 	}
 	dir := filepath.Dir(skillStoreRoot(installer.options.Home))
-	timeout := min(skillGitTimeout, deadline.Sub(installer.now()))
-	callDeadline := installer.now().Add(skillGitTimeout)
+	timeout := min(clock.Bound(skillGitTimeout), deadline.Sub(installer.now()))
+	callDeadline := installer.now().Add(clock.Bound(skillGitTimeout))
 	if deadline.Before(callDeadline) {
 		callDeadline = deadline
 	}
@@ -604,7 +605,7 @@ func runSkillGitWith(
 	git, dir string,
 	args ...string,
 ) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(timeout))
 	defer cancel()
 	return runSkillGitContext(ctx, runner, timeout, waitDelay, git, dir, args...)
 }

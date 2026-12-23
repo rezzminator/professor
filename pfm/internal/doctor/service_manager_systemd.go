@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
@@ -16,11 +17,12 @@ import (
 // schedule-fire every five minutes. The timer is armed when installed,
 // enabled and running: only then does anything fire a due schedule.
 var systemdServiceManager = serviceManagerProbe{
-	manager:      "systemd",
-	binary:       servicemanager.SystemctlBinary,
-	mcpUnit:      "pfm-mcp.service",
-	scheduleUnit: "pfm-schedule.timer",
-	probeUnit:    probeSystemdUnit,
+	manager:        "systemd",
+	binary:         servicemanager.SystemctlBinary,
+	mcpUnit:        "pfm-mcp.service",
+	scheduleUnit:   "pfm-schedule.timer",
+	statuslineUnit: "pfm-statusline.service",
+	probeUnit:      probeSystemdUnit,
 	armed: func(unit serviceManagerUnitState) bool {
 		return unit.Present && unit.Enabled && unit.Active
 	},
@@ -36,7 +38,7 @@ var systemdServiceManager = serviceManagerProbe{
 // ask" — never read as "not enabled"/"not active".
 func probeSystemdUnit(ctx context.Context, runner deps.Runner, unit string) serviceManagerUnitState {
 	state := serviceManagerUnitState{Unit: unit}
-	probeCtx, cancel := context.WithTimeout(ctx, deps.ProbeTimeout)
+	probeCtx, cancel := context.WithTimeout(ctx, clock.Bound(deps.ProbeTimeout))
 	defer cancel()
 	answer := servicemanager.UserSystemctl(probeCtx, runner,
 		"show", "--property=LoadState,UnitFileState,ActiveState", unit)

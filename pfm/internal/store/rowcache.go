@@ -5,9 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -18,37 +16,32 @@ import (
 // row's seq (row_seq.sql), so a repeated read asks only for the rows
 // written since the last one, and an unchanged row_seq asks for nothing more:
 // a long-lived reader (the Herdr indicator painter's held Store) rereads what
-// changed instead of the whole table each scan, and a new process starts from
-// the rows an earlier one saved (rowsnapshot.go).
+// changed instead of the whole table each scan.
 type rowCache[T any] struct {
 	mu      sync.Mutex
 	table   string
 	key     string
 	columns string
 	id      func(*T) string
-	fields  func(*T) []any
-	// database is the cache database's path, which the snapshot sits beside.
-	database string
+	scan    func(rowScanner) (T, error)
 
 	loaded bool
 	seq    int64
-	// sorted is the table's rows ordered by key.
+	byID   map[string]T
 	sorted []T
-	// unsaved counts the rows read from the table since the saved snapshot.
-	unsaved int
 }
 
-func newTranscriptCache(database string) *rowCache[Transcript] {
+func newTranscriptCache() *rowCache[Transcript] {
 	return &rowCache[Transcript]{
-		table: "transcripts", key: "uuid", columns: transcriptColumns, database: database,
-		id: func(row *Transcript) string { return row.UUID }, fields: transcriptFields,
+		table: "transcripts", key: "uuid", columns: transcriptColumns,
+		id: func(row *Transcript) string { return row.UUID }, scan: scanTranscript,
 	}
 }
 
-func newRolloutCache(database string) *rowCache[Rollout] {
+func newRolloutCache() *rowCache[Rollout] {
 	return &rowCache[Rollout]{
-		table: "rollouts", key: "id", columns: rolloutColumns, database: database,
-		id: func(row *Rollout) string { return row.ID }, fields: rolloutFields,
+		table: "rollouts", key: "id", columns: rolloutColumns,
+		id: func(row *Rollout) string { return row.ID }, scan: scanRollout,
 	}
 }
 
@@ -72,22 +65,17 @@ func (s *Store) Transcripts(ctx context.Context) ([]Transcript, error) {
 
 // cachedTranscripts returns the cached transcripts under their engine titles.
 func (s *Store) cachedTranscripts(ctx context.Context) ([]Transcript, error) {
-	transcripts, _, err := s.transcripts.rows(ctx, s.db, supersede)
-	return transcripts, err
-}
-
-// supersede derives Superseded, which names another row that may have come or
-// gone without this one being written: it is taken from the table as it is
-// now, as transcriptSupersededSQL takes it.
-func supersede(cache *rowCache[Transcript]) {
-	for position := range cache.sorted {
-		transcript := &cache.sorted[position]
-		successor := false
-		if transcript.ContinuedIn != "" && transcript.ContinuedIn != transcript.UUID {
-			_, successor = cache.find(transcript.ContinuedIn)
+	return s.transcripts.rows(ctx, s.db, func(present map[string]Transcript) {
+		// Superseded names another row, which may have come or gone
+		// without this one being written: it is taken from the table as
+		// it is now, as transcriptSupersededSQL takes it.
+		for uuid := range present {
+			transcript := present[uuid]
+			_, successor := present[transcript.ContinuedIn]
+			transcript.Superseded = transcript.ContinuedIn != "" && transcript.ContinuedIn != uuid && successor
+			present[uuid] = transcript
 		}
-		transcript.Superseded = successor
-	}
+	})
 }
 
 // Rollouts returns all rollouts ordered by ID.
@@ -95,95 +83,64 @@ func (s *Store) Rollouts(ctx context.Context) ([]Rollout, error) {
 	if s.readOnly || s.rollouts == nil {
 		return queryRows(ctx, s.logged(), "SELECT "+rolloutColumns+" FROM rollouts ORDER BY id", "rollout", scanRollout)
 	}
-	rollouts, _, err := s.rollouts.rows(ctx, s.db, nil)
-	return rollouts, err
+	return s.rollouts.rows(ctx, s.db, nil)
 }
 
 // rows brings the cache up to the table's present state in one read
-// transaction and returns a copy of it ordered by key, with the write count it
-// was read at. derive, when set, recomputes fields that depend on other rows
-// after any change.
-func (cache *rowCache[T]) rows(
-	ctx context.Context, db *sql.DB, derive func(*rowCache[T]),
-) (rows []T, seq int64, err error) {
-	err = cache.view(ctx, db, derive, func() {
-		rows, seq = append(make([]T, 0, len(cache.sorted)), cache.sorted...), cache.seq
-	})
-	return rows, seq, err
+// transaction and returns a copy of it ordered by key. derive, when set,
+// recomputes fields that depend on other rows after any change.
+func (cache *rowCache[T]) rows(ctx context.Context, db *sql.DB, derive func(map[string]T)) ([]T, error) {
+	rows, _, err := cache.rowsAt(ctx, db, derive)
+	return rows, err
 }
 
-// view is rows for a reader that needs no copy: read sees sorted and seq as
-// they stand, holds the cache while it runs and writes neither.
-func (cache *rowCache[T]) view(
-	ctx context.Context, db *sql.DB, derive func(*rowCache[T]), read func(),
-) error {
+// rowsAt is rows with the write count they were read at.
+func (cache *rowCache[T]) rowsAt(
+	ctx context.Context, db *sql.DB, derive func(map[string]T),
+) (_ []T, seq int64, returnErr error) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if err := cache.update(ctx, db, derive); err != nil {
-		return err
-	}
-	read()
-	return nil
-}
-
-// update brings sorted up to the table; the caller holds mu.
-func (cache *rowCache[T]) update(
-	ctx context.Context, db *sql.DB, derive func(*rowCache[T]),
-) (returnErr error) {
-	var saved rowSnapshot[T]
-	if !cache.loaded {
-		// Read before the transaction: the two tables share one connection.
-		saved = readSnapshot(ctx, cache.snapshotPath(), cache.fields)
-	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin %s read: %w", cache.table, err)
+		return nil, 0, fmt.Errorf("begin %s read: %w", cache.table, err)
 	}
 	defer func() {
 		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
 			returnErr = errors.Join(returnErr, fmt.Errorf("end %s read: %w", cache.table, err))
 		}
 	}()
-	changed, err := cache.refresh(ctx, tx, saved)
+	changed, err := cache.refresh(ctx, tx)
 	if err != nil {
 		// A half-applied refresh is never trusted: the next read starts over.
-		cache.loaded, cache.sorted = false, nil
-		return err
+		cache.loaded, cache.byID, cache.sorted = false, nil, nil
+		return nil, 0, err
 	}
-	if changed && derive != nil {
-		derive(cache)
+	if changed {
+		if derive != nil {
+			derive(cache.byID)
+		}
+		cache.sorted = cache.sorted[:0]
+		for _, row := range cache.byID {
+			cache.sorted = append(cache.sorted, row)
+		}
+		sort.Slice(cache.sorted, func(left, right int) bool {
+			return cache.id(&cache.sorted[left]) < cache.id(&cache.sorted[right])
+		})
 	}
-	return nil
+	return append(make([]T, 0, len(cache.sorted)), cache.sorted...), cache.seq, nil
 }
 
-// find returns the position id has, or would have, in sorted.
-func (cache *rowCache[T]) find(id string) (int, bool) {
-	return sort.Find(len(cache.sorted), func(position int) int {
-		return strings.Compare(id, cache.id(&cache.sorted[position]))
-	})
-}
-
-// refresh applies every write since the last read, or since saved, and reports
-// whether any happened. Every row written after the last read carries a seq
-// above it, and every row at or below it was read then, so once the written
-// rows are in the cache it holds every row the table does; a count above the
-// table's means rows were deleted, and only then are the keys read to drop
-// them.
-func (cache *rowCache[T]) refresh(ctx context.Context, tx *sql.Tx, saved rowSnapshot[T]) (bool, error) {
+// refresh applies every write since the last read and reports whether any
+// happened. Every row written after the last read carries a seq above it, and
+// every row at or below it was read then, so once the written rows are in the
+// cache it holds every row the table does; a count above the table's means
+// rows were deleted, and only then are the keys read to drop them.
+func (cache *rowCache[T]) refresh(ctx context.Context, tx *sql.Tx) (bool, error) {
 	var seq int64
 	if err := queryLogged(ctx, tx, "SELECT value FROM row_seq WHERE id=1", 1, func(row rowScanner) error {
 		return row.Scan(&seq)
 	}); err != nil {
 		return false, fmt.Errorf("read the index write count: %w", err)
-	}
-	if !cache.loaded {
-		current, err := cache.isCurrent(ctx, tx, saved)
-		if err != nil {
-			return false, err
-		}
-		if current {
-			cache.loaded, cache.seq, cache.sorted, cache.unsaved = true, saved.Seq, saved.rows, 0
-		}
 	}
 	if cache.loaded && seq == cache.seq {
 		return false, nil
@@ -194,24 +151,21 @@ func (cache *rowCache[T]) refresh(ctx context.Context, tx *sql.Tx, saved rowSnap
 		cache.loaded = false
 	}
 	query, arguments := "SELECT "+cache.columns+" FROM "+cache.table+" AS t", []any{}
-	if cache.loaded {
-		query, arguments = query+" WHERE t.seq>?", []any{cache.seq}
+	if !cache.loaded {
+		cache.byID = make(map[string]T)
 	} else {
-		cache.sorted = nil
+		query, arguments = query+" WHERE t.seq>?", []any{cache.seq}
 	}
-	var written []T
 	if err := queryLogged(ctx, tx, query, -1, func(row rowScanner) error {
-		var item T
-		if err := row.Scan(cache.fields(&item)...); err != nil {
+		item, err := cache.scan(row)
+		if err != nil {
 			return err
 		}
-		written = append(written, item)
+		cache.byID[cache.id(&item)] = item
 		return nil
 	}, arguments...); err != nil {
 		return false, fmt.Errorf("query %s: %w", cache.table, err)
 	}
-	cache.unsaved += len(written)
-	cache.apply(written)
 	if cache.loaded {
 		if err := cache.dropDeleted(ctx, tx); err != nil {
 			return false, err
@@ -221,29 +175,6 @@ func (cache *rowCache[T]) refresh(ctx context.Context, tx *sql.Tx, saved rowSnap
 	return true, nil
 }
 
-// apply puts the written rows in sorted, each over the row its key had.
-func (cache *rowCache[T]) apply(written []T) {
-	var added []T
-	if len(cache.sorted) == 0 {
-		added = written
-	} else {
-		for index := range written {
-			if position, found := cache.find(cache.id(&written[index])); found {
-				cache.sorted[position] = written[index]
-			} else {
-				added = append(added, written[index])
-			}
-		}
-	}
-	if len(added) == 0 {
-		return
-	}
-	cache.sorted = append(cache.sorted, added...)
-	sort.Slice(cache.sorted, func(left, right int) bool {
-		return cache.id(&cache.sorted[left]) < cache.id(&cache.sorted[right])
-	})
-}
-
 func (cache *rowCache[T]) dropDeleted(ctx context.Context, tx *sql.Tx) error {
 	var count int
 	if err := queryLogged(ctx, tx, "SELECT count(*) FROM "+cache.table, 1, func(row rowScanner) error {
@@ -251,7 +182,7 @@ func (cache *rowCache[T]) dropDeleted(ctx context.Context, tx *sql.Tx) error {
 	}); err != nil {
 		return fmt.Errorf("count %s: %w", cache.table, err)
 	}
-	if count == len(cache.sorted) {
+	if count == len(cache.byID) {
 		return nil
 	}
 	present := make(map[string]struct{}, count)
@@ -265,10 +196,11 @@ func (cache *rowCache[T]) dropDeleted(ctx context.Context, tx *sql.Tx) error {
 	}); err != nil {
 		return fmt.Errorf("read %s keys: %w", cache.table, err)
 	}
-	cache.sorted = slices.DeleteFunc(cache.sorted, func(row T) bool {
-		_, found := present[cache.id(&row)]
-		return !found
-	})
+	for id := range cache.byID {
+		if _, found := present[id]; !found {
+			delete(cache.byID, id)
+		}
+	}
 	return nil
 }
 

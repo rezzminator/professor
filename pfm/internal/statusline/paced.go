@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
@@ -23,6 +22,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 )
 
 // pacedDir is the directory under the cache dir holding each chat's paced
@@ -164,7 +164,7 @@ func (paced Paced) serve(raw []byte) (pacedLine, error) {
 // ensureWorker spawns the chat's worker unless one holds its lock. Two fronts
 // racing both spawn; the worker that loses the lock exits.
 func (paced Paced) ensureWorker(lockPath string) error {
-	lock, held, err := takePacedLock(lockPath)
+	lock, held, err := source.TakeLock("paced lock", lockPath)
 	if err != nil || !held {
 		return err
 	}
@@ -193,7 +193,7 @@ func (paced Paced) Work() (returnErr error) {
 		return err
 	}
 	base := filepath.Join(dir, paced.Key)
-	lock, held, err := takePacedLock(base + ".lock")
+	lock, held, err := source.TakeLock("paced lock", base+".lock")
 	if err != nil || !held {
 		return err
 	}
@@ -286,26 +286,6 @@ func (paced Paced) render(raw []byte) pacedLine {
 		line.Error = err.Error()
 	}
 	return line
-}
-
-// takePacedLock takes path's flock without waiting; held=false with a nil
-// error means a live worker holds it. Closing the file releases it.
-func takePacedLock(path string) (*os.File, bool, error) {
-	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, false, fmt.Errorf("open paced lock %s: %w", path, err)
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		closeErr := lock.Close()
-		if closeErr != nil {
-			closeErr = fmt.Errorf("close paced lock %s: %w", path, closeErr)
-		}
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, false, closeErr
-		}
-		return nil, false, errors.Join(fmt.Errorf("lock paced lock %s: %w", path, err), closeErr)
-	}
-	return lock, true, nil
 }
 
 // readPacedLine is the cached line; found=false when there is none of this

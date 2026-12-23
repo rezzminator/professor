@@ -12,15 +12,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 )
 
-// SpawnDetached starts one refresher as a new session and releases the child,
-// args following its flag (the paced worker's chat key). The render path never
-// waits for credentials, networks, or App Server startup, and a caller killed
+// SpawnDetached starts one detached process of pfm as a new session and releases the child,
+// args following its verb and flag (the paced worker's chat key). The render path never
+// waits for it, and a caller killed
 // mid-render never reaches the child. runner is the deps.Runner seam; nil
 // defaults to obs.Runner(deps.RealRunner{}).
 func SpawnDetached(kind RefreshKind, runner deps.Runner, args ...string) (returnErr error) {
@@ -28,12 +30,13 @@ func SpawnDetached(kind RefreshKind, runner deps.Runner, args ...string) (return
 	if err != nil {
 		return fmt.Errorf("resolve pfm executable: %w", err)
 	}
-	argument := ""
+	argv, options := []string{executable, "statusline"}, deps.StartOptions{Detach: true}
 	switch kind {
-	case RefreshKindCodex:
-		argument = "--refresh-gpt"
 	case RefreshKindPaced:
-		argument = "--paced"
+		argv = append(argv, "--paced")
+	case RefreshKindSource:
+		argv = []string{executable, "internal", source.Verb, "--" + source.DetachedFlag}
+		options.Dir = "/" // it outlives the chat's directory
 	default:
 		return fmt.Errorf("unknown statusline refresher %q", kind)
 	}
@@ -43,11 +46,7 @@ func SpawnDetached(kind RefreshKind, runner deps.Runner, args ...string) (return
 	// Stdin/Stdout/Stderr left unset: a detached Start child defaults to the
 	// null device, the same /dev/null this refresher wired explicitly before
 	// this seam.
-	process, err := runner.Start(
-		context.Background(),
-		append([]string{executable, "statusline", argument}, args...),
-		deps.StartOptions{Detach: true},
-	)
+	process, err := runner.Start(context.Background(), append(argv, args...), options)
 	if err != nil {
 		return fmt.Errorf("start detached %s refresher: %w", kind, err)
 	}
@@ -55,11 +54,6 @@ func SpawnDetached(kind RefreshKind, runner deps.Runner, args ...string) (return
 		return fmt.Errorf("release detached %s refresher: %w", kind, err)
 	}
 	return nil
-}
-
-// ReadCodexRateLimitsWithBinary uses the machine-configured Codex command.
-func ReadCodexRateLimitsWithBinary(ctx context.Context, binary string) ([]byte, error) {
-	return ReadCodexRateLimitsWithBinaryAtHome(ctx, binary, "")
 }
 
 // ReadCodexRateLimitsWithBinaryAtHome reads one configured Codex account. An
@@ -73,7 +67,7 @@ func ReadCodexRateLimitsWithBinaryAtHome(ctx context.Context, binary, codexHome 
 	if err != nil {
 		return nil, fmt.Errorf("resolve Codex binary %q: %w", binary, err)
 	}
-	child, cancel := context.WithTimeout(ctx, 25*time.Second)
+	child, cancel := context.WithTimeout(ctx, clock.Bound(25*time.Second))
 	defer cancel()
 	command := exec.CommandContext(child, path, "app-server")
 	// The App Server runs no turn: it is never the chat bound to the parent's Herdr pane.
@@ -106,6 +100,8 @@ func readCodexRateLimitsCommand(ctx context.Context, command *exec.Cmd) ([]byte,
 	}
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
+	// A descendant of the App Server can hold its pipes open past its death.
+	command.WaitDelay = clock.Bound(time.Second)
 	if err := command.Start(); err != nil {
 		obs.StartFailed(ctx, command.Args, err)
 		return nil, fmt.Errorf("start Codex App Server: %w", err)
@@ -114,6 +110,10 @@ func readCodexRateLimitsCommand(ctx context.Context, command *exec.Cmd) ([]byte,
 	// deps.Runner: its start and exit are recorded here, once each.
 	finish := obs.Started(ctx, command.Args, command.Process.Pid)
 	wait := func() error { err := command.Wait(); finish(err); return err }
+	// Closing both pipes at ctx's end unblocks the read even while a descendant
+	// lives on, and the closed stdin ends that descendant's session.
+	stop := context.AfterFunc(ctx, func() { _, _ = stdin.Close(), stdout.Close() })
+	defer stop()
 	payload := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"clientInfo":{"name":"statusline","version":"1.0.0"}}}`,
 		`{"jsonrpc":"2.0","method":"initialized","params":null}`,

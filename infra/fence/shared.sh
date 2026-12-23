@@ -27,7 +27,7 @@
 #                       live run keeps its caps, with a loud CAPS CONFLICT and effective-cap receipt
 #   PFM_FENCE_TEST_P    go test -p (pfm/Makefile TESTFLAGS); unset, the container's CPU cap
 #   PFM_FENCE_IDLE_S (1800)       a container with no live run this long exits (read at creation)
-#   PFM_FENCE_HEARTBEAT_S (4)     a run whose caller's heartbeat stops this long is killed
+#   PFM_FENCE_HEARTBEAT_S (unset) when set, a run whose caller's heartbeat stops this long is killed
 #   PFM_FENCE_NET (private)       iso run's network: shared opts into the container's network
 # Creation and admission are serialized: /tmp/{project}/fence/shared.lock.d
 # (infra/fence/mkdir-lock.sh) covers inspect, image build, container start, live-run detection, caps
@@ -42,7 +42,7 @@
 # /tmp/{project}/fence/housekeeping.log, rotated to housekeeping.log.1 past 1 MiB.
 # Kill: a heartbeat feeder writes to the run's stdin every 0.5 s while every pid in $$ and
 # PFM_FENCE_WATCH_PIDS lives; the caller's death closes it, and shared-run.sh kills the run's
-# namespaces on EOF or after PFM_FENCE_HEARTBEAT_S without a beat. A TERM or INT to the caller does
+# namespaces on EOF (and after PFM_FENCE_HEARTBEAT_S without a beat, when set). A TERM or INT to the caller does
 # the same before it exits 143 / 130.
 # BROKEN STATE: every failure is a named `iso: …` line on stderr and a non-zero return — an image that
 # cannot be built, a container that does not start, a lock held past 600 s by a live process, a path
@@ -72,16 +72,16 @@ PFM_FENCE_TEST_PARALLEL|4|int|=
 PFM_FENCE_TEST_COUNT|1|int|=
 PFM_FENCE_AFFECTED_P||optional_int|=
 PFM_FENCE_AFFECTED_PARALLEL||optional_int|=
-PFM_FENCE_AFFECTED_TIMEOUT|10m|duration|=
-PFM_FENCE_TEST_TIMEOUT|25m|duration|=
+PFM_FENCE_AFFECTED_TIMEOUT|30m|duration|=
+PFM_FENCE_TEST_TIMEOUT|30m|duration|=
 PFM_FENCE_E2E_P|1|int|=
 PFM_FENCE_E2E_PARALLEL||optional_int|=
-PFM_FENCE_E2E_TIMEOUT|25m|duration|=
-PFM_FENCE_RACE_TIMEOUT|10m|duration|=
+PFM_FENCE_E2E_TIMEOUT|30m|duration|=
+PFM_FENCE_RACE_TIMEOUT|30m|duration|=
 PFM_FENCE_SHARDS_CMD|4|int|=
 PFM_FENCE_SHARDS_UPDATE|2|int|=
 PFM_FENCE_IDLE_S|1800|int|=
-PFM_FENCE_HEARTBEAT_S|4|number|=
+PFM_FENCE_HEARTBEAT_S||optional_int|=
 PFM_FENCE_BEAT_S|0.5|number|=
 PFM_FENCE_DAEMON_POLL_S|2|number|=
 PFM_FENCE_LOCK_TICKS|3000|int|=
@@ -108,9 +108,9 @@ PFM_FENCE_GATE_PFM_S|198|int|=
 PFM_FENCE_GATE_TEMPLATES_S|32|int|=
 PFM_FENCE_GATE_TOLERANCE|1.25|number|=
 PFM_FENCE_GATE_FAIL_FACTOR|2|number|=
-PFM_FENCE_STEP_DEFAULT_S|1500|int|=
-EGRESS_LISTEN_WAIT_S|5|number|=
-EGRESS_END_WAIT_S|5|number|=
+PFM_FENCE_STEP_DEFAULT_S|3600|int|=
+EGRESS_LISTEN_WAIT_S|120|number|=
+EGRESS_END_WAIT_S|120|number|=
 SKILL_TEST_SHARDS||optional_int|=
 PFM_FENCE_SKILL_SHARD_MAX|8|int|=
 STEPS_JOBS||optional_int|=

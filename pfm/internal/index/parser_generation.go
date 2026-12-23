@@ -63,11 +63,16 @@ func (parser parserGeneration) stamp(ctx context.Context, database *store.Store)
 type parserPass struct {
 	reparse bool
 	stamp   bool
-	lock    *os.File
+	// older is a pass beside another process's reparse: the rows it read are an
+	// older parser's, so it writes none of them back. A changed file is parsed
+	// whole, never continued from its row.
+	older bool
+	lock  *os.File
 }
 
-// begin decides a pass. A stale index is reparsed by one process at a time;
-// every other pass meanwhile reads only what changed, over the older rows.
+// begin decides a pass, before the pass reads any row: rows read first could be
+// an older parser's under a generation stamped since. A stale index is reparsed
+// by one process at a time; every other pass meanwhile reads only what changed.
 func (parser parserGeneration) begin(ctx context.Context, database *store.Store) (parserPass, error) {
 	stale, unstamped, err := parser.state(ctx, database)
 	if err != nil || !stale {
@@ -84,7 +89,7 @@ func (parser parserGeneration) begin(ctx context.Context, database *store.Store)
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		closeErr := lock.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return parserPass{}, closeErr
+			return parserPass{older: true}, closeErr
 		}
 		return parserPass{}, errors.Join(fmt.Errorf("lock %s: %w", path, err), closeErr)
 	}

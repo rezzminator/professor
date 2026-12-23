@@ -40,6 +40,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/restart"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/stale"
+	"github.com/rezzminator/professor/pfm/internal/statusline"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/themecmd"
 	"github.com/rezzminator/professor/pfm/internal/tokens"
@@ -91,7 +92,7 @@ var internalSubcommands = []string{
 	"hook-event", "kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
 	"launcher-repair", "orchestrator-wait", "primary-get", "primary-set", "resume-unkill", "rr-dir",
 	reloadRunCommand, staleCommand, statuslineCommand, "store-guard", thenAction, "tmux-title-renudge",
-	"update-check", linkCommand,
+	"update-check", linkCommand, "statusline-source",
 }
 
 func main() {
@@ -525,7 +526,7 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		return pfmchat.HerdrPlacesEntry(stderr, paths.OSEnv{}, runtime)
 	}
 	if len(args) != 0 && args[0] == "rr-dir" {
-		return runRRDirEntry(stdin, stdout, stderr, paths.OSEnv{})
+		return hookentry.RRDirEntry(stdin, stdout, stderr, paths.OSEnv{})
 	}
 	if len(args) != 0 && args[0] == "epic-inject" {
 		return hookentry.EpicInject(stdin, stdout, stderr)
@@ -584,6 +585,9 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 	if len(args) != 0 && args[0] == "statusline" {
 		return runStatuslineWithRuntime(args[1:], stdin, stdout, stderr, runtime, paths.OSEnv{})
 	}
+	if len(args) != 0 && args[0] == "statusline-source" {
+		return statusline.SourceEntry(args[1:], stderr, runtime, paths.OSEnv{})
+	}
 	if len(args) != 0 && args[0] == "primary-set" {
 		flags := cli.NewFlagSet("internal primary-set", "usage: pfm internal primary-set <account>", stderr)
 		if code, ok := cli.ParseFlags(flags, args[1:]); !ok {
@@ -608,7 +612,7 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|hook-event|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check|link [options]",
+			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|hook-event|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|statusline-source|store-guard|then|tmux-title-renudge|update-check|link [options]",
 		)
 		return 2
 	}
@@ -666,13 +670,4 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		return 1
 	}
 	return 0
-}
-
-func runRRDirEntry(input io.Reader, stdout, stderr io.Writer, env paths.Env) int {
-	home, err := env.Home()
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal rr-dir: resolve home directory: %v\n", err)
-		home = ""
-	}
-	return hookentry.RRDir(input, stdout, stderr, home)
 }

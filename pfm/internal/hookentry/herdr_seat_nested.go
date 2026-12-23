@@ -1,7 +1,9 @@
 package hookentry
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -67,4 +69,28 @@ func herdrNestedReporter(proc gather.ProcFS, pid int, seat fleetdb.Seat, reporte
 		}
 	}
 	return false, fmt.Errorf("reporter ancestry does not reach seat %s supervisor %d", seat.SeatID, seat.SeatHostPID)
+}
+
+// herdrAncestry is pid and its ancestors, nearest first, the chain
+// gather.HerdrChatSeat looks for a chat's supervisor in. An ancestor that
+// exited ends it; one that cannot be read is an error, and so is a cycle.
+func herdrAncestry(proc gather.ProcFS, pid int) ([]int, error) {
+	var chain []int
+	seen := map[int]bool{}
+	for depth := 0; pid > 1 && depth < herdrMaxProcessDepth; depth++ {
+		if seen[pid] {
+			return nil, fmt.Errorf("ancestry cycle at %d", pid)
+		}
+		seen[pid] = true
+		chain = append(chain, pid)
+		stat, err := proc.Stat(pid)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("ancestor %d: %w", pid, err)
+		}
+		pid = stat.ParentPID
+	}
+	return chain, nil
 }

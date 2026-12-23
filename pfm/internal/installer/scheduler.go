@@ -110,6 +110,7 @@ func (launchdScheduler) wire(ctx context.Context, installer *engine, _ bool) {
 	installer.deferFailure(installer.wireLaunchAgent(ctx))
 	installer.deferFailure(installer.wireScheduleLaunchAgent(ctx))
 	installer.deferFailure(installer.wireMCPLaunchAgent(ctx))
+	installer.deferFailure(installer.wireStatuslineLaunchAgent(ctx))
 	installer.deferFailure(installer.refreshThemeFollower(ctx))
 }
 
@@ -121,7 +122,10 @@ func (launchdScheduler) unwireAgents(ctx context.Context, installer *engine) err
 	if err := installer.unwireLaunchAgent(ctx); err != nil {
 		return err
 	}
-	return installer.unwireScheduleLaunchAgent(ctx)
+	if err := installer.unwireScheduleLaunchAgent(ctx); err != nil {
+		return err
+	}
+	return installer.unwireStatuslineLaunchAgent(ctx)
 }
 
 // managerAvailable is false without asking: a launchd host has no systemd
@@ -173,11 +177,12 @@ func (systemdScheduler) wire(ctx context.Context, installer *engine, unitAssetCh
 	if installer.apply && installer.options.schedulerGateUnprobed {
 		installer.skip(nameSyncGateUnprobedNote)
 	}
+	refreshStatusline := installer.planStatuslineUnit(ctx)
 	unitChanged, err := installer.wireUnits(ctx)
 	installer.deferFailure(err)
 	reload := unitAssetChanged || unitChanged
 	if !reload && installer.apply {
-		for _, unit := range []string{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit} {
+		for _, unit := range []string{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit, statuslineUnitName} {
 			state, err := fleetUnitState(ctx, installer.options.Runner, unit)
 			if err != nil || state != unitStateActive {
 				reload = true
@@ -188,6 +193,7 @@ func (systemdScheduler) wire(ctx context.Context, installer *engine, unitAssetCh
 	if reload {
 		installer.reloadUnits(ctx)
 	}
+	installer.deferFailure(refreshStatusline(ctx))
 }
 
 // refreshMCPDaemon restarts the enabled daemon: a host build replaces the

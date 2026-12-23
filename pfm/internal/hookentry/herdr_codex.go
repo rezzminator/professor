@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	"github.com/rezzminator/professor/pfm/internal/costledger"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -344,7 +345,7 @@ func (reporter *herdrReporter) codexSubagent(ctx context.Context, payload herdrP
 	if reporter.options.engine != pfmengine.Codex || reporter.options.event.FiredByTmux() {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(250*time.Millisecond))
 	defer cancel()
 	if payload.TranscriptPath != "" {
 		header, err := codexmeta.ReadHeader(payload.TranscriptPath)

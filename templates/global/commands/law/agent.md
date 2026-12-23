@@ -39,7 +39,7 @@ The axes fix the metric before the first run: value = (facets delivered ÷ key) 
 
 Run the loop as an `/improve:iterative` lab on the agent, the axes as its metric, and load `/ultimate` for every design round; the two own the loop's mechanics. An agent adds these steps:
 
-1. Greenfield: `build`, and an `improve` whose agent two rounds could not move, start from the goal and the axes alone. The first version is the boldest design the goal admits (a lead over cheaper readers, a script holding what prose kept losing, a different split of the work), never the old prompt reworded.
+1. Greenfield: only `build`'s first version, and the version after two rounds that could not move the agent, start from the goal and the axes alone, as the boldest design the goal admits (a lead over cheaper readers, a script holding what prose kept losing, a different split of the work), never the old prompt reworded. Every other round, an `improve`'s first included, makes one change to the agent as it stands, so its result shows which change helped; a rebuilt whole is not one change. Such a round skips `/ultimate` § Greenfield, declared first, its declaration included, and the start-over in `/improve:iterative` § Round step 2; the rest of `/ultimate` governs it.
 2. Bench, fixed before any run:
    - input: the settled brief, verbatim, over a source whose facts can be checked
    - key: an independent judge (a fresh top-tier agent that designs nothing) builds a facet key from the source before any return exists; a facet later proved wrong against the source is corrected for every later judge

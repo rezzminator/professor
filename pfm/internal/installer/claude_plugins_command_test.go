@@ -64,3 +64,22 @@ func TestPluginCommandEndsAtItsDeadlineOnTheGivenTimer(t *testing.T) {
 		})
 	}
 }
+
+// TestPluginCommandDeadlineTakesTheProductBound: with no timer handed in, the
+// deadline is a product bound, so a test binary's floor raises it.
+func TestPluginCommandDeadlineTakesTheProductBound(t *testing.T) {
+	runner := &deps.FakeRunner{}
+	var got time.Time
+	runner.Handle([]string{"claude"}, func(ctx context.Context, _ deps.RunCall) (deps.RunResult, error) {
+		got, _ = ctx.Deadline()
+		return deps.RunResult{}, nil
+	})
+	floored := time.Now().Add(clock.TestFloor)
+	if err := runPluginCommandWithin(context.Background(), nil, runner,
+		[]string{"claude", "plugin", "list"}, deps.RunOptions{}, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if got.Before(floored) {
+		t.Fatalf("command deadline = %v, want %v or later (the test floor)", got, floored)
+	}
+}

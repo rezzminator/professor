@@ -59,7 +59,7 @@ internal/compose/compose.go 1269
 internal/compose/cosmos.go 541
 internal/compose/types.go 308
 internal/config/claude_prefs.go 295
-internal/config/config.go 1442
+internal/config/config.go 1455
 internal/config/runtime.go 382
 internal/costsink/otlp.go 322
 internal/costsink/sink.go 293

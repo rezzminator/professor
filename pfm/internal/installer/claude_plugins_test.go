@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -279,6 +280,11 @@ func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 		testPlugins[5].ID,
 		testPlugins[6].ID,
 	)
+	listed := map[string]string{}
+	for _, p := range testPlugins {
+		listed[p.Name] = `"./plugins/` + p.Name + `"`
+	}
+	writeReleaseMarketplace(t, home, first, checkoutVersion, listed)
 	runner := &pluginRunner{}
 	var out bytes.Buffer
 	installer := pluginEngine(home, binary, first, second, runner, &out, true)
@@ -287,17 +293,13 @@ func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 	); err != nil {
 		t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
 	}
-	for _, call := range runner.calls {
-		if call.configDir == first {
-			t.Fatalf("already-enabled account ran %v\n%s", call, out.String())
-		}
-	}
 	wantOK := "ok      claude plugin handoff-compaction@professor installed and enabled in " + first
 	if !strings.Contains(out.String(), wantOK) {
 		t.Fatalf("no ok line for the enabled account:\n%s", out.String())
 	}
-	if len(runner.calls) != 0 {
-		t.Fatalf("present plugins ran: %v", runner.calls)
+	// Every plugin is at its marketplace's version: the refresh alone runs.
+	if got, want := pluginArgvs(runner), []string{"plugin marketplace update professor"}; !slices.Equal(got, want) {
+		t.Fatalf("present plugins ran %q, want %q", got, want)
 	}
 	for _, p := range testPlugins {
 		line := "  ok      claude plugin " + p.ID + " installed and enabled in " + first + "\n"
@@ -378,6 +380,7 @@ func TestEnsureClaudePluginsInstallsTheListedPlugins(t *testing.T) {
 		"plugin install auto-effort@professor -y",
 		"plugin marketplace add typesafe-ai/skills",
 		"plugin install typesafe@typesafe-ai -y",
+		"plugin marketplace update claude-plugins-official",
 		"plugin install clangd-lsp@claude-plugins-official -y",
 		"plugin marketplace add o/r;x",
 		"plugin install odd@odd-market -y",

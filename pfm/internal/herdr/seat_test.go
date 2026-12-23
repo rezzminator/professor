@@ -95,6 +95,7 @@ func TestSeatWaitUsesCallerDeadline(t *testing.T) {
 }
 
 func TestSeatRecentReadDeadline(t *testing.T) {
+	testwait.ExactBounds(t)
 	// The wall clock the default bounds are built from sits a second past the
 	// reporter's I/O timeout: that timeout is already past for the kernel, the
 	// 21 s history bound still ahead, so the bound a read got shows in whether

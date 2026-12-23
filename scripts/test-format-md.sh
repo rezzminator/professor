@@ -218,7 +218,7 @@ printf '{"session_id":"overlap","tool_input":{"file_path":"%s"}}' "$C/docs/dev/a
 first_hook=$!
 # The formatter seam parks the first actor inside its snapshot transaction; a hook that dies before the
 # formatter ends the wait too, and one stuck before it is the wait door's hung limit.
-formatter_settled() { [[ -f "$gate/ready" ]] || ! kill -0 "$first_hook" 2>/dev/null; }
+formatter_settled() { [[ -f "$gate/ready" || -f "$gate/stalled" ]] || ! kill -0 "$first_hook" 2>/dev/null; }
 shtest_wait_until "the first hook to reach the formatter or exit" formatter_settled
 if [[ ! -f "$gate/ready" ]]; then
   if kill -0 "$first_hook" 2>/dev/null; then

@@ -1,10 +1,6 @@
 package compose
 
 import (
-	"maps"
-	"slices"
-
-	"github.com/rezzminator/professor/pfm/internal/filestat"
 	"github.com/rezzminator/professor/pfm/internal/gitroot"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
@@ -50,18 +46,6 @@ func (names projectNames) resolve(cwd string) projectRef {
 		names.resolved[cwd] = ref
 	}
 	return ref
-}
-
-// warm resolves every distinct cwd side by side, for a pass about to ask for
-// them one at a time.
-func (names projectNames) warm(cwds map[string]struct{}) {
-	distinct := slices.Collect(maps.Keys(cwds))
-	refs := make([]projectRef, len(distinct))
-	uncached := projectNames{benches: names.benches}
-	filestat.Each(len(distinct), 32, func(index int) { refs[index] = uncached.resolve(distinct[index]) })
-	for index, cwd := range distinct {
-		names.resolved[cwd] = refs[index]
-	}
 }
 
 func (names projectNames) of(cwd string) string {

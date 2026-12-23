@@ -41,11 +41,15 @@ describe('createLimit', () => {
 describe('inOrder', () => {
   it('returns results and writes rows in input order whatever order the tasks finish in', async () => {
     const written: string[] = [];
-    const results = await inOrder([30, 10, 20], (row) => row(), async (ms, rows) => {
-      await new Promise((resolve) => setTimeout(resolve, ms));
+    const ends = new Map<number, () => void>();
+    const running = inOrder([30, 10, 20], (row) => row(), async (ms, rows) => {
+      await new Promise<void>((resolve) => { ends.set(ms, resolve); });
       rows.push(() => written.push(`row ${ms}`));
       return ms;
     });
+    // The tasks end in the order 10, 20, 30, each one's turn taken before the next ends.
+    for (const ms of [10, 20, 30]) { await flush(); ends.get(ms)!(); }
+    const results = await running;
     expect({ results, written }).toEqual({ results: [30, 10, 20], written: ['row 30', 'row 10', 'row 20'] });
   });
 

@@ -234,7 +234,6 @@ func renderSwitchFull(t *testing.T, home, payload string) string {
 		Columns:  120,
 		UID:      1000,
 		Env:      map[string]string{},
-		Command:  quietRunner{},
 		Warn:     &warn,
 	})
 	if err != nil {

@@ -155,11 +155,17 @@ func TestScheduleDelivererWaitsForThreeConsecutiveComposerReads(t *testing.T) {
 
 func TestScheduleDelivererRefusesAFolderTrustDialog(t *testing.T) {
 	shortenComposerWait(t, time.Second, 5*time.Minute)
-	rig := &deliveryRig{state: "opened", captures: []string{"Yes, I trust this folder\nNo, exit\n❯ 1. Yes"}}
-	err := rig.deliver(t, testSchedule, "msg")
-	if err == nil || err.Error() != "revived chat on cc-revived is held at the folder-trust dialog; nothing typed" ||
-		len(rig.called) != 0 {
-		t.Fatalf("err=%v called=%v, want the trust-dialog refusal and nothing typed", err, rig.called)
+	for _, screen := range []string{
+		"Yes, I trust this folder\nNo, exit\n❯ 1. Yes",
+		"❯ No, exit\n  Yes, I trust this repository",
+	} {
+		rig := &deliveryRig{state: "opened", captures: []string{screen}}
+		err := rig.deliver(t, testSchedule, "msg")
+		if err == nil ||
+			err.Error() != "revived chat on cc-revived is held at the folder-trust dialog; nothing typed" ||
+			len(rig.called) != 0 {
+			t.Fatalf("err=%v called=%v, want the trust-dialog refusal and nothing typed", err, rig.called)
+		}
 	}
 }
 

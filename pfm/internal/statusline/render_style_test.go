@@ -25,7 +25,6 @@ func renderStyled(t *testing.T, payload string) (string, string) {
 		Columns:  120,
 		UID:      1000,
 		Env:      map[string]string{},
-		Command:  quietRunner{},
 	})
 	if err != nil {
 		t.Fatal(err)

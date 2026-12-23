@@ -113,7 +113,7 @@ func probeLoginPATH(parent context.Context, c clock.Clock, fallback string, runn
 	// bounded by a kernel deadline on its child (context.WithTimeout, not c): it
 	// runs where no login shell will (SHELL unset and the lookup failing), and a
 	// unit test's fake clock owns the shell probe's wait alone.
-	lookupCtx, cancelLookup := context.WithTimeout(parent, loginPATHTimeout)
+	lookupCtx, cancelLookup := context.WithTimeout(parent, clock.Bound(loginPATHTimeout))
 	shell, lookupErr := loginshell.Lookup(lookupCtx, runner, os.Getuid())
 	cancelLookup()
 	lookupNote := ""

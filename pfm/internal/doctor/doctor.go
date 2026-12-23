@@ -14,6 +14,7 @@
 // clone_leak_terms.go: the leak_terms row, the clone's private leak denylist the pre-push gate reads.
 // git_push_check.go: the git_push row, whether git can push the clone's github.com origin.
 // agent_tools.go: the agent-tool rows, each doctor.agentTools tool on the PATH a launched chat gets.
+// ignore_plugins.go: the tally every row counts on, and doctor.ignorePlugins, the plugins no row judges.
 // optional_deps.go: the deps_since_install row, an optional dependency that appeared since the last install.
 // theme_ownership.go: the theme-unowned warning, a shipped theme install left alone renders no VS Code theme.
 // herdr_keys.go: the herdr-keys row, each pfm Herdr mapping the config lacks.
@@ -98,18 +99,6 @@ func normalizeDependencies(dependencies Dependencies) Dependencies {
 	}
 	return dependencies
 }
-
-// doctorTally is the two-tier count `Run` threads through every row: warnings are advisory;
-// failures mean `pfm install --yes` missed required state or a required dependency is unavailable.
-// Only failures gate `pfm update` (internal/update/run.go), read from the summary lines;
-// warnings are reported as a delta against the pre-update baseline.
-type doctorTally struct {
-	warnings int
-	failures int
-}
-
-func (t *doctorTally) warn() { t.warnings++ }
-func (t *doctorTally) fail() { t.failures++ }
 
 // summarize prints the `doctor: failures=N` / `doctor: warnings=N` lines `pfm update` parses.
 func (t *doctorTally) summarize(stdout io.Writer) {
@@ -292,6 +281,8 @@ func Run(
 		claudeEnvDir = filepath.Join(resolved.Home, ".claude")
 	}
 	printClaudePluginSourceDoctor(stdout, runtime.Config)
+	tally.ignored = runtime.Config.Doctor.IgnorePlugins
+	printIgnoredPlugins(stdout, tally.ignored, append([]string{claudeStore}, runtime.Config.ClaudeConfigDirs()...))
 	printClaudePluginsDoctor(
 		stdout,
 		claudeStore,
@@ -339,7 +330,9 @@ func Run(
 	hookWarnings, hookFailures := installer.ReportHooks(stdout, resolved.Home, runtime.Config, claudeAbsent)
 	tally.warnings += hookWarnings
 	tally.failures += hookFailures
-	tally.failures += printTracetreeKitDoctor(ctx, stdout, resolved.Home, dependencies)
+	if !tally.ignored.has(tracerPlugin) {
+		tally.failures += printTracetreeKitDoctor(ctx, stdout, resolved.Home, dependencies)
+	}
 	tally.warnings += printHerdrShellDoctor(stdout, resolved.Home, dependencies)
 	tally.warnings += printHerdrKeysDoctor(stdout, resolved.Home, dependencies, runtime.Config.Herdr.Keys)
 	herdrWarnings, herdrFailures := printHerdrDoctor(ctx, stdout, dependencies, resolved.Home, runtime.Config)
@@ -997,7 +990,7 @@ func liveCodexSnapshot(ctx context.Context, runtime config.Runtime, manager *kil
 		return snapshot, err
 	}
 	roots := runtime.Config.CodexHomes()
-	resolver := store.NewCodexThreadResolverRoots(ctx, nil, roots, manager.CodexPaneBound(ctx))
+	resolver := store.NewCodexThreadResolverRoots(ctx, roots, manager.CodexPaneBound(ctx))
 	snapshot.Codex, err = gather.DetectCodexThreadsInRoots(
 		gather.NewProcFS(runtime.Paths.ProcRoot),
 		roots,

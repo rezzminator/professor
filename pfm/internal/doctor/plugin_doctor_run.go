@@ -128,5 +128,5 @@ func pluginDoctorContext(parent context.Context) (context.Context, context.Cance
 	if pluginDoctorTimer != nil {
 		return clock.WithTimeout(parent, pluginDoctorTimer, pluginDoctorTimeout)
 	}
-	return context.WithTimeout(parent, pluginDoctorTimeout)
+	return context.WithTimeout(parent, clock.Bound(pluginDoctorTimeout))
 }

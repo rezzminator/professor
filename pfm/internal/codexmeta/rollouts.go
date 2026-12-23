@@ -5,15 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
-	"time"
-
-	"github.com/rezzminator/professor/pfm/internal/filestat"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -178,113 +172,6 @@ func DecompressRollout(path string) (plain string, returnErr error) {
 		return "", fmt.Errorf("remove decompressed rollout's compressed file %s: %w", path, err)
 	}
 	return plain, nil
-}
-
-// Rollout is one rollout file, plain or compressed, a walk found.
-type Rollout struct {
-	Path    string
-	Size    int64
-	ModTime time.Time
-}
-
-// WalkRollouts lists every rollout file under each named subtree of codexHome,
-// subtree by subtree in the order given, each sorted by path, a compressed
-// rollout left out when its plain twin is there (PreferPlain). A
-// missing subtree holds nothing. A directory or file that cannot be read is
-// one entry of errs and the walk goes on, so the caller holds every rollout it
-// could reach and every place it failed to look; a cancelled ctx ends the walk
-// with ctx's error last. Symlinked files are skipped: a link is a second name
-// for a rollout the walk already counts.
-func WalkRollouts(ctx context.Context, codexHome string, subtrees ...string) (rollouts []Rollout, errs []error) {
-	for _, subtree := range subtrees {
-		root := filepath.Join(codexHome, subtree)
-		absolute, err := filepath.Abs(root)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("make Codex rollout root %q absolute: %w", root, err))
-			continue
-		}
-		resolved, err := filepath.EvalSymlinks(absolute)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("resolve Codex rollout root %q: %w", root, err))
-			continue
-		}
-		files, unread := filestat.Walk(ctx, resolved, filestat.AllLevels, IsRolloutName)
-		for _, missed := range unread {
-			if missed.Dir {
-				errs = append(errs, missed.Err)
-			} else {
-				errs = append(errs, fmt.Errorf("stat %q: %w", missed.Path, missed.Err))
-			}
-		}
-		found := make([]Rollout, 0, len(files))
-		for _, file := range files {
-			found = append(found, Rollout{Path: file.Path, Size: file.Size(), ModTime: file.ModTime()})
-		}
-		sort.Slice(found, func(left, right int) bool { return found[left].Path < found[right].Path })
-		listed := make(map[string]bool, len(found))
-		for _, rollout := range found {
-			listed[rollout.Path] = true
-		}
-		rollouts = append(rollouts, slices.DeleteFunc(found, func(rollout Rollout) bool {
-			return shadowed(rollout.Path, listed)
-		})...)
-		if err := ctx.Err(); err != nil {
-			return rollouts, append(errs, err)
-		}
-	}
-	return rollouts, errs
-}
-
-// rolloutStamp is the shape of the start stamp in a rollout's name, 0 any digit.
-const rolloutStamp = "0000-00-00T00-00-00-"
-
-// splitRolloutName reads Codex's rollout file name,
-// rollout-<local date>T<HH-MM-SS>-<thread id>.jsonl with .zst once compressed.
-// A thread id holds no JavaScript line terminator, the Node engine's `.`.
-func splitRolloutName(name string) (stamp, id string, ok bool) {
-	rest, prefixed := strings.CutPrefix(name, rolloutPrefix)
-	if !prefixed || len(rest) < len(rolloutStamp) {
-		return "", "", false
-	}
-	for index := range len(rolloutStamp) {
-		want, got := rolloutStamp[index], rest[index]
-		if want == '0' && (got < '0' || got > '9') || want != '0' && got != want {
-			return "", "", false
-		}
-	}
-	id, ok = strings.CutSuffix(strings.TrimSuffix(rest[len(rolloutStamp):], compressedExt), rolloutExt)
-	if !ok || id == "" || strings.ContainsAny(id, "\n\r\u2028\u2029") {
-		return "", "", false
-	}
-	return rest[:len(rolloutStamp)-1], id, true
-}
-
-// ParseRolloutName reads a rollout file's base name: the thread id, and the
-// start stamp, which Codex writes in the host's local time (loc). ok is false
-// for a name off the pattern; stamped is false when the stamp is no real
-// instant.
-func ParseRolloutName(name string, loc *time.Location) (id string, started time.Time, stamped, ok bool) {
-	stamp, id, ok := splitRolloutName(name)
-	if !ok {
-		return "", time.Time{}, false, false
-	}
-	started, err := time.ParseInLocation("2006-01-02T15-04-05", stamp, loc)
-	return id, started, err == nil, true
-}
-
-// RolloutID is the thread id a rollout's file name carries, or the name's
-// stem without its rollout- prefix when the name is off the pattern.
-func RolloutID(name string) string {
-	if _, id, ok := splitRolloutName(name); ok {
-		return id
-	}
-	if stem, ok := RolloutStem(name); ok {
-		name = stem
-	}
-	return strings.TrimPrefix(name, rolloutPrefix)
 }
 
 // Unreadable is a rollout whose header could not be read.

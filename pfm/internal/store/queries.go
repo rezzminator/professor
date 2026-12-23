@@ -180,14 +180,10 @@ func (s *Store) Transcript(
 	return s.clearName(ctx, transcript), true, nil
 }
 
-func scanTranscript(row rowScanner) (transcript Transcript, err error) {
-	err = row.Scan(transcriptFields(&transcript)...)
-	return transcript, err
-}
-
-// transcriptFields addresses transcript's fields in transcriptColumns' order.
-func transcriptFields(transcript *Transcript) []any {
-	return []any{
+func scanTranscript(row rowScanner) (Transcript, error) {
+	var transcript Transcript
+	var isBG, superseded int
+	err := row.Scan(
 		&transcript.UUID,
 		&transcript.Path,
 		&transcript.Size,
@@ -200,10 +196,13 @@ func transcriptFields(transcript *Transcript) []any {
 		&transcript.FirstPrompt,
 		&transcript.LastPrompt,
 		&transcript.PromptCount,
-		&transcript.IsBG,
+		&isBG,
 		&transcript.ContinuedIn,
-		&transcript.Superseded,
-	}
+		&superseded,
+	)
+	transcript.IsBG = isBG != 0
+	transcript.Superseded = superseded != 0
+	return transcript, err
 }
 
 // DeleteTranscript deletes a transcript by UUID.
@@ -304,28 +303,27 @@ func queryRows[T any](
 	return items, nil
 }
 
-func scanRollout(row rowScanner) (rollout Rollout, err error) {
-	err = row.Scan(rolloutFields(&rollout)...)
-	return rollout, err
-}
-
-// rolloutFields addresses rollout's fields in rolloutColumns' order.
-func rolloutFields(rollout *Rollout) []any {
-	return []any{
+func scanRollout(row rowScanner) (Rollout, error) {
+	var rollout Rollout
+	var userThread, isBG int
+	err := row.Scan(
 		&rollout.ID,
 		&rollout.Path,
 		&rollout.Size,
 		&rollout.MTimeNS,
 		&rollout.ParsedOffset,
 		&rollout.CWD,
-		&rollout.UserThread,
+		&userThread,
 		&rollout.SessionID,
 		&rollout.ParentThread,
 		&rollout.LineageRoot,
 		&rollout.FirstPrompt,
 		&rollout.PromptCount,
-		&rollout.IsBG,
-	}
+		&isBG,
+	)
+	rollout.UserThread = userThread != 0
+	rollout.IsBG = isBG != 0
+	return rollout, err
 }
 
 // DeleteRollout deletes a rollout by ID.

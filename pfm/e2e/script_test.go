@@ -188,7 +188,7 @@ func prepareScriptBinary() error {
 		return fmt.Errorf("create short binary root: %w", err)
 	}
 	binary := filepath.Join(root, "pfm")
-	flags := []string{"-ldflags", "-X main.version=test"}
+	flags := []string{"-tags", "pfmfloor", "-ldflags", "-X main.version=test"}
 	// To feed make cover, run the e2e suite with GOCOVERDIR=$COVER_DIR/e2e.
 	if os.Getenv("GOCOVERDIR") != "" {
 		flags = append(flags, "-cover", "-covermode=atomic")

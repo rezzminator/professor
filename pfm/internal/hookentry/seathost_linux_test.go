@@ -34,7 +34,7 @@ type seatFixtureReport struct {
 	Devices                           [3]uint64
 }
 
-func waitSeatFixture(t *testing.T, done <-chan error, ready func() bool) {
+func waitSeatFixture(t *testing.T, done <-chan error, output fmt.Stringer, ready func() bool) {
 	t.Helper()
 	var exited error
 	var gone bool
@@ -48,7 +48,7 @@ func waitSeatFixture(t *testing.T, done <-chan error, ready func() bool) {
 		return ready(), "the supervisor has not made the transition"
 	})
 	if gone {
-		t.Fatalf("supervisor exited before expected transition: %v", exited)
+		t.Fatalf("supervisor exited before expected transition: %v; output=%s", exited, output)
 	}
 }
 

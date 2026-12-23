@@ -49,8 +49,6 @@ func TestClaudeStatuslineInputRendersThroughPfmsOwnDecoder(t *testing.T) {
 		UID:          1000,
 		Engine:       pfmengine.Claude,
 		Env:          map[string]string{},
-		Command:      quietCommands{},
-		Spawn:        func(statusline.RefreshKind) error { return nil },
 	})
 	if err != nil {
 		t.Fatalf("pfm's statusline decoder refused the mock's input: %v\n%s", err, raw)

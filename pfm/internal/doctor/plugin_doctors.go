@@ -84,7 +84,7 @@ func printPluginDoctors(
 	host pluginDoctorHost,
 	tally *doctorTally,
 ) {
-	doctors, err := listPluginDoctors(dirs, host.clock.Now())
+	doctors, err := listPluginDoctors(dirs, tally.ignored, host.clock.Now())
 	if err != nil {
 		tally.fail()
 		fmt.Fprintf(stdout, "doctor: plugin_doctors could not list the plugins to check: %s — repair the file named, "+
@@ -111,14 +111,14 @@ func printPluginDoctors(
 // the enabledPlugins of a dir's settings.json with an entry in its
 // plugins/installed_plugins.json, one per root by physical path (dirs sharing
 // one plugins dir run each root once, with the first dir's settings), sorted
-// by name then root. The root is the folder Claude Code loads the plugin from:
+// by name then root; an ignored plugin is not looked up. The root is the folder Claude Code loads the plugin from:
 // a directory marketplace's folder for it (a checkout host's copy), else the
 // user-scope entry's installPath, whose cache dir a same-version update never
 // refreshes; a project or local entry's copy is another project's, which this
 // dir never loads. A root several entries share takes the latest window of
 // them all. A record that cannot be read is an error beside the doctors of
 // every dir that could.
-func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
+func listPluginDoctors(dirs []string, ignored ignoredPlugins, now time.Time) ([]pluginDoctor, error) {
 	var doctors []pluginDoctor
 	var failed error
 	rootIndex := map[string]int{}
@@ -145,7 +145,7 @@ func listPluginDoctors(dirs []string, now time.Time) ([]pluginDoctor, error) {
 		}
 		for _, id := range enabled {
 			name, marketplace, _ := strings.Cut(id, "@")
-			if marketplace != pfmconfig.ProfessorMarketplace {
+			if marketplace != pfmconfig.ProfessorMarketplace || ignored.has(name) {
 				continue
 			}
 			folder, err := claudeplugin.DirectoryRoot(known[marketplace], name)

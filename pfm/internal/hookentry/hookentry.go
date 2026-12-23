@@ -12,6 +12,8 @@
 // herdr_seat_nested.go judges a hook whose engine is not its native seat's: one nested in the seat's engine reports nothing.
 // herdr_settle_process.go is the detached settle process: the mode a hook hands it and its
 // bounded, backing-off retry of a Herdr state the host's load left undelivered.
+// herdr_settle_seat.go carries a native seat's event a slow Herdr kept from its pane to a settle process
+// that proves the seat again, and keeps a stall out of the reporter errors.
 // herdr_state_clock.go gives a Herdr reporter its clock and the deadline context its hook runs under.
 // herdr_reload_rule.go keeps Herdr's Claude override carrying pfm's plugin-reload rule on Claude's SessionStart.
 // herdr_watch_scan.go reads a watch's transcript for Claude's interrupt entry, waiting for one not yet created.

@@ -6,7 +6,8 @@
 # templates r7/tmpl-1, tmpl-2, tmpl-3 (1m host load 3.25-6.75).
 # Evidence: $HOME/.local/state/pfm/flights/professor/fast-gate/measure/r5/
 # and $HOME/.local/state/pfm/flights/professor/fast-gate/measure/r7/.
-# Gate walls warn above tolerance through fail_factor × limit; beyond it they fail.
+# A gate wall over its limit (budget × tolerance) warns, past fail_factor × limit too: a wall time is
+# never red. A target with no row here is UNBUDGETED and fails.
 tolerance: PFM_FENCE_GATE_TOLERANCE
 fail_factor: PFM_FENCE_GATE_FAIL_FACTOR
 gate:

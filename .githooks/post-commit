@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# post-commit — starts the private overlay sync (.githooks/private-overlay); never delays or fails a commit.
+"$(dirname "$0")/private-overlay" sync --install || true

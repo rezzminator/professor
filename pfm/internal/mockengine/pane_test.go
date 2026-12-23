@@ -137,8 +137,18 @@ func TestPaneClaudeTrustDialog(t *testing.T) {
 		key      string
 		wantExit int
 		boots    bool
+		// gitRepo starts the pane in a git repository, whose dialog is the newer one.
+		gitRepo bool
+		// down moves the cursor to the confirm row, seen there, before key.
+		down bool
 	}{
 		{name: "1 trusts the folder", key: "1", boots: true},
+		{name: "a repository: Down and Enter trust it", key: "\r", down: true, boots: true, gitRepo: true},
+		{name: "a repository: Enter takes the default No, exit", key: "\r", wantExit: 1, gitRepo: true},
+		{name: "a repository: Escape cancels", key: "\x1b", wantExit: 1, gitRepo: true},
+		{name: "a repository: Escape cancels on the confirm row", key: "\x1b", down: true, wantExit: 1, gitRepo: true},
+		{name: "a repository: 1 answers nothing", key: "1\r", wantExit: 1, gitRepo: true},
+		{name: "a repository: 2 answers nothing", key: "2\x1b[B\r", boots: true, gitRepo: true},
 		{name: "Enter takes the default No, exit", key: "\r", wantExit: 1},
 		{name: "Escape cancels", key: "\x1b", wantExit: 1},
 		{name: "2 is No, exit", key: "2", wantExit: 1},
@@ -152,6 +162,13 @@ func TestPaneClaudeTrustDialog(t *testing.T) {
 				t.Fatal(err)
 			}
 			wire["trust_dialog"] = true
+			row := "Yes, I trust this folder"
+			if test.gitRepo {
+				row = "Yes, I trust this repository"
+				if err := os.Mkdir(filepath.Join(fix.work, ".git"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			content, err := json.Marshal(wire)
 			if err != nil {
 				t.Fatal(err)
@@ -161,8 +178,15 @@ func TestPaneClaudeTrustDialog(t *testing.T) {
 			}
 			session := fix.startTUI("claude", claudeArgs("--session-id", fixtureSession), nil)
 			session.waitFrame("folder-trust dialog", func(frame string) bool {
-				return pfmengine.ClaudeTrustDialog(frame) && strings.Contains(frame, fix.work)
+				return pfmengine.ClaudeTrustDialog(frame) && strings.Contains(frame, fix.work) &&
+					strings.Contains(frame, row)
 			})
+			if test.down {
+				session.typeRaw("\x1b[B")
+				session.waitFrame("the cursor on the confirm row", func(frame string) bool {
+					return strings.Contains(frame, "❯ "+row)
+				})
+			}
 			session.typeRaw(test.key)
 			if test.boots {
 				session.waitFrame("composer after trusting", func(frame string) bool {

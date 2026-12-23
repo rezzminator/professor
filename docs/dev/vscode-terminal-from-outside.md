@@ -1,6 +1,6 @@
 # Opening a VS Code terminal from outside VS Code
 
-Status: research, not built. Question: can `pfm` (an external process) make a running VS Code window open a NEW integrated terminal and run a command in it — e.g. `pfm chat attach <name>`? Full trail with sources: `.professor/RR/vscode-open-terminal-run-command-externally-2026-09-11.md`.
+Status: research, not built. Question: can `pfm` (an external process) make a running VS Code window open a NEW integrated terminal and run a command in it — e.g. `pfm chat attach <name>`?
 
 ## Answer
 

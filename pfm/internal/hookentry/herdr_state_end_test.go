@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestHerdrStateEndAfterTmuxServerGone(t *testing.T) {
@@ -32,7 +33,7 @@ func TestHerdrStateEndAfterTmuxServerGone(t *testing.T) {
 				},
 				listPanes: listTmuxPanesForHerdr,
 				now:       time.Now,
-				clock:     clock.NewFake(time.Now()),
+				clock:     clock.NewFake(time.Now().Add(testwait.HungLimit)),
 				logError:  func(_ string, _ time.Time, message string) error { logged = append(logged, message); return nil },
 			}
 			rc := reportToHerdr([]string{event}, strings.NewReader(`{"session_id":"s1"}`), &stderr, deps)

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/place"
@@ -30,7 +31,7 @@ func herdrSpace(ctx context.Context, home string, stderr io.Writer) string {
 	if home == "" || place.Clean(cwd) != place.Clean(home) {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, herdr.ReportDeadline)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(herdr.ReportDeadline))
 	defer cancel()
 	label, err := herdr.PaneWorkspaceLabel(ctx, caller.HerdrSocket, caller.HerdrPane)
 	if err != nil {

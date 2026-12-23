@@ -8,6 +8,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // Each agent tool is looked up on the chat's launch PATH, a login folder
@@ -50,6 +51,7 @@ func TestCheckAgentToolsReportsEachToolOnTheLaunchPATH(t *testing.T) {
 	header := "doctor: agent-tools checked on a chat's launch PATH (2 folders, 1 from the login shell)\n"
 	for _, test := range []struct {
 		name    string
+		hangs   bool // the case is about the probe's bound, so it reads that bound as written
 		tools   []config.AgentTool
 		script  []func(*deps.FakeRunner)
 		goos    string
@@ -112,6 +114,7 @@ func TestCheckAgentToolsReportsEachToolOnTheLaunchPATH(t *testing.T) {
 		},
 		{
 			name:  "its probe outlives its bound",
+			hangs: true,
 			tools: []config.AgentTool{python},
 			script: []func(*deps.FakeRunner){pythonVersion("3.12.1"), func(runner *deps.FakeRunner) {
 				runner.Handle([]string{login + "/python3", "-I", "-c", "import yaml"},
@@ -151,6 +154,9 @@ func TestCheckAgentToolsReportsEachToolOnTheLaunchPATH(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			if test.hangs {
+				testwait.ExactBounds(t)
+			}
 			agentToolProbeTimeout = 50 * time.Millisecond
 			t.Cleanup(func() { agentToolProbeTimeout = deps.ProbeTimeout })
 			runner := &deps.FakeRunner{}

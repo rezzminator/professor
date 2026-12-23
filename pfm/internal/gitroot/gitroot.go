@@ -1,10 +1,13 @@
 // Package gitroot resolves the repository a directory belongs to by reading
-// .git files only: a subdirectory or a linked worktree maps to its main
-// checkout. It never runs the git binary, and an unreadable file is a
-// fallback to the next rule, never an error.
+// .git files only and never runs the git binary. RepoRoot, Project and
+// MainCheckout map a subdirectory or a linked worktree to its main checkout,
+// an unreadable file being a fallback to the next rule, never an error;
+// Checkout names the checkout itself and reports what it could not read.
 package gitroot
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +48,34 @@ func RepoRoot(dir string) string {
 		parent := filepath.Dir(current)
 		if parent == current {
 			return dir
+		}
+		current = parent
+	}
+}
+
+// Checkout is the top of the checkout holding dir, a linked worktree's or a
+// submodule's own, symlinks resolved; "" outside any repository. A .git
+// directory without a HEAD is no repository, as git reads it.
+func Checkout(dir string) (string, error) {
+	current, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	for {
+		dotGit := filepath.Join(current, ".git")
+		info, err := os.Stat(dotGit)
+		if err == nil && info.IsDir() {
+			_, err = os.Lstat(filepath.Join(dotGit, "HEAD"))
+		}
+		if err == nil {
+			return current, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", nil
 		}
 		current = parent
 	}

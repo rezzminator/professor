@@ -22,7 +22,7 @@ Decisions live in this file. A change lands here first, then in the code, then i
 
 The user's law: "Rules must be pcm protected everywhere, like .claude/* and CLAUDE.md. Only pcm can touch them." Their decision: "Make it a block hook".
 
-A live test proved prose is not enough. A fresh chat in a plugin checkout edited its `CLAUDE.md` with `sed -i` through Bash and ignored both the `CLAUDE.md` routing line and a path-scoped rule; a path-scoped rule never loads on a Bash write.
+A live test proved prose is not enough. A fresh chat in a plugin checkout edited its `CLAUDE.md` with `sed -i` through Bash and ignored both the `CLAUDE.md` routing line and a path-scoped rule; a Bash write almost never loads a path-scoped rule.
 
 An earlier guard (`pcm-guard.sh`, renamed `pfm-guard.sh`, shipped from v0.40.0 to v0.66.0, with its `guard-stamp.sh`) opened its gate with session marker files. It paid for that state in marker-theft fixes, sandboxed stamps that failed silently, and deny/re-stamp loops (`releases/v0.43.0.md`, `v0.44.0.md`, `v0.48.0.md`). This guard keeps no state: it exempts by the hook payload's exact `agent_type`, as git-guard exempts `gitter`.
 

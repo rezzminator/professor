@@ -8,7 +8,7 @@ import (
 )
 
 func TestDefaultCandidatesListEveryEligibleChatAndCountsStayHonest(t *testing.T) {
-	database := openTestStore(t)
+	database := openTestStore(t, WithRowCache())
 	defer func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close database: %v", err)
@@ -188,7 +188,7 @@ func descendingIDs(prefix string, from, to int) []string {
 // the root nor the newest file, so a fix that only special-cases those two
 // would still miss it.
 func TestDefaultRolloutsKilledOnAnyLineageMember(t *testing.T) {
-	database := openTestStore(t)
+	database := openTestStore(t, WithRowCache())
 	defer func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close database: %v", err)

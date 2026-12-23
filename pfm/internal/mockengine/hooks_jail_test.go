@@ -456,7 +456,7 @@ func TestClaudeSettingsPathStatusPrecedenceMatchersAndDedup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (statusLineSetting{command: mark("status-inline"), refresh: 2 * time.Second}); status != want {
+	if want := (statusLineSetting{command: mark("status-inline"), refresh: 5 * time.Second}); status != want {
 		t.Fatalf("status=%+v want %+v", status, want)
 	}
 	for _, tool := range []string{"Bash", "Write"} {

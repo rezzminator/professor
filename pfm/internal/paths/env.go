@@ -6,6 +6,10 @@ import (
 	"strings"
 )
 
+// EnvTestBoundFloor lowers the bound floor of a pfm built `-tags=pfmfloor`, for one command of a suite
+// whose subject is a product time limit; internal/clock reads it, and no released pfm does.
+const EnvTestBoundFloor = "PFM_TEST_BOUND_FLOOR"
+
 // Env abstracts a host's environment and identity reads — os.Getenv/
 // LookupEnv/UserHomeDir/user.Current/os.Hostname — the seam every PFM_*
 // override and host probe crosses instead of calling the os package

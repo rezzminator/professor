@@ -453,6 +453,7 @@ func TestLimitsSamplerKeepsCodexAuthAndPayloadFailuresVisible(t *testing.T) {
 }
 
 func TestDefaultCodexClientUsesTwentySecondTimeout(t *testing.T) {
+	testwait.ExactBounds(t)
 	sampler := NewLimitsSampler(nil)
 	if got := sampler.codexClient().Timeout; got != 20*time.Second {
 		t.Fatalf("Codex client timeout=%s, want 20s", got)
@@ -1449,12 +1450,6 @@ func TestLimitsSamplerRendersTheFableWindowFromAStatuslineSnapshot(t *testing.T)
 	}
 }
 
-type quietStatuslineCommand struct{}
-
-func (quietStatuslineCommand) Output(context.Context, string, ...string) ([]byte, error) {
-	return nil, nil
-}
-
 func TestLimitsSamplerReadsFableWrittenByStatuslineRender(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv(paths.EnvHome, home)
@@ -1477,7 +1472,6 @@ func TestLimitsSamplerReadsFableWrittenByStatuslineRender(t *testing.T) {
 		AccountDirs:   map[string]int{configDir: 2},
 		AccountEmojis: map[int]string{2: "🥈"},
 		Env:           map[string]string{},
-		Command:       quietStatuslineCommand{},
 	}
 	fableReset := now.Add(5 * 24 * time.Hour)
 	input := []byte(

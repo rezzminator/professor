@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# private-overlay — keeps a maintainer's private files in step with every commit, merge and push.
+# They live in a second repository named {origin}-private, whose files sit in this checkout and
+# which only its collaborators can read. Anyone else gets nothing: no file, no prompt, no error.
+#   private-overlay sync [--install]   start a sync in the background; --install sets the overlay up
+#                                      first on a clone that lacks it, when this user can read it
+#   private-overlay check SHA...       fail when a commit about to be pushed carries a private file
+set -euo pipefail
+
+# git exports GIT_DIR, GIT_INDEX_FILE and more to a hook: left set, they aim the overlay at this repository's index.
+while IFS= read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
+common="$(git rev-parse --path-format=absolute --git-common-dir)"
+root="$(dirname "$common")"
+overlay="$common/private.git"
+script="$root/.private/sync.sh"
+log="$common/private-overlay.log"
+failed="$common/private-overlay.failed"
+no_access="$common/private-overlay.no-access"
+# No credential prompt may ever reach whoever is committing.
+export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"
+
+install_overlay() {
+  local origin url
+  origin="$(git -C "$root" remote get-url origin 2>/dev/null)" || return 1
+  url="${origin%/}"; url="${url%.git}-private.git"
+  # Asked at most once a day where the answer was no.
+  [ -z "$(find "$no_access" -mtime -1 2>/dev/null)" ] || return 1
+  if ! git ls-remote --exit-code "$url" refs/heads/main >/dev/null 2>&1; then : > "$no_access"; return 1; fi
+  rm -f "$no_access"
+  rm -rf "$overlay.new"
+  git clone -q --bare "$url" "$overlay.new"
+  git --git-dir="$overlay.new" --work-tree="$root" checkout -q main -- .private
+  mv "$overlay.new" "$overlay"
+  "$script" init
+}
+
+case "${1:-}" in
+  sync)
+    if [ -s "$failed" ]; then
+      echo "private-overlay: the last private sync failed: $(grep -m1 -E 'sync.sh:|fatal:|error:' "$failed" || tail -1 "$failed") (log: $log)" >&2
+    fi
+    if [ ! -d "$overlay" ] && [ "${2:-}" != --install ]; then exit 0; fi
+    trap '' HUP
+    "$0" run </dev/null >/dev/null 2>&1 &
+    ;;
+  run)
+    if [ ! -d "$overlay" ]; then
+      install_overlay > "$log" 2>&1 || { [ -e "$no_access" ] || cp "$log" "$failed"; exit 0; }
+    fi
+    if "$script" sync > "$log" 2>&1; then rm -f "$failed"; else cp "$log" "$failed"; fi
+    ;;
+  check)
+    shift
+    [ -d "$overlay" ] || exit 0
+    [ -f "$script" ] || { echo "private-overlay: $script is missing, so this push cannot be checked for private files; put it back with: git --git-dir=$overlay --work-tree=$root checkout main -- .private" >&2; exit 1; }
+    rc=0; "$script" leaks "$@" || rc=$?
+    [ "$rc" -ne 2 ] || { echo "private-overlay: $script is too old to check a push; run it with sync" >&2; rc=0; }
+    exit "$rc"
+    ;;
+  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

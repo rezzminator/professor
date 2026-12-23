@@ -136,12 +136,12 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
   const fire = (name: string, e: unknown, next: Hook) => hooks.get(name)!($, e, next);
   // called: the failed hook had called next() before it failed.
   const caught = (name: string, e: unknown, next: Hook, called = false, kind: 'throw' | 'timeout' = 'throw', message = 'forced hook failure') => catches.get(name)!($, e, Object.assign(next, { error: { kind, message, budget: 100 }, called }));
-  // Fires a hook whose signal aborts as soon as it waits; `settled` turns true once its promise settles.
+  // Fires a hook whose signal aborts as soon as it waits; `done` resolves once its promise settles.
   const aborting = (name: string, e: unknown, answer: unknown) => {
     const stop = new AbortController();
-    const seen: { settled: boolean; passed?: unknown; result?: unknown } = { settled: false };
+    const seen: { done: Promise<unknown>; passed?: unknown; result?: unknown } = { done: Promise.resolve() };
     const next = Object.assign(async (arg: unknown) => { seen.passed = arg; return answer; }, { signal: stop.signal });
-    void Promise.resolve(fire(name, e, next)).then((result) => { seen.result = result; }, (error) => { seen.result = error; }).finally(() => { seen.settled = true; });
+    seen.done = Promise.resolve(fire(name, e, next)).then((result) => { seen.result = result; }, (error) => { seen.result = error; });
     stop.abort();
     return seen;
   };
@@ -366,7 +366,7 @@ describe('a session', () => {
     await eng.startAgent('a1', 'planner');
     await eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: [] }, async () => ({ messages: [] }));
     const seen = eng.aborting('classic.SessionStart', { source: 'compact' }, {});
-    await vi.waitFor(() => { expect(seen.settled).toBe(true); }, { timeout: 1000 });
+    await seen.done;
     release();
     const paired = await eng.compact(undefined, 'install');
     expect(paired.started).toContain('MAIN-ONLY');
@@ -597,7 +597,7 @@ describe('failing open', () => {
     if (started) await eng.startMain();
     const before = [...eng.screen];
     const seen = eng.aborting(name, e, answer);
-    await vi.waitFor(() => { expect(seen.settled).toBe(true); }, { timeout: 1000 });
+    await seen.done;
     expect(seen.passed).toEqual(e);
     expect(seen.result).toEqual(answer);
     expect(eng.screen).toEqual(before);

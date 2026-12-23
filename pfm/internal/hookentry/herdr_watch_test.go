@@ -93,7 +93,7 @@ func newWatchRig(t *testing.T) *watchRig {
 	t.Helper()
 	rig := &watchRig{chatRig: newChatRig(t), transcript: filepath.Join(t.TempDir(), "s1.jsonl")}
 	rig.clock = watchRigClock
-	rig.fake = clock.NewFake(time.Now())
+	rig.fake = clock.NewFake(time.Now().Add(testwait.HungLimit))
 	testwait.ProcessClock(t, rig.fake)
 	// The reporters' lock retries and deadlines sit on the jail's own clock (newHerdrJail): the
 	// watch's poll clock is advanced while a report is still on the wire.

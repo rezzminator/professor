@@ -47,7 +47,8 @@ func printRetiredClaudePluginsDoctor(
 		}
 	}
 	printClaudePluginGaps(stdout, gaps, tally, func(installer.ClaudePluginGap) bool { return false })
-	renameGaps, err := installer.PluginRenameGaps(home, build.SourceRepo, configPath, dirs, lists.ClaudePlugins)
+	renameGaps, err := installer.PluginRenameGaps(home, build.SourceRepo, configPath, dirs, lists.ClaudePlugins,
+		tally.ignored...)
 	if err != nil {
 		tally.fail()
 		fmt.Fprintf(stdout, "doctor: claude_plugins could not look for renamed plugins' traces: %v\n", err)

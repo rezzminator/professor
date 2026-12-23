@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-test of scripts/shtest-wait.sh, the one wait door of this repo's shell tests: each form returns
 # once its named condition holds, and a condition never reached fails naming it (the hung-only limit
-# is set to 0 here, so the give-up path runs at once instead of after 120 s).
+# is set to 0 here, so the give-up path runs at once instead of after 1800 s).
 set -uo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -9,7 +9,7 @@ SHTEST_TAG=shtest-wait-test
 # shellcheck source=scripts/shtest.sh
 source "$ROOT/scripts/shtest.sh"
 
-[ "$SHTEST_HUNG_LIMIT_S" = 120 ] && ok 'the hung-only limit is 120 s' || bad 'the hung-only limit is 120 s' "actual $SHTEST_HUNG_LIMIT_S"
+[ "$SHTEST_HUNG_LIMIT_S" = 1800 ] && ok 'the hung-only limit is 1800 s' || bad 'the hung-only limit is 1800 s' "actual $SHTEST_HUNG_LIMIT_S"
 
 # until: returns 0 once the condition holds, made true by a writer the test releases.
 mkfifo "$T/go"

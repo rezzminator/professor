@@ -12,14 +12,13 @@ import (
 // state generation first.
 func loadIndexedCodexThreads(
 	ctx context.Context,
-	database *store.Store,
 	codexHome string,
 ) ([]store.CodexThread, error) {
 	files, err := store.CodexStateFiles(codexHome)
 	if err != nil {
 		return nil, err
 	}
-	threads, err := store.ReadCodexThreads(ctx, database, files)
+	threads, err := store.ReadCodexThreads(ctx, files)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +34,7 @@ func reconcileCodexState(
 	threads []store.CodexThread,
 	codexHome string,
 	updates []store.Rollout,
-	existing map[string]*store.Rollout,
+	existing map[string]store.Rollout,
 	presentIDs map[string]struct{},
 	counters *Counters,
 ) []store.Rollout {
@@ -57,8 +56,8 @@ func reconcileCodexState(
 			continue
 		}
 		if row, found := existing[thread.ID]; found {
-			adjusted := applyCodexThread(*row, *thread)
-			if adjusted != *row {
+			adjusted := applyCodexThread(row, *thread)
+			if adjusted != row {
 				positionByID[thread.ID] = len(updates)
 				updates = append(updates, adjusted)
 			}

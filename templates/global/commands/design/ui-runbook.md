@@ -141,7 +141,7 @@ Binds every agent editing UI in <surfaces>; tests, the token homes themselves, <
 4. Existing literals: <lint rule> fails each it detects; one it misses moves to a token when an edit changes its line.
 ```
 
-Item 4 without a lint rule reads: "Existing literals move to a token when an edit changes their line." The lint rule itself is a gate for `/design:codebase`.
+Item 4 without a lint rule reads: "Existing literals move to a token when an edit changes their line." The lint rule itself is a gate for `/design:codebase`; its failure message and the rule's pointer line follow `/law:rules` § Placing a rule from a design.
 
 ## Questions
 
@@ -160,7 +160,7 @@ Each question carries what the code shows (files, carriers, counts), the options
 Run on the draft before returning, each printing the three-state line of `/design:codebase` § Protocol (`CHECK <id> PASS|FAIL|ERROR <detail>`):
 
 - `tokens`: every token name a reference cites exists in its home — FAIL lists the missing; ERROR when no token was parsed from a home.
-- `globs`: every `paths:` glob matches a tracked file (`git ls-files -- ':(glob)<glob>'`, whose glob magic lets `**` span directories) — FAIL lists the empty ones; greenfield lists them as planned instead.
+- `globs`: as `/law:rules` § Placing a rule from a design defines it.
 - `contrast`: every pair of step 3 meets its floor — FAIL lists pair, theme and ratio; ERROR when no pair was parsed.
 - `links`: every relative link in the draft resolves.
 - `size`: `SKILL.md` within 500 lines; every reference over 100 lines opens with a contents list.
@@ -171,7 +171,7 @@ Run on the draft before returning, each printing the three-state line of `/desig
 The draft tree goes to `/tmp/{project}/ui-runbook/`, `{project}` the target repository's directory name minus any leading dot: `skills/ui-design-runbook/SKILL.md`, `skills/ui-design-runbook/references/*.md`, `rules/ui-tokens.md`. Nothing in the project is edited. The reply, in order:
 
 1. The draft path.
-2. The install list: `skills/ui-design-runbook/` → `<repo>/.claude/skills/ui-design-runbook/`, `rules/ui-tokens.md` → `<repo>/.claude/rules/ui-tokens.md`.
+2. The install list: `skills/ui-design-runbook/` → `<repo>/.claude/skills/ui-design-runbook/`, `rules/ui-tokens.md` → `<repo>/.claude/rules/ui-tokens.md`, its pointer line → the orientation file.
 3. The questions, numbered.
 4. The measurements: literal counts per surface with the top files, contrast failures, each `UNMEASURED` item.
 5. The check lines.

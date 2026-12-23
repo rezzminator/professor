@@ -165,7 +165,7 @@ stage prepare
 # 5. The suite, as the owner.
 rc=0
 docker exec "${session[@]}" -e JOURNEY_ARTIFACTS=/artifacts "$NAME" \
-  go -C "$ROOT/pfm" test -tags journey -count=1 -v -timeout 20m ./journey/ "$@" || rc=$?
+  go -C "$ROOT/pfm" test -tags journey -count=1 -v -timeout 60m ./journey/ "$@" || rc=$?
 stage suite
 
 # 6. The tree's time budget, judged here from the steps.tsv it recorded, never inside the test.

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -505,7 +506,7 @@ func (judge *pcmGuardJudge) trusts(abs string) bool {
 // engineGuardCommitted reports a file git tracks whose content on disk is
 // HEAD's. Any failure (no repo, untracked, git missing) is untrusted.
 func engineGuardCommitted(abs string, git deps.Runner) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), engineGuardGitTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(engineGuardGitTimeout))
 	defer cancel()
 	run := obs.Runner(git)
 	dir, base := filepath.Dir(abs), filepath.Base(abs)

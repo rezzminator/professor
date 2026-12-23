@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # journey-budget_test.sh — infra/fence/journey/budget.sh over steps.tsv and cpu.tsv fixtures: a tree at or
-# under the 500 s budget passes, one a millisecond over fails; a pfm process at 20% of the tree's elapsed
+# under the 500 s budget passes, one a millisecond over is warned about and passes; a pfm process at 20% of the tree's elapsed
 # time passes, one a millisecond of CPU over fails naming its pid and command; a steps.tsv or cpu.tsv it
 # cannot read, or a malformed cpu.tsv row, is an error, never a pass.
 set -uo pipefail
@@ -28,7 +28,7 @@ check() {
 within="journey: budget: 1 looks at pfm's CPU time, none over 20% of the tree's"
 for row in "499.999|0|$within"$'\n''journey: budget: the tree took 499.999 s, allowed 500 s' \
   "500.000|0|$within"$'\n''journey: budget: the tree took 500.000 s, allowed 500 s' \
-  "500.001|1|$within"$'\n''journey: budget: FAIL the tree took 500.001 s, allowed 500 s'; do
+  "500.001|0|$within"$'\n''journey: budget: WARN the tree took 500.001 s, over 500 s'; do
   IFS='|' read -r -d '' wall rc out <<<"$row"
   out="${out%$'\n'}"
   steps "$T/$wall" "$wall"

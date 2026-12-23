@@ -18,9 +18,9 @@ import (
 	pfmpaths "github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// schedulerRowWarnings reports how many warnings doctor's service-manager row
-// contributes on THIS host. The jail's scheduler fixture answers every probe
-// but never enables the pfm-mcp unit, so the row warns wherever a user
+// schedulerRowWarnings reports how many warnings doctor's service-manager rows
+// contribute on THIS host. The jail's scheduler fixture answers every probe
+// but never enables a unit, so a row warns wherever a user
 // service manager answers at all (Linux systemd here) and stays silent where
 // the manager is absent or reports the unit healthy — printServiceManagerDoctor
 // renders those states apart, and only two of them are warnings.
@@ -31,11 +31,14 @@ import (
 // warning still has to be zero: the count remains the check that a new
 // unexpected doctor warning cannot slip through the fresh-install e2e.
 func schedulerRowWarnings(output string) int {
-	if strings.Contains(output, "doctor: service-manager=") &&
-		(strings.Contains(output, "could_not_ask") || strings.Contains(output, "— start with: ")) {
-		return 1
+	count := 0
+	for _, line := range strings.Split(output, "\n") {
+		if (strings.HasPrefix(line, "doctor: service-manager=") || strings.HasPrefix(line, "doctor: schedules ")) &&
+			(strings.Contains(line, "could_not_ask") || strings.Contains(line, "— start with: ")) {
+			count++
+		}
 	}
-	return 0
+	return count
 }
 
 // diskRowWarnings counts the disk-floor warnings: the e2e home and config dirs
@@ -236,7 +239,7 @@ func (h *e2eHarness) assertInstalled(home string) {
 	if runtime.GOOS == "linux" {
 		for _, relative := range []string{
 			"systemd/pfm-name-sync.path", "systemd/pfm-name-sync.service", "systemd/pfm-name-sync.timer",
-			"systemd/pfm-schedule.service", "systemd/pfm-schedule.timer",
+			"systemd/pfm-schedule.service", "systemd/pfm-schedule.timer", "systemd/pfm-statusline.service",
 		} {
 			if _, err := os.Stat(filepath.Join(managed, relative)); err != nil {
 				h.t.Fatalf(

@@ -13,16 +13,16 @@ import (
 // already-written tail later would make it look like a new prompt and unhide
 // the chat. Missing/unreadable files must leave retirement pending for retry.
 func RefreshCodexLineage(ctx context.Context, database *store.Store, id string) error {
+	full, _, err := codexParser.state(ctx, database)
+	if err != nil {
+		return fmt.Errorf("read Codex clear parser generation: %w", err)
+	}
 	family, err := database.RolloutLineage(ctx, id)
 	if err != nil {
 		return fmt.Errorf("read Codex clear lineage %q: %w", id, err)
 	}
 	if len(family) == 0 {
 		return fmt.Errorf("clear lineage for Codex %q is not indexed yet", id)
-	}
-	full, _, err := codexParser.state(ctx, database)
-	if err != nil {
-		return fmt.Errorf("read Codex clear parser generation: %w", err)
 	}
 	updates := make([]store.Rollout, 0, len(family))
 	for i := range family {

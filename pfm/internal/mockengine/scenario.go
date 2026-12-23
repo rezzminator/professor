@@ -93,7 +93,8 @@ type Scenario struct {
 	// TrustDialog holds a Claude pane at Claude Code's folder-trust dialog
 	// before its composer, as a real one boots in a folder its account has not
 	// trusted: 1 trusts the folder and boots on; Enter, Escape or 2 — "No,
-	// exit" is the default row — ends the engine.
+	// exit" is the default row — ends the engine. Under a .git it draws the
+	// repository wording, where Down then Enter trusts.
 	TrustDialog bool `json:"trust_dialog,omitempty"`
 	// LaunchCrash ends a Claude pane at launch: the line printed, exit 1,
 	// before any hook, record or prompt is read.

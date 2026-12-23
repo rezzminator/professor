@@ -2,6 +2,7 @@ package obs
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -77,24 +78,39 @@ func TestHookDecisionFromExitCodeAndPermissionShape(t *testing.T) {
 	}
 }
 
-func TestHookNativeHangupIsInterruptedNotFailure(t *testing.T) {
-	for _, name := range []string{"seat-host", "claude-launch", "launch", "then"} {
-		t.Run(name, func(t *testing.T) {
+// TestHookPlannedExitIsNoFailure: a hangup of a native lifetime owner and the
+// source daemon's handover to its successor are INFO; the same exit codes from
+// another hook, and the daemon's own failure, stay errors.
+func TestHookPlannedExitIsNoFailure(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		exit     int
+		decision string
+		level    slog.Level
+	}{
+		{"seat-host", 129, "interrupted", slog.LevelInfo},
+		{"claude-launch", 129, "interrupted", slog.LevelInfo},
+		{"launch", 129, "interrupted", slog.LevelInfo},
+		{"then", 129, "error", slog.LevelError},
+		{"statusline-source", 75, "replaced", slog.LevelInfo},
+		{"statusline-source", 1, "error", slog.LevelError},
+		{"then", 75, "error", slog.LevelError},
+	} {
+		t.Run(fmt.Sprintf("%s exits %d", test.name, test.exit), func(t *testing.T) {
 			ctx, recorder := Test(t)
-			_, _, finish := Hook(ctx, name, &bytes.Buffer{}, &bytes.Buffer{})
-			finish(129)
-			record := recorder.Records()[0]
-			requireField(t, record, FieldExit, float64(129))
-			if name == "then" {
-				requireField(t, record, "decision", "error")
-				if record.Level != slog.LevelError.String() {
-					t.Fatalf("unrelated hook failure level=%s", record.Level)
-				}
-				return
+			_, complaint, finish := Hook(ctx, test.name, &bytes.Buffer{}, &bytes.Buffer{})
+			if _, err := complaint.Write([]byte("why it left\n")); err != nil {
+				t.Fatal(err)
 			}
-			requireField(t, record, "decision", "interrupted")
-			if record.Level != slog.LevelInfo.String() {
-				t.Fatalf("native terminal hangup level=%s", record.Level)
+			finish(test.exit)
+			record := recorder.Records()[0]
+			requireField(t, record, FieldExit, float64(test.exit))
+			requireField(t, record, "decision", test.decision)
+			if record.Level != test.level.String() {
+				t.Fatalf("level = %s, want %s", record.Level, test.level)
+			}
+			if test.decision != "interrupted" {
+				requireField(t, record, "reason", "why it left")
 			}
 		})
 	}

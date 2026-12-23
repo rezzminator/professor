@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -114,7 +115,7 @@ func (installer *engine) runHerdrClaudeInstall(ctx context.Context, runner deps.
 	if err != nil {
 		return fmt.Errorf("herdr claude integration: %s: resolve %s: %w", command, name, err)
 	}
-	bounded, cancel := context.WithTimeout(ctx, herdrClaudeInstallBound)
+	bounded, cancel := context.WithTimeout(ctx, clock.Bound(herdrClaudeInstallBound))
 	defer cancel()
 	argv := herdr.ClaudeIntegrationArgv(binary)
 	result, err := runner.Run(bounded, argv, deps.RunOptions{

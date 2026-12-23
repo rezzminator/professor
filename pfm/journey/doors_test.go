@@ -5,6 +5,7 @@ package journey
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -259,8 +260,8 @@ func matches(code int, pattern string) func(answer) string {
 }
 
 // jsonIs is a check that the answer's code is code and its text is a JSON value equal to want followed
-// by tail; a want map holding idleSeconds for a field asks only that the field is a number, and one holding
-// fleetCount that the field is a number or absent.
+// by tail; a want map holding idleSeconds for a field asks only that the field is a number, one holding
+// fleetCount that the field is a number or absent, and one holding turnStart that it is an RFC3339 time.
 func jsonIs(code int, tail string, want any) func(answer) string {
 	return func(got answer) string {
 		body, found := strings.CutSuffix(got.Text, tail)
@@ -280,7 +281,10 @@ func jsonIs(code int, tail string, want any) func(answer) string {
 			for key, value := range wantedFields {
 				_, present := fields[key]
 				_, number := fields[key].(float64)
-				if (number && value == idleSeconds) || (value == fleetCount && (number || !present)) {
+				stamp, _ := fields[key].(string)
+				_, notTime := time.Parse(time.RFC3339, stamp)
+				if (number && value == idleSeconds) || (value == fleetCount && (number || !present)) ||
+					(notTime == nil && value == turnStart) {
 					fields[key] = value
 				}
 			}
@@ -300,6 +304,9 @@ const idleSeconds = "a number"
 // at zero: the chats elsewhere in an MCP listing (mcpserv.LSOutput.Elsewhere is omitempty), absent when a
 // step runs alone and no sibling branch holds a chat in another repository.
 const fleetCount = "a number or absent"
+
+// turnStart stands in a wanted value for the time a clock decides a working chat's turn began.
+const turnStart = "an RFC3339 time"
 
 // notFound is the CLI door's answer for a name no chat holds.
 func notFound(name string) string {
@@ -340,10 +347,15 @@ const herdrUnknown = "transcript (Herdr unknown)"
 
 // statusIs is a check that a status answered code and want. A live chat's (want names its socket)
 // state may come from Herdr or, while Herdr knows none for its agent, from its transcript, named in
-// state_source: which one answers is Herdr's timing, so either passes.
+// state_source: which one answers is Herdr's timing, so either passes. A working chat's status also
+// names when its turn began.
 func statusIs(code int, want statusJSON) func(answer) string {
 	if _, live := want["socket"]; !live {
 		return jsonIs(code, "", want)
+	}
+	if want["state"] == "working" {
+		want = maps.Clone(want)
+		want["turn_started_at"] = turnStart
 	}
 	unknown := statusJSON{"state_source": herdrUnknown}
 	for key, value := range want {

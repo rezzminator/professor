@@ -35,7 +35,7 @@ Every run is greenfield: no existing design, structure, approach or earlier vers
 
 - A sub-agent has no user to tell, so it writes the declaration as its opening text. Under `/imagine` the user hears it from the main chat, which loads the same skill.
 - The freedom is over design and approach. Values the user fixed in the ask, and any standing need for their word before live data or work is destroyed or anything is published, still hold.
-- A loading command may narrow the skill for its own runs, and the exception lives in that command: `/law:agent` § Grow it step 1 lifts the greenfield, its declaration included, from every round that improves a standing agent, until two rounds could not move it. `/design:observability` step 3 keeps the project's UI runbook and its own data-reading rules binding.
+- A loading command may narrow the skill for its own runs, and the exception lives in that command: `/law:agent` § Grow it step 1 lifts the greenfield, its declaration included, from every round that improves a standing agent, until two rounds could not move it. `/design:observability` step 3 keeps the project's UI runbook, a good existing logger and its own data-reading rules binding.
 
 ## Raise the ask
 

@@ -238,14 +238,14 @@ A probe becomes a beat only when the landscape carries the capability it probes 
 
 ### 9. Activity log
 
-Laws 11, 14, 15 and 17 read one log, and this step designs it for every product that has a runtime; a library or a UI component suite with none marks the section `none — <reason>` and proves its unit rows by coverage context (Law 14).
+Laws 11, 14, 15 and 17 read one log; its logger comes from the project's `/design:observability` design, and this step designs what the tests add, for every product that has a runtime; a library or a UI component suite with none marks the section `none — <reason>` and proves its unit rows by coverage context (Law 14).
 
 - **One JSON-lines stream per environment root,** resolved through the path façade, so a test, a lane run and production never share one. A product made of several processes writes one record shape to one destination the harness can read: a shared file, or the aggregator queried by a run id the harness injects.
 - **The record:** `ts level msg op pid version`, the ids of the entities in play, `dur_ms`, `err`, and the `beat` and `run` the harness injects and the product propagates. `op` is what observed coverage joins on.
 - **Wrap the seams, not the call sites.** The seams from step 3 pay a second time here: the real runner, client and clock each get one wrapper, so a few choke points cover every door instead of hundreds of call sites.
 - **A signature ratchet on direct prints and ad-hoc loggers** stops a second logging path from growing back.
 - **The unit tier asserts on log records through a buffer handler,** which makes the log a tested product surface rather than a debugging afterthought, and the runner writes each test's `op` set to the unit ledger.
-- **The redaction test and the level per environment are named here,** with the rotation rule and the reader (a filter by time, level, entity, operation and beat).
+- **The level per environment is named here,** with the reader (a filter by time, level, entity, operation and beat); the redaction test and the rotation come with the logger's design.
 
 ### 10. Speed
 
@@ -402,7 +402,7 @@ The command points to [laws.md § Sources](laws.md#sources), the short list of p
 
 ## The hand-off
 
-The design document is reviewed before anything is built. The laws reach every tier's tests through three carriers the design writes, never through a pointer to a file the project may not hold: the checks script, the skeleton ledgers, and the rows the project's testing manual must carry — under § Suite duties the per-change duty (the journey step with each owner-visible change, watched red; an escape's assertion with its fix; the shared-core files with one editor per flight) and under § What not to test the refused shapes. A rule that only lives in a neighbour document is not in force.
+The design document is reviewed before anything is built. The laws reach every tier's tests through three carriers the design writes, never through a pointer to a file the project may not hold: the checks script, the skeleton ledgers, and the rows the project's testing manual must carry — under § Suite duties the per-change duty (the journey step with each owner-visible change, watched red; an escape's assertion with its fix; the shared-core files with one editor per flight) and under § What not to test the refused shapes. A rule that only lives in a neighbour document is not in force. The testing rules the command places in the project are a fourth carrier: [test-rules.md](test-rules.md).
 
 In a project installed from this blueprint, the flights cast builds and keeps the suite:
 
@@ -425,10 +425,11 @@ Outside this blueprint, the owner assigns the review, the build and the runs. La
 | --- | --- | --- |
 | The command | `templates/global/commands/design/test-suite.md` | Inputs, terms, names, the tier names unit / hermetic / live, laws, procedure, output, hand-off, seed evidence, checks, the threat model |
 | Its neighbour | `templates/global/commands/design/codebase.md` | § Protocol, cited as it stands |
-| The testing-manual template | `templates/project/commands/per-project/testing-manual.md` | § Tiers in the tier names unit / hermetic / live, § Suite duties, § What not to test |
+| The testing-manual template | `templates/project/commands/per-project/testing-manual.md` | § Tiers in the tier names unit / hermetic / live, § Where a test lives with the rules' pointer lines, § Suite duties, § What not to test |
 | The test-writing rules | `plugins/flights/plugins/flights/rules/testing.md`, `templates/global/rules/integration-tests.md` | The laws every agent writing a test carries, in the rules' own words: `testing` for every tier, `integration-tests` path-scoped to suites above the unit tier and pointing to the command for the design |
+| The placement law | `templates/global/commands/law/rules.md` § Placing a rule from a design | When, where and by whom a designed rule is placed, its guard's message, its pointer line, the `rule` and `globs` checks |
 | Registries | `templates/refresh-map.json`, `docs/SETUP.md`, `docs/README.md` | The command's entry |
-| This directory | `docs/design/integration-suite/` | How the command works and why its laws are shaped as they are |
+| This directory | `docs/design/integration-suite/` | How the command works and why its laws are shaped as they are; the harness contract its step 6 applies, held only in [journey-tree.md](journey-tree.md) § The harness |
 
 ## Open items
 

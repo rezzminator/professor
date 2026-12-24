@@ -105,7 +105,7 @@
         "path": "./plugins/fix-your-prompt-files",
         "ref": "main"
       },
-      "description": "See at once when two of Claude Code's loaded prompt files order opposite things: a poster above the prompt shows both orders, the one Claude followed and why, with a fix for each side that one press writes and one press undoes; a badly worded prompt gets better words on one quiet line.",
+      "description": "See at once when two of Claude Code's loaded prompt files order opposite things: a notice above the prompt shows both orders, the one Claude followed and why, with a fix for each side that one press writes and one press undoes; a badly worded prompt gets better words on one quiet line.",
       "homepage": "https://github.com/rezzminator/fix-your-prompt-files",
       "license": "MIT",
       "keywords": ["claude-code", "claude-code-plugin", "prompts", "claude-md", "conflicts", "function-hooks", "professor"]

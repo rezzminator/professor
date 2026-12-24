@@ -29,6 +29,7 @@
 //   - resume_choice.go opens a gone native seat's chat under the account and cache a picker walk chose.
 //   - end_tmux.go ends a tmux chat's server, only while its pane is the server's sole pane, and clears its handles.
 //   - killoutcome.go words a kill's outcome; keys.go types the keys-send failures.
+//   - birth_await.go resolves a new Herdr chat for its --await and looks at what holds its start.
 //   - birth.go and birth_caller.go carry the caller's identity; state.go records a verb's outcome.
 //   - branch_herdr.go births `pfm chat branch`'s fork as a native Herdr seat.
 //   - call_engine.go and call_types.go build the call engine.

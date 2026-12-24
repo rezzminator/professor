@@ -57,18 +57,25 @@ var AccountEntries = []string{
 // its shell commands' PATH), and engine-sync's machine policy
 // (engine-sync.json), which pfm install renders into the store itself and no
 // account directory carries: engine-sync reads it from $HOME/.claude whatever
-// CLAUDE_CONFIG_DIR says.
+// CLAUDE_CONFIG_DIR says. Also the signed caches Claude Code keeps for an
+// organization's policy limits and remote managed settings.
 var IgnoredEntries = []string{
 	"ide", ".cc-new-children", ".cc-pane-children", claudeLocalSettingsName,
 	"debug", "daemon.lock", "daemon.status.json", ".claude.json.lock", "tmp",
 	".oauth_refresh.lock", ".oauth_refresh.lock.owner",
 	"chrome", "dev-mods", "keybindings.json", "hooks", "engine-sync.json", "workflows", "rm-guard",
+	"policy-limits.json", "policy-limits.signature.json", "policy-limits.stamp.json",
+	"remote-settings.json", "remote-settings.signature.json", "remote-settings.synced-at",
 }
 
 // builtinPluginPrefix heads the data directory of a plugin built into Claude
 // Code, written into the config dir it runs in: cc-plugin-buddy holds
 // buddies.json, keyed by account id. Per account, matched by prefix.
 const builtinPluginPrefix = "cc-plugin-"
+
+// mcpLogSuffix ends an MCP server's log in the config dir, {server}-mcp.log,
+// ignored for any non-empty server name.
+const mcpLogSuffix = "-mcp.log"
 
 // EntryClass classifies a top-level Claude entry.
 func EntryClass(name string) string {
@@ -89,6 +96,9 @@ func EntryClass(name string) string {
 		if name == entry {
 			return "ignored"
 		}
+	}
+	if server, isLog := strings.CutSuffix(name, mcpLogSuffix); isLog && server != "" {
+		return "ignored"
 	}
 	return "unclassified"
 }

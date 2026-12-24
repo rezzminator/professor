@@ -16,7 +16,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
-	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
@@ -296,30 +295,9 @@ func CheckAwait(ctx context.Context, chat headless.Chat, runtime *pfmconfig.Runt
 	if !chat.Live || chat.Engine != pfmengine.Claude {
 		return nil
 	}
-	engine, err := NewCallEngine(false, runtime)
+	screen, socket, err := awaitScreen(ctx, chat, runtime)
 	if err != nil {
-		return fmt.Errorf("check %s before waiting: %w", chat.Name, err)
-	}
-	socket := chat.Socket
-	if chat.Backend != spawn.BackendHerdr {
-		values, err := targetPaths(runtime)
-		if err != nil {
-			return fmt.Errorf("resolve %s wait paths: %w", chat.Name, err)
-		}
-		socket, err = values.SocketUnder(socket)
-		if err != nil {
-			return fmt.Errorf("resolve %s wait socket: %w", chat.Name, err)
-		}
-	}
-	target := pfmcall.Target{
-		Backend: chat.Backend, SeatID: chat.SeatID, SocketPath: socket,
-		Pane: PaneTarget(chat), Engine: string(chat.Engine),
-	}
-	// Recent output can retain a dismissed trust selector while Claude is
-	// already answering: only the visible screen describes a live dialog.
-	screen, err := engine.CaptureScreen(ctx, target)
-	if err != nil {
-		return fmt.Errorf("read %s pane %s before waiting: %w", chat.Name, PaneTarget(chat), err)
+		return err
 	}
 	// A normal composer below quoted dialog text proves those words are
 	// scrollback, not the active startup dialog. Selected trust rows, numbered

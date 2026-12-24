@@ -201,13 +201,13 @@ func (run *fakeAwait) result(t *testing.T) (Turn, error) {
 func TestAwaitReturnsTheAnswerToTheQuestionJustAsked(t *testing.T) {
 	talk := newConversation(t)
 	talk.say(user("an older question"), assistant("an older answer"))
-	frontier, err := Frontier(talk.chat)
+	start, err := Frontier(context.Background(), talk.chat, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	options := fastOptions()
-	options.Offset = frontier
+	options.Offset = start.Offset
 	run := startAwait(talk.resolve, options)
 	run.quiet(t, 4)
 	run.step(t, func() { talk.say(user("the new question")) })
@@ -222,6 +222,9 @@ func TestAwaitReturnsTheAnswerToTheQuestionJustAsked(t *testing.T) {
 	}
 	if turn.Answer != "the new answer" {
 		t.Fatalf("Answer = %q, want only the answer written after the question", turn.Answer)
+	}
+	if turn.Superseded {
+		t.Fatal("Superseded = true, want the question before the frontier never counted")
 	}
 	if turn.State != StateIdle {
 		t.Fatalf("State = %q, want %q", turn.State, StateIdle)
@@ -461,7 +464,7 @@ func TestAwaitKeepsTheFrontierAcrossARolloutDecompressedToResume(t *testing.T) {
 	}
 	asked := talk.chat
 	asked.Path = compressed
-	frontier, err := Frontier(asked)
+	start, err := Frontier(context.Background(), asked, nil)
 	if err != nil {
 		t.Fatalf("Frontier(%s) error = %v", compressed, err)
 	}
@@ -479,7 +482,7 @@ func TestAwaitKeepsTheFrontierAcrossARolloutDecompressedToResume(t *testing.T) {
 	}
 	talk.say(user("my question"))
 	options := fastOptions()
-	options.Offset = frontier
+	options.Offset = start.Offset
 	run := startAwait(resolve, options)
 	run.quiet(t, 8)
 	run.step(t, func() { talk.say(assistant("the answer")) })

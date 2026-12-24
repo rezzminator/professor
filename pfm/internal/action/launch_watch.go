@@ -96,7 +96,7 @@ func (executor *Executor) watchLaunch(
 			// what the chat printed; none read is the loss, said as such.
 			printed := "what it printed was lost"
 			if previous != "" {
-				printed = "its pane last read: " + paneWords(previous)
+				printed = "its pane last read: " + PaneWords(previous, launchWordsLines)
 			}
 			return nil, retiredLaunch(ctx, socket, fmt.Errorf(
 				"the chat %s died at launch: its server on socket %s is gone (%w) — %s",
@@ -167,7 +167,7 @@ func unwatched(name, socket string, cause error) string {
 
 // deadLaunch fails a launch whose pane's process exited: its last words, its server killed, its seat retired.
 func (executor *Executor) deadLaunch(ctx context.Context, name, socket, screen string) error {
-	words := paneWords(screen)
+	words := PaneWords(screen, launchWordsLines)
 	if err := executor.tmux.KillServer(context.WithoutCancel(ctx), socket); err != nil {
 		obs.Logger(ctx).WarnContext(
 			ctx, "launch watch: kill the dead launch's server failed",
@@ -213,8 +213,8 @@ func (executor *Executor) keepLaunch(ctx context.Context, socket string, warning
 	return warnings
 }
 
-// paneWords is a dead pane's last non-empty lines on one line.
-func paneWords(screen string) string {
+// PaneWords is a pane's last limit non-empty lines on one line.
+func PaneWords(screen string, limit int) string {
 	var lines []string
 	for _, line := range strings.Split(screen, "\n") {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
@@ -224,8 +224,8 @@ func paneWords(screen string) string {
 	if len(lines) == 0 {
 		return "nothing"
 	}
-	if len(lines) > launchWordsLines {
-		lines = lines[len(lines)-launchWordsLines:]
+	if len(lines) > limit {
+		lines = lines[len(lines)-limit:]
 	}
 	return strings.Join(lines, " | ")
 }

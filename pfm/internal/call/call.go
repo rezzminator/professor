@@ -15,6 +15,7 @@
 //   - composer_box.go reads Claude's input box: ComposerBoxed tells it from a shell line, a named chat's labelled top
 //     rule included, and ComposerBoxText and ComposerBoxEmpty read the draft rows it bounds.
 //   - agentpanel.go reads Claude Code's agents panel holding keyboard focus.
+//   - start_hold.go names the dialog a fresh Codex or OpenCode chat is held at, and its cure.
 //   - trust_dialog.go refuses a pane held at Claude Code's folder-trust dialog.
 //   - modal.go selects a modal's choice through the target's backend-aware key door.
 //   - screen.go is the Screen door other packages press keys in, type into and read a pane through.

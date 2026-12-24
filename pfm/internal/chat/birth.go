@@ -12,13 +12,11 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
-	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/launchnotice"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
-	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
 type (
@@ -155,13 +153,14 @@ func BirthHerdr(ctx context.Context, choice spawn.BackendChoice, plan action.Hea
 		if len(awaitOptions) > 0 {
 			options = awaitOptions[0]
 		}
+		options.OpenCodeRoots, options.Look = runtime.Paths.Roots[pfmengine.OpenCode], LookAtStart(runtime)
 		turn, err := headless.Await(ctx, func(ctx context.Context) (headless.Chat, bool, error) {
 			return nativeBirthTarget(ctx, result.Seat, runtime)
 		}, options)
 		if err != nil {
 			fmt.Fprintf(stderr, "pfm chat new: native await: %v\n", err)
 			switch {
-			case errors.Is(err, headless.ErrTrustDialog):
+			case errors.Is(err, headless.ErrTrustDialog), errors.Is(err, headless.ErrStartHeld):
 				return result.Seat, 6
 			case errors.Is(err, headless.ErrChatGone):
 				return result.Seat, 3
@@ -196,67 +195,4 @@ func LaunchSessionID(record *fleetdb.Launch) string {
 		return ""
 	}
 	return record.SessionID
-}
-
-// Resolve through the durable seat ID: reporters may replace a raw planner's
-// provisional session identity before its first transcript appears.
-func nativeBirthTarget(
-	ctx context.Context,
-	initial fleetdb.Seat,
-	runtime *pfmconfig.Runtime,
-) (target headless.Chat, found bool, returnErr error) {
-	db := fleetdb.OpenSharedState(ctx, runtime.Paths)
-	defer func() { returnErr = errors.Join(returnErr, db.Close()) }()
-	seat, found, err := db.Seat(ctx, initial.SeatID)
-	if err != nil || !found {
-		return target, found, err
-	}
-	seat, alive, err := nativeAlive(ctx, seat, runtime.Paths)
-	if errors.Is(err, gather.ErrHerdrProofPersistence) {
-		// The launching seat-host may publish its birth during our proof.
-		// Reprove the current row once; never turn a CAS refusal into death.
-		seat, alive, err = nativeAlive(ctx, seat, runtime.Paths)
-	}
-	if err != nil {
-		return target, false, fmt.Errorf("prove native await seat %s: %w", seat.SeatID, err)
-	}
-	target = headless.Chat{
-		ID: seat.SessionID, SeatID: seat.SeatID, Engine: pfmengine.ID(seat.Engine),
-		Backend: spawn.BackendHerdr, Name: seat.Name, Socket: seat.HerdrSocket,
-		Pane: seat.HerdrPane, Live: alive, HerdrWorkspace: seat.HerdrWorkspace,
-	}
-	if err := CheckAwait(ctx, target, runtime); err != nil {
-		return target, true, err
-	}
-	if !alive {
-		return target, true, nil
-	}
-	if target.Engine == pfmengine.Claude {
-		index, err := store.Open()
-		if err != nil {
-			return target, true, err
-		}
-		defer func() { returnErr = errors.Join(returnErr, index.Close()) }()
-		record, indexed, err := index.Transcript(ctx, seat.SessionID)
-		if err != nil {
-			return target, true, err
-		}
-		if indexed {
-			target.Path, target.CWD = record.Path, record.CWD
-			return target, true, nil
-		}
-	}
-	rows, err := Rows(ctx, io.Discard, runtime)
-	if err != nil {
-		return target, true, err
-	}
-	for i := range rows {
-		row := &rows[i]
-		if row.SeatID == seat.SeatID {
-			target.Path, target.CWD = row.Path, row.CWD
-			break
-		}
-	}
-	// No transcript yet is a live startup seat, not an absent conversation.
-	return target, true, nil
 }

@@ -13,9 +13,14 @@
 // reader can tell it from the transcript. It feeds no state: State, Alive, and
 // everything Inspect decides are still derived from transcript and socket
 // alone, and Ask reports a capture it could not take as an explicit failure
-// rather than as an empty screen. StateBlocked is likewise never Inspect's
-// verdict: it is the pane rule's, decided in internal/chat on top of Inspect.
-// turnstart.go says when a working chat's turn began.
+// rather than as an empty screen. Await has one more: until the prompt arrives
+// it asks its caller's Look for the live screen, because a chat held at a start
+// dialog writes no transcript. StateBlocked is never Inspect's verdict: it is
+// the pane rule's, decided in internal/chat on top of Inspect, or an Await's
+// report of a chat held at such a dialog.
+// turnstart.go says when a working chat's turn began, and whether a Codex turn still runs.
+// await_record.go reads the record an Await follows, an OpenCode session included; start_look.go ends an Await
+// whose chat a dialog holds at its start, and words one that ran out.
 package headless
 
 import (

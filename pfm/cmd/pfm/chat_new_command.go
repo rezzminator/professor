@@ -294,6 +294,8 @@ func runRun(
 		Timeout:  time.Duration(*timeout) * time.Second,
 		Progress: progressOut,
 		Clock:    clk,
+
+		OpenCodeRoots: runtime.Paths.Roots[pfmengine.OpenCode],
 	}
 	if birth.Backend == spawn.BackendHerdr {
 		if launch.Seat, code = pfmchat.BirthHerdr(
@@ -549,6 +551,7 @@ func awaitLaunch(
 ) int {
 	handle := (headless.Chat{Socket: result.Socket, Name: name}).Handle()
 	if await {
+		options.Look = pfmchat.LookAtStart(firstRuntime(runtimes))
 		turn, err := headless.Await(ctx, chatResolver(handle, runtimes...), options)
 		if turn.Refused(err) {
 			fmt.Fprintf(stderr, "pfm chat new: %s\n", turnErrorMessage(name, turn, result))

@@ -143,7 +143,7 @@ A reply with two or more sections — each opened by a heading or a bold label o
   ✗ `**Verdict:** about 3 weeks of disk left — log rotation is due now.`
  The reply ends with one `# Ultimate verdict:` line, a level-1 heading the terminal draws bold, italic and underlined, concluding from all of them, so the last section's verdict and the ultimate verdict close the reply together. A reply with one section or none ends with a single `**Verdict:**`. A turn ending to wait on running work puts the Waiting line of § Shape in the closing line's place.
 
-The closing line — the ultimate verdict, the lone verdict or the Waiting line in their place — is often the only line the user reads, so it stands alone in plain words: the answer when the user asked a question, else what happened, then what happens next and who does it. It matches the body, never recaps it, carries no question, id, counter or coined label (a fleet role name is no label), and nothing follows it.
+The closing line — the ultimate verdict, the lone verdict or the Waiting line in their place — is often the only line the user reads, so it stands alone in plain words: the answer when the user asked a question, else what happened, then what happens next and who does it. It matches the body, never recaps it, carries no question, id, counter or coined label (a fleet role name is no label), and nothing follows it but a status footer the project's own instructions require.
 
 Format, for every verdict line, `# Ultimate verdict:` and `*Verdict:*` alike: `**Verdict:** {the answer, or what happened} — {what happens next, and who does it}.`
 

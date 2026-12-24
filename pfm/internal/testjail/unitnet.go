@@ -35,6 +35,14 @@ func NotOnPath(name string) string {
 	return fmt.Sprintf("exec: %q: executable file not found in $PATH", name)
 }
 
+// DeadAddr and DeadPort are loopback's "nobody answers here": a reserved low port outside every
+// Linux and macOS ephemeral range, so no listener opened on port 0 is handed it, as it can be handed
+// the port of a server a test has just closed.
+const (
+	DeadPort = 1
+	DeadAddr = "127.0.0.1:1"
+)
+
 // unitNetDirs point, each, at an empty directory of its own name inside the net: a test that still
 // reads a home file, resolves a tool through PATH or dials a tmux socket fails on a path that names
 // the variable it came through, and never reaches the machine's own.

@@ -191,7 +191,7 @@ PY
 run() {
   . "$(dirname -- "${BASH_SOURCE[0]}")/shared.sh" || return 1
   fence_config_values || return 1
-  local recorder="${EGRESS_TCPDUMP:-tcpdump}" stamp dir pcap log filter pid rc i limit ready reason verdict end_limit
+  local recorder="${EGRESS_TCPDUMP:-tcpdump}" stamp dir pcap log filter pid rc i limit ready alive reason verdict end_limit
   dir="${PFM_TEST_TIMING_DIR:-/tmp}/egress"
   # A shared fence run's pid namespace starts its pids at 1, so $$ repeats across concurrent runs:
   # the run id (infra/fence/shared-run.sh) keeps every recording's name its own.
@@ -216,10 +216,14 @@ run() {
   limit="$(python3 -c 'import sys; print(max(1, int(float(sys.argv[1]) * 20)))' "$EGRESS_LISTEN_WAIT_S")"
   ready=0
   for ((i=0; i<limit; i++)); do
+    # Liveness is read before the log: a recorder that announces and exits between the two reads
+    # has still been listening, and reading the log last sees its line.
+    alive=1
+    kill -0 "$pid" 2>/dev/null || alive=0
     # -s: the recorder's fork creates the log, so until it has, a poll reads "not listening yet"
     # and prints no grep error into the run's output.
     if grep -qs 'listening on' "$log"; then ready=1; break; fi
-    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    if [ "$alive" -eq 0 ]; then break; fi
     sleep 0.05
   done
   if [ "$ready" -eq 0 ]; then

@@ -444,11 +444,8 @@ func TestLimitsSamplerKeepsCodexAuthAndPayloadFailuresVisible(t *testing.T) {
 	t.Run("network failure", func(t *testing.T) {
 		root := t.TempDir()
 		path := writeCodexAuth(t, root, "fixture-access", "fixture-account")
-		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-		endpoint := server.URL
-		client := server.Client()
-		server.Close()
-		assertCodexStatusPrefix(t, path, endpoint, client, "fetch Codex usage failed: ")
+		endpoint := "http://" + testjail.DeadAddr
+		assertCodexStatusPrefix(t, path, endpoint, &http.Client{}, "fetch Codex usage failed: ")
 	})
 }
 

@@ -13,13 +13,12 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestUnreachable(t *testing.T) {
-	closed := httptest.NewServer(http.NotFoundHandler())
-	url := closed.URL
-	closed.Close()
+	url := "http://" + testjail.DeadAddr
 	answered := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -114,9 +113,7 @@ func TestUnreachable(t *testing.T) {
 // TestUpdateCheckWritesAnHTTPOutRecord in internal/hookentry/update_check_test.go.
 func TestCheckForUpdateOfflineRecordsWarn(t *testing.T) {
 	ctx, recorder := obs.Test(t)
-	server := httptest.NewServer(http.NotFoundHandler())
-	url := server.URL
-	server.Close()
+	url := "http://" + testjail.DeadAddr
 	cache := filepath.Join(t.TempDir(), "update.json")
 	if err := CheckForUpdate(ctx, cache, "v0.61.1", url, nil); err == nil {
 		t.Fatal("wanted network failure")

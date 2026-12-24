@@ -101,6 +101,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/rowfacts: 2
       github.com/rezzminator/professor/pfm/internal/semver: 2
       github.com/rezzminator/professor/pfm/internal/servicemanager: 2
+      github.com/rezzminator/professor/pfm/internal/sessiontier: 2
       github.com/rezzminator/professor/pfm/internal/sky: 2
       github.com/rezzminator/professor/pfm/internal/spawn: 8
       github.com/rezzminator/professor/pfm/internal/sqlitedb: 2

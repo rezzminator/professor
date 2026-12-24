@@ -8,10 +8,12 @@ import (
 
 func decodeClaudePrefs(raw rawClaude, path, scope string, index int) (ClaudePrefs, error) {
 	prefs := ClaudePrefs{}
-	if claudeEnvSet(raw.Settings) && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.settings is machine-wide: set %s", path, configScope(scope, index), KeyClaudeSettings,
-		)
+	if claudeEnvSet(raw.Settings) && index >= 0 { // the machine's claude.settings is a scope key (scope.go)
+		settings, err := decodeLaunchClaudeSettings(raw.Settings, configScope(scope, index)+".claude.settings")
+		if err != nil {
+			return ClaudePrefs{}, fmt.Errorf("config %s: %w", path, err)
+		}
+		prefs.Settings = settings
 	}
 	if raw.PermissionMode != nil {
 		mode := *raw.PermissionMode
@@ -254,6 +256,9 @@ func marshalClaudeAccount(config Config, account Account, index int) map[string]
 	}
 	if account.Claude.Binary != "" {
 		claude[engineKeyBinary] = account.Claude.Binary
+	}
+	if account.Claude.Settings != nil {
+		claude[keySettings] = account.Claude.Settings
 	}
 	return claude
 }

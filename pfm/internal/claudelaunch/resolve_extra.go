@@ -38,7 +38,7 @@ func WriteResolved(w io.Writer, machine pfmconfig.Config, account int) {
 // ResolveExtraSettings is every claude.settings value of account (0: the
 // machine) a launch carries that no registry row targets, sorted: an env
 // variable as env.{NAME}, any other key by its name. A null is left out, as
-// the launch drops it (dropNullSettings).
+// the launch drops it (pfmconfig.DropNullClaudeSettings).
 func ResolveExtraSettings(machine pfmconfig.Config, account int) []Resolved {
 	claude := machine.Claude.Settings
 	if account != 0 {

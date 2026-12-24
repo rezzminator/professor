@@ -34,7 +34,7 @@ func restoredRecipe(
 		var err error
 		persona, warnings, err = action.LaunchPersona(row.CWD, runtime.Paths.Home, engineID, workbench.Resume)
 		if err != nil {
-			return nil, err
+			return nil, notRendered(row.Name, err)
 		}
 		if engineID == pfmengine.Codex {
 			warnings = append(warnings, action.PersonaMirror(persona, engineID, runtime.Paths.Home, nil)...)
@@ -58,7 +58,7 @@ func restoredRecipe(
 		}
 		run, err := spawnPlan.SeatRun(row.CWD)
 		if err != nil {
-			return nil, err
+			return nil, notRendered(row.Name, err)
 		}
 		recipe = &run
 	default:
@@ -78,7 +78,7 @@ func restoredRecipe(
 			},
 		)
 		if err != nil {
-			return nil, err
+			return nil, notRendered(row.Name, err)
 		}
 		plan.Report(stderr, "pfm chat open")
 		recipe = plan.SeatRun

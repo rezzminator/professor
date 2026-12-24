@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
@@ -86,6 +87,21 @@ func TestRestoredRecipeCarriesItsFoldersPersona(t *testing.T) {
 					recipe,
 					err,
 					want,
+				)
+			}
+			if kind != compose.ResumeClaude { // the other engines take any account number
+				return
+			}
+			runtime.ConfigError = nil
+			recipe, err = restoredRecipe(row, "c8b40132-3190-4b56-9368-d2f78930a340", 99, runtime, io.Discard)
+			prefix := `chat "restored": its launch cannot be rendered from the current config: `
+			if recipe != nil || err == nil || !strings.HasPrefix(err.Error(), prefix) {
+				t.Fatalf(
+					"restoredRecipe(%s) on an unrostered account = %+v, %v; want a refusal opening %q",
+					kind,
+					recipe,
+					err,
+					prefix,
 				)
 			}
 		})

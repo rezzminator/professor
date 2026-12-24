@@ -42,6 +42,18 @@ func TestCapPermissionsKeepsTheStricterPosture(t *testing.T) {
 			append(settings("bypassPermissions"), "--permission-mode", "default"),
 		},
 		{"settings said bypass, config bypass", settings("bypassPermissions"), bypass, bypass},
+		{
+			"lists widened since",
+			[]string{"--settings", `{"permissions":{"allow":["Read"],"deny":["Bash"]}}`},
+			[]string{"--settings", `{"permissions":{"additionalDirectories":["/a"],"allow":["Read","Write"]}}`},
+			[]string{"--settings", `{"permissions":{"additionalDirectories":[],"allow":["Read"],"deny":["Bash"]}}`},
+		},
+		{
+			"lists narrowed since",
+			[]string{"--settings", `{"permissions":{"allow":["Read","Write"]}}`},
+			[]string{"--settings", `{"permissions":{"allow":["Read"],"ask":["Edit"]}}`},
+			[]string{"--settings", `{"permissions":{"allow":["Read"],"ask":["Edit"]}}`},
+		},
 	} {
 		rendered := append([]string{"--resume", "id", "--model", "opus"}, tc.rendered...)
 		want := append([]string{"--resume", "id", "--model", "opus"}, tc.posture...)

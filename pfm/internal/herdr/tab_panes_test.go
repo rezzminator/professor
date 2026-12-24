@@ -45,13 +45,15 @@ func TestReadTabPanesKeepsCompletePanesBesideAnIncompleteOne(t *testing.T) {
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
 	fake := serveHerdr(t, map[string]string{"pane.list": `{"type":"pane_list","panes":[` +
 		`{"pane_id":"w1:p1","terminal_id":"term-1","workspace_id":"w1","focused":false},` +
-		`{"pane_id":"w1:p2","terminal_id":"term-2","workspace_id":"w1","tab_id":"w1:t2","focused":true}]}`})
+		`{"pane_id":"w1:p2","terminal_id":"term-2","workspace_id":"w1","tab_id":"w1:t2","focused":true,` +
+		`"agent":"opencode","terminal_title":"OC | LAB","cwd":"/work"}]}`})
 	panes, err := ReadTabPanes(context.Background(), fake.path)
 	var incomplete *IncompleteTabPanesError
 	if !errors.As(err, &incomplete) || err.Error() != `tab panes: incomplete PaneInfo for "w1:p1"` {
 		t.Fatalf("ReadTabPanes() error = %v, want the incomplete w1:p1 named", err)
 	}
-	if len(panes) != 1 || panes[0].Pane != "w1:p2" || panes[0].Tab != "w1:t2" {
+	if len(panes) != 1 || panes[0].Pane != "w1:p2" || panes[0].Tab != "w1:t2" ||
+		panes[0].Agent != "opencode" || panes[0].Title != "OC | LAB" || panes[0].Directory != "/work" {
 		t.Fatalf("ReadTabPanes() panes = %+v, want the complete w1:p2 alone", panes)
 	}
 }

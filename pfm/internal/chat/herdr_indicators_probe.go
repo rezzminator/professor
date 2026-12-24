@@ -19,9 +19,10 @@ import (
 // tabProbe fingerprints, without the fleet scan, the inputs behind a tab
 // enumeration that change with no hook to nudge the blinker: the tab status
 // setting and the theme's glyphs, the endpoint's panes (revision, agent
-// status, focus), each live native chat's engine in its pane's foreground (an
-// engine that died abruptly) and each decorated chat's transcript (size and
-// mtime: a failed turn arrives only there; a title record past the scan's
+// status, focus, an OpenCode window's title), each live native chat's engine
+// in its pane's foreground (an engine that died abruptly) and each decorated
+// chat's
+// transcript (size and mtime: a failed turn arrives only there; a title record past the scan's
 // read of it: an AI title or a /rename), or for an OpenCode chat, which
 // writes none, its title in OpenCode's store. Only decorated chats' transcripts
 // count: a chat with no tab paints nothing, so its turns never warrant a scan.
@@ -184,8 +185,9 @@ func (probe *tabProbe) surface(ctx context.Context, socket, mode, glyphs string,
 	for i := range panes {
 		pane := &panes[i]
 		writeTabInput(out, "pane", tabPaneKey(pane.Pane),
-			fmt.Sprintf("%d %q %t", pane.Revision, pane.State, pane.Focused != nil && *pane.Focused),
-			fmt.Sprintf("%q %q %s", pane.Terminal, pane.Tab, pane.Session))
+			fmt.Sprintf("%d %q %t %q", pane.Revision, pane.State, pane.Focused != nil && *pane.Focused,
+				openCodeWindowTitle(pane)),
+			fmt.Sprintf("%q %q %s %t", pane.Terminal, pane.Tab, pane.Session, openCodeRuns(pane)))
 	}
 	for i := range probe.engines {
 		target := &probe.engines[i]

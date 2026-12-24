@@ -15,6 +15,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
@@ -43,6 +44,8 @@ type herdrTabProvider struct {
 	// glyphs reads the theme's tab glyphs each tick; nil draws the defaults.
 	glyphs func() (herdr.TabGlyphs, error)
 	warn   io.Writer
+	// windows adds the OpenCode chats pfm did not start; nil adds none.
+	windows *openCodeWindows
 	// probe, when set, takes each enumeration's baseline for changed.
 	probe *tabProbe
 	// last is the last enumeration's fleet scan and seen the decorations each
@@ -244,6 +247,12 @@ func (provider *herdrTabProvider) tabs(ctx context.Context, socket string, fresh
 		}
 		if settled && provider.warnings() == warned {
 			seen[chatKey] = slices.Clip(decorations[first:])
+		}
+	}
+	if provider.windows != nil {
+		look := tabLook{socket: socket, mode: mode, glyphs: glyphs, fresh: fresh}
+		if decorations, err = provider.windows.decorate(ctx, scan.Rows, decorations, look); err != nil {
+			return nil, err
 		}
 	}
 	provider.probe.commit()
@@ -525,7 +534,8 @@ func (reader *tabViewReader) views(
 			stored = herdr.Stored{}
 		}
 	}
-	if stored.SessionID != "" && stored.SessionID != target.ID {
+	if stored.SessionID != "" && stored.SessionID != target.ID && target.Engine != pfmengine.OpenCode {
+		// OpenCode's row names the session its window shows, ahead of the last one reported.
 		return nil, nil
 	}
 	output, err := reader.tmux(ctx, tmuxSocket, "list-clients", "-t", tabTmuxTarget(target), "-F", "#{client_pid}")

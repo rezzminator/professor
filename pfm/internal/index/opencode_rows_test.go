@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,6 +132,39 @@ func TestReadOpenCodeUsageListsEverySessionAndTheWindowsMessages(t *testing.T) {
 		})
 	}
 	if _, err := ReadOpenCodeUsage(context.Background(), t.TempDir(), 0); !errors.Is(err, ErrNoOpenCodeStore) {
+		t.Errorf("missing store: err %v, want ErrNoOpenCodeStore", err)
+	}
+}
+
+func TestReadOpenCodeLineageNamesEachSessionsParent(t *testing.T) {
+	for _, fixture := range openCodeStoreFixtures {
+		t.Run(fixture.schema, func(t *testing.T) {
+			root := t.TempDir()
+			fixture.seed(t, root)
+			sessions, err := ReadOpenCodeLineage(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for i, session := range sessions {
+				got[session.ID] = session.ParentID
+				if session.Title == "" || i > 0 && session.TimeUpdatedMS > sessions[i-1].TimeUpdatedMS {
+					t.Errorf("session %d = %+v, want its title, last updated first", i, session)
+				}
+			}
+			if want := map[string]string{
+				"ses_root":  "",
+				"ses_child": "ses_root",
+				"ses_gone":  "",
+			}; !maps.Equal(
+				got,
+				want,
+			) {
+				t.Errorf("parents = %v, want %v", got, want)
+			}
+		})
+	}
+	if _, err := ReadOpenCodeLineage(context.Background(), t.TempDir()); !errors.Is(err, ErrNoOpenCodeStore) {
 		t.Errorf("missing store: err %v, want ErrNoOpenCodeStore", err)
 	}
 }

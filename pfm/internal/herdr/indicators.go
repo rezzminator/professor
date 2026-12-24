@@ -345,7 +345,7 @@ func (painter *indicatorPainter) paintTabs(ctx context.Context, observations []T
 	var failures []error
 	for i := range observations {
 		observation := observations[i]
-		painter.hasTabs = painter.hasTabs || observation.Mode != TabStatusOff
+		painter.hasTabs = painter.hasTabs || observation.named()
 		key := "tab\x00" + observation.Tab + "\x00" + observation.Identity
 		if !all && painter.tabSettled(previous, observation, key) {
 			continue

@@ -60,6 +60,10 @@ func tabObserved(previous []TabDecoration, observation TabDecoration) bool {
 	return false
 }
 
+// named says whether the painter names the tab: always, but for a chat another
+// writer names while the status marks are off.
+func (d *TabDecoration) named() bool { return d.Mode != TabStatusOff || d.SoleNamer }
+
 // animates says whether the tab plays more than one frame.
 func (d *TabDecoration) animates() bool {
 	return d.Mode != TabStatusOff && d.State != "" && len(tabMarkers(d.State, d.Mode, d.Glyphs)) > 1

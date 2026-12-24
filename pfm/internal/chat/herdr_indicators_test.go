@@ -17,6 +17,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
@@ -343,6 +344,11 @@ func TestHerdrTabViewReaderUsesActualClientsAndGeneration(t *testing.T) {
 	}
 	if got, err := reader.views(context.Background(), target, "endpoint", panes); err != nil || len(got) != 0 {
 		t.Fatalf("replacement views=%+v err=%v", got, err)
+	}
+	// OpenCode's row names the session its window shows, before OpenCode reports the switch.
+	switched := headless.Chat{ID: "s1", Live: true, Socket: "tmux", Session: "Chat", Engine: pfmengine.OpenCode}
+	if got, err := reader.views(context.Background(), switched, "endpoint", panes); err != nil || len(got) != 2 {
+		t.Fatalf("an OpenCode chat switched inside its window: views=%+v err=%v, want both clients", got, err)
 	}
 	noServer := headless.Chat{ID: "s3", Live: true, Session: "Chat"}
 	if got, err := reader.views(context.Background(), noServer, "endpoint", panes); err != nil || len(got) != 0 {

@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -152,5 +153,46 @@ func TestACorruptTabLabelRecordIsNamedAndReplaced(t *testing.T) {
 	want := "decode tab label " + path + ": invalid character 't' looking for beginning of object key string; read as empty"
 	if err != nil || len(records) != 1 || records[0].Session != tabLabelLogSession || records[0].Message != want {
 		t.Fatalf("reporter log = %+v, %v; want one %q record %q", records, err, tabLabelLogSession, want)
+	}
+}
+
+// With the status marks off another writer names a chat's tab; one no other
+// writer names (SoleNamer) still follows its name, bare, a label the user set
+// in Herdr standing, and keeps the blinker reading.
+func TestTabStatusOffStillNamesASoleNamersTab(t *testing.T) {
+	for _, sole := range []bool{false, true} {
+		f, dir := newTabStatusFixture(), t.TempDir()
+		f.label = "6"
+		d := tabObservation("blocked")
+		d.Mode, d.SoleNamer, d.UserKnown = TabStatusOff, sole, true
+		for _, step := range []struct{ user, name, want string }{
+			{"", "LAB", "LAB"}, {"", "LABBER", "LABBER"}, {"Mine", "Later", "Mine"},
+		} {
+			if step.user != "" {
+				f.label = step.user
+			}
+			before := f.label
+			d.Name = step.name
+			if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
+				t.Fatal(err)
+			}
+			want := step.want
+			if !sole {
+				want = before
+			}
+			if f.label != want {
+				t.Fatalf("sole namer %t, chat %q: the tab reads %q, want %q", sole, step.name, f.label, want)
+			}
+		}
+		painter := &indicatorPainter{socket: "endpoint", lockDir: dir, stderr: &bytes.Buffer{}, call: f.call}
+		if _, err := painter.paintTabs(
+			context.Background(),
+			[]TabDecoration{d},
+			0,
+			true,
+		); err != nil ||
+			painter.hasTabs != sole {
+			t.Fatalf("sole namer %t: the blinker goes on = %t, %v", sole, painter.hasTabs, err)
+		}
 	}
 }

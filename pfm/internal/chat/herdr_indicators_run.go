@@ -121,7 +121,7 @@ func newHerdrIndicatorRun(runtime *pfmconfig.Runtime, persisted, lifecycle io.Wr
 			return gather.ProveHerdrSeat(ctx, state, gather.NewProcFS(values.ProcRoot), seat)
 		},
 	}
-	run.provider.views = func(ctx context.Context, target headless.Chat, socket string) ([]herdr.TabDecoration, error) {
+	listPanes := func(ctx context.Context, socket string) ([]herdr.TabPane, error) {
 		if panesRead != run.provider.reads {
 			var err error
 			panes, err = herdr.ReadTabPanes(ctx, socket)
@@ -140,7 +140,17 @@ func newHerdrIndicatorRun(runtime *pfmconfig.Runtime, persisted, lifecycle io.Wr
 			}
 			panesRead = run.provider.reads
 		}
-		return run.reader.views(ctx, target, socket, panes)
+		return panes, nil
+	}
+	run.provider.views = func(ctx context.Context, target headless.Chat, socket string) ([]herdr.TabDecoration, error) {
+		listed, err := listPanes(ctx, socket)
+		if err != nil {
+			return nil, err
+		}
+		return run.reader.views(ctx, target, socket, listed)
+	}
+	run.provider.windows = &openCodeWindows{
+		panes: listPanes, roots: runtime.Paths.Roots[pfmengine.OpenCode], warn: warnings,
 	}
 	return run, nil
 }
@@ -161,7 +171,7 @@ func (run *herdrIndicatorRun) provePane(ctx context.Context, socket, pane string
 	if err != nil {
 		return fmt.Errorf("herdr pane %s ownership unproved: %w", pane, err)
 	}
-	return call.ProveHerdrPaneIn(ctx, state, socket, pane)
+	return proveOpenCodePane(ctx, call.ProveHerdrPaneIn(ctx, state, socket, pane), socket, pane, call.HerdrEngine)
 }
 
 // seat reads a native seat through the reader's state, else by opening the

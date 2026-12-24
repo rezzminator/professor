@@ -33,6 +33,8 @@ Where pfm keeps its own configuration and state. Nothing here belongs to one eng
 
 With no configured roster, `config.Defaults` supplies account 1 at `~/.cc/1`, whether or not it has credentials, plus discovered numeric `~/.cc/{n>1}` directories whose `.credentials.json` has a nonempty `claudeAiOauth.accessToken`. Discovery sorts by numeric id and records skipped candidates. The store is `~/.claude`, never an account directory. `config.DefaultAccountDir` owns the conventional path.
 
+An account's `claude.settings` (`{"accounts":[{"id":1,"configDir":"~/.cc/1","claude":{"settings":{"apiKeyHelper":"…","env":{…}}}}]}`) is laid over the machine's `claude.settings` on that account's Claude launches alone, the way a project's is: its keys win whole, `env` merges variable by variable, `hooks` per event. Keys one account must carry and another must not (a gateway's `apiKeyHelper` and `env.ANTHROPIC_BASE_URL`) go there, so every account's `settings.json` stays a link to the shared store. It must be a JSON object, its `env` and `hooks` objects, its `env` naming no reserved variable; `pfm config` writes keep it on its account.
+
 The jail's `PFM_CLAUDE_ROOTS` replaces discovery inputs. With a nonstandard root list, each root's parent becomes an account directory, with IDs assigned in list order and no extra `~/.cc` discovery. Empty roots or the single standard `~/.claude/projects` root use the default roster rule.
 
 An explicit roster validates positive unique IDs, absolute or home-relative paths, and unique cleaned directory strings. Errors are prefixed `config {path}: accounts:`:

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -114,7 +113,7 @@ func launchRoot(cwd string) (start, root string, found bool, err error) {
 
 // settingsPersona is the scope keys of pfm.config.json as a persona: the machine file's, then the
 // project's at root ("" outside a managed root) over them, envs by name, claude.settings by key
-// (claudelaunch.LayerSettings), the project's harnessPrompt replacing the machine's; withPrompt false
+// (pfmconfig.LayerClaudeSettings), the project's harnessPrompt replacing the machine's; withPrompt false
 // checks the harnessPrompt shape but resolves no prompt file. A faulty file is logged and named in
 // Warnings, and the launch goes on without it; a project key the project scope does not read is a
 // warning too.
@@ -172,7 +171,7 @@ func settingsPersona(root, home string, engine pfmengine.ID, withPrompt bool) Pe
 		maps.Copy(persona.Envs, machine.Envs)
 		maps.Copy(persona.Envs, project.Envs)
 	}
-	if persona.ClaudeSettings, err = claudelaunch.LayerSettings(
+	if persona.ClaudeSettings, err = pfmconfig.LayerClaudeSettings(
 		machine.ClaudeSettings, project.ClaudeSettings,
 	); err != nil {
 		fault(fmt.Errorf("layer claude.settings: %w", err))

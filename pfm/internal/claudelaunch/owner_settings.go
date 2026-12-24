@@ -23,20 +23,20 @@ const settingsEnvKey = "env"
 // A caller's settings that cannot be read, are not a JSON object or hold a hooks or env that is not one
 // refuse the launch, naming them.
 func settingsArgv(args []string, project, settings map[string]any) (rest []string, payload string, err error) {
-	project, err = cloneOwnerSettings(project)
+	project, err = pfmconfig.LayerClaudeSettings(project)
 	if err != nil {
 		return nil, "", err
 	}
-	mergeOwnerSettings(settings, project)
+	pfmconfig.MergeClaudeSettings(settings, project)
 	rest, values := splitSettingsArgs(args)
 	for _, value := range values {
 		owner, readErr := ownerSettings(value)
 		if readErr != nil {
 			return nil, "", readErr
 		}
-		mergeOwnerSettings(settings, owner)
+		pfmconfig.MergeClaudeSettings(settings, owner)
 	}
-	dropNullSettings(settings)
+	pfmconfig.DropNullClaudeSettings(settings)
 	encoded, err := json.Marshal(settings)
 	if err != nil {
 		return nil, "", fmt.Errorf("render --settings: %w", err)
@@ -112,28 +112,6 @@ func DecodeOwnerSettings(body []byte, source string) (map[string]any, error) {
 	return pfmconfig.DecodeClaudeSettings(body, source)
 }
 
-// LayerSettings is layers laid over one another in order, as settingsArgv lays a caller's settings
-// (mergeOwnerSettings), into a copy: the machine's claude.settings, then the project's. Nil when no
-// layer sets a key.
-func LayerSettings(layers ...map[string]any) (map[string]any, error) {
-	var result map[string]any
-	for _, layer := range layers {
-		clone, err := cloneOwnerSettings(layer)
-		if err != nil {
-			return nil, err
-		}
-		if clone == nil {
-			continue
-		}
-		if result == nil {
-			result = clone
-			continue
-		}
-		mergeOwnerSettings(result, clone)
-	}
-	return result, nil
-}
-
 // CleanupPeriodDays is the effective cleanupPeriodDays under claude: a positive whole number of days,
 // else an error naming the value.
 func CleanupPeriodDays(claude map[string]any) (int, error) {
@@ -146,79 +124,4 @@ func CleanupPeriodDays(claude map[string]any) (int, error) {
 		knobCleanupPeriodDays,
 		value,
 	)
-}
-
-// cloneOwnerSettings is a deep copy of settings, so a launch merging into it never writes into
-// the persona it came from.
-func cloneOwnerSettings(settings map[string]any) (map[string]any, error) {
-	if len(settings) == 0 {
-		return nil, nil
-	}
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		return nil, fmt.Errorf("copy the project's claude.settings: %w", err)
-	}
-	var clone map[string]any
-	if err := json.Unmarshal(encoded, &clone); err != nil {
-		return nil, fmt.Errorf("copy the project's claude.settings: %w", err)
-	}
-	return clone, nil
-}
-
-// mergeOwnerSettings lays owner over settings as settingsArgv describes.
-func mergeOwnerSettings(settings, owner map[string]any) {
-	for key, value := range owner {
-		mine, ours := value.(map[string]any)
-		theirs, held := settings[key].(map[string]any)
-		switch {
-		case key == knobHooks && ours && held:
-			for event, entries := range mine {
-				pfmEntries, _ := theirs[event].([]any)
-				ownerEntries, _ := entries.([]any)
-				theirs[event] = append(append([]any(nil), pfmEntries...), ownerEntries...)
-			}
-		case key == settingsEnvKey && ours && held:
-			mergeEnv(theirs, mine)
-		case key == settingsEnvKey && ours:
-			if pfmEnv, typed := settings[key].(map[string]string); typed {
-				merged := make(map[string]any, len(pfmEnv)+len(mine))
-				for name, variable := range pfmEnv {
-					merged[name] = variable
-				}
-				mergeEnv(merged, mine)
-				settings[key] = merged
-				continue
-			}
-			settings[key] = value
-		default:
-			settings[key] = value
-		}
-	}
-}
-
-// mergeEnv lays layer's variables over env, a null included: it outranks an earlier layer's value
-// until dropNullSettings removes the variable on the wire, the one way a layer turns off a variable an
-// earlier one set (Claude Code reads any value of a flag variable as on).
-func mergeEnv(env, layer map[string]any) {
-	for name, variable := range layer {
-		env[name] = variable
-	}
-}
-
-// dropNullSettings removes the top-level keys and the env variables settings sets to null, once every
-// layer is merged: a null turns off what an earlier layer or the shipped defaults set, so the launch
-// carries no value of its own there and Claude reads the account's settings.json.
-func dropNullSettings(settings map[string]any) {
-	for key, value := range settings {
-		if value == nil {
-			delete(settings, key)
-		}
-	}
-	if env, ok := settings[settingsEnvKey].(map[string]any); ok {
-		for name, variable := range env {
-			if variable == nil {
-				delete(env, name)
-			}
-		}
-	}
 }

@@ -47,7 +47,7 @@ func printRemoteControlDoctor(
 	managed, managedErr := readManagedRemoteControlPolicy(managedDir)
 	for _, account := range machine.Accounts {
 		settingsPath := filepath.Join(account.ConfigDir, "settings.json")
-		settings, err := readRemoteControlSettings(settingsPath)
+		settings, err := readEffectiveRemoteControlSettings(settingsPath, machine.EffectiveClaude(account.ID).Settings)
 		if err != nil {
 			tally.fail()
 			fmt.Fprintf(stdout, "doctor: remote_control claude[%d] FAIL %v\n", account.ID, err)
@@ -114,6 +114,44 @@ type remoteControlSettings struct {
 	Env                  map[string]string `json:"env"`
 	DisableRemoteControl *bool             `json:"disableRemoteControl"`
 	APIKeyHelper         *string           `json:"apiKeyHelper"`
+}
+
+// readEffectiveRemoteControlSettings is the account's settings.json with the effective claude.settings (machine, then
+// account overlay) laid over it by config.LayerClaudeSettings, its nulls dropped, as the launch does. A missing file is nil
+// when the overlay sets nothing.
+func readEffectiveRemoteControlSettings(path string, overlay map[string]any) (*remoteControlSettings, error) {
+	settings, err := readRemoteControlSettings(path)
+	if err != nil || len(overlay) == 0 {
+		return settings, err
+	}
+	var file map[string]any
+	if settings != nil {
+		raw, err := os.ReadFile(path)
+		if err == nil {
+			err = json.Unmarshal(raw, &file)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("parse settings %s: invalid settings object", path)
+		}
+	}
+	// A null in claude.settings leaves the launch's --settings without that key, so settings.json's stands.
+	launched, err := config.LayerClaudeSettings(overlay)
+	var layered map[string]any
+	if err == nil {
+		config.DropNullClaudeSettings(launched)
+		layered, err = config.LayerClaudeSettings(file, launched)
+	}
+	if err == nil {
+		var raw []byte
+		if raw, err = json.Marshal(layered); err == nil {
+			settings = nil
+			err = json.Unmarshal(raw, &settings)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("parse settings %s with claude.settings: invalid settings object", path)
+	}
+	return settings, nil
 }
 
 func readRemoteControlSettings(path string) (*remoteControlSettings, error) {

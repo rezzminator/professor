@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
 // TestRenderFoldsTheProjectsAndTheCallersSettings: the project's claude.settings and a caller's
@@ -138,7 +140,7 @@ func TestEffectiveSettingsLayersOverTheDefaults(t *testing.T) {
 		"env":         map[string]any{"B": "project", "CLAUDE_CODE_TMUX_TRUECOLOR": nil},
 		"outputStyle": "terse",
 	}
-	layered, err := LayerSettings(nil, machine, project)
+	layered, err := pfmconfig.LayerClaudeSettings(nil, machine, project)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,10 +149,10 @@ func TestEffectiveSettingsLayersOverTheDefaults(t *testing.T) {
 		"env": map[string]any{"A": "machine", "B": "project", "CLAUDE_CODE_TMUX_TRUECOLOR": nil},
 	}
 	if !reflect.DeepEqual(layered, want) {
-		t.Fatalf("LayerSettings = %#v, want %#v", layered, want)
+		t.Fatalf("pfmconfig.LayerClaudeSettings = %#v, want %#v", layered, want)
 	}
 	if machine["env"].(map[string]any)["B"] != "machine" {
-		t.Fatalf("LayerSettings wrote into its first layer: %#v", machine)
+		t.Fatalf("pfmconfig.LayerClaudeSettings wrote into its first layer: %#v", machine)
 	}
 	// A top-level null turns off the shipped default under it the same way: the key leaves the launch.
 	if tui, carried := EffectiveSettings(nil)["tui"]; tui != "fullscreen" || !carried {
@@ -159,8 +161,8 @@ func TestEffectiveSettingsLayersOverTheDefaults(t *testing.T) {
 	if tui, carried := EffectiveSettings(map[string]any{"tui": nil})["tui"]; carried {
 		t.Errorf("EffectiveSettings tui null carries %#v, want the key gone", tui)
 	}
-	if none, err := LayerSettings(nil, nil); none != nil || err != nil {
-		t.Fatalf("LayerSettings of no layer = %#v, %v; want nil", none, err)
+	if none, err := pfmconfig.LayerClaudeSettings(nil, nil); none != nil || err != nil {
+		t.Fatalf("pfmconfig.LayerClaudeSettings of no layer = %#v, %v; want nil", none, err)
 	}
 	env := EffectiveEnv(layered)
 	_, truecolor := env["CLAUDE_CODE_TMUX_TRUECOLOR"]
@@ -182,6 +184,87 @@ func TestEffectiveSettingsLayersOverTheDefaults(t *testing.T) {
 		days, err := CleanupPeriodDays(tc.claude)
 		if days != tc.days || (err == nil) != (tc.err == "") || err != nil && err.Error() != tc.err {
 			t.Errorf("CleanupPeriodDays(%v) = %d, %v; want %d, %q", tc.claude, days, err, tc.days, tc.err)
+		}
+	}
+}
+
+// settingsPayload is the one --settings value launch carries.
+func settingsPayload(t *testing.T, launch Launch) string {
+	t.Helper()
+	for index, word := range launch.Argv {
+		if word == flagSettings && index+1 < len(launch.Argv) {
+			return launch.Argv[index+1]
+		}
+	}
+	t.Fatalf("argv %q carries no %s", launch.Argv, flagSettings)
+	return ""
+}
+
+// An account's claude.settings rides that account's --settings, laid over the machine's and the
+// project's; another account's launch line stays byte for byte the one it had without it.
+func TestRenderLaysTheAccountsSettingsLast(t *testing.T) {
+	home, plain := renderMachine(t)
+	machine := plain
+	machine.Claude.Settings = map[string]any{"env": map[string]any{"MACHINE_OWN": "1", "MODEL": "machine"}}
+	plain.Claude.Settings = machine.Claude.Settings
+	machine.Accounts = append([]pfmconfig.Account(nil), plain.Accounts...)
+	prefs := machine.Claude
+	prefs.Settings = map[string]any{
+		"apiKeyHelper": "/opt/key-helper",
+		"env":          map[string]any{"MODEL": "account", "ANTHROPIC_BASE_URL": "https://gateway.example.test"},
+	}
+	machine.Accounts[0].Claude = &prefs
+	project := map[string]any{"env": map[string]any{"PROJECT_OWN": "1", "MODEL": "project"}, "outputStyle": "project"}
+	for _, row := range []struct {
+		name     string
+		settings map[string]any
+		want     map[string]string // env variables and top-level strings the payload carries
+	}{
+		{"machine then account", nil, map[string]string{
+			"apiKeyHelper": "/opt/key-helper", "MACHINE_OWN": "1", "MODEL": "account",
+			"ANTHROPIC_BASE_URL": "https://gateway.example.test", "PROJECT_OWN": "", "outputStyle": "default",
+		}},
+		{"persona then account", project, map[string]string{
+			"apiKeyHelper": "/opt/key-helper", "MACHINE_OWN": "", "MODEL": "account",
+			"ANTHROPIC_BASE_URL": "https://gateway.example.test", "PROJECT_OWN": "1", "outputStyle": "project",
+		}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			request := Request{Purpose: PurposeLauncher, Home: home, Account: 1, Settings: row.settings}
+			launch, err := Render(request, machine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload := settingsPayload(t, launch)
+			var got struct {
+				APIKeyHelper string            `json:"apiKeyHelper"`
+				OutputStyle  string            `json:"outputStyle"`
+				Env          map[string]string `json:"env"`
+			}
+			if err := json.Unmarshal([]byte(payload), &got); err != nil {
+				t.Fatalf("--settings %q: %v", payload, err)
+			}
+			carried := map[string]string{"apiKeyHelper": got.APIKeyHelper, "outputStyle": got.OutputStyle}
+			for _, name := range []string{"MACHINE_OWN", "MODEL", "ANTHROPIC_BASE_URL", "PROJECT_OWN"} {
+				carried[name] = got.Env[name]
+			}
+			if !reflect.DeepEqual(carried, row.want) {
+				t.Fatalf("--settings carries %v, want %v\npayload %s", carried, row.want, payload)
+			}
+		})
+	}
+	for _, settings := range []map[string]any{nil, project} {
+		request := Request{Purpose: PurposeLauncher, Home: home, Account: 2, Settings: settings}
+		with, err := Render(request, machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		without, err := Render(request, plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := settingsPayload(t, with), settingsPayload(t, without); got != want {
+			t.Errorf("account 2 --settings = %s, want the overlay-free %s", got, want)
 		}
 	}
 }

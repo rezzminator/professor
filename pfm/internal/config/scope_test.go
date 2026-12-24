@@ -22,7 +22,9 @@ func TestMachineScopeKeys(t *testing.T) {
 		{"settings not an object", `{"claude":{"settings":["x"]}}`, "config {path}: claude.settings: not a JSON object (json: cannot unmarshal array into Go value of type map[string]interface {})"},
 		{"settings hooks not an object", `{"claude":{"settings":{"hooks":[]}}}`, `config {path}: claude.settings: "hooks" is not a JSON object`},
 		{"settings reserved env", `{"claude":{"settings":{"env":{"CODEX_HOME":"/x"}}}}`, "config {path}: claude.settings.env.CODEX_HOME is set by pfm itself on launch"},
-		{"account settings", `{"accounts":[{"id":1,"configDir":"~/one","claude":{"settings":{}}}]}`, "config {path}: accounts[0].settings is machine-wide: set claude.settings"},
+		{"account settings not an object", `{"accounts":[{"id":1,"configDir":"~/one","claude":{"settings":"x"}}]}`, "config {path}: accounts[0].claude.settings: not a JSON object (json: cannot unmarshal string into Go value of type map[string]interface {})"},
+		{"account settings env not an object", `{"accounts":[{"id":1,"configDir":"~/one","claude":{"settings":{"env":[]}}}]}`, `config {path}: accounts[0].claude.settings: "env" is not a JSON object`},
+		{"account settings reserved env", `{"accounts":[{"id":1,"configDir":"~/one","claude":{"settings":{"env":{"PFM_HOME":"/x"}}}}]}`, "config {path}: accounts[0].claude.settings.env.PFM_HOME is set by pfm itself on launch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), FileName)
@@ -38,7 +40,7 @@ func TestMachineScopeKeys(t *testing.T) {
 				// ReadMachineScope validates the scope keys alone; an account block is Load's.
 				if _, err := ReadMachineScope(
 					path,
-				); tc.name != "account settings" &&
+				); !strings.HasPrefix(tc.name, "account settings") &&
 					(err == nil || err.Error() != want) {
 					t.Fatalf("ReadMachineScope error = %v, want %q", err, want)
 				}

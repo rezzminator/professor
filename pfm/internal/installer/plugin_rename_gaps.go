@@ -66,7 +66,8 @@ func PluginRenameGaps(
 					rename.to,
 					checkout,
 				),
-				Fix: "run /pfm:update, which moves a clean retired checkout aside, or move it out of the clone by hand",
+				Fix: "run pfm update: it moves the checkout out of the clone when it holds no change, unpushed commit or stash, " +
+					"and otherwise says why it stays",
 			})
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			failed = errors.Join(failed, err)

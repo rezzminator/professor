@@ -682,9 +682,8 @@ func (installer *engine) uninstall(ctx context.Context) error {
 	if err := installer.unwireAgentLauncher(); err != nil {
 		return err
 	}
-	if err := installer.removeStatuslineStamp(); err != nil {
-		return err
-	}
+	// Deferred: a record left behind must not leave the service running.
+	installer.deferFailure(installer.removeStatuslineStamp())
 	managerAvailable := installer.options.jobScheduler().managerAvailable(ctx, installer)
 	if managerAvailable && installer.apply {
 		// systemctl disables none of the units it is named when one has no unit file, and the chat MCP unit

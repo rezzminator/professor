@@ -206,13 +206,6 @@ func updateRepository(
 	if !slices.Contains(tags, target) {
 		return fmt.Errorf("target tag %q is not present after fetch", target)
 	}
-	status, err := updateGitOutput(ctx, repo, "status", "--porcelain", "--untracked-files=all")
-	if err != nil {
-		return fmt.Errorf("inspect worktree: %w", err)
-	}
-	if strings.TrimSpace(status) != "" {
-		return errors.New("refuse dirty worktree; commit or stash changes before update")
-	}
 	sourceAlreadyContainsTarget := updateGitRun(ctx, repo, "merge-base", "--is-ancestor", target, previousRef) == nil
 	if !sourceAlreadyContainsTarget {
 		if err := updateGitRun(ctx, repo, "merge-base", "--is-ancestor", previousRef, target); err != nil {
@@ -222,6 +215,10 @@ func updateRepository(
 		if err := refuseSourceDowngrade(ctx, repo, target, previousRef); err != nil {
 			return err
 		}
+	}
+	// After every refusal of the target: it moves folders, and a refused update moves none.
+	if err := requireCleanSource(ctx, repo, runtime.Paths.Home, stdout); err != nil {
+		return err
 	}
 
 	managedRoot := filepath.Dir(paths.SourceRepoPath(runtime.Paths.Home))

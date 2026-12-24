@@ -68,6 +68,138 @@ func TestUpdateBuildsSelectedTagIntoOwnedBinary(t *testing.T) {
 	if got := updateGitRevision(t, repo, "HEAD"); got != updateGitRevision(t, repo, "v0.10.0") {
 		t.Fatalf("source HEAD after update = %q, want v0.10.0", got)
 	}
+	updatePastRetiredCheckout(t, repo, runtime)
+}
+
+// updatePastRetiredCheckout runs the update after the one to v0.10.0, which
+// dropped the submodule plugins/former and moved the pin of plugins/steady. The
+// checkout left at plugins/former is moved out of the clone when nothing in it
+// can be lost; otherwise the update refuses, naming it and why, and changes
+// nothing. Each refusal is judged on its own copy of the clone.
+func updatePastRetiredCheckout(t *testing.T, repo string, runtime pfmconfig.Runtime) {
+	t.Helper()
+	const general = "refuse dirty worktree; commit or stash changes before update"
+	checkout := func(repo string) string { return filepath.Join(repo, "plugins", "former") }
+	aside := filepath.Join(runtime.Paths.Home, ".local", "state", "pfm", "retired-plugins", "former")
+	stays := func(why string) string {
+		return "refuse dirty worktree; {repo}/plugins/former is the old checkout of a retired plugin and stays where it is: " +
+			why + " — save what you need from it, move it out of the clone, then run pfm update again"
+	}
+	gitMine := func(t *testing.T, dir string, args ...string) {
+		t.Helper()
+		gitTemp(t, dir, append([]string{"-c", "user.name=mine", "-c", "user.email=mine@example.invalid"}, args...)...)
+	}
+	const status = " M plugins/steady\n?? plugins/former/\n"
+	if got := updateGitStatus(t, repo); got != status {
+		t.Fatalf("clone status after the first update = %q, want %q", got, status)
+	}
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, repo string)
+		want  string
+	}{
+		{"edited file", func(t *testing.T, repo string) {
+			writeUpdateFixture(t, filepath.Join(checkout(repo), "README.md"), "mine\n")
+		}, stays("it holds uncommitted changes")},
+		{"new file", func(t *testing.T, repo string) {
+			writeUpdateFixture(t, filepath.Join(checkout(repo), "note"), "mine\n")
+		}, stays("it holds uncommitted changes")},
+		{"commit on no branch", func(t *testing.T, repo string) {
+			gitMine(t, checkout(repo), "checkout", "-q", "--detach", "HEAD")
+			gitMine(t, checkout(repo), "commit", "-q", "--allow-empty", "-m", "mine")
+		}, stays("it holds 1 unpushed commit(s)")},
+		{"commit on another branch", func(t *testing.T, repo string) {
+			gitMine(t, checkout(repo), "checkout", "-q", "-b", "mine")
+			gitMine(t, checkout(repo), "commit", "-q", "--allow-empty", "-m", "mine")
+			gitMine(t, checkout(repo), "checkout", "-q", "--detach", "HEAD~1")
+		}, stays("it holds 1 unpushed commit(s)")},
+		{"stash", func(t *testing.T, repo string) {
+			writeUpdateFixture(t, filepath.Join(checkout(repo), "README.md"), "mine\n")
+			gitMine(t, checkout(repo), "stash", "-q")
+		}, stays("it holds a stash")},
+		{"plain folder", func(t *testing.T, repo string) {
+			if err := os.Remove(filepath.Join(checkout(repo), ".git")); err != nil {
+				t.Fatal(err)
+			}
+		}, stays("it is no git checkout of its own")},
+		{"empty git folder", func(t *testing.T, repo string) {
+			if err := os.Remove(filepath.Join(checkout(repo), ".git")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(checkout(repo), ".git"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, stays("it is no git checkout of its own")},
+		{"already set aside once", func(t *testing.T, _ string) {
+			writeUpdateFixture(t, filepath.Join(aside, "README.md"), "earlier\n")
+			t.Cleanup(func() {
+				if err := os.RemoveAll(aside); err != nil {
+					t.Error(err)
+				}
+			})
+		}, stays(aside + " already exists")},
+		{"another local change too", func(t *testing.T, repo string) {
+			writeUpdateFixture(t, filepath.Join(repo, "note"), "mine\n")
+		}, general},
+		{"a plugin folder nobody retired", func(t *testing.T, repo string) {
+			writeUpdateFixture(t, filepath.Join(repo, "plugins", "own", "note"), "mine\n")
+		}, general},
+		{"an edited tracked file", func(t *testing.T, repo string) {
+			writeUpdateFixture(t, filepath.Join(repo, ".e2e-current-source"), "mine\n")
+		}, general},
+		{"a staged submodule move", func(t *testing.T, repo string) {
+			gitTemp(t, repo, "add", "plugins/steady")
+		}, general},
+		{"retired lists unreadable", func(t *testing.T, repo string) {
+			if err := os.Remove(filepath.Join(repo, "templates", "global", "retired.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, general + "\nwhether plugins/ holds a retired plugin's old checkout is unknown: " +
+			"read retired lists: open {repo}/templates/global/retired.json: " +
+			"no such file or directory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			copied := filepath.Join(t.TempDir(), "clone")
+			if err := os.CopyFS(copied, os.DirFS(repo)); err != nil {
+				t.Fatal(err)
+			}
+			tc.setup(t, copied)
+			before := updateGitStatus(t, copied)
+			var stdout, stderr bytes.Buffer
+			code := update.Run([]string{"--to", "v0.11.0", "--repo", copied}, &stdout, &stderr, runtime)
+			want := "pfm update: " + strings.ReplaceAll(tc.want, "{repo}", copied) + "\n"
+			if code != 5 || stderr.String() != want || stdout.String() != "" {
+				t.Fatalf("exit %d stdout=%q stderr=%q, want 5 and %q", code, stdout.String(), stderr.String(), want)
+			}
+			if after := updateGitStatus(t, copied); after != before {
+				t.Fatalf("clone status after the refusal = %q, want %q", after, before)
+			}
+		})
+	}
+
+	writeUpdateFixture(t, filepath.Join(checkout(repo), "build", "out"), "built\n") // ignored: it goes along
+	var stdout, stderr bytes.Buffer
+	if code := update.Run([]string{"--to", "v0.11.0", "--repo", repo}, &stdout, &stderr, runtime); code != 0 {
+		t.Fatalf("second update code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	rows := "pfm update: moved " + checkout(repo) + ", the old checkout of a retired plugin, to " + aside + "\n" +
+		"pfm update: submodules away from the commit this clone pins stay as they are: plugins/steady — git -C " + repo +
+		" submodule update moves them to it\n"
+	if head, _, _ := strings.Cut(stdout.String(), "submodule update moves them to it\n"); head+
+		"submodule update moves them to it\n" != rows {
+		t.Fatalf("second update stdout=%q, want it to open with %q", stdout.String(), rows)
+	}
+	if got := updateGitStatus(t, repo); got != " M plugins/steady\n" {
+		t.Fatalf("clone status after the second update = %q, want plugins/steady alone", got)
+	}
+	for file, want := range map[string]string{"README.md": "former one\n", filepath.Join("build", "out"): "built\n"} {
+		if got, err := os.ReadFile(filepath.Join(aside, file)); err != nil || string(got) != want {
+			t.Fatalf("%s in %s = %q, %v; want %q", file, aside, got, err, want)
+		}
+	}
+	if got := updateGitRevision(t, repo, "HEAD"); got != updateGitRevision(t, repo, "v0.11.0") {
+		t.Fatalf("source HEAD after the second update = %q, want v0.11.0", got)
+	}
 }
 
 // Jail: the candidate binary update builds is run for its post-build actions; the marker it appends is the proof.
@@ -129,15 +261,37 @@ func newTaggedBuildFixture(t *testing.T) string {
 	), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Two plugin submodules, initialised; the retired lists name the one v0.10.0 drops.
+	origins := t.TempDir()
+	for _, name := range []string{"former", "steady"} {
+		origin := filepath.Join(origins, name)
+		writeUpdateFixture(t, filepath.Join(origin, "README.md"), name+" one\n")
+		writeUpdateFixture(t, filepath.Join(origin, ".gitignore"), "build/\n")
+		gitTemp(t, origin, "init", "-q")
+		gitTemp(t, origin, "config", "user.email", "fixture.invalid")
+		gitTemp(t, origin, "config", "user.name", "fixture-identity")
+		gitTemp(t, origin, "add", ".")
+		gitTemp(t, origin, "commit", "-qm", "one")
+		gitTemp(t, repo, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", origin, "plugins/"+name)
+	}
+	writeUpdateFixture(t, filepath.Join(repo, "templates", "global", "retired.json"),
+		`{"names":[],"claudePlugins":{"later":["former@professor","own@elsewhere"]}}`)
 	gitTemp(t, repo, "add", ".")
 	gitTemp(t, repo, "commit", "-qm", "fixture previous release")
 	gitTemp(t, repo, "tag", "v0.9.0")
 	if err := os.WriteFile(filepath.Join(repo, ".e2e-current-source"), []byte("current\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gitTemp(t, repo, "add", ".e2e-current-source")
+	gitTemp(t, filepath.Join(origins, "steady"), "commit", "-q", "--allow-empty", "-m", "two")
+	gitTemp(t, repo, "config", "-f", ".gitmodules", "--remove-section", "submodule.plugins/former")
+	gitTemp(t, repo, "update-index", "--force-remove", "plugins/former")
+	gitTemp(t, repo, "update-index", "--cacheinfo",
+		"160000,"+updateGitRevision(t, filepath.Join(origins, "steady"), "HEAD")+",plugins/steady")
+	gitTemp(t, repo, "add", ".e2e-current-source", ".gitmodules")
 	gitTemp(t, repo, "commit", "-qm", "fixture current release")
 	gitTemp(t, repo, "tag", "v0.10.0")
+	gitTemp(t, repo, "commit", "-q", "--allow-empty", "-m", "fixture later release")
+	gitTemp(t, repo, "tag", "v0.11.0")
 	remote := filepath.Join(t.TempDir(), "remote.git")
 	if err := os.MkdirAll(remote, 0o700); err != nil {
 		t.Fatal(err)
@@ -147,6 +301,27 @@ func newTaggedBuildFixture(t *testing.T) string {
 	gitTemp(t, repo, "push", "-q", "origin", "HEAD", "--tags")
 	gitTemp(t, repo, "checkout", "-qb", "installed", "v0.9.0")
 	return repo
+}
+
+func writeUpdateFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func updateGitStatus(t *testing.T, repo string) string {
+	t.Helper()
+	command := exec.Command("git", "status", "--porcelain", "--untracked-files=all")
+	command.Dir = repo
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("read fixture status: %v\n%s", err, output)
+	}
+	return string(output)
 }
 
 func gitTemp(t *testing.T, repo string, args ...string) {

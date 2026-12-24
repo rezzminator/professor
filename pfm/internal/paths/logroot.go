@@ -44,6 +44,12 @@ func (place LogPlace) Restart() string { return filepath.Join(place.Dir, Restart
 // moves what it still finds there).
 func StateLogDir(home string) string { return filepath.Join(home, ".local", "state", "pfm", "log") }
 
+// RetiredPluginsDir is where pfm update sets aside the old checkouts of retired
+// plugins it finds in the source clone, one folder per plugin.
+func RetiredPluginsDir(home string) string {
+	return filepath.Join(home, ".local", "state", "pfm", "retired-plugins")
+}
+
 // CloneLogDir is the log root inside a Professor clone: its ignored tmp folder.
 func CloneLogDir(repo string) string { return filepath.Join(repo, "tmp", "logs", "pfm") }
 

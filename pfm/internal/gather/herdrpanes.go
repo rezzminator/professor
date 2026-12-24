@@ -141,3 +141,24 @@ func HerdrBlockedPanes(ctx context.Context, socket string) (map[string]bool, err
 }
 
 func paneBlocked(pane herdr.Pane) bool { return pane.AgentStatus == string(herdr.StateBlocked) }
+
+// HerdrPaneHolder is the live seat that holds the pane, after retiring, as a scan does, one whose saved
+// supervisor is proved dead: its pane is free for a birth or a rebind. A seat with no saved supervisor,
+// a live one, or an end or reload in flight keeps the pane.
+func HerdrPaneHolder(
+	ctx context.Context,
+	db *fleetdb.Store,
+	proc ProcFS,
+	socket, pane string,
+) (fleetdb.Seat, bool, error) {
+	owner, held, err := db.SeatByPane(ctx, socket, pane)
+	if err != nil || !held || owner.SeatHostPID <= 0 || owner.SeatHostStart == 0 {
+		return owner, held, err
+	}
+	dead, err := HerdrHostDead(proc, owner)
+	if err != nil || !dead {
+		return owner, true, err
+	}
+	retired, err := retireDeadHerdrSeat(ctx, db, owner, herdrHostExited)
+	return retired, retired.State == herdrSeatLive, err
+}

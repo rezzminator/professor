@@ -19,6 +19,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
@@ -32,7 +33,7 @@ func TestOpenRestoredIDRejectsMissingSession(t *testing.T) {
 }
 
 func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
-	for _, history := range []string{"never-bound absent", "unanswered", "answered", "malformed", "protocol mismatch", "unsafe live owner", "unsafe old probe", "agent missing", "agent denied", "pane agent missing", "unknown legacy", "same address legacy", "same address never-bound", "same address live legacy", "same address older conversation", "same address live older conversation", "same address refused", "unlearned restore", "unrelated caller", "unnamed", "never prompted", "same address account gone", "same address broken config"} {
+	for _, history := range []string{"never-bound absent", "unanswered", "answered", "malformed", "protocol mismatch", "unsafe live owner", "unsafe old probe", "agent missing", "agent denied", "pane agent missing", "unknown legacy", "same address legacy", "same address never-bound", "same address live legacy", "same address older conversation", "same address live older conversation", "same address refused", "unlearned restore", "unrelated caller", "unnamed", "never prompted", "same address account gone", "same address broken config", "same address dead live seat"} {
 		t.Run(history, func(t *testing.T) {
 			testjail.Fleet(t)
 			notices := make(chan string, 4)
@@ -62,7 +63,9 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 				case "pane.get":
 					var pane string
 					_ = json.Unmarshal(req.Params["pane_id"], &pane)
-					if pane == "w6:p3" && history != "unsafe live owner" && history != "unsafe old probe" {
+					// Herdr refuses an empty pane id the same way it refuses a pane it lacks.
+					gone := pane == "w6:p3" && history != "unsafe live owner" && history != "unsafe old probe"
+					if pane == "" || gone {
 						return nil, "pane_not_found"
 					}
 					return testjail.HerdrPaneInfo(pane), ""
@@ -143,6 +146,11 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 				// The old server's live record: the restored pane is a new terminal.
 				if strings.HasSuffix(history, "older conversation") || history == "same address refused" {
 					seat.State, seat.HerdrTerminalID = "live", "pre-restart-terminal"
+				}
+				// Its supervisor was killed under the pane's own shell: same terminal, still recorded live.
+				if history == "same address dead live seat" {
+					seat.State, seat.HerdrTerminalID = "live", "fixture-w9:p2"
+					seat.SeatHostPID, seat.SeatHostStart, seat.SeatHostBirth = 42, 100, 1001
 				}
 				if err := db.PutSeat(context.Background(), seat); err != nil {
 					t.Fatal(err)
@@ -329,7 +337,7 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 					t.Fatalf("restored tab label = %q, want %q", label, want)
 				}
 			} else if len(labels) != 1 || <-labels != seat.Name {
-				t.Fatal("restored pane label did not match durable name")
+				t.Fatalf("restored pane label did not match durable name: code=%d stderr=%q", code, stderr.String())
 			}
 			if code != 0 {
 				t.Fatalf("restored code=%d out=%q err=%q", code, stdout.String(), stderr.String())
@@ -758,6 +766,57 @@ func TestResumeTailRefusesAChatAnotherLiveProcessHolds(t *testing.T) {
 			if warned := stderr.String(); test.warn == "" && warned != "" ||
 				test.warn != "" && (!strings.HasPrefix(warned, test.warn) || !strings.HasSuffix(warned, tail)) {
 				t.Fatalf("resumeTail() stderr = %q, want %q…%q", warned, test.warn, tail)
+			}
+		})
+	}
+}
+
+// A pane another chat's seat holds is rebound only once that seat's supervisor is proved dead.
+func TestRestoreNativeTakesAPaneOnlyFromADeadSupervisor(t *testing.T) {
+	for _, test := range []struct {
+		name, wantErr, wantHost string
+		alive                   bool
+	}{
+		{
+			name: "a live supervisor keeps the pane", alive: true, wantHost: "live",
+			wantErr: "herdr pane w6:p3 hosts chat INTEGRATION: resume chat WANTED from a pane of its own; " +
+				"nothing was rebound",
+		},
+		// Past the host check the rebind reads the wanted seat's recipe, which this fixture lacks.
+		{name: "a dead supervisor's pane is taken", wantHost: "lost", wantErr: "read restored recipe: "},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			testjail.Fleet(t)
+			socket := nativeChatSocket(t, func(req nativeChatRequest) (any, string) {
+				switch req.Method {
+				case "ping":
+					return map[string]any{"type": "pong", "protocol": 22, "version": "fixture"}, ""
+				case "pane.get":
+					return testjail.HerdrPaneInfo("w6:p3"), ""
+				case "pane.process_info":
+					return map[string]any{"type": "pane_process_info", "process_info": map[string]any{
+						"pane_id": "w6:p3", "shell_pid": os.Getpid(), "foreground_processes": []any{},
+					}}, ""
+				}
+				return nil, "unexpected_method"
+			})
+			runtime, db, host := nativeChatSeat(t, socket, "live")
+			nativeChatHost(t, db, host, test.alive)
+			wanted := host
+			wanted.SeatID, wanted.SessionID, wanted.Name, wanted.State = "wanted", "wanted-session", "WANTED", "lost"
+			if err := db.PutSeat(context.Background(), wanted); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			err := restoreNative(context.Background(), runtime, wanted, spawn.BackendChoice{
+				Backend: "herdr", HerdrSocket: socket, HerdrPane: "w6:p3", HerdrWorkspace: "w6",
+			}, true, &stdout, &stderr)
+			if err == nil || !strings.HasPrefix(err.Error(), test.wantErr) {
+				t.Fatalf("restoreNative = %v, want %q", err, test.wantErr)
+			}
+			current, found, err := db.Seat(context.Background(), host.SeatID)
+			if err != nil || !found || current.State != test.wantHost {
+				t.Fatalf("host seat = %+v %v %v, want state %q", current, found, err, test.wantHost)
 			}
 		})
 	}

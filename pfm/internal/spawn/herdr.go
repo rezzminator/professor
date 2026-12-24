@@ -65,6 +65,9 @@ func PrepareHerdr(ctx context.Context, request HerdrRequest) (result HerdrResult
 	if choice.HerdrPane == "" || choice.HerdrWorkspace == "" {
 		return result, errors.New("an in-place native seat requires the caller's Herdr pane and workspace")
 	}
+	if err := freeHerdrPane(ctx, request.Paths, choice.HerdrSocket, choice.HerdrPane); err != nil {
+		return result, err
+	}
 	result, err := reserveHerdr(ctx, request, choice.HerdrPane)
 	if err != nil {
 		return result, err
@@ -170,11 +173,6 @@ func reserveHerdr(ctx context.Context, request HerdrRequest, pane string) (resul
 		return result, errors.Join(err, state.DeleteSeatRun(seat.SeatID))
 	}
 	return HerdrResult{Seat: seat, Eval: HerdrSeatHostLine(seat.SeatID)}, nil
-}
-
-// HerdrLocation is the one sentence that says where a native chat lives.
-func HerdrLocation(seat fleetdb.Seat) string {
-	return strings.TrimSpace(fmt.Sprintf("%s lives in Herdr pane %s (%s)", seat.Name, seat.HerdrPane, seat.HerdrSocket))
 }
 
 // BirthTabLabel is the label a chat's tab is born with, never empty: the

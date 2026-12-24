@@ -311,6 +311,24 @@ func TestWhoamiHerdrRequiresPersistedSeatAndEngineAncestor(t *testing.T) {
 				return
 			}
 			if !tc.want {
+				// A proved death reads as a pane with no chat, as a lost seat does.
+				if tc.name == "saved-host-dead" || tc.name == "saved-host-reused" {
+					const dead = "resolve: caller not registered: " +
+						"look up the caller: herdr caller seat seat1 supervisor is dead"
+					if !errors.Is(err, ErrNotRegistered) || err.Error() != dead || identity.Backend != "herdr" ||
+						identity.Pane != "w6:p3" || identity.SeatID != "" || identity.Session != "" || identity.ID != "" {
+						t.Fatalf("dead supervisor: identity=%+v err=%v, want %q", identity, err, dead)
+					}
+					// The lookup only reads: retiring the row belongs to a scan or a birth.
+					row, ok, e := state.Seat(context.Background(), "seat1")
+					if e != nil || !ok || row.State != "live" {
+						t.Fatalf("dead supervisor's row: %+v %v %v, want state live", row, ok, e)
+					}
+					return
+				}
+				if errors.Is(err, ErrNotRegistered) {
+					t.Fatalf("unproved owner read as no chat: identity=%+v err=%v", identity, err)
+				}
 				if tc.name == "omitted" {
 					if err == nil || !strings.Contains(err.Error(), "foreground_processes missing or null") {
 						t.Fatalf("missing process probe rendered as no seat: identity=%+v err=%v", identity, err)

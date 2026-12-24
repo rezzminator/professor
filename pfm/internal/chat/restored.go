@@ -22,7 +22,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
-	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
 type (
@@ -52,7 +51,10 @@ func OpenRestoredID(ctx context.Context, id string, stdout, stderr io.Writer, ru
 		fmt.Fprintf(stderr, "pfm chat open: restored seat: %v\n", err)
 		return 1
 	}
-	choice, err := placeChat(ctx, "restored", spawn.BackendAuto, "", false, &effective)
+	// The caller is looked up here so a refusal can name why the lookup failed.
+	caller, callerErr := localCaller(ctx, &effective)
+	choice, err := placeChat(WithCaller(ctx, "restored", caller, callerErr),
+		"restored", spawn.BackendAuto, "", false, &effective)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat open: restored backend: %v\n", err)
 		return spawn.FailureCode(err)
@@ -64,6 +66,16 @@ func OpenRestoredID(ctx context.Context, id string, stdout, stderr io.Writer, ru
 		}
 		// The open births where this placement said, without asking again.
 		return OpenID(WithPlacement(ctx, choice), id, stdout, stderr, &effective)
+	}
+	// Herdr with no caller pane is a new tab's placement; a restore rebinds the pane it runs in.
+	if choice.HerdrPane == "" {
+		cause := ""
+		if callerErr != nil {
+			cause = ": " + callerErr.Error()
+		}
+		fmt.Fprintf(stderr, "pfm chat open: a restore must run inside the Herdr pane that is to hold the chat, "+
+			"and this process was not proved to be in one%s\n", cause)
+		return 1
 	}
 	id, lockID, err := restoredPaneConversation(ctx, effective, choice, id, initial, initialFound, stderr)
 	if err != nil {
@@ -176,6 +188,14 @@ func restoreNative(
 		return fmt.Errorf("read the chat Herdr pane %s hosts: %w", choice.HerdrPane, err)
 	}
 	if hosts && host.SeatID != seat.SeatID {
+		// Another chat's seat keeps the pane unless its supervisor is proved dead.
+		host, hosts, err = gather.HerdrPaneHolder(ctx, db, gather.NewProcFS(runtime.Paths.ProcRoot),
+			choice.HerdrSocket, choice.HerdrPane)
+		if err != nil {
+			return fmt.Errorf("read the chat Herdr pane %s hosts: %w", choice.HerdrPane, err)
+		}
+	}
+	if hosts && host.SeatID != seat.SeatID {
 		return fmt.Errorf(
 			"herdr pane %s hosts chat %s: resume chat %s from a pane of its own; nothing was rebound",
 			choice.HerdrPane, cmp.Or(host.Name, host.SessionID), cmp.Or(seat.Name, seat.SessionID),
@@ -262,38 +282,6 @@ func restoreNative(
 		}
 	}
 	return action.Dispatch(stdout, spawn.HerdrSeatHostLine(current.SeatID))
-}
-
-func restoredLossNote(
-	ctx context.Context,
-	id string,
-	engine pfmengine.ID,
-	runtime config.Runtime,
-	stderr io.Writer,
-) (note string, returnErr error) {
-	if engine == pfmengine.OpenCode {
-		return lossOpenCode(ctx, runtime.Paths.FirstRoot(engine), id)
-	}
-	index, err := store.Open(store.WithWarningWriter(stderr))
-	if err != nil {
-		return "", fmt.Errorf("open transcript index: %w", err)
-	}
-	defer func() { returnErr = errors.Join(returnErr, index.Close()) }()
-	if engine == pfmengine.Claude {
-		record, found, err := index.Transcript(ctx, id)
-		if err != nil {
-			return "", err
-		}
-		if !found {
-			return "", errors.New("transcript is not indexed")
-		}
-		return lossNote(ctx, record.Path, engine)
-	}
-	target, err := Target(ctx, id, &runtime)
-	if err != nil {
-		return "", err
-	}
-	return lossNote(ctx, target.Path, engine)
 }
 
 // notifyNativeLoss shows note under title, never empty: Herdr refuses a

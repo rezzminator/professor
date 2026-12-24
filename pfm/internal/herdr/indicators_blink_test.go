@@ -220,6 +220,116 @@ func boolInt(b bool) int {
 	return 0
 }
 
+// TestCancelledTabPainterHandsItsTabsToASuccessor pins which cancelled painter
+// restores its tabs. One marked as replaced leaves them to its successor, so an
+// owner check that would run out of time is never made and nothing is logged;
+// every other stop restores, and names what it could not.
+func TestCancelledTabPainterHandsItsTabsToASuccessor(t *testing.T) {
+	const decorated, restored = "🔴 Chat", "Chat"
+	for _, tc := range []struct {
+		name string
+		// marked is the pid the hand-over mark names, 0 for no mark.
+		marked                             int
+		themeOff, firstPaint, ownerTimeout bool
+		// leftover marks this painter's pid before it starts; paintFails fails
+		// the first paint with no stop; markerUnreadable breaks the theme check.
+		leftover, paintFails, markerUnreadable bool
+		label                                  string
+		failed                                 bool
+		// log is what the error log must name; "" means it stays empty.
+		log string
+	}{
+		{name: "successor", marked: os.Getpid(), ownerTimeout: true, label: decorated},
+		{name: "successor, stopped in the first paint", marked: os.Getpid(), firstPaint: true},
+		{name: "stopped for good", label: restored},
+		{name: "another painter replaced", marked: os.Getpid() + 1, label: restored},
+		{name: "theme off meets the replacement", marked: os.Getpid(), themeOff: true, label: restored},
+		{
+			name: "stopped for good, owner check out of time", ownerTimeout: true, label: decorated,
+			failed: true, log: "tab ownership unproved",
+		},
+		{name: "a leftover mark names this pid", leftover: true, label: restored},
+		{
+			name: "marked, a paint fails with no stop", marked: os.Getpid(), paintFails: true,
+			failed: true, log: "scan broke",
+		},
+		{
+			name: "marked, the theme check fails", marked: os.Getpid(), markerUnreadable: true,
+			label: restored, log: ".stop",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTabStatusFixture()
+			painter, stepping := tabPainterFixture(t, f)
+			ctx, cancel := context.WithCancel(testwait.Context(t))
+			defer cancel()
+			if tc.leftover {
+				if _, err := HandOverIndicators(painter.lockDir, painter.socket, os.Getpid()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mark := func() {
+				if tc.marked != 0 {
+					if _, err := HandOverIndicators(painter.lockDir, painter.socket, tc.marked); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.themeOff {
+					if err := os.WriteFile(painter.stopPath(), nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.markerUnreadable {
+					if err := os.Mkdir(painter.stopPath(), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			stop := func() {
+				mark()
+				cancel()
+			}
+			painter.tabs = func(context.Context, string, bool) ([]TabDecoration, error) {
+				if tc.paintFails {
+					mark()
+					return nil, errors.New("scan broke")
+				}
+				if tc.firstPaint {
+					stop()
+					return nil, fmt.Errorf("scan the fleet: %w", ctx.Err())
+				}
+				d := tabObservation("blocked")
+				d.Validate = func(context.Context) (bool, error) {
+					if ctx.Err() != nil && tc.ownerTimeout {
+						return false, context.DeadlineExceeded
+					}
+					return true, nil
+				}
+				return []TabDecoration{d}, nil
+			}
+			stepping.onSleep = func(sleepCtx context.Context) error {
+				stop()
+				return sleepCtx.Err()
+			}
+			err := painter.run(ctx)
+			if (err != nil) != tc.failed || tc.ownerTimeout && tc.failed && !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("run = %v, want a failure: %v", err, tc.failed)
+			}
+			if !tc.firstPaint && !tc.paintFails && f.label != tc.label {
+				t.Fatalf("label = %q, want %q", f.label, tc.label)
+			}
+			path := filepath.Join(painter.lockDir, "indicators"+ErrorLogSuffix)
+			log, readErr := os.ReadFile(path)
+			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+				t.Fatal(readErr)
+			}
+			if tc.log == "" && len(log) != 0 || !strings.Contains(string(log), tc.log) {
+				t.Fatalf("%s = %q, want it to name %q (empty: nothing logged)", path, log, tc.log)
+			}
+		})
+	}
+}
+
 // TestCancelledTabPainterRestoresWithinItsBudget pins that a signal's
 // cancellation never waits on an unbounded restore: a tab whose owner check
 // hangs is given up at the restore budget, named in the returned error.

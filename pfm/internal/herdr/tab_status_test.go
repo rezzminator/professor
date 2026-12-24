@@ -619,11 +619,12 @@ func TestTabStatusShutdownRestoresOnlyCurrentOwner(t *testing.T) {
 	}
 }
 
-// A stale painter the install replaces (SIGTERM, then a new painter) restores
-// every tab under one restore budget. Once an earlier tab's call spends it, a
+// A painter stopped by a signal with no hand-over mark (also one from before the
+// mark existed) restores every tab under one restore budget. Once an earlier tab's call spends it, a
 // later tab's owner check opens the store with an expired context, and that
-// tab keeps its decorated label. The replacement's first paint rewrites it
-// from pfm's label record.
+// tab keeps its decorated label. Where a replacement follows, as after a
+// painter from before the mark, its first paint rewrites it from pfm's label
+// record; a painter stopped for good leaves it.
 func TestTabRestorePastItsBudgetIsRepaintedByTheReplacement(t *testing.T) {
 	f := newTabStatusFixture()
 	stale, _ := newTabPainter(t, f.call)

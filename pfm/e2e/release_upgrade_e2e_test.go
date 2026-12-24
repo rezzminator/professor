@@ -313,7 +313,8 @@ func TestUpdateOnALivedInHostE2E(t *testing.T) {
 	}
 }
 
-// TestUpdateOfACheckoutHostE2E lets the previous release update a host that
+// TestUpdateOfACheckoutHostE2E lets the last release carrying auto-effort, the
+// plugin since renamed thinking-harder, update a host that
 // installs its plugins from the clone's submodules, all initialised. The update
 // brings submodules nobody initialised; where one replaces a renamed plugin the
 // host runs, the update still lands, that plugin stays enabled, and doctor names
@@ -323,7 +324,8 @@ func TestUpdateOfACheckoutHostE2E(t *testing.T) {
 	requireE2EFence(t)
 	holdUpgradeSlot(t)
 	tags := releaseTagsNewestFirst(t)
-	tag := releaseTagFor(t, tags, e2ePreviousTag, 0)
+	// Pinned: every later release already has the renamed submodule.
+	const tag = "v0.103.0"
 	candidate := upgradeCandidateTag(t, tags)
 	h, home := installShapedBase(t, tag, tag, candidate, nil, func(h *e2eHarness, home string) {
 		initSubmodules(t, h.repo)

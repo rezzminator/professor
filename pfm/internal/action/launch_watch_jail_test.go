@@ -237,8 +237,10 @@ func TestWatchLaunchOnARealPane(t *testing.T) {
 		// that saw it running: the footer's next repaint is the engine's own.
 		awaitPaneWords(t, read, socket, "Thinking… (0s")
 		seen := looks.count.Load()
-		testwait.Until(t, "the launch watch to look twice after the footer showed", func() (bool, string) {
-			return looks.count.Load() >= seen+2, fmt.Sprintf(
+		// An engine counted running before its first footer paint is reported up
+		// by the next look, and then the watch looks no more.
+		testwait.Until(t, "the launch watch to look twice after the footer showed, or to end", func() (bool, string) {
+			return looks.count.Load() >= seen+2 || len(watched) > 0, fmt.Sprintf(
 				"%d looks, %d when the footer showed",
 				looks.count.Load(),
 				seen,

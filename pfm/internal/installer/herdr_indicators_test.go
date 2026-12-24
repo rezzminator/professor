@@ -25,6 +25,7 @@ type indicatorInstallKernel struct {
 	image   gather.FileID
 	listErr error
 	signals []syscall.Signal
+	home    string
 }
 
 func (k *indicatorInstallKernel) PIDs() ([]int, error) { return []int{4242}, k.listErr }
@@ -51,7 +52,7 @@ func (k *indicatorInstallKernel) ProcessIdentity(int) (gather.ProcessIdentity, e
 func (k *indicatorInstallKernel) Image(int) (gather.FileID, error) { return k.image, nil }
 func (k *indicatorInstallKernel) Environ(int) (map[string]string, error) {
 	return map[string]string{
-		"HERDR_SOCKET_PATH": "/fixture/herdr.sock", "HOME": "/fixture/home",
+		"HERDR_SOCKET_PATH": "/fixture/herdr.sock", "HOME": k.home,
 		paths.EnvInstallMark: indicatorInstallMark,
 	}, nil
 }
@@ -100,7 +101,7 @@ func TestInstallRefreshesStaleHerdrIndicators(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("installed image"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	kernel := &indicatorInstallKernel{alive: true, image: gather.FileID{Device: 9, Inode: 7}}
+	kernel := &indicatorInstallKernel{alive: true, image: gather.FileID{Device: 9, Inode: 7}, home: home}
 	runner := &deps.FakeRunner{}
 	runner.ScriptStart([]string{binary, "internal", "herdr-indicators"}, 5000, nil, nil)
 	dependencies := restart.Deps{

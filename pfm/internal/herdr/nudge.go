@@ -34,6 +34,62 @@ func NudgeIndicators(socket string) error {
 	return nil
 }
 
+// handOverPath is the mark that says pid, the painter of socket, is being
+// replaced.
+func handOverPath(lockDir, socket string, pid int) string {
+	return filepath.Join(lockDir, fmt.Sprintf("indicators-%s.handover-%d", socketKey(socket), pid))
+}
+
+// HandOverIndicators marks pid, the painter of socket, as replaced: stopped
+// while the mark stands, it leaves its tabs to the successor's first paint
+// instead of restoring them (handedOver). The caller starts that successor and
+// calls withdraw once pid is stopped, or could not be.
+func HandOverIndicators(lockDir, socket string, pid int) (withdraw func() error, err error) {
+	path := handOverPath(lockDir, socket, pid)
+	if err := os.MkdirAll(lockDir, 0o700); err != nil {
+		return nil, fmt.Errorf("herdr indicators: create lock directory %s: %w", lockDir, err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		return nil, fmt.Errorf("herdr indicators: write hand-over mark %s: %w", path, err)
+	}
+	return func() error {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("herdr indicators: remove hand-over mark %s: %w", path, err)
+		}
+		return nil
+	}, nil
+}
+
+// retireHandOver removes a mark naming this painter's pid that stood before it
+// started: an install that died before withdrawing it marked an earlier process
+// of that pid, never this one.
+func (painter *indicatorPainter) retireHandOver() {
+	path := handOverPath(painter.lockDir, painter.socket, os.Getpid())
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		painter.logf("herdr indicators: remove leftover hand-over mark %s: %v", path, err)
+	}
+}
+
+// handedOver says whether a successor takes this cancelled painter's tabs: its
+// hand-over mark is there and pfm's Herdr theme is on (a successor stands down
+// under a theme off, so it repaints nothing). A check that fails is named and
+// says no, so the painter restores.
+func (painter *indicatorPainter) handedOver() bool {
+	path := handOverPath(painter.lockDir, painter.socket, os.Getpid())
+	if _, err := os.Lstat(path); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			painter.logf("herdr indicators: stat hand-over mark %s: %v", path, err)
+		}
+		return false
+	}
+	marked, err := painter.stopMarked()
+	if err != nil {
+		painter.logf("%v", err)
+		return false
+	}
+	return !marked
+}
+
 func (painter *indicatorPainter) nudgePath() string {
 	return NudgePath(painter.lockDir, painter.socket)
 }
@@ -74,6 +130,7 @@ func (painter *indicatorPainter) takeNudge() bool {
 // tick read no tab) is never lost between the two, whichever lets go first. A
 // nudge it cannot take reads as none (takeNudge), so it never spins.
 func (painter *indicatorPainter) runTabs(ctx context.Context) error {
+	painter.retireHandOver()
 	for {
 		release, held, err := painter.takeBlinkerLock()
 		if err == nil && !held {
@@ -100,10 +157,13 @@ func (painter *indicatorPainter) runTabs(ctx context.Context) error {
 // blinkTabs is one hold of the blinker lock: a paint, then the blink while any
 // tab is decorated or anything is blocked or done. again says it stopped only
 // because nothing was left to paint, so a nudge left meanwhile takes the lock
-// again; a cancelled painter restores its tabs before it lets go.
+// again; a cancelled painter restores its tabs before it lets go, unless a
+// successor takes them (handedOver).
 func (painter *indicatorPainter) blinkTabs(ctx context.Context) (again bool, err error) {
 	blocked, _, err := painter.paint(ctx)
 	switch {
+	case err != nil && ctx.Err() != nil && painter.handedOver():
+		return false, nil // the cancellation cut the paint; the successor repaints
 	case Stalled(err):
 		// Herdr is slow, not gone: the blink below repaints until it answers.
 		painter.stalledSince = painter.clock.Now()
@@ -115,6 +175,9 @@ func (painter *indicatorPainter) blinkTabs(ctx context.Context) (again bool, err
 	}
 	stopped, err := painter.blink(ctx)
 	if ctx.Err() != nil {
+		if painter.handedOver() {
+			return false, err
+		}
 		restoreCtx, cancel := painter.restoreContext(ctx)
 		defer cancel()
 		if restoreErr := painter.restoreTabs(restoreCtx); restoreErr != nil {

@@ -136,6 +136,7 @@ func ConvergeHerdrIndicators(ctx context.Context, dependencies Deps) (string, bo
 	stopper := dependencies.stopper(&dependencies.Install)
 	// Prove every replacement can be addressed before stopping any painter.
 	environments := map[string][]string{}
+	handOvers := map[int]struct{ lockDir, socket string }{}
 	for _, painter := range stale {
 		if painter.Start == 0 {
 			return "", false, fmt.Errorf("herdr indicator pid %d: start identity unavailable", painter.PID)
@@ -162,6 +163,11 @@ func ConvergeHerdrIndicators(ctx context.Context, dependencies Deps) (string, bo
 				socket,
 			)
 		}
+		home := env["HOME"]
+		if !filepath.IsAbs(home) {
+			return "", false, fmt.Errorf("herdr indicator pid %d: missing or nonabsolute HOME %q", painter.PID, home)
+		}
+		handOvers[painter.PID] = struct{ lockDir, socket string }{paths.HerdrLockDir(home), socket}
 		values := make([]string, 0, len(env)+1)
 		for key, value := range env {
 			if key != paths.EnvInstallMark {
@@ -174,6 +180,9 @@ func ConvergeHerdrIndicators(ctx context.Context, dependencies Deps) (string, bo
 		sort.Strings(values)
 		environments[socket] = values
 	}
+	// From here a failure costs only its own painter or socket: a stopped painter still gets its successor.
+	var failures []error
+	stopped := map[string]bool{}
 	for _, painter := range stale {
 		stopper.verify = func(proc process) (bool, error) {
 			image, err := dependencies.Procs.(gather.ProcImage).Image(proc.PID)
@@ -188,8 +197,20 @@ func ConvergeHerdrIndicators(ctx context.Context, dependencies Deps) (string, bo
 			}
 			return true, nil
 		}
+		// The mark has the painter leave its tabs to the successor started below.
+		mark := handOvers[painter.PID]
+		withdraw, err := herdr.HandOverIndicators(mark.lockDir, mark.socket, painter.PID)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("herdr indicator pid %d: %w", painter.PID, err))
+			continue
+		}
 		if _, err := stopper.stop(ctx, painter.process); err != nil {
-			return "", false, fmt.Errorf("stop stale Herdr indicator: %w", err)
+			failures = append(failures, fmt.Errorf("stop stale Herdr indicator: %w", err))
+		} else {
+			stopped[mark.socket] = true
+		}
+		if err := withdraw(); err != nil {
+			failures = append(failures, err)
 		}
 	}
 	sockets := make([]string, 0, len(environments))
@@ -198,18 +219,20 @@ func ConvergeHerdrIndicators(ctx context.Context, dependencies Deps) (string, bo
 	}
 	sort.Strings(sockets)
 	for _, socket := range sockets {
+		if !stopped[socket] {
+			continue
+		}
 		if _, err := dependencies.Runner.Start(
 			ctx,
 			[]string{dependencies.Executable, internalCommand, herdr.IndicatorVerb},
 			deps.StartOptions{Detach: true, Env: environments[socket]},
 		); err != nil {
-			return "", false, fmt.Errorf("start Herdr indicator for socket %s: %w", socket, err)
+			failures = append(failures, fmt.Errorf("start Herdr indicator for socket %s: %w", socket, err))
 		}
 	}
-	return fmt.Sprintf(
-		"replaced %d stale Herdr indicator painter(s) on %d socket(s)%s",
-		len(stale),
-		len(sockets),
-		note,
-	), true, nil
+	if err := errors.Join(failures...); err != nil {
+		return "", false, err
+	}
+	const replaced = "replaced %d stale Herdr indicator painter(s) on %d socket(s)%s"
+	return fmt.Sprintf(replaced, len(stale), len(sockets), note), true, nil
 }

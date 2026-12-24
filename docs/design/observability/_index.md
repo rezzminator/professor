@@ -2,8 +2,8 @@
 
 | Topic | File | Covers |
 | --- | --- | --- |
-| parts | [parts.md](parts.md) | The catalogue of `/design:observability`: how a project's parts are found, the signals each kind owes and what must speak up, the watch map file |
-| doors | [doors.md](doors.md) | One door per kind of signal, the outcome words, the one id, destinations by project size, privacy, retention, budget |
+| parts | [parts.md](parts.md) | The catalogue of `/design:observability`: how a project's parts and both its sides are found, the signals each kind owes and what must speak up, the watch map file |
+| doors | [doors.md](doors.md) | One door per kind of signal, the shared fields every signal is joined by, the outcome words, the one id, destinations by project size, privacy, retention, budget |
 | logging | [logging.md](logging.md) | The logger census, the log door field by field, the logging rule |
 | alarms | [alarms.md](alarms.md) | The three reaches, the alarm registry, quiet cases, the daily report, the outside watcher |
 | live data | [live-data.md](live-data.md) | How a run reads stores and logs, and what may leave them |

@@ -1,6 +1,6 @@
 # Proof
 
-What `/design:observability` step 7 does. A signal is `seen` when this run read it at its destination, with its id, version and environment; reading the code that writes it proves nothing.
+What `/design:observability` step 7 does. A signal is `seen` when this run read it at its destination, with the shared fields of `doors.md` that apply to it; reading the code that writes it proves nothing.
 
 ## Seen arriving
 
@@ -24,12 +24,14 @@ Open the fixes step 2 put aside, and run each through the watch as it now stands
 
 ## Checks
 
-Run before the reply, each printing `CHECK <id> PASS|FAIL|ERROR <detail>`; ERROR is a check that could not look, never a pass. A run stopped at the design runs `map`, `census`, `privacy`, `rule` and `globs`; `check` runs `map`, `seen`, `alarms`, `questions` and `privacy`; a `logging` run leaves out `alarms` and `questions`, and `map` and `seen` where no watch map exists; a full run runs all:
+Run before the reply, each printing `CHECK <id> PASS|FAIL|ERROR <detail>`; ERROR is a check that could not look, never a pass. A run stopped at the design runs `map`, `sides`, `combine`, `census`, `privacy`, `rule` and `globs`; `check` runs `map`, `sides`, `seen`, `alarms`, `questions`, `combine` and `privacy`; a `logging` run leaves out `sides`, `alarms`, `questions` and `combine`, and `map` and `seen` where no watch map exists; a full run runs all:
 
 - `map`: every listed part has an entry, every required signal a state; the totals in the document equal the file
+- `sides`: every asker and source that code or traffic shows is on the map, and, unless the run stopped at the design, each connection was read `seen` in its direction or is a named gap
 - `seen`: every `seen` names its date and the command that read it, a condition its alarm
 - `alarms`: every registry row has every field and both halves of its drill
 - `questions`: each of the eight commands ran and answered
+- `combine`: at least five new questions the design was not made for, each needing two doors or both sides of a connection ("which asker's failures last week came from which source, at what cost?"), were answered by the reading command of `doors.md` § Destinations, one of them confirmed by a second count; a run stopped at the design answers on paper, from the declared fields. A question that cannot be answered names the missing field or signal, a gap
 - `id`: one id was followed over every boundary the design lists
 - `census`: every command of the logger census, run again, gives the recorded counts, a live source only growing; ERROR when a unit listed no source file
 - `privacy`: no file written outside `work/` holds an email address or a masked value, compared inside a script that prints only field and count

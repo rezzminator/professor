@@ -1,6 +1,6 @@
 # The laws of observability
 
-Why each law of [`/design:observability`](../../../templates/global/commands/design/observability.md) § Laws exists: the failure it prevents, and why it has this shape and not a nearby one. The command holds each law's text; the headings here are its names.
+Why each law of [`/design:observability`](../../../templates/global/commands/design/observability.md) § Laws, and the main law above them, exists: the failure it prevents, and why it has this shape and not a nearby one. The command holds each law's text; the headings here are its names.
 
 ## Contents
 
@@ -19,11 +19,23 @@ The result is tried on the project's own past: defects a person had to report ar
 
 ## The laws
 
+### The main law
+
+**Prevents:** records that are all there and still cannot answer, because each store names, times or counts things its own way.
+
+No design can list what its owner will ask, so it fixes the joins and leaves the questions open: shared fields over single rows answer any of them, while a stored total answers the one it was computed for. A kept log is mapped when read, not renamed, since its readers rely on its keys. The proof uses questions the design was not made for, because the eight pass on any design drawn from them.
+
 ### No gap
 
 **Prevents:** the part nobody thought of, failing in silence.
 
 A watch list grown from past defects covers only what already hurt once. A catalogue asks about each kind of part, so no past defect is needed first. Asking everything is affordable because records are cheap and only interrupts cost attention: the records are complete, the interrupts few. A written reason for a missing signal is allowed because it can be read and disputed; a gap passed over cannot.
+
+### Both sides
+
+**Prevents:** a fault each end blames on the other, and an asker nobody knew of, broken by a change.
+
+One end cannot count what never arrived; two counts compared can. Code does not know every asker, and traffic does not show the source used once a year, so the lists are made from both and their difference is read.
 
 ### One door
 

@@ -22,9 +22,31 @@ A door is the one module every signal of a kind passes. It alone knows the libra
 - Code nobody can edit (a database, a proxy, a container) writes to its own output; one collector reads that, redacts it and hands it to the log store.
 - Name each door's bound (queue length, wait), what is dropped first when it is full, never an alarm, and where the drop count shows.
 
+## Shared fields
+
+What makes the command's main law hold. Every signal of every door carries these, the same name, type and unit everywhere, declared once where all doors import them:
+
+| Field | Holds |
+| --- | --- |
+| `ts` | time in UTC, ISO 8601 with milliseconds |
+| `id`, `parent_id` | § The one id |
+| `op` | the operation's stable name |
+| `part` | the part, by its name on the watch map |
+| `asker` | who requested the work: a client's or key's name or id, never the key, an address or a person's name; bound at the first entry and carried with `id` |
+| `source` | on a request the project makes: whom it asked |
+| `outcome`, `cause` | § Outcomes |
+| `dur_ms` | duration in milliseconds |
+| `version`, `env` | the running version, the environment |
+| `<record>_id` | each record in play |
+
+- A field that cannot apply is left out; one that applies and is not known reads `unknown`.
+- A kept door, another program's log, or a product row that serves as an outcome keeps its own keys; one mapping beside the declaration gives each its shared name, type and unit when read. What cannot be mapped is a gap.
+- Single rows are kept, and every total is computed from them, never stored alone. Where volume or retention folds or deletes them, the design says which questions die with them, and when, for the owner's ruling.
+- The join runs over ids, codes and counts: a question only content could answer is closed by § Privacy, not a gap.
+
 ## Outcomes
 
-Every piece of work (a request, a job run, a command, a hook call, an agent run) ends in one word: `done` · `refused` (it said no by design) · `failed` (it broke a promise) · `cut` (stopped from outside); a start without an end reads `lost`. With it: the operation's stable name, a cause code from a closed list, duration, ids, version. Where the work's own stored row already proves `done`, that row is the outcome, and only a run that ended otherwise gets a row of its own. Rates, alarms and reports are computed from outcomes, never parsed out of message text.
+Every piece of work (a request, a job run, a command, a hook call, an agent run) ends in one word: `done` · `refused` (it said no by design) · `failed` (it broke a promise) · `cut` (stopped from outside); a start without an end reads `lost`. With it, the shared fields, its cause code from a closed list. Where the work's own stored row already proves `done`, that row is the outcome, and only a run that ended otherwise gets a row of its own. Rates, alarms and reports are computed from outcomes, never parsed out of message text.
 
 ## The one id
 
@@ -32,11 +54,11 @@ Every piece of work (a request, a job run, a command, a hook call, an agent run)
 - Bound once in the language's task-local context, so every line, error, outcome and usage row carries it without being handed it.
 - Carried over every boundary: header, queue attribute, job column, child-process variable, stored row. List each boundary with its carrier and `has` or `missing`.
 - Given back: on the response, and in short form on every error a person sees, so "it failed, reference K4TQ-9M2X" (invented) leads to the whole path.
-- Beside it on every signal: version, environment, program, the ids of the records in play.
+- Kept by a retry and at every hop. Work that starts many others (a batch and its items) gives each its own id and its own as their `parent_id`; one lookup follows both.
 
 ## Destinations
 
-Destinations are kinds, not products: log store, error list, metrics store, audit store (beside the metrics store, with its own writer and readers), the owner's channel, and the outside watcher. Take the smallest stack that answers the eight questions, and first what the project or its host already runs:
+Destinations are kinds, not products: log store, error list, metrics store, audit store (beside the metrics store, with its own writer and readers), the owner's channel, and the outside watcher. Take the smallest stack that keeps single rows the reading command can join, and first what the project or its host already runs:
 
 | Project | Log store and error list | Metrics store | Channel | Outside watcher |
 | --- | --- | --- | --- | --- |
@@ -47,7 +69,7 @@ Destinations are kinds, not products: log store, error list, metrics store, audi
 Check a product's current state in its own docs before choosing it, and give its cost, memory and upkeep in one line. The metrics store stands apart from the product's own database wherever a full or broken product database would blind the watch.
 
 - Environments: production alone interrupts, a marked drill excepted; a staged version sends the same signals to its own place, marked; tests write to the test run's own place.
-- Reading: one command per question of the eight, the same for a person and an agent, its output parseable; it opens with what it looked at (sources, span, rows) and what is missing. A source that could not be read exits non-zero, or gives the failure line an outside contract defines.
+- Reading: one command reads every store and joins them by id, time and any shared field, with filters and grouping, the same for a person and an agent, its output parseable; each of the eight questions is one call of it, or of a command that already answers. It reads with its reader's own rights, a store closed to him named as missing. It opens with what it looked at (sources, span, rows) and what is missing. A source that could not be read exits non-zero, or gives the failure line an outside contract defines.
 - Investigating: one command or runbook that takes an alarm, a reference or an id and gives the chain: trigger, each hop, what failed, what the person saw, whether they recovered.
 
 ## Privacy, retention, budget

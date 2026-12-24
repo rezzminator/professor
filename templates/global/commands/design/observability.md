@@ -6,7 +6,11 @@ argument-hint: "[design] [logging] | check | dashboard <project|subsystem>"
 
 # Observability
 
-A project is under watch when its owner can answer these eight questions at any moment, each with one command, and is told without asking when an answer turns bad:
+Record everything, through one door per kind; interrupt for very little; count a signal only once it was seen arriving.
+
+THE MAIN LAW: EVERYTHING THIS PLACES MUST COMBINE. BY JOINING AND AGGREGATING THE LOGS, METRICS, OUTCOMES AND EVERY OTHER SIGNAL, THE OWNER CAN TRACK, TRACE AND GET ANY RESULT HE WANTS, INCLUDING ONE NOBODY PLANNED FOR. A SIGNAL THAT CANNOT BE JOINED WITH THE REST IS A GAP.
+
+At the least, a project is under watch when its owner can answer these eight questions at any moment, each with one command, and is told without asking when an answer turns bad:
 
 1. Is it up, seen from outside?
 2. Does it work for the people who use it: how much succeeded, failed, was refused, never finished?
@@ -16,8 +20,6 @@ A project is under watch when its owner can answer these eight questions at any 
 6. Who did what: sign-ins, access, changes by an operator?
 7. Is it used, and where do people stop?
 8. Is the watching itself alive and complete?
-
-Record everything, through one door per kind; interrupt for very little; count a signal only once it was seen arriving.
 
 ## Modes
 
@@ -38,8 +40,8 @@ Run it first; when it fails, or a file below is missing, stop with `DESIGN-UNREA
 | File | Holds | Read at |
 | --- | --- | --- |
 | `live-data.md` | reading stores and logs safely, and what may leave them | before the first store or log is opened |
-| `parts.md` | per kind of part, the signals it must give | step 1 |
-| `doors.md` | the doors, the one id, the destinations, the stack by project size, privacy, budget | step 3 |
+| `parts.md` | finding the parts and both sides, the signals each kind must give, the watch map | step 1 |
+| `doors.md` | the doors, the shared fields, the one id, the destinations, the stack by project size, privacy, budget | step 3 |
 | `logging.md` | the logger census, the logging door, the logging rule | step 3 |
 | `alarms.md` | what may interrupt, the registry, quiet cases, the daily report, the outside watcher | step 4 |
 | `build.md` | the document, the rulings, the phases, the project's rules, the standing check | step 5 |
@@ -50,6 +52,7 @@ Run it first; when it fails, or a file below is missing, stop with `DESIGN-UNREA
 ## Laws
 
 - No gap: every part has every signal its kind requires, or a written reason why not. A gap is named on the map, never passed over.
+- Both sides: every connection, from whoever requests the project and to whatever it requests, is on the map with its signals, or a written reason why not.
 - One door: every signal of a kind passes one module; nothing is sent around it.
 - One id: it follows a piece of work through every process, queue, child and store, and the user can quote it.
 - Outcome: each piece of work ends in one word of a closed list, with its cause code, duration and ids, in a store that can be counted.
@@ -64,15 +67,15 @@ Run it first; when it fails, or a file below is missing, stop with `DESIGN-UNREA
 
 ## Procedure
 
-### 1. Map every part
+### 1. Map every part and both sides
 
-By `parts.md`: list every part from its registry, give it its kind, and per signal the kind requires, what exists today: `seen` (this run read it at its destination), `claimed` (code writes it, nobody saw it arrive), `gap`, or `not needed` with its reason. Count them; this is the first figure the owner gets.
+By `parts.md`: list every part from its registry, then both sides, who asks the project and whom it asks; give each its kind, and per signal the kind requires, what exists today: `seen` (this run read it at its destination), `claimed` (code writes it, nobody saw it arrive), `gap`, or `not needed` with its reason. Count them, connections included; this is the first figure the owner gets.
 
 ### 2. Read what it already tells
 
 By `live-data.md`: every log, store, error list, alarm and report: what it holds, who reads it, how often it fired and what was done. Mark what lies: healthy on nothing read, floods, an ordinary event told as an error, an alarm with no act. From the fix history, by title alone, list the defects a person met before any signal told, and the alarms that cried for nothing; put the newest third of each aside unopened, for step 7, and open the rest: each is a gap to map or an alarm to repair.
 
-### 3. Design the doors, the id and the destinations
+### 3. Design the doors, the shared fields, the id and the destinations
 
 By `doors.md` and `logging.md`. Keep a door that already works and complete it; add a new service only where nothing in the project can hold the signal.
 
@@ -82,7 +85,7 @@ By `alarms.md`: the registry of alarms, the daily report, the outside watcher, a
 
 ### 5. Write it down and take the rulings
 
-By `build.md`: the design document and the watch map file, then the owner's rulings in one round: what may interrupt and where, each threshold no history sets, what may be recorded and for how long, each service and its cost, what stays unwatched. A choice the owner already made elsewhere is not asked again.
+By `build.md`: the design document and the watch map file, then the owner's rulings in one round: what may interrupt and where, each threshold no history sets, what may be recorded and for how long, with the questions that die when its rows go, each service and its cost, each edit in another of his projects, listed by project, what stays unwatched. A choice the owner already made elsewhere is not asked again.
 
 ### 6. Build
 
@@ -90,7 +93,7 @@ By `build.md`: phase by phase through foremen, the standing check and the projec
 
 ### 7. Prove
 
-By `proof.md`: read every signal at its destination, cause every alarm's fault and its quiet case, kill the whole thing once and see the outside watcher speak, then replay the defects put aside. In every step a signal turns `seen` by such a reading, never by its code.
+By `proof.md`: read every signal at its destination, cause every alarm's fault and its quiet case, kill the whole thing once and see the outside watcher speak, replay the defects put aside, then ask the questions nobody planned for. In every step a signal turns `seen` by such a reading, never by its code.
 
 ### 8. Hand over
 
@@ -98,6 +101,6 @@ Confirm every rule is placed and the standing check runs in the project's gate, 
 
 ## Reply
 
-First line: the project's name and `<seen> of <required> signals seen arriving, <n> only claimed, <n> gaps`. Then the eight questions, each with its command and today's answer, or `no answer yet — <what is missing>`; what interrupts the owner, and where; each gap left, with what would close it; what waits on the owner (a deploy, an account, a cost); the check lines; the document's path last. A `logging` run gives each unit's door, kept or new, its census totals before and after, and its rule's state in place of the first line and the questions.
+First line: the project's name and `<seen> of <required> signals seen arriving, <n> only claimed, <n> gaps; <n> connections in, <n> out`. Then the eight questions, each with its command and today's answer, or `no answer yet — <what is missing>`; the `combine` questions with theirs; what interrupts the owner, and where; each gap left, with what would close it; what waits on the owner (a deploy, an account, a cost, an edit in another project); the check lines; the document's path last. A `logging` run gives each unit's door, kept or new, its census totals before and after, and its rule's state in place of the first line and the questions.
 
 The project is called under watch only when every required signal is `seen`, save the gaps the owner ruled, and every alarm passed both halves of its drill.

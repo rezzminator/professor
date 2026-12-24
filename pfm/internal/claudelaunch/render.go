@@ -151,11 +151,16 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 	if name := naming.LaunchName(request.Name); name != "" && !argsName(request.Args) && !resumesInPlace(request) {
 		result.Argv = append(result.Argv, flagName, name)
 	}
-	// request.Settings is the persona's machine-then-project layer; a launch no persona read carries the
-	// machine file's claude.settings alone.
+	// request.Settings is the persona's machine-then-project layer, the account's overlay laid last; a
+	// launch no persona read carries the machine's claude.settings under the account's (EffectiveClaude).
 	layered := request.Settings
 	if layered == nil {
 		layered = prefs.Settings
+	} else if overlay := machine.AccountClaudeSettings(request.Account); overlay != nil {
+		var err error
+		if layered, err = pfmconfig.LayerClaudeSettings(layered, overlay); err != nil {
+			return Launch{}, fmt.Errorf("account %d claude.settings: %w", request.Account, err)
+		}
 	}
 	settings := settingsFor(request, prefs, noFlicker(request, settingsDir, withCallerTUI(request.Args, layered)))
 	args, payload, err := settingsArgv(request.Args, layered, settings)

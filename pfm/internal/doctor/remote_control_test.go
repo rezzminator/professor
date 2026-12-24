@@ -92,6 +92,7 @@ func TestRemoteControlDoctorStates(t *testing.T) {
 		name     string
 		settings string
 		launch   map[string]string
+		overlay  map[string]any
 		off      bool
 		missing  bool
 		unread   bool
@@ -116,6 +117,13 @@ func TestRemoteControlDoctorStates(t *testing.T) {
 		{name: "official API case insensitive", settings: `{}`, launch: map[string]string{"ANTHROPIC_BASE_URL": "https://API.ANTHROPIC.COM/"}, want: "doctor: remote_control claude[7] on (knob on; no blocker seen; login and connection not verified)\n"},
 		{name: "settings gateway", settings: `{"env":{"ANTHROPIC_BASE_URL":"https://user:secret@gateway.example.test/secret?token=secret"}}`, want: "doctor: remote_control claude[7] BLOCKED: settings env ANTHROPIC_BASE_URL host=gateway.example.test is not api.anthropic.com" + remoteControlHint + "\n", warnings: 1},
 		{name: "ignored blocker is not counted", settings: `{"env":{"ANTHROPIC_BASE_URL":"https://gateway.example.test"}}`, ignored: true, want: "doctor: remote_control claude[7] BLOCKED: settings env ANTHROPIC_BASE_URL host=gateway.example.test is not api.anthropic.com IGNORED (doctor.ignoreWarnings)\n"},
+		{name: "overlay-only gateway", settings: `{}`, overlay: map[string]any{"env": map[string]any{"ANTHROPIC_BASE_URL": "https://gateway.example.test/x"}}, want: "doctor: remote_control claude[7] BLOCKED: settings env ANTHROPIC_BASE_URL host=gateway.example.test is not api.anthropic.com" + remoteControlHint + "\n", warnings: 1},
+		{name: "overlay-only gateway without settings file", missing: true, overlay: map[string]any{"env": map[string]any{"ANTHROPIC_BASE_URL": "https://gateway.example.test/x"}}, want: "doctor: remote_control claude[7] BLOCKED: settings env ANTHROPIC_BASE_URL host=gateway.example.test is not api.anthropic.com" + remoteControlHint + "\n", warnings: 1},
+		{name: "overlay-only helper", settings: `{}`, overlay: map[string]any{"apiKeyHelper": "echo secret"}, want: "doctor: remote_control claude[7] BLOCKED: settings apiKeyHelper is incompatible with Remote Control" + remoteControlHint + "\n", warnings: 1},
+		{name: "overlay env wins per variable over settings gateway", settings: `{"env":{"ANTHROPIC_BASE_URL":"https://gateway.example.test/x","DISABLE_GROWTHBOOK":"1"}}`, overlay: map[string]any{"env": map[string]any{"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}}, want: "doctor: remote_control claude[7] BLOCKED: settings env DISABLE_GROWTHBOOK disables Remote Control discovery" + remoteControlHint + "\n", warnings: 1},
+		{name: "overlay helper replaces settings helper whole", settings: `{"apiKeyHelper":"echo secret"}`, overlay: map[string]any{"apiKeyHelper": ""}, want: "doctor: remote_control claude[7] on (knob on; no blocker seen; login and connection not verified)\n"},
+		{name: "overlay null env leaves settings gateway", settings: `{"env":{"ANTHROPIC_BASE_URL":"https://gateway.example.test/x"}}`, overlay: map[string]any{"env": map[string]any{"ANTHROPIC_BASE_URL": nil}}, want: "doctor: remote_control claude[7] BLOCKED: settings env ANTHROPIC_BASE_URL host=gateway.example.test is not api.anthropic.com" + remoteControlHint + "\n", warnings: 1},
+		{name: "overlay null helper leaves settings helper", settings: `{"apiKeyHelper":"echo secret"}`, overlay: map[string]any{"apiKeyHelper": nil}, want: "doctor: remote_control claude[7] BLOCKED: settings apiKeyHelper is incompatible with Remote Control" + remoteControlHint + "\n", warnings: 1},
 		{name: "settings symlink", settings: `{"disableRemoteControl":true}`, want: "doctor: remote_control claude[7] BLOCKED: settings disableRemoteControl=true" + remoteControlHint + "\n", warnings: 1},
 		{name: "explicit setting off", settings: `{"disableRemoteControl":false}`, want: "doctor: remote_control claude[7] on (knob on; no blocker seen; login and connection not verified)\n"},
 		{name: "helper incompatible", settings: `{"apiKeyHelper":"echo secret"}`, want: "doctor: remote_control claude[7] BLOCKED: settings apiKeyHelper is incompatible with Remote Control" + remoteControlHint + "\n", warnings: 1},
@@ -149,8 +157,14 @@ func TestRemoteControlDoctorStates(t *testing.T) {
 				}
 			}
 			machine := config.Config{
-				Claude:   config.ClaudePrefs{RemoteControl: !test.off},
-				Accounts: []config.Account{{ID: 7, ConfigDir: dir}},
+				Claude: config.ClaudePrefs{RemoteControl: !test.off},
+				Accounts: []config.Account{
+					{
+						ID:        7,
+						ConfigDir: dir,
+						Claude:    &config.ClaudePrefs{RemoteControl: !test.off, Settings: test.overlay},
+					},
+				},
 			}
 			var output bytes.Buffer
 			tally := &doctorTally{}

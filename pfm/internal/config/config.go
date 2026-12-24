@@ -5,6 +5,7 @@
 // name_sync.go: nameSync.interval, the window-name convergence schedule.
 // herdr.go: herdr.keys, the user's Herdr keymap pfm install merges over its own.
 // herdr_settings.go: herdr.settings, Herdr config.toml values pfm install adds where the file lacks them; the herdr block's marshal and `pfm config show` lines.
+// claude_settings.go: claude.settings layering, the machine's under an account's accounts[].claude.settings.
 // claude_statusline.go: claude.statusLine, the command a launch's status line runs instead of pfm's own.
 // scope_unread.go: the keys a file sets that its scope never reads, retired or machine-only.
 // runtime_reload.go: Runtime.Reload, the machine file read again for a long-lived process.
@@ -136,7 +137,8 @@ type ClaudePrefs struct {
 	// unset. Machine-wide: an account may not set it.
 	Env map[string]string
 	// Settings is claude.settings: a Claude settings object laid over every Claude launch's
-	// --settings (scope.go); nil when unset. Machine-wide: an account may not set it.
+	// --settings (scope.go); nil when unset. An account's is its own overlay, which EffectiveClaude
+	// lays over the machine's (claude_settings.go).
 	Settings map[string]any
 	// StatusLine is claude.statusLine: the command the launch's statusLine runs instead of pfm's
 	// own, kept verbatim; empty when unset. Machine-wide: an account may not set it.
@@ -1186,6 +1188,7 @@ func (config Config) EffectiveClaude(id int) ClaudePrefs {
 			result.SystemPromptDefault = false
 		}
 	}
+	result.Settings = config.layerAccountClaudeSettings(id, result.Settings)
 	return result
 }
 

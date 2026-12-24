@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
@@ -193,14 +194,14 @@ func RegistryDefaults() []RegistryDefault {
 func EffectiveSettings(claude map[string]any) map[string]any {
 	settings, env := defaultSettings()
 	settings[settingsEnvKey] = env
-	layered, err := LayerSettings(claude)
+	layered, err := pfmconfig.LayerClaudeSettings(claude)
 	if err != nil {
 		// The shipped defaults stand; the launch's own --settings refuses the same layer.
 		obs.Logger(context.Background()).Error("claudelaunch: layer claude.settings", obs.FieldErr, err.Error())
 		return settings
 	}
-	mergeOwnerSettings(settings, layered)
-	dropNullSettings(settings)
+	pfmconfig.MergeClaudeSettings(settings, layered)
+	pfmconfig.DropNullClaudeSettings(settings)
 	return settings
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
@@ -116,7 +117,14 @@ func integer(value any) (int64, bool) {
 
 // RenderHeadless turns supported per-run Claude preferences into --settings JSON.
 func RenderHeadless(settings map[string]any) (string, error) {
-	result, env := defaultSettings()
+	return RenderHeadlessOver(nil, settings)
+}
+
+// RenderHeadlessOver is RenderHeadless with an account's claude.settings overlay laid over the shipped
+// defaults and under the run's own preferences.
+func RenderHeadlessOver(overlay, settings map[string]any) (string, error) {
+	// result and env hold the run's own preferences alone, a nil variable one the run turns off.
+	result, env := map[string]any{}, map[string]any{}
 	for key, value := range settings {
 		kind, ok := headlessKeys[key]
 		if !ok {
@@ -160,10 +168,29 @@ func RenderHeadless(settings map[string]any) (string, error) {
 			result[knobCleanupPeriodDays] = mustInteger(value)
 		}
 	}
-	if len(env) != 0 {
-		result["env"] = env
+	layered, defaults := defaultSettings()
+	layered[settingsEnvKey] = defaults
+	account, err := pfmconfig.LayerClaudeSettings(overlay)
+	if err != nil {
+		return "", fmt.Errorf("render headless settings: %w", err)
 	}
-	encoded, err := json.Marshal(result)
+	pfmconfig.MergeClaudeSettings(layered, account)
+	if len(env) != 0 {
+		result[settingsEnvKey] = env
+	}
+	pfmconfig.MergeClaudeSettings(layered, result)
+	pfmconfig.DropNullClaudeSettings(layered)
+	switch merged := layered[settingsEnvKey].(type) {
+	case map[string]string:
+		if len(merged) == 0 {
+			delete(layered, settingsEnvKey)
+		}
+	case map[string]any:
+		if len(merged) == 0 {
+			delete(layered, settingsEnvKey)
+		}
+	}
+	encoded, err := json.Marshal(layered)
 	if err != nil {
 		return "", fmt.Errorf("render headless settings: %w", err)
 	}
@@ -193,14 +220,14 @@ func RetiredKnobChangesLaunch(name string, value json.RawMessage) bool {
 	return err != nil || with != without
 }
 
-// setFlagEnv sets name to "1" when on, else removes it, a default's value included: Claude Code reads
+// setFlagEnv sets name to "1" when on, else to null, which removes it, a default's value included: Claude Code reads
 // any non-empty value of these as on.
-func setFlagEnv(env map[string]string, name string, on bool) {
+func setFlagEnv(env map[string]any, name string, on bool) {
 	if on {
 		env[name] = "1"
 		return
 	}
-	delete(env, name)
+	env[name] = nil
 }
 
 // validHelperModel reports whether value can be a helper model: a model id or alias, non-empty,

@@ -600,6 +600,22 @@ func TestLauncherRunCarriesTheMachineMCP(t *testing.T) {
 	if string(servers.MCPServers["browser"]) != `{"command":"browser-mcp"}` {
 		t.Fatalf("launcher drops mcp.thirdParty browser: %q", run)
 	}
+	// A persona's settings replace the posture's, so the dir's account overlay is laid over them again.
+	configDir := t.TempDir()
+	machine.Accounts = []pfmconfig.Account{{ID: 3, ConfigDir: configDir, Claude: &pfmconfig.ClaudePrefs{
+		Settings: map[string]any{"env": map[string]any{"ACCOUNT_OWN": "3"}},
+	}}}
+	persona := workbench.Persona{ClaudeSettings: map[string]any{"env": map[string]any{"PERSONA_OWN": "1"}}}
+	run, _, err = LauncherLaunchAs(
+		persona, "/bin/claude", nil, configDir, t.TempDir(), machine, pfmconfig.ClaudePrefs{}, "",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := parsedShell(t, run).SettingsEnv
+	if env["ACCOUNT_OWN"] != "3" || env["PERSONA_OWN"] != "1" {
+		t.Fatalf("launcher settings env = %v, want the persona's and the account's: %q", env, run)
+	}
 }
 
 func TestLauncherResumeTarget(t *testing.T) {

@@ -33,13 +33,17 @@ type ClaudeAgents struct {
 	Binary     string
 	ConfigDirs []string
 	Timeout    time.Duration
+	// Roster names each dir's account, whose claude.settings overlay its query carries.
+	Roster pfmconfig.Config
 	// Runner starts the query; nil is the real process table.
 	Runner deps.Runner
 }
 
 // NewClaudeAgents wires the probe to the accounts on this machine.
 func NewClaudeAgents(resolved paths.Values, machine pfmconfig.Config) ClaudeAgents {
-	return NewClaudeAgentsConfigured(resolved, machine.Claude.Binary, machine.ClaudeConfigDirs())
+	agents := NewClaudeAgentsConfigured(resolved, machine.Claude.Binary, machine.ClaudeConfigDirs())
+	agents.Roster = machine
+	return agents
 }
 
 // NewClaudeAgentsConfigured probes exactly the configured roster with the
@@ -99,15 +103,13 @@ func (agents ClaudeAgents) BusySessions(
 		// that chat's session identity or endpoint. The probe holds a config
 		// directory rather than a machine config, so it states that seat as a
 		// one-account roster.
+		seat, account := agents.Roster.QuerySeat(directory, agents.Binary)
 		command, err := action.ClaudeSpawn{
 			Purpose: action.PurposeQuery,
 			Runner:  agents.Runner,
-			Account: 1,
+			Account: account,
 			Args:    []string{"agents", "--json"},
-			Machine: pfmconfig.Config{
-				Claude:   pfmconfig.ClaudePrefs{Binary: agents.Binary},
-				Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: directory}},
-			},
+			Machine: seat,
 		}.Command(queryCtx)
 		if err != nil {
 			cancel()

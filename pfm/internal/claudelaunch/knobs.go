@@ -315,6 +315,12 @@ var Knobs = func() []Knob {
 
 func Hygiene() []string { return append([]string(nil), hygiene...) }
 
+// HygieneFor is Hygiene and every variable another account's overlay sets (config.ForeignAccountEnv):
+// what a Claude launch of account drops from its inherited environment.
+func HygieneFor(machine pfmconfig.Config, account int) []string {
+	return append(Hygiene(), machine.ForeignAccountEnv(account)...)
+}
+
 func IdentityHygiene() []string {
 	return []string{
 		envSessionID,

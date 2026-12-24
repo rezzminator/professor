@@ -6,7 +6,8 @@
 //     and the effective settings and env claude.settings lays over them; defaults_user_settings.go the
 //     settings install also writes into each account's settings.json (UserSettingDefaults).
 //   - render.go renders one managed launch (Render) and checks an account's config dir.
-//   - owner_settings.go folds the project's claude.settings and the caller's --settings into the launch's one.
+//   - owner_settings.go folds the project's and the account's claude.settings and the caller's --settings into the
+//     launch's one.
 //   - parse.go decodes a Claude command line; remote_control.go reapplies Remote Control to argv.
 //   - resolve.go reports each registry row's value and winning source; resolve_extra.go the claude.settings
 //     no row names, and writes both as `pfm config claude` shows them.

@@ -111,15 +111,20 @@ func needsCredentialRefresh(err error) bool {
 var ackRunner deps.Runner
 
 func defaultAck(ctx context.Context, account LimitAccount) error {
+	var roster pfmconfig.Config
+	if account.Roster != nil {
+		roster = *account.Roster
+	}
+	seat, id := roster.QuerySeat(account.ConfigDir, account.ClaudeBinary)
+	if roster.AccountOwningConfigDir(account.ConfigDir) == 0 {
+		id, seat.Accounts[0].ID = account.ID, account.ID
+	}
 	result, err := headlessrun.Run(ctx, headlessrun.Request{
-		Engine: pfmengine.Claude, Account: account.ID,
+		Engine: pfmengine.Claude, Account: id,
 		Model: "claude-haiku-4-5", Prompt: "ACK", Native: true, Runner: ackRunner,
 		Args:     []string{"--max-turns", "1"},
 		Settings: map[string]any{"systemPrompt": "lean"},
-		Config: pfmconfig.Config{
-			Claude:   pfmconfig.ClaudePrefs{Binary: account.ClaudeBinary},
-			Accounts: []pfmconfig.Account{{ID: account.ID, ConfigDir: account.ConfigDir}},
-		},
+		Config:   seat,
 	})
 	if err != nil {
 		return fmt.Errorf(

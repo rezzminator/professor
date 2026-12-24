@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"slices"
 	"strings"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
@@ -42,6 +43,67 @@ func settingsArgv(args []string, project, settings map[string]any) (rest []strin
 		return nil, "", fmt.Errorf("render --settings: %w", err)
 	}
 	return rest, string(encoded), nil
+}
+
+// LayerSettingsArgs is args with overlay laid under the --settings they type, as the one --settings
+// value Claude reads; args itself when overlay is nil. For a launch pfm adds no settings of its own to.
+func LayerSettingsArgs(args []string, overlay map[string]any) ([]string, error) {
+	if overlay == nil {
+		return args, nil
+	}
+	rest, payload, err := settingsArgv(args, overlay, map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	end := slices.Index(rest, "--")
+	if end < 0 {
+		end = len(rest)
+	}
+	return slices.Insert(rest, end, flagSettings, payload), nil
+}
+
+// launchOwner is the account whose overlay and variables a launch is: a launcher states a config dir alone.
+func launchOwner(request Request, machine pfmconfig.Config) int {
+	if request.Account != 0 {
+		return request.Account
+	}
+	return machine.AccountOwningConfigDir(request.ConfigDir)
+}
+
+// layerLaunchSettings is the claude.settings layer of a launch. request.Settings is the persona's
+// machine-then-project layer, the account's overlay laid last; a launch no persona read carries the machine's
+// claude.settings under the account's (EffectiveClaude).
+func layerLaunchSettings(
+	request Request, prefs pfmconfig.ClaudePrefs, machine pfmconfig.Config,
+) (map[string]any, error) {
+	if request.Settings == nil {
+		return prefs.Settings, nil
+	}
+	owner := launchOwner(request, machine)
+	overlay := machine.AccountClaudeSettings(owner)
+	if overlay == nil {
+		return request.Settings, nil
+	}
+	layered, err := pfmconfig.LayerClaudeSettings(request.Settings, overlay)
+	if err != nil {
+		return nil, fmt.Errorf("account %d claude.settings: %w", owner, err)
+	}
+	return layered, nil
+}
+
+// HeadlessSettingsArgs is args with a headless run's --settings: the one typed in callerArgs with the account's
+// claude.settings overlay under it, else the shipped defaults, the overlay and the run's preferences.
+func HeadlessSettingsArgs(args, callerArgs []string, overlay, settings map[string]any) ([]string, error) {
+	for _, word := range callerArgs {
+		if word == flagSettings || strings.HasPrefix(word, flagSettings+"=") {
+			return LayerSettingsArgs(args, overlay)
+		}
+	}
+	payload, err := RenderHeadlessOver(overlay, settings)
+	if err != nil {
+		return nil, err
+	}
+	return append(args, flagSettings, payload), nil
 }
 
 // splitSettingsArgs separates the caller's words from the values of the

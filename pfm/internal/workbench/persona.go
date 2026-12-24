@@ -112,7 +112,7 @@ func launchRoot(cwd string) (start, root string, found bool, err error) {
 }
 
 // settingsPersona is the scope keys of pfm.config.json as a persona: the machine file's, then the
-// project's at root ("" outside a managed root) over them, envs by name, claude.settings by key
+// project's at root ("" outside a managed root) over them, envs by name, claude.settings layered
 // (pfmconfig.LayerClaudeSettings), the project's harnessPrompt replacing the machine's; withPrompt false
 // checks the harnessPrompt shape but resolves no prompt file. A faulty file is logged and named in
 // Warnings, and the launch goes on without it; a project key the project scope does not read is a

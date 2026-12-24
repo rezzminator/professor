@@ -264,17 +264,15 @@ func registeredDaemonSession(
 		// A registry read is not a conversation: no prompt material, no
 		// autonomy flags, but the fleet's one hygiene strip so a query fired
 		// from inside a chat cannot inherit that chat's identity. The loop
-		// walks bare config directories, so each is stated as a one-account
-		// roster — the door never takes a bare directory.
+		// walks bare config directories, so each takes its account's seat in
+		// a query roster — the door never takes a bare directory.
+		seat, account := machine.QuerySeat(config, binary)
 		command, buildErr := action.ClaudeSpawn{
 			Purpose: action.PurposeQuery,
 			Runner:  commandRunner,
-			Account: 1,
+			Account: account,
 			Args:    []string{agentsCommand, "--json"},
-			Machine: pfmconfig.Config{
-				Claude:   pfmconfig.ClaudePrefs{Binary: binary},
-				Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: config}},
-			},
+			Machine: seat,
 		}.Command(queryCtx)
 		if buildErr != nil {
 			cancel()

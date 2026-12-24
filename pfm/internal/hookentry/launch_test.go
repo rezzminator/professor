@@ -108,9 +108,17 @@ func TestLaunchPassthroughSessionEnvironment(t *testing.T) {
 	previousExec := LaunchExec
 	t.Cleanup(func() { LaunchExec = previousExec })
 	machine := config.Runtime{Config: config.Config{
-		Claude:   config.ClaudePrefs{Settings: settings},
-		Accounts: []config.Account{{ID: 2, ConfigDir: accountDir}},
+		Claude: config.ClaudePrefs{Settings: settings},
+		Accounts: []config.Account{
+			{ID: 2, ConfigDir: accountDir, Claude: &config.ClaudePrefs{
+				Settings: map[string]any{"env": map[string]any{"OWN_OVERLAY": "own"}},
+			}},
+			{ID: 3, ConfigDir: t.TempDir(), Claude: &config.ClaudePrefs{
+				Settings: map[string]any{"env": map[string]any{"OTHER_OVERLAY": "other"}},
+			}},
+		},
 	}}
+	t.Setenv("OTHER_OVERLAY", "inherited")
 	for _, test := range []struct {
 		name, ambient, tmux, forced string
 		args                        []string
@@ -137,9 +145,10 @@ func TestLaunchPassthroughSessionEnvironment(t *testing.T) {
 			}
 			t.Setenv("PFM_LAUNCH_PASSTHROUGH", test.forced)
 			inherited := os.Environ()
-			var got []string
-			LaunchExec = func(_ string, _, environment []string) error {
+			var got, argv []string
+			LaunchExec = func(_ string, arguments, environment []string) error {
 				got = append([]string(nil), environment...)
+				argv = append([]string(nil), arguments...)
 				return nil
 			}
 			var stderr bytes.Buffer
@@ -171,6 +180,14 @@ func TestLaunchPassthroughSessionEnvironment(t *testing.T) {
 				if count := countEnvironmentEntry(got, name+"=inherited"); count != 0 {
 					t.Errorf("inherited %q survived %d times in exec env", name, count)
 				}
+			}
+			if count := countEnvironmentEntry(got, "OTHER_OVERLAY=inherited"); count != 0 {
+				t.Errorf("another account's overlay variable survived in exec env: %q", got)
+			}
+			// A forced pass-through already carries pfm's --settings; a dir of no account takes no overlay.
+			wantOverlay := test.forced == "" && test.ambient != ""
+			if carried := strings.Contains(strings.Join(argv, " "), `"OWN_OVERLAY":"own"`); carried != wantOverlay {
+				t.Errorf("argv %q carries the account overlay = %v, want %v", argv, carried, wantOverlay)
 			}
 			if countEnvironmentEntry(got, "PFM_KEEP=kept") != 1 {
 				t.Errorf("unrelated env lost from exec: %q", got)

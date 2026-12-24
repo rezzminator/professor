@@ -180,12 +180,17 @@ func LaunchWith(
 			environment = herdr.StripPane(environment)
 		}
 		if launchStartsSession(arguments) {
-			prefs := runtime.Config.Claude
-			configDir := config.AmbientClaudeConfigDir()
-			for _, account := range runtime.Config.Accounts {
-				if configDir != "" && filepath.Clean(account.ConfigDir) == filepath.Clean(configDir) {
-					prefs = runtime.Config.EffectiveClaude(account.ID)
-					break
+			accountID := runtime.Config.AccountOwningConfigDir(config.AmbientClaudeConfigDir())
+			prefs := runtime.Config.EffectiveClaude(accountID)
+			environment = paths.ApplyEnv(environment, runtime.Config.ForeignAccountEnv(accountID), nil)
+			// A forced pass-through carries the --settings pfm rendered, the overlay in it.
+			if !forcedPassThrough {
+				var err error
+				overlay := runtime.Config.AccountClaudeSettings(accountID)
+				arguments, err = claudelaunch.LayerSettingsArgs(arguments, overlay)
+				if err != nil {
+					fmt.Fprintf(stderr, "pfm internal launch: account %d claude.settings: %v\n", accountID, err)
+					return 1
 				}
 			}
 			sessionEnv := claudelaunch.SessionEnv(prefs.Settings)
@@ -335,7 +340,7 @@ func LaunchWith(
 		configDir,
 		runtime.Paths.Home,
 		runtime.Config,
-		runtime.Config.EffectiveClaude(accountID),
+		launcherPrefs(runtime.Config, accountID, configDir),
 		name,
 		freshID,
 	)

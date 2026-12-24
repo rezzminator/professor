@@ -107,7 +107,7 @@ func LauncherLaunchAs(
 	// The launcher states its own binary and config dir — it has already
 	// resolved the real Claude behind the shim, and its config dir came from
 	// the environment rather than from an account row — so it hands the door a
-	// machine config with no roster, carrying the prompt policy and the
+	// machine config whose roster only names whose overlay the dir takes, carrying the prompt policy and the
 	// machine's MCP servers (no account's .claude.json carries them; they ride
 	// --mcp-config). The CLAUDE_CONFIG_DIR assignment below is the launcher's
 	// own dir.
@@ -123,17 +123,19 @@ func LauncherLaunchAs(
 		}
 	}
 	spawn := ClaudeSpawn{
-		Purpose:           PurposeLauncher,
-		Home:              home,
-		Args:              args,
-		SessionID:         id,
-		Name:              name,
-		PromptFile:        persona.Prompt,
-		Envs:              persona.Envs,
-		ClaudeSettings:    persona.ClaudeSettings,
-		Effort:            persona.Effort,
-		Model:             persona.Model,
-		Machine:           pfmconfig.Config{Claude: claude, MCPServers: machine.MCPServers, MCP: machine.MCP},
+		Purpose:        PurposeLauncher,
+		Home:           home,
+		Args:           args,
+		SessionID:      id,
+		Name:           name,
+		PromptFile:     persona.Prompt,
+		Envs:           persona.Envs,
+		ClaudeSettings: persona.ClaudeSettings,
+		Effort:         persona.Effort,
+		Model:          persona.Model,
+		Machine: pfmconfig.Config{
+			Claude: claude, Accounts: machine.Accounts, MCPServers: machine.MCPServers, MCP: machine.MCP,
+		},
 		explicitConfigDir: configDir,
 		binary:            realBinary,
 	}

@@ -70,7 +70,7 @@ var launchLiteralReaders = map[string]launchLiteralAllowance{
 		"parses OpenCode argv", []string{"--dangerously-skip-permissions"},
 	},
 	"internal/headless/run/run.go": {"documented headless argv owner", []string{
-		"--system-prompt-file", "--settings", "--settings=",
+		"--system-prompt-file",
 	}},
 	"internal/mockengine/claude.go": {
 		"mock argv",

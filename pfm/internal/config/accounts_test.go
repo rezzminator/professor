@@ -41,6 +41,9 @@ func TestAccountForConfigDirUsesImplicitAccount(t *testing.T) {
 			if got := machine.AccountForConfigDir(tc.dir); got != 1 {
 				t.Fatalf("AccountForConfigDir(%q) = %d, want 1", tc.dir, got)
 			}
+			if got := machine.AccountOwningConfigDir(tc.dir); got != 0 {
+				t.Fatalf("AccountOwningConfigDir(%q) = %d, want 0: no account owns it", tc.dir, got)
+			}
 		})
 	}
 }

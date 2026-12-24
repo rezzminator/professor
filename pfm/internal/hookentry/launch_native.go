@@ -51,6 +51,16 @@ func launcherSeatAccount(runtime config.Runtime, primary int, env paths.Env) (st
 	return configDir, accountID
 }
 
+// launcherPrefs is the posture of account id for a seat at configDir. A dir of no account takes the
+// posture and no account's claude.settings overlay.
+func launcherPrefs(machine config.Config, id int, configDir string) config.ClaudePrefs {
+	prefs := machine.EffectiveClaude(id)
+	if configDir != "" && machine.AccountOwningConfigDir(configDir) != id {
+		prefs.Settings = machine.Claude.Settings
+	}
+	return prefs
+}
+
 func launchBackend(ctx context.Context, requested string) (spawn.BackendChoice, error) {
 	return chat.BirthBackend(ctx, "hook.launch", requested)
 }
@@ -72,8 +82,11 @@ func launchNative(
 		}
 	}
 	accountID := request.Account
-	prefs := runtime.Config.EffectiveClaude(accountID)
-	machine := config.Config{Claude: prefs, MCPServers: runtime.Config.MCPServers, MCP: runtime.Config.MCP}
+	prefs := launcherPrefs(runtime.Config, accountID, request.ConfigDir)
+	machine := config.Config{
+		Claude: prefs, Accounts: runtime.Config.Accounts,
+		MCPServers: runtime.Config.MCPServers, MCP: runtime.Config.MCP,
+	}
 	request.Account = 0 // ConfigDir already came from launcherSeatAccount.
 	launch, err := claudelaunch.Render(request, machine)
 	if err != nil {

@@ -206,6 +206,7 @@ func LiveSampler(runtime pfmconfig.Runtime) *stats.LimitsSampler {
 			ID: account.ID, Emoji: runtime.Config.EmojiFor(account.ID), Engine: pfmengine.Claude,
 			Label:     pfmconfig.DisplayAccountDir(runtime.Paths.Home, account.ID, account.ConfigDir),
 			ConfigDir: account.ConfigDir, ClaudeBinary: runtime.Config.EffectiveClaude(account.ID).Binary,
+			Roster: &runtime.Config,
 		})
 	}
 	sampler := stats.NewLimitsSampler(limitAccounts)

@@ -153,6 +153,12 @@ func TestRunStripsAmbientProviderSecretsButPreservesExplicitOverrides(t *testing
 	runner := fakeEngine(deps.StartOutput{Stdout: `{"result":"ok"}` + "\n"})
 	configDir := filepath.Join(t.TempDir(), "cc")
 	machine := claudeMachine(engineBinary(t), configDir)
+	t.Setenv("OTHER_OVERLAY", "ambient")
+	machine.Accounts = append(machine.Accounts, pfmconfig.Account{
+		ID: 2, ConfigDir: filepath.Join(t.TempDir(), "other"), Claude: &pfmconfig.ClaudePrefs{
+			Settings: map[string]any{"env": map[string]any{"OTHER_OVERLAY": "other"}},
+		},
+	})
 	result, err := Run(context.Background(), Request{
 		Config: machine, Engine: pfmengine.Claude, Prompt: "ambient", Env: nil, Runner: runner,
 	})
@@ -168,6 +174,7 @@ func TestRunStripsAmbientProviderSecretsButPreservesExplicitOverrides(t *testing
 	}
 	for _, name := range []string{
 		"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT",
+		"OTHER_OVERLAY",
 	} {
 		if value := lastEnvironmentValue(ambient, name); value != "" {
 			t.Fatalf("ambient provider control leaked into child: %s=%q", name, value)
@@ -609,6 +616,28 @@ func TestArgumentsAllowFutureFlagsAndValidateSchemaBeforeLaunch(t *testing.T) {
 	}
 	if !containsPair(args, "--json-schema", `{"type":"string"}`) {
 		t.Fatalf("Claude schema was not passed losslessly: %#v", args)
+	}
+	// The account's claude.settings rides the run's --settings, under a caller's own.
+	machine := claudeMachine("claude", filepath.Join(t.TempDir(), "overlaid"))
+	machine.Accounts[0].Claude = &pfmconfig.ClaudePrefs{
+		Settings: map[string]any{"env": map[string]any{"OWN_OVERLAY": "own", "MODEL": "account"}},
+	}
+	for _, row := range []struct {
+		args  []string
+		model string
+	}{{nil, "account"}, {[]string{"--settings", `{"env":{"MODEL":"caller"}}`}, "caller"}} {
+		args, err := arguments(Request{Engine: pfmengine.Claude, Config: machine, Account: 1, Args: row.args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		index := indexOf(args, "--settings")
+		var payload struct {
+			Env map[string]string `json:"env"`
+		}
+		if index < 0 || index+1 >= len(args) || json.Unmarshal([]byte(args[index+1]), &payload) != nil ||
+			payload.Env["OWN_OVERLAY"] != "own" || payload.Env["MODEL"] != row.model {
+			t.Errorf("args = %q, want one --settings with OWN_OVERLAY=own and MODEL=%s", args, row.model)
+		}
 	}
 	binary := engineBinary(t)
 	if _, err := Resolve(

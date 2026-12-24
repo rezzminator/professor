@@ -505,6 +505,9 @@ func Run(parent context.Context, request Request) (result Result, runErr error) 
 	if request.Env != nil {
 		environment = append([]string(nil), request.Env...)
 	}
+	if request.Engine == pfmengine.Claude && request.Env == nil {
+		environment = paths.ApplyEnv(environment, request.Config.ForeignAccountEnv(request.Account), nil)
+	}
 	setEnvironment(environment, request.Engine, request.ConfigDir, request.Env != nil, &environment)
 	var openCode openCodeRun
 	if request.Engine == pfmengine.OpenCode {
@@ -685,20 +688,11 @@ func arguments(request Request) ([]string, error) {
 	}
 	args = append(args, request.Args...)
 	if request.Engine == pfmengine.Claude {
-		callerSettings := false
-		for _, arg := range request.Args {
-			if arg == "--settings" || strings.HasPrefix(arg, "--settings=") {
-				callerSettings = true
-				break
-			}
+		var overlay map[string]any
+		if !request.WithoutAccount {
+			overlay = request.Config.AccountClaudeSettings(request.Account)
 		}
-		if !callerSettings {
-			settings, err := claudelaunch.RenderHeadless(request.Settings)
-			if err != nil {
-				return nil, err
-			}
-			args = append(args, "--settings", settings)
-		}
+		return claudelaunch.HeadlessSettingsArgs(args, request.Args, overlay, request.Settings)
 	}
 	return args, nil
 }

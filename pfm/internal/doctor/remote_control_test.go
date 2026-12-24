@@ -93,6 +93,7 @@ func TestRemoteControlDoctorStates(t *testing.T) {
 		settings string
 		launch   map[string]string
 		overlay  map[string]any
+		machine  map[string]any
 		off      bool
 		missing  bool
 		unread   bool
@@ -124,6 +125,9 @@ func TestRemoteControlDoctorStates(t *testing.T) {
 		{name: "overlay helper replaces settings helper whole", settings: `{"apiKeyHelper":"echo secret"}`, overlay: map[string]any{"apiKeyHelper": ""}, want: "doctor: remote_control claude[7] on (knob on; no blocker seen; login and connection not verified)\n"},
 		{name: "overlay null env leaves settings gateway", settings: `{"env":{"ANTHROPIC_BASE_URL":"https://gateway.example.test/x"}}`, overlay: map[string]any{"env": map[string]any{"ANTHROPIC_BASE_URL": nil}}, want: "doctor: remote_control claude[7] BLOCKED: settings env ANTHROPIC_BASE_URL host=gateway.example.test is not api.anthropic.com" + remoteControlHint + "\n", warnings: 1},
 		{name: "overlay null helper leaves settings helper", settings: `{"apiKeyHelper":"echo secret"}`, overlay: map[string]any{"apiKeyHelper": nil}, want: "doctor: remote_control claude[7] BLOCKED: settings apiKeyHelper is incompatible with Remote Control" + remoteControlHint + "\n", warnings: 1},
+		{name: "overlay env value of a wrong type names its key", settings: `{}`, overlay: map[string]any{"env": map[string]any{"MODEL": 5}}, want: "doctor: remote_control claude[7] FAIL parse settings {root}/001/settings.json with claude.settings: env.MODEL is not a string\n", failures: 1},
+		{name: "overlay key of a wrong type is named", settings: `{}`, overlay: map[string]any{"disableRemoteControl": "secret"}, want: "doctor: remote_control claude[7] FAIL parse settings {root}/001/settings.json with claude.settings: disableRemoteControl has the wrong type\n", failures: 1},
+		{name: "machine gateway under an unrelated overlay", settings: `{}`, machine: map[string]any{"env": map[string]any{"ANTHROPIC_BASE_URL": "https://gateway.example.test/x"}}, overlay: map[string]any{"env": map[string]any{"OTHER": "1"}}, want: "doctor: remote_control claude[7] BLOCKED: settings env ANTHROPIC_BASE_URL host=gateway.example.test is not api.anthropic.com" + remoteControlHint + "\n", warnings: 1},
 		{name: "settings symlink", settings: `{"disableRemoteControl":true}`, want: "doctor: remote_control claude[7] BLOCKED: settings disableRemoteControl=true" + remoteControlHint + "\n", warnings: 1},
 		{name: "explicit setting off", settings: `{"disableRemoteControl":false}`, want: "doctor: remote_control claude[7] on (knob on; no blocker seen; login and connection not verified)\n"},
 		{name: "helper incompatible", settings: `{"apiKeyHelper":"echo secret"}`, want: "doctor: remote_control claude[7] BLOCKED: settings apiKeyHelper is incompatible with Remote Control" + remoteControlHint + "\n", warnings: 1},
@@ -157,7 +161,7 @@ func TestRemoteControlDoctorStates(t *testing.T) {
 				}
 			}
 			machine := config.Config{
-				Claude: config.ClaudePrefs{RemoteControl: !test.off},
+				Claude: config.ClaudePrefs{RemoteControl: !test.off, Settings: test.machine},
 				Accounts: []config.Account{
 					{
 						ID:        7,

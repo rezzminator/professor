@@ -494,6 +494,7 @@ func limitAccounts(runtime pfmconfig.Runtime) []pfmstats.LimitAccount {
 			Label:        pfmconfig.DisplayAccountDir(runtime.Paths.Home, account.ID, account.ConfigDir),
 			ConfigDir:    account.ConfigDir,
 			ClaudeBinary: claude.Binary,
+			Roster:       &runtime.Config,
 		})
 	}
 	for _, skip := range runtime.Config.AccountSkips {

@@ -37,6 +37,25 @@ func TestRenderHeadlessPayload(t *testing.T) {
 		helper != `{"cleanupPeriodDays":36500,"env":{"ANTHROPIC_SMALL_FAST_MODEL":"claude-sonnet-5-5","CLAUDE_CODE_AUTO_COMPACT_WINDOW":"100000","CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF":"1","CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY":"1","CLAUDE_CODE_ENABLE_FUNCTION_HOOKS":"1","CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS":"0","CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS":"60","CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"8","CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION":"9007199254740991","CLAUDE_CODE_NATIVE_CURSOR":"1","CLAUDE_CODE_RETRY_WATCHDOG":"1","CLAUDE_CODE_STOP_HOOK_BLOCK_CAP":"2","CLAUDE_CODE_TMUX_TRUECOLOR":"1","CLAUDE_DISABLE_ADOPT":"1","ENABLE_TOOL_SEARCH":"true","GOD_SPEED_COLOR":"claude"},"outputStyle":"default","showThinkingSummaries":true,"skipAutoPermissionPrompt":true,"skipDangerousModePermissionPrompt":true,"skipWorkflowUsageWarning":true,"tui":"fullscreen"}` {
 		t.Errorf("helper=%q err=%v", helper, err)
 	}
+	over, err := RenderHeadlessOver(
+		map[string]any{"theme": "account", "apiKeyHelper": "/opt/key-helper", "env": map[string]any{
+			"ANTHROPIC_SMALL_FAST_MODEL": "account-model", "CLAUDE_CODE_TMUX_TRUECOLOR": "account",
+		}},
+		map[string]any{"theme": "run", "tmuxTruecolor": false},
+	)
+	var laid struct {
+		Theme  string            `json:"theme"`
+		Helper string            `json:"apiKeyHelper"`
+		Env    map[string]string `json:"env"`
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(over), &laid)
+	}
+	_, truecolor := laid.Env["CLAUDE_CODE_TMUX_TRUECOLOR"]
+	if err != nil || laid.Theme != "run" || laid.Helper != "/opt/key-helper" ||
+		laid.Env["ANTHROPIC_SMALL_FAST_MODEL"] != "account-model" || truecolor {
+		t.Errorf("over=%q err=%v, want the run over the account's overlay over the defaults", over, err)
+	}
 	// A per-run switch set off removes the default's variable, which Claude reads as on whatever its value.
 	off, err := RenderHeadless(map[string]any{"tmuxTruecolor": false, "nativeCursor": false})
 	if err != nil ||

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
@@ -112,6 +114,42 @@ func (config Config) AccountClaudeSettings(id int) map[string]any {
 		return account.Claude.Settings
 	}
 	return nil
+}
+
+// ForeignAccountEnv is every env name an overlay of an account other than id sets, sorted (id 0: every
+// overlay's). A launch drops these from the environment it inherits: they are another account's.
+func (config Config) ForeignAccountEnv(id int) []string {
+	names := map[string]bool{}
+	for _, account := range config.Accounts {
+		if account.ID == id {
+			continue
+		}
+		env, _ := config.AccountClaudeSettings(account.ID)[keyClaudeEnv].(map[string]any)
+		for name := range env {
+			names[name] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
+}
+
+// QuerySeat is the roster a query of the account at configDir launches with, and that account's id: the
+// accounts' ids, dirs and overlays with binary, nothing else of the machine's. A dir of no account is a
+// one-account roster of its own.
+func (config Config) QuerySeat(configDir, binary string) (Config, int) {
+	seat := Config{Claude: ClaudePrefs{Binary: binary}}
+	id := config.AccountOwningConfigDir(configDir)
+	if id == 0 {
+		seat.Accounts = []Account{{ID: 1, ConfigDir: configDir}}
+		return seat, 1
+	}
+	for _, account := range config.Accounts {
+		row := Account{ID: account.ID, ConfigDir: account.ConfigDir}
+		if overlay := config.AccountClaudeSettings(account.ID); overlay != nil {
+			row.Claude = &ClaudePrefs{Settings: overlay}
+		}
+		seat.Accounts = append(seat.Accounts, row)
+	}
+	return seat, id
 }
 
 // layerAccountClaudeSettings is machine laid under account id's overlay (EffectiveClaude); machine itself when

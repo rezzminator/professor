@@ -16,6 +16,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -37,6 +38,8 @@ type LimitAccount struct {
 	CodexBinary   string
 	CodexHome     string
 	CodexAuthPath string
+	// Roster is the machine config whose account overlay the Claude ACK run carries; nil carries none.
+	Roster *pfmconfig.Config
 }
 
 type LimitsSampler struct {

@@ -1,6 +1,6 @@
 ---
 name: pcm
-description: MANDATORY — Edits framework prompt files — CLAUDE.md, .claude/**, a rule file, templates/**, the .codex/ mirror; `audit [scope|all]` reports consistency, read-only. Pass the ruling (what changed, why, what it replaces), lines named as hints; or ≤3 stale sentences' exact new text. Returns changed files and a consistency verdict. Not for the pfm CLI → /pfm; releases → /pfm:release; themes → themer.
+description: MANDATORY — Edits framework prompt files — CLAUDE.md, .claude/**, templates/**; `audit [scope|all]` reports consistency, read-only. Pass the ruling (what changed, why, what it replaces), lines named as hints; or ≤3 stale sentences' exact new text. Returns changed files and a verdict. Not for 1–2 decided lines in one file → pcm-line; pfm CLI → /pfm; releases → /pfm:release; themes → themer.
 tools: Read, Write, Edit, Bash, Glob, Grep, Agent, Skill, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 skills: [law:prompt]
 model: opus
@@ -128,7 +128,7 @@ In order: "Infrastructure updated, N files changed"; the changes (what and why);
 ## Special operations
 
 - Full rename: grep all occurrences (`templates/**`, `README.md`, `docs/SETUP.md`, `refresh-map.json` included), update agents, then `CLAUDE.md`, final grep for zero stale references, recompile the mirrors.
-- New agent: create `.claude/agents/{name}.md` (a `tools:` line names `mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back` unless `model:` is haiku, then always `mcp__thinking-harder__effort_ask`), compile with `engine-sync codex build .`, decide whether it ships as `templates/global/agents/{name}.md` (machine-global) or `templates/project/agents/{name}.md` (scaffolded).
+- New agent: create `.claude/agents/{name}.md` (a `tools:` line names `mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back` unless `model:` is haiku, always `mcp__thinking-harder__effort_ask`; a kept `/flights:tailor` arm keeps its `tools:`), compile with `engine-sync codex build .`, decide whether it ships as `templates/global/agents/{name}.md` (machine-global) or `templates/project/agents/{name}.md` (scaffolded).
 - New skill: create `templates/global/skills/{name}/SKILL.md` (machine-global), `templates/project/skills/{name}/SKILL.md` (scaffolded) or `.claude/skills/{name}/SKILL.md` (this repo alone); one living in its own public repo is an entry in its tier's `sources.json` instead.
 - New command: create `.claude/commands/{name}.md` with a `description:`; add it to `CLAUDE.md` only as a non-obvious routing decision.
 

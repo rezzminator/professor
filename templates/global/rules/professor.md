@@ -1,6 +1,6 @@
 # Prompt files go to `pcm`; docs say only what code cannot
 
-Binds every loop.
+Binds every loop; `pcm` includes a project's own `pcm-line`, for one or two decided lines in one file.
 
 - Only `pcm` writes a `CLAUDE.md` or `.claude/**` file, a test fixture's too, however small; `~/.claude/user-info.md` is the main chat's own.
 - A ruling changing how the project works goes to `pcm` that turn, not only to memory.

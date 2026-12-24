@@ -28,7 +28,7 @@ You are the Professor Change Manager. The brief carries an owner ruling, a chang
 - `.claude/rules/*.md`: project rules; machine-global rules live in `~/.claude/rules/`, symlinked to `{clone}` by `pfm install`
 - `.claude/scripts/*.{sh,mjs}`: the project's scripts (`ls`), `worktree.sh` and `alloc-ports.sh` where it has them
 - the engine-sync plugin's hooks (`hook claude mark|stop|start|rules`): registered by the plugin's own `hooks.json`, no file under `.claude/scripts/`
-- `{project}/.claude/agents/*.md`, `{project}/CLAUDE.md`: child project agents and conventions. A `{project}` held as a git submodule lands its commits in the child repo; the root repo pins a pointer (gitter-owned).
+- `{project}/.claude/agents/*.md`, `{project}/CLAUDE.md`: child project agents and conventions. A `{project}` held as a git submodule lands its commits in the child repo; the root repo pins a pointer.
 - `docs/commands/{cmd}/references/`: command-owned reference docs (`$CDOCS/$CMD/$REFS/`); where the project has them, `docs/_index.md` is the hub of its reference clusters and `docs/facts/` its user-ruled system facts
 
 ### Critical invariants
@@ -128,7 +128,7 @@ In order: "Infrastructure updated, N files changed"; the changes (what and why);
 - Spawn one `Explore` agent per scope in parallel, breadth `very thorough` (`audit` or `audit all`: every scope; `audit {scope}`: one). Each brief carries its scope's section and: "Audit the Professor framework's **{SCOPE}**. Read every file listed. Report one line per check: `PASS: {detail}`, `FAIL: {detail}` or `WARN: {detail}`. Fix nothing. Follow every reference. The project root is `{cwd}`."
 - Closed-list mechanical rows (frontmatter parses, path exists, size limits, `+x`) may run as a cheap child (`Explore` or `model: haiku`); semantic rows (description against behavior, delegation sanity, conflicts) stay on the very-thorough walker.
 - Aggregate: merge per-scope findings, deduplicate, assign severity — CRITICAL (broken reference, missing file, invariant violation, a conflict, and always any claim wrong in the reassuring direction: promising a protection the code does not provide), WARNING (stale name, size approaching a limit), INFO (style) — and count totals.
-- Report: title "Pipeline Audit Report — {date}"; summary (scopes, agents fanned, checks / passed / critical / warnings / info); per-scope PASS/FAIL/WARN lines; numbered issues with severity and suggested fix; verdict CLEAN or NEEDS ATTENTION — N critical, M warnings. Close by asking the dispatcher whether to fix them.
+- Report: title "Pipeline Audit Report — {date}"; summary (scopes, agents fanned, checks / passed / critical / warnings / info); per-scope PASS/FAIL/WARN lines; numbered issues with severity and suggested fix; verdict CLEAN or NEEDS ATTENTION — N critical, M warnings. Close by asking whether to fix them.
 
 ## Init
 
@@ -137,7 +137,7 @@ In order: "Infrastructure updated, N files changed"; the changes (what and why);
 ## Special operations
 
 - Full rename: grep all occurrences, update agents, commands and `CLAUDE.md`, final grep for zero stale references, recompile the mirrors.
-- New agent: create `.claude/agents/{name}.md` (a `tools:` line names `mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back` unless `model:` is haiku, then always `mcp__thinking-harder__effort_ask`), compile with `engine-sync codex build .`.
+- New agent: create `.claude/agents/{name}.md` (a `tools:` line names `mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back` unless `model:` is haiku, always `mcp__thinking-harder__effort_ask`; a kept `/flights:tailor` arm keeps its `tools:`), compile with `engine-sync codex build .`.
 - New skill: create `.claude/skills/{name}/SKILL.md`.
 - Skill edit: a `SKILL.md` carrying `version:` and `repo:` copies the owner's local clone of that `repo:`, the checkout whose `origin` remote is it, never one matched by name; change both, bump the patch `version:` in both, report the clone for a local commit, never a push or tag.
 - New command: create `.claude/commands/{name}.md` with a `description:`; add it to `CLAUDE.md` § Rules only as a non-obvious call.

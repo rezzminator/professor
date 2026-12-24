@@ -29,11 +29,12 @@ type pcmGuardHookInput struct {
 }
 
 const (
-	// pcmGuardWriter writes every prompt file but a theme, pcmGuardThemer
-	// only a theme; only their exact agent_type is exempt.
-	pcmGuardWriter = "pcm"
-	pcmGuardThemer = "themer"
-	pcmGuardRoute  = "pcm-guard: Only %[1]s writes %[2]s: spawn Agent(subagent_type: %[1]q) with the exact change;" +
+	// pcmGuardWriter and pcmGuardLineWriter write every prompt file but a
+	// theme, pcmGuardThemer only a theme; only their exact agent_type is exempt.
+	pcmGuardWriter     = "pcm"
+	pcmGuardLineWriter = "pcm-line"
+	pcmGuardThemer     = "themer"
+	pcmGuardRoute      = "pcm-guard: Only %[1]s writes %[2]s: spawn Agent(subagent_type: %[1]q) with the exact change;" +
 		" a sub-agent returns the change as a proposal; %[3]s"
 	// pcm ships machine-global, so a missing one is a stale install; themer is
 	// Professor's project agent, so a missing one is another project's file.
@@ -126,7 +127,7 @@ type pcmGuardJudge struct {
 // PcmGuard is the PreToolUse hook on the edit tools and Bash that denies a
 // write to a prompt file — any CLAUDE.md, anything under a .claude/ directory
 // (in a Claude config dir only agents/, commands/, rules/ and skills/), the
-// Professor clone's templates/ — to every caller but the pcm agent, and a
+// Professor clone's templates/ — to every caller but the pcm and pcm-line agents, and a
 // write under templates/themes/ to every caller but themer. It keeps no
 // state: the payload's exact agent_type is the exemption, and a project's
 // .claude/pcm-guard.json may grant an agent directories under that .claude/
@@ -168,7 +169,7 @@ func PcmGuard(input io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 	names := pcmGuardPromptNames
-	if hook.AgentType == pcmGuardWriter {
+	if pcmGuardIsWriter(hook.AgentType) {
 		names = []string{"themes"}
 	}
 	judge.unreadable = judge.unreadable && pcmGuardMentions(hook.ToolInput.Command, names)
@@ -303,6 +304,11 @@ func pcmGuardUnder(path, root string) (string, bool) {
 	return path[len(root)+1:], true
 }
 
+// pcmGuardIsWriter reports an agent_type that writes every prompt file but a theme.
+func pcmGuardIsWriter(agent string) bool {
+	return agent == pcmGuardWriter || agent == pcmGuardLineWriter
+}
+
 // path records one absolute path the call writes when the caller may not.
 func (judge *pcmGuardJudge) path(abs string) {
 	protected, theme := judge.scope.class(abs)
@@ -312,7 +318,7 @@ func (judge *pcmGuardJudge) path(abs string) {
 		if !slices.Contains(judge.themeOnly, abs) {
 			judge.themeOnly = append(judge.themeOnly, abs)
 		}
-	case !theme && judge.agent != pcmGuardWriter && !judge.granted(abs):
+	case !theme && !pcmGuardIsWriter(judge.agent) && !judge.granted(abs):
 		if !slices.Contains(judge.pcmOnly, abs) {
 			judge.pcmOnly = append(judge.pcmOnly, abs)
 		}

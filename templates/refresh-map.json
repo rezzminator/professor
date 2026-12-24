@@ -29,7 +29,8 @@
     ".claude/scripts/prod-deploy-watch.sh",
     ".claude/agents/changelogger.md",
     ".claude/agents/themer.md",
-    ".claude/agents/pcm.md"
+    ".claude/agents/pcm.md",
+    ".claude/agents/pcm-line.md"
   ],
   "templates": {
     "global/agents/documenter.md": {

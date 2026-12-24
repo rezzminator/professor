@@ -561,7 +561,7 @@ func (reader *tabViewReader) views(
 		location, found, err := reader.resolve(ctx, pid)
 		if err != nil {
 			if _, writeErr := fmt.Fprintf(
-				reader.warn,
+				tabShutdown(reader.warn, reader.lifecycle, err),
 				"Herdr tab client %d of %s skipped: %v\n",
 				pid,
 				target.ID,

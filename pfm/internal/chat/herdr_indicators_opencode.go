@@ -167,7 +167,7 @@ func (windows *openCodeWindows) read(
 	if err != nil {
 		window.shown = "" // read again at the next read
 		if _, writeErr := fmt.Fprintf(
-			windows.warn,
+			tabShutdown(windows.warn, nil, err),
 			"Herdr tab title of OpenCode pane %s: %v\n",
 			pane.Pane,
 			err,

@@ -16,6 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/index"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // openCodeWindowRig is a painter over one Herdr pane and one OpenCode store.
@@ -312,6 +313,38 @@ func TestOpenCodeWindowReadFailures(t *testing.T) {
 	if !strings.HasPrefix(rig.warn.String(), "Herdr tab title of OpenCode pane w1:p1: ") {
 		t.Fatalf("unreadable store named %q", rig.warn)
 	}
+	// The painter's shutdown cutting the read short is an INFO row; a deadline stays an error row.
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	expired := testwait.Expired()
+	rig.provider.windows.roots = []string{rig.root}
+	for _, row := range []struct {
+		terminal string
+		ctx      context.Context
+		cause    error
+		shutdown bool
+	}{
+		{"cancelled", cancelled, context.Canceled, true},
+		{"expired", expired, context.DeadlineExceeded, false},
+	} {
+		errorRows, infoRows := &bytes.Buffer{}, &bytes.Buffer{}
+		rig.provider.windows.warn = &tickWarnings{out: errorRows, info: infoRows}
+		rig.pane.Terminal = row.terminal
+		got, err := rig.provider.tabs(row.ctx, "endpoint", true)
+		if err != nil || len(got) != 1 || got[0].Name != "LAB" {
+			t.Fatalf("%s read: tabs = %+v, %v; want LAB", row.terminal, got, err)
+		}
+		want, silent := errorRows, infoRows
+		if row.shutdown {
+			want, silent = infoRows, errorRows
+		}
+		wantRow := "Herdr tab title of OpenCode pane w1:p1: read opencode store " +
+			index.OpenCodeStorePath(rig.root) + ": read opencode store tables: " + row.cause.Error() + "\n"
+		if want.String() != wantRow || silent.Len() != 0 {
+			t.Fatalf("%s read: errors=%q info=%q, want %q", row.terminal, errorRows, infoRows, wantRow)
+		}
+	}
+	rig.provider.windows.roots, rig.provider.windows.warn = []string{broken}, rig.warn
 	rig.pane.Terminal, rig.pane.Title = "term2", "OC | "+strings.Repeat("long", 10)[:37]+"..."
 	if got, err := rig.provider.tabs(context.Background(), "endpoint", true); err != nil || len(got) != 0 {
 		t.Fatalf("unreadable store, a cut title: tabs = %+v, %v; want none", got, err)

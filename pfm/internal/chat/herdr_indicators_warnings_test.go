@@ -29,6 +29,8 @@ func TestHerdrTabProviderNamesAnEndedChatAsInfo(t *testing.T) {
 		{errors.New("read tab client generation: exit status 1"), false},
 		{fmt.Errorf("read tab client generation: %w: /tmp/s1", gather.ErrServerUnresponsive), false},
 		{errors.Join(gone, errors.New("open /tmp/s1: permission denied")), false},
+		{fmt.Errorf("read tab client generation: %w", context.Canceled), true},
+		{errors.Join(context.Canceled, errors.New("open /tmp/s1: permission denied")), false},
 	} {
 		errorRows, infoRows := &bytes.Buffer{}, &bytes.Buffer{}
 		provider := herdrTabProvider{
@@ -95,5 +97,31 @@ func TestHerdrTabProofOfAnEndedChatIsNoError(t *testing.T) {
 	readErr = errors.New("permission denied")
 	if valid, err := got[0].Validate(context.Background()); valid || !errors.Is(err, readErr) {
 		t.Fatalf("denied read valid=%t err=%v", valid, err)
+	}
+
+	// A client's Herdr lookup the shutdown cancels is an INFO row; any other failure of it stays an error row.
+	for _, row := range []struct {
+		err      error
+		shutdown bool
+	}{
+		{context.Canceled, true},
+		{context.DeadlineExceeded, false},
+		{errors.New("refused"), false},
+	} {
+		warnings.Reset()
+		ended.Reset()
+		readErr = nil
+		reader.resolve = func(context.Context, int) (herdr.Location, bool, error) {
+			return herdr.Location{}, false, row.err
+		}
+		got, err := reader.views(context.Background(), target, "endpoint", panes)
+		want, silent := warnings, ended
+		if row.shutdown {
+			want, silent = ended, warnings
+		}
+		if err != nil || len(got) != 0 || silent.Len() != 0 ||
+			want.String() != "Herdr tab client 10 of s1 skipped: "+row.err.Error()+"\n" {
+			t.Fatalf("lookup %v: views=%+v err=%v warnings=%q info=%q", row.err, got, err, warnings, ended)
+		}
 	}
 }

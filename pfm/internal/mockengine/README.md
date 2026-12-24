@@ -6,7 +6,7 @@ Go paths are relative to `pfm/`; a file named alone is in this package.
 
 ## Real-Claude behaviours the fake Claude plays
 
-Each row is a Claude Code behaviour a past fix depended on, played by the fake Claude (`internal/mockengine/`), held by its unit test and asserted by the journey step named; every journey assertion was watched red once against a broken product statement, except where its row says otherwise.
+Each row is a Claude Code behaviour a past fix depended on, played by the fake Claude (`internal/mockengine/`), held by its unit test and asserted by the journey step named; every journey assertion was watched red once against a broken product statement, except where its row or note says otherwise.
 
 | Behaviour | Fake Claude | Unit test | Journey step |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ Each row is a Claude Code behaviour a past fix depended on, played by the fake C
 
 **UNPLAYED — native Codex queued questions and subagent hooks:** the fake Codex fires its own thread's trusted `hooks.json` handlers at `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop` and `SessionEnd` (`internal/mockengine/codex_fire.go`), never `PermissionRequest` or `Interrupt`, and its child rollouts fire none; it does not emit a child's `PermissionRequest`, `PostToolUse`, `Stop` or `SessionEnd`, or model `request_user_input_async` queued while the parent remains Working. `internal/hookentry/herdr_codex_test.go` exercises synthetic payloads for child isolation, missing-rollout reporting and blocking/async question transitions; it does not prove native hook emission or Herdr screen-detection arbitration. No real engine/account suite is permitted.
 
-- **UNPLAYED — real OpenCode delivery in a Herdr pane:** unit tests hold it over OpenCode 1.18.18 screens (`internal/call/testdata/opencode/`); no journey step plays it, the fake OpenCode drawing no message box.
+- **UNPLAYED — real OpenCode delivery in a Herdr pane:** unit tests hold it over OpenCode 1.18.18 screens (`internal/call/testdata/opencode/`); the journey's `opencode-call` step plays it over the fake OpenCode's own drawing of that message box, for a chat pfm launched, an assertion never watched red (no earlier step walked that path); a chat started by hand is played by no step.
 - **MANUAL PROOF, held by no suite step:** terminal `IGNCR` discarded Enter while retaining typed raw text; call exited 6 with an explicit unconfirmed warning. A permission-style fake-engine prompt produced Herdr's native `agent_status=blocked`; status, ls, watch and call showed blocked/refusal, not idle/delivered. A real Herdr TUI received the fixed loss note with notifications enabled; a product mutant appending the private prompt marker failed the same screen assertion before the unchanged product passed.
 - **UNPROVEN on a real Herdr** (the cases run only against a fake socket or a jailed PTY, or not at all):
   - Graceful versus forced close of a native seat: which of the two close paths ran.

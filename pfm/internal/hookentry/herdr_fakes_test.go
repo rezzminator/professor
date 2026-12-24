@@ -38,7 +38,8 @@ type fakePane struct {
 	pids         []int
 	shell        int
 	shellFront   bool
-	noFront      bool // Herdr lists no foreground process in the pane
+	noFront      bool   // Herdr lists no foreground process in the pane
+	front        string // the engine Herdr lists in the pane's foreground, as pids[0]
 }
 
 type fakeAgent struct{ name, pane string }
@@ -854,6 +855,10 @@ func newNativeReporterHerdrCount(
 							info["foreground_processes"] = []any{
 								map[string]any{"pid": candidate.pids[0], "name": "sh", "argv": []string{"sh"}},
 							}
+						case candidate.front != "":
+							info["foreground_processes"] = []any{map[string]any{
+								"pid": candidate.pids[0], "name": candidate.front, "argv": []string{candidate.front},
+							}}
 						case candidate.noFront:
 							delete(info, "foreground_processes")
 						}

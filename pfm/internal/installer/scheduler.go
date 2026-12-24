@@ -180,28 +180,27 @@ func (systemdScheduler) wire(ctx context.Context, installer *engine, unitAssetCh
 	refreshStatusline := installer.planStatuslineUnit(ctx)
 	unitChanged, err := installer.wireUnits(ctx)
 	installer.deferFailure(err)
-	reload := unitAssetChanged || unitChanged
-	if !reload && installer.apply {
+	changed := unitAssetChanged || unitChanged
+	enable := changed
+	if !enable && installer.apply {
 		for _, unit := range []string{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit, statuslineUnitName} {
 			state, err := fleetUnitState(ctx, installer.options.Runner, unit)
 			if err != nil || state != unitStateActive {
-				reload = true
+				enable = true
 				break
 			}
 		}
 	}
-	if reload {
-		installer.reloadUnits(ctx)
+	if enable {
+		installer.reloadUnits(ctx, changed)
 	}
 	installer.deferFailure(refreshStatusline(ctx))
 }
 
-// refreshMCPDaemon restarts the enabled daemon: a host build replaces the
-// binary without changing the unit file, and MCP client wiring can change
-// without changing either. enable --now leaves an already-running process
-// untouched, so the daemon restarts after its complete config/client
-// transaction has landed. A restart that does not come back fails the run
-// after every later step has landed, like a failed plugin install.
+// refreshMCPDaemon restarts the enabled daemon: a host build replaces the binary without
+// changing the unit file, and MCP client wiring can change without changing either. enable --now
+// leaves a running process untouched, so the daemon restarts after its whole config/client
+// transaction has landed. A failed restart fails the run after every later step, as a plugin's does.
 func (systemdScheduler) refreshMCPDaemon(ctx context.Context, installer *engine) {
 	if installer.apply && installer.options.MCPEnabled[chatName] && installer.userManagerAvailable(ctx) {
 		installer.deferFailure(installer.restartMCPUnit(ctx))

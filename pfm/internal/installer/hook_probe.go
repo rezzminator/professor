@@ -52,7 +52,7 @@ const (
 var (
 	hookTargetClaude = pfmengine.MustLookup(pfmengine.Claude).LongName
 	hookTargetCodex  = pfmengine.MustLookup(pfmengine.Codex).LongName
-	// hookTargetOpenCode is the engine-guard plugin's row (probeOpenCodeEngineGuard).
+	// hookTargetOpenCode is the OpenCode plugins' rows (probeOpenCodePlugins).
 	hookTargetOpenCode = pfmengine.MustLookup(pfmengine.OpenCode).LongName
 )
 
@@ -69,8 +69,8 @@ type HookProbeResult struct {
 }
 
 // ProbeExpectedHooks checks the launch hook binary once, the hooks pfm owns in
-// each Codex hooks.json, plus Codex hook residue, and the OpenCode engine-guard
-// plugin. Claude account settings are inspected by the pfm-settings host check.
+// each Codex hooks.json, plus Codex hook residue, and the OpenCode
+// plugins. Claude account settings are inspected by the pfm-settings host check.
 func ProbeExpectedHooks(home string, config pfmconfig.Config) []HookProbeResult {
 	results := []HookProbeResult{}
 	if len(config.Accounts) == 0 {
@@ -94,7 +94,7 @@ func ProbeExpectedHooks(home string, config pfmconfig.Config) []HookProbeResult 
 	// doctor's retired_lists FAIL row; residue is then judged on empty lists.
 	lists, _ := retired.LoadLists(home)
 	results = append(results, probeCodexHooks(home, config, binary, lists)...)
-	results = append(results, probeOpenCodeEngineGuard(home)...)
+	results = append(results, probeOpenCodePlugins(home)...)
 	ownershipPath := settingsHookOwnershipPath(managedRootForHome(home))
 	ownership, _, err := readSettingsHookOwnership(ownershipPath)
 	if err != nil {
@@ -350,7 +350,7 @@ func sortHookKeys(keys []settingsHookKey) {
 var HookProbeOverride func(home string, machine pfmconfig.Config) []HookProbeResult
 
 // ReportHooks prints the launch executable, Codex hook, Codex residue and
-// OpenCode engine-guard plugin checks.
+// OpenCode plugin checks.
 func ReportHooks(stdout io.Writer, home string, machine pfmconfig.Config, _ bool) (warnings, failures int) {
 	results := ProbeExpectedHooks(home, machine)
 	if HookProbeOverride != nil {

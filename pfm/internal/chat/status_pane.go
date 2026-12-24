@@ -224,14 +224,14 @@ func statusFromHerdr(
 	status headless.Status,
 	observations ...*nativeStatusObservation,
 ) (headless.Status, error) {
-	target, err := pfmcall.ProveHerdrTarget(ctx, pfmcall.Target{
+	target, err := pfmcall.ProveHerdrTarget(ctx, windowTarget(chat, pfmcall.Target{
 		Backend:    chat.Backend,
 		SeatID:     chat.SeatID,
 		SocketPath: chat.Socket,
 		Pane:       chat.Pane,
 		Engine:     string(chat.Engine),
 		Name:       chat.Name,
-	})
+	}))
 	if err != nil {
 		return status, fmt.Errorf("read %s Herdr state: %w", chat.Name, err)
 	}

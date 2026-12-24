@@ -32,7 +32,8 @@ func printWorkbenchDoctor(stdout io.Writer, start, home string, runner deps.Runn
 		machinePath = ""
 	}
 	warnings += printProjectConfigRows(stdout, root, machinePath)
-	benches, walkErrors := workbench.Discover(context.Background(), []string{root})
+	// An unending context cuts no walk short.
+	benches, walkErrors, _ := workbench.Discover(context.Background(), []string{root})
 	if len(benches) == 0 && len(walkErrors) == 0 {
 		fmt.Fprintf(stdout, "doctor: workbench none under %s\n", root)
 	}

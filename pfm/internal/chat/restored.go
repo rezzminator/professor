@@ -501,12 +501,12 @@ func resumeTail(
 		if answersTo(row, tail) && row.Kind.IsAddressable() && (seatID == "" || row.SeatID != seatID) {
 			if tail == id {
 				return "", fmt.Errorf(
-					"chat %s is held by the live chat %q; open that chat instead", id, cmp.Or(row.Name, row.ID),
+					"chat %s is held by the live chat %q; open that chat instead", id, cmp.Or(row.ShownName(), row.ID),
 				)
 			}
 			return "", fmt.Errorf(
 				"chat %s continued in session %s, which the live chat %q holds; open that chat instead",
-				id, tail, cmp.Or(row.Name, row.ID),
+				id, tail, cmp.Or(row.ShownName(), row.ID),
 			)
 		}
 	}

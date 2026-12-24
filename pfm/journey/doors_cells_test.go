@@ -659,6 +659,14 @@ func receiptMatch(status string, code int, pattern string) func(answer) string {
 func cliRows(header string, among []string, rows ...string) func(answer) string {
 	return func(got answer) string {
 		lines := strings.Split(strings.TrimSuffix(got.Text, "\n"), "\n")
+		// A sibling branch's chat may close between ls's scan and its inspection; ls warns above the header.
+		for len(lines) > 1 {
+			warned, isWarning := strings.CutPrefix(lines[0], "pfm chat ls: inspect ")
+			if name, _, _ := strings.Cut(warned, ":"); !isWarning || slices.Contains(among, name) {
+				break
+			}
+			lines = lines[1:]
+		}
 		var seen []string
 		for _, line := range lines[1:] {
 			if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "(") {

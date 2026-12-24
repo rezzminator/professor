@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -94,6 +95,18 @@ func TestUnitTransitionsUseOnlyTheInjectedManager(t *testing.T) {
 			if next != len(want) {
 				t.Fatalf("%s install calls lack %q in order %q:\n%s",
 					test.kind, want[next], want, strings.Join(runner.calls, "\n"))
+			}
+			if test.kind != servicemanager.KindSystemd {
+				return
+			}
+			// No unit file changes on the next install: an inactive unit is started, with no reload.
+			runner.calls, runner.statuslineState = nil, "failed"
+			if _, err := Run(context.Background(), options); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Contains(runner.calls, "systemctl --user enable --now pfm-statusline.service") ||
+				slices.Contains(runner.calls, "systemctl --user daemon-reload") {
+				t.Fatalf("an unchanged install with an inactive unit ran:\n%s", strings.Join(runner.calls, "\n"))
 			}
 		})
 	}

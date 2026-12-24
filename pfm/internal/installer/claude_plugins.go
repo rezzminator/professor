@@ -231,7 +231,7 @@ func (installer *engine) claudePluginBuild() (ClaudePluginBuild, error) {
 // (ClaudePluginTargets), plus every other plugin the source clone's
 // marketplace lists, installed and kept disabled (WithMarketplacePlugins);
 // every build then disables each enabled plugin id the retired lists name
-// (retired.Lists ClaudePlugins) once its successor is ensured; the professor marketplace's settings entry is
+// (retired.Lists ClaudePlugins; none while they cannot be read) once its successor is ensured; the professor marketplace's settings entry is
 // pointed at this pass's source first (ensureProfessorMarketplaceEntry). A bare name
 // whose checkout is undecided, or a listed one with no checkout on a checkout host (a waiting successor, see
 // WaitingSuccessors, is a warning), is a failure naming why, left as it is. A listed id pfm cannot install is a failure naming it; an id the
@@ -262,13 +262,11 @@ func (installer *engine) ensureClaudePlugins(ctx context.Context) error {
 	if listErr != nil {
 		run.failures = append(run.failures, installer.pluginStepFailure(dir, listErr))
 	}
-	if lists, err := installer.retiredLists(); err == nil {
-		// A failed read is deferred once by install; without the list no plugin is retired.
-		run.retiredPlugins = lists.ClaudePlugins
-	}
+	// A failed read, deferred once by install, gives empty lists: nothing is retired and no listed plugin of ours is newly enabled.
+	lists, err := installer.retiredLists()
+	run.retiredPlugins, run.listsUnread = lists.ClaudePlugins, err != nil
 	installer.retiredPluginIDs = installer.retiredPluginsOnHost(run.retiredPlugins)
 	targets := installer.withoutWaitingSuccessors(ClaudePluginTargets(build), build, run.retiredPlugins)
-	var err error
 	run.document, err = claudeplugin.ReadSettings(run.settingsPath)
 	if err != nil {
 		return errors.Join(append(run.failures,
@@ -326,6 +324,7 @@ type claudePluginRun struct {
 	// retiredPlugins is the retired lists' claudePlugins: plugin ids once ours,
 	// keyed by their successor's bare name; nil when the lists could not be read.
 	retiredPlugins map[string][]string
+	listsUnread    bool
 	// refreshed is each marketplace this pass refreshed, with the refresh's failure.
 	refreshed map[string]error
 	// copiesRefreshed names each plugin whose local copy this pass refreshed,
@@ -426,6 +425,11 @@ func (installer *engine) ensureClaudePluginTarget(
 		// still disabled below.
 		installer.skip("claude plugin " + target.FallbackNote())
 	default:
+		if run.listsUnread && target.Own {
+			fail(errors.New("not installed or enabled: the retired plugin lists are unread, so it may replace a " +
+				"plugin still enabled here — repair them, then run pfm install --yes"))
+			return
+		}
 		if target.Own && !target.Local {
 			installer.refreshClaudePluginMarketplace(ctx, run, target, installer.change)
 			if installed {

@@ -24,7 +24,7 @@ Neither engine carries a Claude hook. A prose rule ("only gitter writes git") an
 | Engine | Carrier | Installed by |
 | --- | --- | --- |
 | Codex | one `PreToolUse` handler, matcher `Bash\|apply_patch`, timeout 10 s (`codexEngineGuardTimeoutSeconds`), command `{home}/.local/bin/pfm internal engine-guard --engine codex`, in every Codex home's `hooks.json` (`codexEngineGuardHook`, `pfm/internal/installer/codex_hooks.go`) | `pfm install`: ledger-recorded, trust-recorded like the other pfm handlers, and its timeout rewritten when it differs; the Codex probe expects it ([hooks.md](hooks.md#codex-hooksjson)) |
-| OpenCode | the plugin `pfm-engine-guard.js` in the `plugins/` directory beside the configured OpenCode config path as written, the directory OpenCode scans even when the config file is a symlink (`wireOpenCodeEngineGuard`, `pfm/internal/installer/opencode_engine_guard.go`; body `pfm/internal/workbench/opencode_engine_guard_plugin.js`, staged with the absolute `{home}/.local/bin/pfm`) | `pfm install` stages or refreshes it and `pfm uninstall` removes it (`wireOpenCodeEngineGuard` runs in both modes); `pfm doctor` reports it MISSING, STALE or UNREADABLE (`probeOpenCodeEngineGuard`); every OpenCode chat on the host loads it, launched by pfm or not |
+| OpenCode | the plugin `pfm-engine-guard.js` in the `plugins/` directory beside the configured OpenCode config path as written, the directory OpenCode scans even when the config file is a symlink (`wireOpenCodePlugins`, `pfm/internal/installer/opencode_plugins.go`; body `pfm/internal/workbench/opencode_engine_guard_plugin.js`, staged with the absolute `{home}/.local/bin/pfm`) | `pfm install` stages or refreshes it and `pfm uninstall` removes it (`wireOpenCodePlugins` runs in both modes); `pfm doctor` reports it MISSING, STALE or UNREADABLE (`probeOpenCodePlugins`); every OpenCode chat on the host loads it at its start, launched by pfm or not, so one already running is judged only after a restart |
 
 The Codex handler and the OpenCode plugin judge the main chat and every role alike. The OpenCode plugin judges in `tool.execute.before`, ahead of OpenCode's permission prompt, for the tools `bash`, `edit`, `write`, `apply_patch`, and older builds' `multiedit` and `patch`; it pipes `{"tool_name","tool_input","cwd"}` to the entry with a 10 s timeout and throws the deny reason, which OpenCode hands the model as the tool's error. `--engine` takes `codex` or `opencode` alone; any other value or shape exits 2 with usage.
 
@@ -67,12 +67,12 @@ One message names every denied write and the ban (`engineGuardGitBan`, `engineGu
 
 ## Tests
 
-`pfm/internal/hookentry/engine_guard_test.go` (`TestEngineGuardGit`, `TestEngineGuardFrameworkFiles`, `TestEngineGuardEngineFlag`); `pfm/internal/installer/opencode_engine_guard_test.go` (`TestOpenCodeEngineGuardPluginRoundTrip`); the Codex rows in `pfm/internal/installer/hook_probe_test.go` and `expected_hooks_test.go`.
+`pfm/internal/hookentry/engine_guard_test.go` (`TestEngineGuardGit`, `TestEngineGuardFrameworkFiles`, `TestEngineGuardEngineFlag`); `pfm/internal/installer/opencode_plugins_test.go` (`TestOpenCodePluginsRoundTrip`); the Codex rows in `pfm/internal/installer/hook_probe_test.go` and `expected_hooks_test.go`.
 
 ## Surfaces that stay in sync
 
 - [hooks.md](hooks.md) — the Codex and OpenCode rows, the count table and the Codex probe's expected handlers.
 - `pfm/internal/installer/codex_hooks.go`, `codex_hooks_herdr.go`, `settings_ownership.go` — the handler, its ledger and trust.
-- `pfm/internal/installer/opencode_engine_guard.go`, `pfm/internal/workbench/opencode_herdr.go` — the plugin's staging.
+- `pfm/internal/installer/opencode_plugins.go`, `pfm/internal/workbench/opencode_herdr.go` — the plugin's staging.
 - `templates/global/engine-sync.json`, `.claude/engine-sync.json` — what Codex and OpenCode are told about the ban (`codex.rootAdapter`, both agent preambles, `opencode.permission`).
 - `docs/dev/pfm-surface.md` — the `internal` row.

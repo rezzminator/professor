@@ -141,5 +141,5 @@ func (launch *NewSwitch) openUnnamed(ctx context.Context, runtime *pfmconfig.Run
 		return "", err
 	}
 	reach := "reach it with pfm chat open " + result.Socket
-	return showOpened(ctx, cmp.Or(result.Name, row.Name), result, reach, &launch.held)
+	return showOpened(ctx, cmp.Or(result.Name, row.ShownName()), result, reach, &launch.held)
 }

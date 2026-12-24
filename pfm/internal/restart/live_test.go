@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -41,5 +42,23 @@ func TestLiveDepsReadsHerdrsRestoreSetting(t *testing.T) {
 	on, err := LiveDeps(runtime, &bytes.Buffer{}, nil, chatAddress{}).ResumeOnRestore()
 	if on || err != nil {
 		t.Fatalf("resume_agents_on_restore = %v, %v; want false from %s", on, err, path)
+	}
+}
+
+// A restart ends only chats it can answer for: not an agent it did not start,
+// a chat already dead, nor one in an OpenCode window the user opened by hand.
+func TestRestartChatsLeavesTheUsersOwnWindow(t *testing.T) {
+	var got []string
+	for _, chat := range restartChats([]compose.Row{
+		{ID: "seated", Kind: compose.LiveOpenCode, Backend: "herdr", SeatID: "seat", Socket: "/s", PaneID: "w1:p1"},
+		{ID: "window", Kind: compose.LiveOpenCode, Backend: "herdr", Socket: "/s", PaneID: "w1:p2"},
+		{ID: "tmux", Kind: compose.LiveClaude, Socket: "cc-1", PaneID: "%1"},
+		{ID: "agent", Kind: compose.Agent, Socket: "cc-2", PaneID: "%1"},
+		{ID: "dead", Kind: compose.ResumeOpenCode},
+	}) {
+		got = append(got, chat.ID)
+	}
+	if want := []string{"seated", "tmux"}; !slices.Equal(got, want) {
+		t.Fatalf("restarted chats = %v, want %v", got, want)
 	}
 }

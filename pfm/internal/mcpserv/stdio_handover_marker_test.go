@@ -45,6 +45,27 @@ func TestMovableMarkerFollowsTheHandover(t *testing.T) {
 	if err := handover.finish(); err != nil {
 		t.Fatal(err)
 	}
+
+	// Held from the start, then handed over: the one marker stays the same.
+	runner = &handoverRunner{children: []*handoverChildScript{newHandoverChild("straight", "result", nil)}}
+	handover, _, warnings, binary = newTestHandover(t, runner)
+	handover.carry([]byte(handoverTestInitialize))
+	release = StdioOptions{Home: t.TempDir(), moving: handover}.holdWhileMovable(warnings)
+	first := handover.marker.file
+	held("serving in process from the start", true)
+	installHandoverBuild(t, binary, "working build, longer")
+	if !handover.carry([]byte(handoverTestCall)) {
+		t.Fatalf("the install did not move the server; warnings %q", warnings.String())
+	}
+	if handover.marker.file != first {
+		t.Fatalf("the hand-over took a second marker over the one held; warnings %q", warnings.String())
+	}
+	release()
+	held("after the moved server ended", false)
+	handover.closeInput()
+	if err := handover.finish(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Only a server an install moves holds the marker: the installed pfm a

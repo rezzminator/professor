@@ -279,6 +279,8 @@ type Row struct {
 	Here        bool
 	ServerCount int
 	SplitCount  int
+	// Nameless: no source names the chat, so Name is empty (nameless).
+	Nameless bool
 }
 
 // RowKey is a row's identity for the picker and the cosmos alike — the ONE

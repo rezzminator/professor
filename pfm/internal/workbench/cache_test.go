@@ -17,7 +17,7 @@ func TestWorkbenchCacheRoundTrip(t *testing.T) {
 	root, scribe := benchFixture(t)
 	lab := filepath.Join(root, ".professor", "lab")
 	seedBench(t, lab, "{broken")
-	benches, _ := Discover(context.Background(), []string{root})
+	benches, _, _ := Discover(context.Background(), []string{root})
 	fault := WalkError{Root: root, Path: filepath.Join(root, "docs", "locked"), Err: errors.New("permission denied")}
 	path := filepath.Join(t.TempDir(), "state", "workbenches.json")
 	if err := WriteCache(path, benches, []WalkError{fault}); err != nil {
@@ -107,7 +107,7 @@ func TestWorkbenchCacheStaleEntryAndReload(t *testing.T) {
 func TestWorkbenchCacheDuplicateTitles(t *testing.T) {
 	root, _ := benchFixture(t)
 	seedBench(t, filepath.Join(root, "notes", "scribe"), exampleManifest)
-	benches, _ := Discover(context.Background(), []string{root})
+	benches, _, _ := Discover(context.Background(), []string{root})
 	path := filepath.Join(t.TempDir(), "workbenches.json")
 	if err := WriteCache(path, benches, nil); err != nil {
 		t.Fatal(err)

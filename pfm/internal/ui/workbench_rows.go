@@ -54,7 +54,7 @@ func (model Model) newChatRowFor(row compose.Row, id pfmengine.ID) (compose.Row,
 }
 
 func workbenchNameGroup(row compose.Row) (key, prefix string, ok bool) {
-	prefix, ok = nameGroupPrefix(row.Name)
+	prefix, ok = nameGroupPrefix(row.ShownName())
 	key = prefix
 	if row.Workbench != "" {
 		key = row.Workbench + "\x00" + prefix

@@ -18,7 +18,7 @@ var errNoHerdrOwner = errors.New("no durable owner")
 // ProveHerdrTarget resolves the durable supervisor before a pane-addressed
 // operation, returning its current address rather than trusting a stale target.
 // An OpenCode window pfm did not start has no supervisor: its own pane is
-// proved by the chat it shows.
+// proved by the OpenCode running there, its chat by proveOpenCodeSession.
 func ProveHerdrTarget(ctx context.Context, target Target) (Target, error) {
 	values, err := paths.Resolve()
 	if err != nil {
@@ -120,6 +120,11 @@ func proveHerdrOwner(
 			owner.SeatID,
 			errNoHerdrOwner,
 		)
+	}
+	if target.ID != "" && proved.SessionID != "" && target.ID != proved.SessionID &&
+		proved.Engine == string(pfmengine.OpenCode) {
+		return target, fmt.Errorf("herdr seat %s holds OpenCode chat %s now, not %s",
+			owner.SeatID, proved.SessionID, target.ID)
 	}
 	target.ID = proved.SessionID
 	target.SeatID = proved.SeatID

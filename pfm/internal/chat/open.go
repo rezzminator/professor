@@ -202,6 +202,9 @@ func OpenDetachedID(
 		return action.OpenResult{}, seatErr
 	}
 	if found {
+		if window, open, err := openedWindow(ctx, effective, FromRow(nativeRow(seat))); open || err != nil {
+			return window, err
+		}
 		return detachedNative(ctx, seat, stderr, effective)
 	}
 	rows, err := Rows(ctx, stderr, &effective)
@@ -232,6 +235,9 @@ func OpenDetachedTarget(
 	effective, err := config.RuntimeOrDefault(runtime)
 	if err != nil {
 		return action.OpenResult{}, err
+	}
+	if window, open, err := openedWindow(ctx, effective, target); open || err != nil {
+		return window, err
 	}
 	if target.Backend == spawn.BackendHerdr {
 		seat, found, err := nativeSeat(ctx, effective, target.ID, target.SeatID)
@@ -296,6 +302,9 @@ func openDetachedResolvedRow(
 	stderr io.Writer,
 	effective config.Runtime,
 ) (action.OpenResult, error) {
+	if window, open, err := openedWindow(ctx, effective, FromRow(row)); open || err != nil {
+		return window, err
+	}
 	if row.Backend == spawn.BackendHerdr {
 		seat, found, err := nativeSeat(ctx, effective, row.ID, row.SeatID)
 		if err != nil {

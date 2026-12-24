@@ -18,6 +18,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/retired"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -67,6 +68,7 @@ func TestClaudePluginCommandTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	installer := &engine{options: Options{
 		Home: home, ConfigDir: account, ClaudeBinary: binary, Stdout: &out,
 		ClaudePlugins: pfmconfig.DefaultClaudePlugins(),
+		retired:       &retired.Lists{}, // read lists: unread ones run no plugin command
 	}, apply: true, claudePluginTimer: fake}
 	finished := make(chan error, 1)
 	go func() { finished <- installer.ensureClaudePlugins(context.Background()) }()

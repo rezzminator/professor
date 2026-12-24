@@ -41,6 +41,7 @@
 //   - opencode.go: OpenCode — `opencode run`, its TUI and session store.
 //   - opencode_serve.go: OpenCode's `serve` HTTP API.
 //   - opencode_plugin.go: pfm's Herdr reporter plugin as OpenCode loads it — start, working, title, idle and end.
+//   - opencode_screen.go: the message box, prompts and terminal title OpenCode draws.
 //   - cli.go: the engines' non-chat verbs (plugin marketplace and install records).
 //   - control.go: the Scenario.Control FIFO's reader and the commands it applies to the mock's clock (only
 //     its test moves it), its timed waits and its looks.

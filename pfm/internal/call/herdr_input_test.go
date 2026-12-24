@@ -18,6 +18,9 @@ type herdrRawCase struct {
 	drawnLate bool
 	// promptRefusal is Herdr's refusal of agent.prompt to a ready agent.
 	promptRefusal string
+	// stored is the chat's own store: "gains" the message once Enter is pressed,
+	// "held" the same text from before; "" knows no session for the pane.
+	stored string
 }
 
 // herdrRawStyleCases are TestHerdrCallRaw's styled-capture rows: a dim placeholder

@@ -42,14 +42,14 @@ func (model Model) dismissed(row compose.Row) Model {
 func (model *Model) dismiss(row compose.Row) {
 	switch {
 	case !row.ScheduleFired:
-		model.killStatus = "dismiss refused — " + row.Name + " has no fired schedule"
+		model.killStatus = "dismiss refused — " + row.ShownName() + " has no fired schedule"
 		return
 	case model.dismissal.apply == nil:
 		model.killStatus = "dismiss refused — this picker cannot clear schedules"
 		return
 	}
 	if err := model.dismissal.apply(row); err != nil {
-		model.killStatus = fmt.Sprintf("dismiss failed — %s: %v", row.Name, err)
+		model.killStatus = fmt.Sprintf("dismiss failed — %s: %v", row.ShownName(), err)
 		return
 	}
 	key := compose.RowKey(row)
@@ -63,7 +63,7 @@ func (model *Model) dismiss(row compose.Row) {
 	}
 	// Wall clock, as the picker stamps its schedule reads (Snapshot.SchedulesReadNS).
 	model.dismissal.held[key] = clock.Real.Now().UnixNano()
-	model.killStatus = "dismissed — " + row.Name
+	model.killStatus = "dismissed — " + row.ShownName()
 	model.actionIndex = 0
 	model.rebuild(key, model.cursor)
 }

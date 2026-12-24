@@ -164,7 +164,7 @@ func applyLog(result *Config, raw *rawLog) error {
 }
 
 // RedactSecrets preserves JSON shape while replacing secret-looking object
-// fields. It is intentionally generic so future credentials are safe by
+// fields and every argument of an argv after its command. It is intentionally generic so future credentials are safe by
 // default without another display-path audit.
 func RedactSecrets(content []byte) []byte {
 	var value any
@@ -198,6 +198,13 @@ func redactJSON(value any) {
 				strings.Contains(lower, "passphrase") ||
 				strings.Contains(lower, "apikey") {
 				typed[key] = "<redacted>"
+				continue
+			}
+			// A command's arguments carry a secret under no key of their own.
+			if argv, ok := child.([]any); ok && lower == "argv" {
+				for index := 1; index < len(argv); index++ {
+					argv[index] = "<redacted>"
+				}
 				continue
 			}
 			redactJSON(child)

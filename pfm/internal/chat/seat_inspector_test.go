@@ -29,6 +29,7 @@ func TestHerdrWatchAccumulatesNativeIdle(t *testing.T) {
 	set("idle", 1, "term-1", "session-1")
 	target := headless.Chat{
 		ID:      "native-idle",
+		SeatID:  "restore-seat",
 		Name:    "native",
 		Engine:  pfmengine.OpenCode,
 		Backend: "herdr",

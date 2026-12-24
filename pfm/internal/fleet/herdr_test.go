@@ -568,7 +568,8 @@ func seedNativeTranscript(ctx context.Context, t *testing.T, db *store.Store, va
 }
 
 // nativePaneServer answers pane.list with each pane (terminal and cwd named by
-// its value) and pane.process_info with the shell pid 10 for any pane.
+// its value) and pane.process_info with the shell pid 10 for any pane. A name
+// opening with "OC | " is an OpenCode window's title too.
 func nativePaneServer(t *testing.T, panes map[string]string) string {
 	t.Helper()
 	socket := filepath.Join(testjail.ShortRoot(t), "herdr.sock")
@@ -601,16 +602,26 @@ func nativePaneServer(t *testing.T, panes map[string]string) string {
 					"type":         "pane_process_info",
 					"process_info": map[string]any{"pane_id": req.Params.Pane, "shell_pid": 10},
 				}
+				if req.Method == "pane.read" {
+					result = map[string]any{"type": "pane_read", "read": map[string]any{
+						"pane_id": req.Params.Pane, "text": "", "truncated": false,
+					}}
+				}
 				if req.Method == "pane.list" {
 					list := []any{}
 					for pane, name := range panes {
 						workspace, _, _ := strings.Cut(pane, ":")
-						list = append(list, map[string]any{
+						info := map[string]any{
 							"pane_id":      pane,
 							"workspace_id": workspace,
 							"terminal_id":  name,
 							"cwd":          testjail.Place("/jail/") + name,
-						})
+						}
+						if strings.HasPrefix(name, gather.OpenCodePaneTitlePrefix) {
+							info["agent"], info["terminal_title"] = "opencode", name
+							info["tab_id"], info["focused"] = workspace+":t1", false
+						}
+						list = append(list, info)
 					}
 					result = map[string]any{"type": "pane_list", "panes": list}
 				}

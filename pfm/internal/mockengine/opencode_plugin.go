@@ -132,7 +132,7 @@ func (plugin *openCodePluginSession) prompt(text string) (string, error) {
 
 func (plugin *openCodePluginSession) recordUser(text string) error {
 	err := plugin.openCodeSession.recordUser(text)
-	plugin.reportTitle()
+	plugin.reportTitle(map[string]string{"title_source": "engine"}) // OpenCode titled the chat after its first prompt
 	return err
 }
 
@@ -144,7 +144,7 @@ func (plugin *openCodePluginSession) recordAssistant(reply string, usage Tokens)
 
 func (plugin *openCodePluginSession) rename(name string) error {
 	err := plugin.openCodeSession.rename(name)
-	plugin.reportTitle()
+	plugin.reportTitle(map[string]string{})
 	return err
 }
 
@@ -159,13 +159,14 @@ func (plugin *openCodePluginSession) finish(reason string) error {
 }
 
 // reportTitle reports a session title the plugin has not reported yet, as
-// OpenCode's session.updated carries it; an empty title is no title.
-func (plugin *openCodePluginSession) reportTitle() {
+// OpenCode's session.updated carries it, with fields; an empty title is no title.
+func (plugin *openCodePluginSession) reportTitle(fields map[string]string) {
 	if plugin.title == "" || plugin.title == plugin.titled {
 		return
 	}
 	plugin.titled = plugin.title
-	plugin.report("title", map[string]string{"title": plugin.title}, openCodeReportTimeout)
+	fields["title"] = plugin.title
+	plugin.report("title", fields, openCodeReportTimeout)
 }
 
 // report runs one plugin report. A failed report is warned about and never

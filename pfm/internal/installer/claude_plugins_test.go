@@ -885,3 +885,30 @@ func TestConfigureClaudePluginsReadsTheMachineConfig(t *testing.T) {
 		)
 	}
 }
+
+// With the retired lists unread nobody knows which plugin a new one replaces:
+// none is installed or enabled beside a predecessor still enabled.
+func TestClaudePluginStepInstallsNoReplacementWhileTheListsAreUnread(t *testing.T) {
+	home, binary, first, second := pluginFixture(t)
+	settings := filepath.Join(first, "settings.json")
+	const enabledOld = `{"enabledPlugins":{"former@professor":true}}`
+	writeFixture(t, settings, enabledOld)
+	repo := t.TempDir()
+	writeFixture(t, filepath.Join(repo, filepath.FromSlash(retired.FileRel)), "{")
+	runner := &pluginRunner{}
+	var output bytes.Buffer
+	installer := pluginEngine(home, binary, first, second, runner, &output, true)
+	installer.options.retired, installer.options.SourceRepo = nil, repo
+	err := installer.ensureClaudePlugins(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "the retired plugin lists are unread") {
+		t.Fatalf("err = %v, want the unread lists named\n%s", err, output.String())
+	}
+	for _, call := range runner.calls {
+		if strings.HasPrefix(call.argv, "plugin install ") {
+			t.Fatalf("installed %q with the lists unread\n%s", call.argv, output.String())
+		}
+	}
+	if got := readFixture(t, settings); got != enabledOld {
+		t.Fatalf("settings = %s, want %s", got, enabledOld)
+	}
+}

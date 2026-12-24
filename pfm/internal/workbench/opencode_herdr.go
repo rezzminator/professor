@@ -30,6 +30,12 @@ func StageOpenCodeHerdrPlugin(path, pfmBinary string) error {
 	return stageOpenCodePlugin("OpenCode Herdr plugin", openCodeHerdrPlugin, path, pfmBinary)
 }
 
+// OpenCodeHerdrPluginBody is the Herdr reporter plugin as staged with
+// pfmBinary, for a caller judging whether a staged copy is current.
+func OpenCodeHerdrPluginBody(pfmBinary string) (string, error) {
+	return openCodePluginBody("OpenCode Herdr plugin", openCodeHerdrPlugin, pfmBinary)
+}
+
 // StageOpenCodeEngineGuardPlugin atomically replaces an absent or stale
 // engine-guard plugin with the embedded one, carrying pfmBinary, the guard
 // it runs before every OpenCode write tool.

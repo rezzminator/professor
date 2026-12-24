@@ -34,6 +34,8 @@ type nativeSocket struct {
 	requests []nativeRequest
 	// title is what an OpenCode running in the fixture's pane shows; "" runs none.
 	title string
+	// unidentified is a pane pane.list names without its tab; "" lists all whole.
+	unidentified string
 }
 
 func (socket *nativeSocket) show(title string) {
@@ -51,8 +53,16 @@ func (socket *nativeSocket) ownership(request nativeRequest) (any, bool) {
 		return reply, ok
 	}
 	if request.Method == "pane.list" {
-		pane := reply.(map[string]any)["panes"].([]any)[0].(map[string]any)
+		list := reply.(map[string]any)
+		pane := list["panes"].([]any)[0].(map[string]any)
 		pane["agent"], pane["terminal_title"] = "opencode", socket.title
+		switch socket.unidentified {
+		case "":
+		case pane["pane_id"]:
+			pane["tab_id"] = ""
+		default:
+			list["panes"] = append(list["panes"].([]any), map[string]any{"pane_id": socket.unidentified})
+		}
 	} else {
 		reply.(map[string]any)["process_info"].(map[string]any)["foreground_processes"] = []any{
 			map[string]any{"pid": 42, "name": "opencode"},

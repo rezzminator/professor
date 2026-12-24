@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
@@ -18,6 +19,10 @@ import (
 // run's (callmeter's libexec lock_is_stale); a lock naming its holder's pid is
 // judged by that process instead.
 const goPluginLockStale = 120 * time.Second
+
+// goPluginHolderSlack is how far the clock may step between a holder's start and
+// its pid file: a process that started later than that is not the holder.
+const goPluginHolderSlack = 5 * time.Second
 
 // placeGoPluginBinary renames built over binary, executable, holding the
 // wrapper's download lock: no download moves a release
@@ -58,16 +63,14 @@ func takeGoPluginLock(lock string, withPID bool) error {
 	err := os.Mkdir(lock, 0o700)
 	if errors.Is(err, fs.ErrExist) {
 		stale, staleErr := goPluginLockStaleAt(lock)
-		if staleErr != nil {
+		released := errors.Is(staleErr, fs.ErrNotExist) // by its holder, since the Mkdir
+		if staleErr != nil && !released {
 			return fmt.Errorf("lock %s: %w", lock, errors.Join(err, staleErr))
 		}
-		if !stale {
+		if !stale && !released {
 			return fmt.Errorf("lock %s held by a plugin download or another pfm install", lock)
 		}
-		if err := removeGoPluginLock(lock); err != nil {
-			return fmt.Errorf("take over the stale lock %s: %w", lock, err)
-		}
-		err = os.Mkdir(lock, 0o700)
+		err = takeOverGoPluginLock(lock)
 	}
 	if err != nil || !withPID {
 		return err
@@ -78,22 +81,73 @@ func takeGoPluginLock(lock string, withPID bool) error {
 	return nil
 }
 
+// takeOverGoPluginLock replaces a lock judged stale. Only the install holding a
+// flock of its parent does, judging it again there, so none removes the lock
+// another has just taken over; a second one fails at once rather than waits.
+func takeOverGoPluginLock(lock string) (err error) {
+	parent, err := os.Open(filepath.Dir(lock))
+	if err != nil {
+		return fmt.Errorf("take over the stale lock %s: %w", lock, err)
+	}
+	defer func() { err = errors.Join(err, parent.Close()) }() // closing releases the flock
+	if err := syscall.Flock(int(parent.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return fmt.Errorf("lock %s being taken over by another pfm install: %w", lock, err)
+	}
+	stale, err := goPluginLockStaleAt(lock)
+	switch {
+	case errors.Is(err, fs.ErrNotExist): // released meanwhile
+	case err != nil:
+		return fmt.Errorf("take over the stale lock %s: %w", lock, err)
+	case !stale:
+		return fmt.Errorf("lock %s held by a plugin download or another pfm install", lock)
+	default:
+		if err := removeGoPluginLock(lock); err != nil {
+			return fmt.Errorf("take over the stale lock %s: %w", lock, err)
+		}
+	}
+	return os.Mkdir(lock, 0o700)
+}
+
 // goPluginLockStaleAt reports whether lock is a killed run's: its recorded
-// holder is gone, or, naming none, it is past goPluginLockStale.
+// holder is gone or its pid now names a later process, or, naming none, it is
+// past goPluginLockStale.
 func goPluginLockStaleAt(lock string) (bool, error) {
-	raw, err := os.ReadFile(filepath.Join(lock, "pid"))
+	record := filepath.Join(lock, "pid")
+	raw, err := os.ReadFile(record)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
 	if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 {
 		alive, err := gather.ProcessAlive(pid)
-		return !alive && err == nil, err
+		if err != nil || !alive {
+			return err == nil, err
+		}
+		return goPluginPIDReused(record, pid)
 	}
 	info, err := os.Stat(lock)
 	if err != nil {
 		return false, err
 	}
 	return time.Since(info.ModTime()) >= goPluginLockStale, nil
+}
+
+// goPluginPIDReused reports whether the live process pid started after record,
+// the pid file, was written: the holder that wrote it is gone. A process table
+// with no start clock cannot tell, and pid stays the holder.
+func goPluginPIDReused(record string, pid int) (bool, error) {
+	procs, ok := gather.NewProcFS("").(gather.ProcStart)
+	if !ok {
+		return false, nil
+	}
+	info, err := os.Stat(record)
+	if err != nil {
+		return false, err
+	}
+	started, err := procs.Started(pid)
+	if err != nil {
+		return false, fmt.Errorf("read the start of lock holder %d: %w", pid, err)
+	}
+	return started.After(info.ModTime().Add(goPluginHolderSlack)), nil
 }
 
 // removeGoPluginLock removes the lock directory and its pid file; one already gone is no error.

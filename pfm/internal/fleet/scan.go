@@ -325,7 +325,11 @@ func ResolveEnv(request Request) (Env, error) {
 				faults = append(faults, workbench.WalkError{Root: currentDir, Path: currentDir, Err: rootsErr})
 			}
 			var walkErrors []workbench.WalkError
-			env.Workbenches, walkErrors = workbench.Discover(context.Background(), roots)
+			var cut error
+			env.Workbenches, walkErrors, cut = workbench.Discover(context.Background(), roots)
+			if cut != nil {
+				faults = append(faults, workbench.WalkError{Root: currentDir, Path: currentDir, Err: cut})
+			}
 			faults = append(faults, walkErrors...)
 			env.WorkbenchErrors = faults
 		}

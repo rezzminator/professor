@@ -143,7 +143,7 @@ func TestWorkbenchDoctorWalkError(t *testing.T) {
 	if err := os.MkdirAll(deep, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, walkErrors := workbench.Discover(context.Background(), []string{root})
+	_, walkErrors, _ := workbench.Discover(context.Background(), []string{root})
 	if len(walkErrors) != 1 {
 		t.Fatalf("walk errors=%v", walkErrors)
 	}

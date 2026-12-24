@@ -211,8 +211,9 @@ func TestInstallDeferredRerunRepairsInactiveTimerAndKeepsHealthyUnits(t *testing
 			calls := strings.Join(runner.calls, "\n")
 			enable := "systemctl --user enable --now pfm-name-sync.path pfm-name-sync.timer pfm-schedule.timer"
 			if state == "inactive" {
-				if !strings.Contains(calls, "systemctl --user daemon-reload") || !strings.Contains(calls, enable) {
-					t.Fatalf("inactive timer not retried:\n%s", calls)
+				// No unit file changed, so the retry enables without a reload.
+				if strings.Contains(calls, "systemctl --user daemon-reload") || !strings.Contains(calls, enable) {
+					t.Fatalf("inactive timer not retried, or retried with a reload:\n%s", calls)
 				}
 			} else if strings.Contains(calls, enable) {
 				t.Fatalf("healthy units enabled again:\n%s", calls)

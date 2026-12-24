@@ -221,7 +221,7 @@ type indexRunner interface {
 }
 
 type refreshDependencies struct {
-	discover   func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError)
+	discover   func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError, error)
 	newIndexer func(*store.Store) (indexRunner, error)
 	// activity is the picker's presence clock. Nil — every non-interactive
 	// caller and every existing stream test — reads as permanently active and
@@ -732,7 +732,7 @@ func primaryWriteback(kind ui.OutcomeKind, account, current int) (int, bool) {
 
 func refreshWorkbenches(
 	ctx context.Context, request scanRequest,
-	discover func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError),
+	discover func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError, error),
 ) error {
 	var values paths.Values
 	if request.Runtime != nil {
@@ -772,9 +772,9 @@ func refreshWorkbenches(
 	if discover == nil {
 		discover = workbench.Discover
 	}
-	benches, walkErrors := discover(ctx, roots)
-	if err := ctx.Err(); err != nil {
-		return err // a walk cut short has not seen every bench
+	benches, walkErrors, err := discover(ctx, roots)
+	if err != nil {
+		return err // a walk cut short has not seen every bench; a whole one is saved
 	}
 	return workbench.WriteCache(paths.WorkbenchCache(values), benches, append(faults, walkErrors...))
 }

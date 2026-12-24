@@ -2,6 +2,7 @@ package codexmeta
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,6 +103,58 @@ func TestWalkRolloutsListsEachSubtreeInOrderAndSkipsTheHome(t *testing.T) {
 		if got[i] != filepath.FromSlash(want[i]) {
 			t.Fatalf("walk = %q, want %q", got, want)
 		}
+	}
+}
+
+// A link whose target is missing is a place nobody could look, at the subtree
+// itself or above it; a plain absent directory holds nothing.
+func TestWalkRolloutsReportsADanglingLinkAsUnlooked(t *testing.T) {
+	root := t.TempDir()
+	missing := filepath.Join(root, "unmounted")
+	linked := filepath.Join(root, "linked-subtree")
+	if err := os.MkdirAll(linked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(missing, filepath.Join(linked, SessionsDir)); err != nil {
+		t.Fatal(err)
+	}
+	linkedHome := filepath.Join(root, "linked-home")
+	if err := os.Symlink(missing, linkedHome); err != nil {
+		t.Fatal(err)
+	}
+	bare := filepath.Join(root, "bare")
+	if err := os.MkdirAll(bare, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkedBare := filepath.Join(root, "linked-bare")
+	if err := os.Symlink(bare, linkedBare); err != nil {
+		t.Fatal(err)
+	}
+	refusal := func(home, link string) string {
+		return fmt.Sprintf("[resolve Codex rollout root %q: link %q points to a missing target]",
+			filepath.Join(home, SessionsDir), link)
+	}
+	for _, tc := range []struct{ name, home, errs string }{
+		{"the sessions link dangles", linked, refusal(linked, filepath.Join(linked, SessionsDir))},
+		{"the home link dangles", linkedHome, refusal(linkedHome, linkedHome)},
+		{"an absent home", filepath.Join(root, "absent"), "[]"},
+		{"a home without sessions", root, "[]"},
+		{"a linked home without sessions", linkedBare, "[]"},
+		{
+			"a link dangles two levels up", filepath.Join(linkedHome, "inner"),
+			refusal(filepath.Join(linkedHome, "inner"), linkedHome),
+		},
+	} {
+		rollouts, errs := WalkRollouts(context.Background(), tc.home, SessionsDir)
+		if got := fmt.Sprint(errs); len(rollouts) != 0 || got != tc.errs {
+			t.Fatalf("%s: rollouts %v, errs %s; want errs %s", tc.name, rollouts, got, tc.errs)
+		}
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	rollouts, errs := WalkRollouts(cancelled, filepath.Join(root, "absent"), SessionsDir)
+	if got := fmt.Sprint(errs); len(rollouts) != 0 || got != "[context canceled]" {
+		t.Fatalf("a cancelled walk over nothing: rollouts %v, errs %s; want [context canceled]", rollouts, got)
 	}
 }
 

@@ -176,7 +176,7 @@ func DeliverName(
 	}
 	request.Target = chat.Pane
 	result, err := engine.CallTarget(ctx, target, request)
-	if err == nil && result.Code == 0 && chat.Backend == spawn.BackendHerdr {
+	if err == nil && result.Code == 0 && chat.Backend == spawn.BackendHerdr && !HandStarted(chat) {
 		err = renameHerdr(ctx, chat, name, values)
 		if err != nil {
 			return 1, result.Message, err

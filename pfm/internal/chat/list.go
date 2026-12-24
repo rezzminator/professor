@@ -184,7 +184,7 @@ func rowsPresence(ctx context.Context, probe herdr.Probe, values paths.Values, r
 		}
 		socketPath, err := values.SocketUnder(row.Socket)
 		if err != nil {
-			seats[index].Err = fmt.Errorf("resolve tmux socket %q of %s: %w", row.Socket, row.Name, err)
+			seats[index].Err = fmt.Errorf("resolve tmux socket %q of %s: %w", row.Socket, row.ShownName(), err)
 			continue
 		}
 		seats[index] = herdr.Seat{

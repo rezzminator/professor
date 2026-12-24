@@ -24,7 +24,7 @@ func loadRetiredLists(stdout io.Writer, home string) (retired.Lists, int) {
 // retire (lists.ClaudePluginsRetired) that still leaves a trace in the Claude store
 // of home or one of dirs (installer.RetiredClaudePluginGaps), naming each and
 // pfm install as the repair, or one install keeps (still planned by build, or
-// its successor cannot be installed); a
+// its successor cannot be installed or does not run); a
 // record it cannot read is one failure. An unread marketplace list judges by
 // claude.plugins alone, and each gap's repair names that list first: install
 // removes no retired plugin while it is unread; the claude_plugins check fails it.
@@ -51,7 +51,7 @@ func printRetiredClaudePluginsDoctor(
 	}
 	printClaudePluginGaps(stdout, gaps, tally, func(installer.ClaudePluginGap) bool { return false })
 	renameGaps, err := installer.PluginRenameGaps(home, build.SourceRepo, configPath, dirs, lists.ClaudePlugins,
-		installer.KeptRetiredClaudePlugins(home, dirs, lists.ClaudePlugins, build), tally.ignored...)
+		installer.StayingRetiredClaudePlugins(home, dirs, lists.ClaudePlugins, build), tally.ignored...)
 	if err != nil {
 		tally.fail()
 		fmt.Fprintf(stdout, "doctor: claude_plugins could not look for renamed plugins' traces: %v\n", err)

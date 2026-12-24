@@ -796,8 +796,8 @@ func (current *composer) agentRows() []Row {
 	return rows
 }
 
-// nameless shows a chat no source names as a live tmux row does: under its
-// last prompt, else as unnamed, with the folder its pane stands in.
+// nameless marks a chat no source names, which a listing shows as a live tmux
+// row is (ShownName), and gives it the folder its pane stands in.
 func (current *composer) nameless(row *Row) {
 	if row.CWD == "" {
 		if pane, found := current.paneByTarget[targetKey(row.Socket, row.PaneID)]; found {
@@ -805,7 +805,7 @@ func (current *composer) nameless(row *Row) {
 			row.Project = current.projects.of(pane.CurrentPath)
 		}
 	}
-	row.Name = row.ListedName()
+	row.Nameless = true
 }
 
 // ListedName is the name a chat listing shows: the row's own, else its last
@@ -813,6 +813,14 @@ func (current *composer) nameless(row *Row) {
 // seat, since callers sign with it and a restart names the seat by it.
 func (row *Row) ListedName() string {
 	return naming.LiveFallback(row.Name, "", "", "", row.LastPrompt, false)
+}
+
+// ShownName is what the picker shows: Name, or a Nameless row's ListedName.
+func (row *Row) ShownName() string {
+	if row.Nameless {
+		return row.ListedName()
+	}
+	return row.Name
 }
 
 func (current *composer) transcriptRow(
@@ -905,7 +913,7 @@ func (current *composer) applyKill(row Row, engine pfmengine.ID) Row {
 	// tested BEFORE every id-shaped guard below and applies to a live chat the
 	// index has never seen. A split row is the one exclusion: its Name is a
 	// join of its panes' names, not a label anyone set on one chat.
-	if row.Kind != LiveSplit && naming.LabelKilled(row.Name) {
+	if row.Kind != LiveSplit && naming.LabelKilled(row.ShownName()) {
 		row.Killed = true
 		row.NameKilled = true
 		return row

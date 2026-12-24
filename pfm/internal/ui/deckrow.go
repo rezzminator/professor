@@ -232,7 +232,7 @@ func (model Model) renderGroupedRow(
 	if selected {
 		bg = palette.Selected
 	}
-	name := cleanField(row.Name)
+	name := cleanField(row.ShownName())
 	if name == "" {
 		name = unnamedChat
 	}
@@ -374,7 +374,7 @@ func (model Model) renderNoticeRow(row compose.Row, selected bool, width int, gr
 	if grouped {
 		pointer += "  "
 	}
-	name := cleanField(row.Name)
+	name := cleanField(row.ShownName())
 	if name == "" {
 		name = unnamedChat
 	}

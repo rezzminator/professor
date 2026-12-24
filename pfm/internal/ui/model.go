@@ -542,14 +542,14 @@ func (model Model) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 				case row.Kind.IsLiveSeat() && row.Socket != "":
 					model.deactivate(row)
 				default:
-					model.killStatus = "deactive refused — " + row.Name + " is not running"
+					model.killStatus = "deactive refused — " + row.ShownName() + " is not running"
 				}
 				return model, nil
 			case 4:
 				return model.dismissed(row), nil
 			default:
 				if model.nativeEndPending(row) {
-					model.killStatus = "resume refused — " + row.Name + " is still ending; resume once its pane has closed"
+					model.killStatus = "resume refused — " + row.ShownName() + " is still ending; resume once its pane has closed"
 					return model, nil
 				}
 				return model.selectRow(row)
@@ -1140,7 +1140,7 @@ func (model *Model) toggleKilled() {
 		model.killStatus = "⌃X refused — killed by its _KILL label; rename it to unkill"
 		return
 	case row.ID == "":
-		model.killStatus = "⌃X refused — " + row.Name + " is not a chat yet"
+		model.killStatus = "⌃X refused — " + row.ShownName() + " is not a chat yet"
 		return
 	}
 	change := KillChange{
@@ -1150,7 +1150,7 @@ func (model *Model) toggleKilled() {
 		Socket: row.Socket,
 		PaneID: row.PaneID,
 		Live:   row.Kind.IsLiveSeat(),
-		Name:   row.Name,
+		Name:   row.ShownName(),
 	}
 	// ⌃X lands NOW — the store write, and the kill when the row is live. It
 	// used to be held until the picker quit, which meant only the exits that
@@ -1196,7 +1196,7 @@ func groupName(row compose.Row) string {
 // searchText is what a typed find matches a row against: its group, then its
 // name.
 func searchText(row compose.Row) string {
-	return strings.ToLower(groupName(row) + " " + cleanField(row.Name))
+	return strings.ToLower(groupName(row) + " " + cleanField(row.ShownName()))
 }
 
 func (model *Model) rebuild(follow string, fallback int) {

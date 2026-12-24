@@ -312,6 +312,19 @@ func (engine *Engine) callHerdrRaw(
 		return base, nil
 	}
 	base.Unsigned, base.AutoFilePath = prepared.Unsigned, prepared.AutoFilePath
+	var stored int
+	if id == pfmengine.OpenCode {
+		// The proof is the last read before the send: a window the user switches
+		// after it is all that can still take the text.
+		if stored, err = openCodeStored(ctx, target, prepared.Message); err == nil {
+			target, err = proveOpenCodeSession(ctx, target)
+		}
+		if err != nil {
+			base.Status, base.Code = statusUndelivered, CodeUndelivered
+			base.Message = fmt.Sprintf("ABORT: %v; nothing was typed", err)
+			return base, nil
+		}
+	}
 	// A failed acknowledgement cannot prove the bytes were not admitted. Never
 	// retry the paste: it could already be waiting in the recipient's composer.
 	base.Typed = true
@@ -371,7 +384,14 @@ func (engine *Engine) callHerdrRaw(
 				continue
 			}
 			landed := false
-			if after, landed, err = engine.awaitOpenCodeLanded(ctx, target, before, after, probes, !busy); err != nil {
+			if after, landed, err = engine.awaitOpenCodeLanded(ctx, target, after, func(screen string) (bool, error) {
+				if openCodeLanded(before, screen, probes, !busy) {
+					return true, nil
+				}
+				// A message the window cannot show whole stands in the chat's store.
+				now, err := openCodeStored(ctx, target, prepared.Message)
+				return now > stored, err
+			}); err != nil {
 				base.Status, base.Code, base.Message = statusTypedUnconfirmed, CodeUndelivered, fmt.Sprintf(
 					"Herdr raw confirmation failed: %v",
 					err,
@@ -411,7 +431,7 @@ func (engine *Engine) callHerdrRaw(
 				&herdrTurn{
 					SocketPath: target.SocketPath,
 					Pane:       target.Pane,
-					Name:       target.Name,
+					ChatID:     target.ID,
 					Raw:        true,
 					SawWorking: IsFooterBusy(id, after),
 				},

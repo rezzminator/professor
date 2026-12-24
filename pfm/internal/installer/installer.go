@@ -351,7 +351,7 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.options.jobScheduler().refreshMCPDaemon(ctx, installer)
 	installer.deferFailure(mcpErr)
 	installer.deferFailure(installer.wireOpenCodeInstructions())
-	installer.deferFailure(installer.wireOpenCodeEngineGuard())
+	installer.deferFailure(installer.wireOpenCodePlugins())
 	installer.deferFailure(installer.wireLogDefault())
 	installer.deferFailure(installer.wireShell(false))
 	installer.deferFailure(installer.wireHerdrShell(false))
@@ -630,7 +630,7 @@ func (installer *engine) uninstall(ctx context.Context) error {
 	if err := installer.wireOpenCodeInstructions(); err != nil {
 		return err
 	}
-	if err := installer.wireOpenCodeEngineGuard(); err != nil {
+	if err := installer.wireOpenCodePlugins(); err != nil {
 		return err
 	}
 	if err := installer.themeSyncOff(ctx); err != nil {
@@ -1299,11 +1299,15 @@ func (installer *engine) retireUnitEnablements(directory string, names []string)
 	return changed, nil
 }
 
-func (installer *engine) reloadUnits(ctx context.Context) {
+// reloadUnits starts and enables the units; the manager rereads its files only
+// when one changed.
+func (installer *engine) reloadUnits(ctx context.Context, changed bool) {
 	if !installer.apply || !installer.userManagerAvailable(ctx) {
 		return
 	}
-	installer.runSystemctl(ctx, "daemon-reload")
+	if changed {
+		installer.runSystemctl(ctx, "daemon-reload")
+	}
 	enablements := [][]string{{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}, {statuslineUnitName}}
 	if installer.options.MCPEnabled[chatName] {
 		enablements = append(enablements, []string{mcpUnitName})

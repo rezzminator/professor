@@ -73,6 +73,7 @@ func runPane(proc *process, engine paneEngine, launchPrompt string, resumed bool
 	if proc.engine == engineClaude {
 		loop.screen.rule = claudeComposerRule
 	}
+	loop.screen.openCode = proc.engine == engineOpenCode
 	if proc.engine == engineCodex {
 		// Codex repaints in an alternate screen so old busy footers cannot
 		// remain in tmux scrollback after the caller's turn ends.

@@ -59,7 +59,7 @@ func TestOpenCodePaneReportsThroughPfmsHerdrPlugin(t *testing.T) {
 	want := []string{
 		entry + `start {"session_id":"ses_fixture0001"}`,
 		entry + `working {"hook_event_name":"chat.message","session_id":"ses_fixture0001"}`,
-		entry + `title {"session_id":"ses_fixture0001","title":"prove the bound"}`,
+		entry + `title {"session_id":"ses_fixture0001","title":"prove the bound","title_source":"engine"}`,
 		entry + `idle {"session_id":"ses_fixture0001"}`,
 		entry + `title {"session_id":"ses_fixture0001","title":"Fix login"}`,
 		entry + `end {"session_id":"ses_fixture0001"}`,

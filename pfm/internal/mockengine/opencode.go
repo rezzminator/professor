@@ -13,7 +13,6 @@ import (
 	"uuid"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
@@ -347,21 +346,8 @@ func (session *openCodeSession) recordUser(text string) error {
 	if err := insertOpenCodeMessage(ctx, database, userID, session.id, now, userData); err != nil {
 		return err
 	}
-	partData, err := json.Marshal(map[string]any{keyType: blockText, blockText: text})
-	if err != nil {
-		return fmt.Errorf("encode text part: %w", err)
-	}
-	if _, err := database.ExecContext(
-		ctx,
-		"INSERT INTO part (id, message_id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?)",
-		"prt_"+strings.ReplaceAll(uuid.NewV4().String(), "-", "")[:20],
-		userID,
-		session.id,
-		now,
-		now,
-		string(partData),
-	); err != nil {
-		return fmt.Errorf("insert part: %w", err)
+	if err := session.insertText(userID, now, text); err != nil {
+		return err
 	}
 	if session.title == "" {
 		session.title = firstWords(text)
@@ -372,7 +358,28 @@ func (session *openCodeSession) recordUser(text string) error {
 	return session.touch(now)
 }
 
-func (session *openCodeSession) recordAssistant(_ string, usage Tokens) error {
+// insertText stores text as the one text part of a message.
+func (session *openCodeSession) insertText(messageID string, at int64, text string) error {
+	data, err := json.Marshal(map[string]any{keyType: blockText, blockText: text})
+	if err != nil {
+		return fmt.Errorf("encode text part: %w", err)
+	}
+	if _, err := session.database.ExecContext(
+		session.proc.ctx,
+		"INSERT INTO part (id, message_id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?)",
+		"prt_"+strings.ReplaceAll(uuid.NewV4().String(), "-", "")[:20],
+		messageID,
+		session.id,
+		at,
+		at,
+		string(data),
+	); err != nil {
+		return fmt.Errorf("insert part: %w", err)
+	}
+	return nil
+}
+
+func (session *openCodeSession) recordAssistant(reply string, usage Tokens) error {
 	ctx, database := session.proc.ctx, session.database
 	now := session.nextMessageTime()
 	assistantData, err := json.Marshal(map[string]any{
@@ -382,14 +389,11 @@ func (session *openCodeSession) recordAssistant(_ string, usage Tokens) error {
 	if err != nil {
 		return fmt.Errorf("encode assistant message: %w", err)
 	}
-	if err := insertOpenCodeMessage(
-		ctx,
-		database,
-		"msg_"+strings.ReplaceAll(uuid.NewV4().String(), "-", "")[:20],
-		session.id,
-		now,
-		assistantData,
-	); err != nil {
+	assistantID := "msg_" + strings.ReplaceAll(uuid.NewV4().String(), "-", "")[:20]
+	if err := insertOpenCodeMessage(ctx, database, assistantID, session.id, now, assistantData); err != nil {
+		return err
+	}
+	if err := session.insertText(assistantID, now, reply); err != nil {
 		return err
 	}
 	return session.touch(now)
@@ -403,18 +407,6 @@ func (session *openCodeSession) touch(now int64) error {
 		session.id,
 	); err != nil {
 		return fmt.Errorf("update session timestamp: %w", err)
-	}
-	return nil
-}
-
-func (session *openCodeSession) paintTitle() error {
-	if _, err := fmt.Fprintf(
-		session.proc.stdout,
-		"\x1b]0;%s%s\a",
-		gather.OpenCodePaneTitlePrefix,
-		session.title,
-	); err != nil {
-		return fmt.Errorf("paint opencode title: %w", err)
 	}
 	return nil
 }

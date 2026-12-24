@@ -45,6 +45,9 @@ func RebootNative(
 	stderr io.Writer,
 	runtimes ...config.Runtime,
 ) error {
+	if err := refuseHandStarted(FromRow(row), "restart"); err != nil {
+		return err
+	}
 	runtime, err := config.OptionalRuntime(runtimes)
 	if err != nil {
 		return fmt.Errorf("native reboot runtime: %w", err)

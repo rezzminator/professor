@@ -26,7 +26,8 @@ func (deps herdrDeps) identity() resolve.WhoamiEnvironment {
 }
 
 // nativeSeat routes a proved durable native seat. Unproved native launchers
-// must use the explicit restored repair route; tmux-in-Herdr retains its bridge.
+// must use the explicit restored repair route, but an OpenCode no seat proves
+// reports as a hand-opened one; tmux-in-Herdr retains its bridge.
 func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayload) (handled bool, returnErr error) {
 	identity := reporter.deps.identity()
 	if reporter.deps.seatPaths == nil || identity.TMUX != "" || reporter.deps.getenv(herdr.EnvMarker) != "1" ||
@@ -49,12 +50,13 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 			returnErr = errors.Join(returnErr, fmt.Errorf("close native seat state: %w", err))
 		}
 	}()
-	if errors.Is(db.Degraded(), fleetdb.ErrAbsent) {
+	absent := errors.Is(db.Degraded(), fleetdb.ErrAbsent)
+	if absent && reporter.options.engine != pfmengine.OpenCode {
 		return true, fmt.Errorf(
 			"native seat ownership unproved: no durable seat state; repair: restore the intended pane with pfm chat open --restored",
 		)
 	}
-	if err := db.Degraded(); err != nil {
+	if err := db.Degraded(); err != nil && !absent {
 		return true, undeliveredUnderLoad(ctx, fmt.Errorf(
 			"native seat ownership unproved: resolve native seat state: %w; repair: restore the intended pane with pfm chat open --restored",
 			err,
@@ -65,7 +67,17 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 		values.ProcRoot = reporter.deps.getenv(paths.EnvProcRoot)
 	}
 	proc := gather.NewProcFS(values.ProcRoot)
+	if absent {
+		if reporter.replaying {
+			return true, nil // a replay never speaks for a pane no seat holds
+		}
+		return true, reporter.reportHandOpened(ctx, proc, payload)
+	}
 	seat, found, err := reporter.nativeReporterSeat(ctx, db, proc)
+	if reporter.options.engine == pfmengine.OpenCode && !reporter.replaying &&
+		(err == nil && !found || errors.Is(err, errOutsideSeat)) {
+		return true, reporter.reportHandOpened(ctx, proc, payload)
+	}
 	if err != nil {
 		return true, undeliveredUnderLoad(ctx, fmt.Errorf("resolve native seat: %w", err))
 	}
@@ -260,7 +272,7 @@ func (reporter *herdrReporter) nativeReporterSeat(
 		return seat, true, nil
 	}
 	if hinted {
-		return fleetdb.Seat{}, true, fmt.Errorf("native reporter is outside its saved supervisor ancestry")
+		return fleetdb.Seat{}, true, errOutsideSeat
 	}
 	return fleetdb.Seat{}, false, nil
 }
@@ -295,6 +307,9 @@ func (reporter *herdrReporter) herdrChatPane(ctx context.Context, socket, envPan
 }
 
 func (reporter *herdrReporter) resumeArgv(sessionID string) ([]string, error) {
+	if reporter.handOpened {
+		return nil, nil // Herdr brings back the pane's shell, never a chat pfm did not start
+	}
 	if !reporter.nativeSeatReport {
 		return herdr.ResumeArgv(sessionID)
 	}
@@ -323,6 +338,8 @@ type herdrPayload struct {
 	ToolInput        json.RawMessage `json:"tool_input"`
 	IsInterrupt      bool            `json:"is_interrupt"`
 	Title            string          `json:"title"`
+	TitleSource      string          `json:"title_source"`
+	TitleReplaces    string          `json:"title_replaces"`
 	TranscriptPath   string          `json:"transcript_path"`
 	Prompt           string          `json:"prompt"`
 	// BackgroundTasks is a Stop hook's in-flight background work.

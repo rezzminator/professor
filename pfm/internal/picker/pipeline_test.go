@@ -756,9 +756,9 @@ func TestPickerWorkbenchRefreshWalkErrors(t *testing.T) {
 		updates,
 		refreshDependencies{
 			newIndexer: func(*store.Store) (indexRunner, error) { return &immediateIndexRunner{}, nil },
-			discover: func(ctx context.Context, roots []string) ([]workbench.Bench, []workbench.WalkError) {
-				benches, _ := workbench.Discover(ctx, roots)
-				return benches, []workbench.WalkError{fault}
+			discover: func(ctx context.Context, roots []string) ([]workbench.Bench, []workbench.WalkError, error) {
+				benches, _, err := workbench.Discover(ctx, roots)
+				return benches, []workbench.WalkError{fault}, err
 			},
 			// The loop the first pass starts arms its cadence on this clock,
 			// which nothing moves: the test reads only the first snapshot.
@@ -805,7 +805,9 @@ func TestPickerWorkbenchRefreshNamesUnresolvableRoot(t *testing.T) {
 	if err := os.Symlink(".professor", filepath.Join(looped, ".professor")); err != nil {
 		t.Fatal(err)
 	}
-	none := func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError) { return nil, nil }
+	none := func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError, error) {
+		return nil, nil, nil
+	}
 	if err := refreshWorkbenches(context.Background(), scanRequest{RepoRoots: []string{looped}}, none); err != nil {
 		t.Fatal(err)
 	}
@@ -833,6 +835,22 @@ func TestPickerWorkbenchRefreshCachesDeletedDirectory(t *testing.T) {
 	if len(faults) != 1 || faults[0].Root != "." || faults[0].Path != "." ||
 		!strings.Contains(faults[0].Error(), "read workbench discovery directory") {
 		t.Fatalf("cached faults = %#v; want one naming the unreadable discovery directory", faults)
+	}
+
+	// A walk that finished is saved even when the picker left meanwhile.
+	leaving, leave := context.WithCancel(context.Background())
+	if err := os.Remove(paths.WorkbenchCache(values)); err != nil {
+		t.Fatal(err)
+	}
+	err = refreshWorkbenches(leaving, scanRequest{RepoRoots: []string{root}},
+		func(_ context.Context, roots []string) ([]workbench.Bench, []workbench.WalkError, error) {
+			found, faults, err := workbench.Discover(context.Background(), roots)
+			leave()
+			return found, faults, err
+		})
+	saved, _, readErr := workbench.ReadCache(paths.WorkbenchCache(values))
+	if err != nil || readErr != nil || !reflect.DeepEqual(saved, benches) {
+		t.Fatalf("cache after a whole walk as the picker left = %#v, %v, %v; want %#v", saved, err, readErr, benches)
 	}
 
 	// A picker on its way out stops the walk, and the cache keeps the last whole one.

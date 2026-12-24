@@ -141,6 +141,9 @@ func EndResolved(ctx context.Context, chat headless.Chat, stdout, stderr io.Writ
 // ScheduleHerdrEnd durably records intent before handing retirement to a process
 // outside the pane session. A failed launch intentionally leaves a retryable row.
 func ScheduleHerdrEnd(ctx context.Context, chat headless.Chat, runtime pfmconfig.Runtime) (returnErr error) {
+	if err := refuseHandStarted(chat, "end"); err != nil {
+		return err
+	}
 	identity := fleetdb.ConversationIdentity(chat.ID, chat.SeatID)
 	unlock, err := fleetdb.LockSeat(ctx, runtime.Paths, identity)
 	if err != nil {

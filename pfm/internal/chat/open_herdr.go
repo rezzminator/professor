@@ -249,6 +249,9 @@ func openNativeRow(
 	stdout, stderr io.Writer,
 	runtime config.Runtime,
 ) (handled bool, code int) {
+	if shown, code := viewWindow(ctx, runtime, row, stdout, stderr); shown {
+		return true, code
+	}
 	if row.Backend != spawn.BackendHerdr {
 		return false, 0
 	}
@@ -548,13 +551,13 @@ func retireOtherHerdrViews(ctx context.Context, row compose.Row, runtime config.
 	}
 	identifier, err := resolve.NewWhoami(resolve.WhoamiDependencies{CodexSeats: CodexSeats(&runtime)})
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat open: other Herdr views of %s stay: identify caller: %v\n", row.Name, err)
+		fmt.Fprintf(stderr, "pfm chat open: other Herdr views of %s stay: identify caller: %v\n", row.ShownName(), err)
 		return
 	}
 	caller, callerErr := identifier.Identify(ctx)
 	if callerErr != nil && !errors.Is(callerErr, resolve.ErrNotInChat) &&
 		!errors.Is(callerErr, resolve.ErrNotRegistered) {
-		fmt.Fprintf(stderr, "pfm chat open: other Herdr views of %s stay: %v\n", row.Name, callerErr)
+		fmt.Fprintf(stderr, "pfm chat open: other Herdr views of %s stay: %v\n", row.ShownName(), callerErr)
 		return
 	}
 	if caller.Backend != spawn.BackendHerdr || !errors.Is(callerErr, resolve.ErrNotRegistered) {
@@ -565,7 +568,7 @@ func retireOtherHerdrViews(ctx context.Context, row compose.Row, runtime config.
 		fmt.Fprintf(
 			stderr,
 			"pfm chat open: other Herdr views of %s stay: this process does not front pane %s\n",
-			row.Name,
+			row.ShownName(),
 			pane,
 		)
 		return
@@ -573,7 +576,7 @@ func retireOtherHerdrViews(ctx context.Context, row compose.Row, runtime config.
 	tmuxSocket, err := runtime.Paths.SocketUnder(row.Socket)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat open: other Herdr views of %s stay: resolve tmux socket %q: %v\n",
-			row.Name, row.Socket, err)
+			row.ShownName(), row.Socket, err)
 		return
 	}
 	retireHerdrViews(ctx, tmuxSocket, socket, pane, herdrViewRetirer{

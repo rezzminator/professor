@@ -27,8 +27,8 @@ type NameResolver struct {
 
 // ResolveName matches name against the live roster (exact before prefix, a
 // genuine collision refused as ambiguous); a requiredEngine keeps only that
-// engine's seats. An OpenCode chat with no seat is also a target while a Herdr
-// window the user opened shows it.
+// engine's seats. An OpenCode chat none of them holds is
+// looked for in the windows a user opened by hand before it is called dead.
 func (resolver NameResolver) ResolveName(
 	ctx context.Context,
 	name, requiredEngine string,
@@ -46,8 +46,6 @@ func (resolver NameResolver) ResolveName(
 		requiredEngine != "" && requiredEngine != string(pfmengine.OpenCode) {
 		return target, code, detail, err
 	}
-	// The newest chat of that name has no live seat. One OpenCode shows in a
-	// window the user opened by hand runs all the same.
 	dead, found, matchErr := Match(engineRows(rows, string(pfmengine.OpenCode)), name)
 	if matchErr != nil || !found || dead.Live {
 		return target, code, detail, err // rosterTarget answered these already

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -100,7 +102,10 @@ func newHerdrIndicatorRun(runtime *pfmconfig.Runtime, persisted, lifecycle io.Wr
 		if err != nil {
 			return FleetScan{}, fmt.Errorf("open the tab indicators' fleet store: %w", err)
 		}
-		return scanFleetRows(ctx, database, persisted, runtime)
+		scan, err := scanFleetRows(ctx, database, persisted, runtime)
+		// A window no seat owns is openCodeWindows' to paint, from its own read.
+		scan.Rows = slices.DeleteFunc(scan.Rows, func(row compose.Row) bool { return HandStarted(FromRow(row)) })
+		return scan, err
 	}
 	run.reader = tabViewReader{
 		runtime:   runtime,

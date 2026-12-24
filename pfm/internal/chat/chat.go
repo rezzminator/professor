@@ -40,7 +40,7 @@
 //     herdr_indicators_opencode.go names the tab of an OpenCode window by the session its terminal title shows;
 //     herdr_indicators_run.go builds one painter run over a store it holds open across its ticks;
 //     herdr_indicators_warnings.go picks the writer naming each tab diagnostic (tabDiagnostic).
-//   - opencode_window.go finds the Herdr window of an OpenCode chat no seat records, for a call and a status.
+//   - opencode_window.go reaches an OpenCode chat in the Herdr window its user opened by hand, for every door.
 //   - herdr_name.go and herdr_name_sync.go name Herdr tabs; herdr_places.go lists the Herdr places.
 //   - space.go moves the calling chat into a named space (`pfm chat space`) and records it per chat.
 //   - switch.go shows a chat to the person and keeps the caller running: `pfm chat switch`;

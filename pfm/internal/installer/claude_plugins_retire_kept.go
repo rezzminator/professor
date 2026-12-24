@@ -11,8 +11,10 @@ import (
 // retiredPluginPlanned and retiredPluginPlannedFix are why install keeps a
 // retired id it still plans and the repair, its skip line's and doctor's.
 const (
-	retiredPluginPlanned    = "claude.plugins or the source clone's marketplace still plans it"
-	retiredPluginPlannedFix = "drop it there or from claudePlugins in the retired lists"
+	// retiredSuccessorNotRunning keeps an id whose successor could be installed and does not run.
+	retiredSuccessorNotRunning = "this install did not leave it installed and enabled"
+	retiredPluginPlanned       = "claude.plugins or the source clone's marketplace still plans it"
+	retiredPluginPlannedFix    = "drop it there or from claudePlugins in the retired lists"
 )
 
 // RetiredClaudePluginsPlanned splits ids (retired.Lists ClaudePluginsRetired)
@@ -52,6 +54,15 @@ func KeptRetiredClaudePlugins(
 	return keptRetiredPlugins(home, dirs, successors, build, false)
 }
 
+// StayingRetiredClaudePlugins is what doctor reports and leaves alone: the
+// KeptRetiredClaudePlugins and the ids of a successor that does not run, which
+// an install keeps unless it gets that successor running.
+func StayingRetiredClaudePlugins(
+	home string, dirs []string, successors map[string][]string, build ClaudePluginBuild,
+) []KeptRetiredPlugin {
+	return keptRetiredPlugins(home, dirs, successors, build, true)
+}
+
 // keptRetiredPlugins is KeptRetiredClaudePlugins; ensured, set once this pass
 // ran its plugin step, also keeps for every successor that step did not leave
 // running (a failed install, a claude binary not resolved).
@@ -72,7 +83,7 @@ func keptRetiredPlugins(
 			continue
 		}
 		if reason == "" {
-			reason = "this install did not leave it installed and enabled"
+			reason = retiredSuccessorNotRunning
 		}
 		for _, id := range successors[target.Name] {
 			planned := slices.ContainsFunc(targets, func(other ClaudePluginTarget) bool { return other.ID == id })
@@ -170,4 +181,42 @@ func (installer *engine) keptAfterPluginStep(
 ) []KeptRetiredPlugin {
 	return keptRetiredPlugins(installer.options.Home, installer.claudePluginDirs(), successors, build,
 		installer.apply && installer.pluginsEnsured)
+}
+
+// keptRetiredPluginGaps is doctor's gap per kept id, naming why it stays.
+func keptRetiredPluginGaps(kept []KeptRetiredPlugin) (gaps []ClaudePluginGap) {
+	for _, plugin := range kept {
+		gap := ClaudePluginGap{
+			Problem: "plugin " + plugin.ID + " is retired but kept: " + plugin.why(), Fix: keptRetiredPluginFix,
+		}
+		if plugin.Reason == retiredSuccessorNotRunning {
+			gap.Problem = "plugin " + plugin.ID + " is retired but kept: its successor " + plugin.Successor +
+				" is not installed and enabled"
+			gap.Fix = ClaudePluginRepair + ": it installs " + plugin.Successor + " and retires this one once " +
+				plugin.Successor + " runs; while " + plugin.Successor + " does not run it keeps this one, and what " +
+				"it prints for " + plugin.Successor + " says why"
+		}
+		gaps = append(gaps, gap)
+	}
+	return gaps
+}
+
+// keepingCopies is take without the install records and the copies: a settings
+// file nobody could read may still enable them.
+func (take claudePluginTake) keepingCopies() claudePluginTake {
+	take.edits = slices.DeleteFunc(slices.Clone(take.edits), func(edit claudeRecordEdit) bool {
+		return edit.member == claudePlugins
+	})
+	take.copies = func(string) ([]string, error) { return nil, nil }
+	return take
+}
+
+// retiredTraceFix is the repair of a retired plugin's traces: install keeps its
+// records and copies while a file of unread stands.
+func retiredTraceFix(unread []error) string {
+	fix := ClaudePluginRepair + " removes every trace of it"
+	if len(unread) != 0 {
+		return "repair or remove the unreadable file first, then " + fix
+	}
+	return fix
 }

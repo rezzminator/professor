@@ -381,7 +381,7 @@ func rowAddress(row Row) resolve.Address {
 		ID:      row.ID,
 		Session: row.Socket,
 		Pane:    row.PaneID,
-		Label:   row.Name,
+		Label:   row.ShownName(),
 	}
 }
 

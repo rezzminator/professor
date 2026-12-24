@@ -25,14 +25,23 @@ for (const [key, value] of Object.entries(row.env)) process.env[key] = value
 const module = await import(pathToFileURL(row.plugin))
 assert.deepEqual(Object.keys(module), ["PfmHerdr"])
 const logs = []
-const client = {app: {log: async (input) => { logs.push(input.body) }}}
+const client = {
+  app: {log: async (input) => { logs.push(input.body) }},
+  session: {get: async ({path}) => ({data: (row.stored ?? []).find((info) => info.id === path.id)})},
+}
 const hooks = await module.PfmHerdr({client})
+// The same reporter from another staged copy stays silent.
+fs.copyFileSync(row.plugin, row.plugin + ".copy.mjs")
+const copy = await import(pathToFileURL(row.plugin + ".copy.mjs"))
+assert.deepEqual(await copy.PfmHerdr({client}), {})
 if (hooks.event) {
   for (const event of row.events) {
     if (event.type === "test.prompt") {
       assert.equal(typeof hooks["chat.message"], "function", "actual prompt submit hook must be registered")
       await hooks["chat.message"](event.input, event.output)
-    } else await hooks.event({event})
+    } else if (event.type === "test.model") await hooks["chat.params"](event.input)
+    else if (event.type === "test.together") await Promise.all(event.events.map((each) => hooks.event({event: each})))
+    else await hooks.event({event})
   }
 }
 process.stdout.write(JSON.stringify({hasEvent: Boolean(hooks.event), logs}))
@@ -81,7 +90,10 @@ func runHerdrPlugin(
 	if err := StageOpenCodeHerdrPlugin(plugin, binary); err != nil {
 		t.Fatal(err)
 	}
-	payload, err := json.Marshal(map[string]any{"plugin": plugin, "env": env, "events": events})
+	payload, err := json.Marshal(map[string]any{
+		"plugin": plugin, "env": env, "events": events,
+		"stored": []map[string]any{{"id": "ses_kept", "title": "Kept title"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,6 +271,29 @@ func TestOpenCodeHerdrPluginIgnoresASessionWhoseParentageIsUnknown(t *testing.T)
 func TestOpenCodeHerdrPluginForwardsAMainSessionTitleChange(t *testing.T) {
 	const placeholder = "New session - 2026-10-16T01:02:03.456Z"
 	disposed := map[string]any{"type": "server.instance.disposed", "properties": map[string]any{"directory": "/work"}}
+	// The model call OpenCode titles a chat with, and a session it kept from an earlier run.
+	titling := map[string]any{"type": "test.model", "input": map[string]any{"sessionID": "ses_root", "agent": "title"}}
+	answering := map[string]any{
+		"type":  "test.model",
+		"input": map[string]any{"sessionID": "ses_root", "agent": "build"},
+	}
+	engineTitle := func(session, text, replaces string) herdrRecorderCall {
+		stdin := map[string]string{"session_id": session, "title": text, "title_source": "engine"}
+		if replaces != "" {
+			stdin["title_replaces"] = replaces
+		}
+		return herdrRecorderCall{"title", stdin}
+	}
+	working := func(session string) herdrRecorderCall {
+		return herdrRecorderCall{"working", map[string]string{"session_id": session}}
+	}
+	prompted := herdrRecorderCall{
+		"working", map[string]string{"session_id": "ses_root", "hook_event_name": "chat.message"},
+	}
+	prompt := map[string]any{"type": "test.prompt", "input": map[string]any{"sessionID": "ses_root"}}
+	titlingOf := func(session string) map[string]any {
+		return map[string]any{"type": "test.model", "input": map[string]any{"sessionID": session, "agent": "title"}}
+	}
 	title := func(session, text string) herdrRecorderCall {
 		return herdrRecorderCall{"title", map[string]string{"session_id": session, "title": text}}
 	}
@@ -326,6 +361,43 @@ func TestOpenCodeHerdrPluginForwardsAMainSessionTitleChange(t *testing.T) {
 			want: []herdrRecorderCall{start("ses_root"), title("ses_root", "Real work"), end("ses_root")},
 		},
 		{
+			name: "a title OpenCode wrote says so, and the user's next one does not",
+			events: []map[string]any{
+				createdEvent("ses_root", ""), answering, titling,
+				updatedEvent("ses_root", "", placeholder),
+				updatedEvent("ses_root", "", "Fix login"),
+				updatedEvent("ses_root", "", "My login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_root"), engineTitle("ses_root", "Fix login", ""), title("ses_root", "My login"), end("ses_root"),
+			},
+		},
+		{
+			name: "after a failed turn the next title is the user's",
+			events: []map[string]any{
+				createdEvent("ses_root", ""), titling, sessionEvent("session.error", "ses_root"),
+				updatedEvent("ses_root", "", "My login"),
+			},
+			want: []herdrRecorderCall{start("ses_root"), title("ses_root", "My login"), end("ses_root")},
+		},
+		{
+			name: "a title that stood before is no new one, and the window's next chat names it",
+			events: []map[string]any{
+				statusEvent("ses_kept", "busy"),
+				updatedEvent("ses_kept", "", "Kept title"),
+				createdEvent("ses_root", ""), titling,
+				updatedEvent("ses_root", "", "Fix login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_kept"),
+				{"working", map[string]string{"session_id": "ses_kept"}},
+				engineTitle("ses_kept", "Kept title", ""),
+				start("ses_root"),
+				engineTitle("ses_root", "Fix login", "Kept title"),
+				end("ses_root"),
+			},
+		},
+		{
 			name: "a title is forwarded again once the pane was released and restarted",
 			events: []map[string]any{
 				createdEvent("ses_root", ""),
@@ -340,8 +412,67 @@ func TestOpenCodeHerdrPluginForwardsAMainSessionTitleChange(t *testing.T) {
 				end("ses_root"),
 				start("ses_root"),
 				{"working", map[string]string{"session_id": "ses_root"}},
-				title("ses_root", "Real work"),
+				engineTitle("ses_root", "Real work", ""),
 				end("ses_root"),
+			},
+		},
+		{
+			name: "a second prompt before the title leaves it OpenCode's",
+			events: []map[string]any{
+				createdEvent("ses_root", ""), titling, prompt, updatedEvent("ses_root", "", "Fix login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_root"), prompted, engineTitle("ses_root", "Fix login", ""), end("ses_root"),
+			},
+		},
+		{
+			name: "a prompt after a turn that ended untitled leaves the next title the user's",
+			events: []map[string]any{
+				createdEvent("ses_root", ""), titling, statusEvent("ses_root", "idle"), prompt,
+				updatedEvent("ses_root", "", "My login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_root"),
+				{"idle", map[string]string{"session_id": "ses_root"}},
+				prompted,
+				title("ses_root", "My login"),
+				end("ses_root"),
+			},
+		},
+		{
+			name:   "a resumed chat's rename, heard first, is the user's",
+			events: []map[string]any{updatedEvent("ses_kept", "", "Kept title")},
+			want:   []herdrRecorderCall{start("ses_kept"), title("ses_kept", "Kept title"), end("ses_kept")},
+		},
+		{
+			name: "a released pane's last title is replaced by no later chat",
+			events: []map[string]any{
+				statusEvent("ses_kept", "busy"),
+				createdEvent("ses_root", ""),
+				disposed,
+				createdEvent("ses_next", ""), titlingOf("ses_next"),
+				updatedEvent("ses_next", "", "Fix login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_kept"), working("ses_kept"), start("ses_root"), end("ses_root"),
+				start("ses_next"), engineTitle("ses_next", "Fix login", ""), end("ses_next"),
+			},
+		},
+		{
+			name: "each of two titles at once replaces the chat shown before its own",
+			events: []map[string]any{
+				createdEvent("ses_a", ""), updatedEvent("ses_a", "", "A"),
+				createdEvent("ses_b", ""), createdEvent("ses_c", ""), statusEvent("ses_a", "busy"),
+				titlingOf("ses_b"), titlingOf("ses_c"),
+				{"type": "test.together", "events": []map[string]any{
+					updatedEvent("ses_b", "", "Fix b"), updatedEvent("ses_c", "", "Fix c"),
+				}},
+			},
+			want: []herdrRecorderCall{
+				start("ses_a"), title("ses_a", "A"), start("ses_b"), start("ses_c"), start("ses_a"), working("ses_a"),
+				start("ses_b"), start("ses_c"),
+				engineTitle("ses_b", "Fix b", "A"), engineTitle("ses_c", "Fix c", "Fix b"),
+				end("ses_c"),
 			},
 		},
 	} {

@@ -56,7 +56,7 @@ func printEngineSyncHookDoctor(stdout io.Writer, plugins []pfmconfig.ClaudePlugi
 // lists' plugin ids once ours, keyed by their successor's bare name; nil when
 // the lists could not be read, a failure the caller reports) a gap while it is
 // enabled, listed or configured (installer.ClaudePluginGaps), unless install
-// keeps it (installer.KeptRetiredClaudePlugins, over store and dirs). A checkout host also checks
+// keeps it (installer.StayingRetiredClaudePlugins, over home and dirs). A checkout host also checks
 // every plugin the source clone's marketplace lists that claude.plugins does
 // not, installed with no copy enabled; a marketplace list it cannot read is a
 // failure. On a checkout host each gap of a plugin of ours claude.plugins
@@ -92,7 +92,7 @@ func printClaudePluginsDoctor(
 	}
 	targets := tally.ignored.targets(installer.ClaudePluginTargets(build))
 	// An id install keeps gets no row telling the user to remove it.
-	kept := installer.KeptRetiredClaudePlugins(build.Home, dirs, retiredPlugins, build)
+	kept := installer.StayingRetiredClaudePlugins(build.Home, dirs, retiredPlugins, build)
 	retiredPlugins = installer.WithoutKeptRetired(retiredPlugins, kept)
 	targets, waiting := installer.WaitingSuccessors(targets, kept)
 	failing := listedPluginGaps(build.FromCheckout, targets)

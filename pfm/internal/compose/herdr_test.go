@@ -503,6 +503,13 @@ func TestOnlyChatsAreListedAndNamelessOnesAreShown(t *testing.T) {
 	if row, found := rowByID(output.Rows, "ghost"); found {
 		t.Fatalf("listed an entry with no pane and no transcript: %#v", row)
 	}
+	if got := (&Row{Nameless: true, LastPrompt: "ship it"}).ShownName(); got != "ship it" {
+		t.Fatalf("a nameless chat with a last prompt is shown as %q, want the prompt", got)
+	}
+	// A nameless chat's Name stays empty: a caller signs with it.
+	if row, _ := rowByID(output.Rows, "paned"); row.Name != "" || row.ShownName() != "(unnamed)" {
+		t.Fatalf("nameless row Name = %q shown %q, want none shown (unnamed)", row.Name, row.ShownName())
+	}
 	for id, want := range map[string][2]string{
 		"paned":  {"(unnamed)", testjail.Place("/work/orbit")},
 		"native": {"ship it", ""},

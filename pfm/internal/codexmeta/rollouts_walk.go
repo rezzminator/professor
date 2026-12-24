@@ -24,7 +24,7 @@ type Rollout struct {
 // WalkRollouts lists every rollout file under each named subtree of codexHome,
 // subtree by subtree in the order given, each sorted by path, a compressed
 // rollout left out when its plain twin is there (PreferPlain). A
-// missing subtree holds nothing. A directory or file that cannot be read is
+// missing subtree holds nothing; one behind a link to a missing target does not. A directory or file that cannot be read is
 // one entry of errs and the walk goes on, so the caller holds every rollout it
 // could reach and every place it failed to look; a cancelled ctx ends the walk
 // with ctx's error last. Symlinked files are skipped: a link is a second name
@@ -39,6 +39,9 @@ func WalkRollouts(ctx context.Context, codexHome string, subtrees ...string) (ro
 		}
 		resolved, err := filepath.EvalSymlinks(absolute)
 		if errors.Is(err, fs.ErrNotExist) {
+			if linkErr := danglingLink(absolute); linkErr != nil {
+				errs = append(errs, fmt.Errorf("resolve Codex rollout root %q: %w", root, linkErr))
+			}
 			continue
 		}
 		if err != nil {
@@ -83,5 +86,30 @@ func WalkRollouts(ctx context.Context, codexHome string, subtrees ...string) (ro
 			return rollouts, append(errs, err)
 		}
 	}
+	// A cancel no walk met, every later subtree being absent, is still one.
+	if err := ctx.Err(); err != nil {
+		errs = append(errs, err)
+	}
 	return rollouts, errs
+}
+
+// danglingLink tells a missing path that is simply absent (nil) from one whose
+// nearest existing part is a link to a missing target, which nobody could look in.
+func danglingLink(path string) error {
+	for {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) && path != filepath.Dir(path) {
+			path = filepath.Dir(path)
+			continue
+		}
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			return err
+		}
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("link %q points to a missing target", path)
+		} else if err != nil {
+			return err
+		}
+		return nil
+	}
 }

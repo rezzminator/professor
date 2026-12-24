@@ -33,15 +33,22 @@ func (fleet liveFleet) Live(ctx context.Context) ([]headless.Chat, map[string]st
 	if err != nil {
 		return nil, nil, err
 	}
+	return restartChats(scan.Rows), scan.Unreadable, nil
+}
+
+// restartChats are the chats of rows a restart ends and brings back.
+func restartChats(rows []compose.Row) []headless.Chat {
 	var chats []headless.Chat
-	for index := range scan.Rows {
-		row := scan.Rows[index]
+	for index := range rows {
+		row := rows[index]
 		// The shared addressable set, minus an agent row: restart ends chats, never an agent it did not start.
-		if row.Kind.IsAddressable() && row.Kind != compose.Agent {
-			chats = append(chats, pfmchat.FromRow(row))
+		// Nor a chat in the user's own OpenCode window, which no seat ends or brings back.
+		if chat := pfmchat.FromRow(row); row.Kind.IsAddressable() && row.Kind != compose.Agent &&
+			!pfmchat.HandStarted(chat) {
+			chats = append(chats, chat)
 		}
 	}
-	return chats, scan.Unreadable, nil
+	return chats
 }
 
 func (fleet liveFleet) End(ctx context.Context, chat headless.Chat) error {

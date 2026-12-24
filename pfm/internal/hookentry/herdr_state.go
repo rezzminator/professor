@@ -233,6 +233,7 @@ type herdrReporter struct {
 	activity         *herdrActivity
 	activityAction   *herdrAction
 	nativeSeatReport bool
+	handOpened       bool // a window pfm did not start (reportHandOpened)
 	options          herdrOptions
 	deps             herdrDeps
 	stderr           io.Writer

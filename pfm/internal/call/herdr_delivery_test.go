@@ -223,6 +223,13 @@ func TestHerdrCallRaw(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			entered, drawn := false, false
 			var payload string
+			session, say := "", func(string, string, string) {}
+			if test.stored != "" {
+				session, say = "ses_labber", seedOpenCodeChats(t)
+			}
+			if test.stored == "held" {
+				say(session, "user", test.body)
+			}
 			socket := newNativeSocket(t, func(request nativeRequest) (any, string) {
 				if request.Method == test.refusal {
 					return nil, "pane_send_failed"
@@ -284,12 +291,17 @@ func TestHerdrCallRaw(t *testing.T) {
 					payload, _ = request.Params["text"].(string)
 				case "pane.send_keys":
 					entered = true
+					if test.stored == "gains" {
+						say(session, "user", payload)
+					}
 				default:
 					t.Errorf("raw engine used unexpected API %s", request.Method)
 				}
 				return map[string]any{"type": "ok"}, ""
 			})
-			target := Target{Backend: "herdr", SocketPath: socket.path, Pane: "w1:p2", Engine: string(test.id)}
+			target := Target{
+				Backend: "herdr", SocketPath: socket.path, Pane: "w1:p2", Engine: string(test.id), Session: session,
+			}
 			engine := nativeEngine(t, target)
 			// Pin row 9 at the raw wire boundary without adding a sender footer.
 			engine.options.DisableSignature = test.wantPayload != ""

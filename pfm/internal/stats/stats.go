@@ -425,7 +425,7 @@ func chatTrees(
 		seat := compose.LiveSeatKey(*row)
 		tree := bySeat[seat]
 		if tree == nil {
-			tree = &chatTree{chat: Chat{Seat: seat, Name: row.Name, Engine: statsEngineName(row.Kind)}}
+			tree = &chatTree{chat: Chat{Seat: seat, Name: row.ShownName(), Engine: statsEngineName(row.Kind)}}
 			bySeat[seat] = tree
 		}
 		tree.roots = append(tree.roots, row.PanePIDs...)

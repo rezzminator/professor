@@ -631,11 +631,13 @@ func TestRetireOtherHerdrViewsSparesAViewFromAnAgentPane(t *testing.T) {
 	for _, tc := range []struct {
 		name, tmux, wantStderr    string
 		callerHostsChat, unproved bool
+		nameless                  bool // a chat shown by its last prompt, on a socket that resolves nowhere
 	}{
 		{name: "a plain caller pane", wantStderr: "other Herdr views of this chat stay: read @pfm_herdr"},
 		{name: "a caller pane hosting a chat", callerHostsChat: true},
 		{name: "stale TMUX in a Herdr pane", tmux: "/tmp/tmux-1/default,1,0", wantStderr: "other Herdr views of this chat stay: read @pfm_herdr"},
 		{name: "a pane this process does not front", unproved: true},
+		{name: "a nameless chat", nameless: true, wantStderr: "other Herdr views of sort the drawer stay: resolve tmux socket"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			testjail.Fleet(t)
@@ -678,9 +680,13 @@ func TestRetireOtherHerdrViewsSparesAViewFromAnAgentPane(t *testing.T) {
 			t.Setenv("HERDR_PANE_ID", "w6:p3")
 			t.Setenv("TMUX", tc.tmux)
 			var stderr bytes.Buffer
+			row := compose.Row{Name: "chat", Socket: "cc-chat", PaneID: "%1"}
+			if tc.nameless {
+				row = compose.Row{Nameless: true, LastPrompt: "sort the drawer", Socket: "dir/cc-chat", PaneID: "%1"}
+			}
 			retireOtherHerdrViews(
 				pfmtmux.WithClientRunner(context.Background(), testjail.AbsentTmuxRunner()),
-				compose.Row{Name: "chat", Socket: "cc-chat", PaneID: "%1"},
+				row,
 				config.Runtime{Paths: values},
 				&stderr,
 			)

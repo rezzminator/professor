@@ -22,6 +22,8 @@ const liveSeat = "live"
 // Non-live rows retain their failure without probing an address they no longer
 // own; a positively dead seat arrives non-live from the probe and is such a row.
 // Live probe failures, unknown ownership included, remain rows and scan errors.
+// An OpenCode chat in a window the user opened by hand is a live row beside
+// them, with no seat id.
 func NativeSeats(
 	ctx context.Context,
 	values paths.Values,
@@ -37,6 +39,10 @@ func NativeSeats(
 		if seats[index].Seat.State == liveSeat && seats[index].Err != nil {
 			failures = append(failures, seats[index].Err.Error())
 		}
+	}
+	seats, err = withOpenCodeWindows(ctx, values, seats)
+	if err != nil {
+		failures = append(failures, err.Error())
 	}
 	return seats, failures, nil
 }

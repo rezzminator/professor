@@ -35,7 +35,7 @@ func LiveSeatTarget(chat headless.Chat) (CallTarget, error) {
 			return CallTarget{}, err
 		}
 	}
-	return CallTarget{Backend: chat.Backend, SocketPath: socketPath, Pane: PaneTarget(chat)}, nil
+	return windowTarget(chat, CallTarget{Backend: chat.Backend, SocketPath: socketPath, Pane: PaneTarget(chat)}), nil
 }
 
 // liveSeat resolves name to a live chat and the call engine's door on its seat — the one address chat keys and
@@ -44,7 +44,7 @@ func LiveSeatTarget(chat headless.Chat) (CallTarget, error) {
 func liveSeat(
 	ctx context.Context, name string, runtime *pfmconfig.Runtime,
 ) (headless.Chat, *CallEngine, CallTarget, error) {
-	chat, err := Target(ctx, name, runtime)
+	chat, err := targetOrWindow(ctx, name, runtime)
 	if err != nil {
 		return headless.Chat{}, nil, CallTarget{}, TargetRefusal(err, name)
 	}

@@ -286,7 +286,7 @@ func Run(
 		return openProfessorUpdate(ctx, outcome, stdout, stderr, runtime)
 	case ui.OutcomeDeactivate:
 		if outcome.Row.Socket == "" {
-			fmt.Fprintf(stderr, "pfm ls: deactive %s: no live server\n", outcome.Row.Name)
+			fmt.Fprintf(stderr, "pfm ls: deactive %s: no live server\n", outcome.Row.ShownName())
 			return 1
 		}
 		if outcome.Row.Kind == compose.LiveSplit {
@@ -294,10 +294,10 @@ func Run(
 			return 1
 		}
 		if err := deactivateApplier(ctx, scan.Paths)(outcome.Row); err != nil {
-			fmt.Fprintf(stderr, "pfm ls: deactive %s: %v\n", outcome.Row.Name, err)
+			fmt.Fprintf(stderr, "pfm ls: deactive %s: %v\n", outcome.Row.ShownName(), err)
 			return 1
 		}
-		fmt.Fprintf(stderr, "pfm ls: deactivated %s — ready to resume\n", outcome.Row.Name)
+		fmt.Fprintf(stderr, "pfm ls: deactivated %s — ready to resume\n", outcome.Row.ShownName())
 		return 0
 	case ui.OutcomeReboot:
 		row, err := rebootRow(ctx, scan.Paths, outcome.Row, stderr, runtime)
@@ -442,7 +442,7 @@ func resolveSelectedRow(ctx context.Context, look *fleet.Look, row compose.Row) 
 	// row here is exactly the second-seat hazard this function exists to
 	// close (and opening a killed one would undo the kill), so the picker
 	// names the miss instead of acting on it.
-	name := row.Name
+	name := row.ShownName()
 	if name == "" {
 		name = row.ID
 	}

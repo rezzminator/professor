@@ -18,11 +18,19 @@ var openCodeStoreFixtures = []struct {
 	schema string
 	seed   func(t *testing.T, root string)
 	parts  string
+	answer string // the row that gives answer a2 the text "it holds"
 }{
-	{"1.x", seedOpenCodeStore, "i1,i2"},
-	{"2.x", seedOpenCodeStoreV2, "m1/0,m2/0"},
-	{"2.x beside emptied 1.x tables", seedOpenCodeStoreV2BesideV1, "m1/0,m2/0"},
+	{"1.x", seedOpenCodeStore, "i1,i2", openCodeAnswerV1},
+	{"2.x", seedOpenCodeStoreV2, "m1/0,m2/0", openCodeAnswerV2},
+	{"2.x beside emptied 1.x tables", seedOpenCodeStoreV2BesideV1, "m1/0,m2/0", openCodeAnswerV2},
 }
+
+const (
+	openCodeAnswerV1 = `part (id, message_id, session_id, time_created, time_updated, data)
+  VALUES ('i9', 'a2', 'ses_root', 211, 211, '{"type":"text","text":"it holds"}')`
+	openCodeAnswerV2 = `session_part (message_id, session_id, ordinal, type, time_created, time_updated, data)
+  VALUES ('a2', 'ses_root', 0, 'text', 211, 211, '{"type":"text","text":"it holds"}')`
+)
 
 // seedOpenCodeStoreV2BesideV1 is a store an upgrade migrated: the 2.x history, with
 // the 1.x tables still present and holding none of it.

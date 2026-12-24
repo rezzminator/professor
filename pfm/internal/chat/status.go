@@ -119,7 +119,7 @@ func inspectTarget(
 		}
 		return headless.Status{}, err
 	}
-	if target.Backend == spawn.BackendHerdr {
+	if target.Backend == spawn.BackendHerdr && !HandStarted(target) {
 		effective, runtimeErr := pfmconfig.RuntimeOrDefault(runtime)
 		if runtimeErr != nil {
 			return headless.Status{}, runtimeErr
@@ -144,15 +144,8 @@ func Status(
 	request StatusRequest,
 	warnings io.Writer,
 ) (headless.Status, error) {
-	target, err := Target(ctx, request.Target, runtime)
+	target, err := targetOrWindow(ctx, request.Target, runtime)
 	if err != nil {
-		return headless.Status{}, err
-	}
-	values, err := targetPaths(runtime)
-	if err != nil {
-		return headless.Status{}, err
-	}
-	if target, err = handStartedOpenCode(ctx, values, target); err != nil {
 		return headless.Status{}, err
 	}
 	status, err := InspectSeat(ctx, runtime, target, clock.Real.Now(), request.Capture)

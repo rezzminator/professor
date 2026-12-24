@@ -46,57 +46,7 @@ func herdrCaptureSource(ctx context.Context, target Target, lines int, source, f
 	if err != nil {
 		return "", "", err
 	}
-	limit := lines
-	if limit <= 0 || limit > herdrRecentLines {
-		limit = herdrRecentLines
-	}
-	var stripANSI *bool
-	if format == "ansi" {
-		strip := false
-		stripANSI = &strip
-	}
-	result, err := herdr.SeatRequest(ctx, target.SocketPath, "pane.read", struct {
-		Pane      string `json:"pane_id"`
-		Source    string `json:"source"`
-		Lines     int    `json:"lines"`
-		Format    string `json:"format,omitempty"`
-		StripANSI *bool  `json:"strip_ansi,omitempty"`
-	}{target.Pane, source, limit, format, stripANSI})
-	if err != nil {
-		return "", "", fmt.Errorf("herdr capture %q on %q: %w", target.Pane, target.SocketPath, err)
-	}
-	var response struct {
-		Type string `json:"type"`
-		Read *struct {
-			Format    string          `json:"format"`
-			Pane      string          `json:"pane_id"`
-			Workspace string          `json:"workspace_id"`
-			Text      *string         `json:"text"`
-			Truncated json.RawMessage `json:"truncated"`
-		} `json:"read"`
-	}
-	if err := json.Unmarshal(result, &response); err != nil {
-		return "", "", fmt.Errorf("decode herdr capture %q: %w", target.Pane, err)
-	}
-	if response.Type != "pane_read" || response.Read == nil || response.Read.Text == nil {
-		return "", "", fmt.Errorf("herdr capture %q: malformed pane_read result (type %q)", target.Pane, response.Type)
-	}
-	if format != "" && response.Read.Format != format {
-		return "", "", fmt.Errorf(
-			"herdr capture %q: requested format %q, received %q", target.Pane, format, response.Read.Format,
-		)
-	}
-	if response.Read.Pane != target.Pane && response.Read.Workspace+":"+response.Read.Pane != target.Pane {
-		return "", "", fmt.Errorf("herdr capture %q: result belongs to pane %q", target.Pane, response.Read.Pane)
-	}
-	// truncated only labels the detail: a reply without it, or with a value
-	// that is not a bool, is still the screen.
-	truncated := string(response.Read.Truncated) == "true"
-	detail := ""
-	if lines <= 0 || lines > herdrRecentLines || truncated {
-		detail = fmt.Sprintf("Herdr recent snapshot limited to %d lines; truncated=%t", limit, truncated)
-	}
-	return *response.Read.Text, detail, nil
+	return herdrReadPane(ctx, target, lines, source, format)
 }
 
 type herdrAgentSession struct {
@@ -186,8 +136,9 @@ type herdrTurn struct {
 	Raw            bool               `json:"raw,omitempty"`
 	Terminal       string             `json:"terminal_id,omitempty"`
 	AgentSession   *herdrAgentSession `json:"agent_session,omitempty"`
-	// Name is the chat a hand-started OpenCode window shows, its one identity.
-	Name string `json:"name,omitempty"`
+	// ChatID is the session the OpenCode window took the turn in: a steer never
+	// follows the window to another one.
+	ChatID string `json:"chat_id,omitempty"`
 }
 
 func (engine *Engine) armSteers(
@@ -245,7 +196,7 @@ func (engine *Engine) deliverHerdrThen(ctx context.Context, wait ThenWait) (resu
 	if turn.SocketPath != target.SocketPath || turn.Pane != target.Pane {
 		return fail(fmt.Errorf("native turn evidence does not match explicit target socket/pane"))
 	}
-	target.Name = turn.Name
+	target.ID = turn.ChatID
 	budget := engine.options.ThenMin + time.Duration(engine.options.ThenBusyTries)*engine.options.Poll +
 		time.Duration(engine.options.ThenIdleTries)*engine.options.ThenIdlePoll + engine.options.ThenSettle
 	bounded, cancel := clock.WithTimeout(ctx, engine.options.Clock, budget)

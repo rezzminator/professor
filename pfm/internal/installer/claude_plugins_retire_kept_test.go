@@ -29,6 +29,8 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 		release, unlisted, unplanned, removedToo   bool
 		ensured                                    bool
 		kept                                       bool
+		// doctor is the gap doctor prints before any install step ran.
+		doctor *ClaudePluginGap
 	}{
 		{name: "submodule not initialised", reason: uninitialised, kept: true},
 		{
@@ -53,7 +55,11 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 			settings: `{"enabledPlugins":{"sparkle@professor":true,"tinsel@professor":true}}`,
 			installs: `{"version":2,"plugins":{` + oldRecord + `,` + newRecord + `}}`,
 		},
-		{name: "successor installable", checkout: "present"},
+		{name: "successor installable", checkout: "present", doctor: &ClaudePluginGap{
+			Problem: "plugin tinsel@professor is retired but kept: its successor sparkle is not installed and enabled",
+			Fix: "run pfm install --yes: it installs sparkle and retires this one once sparkle runs; " +
+				"while sparkle does not run it keeps this one, and what it prints for sparkle says why",
+		}},
 		{
 			name: "the plugin step did not leave the successor running", checkout: "present", ensured: true,
 			reason: "this install did not leave it installed and enabled", kept: true,
@@ -153,6 +159,18 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 					Mode: ModeApply, Home: home, ConfigDir: store, PrimaryConfigDir: store, SourceRepo: clone,
 					Stdout: &output, ClaudePlugins: plugins, ClaudePluginsFromCheckout: !tc.release, retired: lists,
 				},
+			}
+			if tc.doctor != nil {
+				build, err := installer.claudePluginBuild()
+				if err != nil {
+					t.Fatal(err)
+				}
+				gaps, err := RetiredClaudePluginGaps(
+					home, []string{store}, lists.ClaudePluginsRetired(), lists.ClaudePlugins, build,
+				)
+				if err != nil || len(gaps) != 1 || gaps[0] != *tc.doctor {
+					t.Fatalf("doctor gaps = %#v, %v; want %#v", gaps, err, *tc.doctor)
+				}
 			}
 			if err := installer.retireClaudePlugins(); err != nil {
 				t.Fatalf("retireClaudePlugins = %v\n%s", err, output.String())

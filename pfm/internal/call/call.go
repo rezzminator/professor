@@ -25,9 +25,10 @@
 //   - herdr.go, herdr_delivery.go and herdr_proof.go deliver into a Herdr pane and prove its turn and supervisor.
 //   - herdr_keys.go, herdr_opencode.go and herdr_startup.go hold Herdr's named keys, OpenCode's composer there
 //     and the wait for a reserved pane's address.
-//   - herdr_input.go checks a Herdr composer is empty and sends one text into its pane.
+//   - herdr_input.go reads a Herdr pane, checks its composer is empty and sends one text into it.
 //   - herdr_opencode_receipt.go tells a message landed or queued in OpenCode's transcript; herdr_opencode_window.go
-//     proves a window pfm did not start by the chat its title names.
+//     names the chat an OpenCode window shows, herdr_opencode_evidence.go telling chats of one title apart by
+//     the screen, and herdr_opencode_proof.go refuses a call to a window that shows another chat.
 //   - herdr_bridge.go proves a pfm tmux chat client in a Herdr pane's foreground.
 //   - env.go reads the CHAT_CALL_* and CHAT_THEN_* knobs; obs.go records a coordinator's state trail.
 //   - README.md records the measured composer edges ClaudeInlineMax and CodexInlineMax rest on.

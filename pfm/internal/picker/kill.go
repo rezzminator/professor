@@ -122,7 +122,7 @@ func endSoleChatServer(ctx context.Context, resolved paths.Values, row compose.R
 	if row.PaneID == "" {
 		return fmt.Errorf(
 			"chat %s has no pane on server %s to prove the server is its own: %w",
-			row.Name,
+			row.ShownName(),
 			row.Socket,
 			pfmchat.ErrEndRefused,
 		)

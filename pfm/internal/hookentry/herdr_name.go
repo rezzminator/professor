@@ -14,7 +14,8 @@ import (
 
 // title carries a chat title changed inside OpenCode to the tmux window and the
 // chat's name option, the pair every other name writer sets; tmux's
-// window-renamed hook then runs the name sync.
+// window-renamed hook then runs the name sync. A title no user gave that yields
+// to the chat's present name writes neither.
 func (reporter *herdrReporter) title(ctx context.Context, session string, payload herdrPayload) error {
 	title := strings.TrimSpace(payload.Title)
 	if title == "" {
@@ -23,6 +24,27 @@ func (reporter *herdrReporter) title(ctx context.Context, session string, payloa
 	pane := reporter.tmuxPane
 	if pane == "" {
 		return errors.New("title event with no $TMUX_PANE to rename the window of (skipped)")
+	}
+	if payload.TitleSource == titleFromEngine {
+		var names [2]string
+		for i, option := range []string{herdr.ChatNameOption, herdr.ChatNameAutoOption} {
+			output, err := reporter.deps.tmux(
+				ctx,
+				reporter.options.socket,
+				"show-options",
+				"-qv",
+				"-t",
+				session,
+				option,
+			)
+			if err != nil {
+				return fmt.Errorf("read %s of %s before chat title %q: %w", option, session, title, err)
+			}
+			names[i] = strings.TrimSpace(output)
+		}
+		if names[0] != names[1] && payload.yieldsTo(names[0]) {
+			return nil
+		}
 	}
 	// The name first and in the same command, its final `;` escaped: the
 	// spelling every name writer shares (gather.ChatNameCommand), marked as a

@@ -34,6 +34,21 @@ func herdrOpenCodeReceiptCases(t *testing.T) []herdrRawCase {
 			wantTyped:   true,
 		},
 		{
+			// Neither end of the message is on screen: the store alone took it.
+			name: "opencode-only-its-middle-shown", body: brief, wantPayload: brief, wantTyped: true, stored: "gains",
+			before: openCodeTestScreen(""), after: "  ┃  a row above\n\n" + openCodeTestScreen(""),
+		},
+		{
+			name:        "opencode-stored-before-the-call",
+			body:        brief,
+			wantPayload: brief, // unsigned, so the chat holds the very text pasted
+			wantTyped:   true,
+			stored:      "held",
+			wantCode:    CodeUndelivered,
+			before:      openCodeTestScreen(""),
+			after:       "  ┃  a row above\n\n" + openCodeTestScreen(""),
+		},
+		{
 			name: "opencode-same-message-scrolled-off", body: "status?", wantPayload: "status?", wantTyped: true,
 			before: "  ┃  status?\n\n  all green\n\n" + openCodeTestScreen(""),
 			after:  "  all green\n\n  ┃  status?\n\n" + openCodeTestScreen(""),

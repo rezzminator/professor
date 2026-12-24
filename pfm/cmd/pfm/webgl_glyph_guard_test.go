@@ -43,6 +43,8 @@ var webglCustomGlyphRanges = []struct {
 var webglGlyphExemptions = map[string]struct {
 	computedReason string
 	recognizer     string
+	// fakeReason marks a test fake that draws another program's screen; pfm ships none of it.
+	fakeReason string
 }{
 	"internal/ui/cosmoscanvas.go": {
 		computedReason: "the cosmos star field is a braille dot canvas by construction; replacing it is a canvas rewrite, not a glyph swap",
@@ -52,6 +54,9 @@ var webglGlyphExemptions = map[string]struct {
 	},
 	// OpenCode draws this border; pfm matches captured input, never renders the literal.
 	"internal/call/herdr_opencode.go": {recognizer: "╹▀"},
+	"internal/mockengine/opencode_screen.go": {
+		fakeReason: "the fake OpenCode draws OpenCode's own composer border, which pfm reads from the pane",
+	},
 }
 
 func webglCustomGlyphRange(r rune) string {
@@ -86,7 +91,9 @@ func TestNoWebGLCustomGlyphsInRenderedOutput(t *testing.T) {
 		switch {
 		case strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go"):
 			goFiles++
-			findings = append(findings, scanGoLiterals(t, root, path)...)
+			if webglGlyphExemptions[rel].fakeReason == "" {
+				findings = append(findings, scanGoLiterals(t, root, path)...)
+			}
 			if webglGlyphExemptions[rel].computedReason == "" {
 				findings = append(findings, scanRawText(root, path, "0x2800", "arithmetic braille base")...)
 			}

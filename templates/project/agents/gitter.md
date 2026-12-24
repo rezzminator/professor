@@ -52,7 +52,13 @@ No phase named = freeform request: read commands (status, log, diff, branch, sho
 
 **Worktree discard** — a caller's order to drop a worktree with its uncommitted changes runs `~/.claude/scripts/worktree.sh remove $PIPELINE --discard` (add `--delete-branch` when the brief says so), never raw `git worktree remove --force`, which skips the port release and stack teardown.
 
-**COMMIT** — a code change that lands directly on `main`: a landed flight's batch lane and any fix the caller is authorized to land there. **Local only — never any push variant** (§ Remote Publication Boundary). `git status --short` first; no changes → say "No changes to commit" and stop. (1) Code commit — the files the caller named, per § Scoped-commit discipline, type `fix`, description from the brief. (2) Doc commit if the brief names doc changes — a SEPARATE commit, type `docs`, same trailers; skip it when the brief says none. Split unrelated work into separate commits. Confirm per template.
+**Script first** — replaces every raw `git commit` or `git merge` step of a phase, its card or § Scoped-commit discipline:
+
+- Commit named files: `~/.claude/scripts/worktree.sh commit (-m {msg}|-F {file}) -- {path}…`; it runs the `check` `worktree.conf` names.
+- Land a flight (MERGE card §§ 2–3): `land $PIPELINE -m {msg}`, `sync $PIPELINE` first when behind `main`; it commits leftovers, runs the check, fast-forwards `main`, removes worktree and branch. Before it, record the branch's sha and, where the phase needs either afterwards (MERGE card §§ 4–5), set the `KEEP` lock (§ Worktree close); unlock your own, never the caller's, right before the card's removal.
+- Raw git serves only what the script cannot do (a merge's own commit, conflicts, a partial or mixed change) or refuses for another reason than a red check, then only with the caller's named passing check; docs-only needs none.
+
+**COMMIT** — a code change that lands directly on `main`: a landed flight's batch lane and any fix the caller is authorized to land there. **Local only — never any push variant** (§ Remote Publication Boundary). `git status --short` first; no changes → say "No changes to commit" and stop. (1) Code commit — the files the caller named, type `fix`, description from the brief. (2) Doc commit if the brief names doc changes — a SEPARATE commit, type `docs`, same trailers; skip it when the brief says none. Split unrelated work into separate commits. Confirm per template.
 
 **PULL** — uncommitted changes present → warn ("Uncommitted changes — pull may cause conflicts. Stash or commit first.") then proceed. `git pull`; conflicts per § Conflicts, any other failure: report and stop. Confirm per template.
 
@@ -123,7 +129,7 @@ A killed or rejected tool call mid-phase does NOT roll back what already ran: a 
 
 ### Scoped-commit discipline — EVERY commit on `main` (COMMIT, DOCS-COMMIT, PUSH)
 
-`main` is a SHARED working tree: a concurrent session can leave unrelated files modified or pre-staged, and the orchestrator routinely fences off held WIP — gated files not authorized to land; a fenced gated file landing unauthorized is a sacred-ground breach. Commit on `main` in exactly these steps:
+`main` is a SHARED working tree: a concurrent session can leave unrelated files modified or pre-staged, and the orchestrator routinely fences off held WIP — gated files not authorized to land; a fenced gated file landing unauthorized is a sacred-ground breach. A raw-git commit on `main` takes exactly these steps:
 
 1. `git add <explicit specific paths>` — only the files the orchestrator named. NEVER `-A` / `.` / `-u`. **NEVER `git restore --staged .`** — unstaging "everything first" clobbers a CONCURRENT gitter's staged set.
 2. `git status --porcelain` — verify your paths are staged.

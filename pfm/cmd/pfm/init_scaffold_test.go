@@ -31,7 +31,7 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load deployed baseline: %v", err)
 	}
-	if got, want := len(baseline.Files), 11; got != want {
+	if got, want := len(baseline.Files), 12; got != want {
 		t.Fatalf("pin count=%d, want %d: %#v", got, want, baseline.Files)
 	}
 	if _, ok := baseline.Files[".claude/commands/per-project/testing-manual.md"]; ok {
@@ -47,6 +47,7 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 		".claude/commands/dev.md",
 		".claude/agents/gitter.md",
 		".claude/scripts/format-md.sh",
+		".claude/scripts/worktree.conf",
 		".claude/skills/legal/SKILL.md",
 		"docs/epics/TEMPLATE.md",
 		".codex/config.toml",
@@ -98,7 +99,7 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 	) + " § Install interview — it records your answers in .professor/manifest.json, " +
 		"runs pfm init --render and deploys the per-project files"
 	next := "\nnext: write CLAUDE.md with /law:claude-md write CLAUDE.md\n"
-	if !strings.Contains(stdout.String(), "deployed 11 project files") || !strings.Contains(stdout.String(), handoff) ||
+	if !strings.Contains(stdout.String(), "deployed 12 project files") || !strings.Contains(stdout.String(), handoff) ||
 		!strings.HasSuffix(stdout.String(), next) {
 		t.Fatalf("init output=%q", stdout.String())
 	}
@@ -361,6 +362,7 @@ func newScaffoldStoreFixture(t *testing.T) string {
 			content: "#!/usr/bin/env bash\nset -euo pipefail\n",
 			mode:    0o755,
 		},
+		"templates/project/scripts/worktree.conf": {content: "main-branch = main\n", mode: 0o600},
 		"templates/project/skills/legal/SKILL.md": {
 			content: "---\nname: legal\n---\nbody\n",
 			mode:    0o600,

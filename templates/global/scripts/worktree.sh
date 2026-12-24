@@ -3,9 +3,9 @@
 #
 # Interface, fixed: `pfm install` links this file to ~/.claude/scripts/worktree.sh, the one path pfm's
 # git-guard (Claude) and engine guard (Codex) accept it under. Both leave it, every verb below, to a Claude
-# or Codex main chat alone while git tracks this file in the Professor clone, and the project's settings
-# file in the project, unchanged from HEAD; sub-agents but Claude's gitter are denied. Every refusal exits
-# non-zero with one stderr line and goes to gitter, on Codex to the user.
+# or Codex main chat alone while all are unchanged from HEAD: this file in the Professor clone, the project's
+# settings file, each script that names; sub-agents but Claude's gitter are denied. Every refusal exits non-zero
+# with one stderr line: a red check is fixed and rerun, every other refusal goes to gitter, on Codex to the user.
 #
 #   ~/.claude/scripts/worktree.sh create <name> [base]        # base defaults to main-branch
 #   ~/.claude/scripts/worktree.sh sync <name>                 # merge main-branch into the flight's branch
@@ -549,10 +549,11 @@ cmd_remove() {
           s="$(git status --porcelain --untracked-files=all)" || exit 1
           if [ -n "$(printf "%s\n" "$s" | grep -v "^D  " | grep -v "^\$")" ]; then echo "$displaypath (uncommitted)"; fi
           if git rev-parse -q --verify refs/stash >/dev/null; then echo "$displaypath (stash)"; fi
-          c="$(git rev-list -n 1 HEAD --branches --not --remotes --tags)" || exit 1
-          if [ -n "$c" ] && ! git -C "$MAIN_CHECKOUT/$displaypath" cat-file -e "$c^{commit}" 2>/dev/null; then
-            echo "$displaypath (commit $c on no remote branch)"
-          fi')"; then
+          commits="$(git rev-list HEAD --branches --not --remotes --tags)" || exit 1
+          for c in $commits; do
+            git -C "$MAIN_CHECKOUT/$displaypath" cat-file -e "$c^{commit}" 2>/dev/null && continue
+            echo "$displaypath (commit $c on no remote branch)"; break
+          done')"; then
         echo "Error: could not inspect submodule state; nothing removed: $worktree_dir" >&2; return 1
       fi
       if [[ -n "$unsafe" ]]; then

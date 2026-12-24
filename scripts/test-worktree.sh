@@ -336,6 +336,18 @@ invoke remove branch-sub
 if [[ "$rc" -ne 0 && "$out" == *'on no remote branch'* && "$out" != *'Worktree removed'* ]] && fgit "$w/vendor" rev-parse -q --verify feature >/dev/null; then
   ok 'F1: a submodule branch commit on no remote refuses removal even with HEAD back on the recorded commit'
 else bad 'F1: a submodule branch commit on no remote refuses removal even with HEAD back on the recorded commit' "rc=$rc; out=$out"; fi
+# Two local submodule branches: the main checkout's copy holds the newer commit, only the worktree the older.
+submodule_fixture branches-sub
+w="$repo/.worktrees/branches-sub"
+recorded="$(fgit "$w/vendor" rev-parse HEAD)"
+fgit "$w/vendor" switch -q -c older && GIT_COMMITTER_DATE='@1000000000 +0000' fgit "$w/vendor" commit -q --allow-empty -m older || exit 2
+fgit "$w/vendor" switch -q -c newer "$recorded" && GIT_COMMITTER_DATE='@2000000000 +0000' fgit "$w/vendor" commit -q --allow-empty -m newer || exit 2
+fgit "$w/vendor" checkout -q --detach "$recorded" && fgit "$repo/vendor" fetch -q "$w/vendor" newer || exit 2
+older="$(fgit "$w/vendor" rev-parse older)" || exit 2
+invoke remove branches-sub
+if [[ "$rc" -ne 0 && "$out" == *"vendor (commit $older on no remote branch)"* && "$out" != *'Worktree removed'* ]] && fgit "$w/vendor" rev-parse -q --verify older >/dev/null; then
+  ok 'F1: an older submodule branch commit only the worktree holds refuses removal though the main checkout holds the newer one'
+else bad 'F1: an older submodule branch commit only the worktree holds refuses removal though the main checkout holds the newer one' "rc=$rc; out=$out"; fi
 submodule_fixture stash-sub
 w="$repo/.worktrees/stash-sub"
 printf 'stashed\n' > "$w/vendor/lib.txt" && fgit "$w/vendor" stash -q || exit 2

@@ -45,7 +45,7 @@ func pcmGuardHome(t *testing.T) pcmGuardFixture {
 		".professor/templates/themes/dusk/theme.json", ".professor/templates/project/agents/a.md",
 		".professor/.worktrees/f/templates/global/rules/y.md", ".professor/docs/design/x.md",
 		".claude/settings.json", ".claude/user-info.md", ".claude/projects/p/memory/m.md", ".claude/agents/g.md",
-		"proj/CLAUDE.md", "proj/.claude/agents/a.md", "proj/src/main.go", "proj/notes.md",
+		".claude/scripts/worktree.sh", "proj/CLAUDE.md", "proj/.claude/agents/a.md", "proj/src/main.go", "proj/notes.md",
 	} {
 		path := filepath.Join(home, file)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -157,6 +157,7 @@ func (f pcmGuardFixture) editTargets() []string {
 		filepath.Join(f.home, ".claude", "agents", "g.md"),
 		filepath.Join(f.home, ".claude", "skills", "s", "SKILL.md"),
 		filepath.Join(f.home, ".claude", "commands", "c.md"),
+		filepath.Join(f.home, ".claude", "scripts", "worktree.sh"),
 		filepath.Join(f.seat, "rules", "x.md"),
 		filepath.Join(f.seat, "agents", "new.md"),
 	}
@@ -309,6 +310,9 @@ func TestPcmGuardAllowsReadsGitAndEveryOtherPath(t *testing.T) {
 		`echo x > ` + filepath.Join(f.clone, "docs", "design", "x.md"),
 		`rm -rf /tmp/scratch`,
 		`echo x > "$OUT"`,
+		`cat ~/.claude/scripts/worktree.sh`,
+		`bash ~/.claude/scripts/worktree.sh add feature`,
+		`~/.claude/scripts/worktree.sh add feature > notes.md`,
 	} {
 		pcmGuardRequireAllow(t, pcmGuardBash(t, command, f.project, ""))
 	}

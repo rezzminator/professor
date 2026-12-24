@@ -275,6 +275,12 @@ func TestGitGuardMainChatRunsTheGlobalWorktreeScript(t *testing.T) {
 			note:    whichHome,
 		},
 		{
+			name:    "another home, assigned alone",
+			command: "HOME={other}; " + gitGuardGlobalRun + " list",
+			blocked: gitGuardGlobalRun + " list",
+			note:    whichHome,
+		},
+		{
 			name:    "a quoted tilde",
 			command: `"~/.claude/scripts/worktree.sh" list`,
 			blocked: gitGuardGlobalRun + " list",

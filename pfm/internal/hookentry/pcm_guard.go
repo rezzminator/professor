@@ -60,7 +60,7 @@ var (
 	// pcmGuardEditTools carry the path they write in tool_input.
 	pcmGuardEditTools = []string{"Edit", "Write", "MultiEdit", "NotebookEdit"}
 	// pcmGuardConfigProtected are the prompt directories of a Claude config dir.
-	pcmGuardConfigProtected = strings.Fields("agents commands rules skills")
+	pcmGuardConfigProtected = strings.Fields("agents commands rules scripts skills")
 	// pcmGuardShells run a heredoc fed to them as code; pcmGuardChdirs move
 	// the directory a later relative word joins.
 	pcmGuardShells = strings.Fields("sh bash zsh dash ksh")
@@ -125,7 +125,7 @@ type pcmGuardJudge struct {
 
 // PcmGuard is the PreToolUse hook on the edit tools and Bash that denies a
 // write to a prompt file — any CLAUDE.md, anything under a .claude/ directory
-// (in a Claude config dir only agents/, commands/, rules/ and skills/), the
+// (in a Claude config dir only agents/, commands/, rules/, scripts/ and skills/), the
 // Professor clone's templates/ — to every caller but the pcm agent, and a
 // write under templates/themes/ to every caller but themer. It keeps no
 // state: the payload's exact agent_type is the exemption, and a project's

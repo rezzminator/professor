@@ -53,7 +53,7 @@ Each target is made absolute (a relative path joins the payload's `cwd`, `~` is 
 
 1. **Any file named `CLAUDE.md`**, letter case folded.
 2. **The Professor source clone's `templates/**`**, and the same tree in each flight worktree under the clone's `.worktrees/{flight}/`. The clone is the one `pfm install` links global templates from, found the way pfm finds it: `paths.GlobalSourceRepo` (the recorded source-repo marker, else `$HOME/.professor`). `templates/themes/**` is themer's.
-3. **Inside a Claude config dir** — `~/.claude` and the chat's `CLAUDE_CONFIG_DIR`, each as written and physical — only `agents/`, `commands/`, `rules/` and `skills/`; `settings.json`, `user-info.md`, `projects/*/memory/**`, `plans/` and the rest stay writable. Another seat's config dir links its prompt directories into `~/.claude`, so its writes resolve into rule 3 or 2.
+3. **Inside a Claude config dir** — `~/.claude` and the chat's `CLAUDE_CONFIG_DIR`, each as written and physical — only `agents/`, `commands/`, `rules/`, `scripts/` and `skills/`; `settings.json`, `user-info.md`, `projects/*/memory/**`, `plans/` and the rest stay writable. Another seat's config dir links its prompt directories into `~/.claude`, so its writes resolve into rule 3 or 2.
 4. **Anywhere else, any path with a `.claude` element**: a project's `.claude/` and everything under it.
 
 A symlink such as `~/.claude/rules/x.md` resolves into the clone's `templates/global/rules/`, so it is protected by rule 3 as written and by rule 2 resolved.

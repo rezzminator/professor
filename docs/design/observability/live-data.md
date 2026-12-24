@@ -7,4 +7,5 @@ Binds every query, file read, output and reply of `/design:observability`. Raw d
 - A large or busy local store is read through one snapshot in `work/`, taken by the store's own command in one read transaction and one step (SQLite: `VACUUM INTO`, or a backup of all pages at once); a file copy can be corrupt.
 - What leaves a source, for an output or your context, is counts, or single rows masked inside the query: a length, a presence flag or a stand-in (`customer 3`) in place of anything that names a person, a customer or their words.
 - A source that could not be read stays on the map as failed, with its error.
+- The product is run and timed with the environment its real runs have, read from the service definition or the owner's shell and launcher, never assumed; a test copy changes only which stores and channels it points at: an unset variable can switch off the very source that is slow or broken.
 - A figure in the design carries the command that gave it and its span.

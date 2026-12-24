@@ -64,6 +64,7 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 		envFrom, envTo  string // "" when the former name carries no variables of its own
 		mergesOldFolder bool   // false for a former name whose folders the successor never takes over
 		blocked         bool   // a first install cannot install the successor: its submodule is not checked out
+		unread          bool   // a first install cannot read the retired lists
 	}{
 		{
 			name: "release", from: "forward-compaction", to: "handoff-compaction",
@@ -81,6 +82,7 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 		{
 			name: "thinking harder", from: "auto-effort", to: "thinking-harder",
 			envFrom: "AUTO_EFFORT_FLOOR", envTo: "THINKING_HARDER_FLOOR", mergesOldFolder: true,
+			unread: true,
 		},
 		{
 			name: "both ids configured", from: "auto-effort", to: "thinking-harder", ownConfig: newer,
@@ -147,6 +149,34 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 					t.Fatalf("retireClaudePlugins: %v\n%s", err, out.String())
 				}
 			}
+			if tc.unread {
+				lists, source := inst.options.retired, inst.options.SourceRepo
+				inst.options.retired, inst.options.SourceRepo = nil, writeMarketplaceClone(t, nil, nil)
+				inst.options.ClaudeSettings = map[string]any{"env": map[string]any{tc.envFrom: "1"}}
+				if err := inst.migrateRenamedPlugins(); err != nil {
+					t.Fatalf("install with the retired lists unread: %v\n%s", err, out.String())
+				}
+				if inst.retiredErr == nil {
+					t.Fatal("the retired lists were read, want them unreadable")
+				}
+				// The plugin stays under its old name, so its variables do too, in the file and in this install.
+				if got := readFixture(t, config); got != original {
+					t.Fatalf("%s = %s, want it as it was: %s", config, got, original)
+				}
+				if got := inst.options.ClaudePlugins; !slices.Equal(got, bareList(tc.from)) {
+					t.Fatalf("planned plugins = %v, want %v", got, bareList(tc.from))
+				}
+				if got := inst.options.ClaudeEnv; !maps.Equal(got, env) {
+					t.Fatalf("planned env = %v, want %v", got, env)
+				}
+				settingsEnv, _ := inst.options.ClaudeSettings["env"].(map[string]any)
+				if !maps.Equal(settingsEnv, map[string]any{tc.envFrom: "1"}) {
+					t.Fatalf("planned settings env = %v, want %s kept", settingsEnv, tc.envFrom)
+				}
+				inst.options.ClaudeSettings = nil
+				inst.options.retired, inst.options.SourceRepo = lists, source
+				inst.retiredRead, inst.retiredErr = false, nil
+			}
 			if tc.blocked {
 				ready := inst.options.SourceRepo
 				inst.options.SourceRepo = writeMarketplaceClone(t, []string{tc.to}, nil)
@@ -154,8 +184,10 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 				if err := inst.migrateRenamedPlugins(); err != nil {
 					t.Fatalf("blocked install: %v\n%s", err, out.String())
 				}
-				if err := inst.ensureClaudePlugins(context.Background()); err == nil {
-					t.Fatalf("ensureClaudePlugins = nil, want the successor's failure\n%s", out.String())
+				failure := "plugin " + tc.to + " is not installed with claude.pluginSource checkout"
+				err := inst.ensureClaudePlugins(context.Background())
+				if err == nil || !strings.Contains(err.Error(), failure) {
+					t.Fatalf("ensureClaudePlugins = %v, want %q\n%s", err, failure, out.String())
 				}
 				for _, step := range []func() error{inst.mergeRenamedStates, inst.retireClaudePlugins} {
 					if err := step(); err != nil {

@@ -41,8 +41,13 @@ type fakeRunner struct {
 	// host answers: inactive until enabled, then active.
 	statuslineState   string
 	statuslineEnabled bool
-	failSudo          bool
-	calls             []string
+	// statuslinePrintsLost is how many statusline `launchctl print` reads fail
+	// without an answer before launchctl answers again.
+	statuslinePrintsLost int
+	// failKickstart makes the statusline `launchctl kickstart` fail.
+	failKickstart bool
+	failSudo      bool
+	calls         []string
 }
 
 func (runner *fakeRunner) Run(_ context.Context, name string, args ...string) error {
@@ -50,6 +55,15 @@ func (runner *fakeRunner) Run(_ context.Context, name string, args ...string) er
 	runner.calls = append(runner.calls, call)
 	if runner.manager && call == "systemctl --user enable --now pfm-statusline.service" {
 		runner.statuslineEnabled = true
+	}
+	if runner.statuslinePrintsLost > 0 && name == "launchctl" && args[0] == "print" &&
+		strings.HasSuffix(call, "/"+statuslineLaunchdLabel) {
+		runner.statuslinePrintsLost--
+		return errors.New("launchctl: resource temporarily unavailable")
+	}
+	if runner.failKickstart && name == "launchctl" && args[0] == "kickstart" &&
+		strings.HasSuffix(call, "/"+statuslineLaunchdLabel) {
+		return errors.New("launchctl: kickstart refused")
 	}
 	if name == "sudo" && runner.failSudo {
 		return os.ErrPermission

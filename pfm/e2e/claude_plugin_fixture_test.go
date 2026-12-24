@@ -65,8 +65,12 @@ func TestClaudePluginInstallFixture(t *testing.T) {
 		(args[2] == "remove" || args[2] == "update") {
 		return
 	}
-	// An update of the fixture's one version moves no record.
+	// An update moves the record of a plugin of the local marketplace to its copy's version; a GitHub one has
+	// the fixture's one version.
 	if len(args) >= 3 && args[0] == "plugin" && args[1] == "update" {
+		if _, version := localPluginCopy(t, home, args[2]); version != "" {
+			updatePluginRecordVersion(t, filepath.Join(pluginsDir, "installed_plugins.json"), args[2], version)
+		}
 		return
 	}
 	if len(args) < 3 || args[0] != "plugin" || (args[1] != "install" && args[1] != "uninstall") {
@@ -113,6 +117,11 @@ func TestClaudePluginInstallFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !uninstall {
+		if local, _ := localPluginCopy(t, home, id); local != "" {
+			if err := os.CopyFS(installPath, os.DirFS(local)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := installGitHubPluginFiles(installPath, id); err != nil {
 			t.Fatal(err)
 		}
@@ -135,12 +144,58 @@ func TestClaudePluginInstallFixture(t *testing.T) {
 		delete(record.Plugins, id)
 	} else {
 		record.Plugins[id] = []map[string]string{{"installPath": installPath, "scope": scope}}
+		if _, version := localPluginCopy(t, home, id); version != "" {
+			record.Plugins[id][0]["version"] = version
+		}
 	}
 	updated, err = json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(recordPath, append(updated, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// localPluginCopy is plugin id's copy in the professor-dev marketplace pfm keeps
+// on a checkout host, and the version it names; both empty with no copy.
+func localPluginCopy(t *testing.T, home, id string) (dir, version string) {
+	t.Helper()
+	name, _, _ := strings.Cut(id, "@")
+	dir = filepath.Join(home, ".local", "share", "professor-dev", "plugins", name)
+	raw, err := os.ReadFile(filepath.Join(dir, ".claude-plugin", "plugin.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", ""
+	}
+	manifest := struct {
+		Version string `json:"version"`
+	}{}
+	if err := errors.Join(err, json.Unmarshal(raw, &manifest)); err != nil {
+		t.Fatal(err)
+	}
+	return dir, manifest.Version
+}
+
+func updatePluginRecordVersion(t *testing.T, record, id, version string) {
+	t.Helper()
+	raw, err := os.ReadFile(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := struct {
+		Plugins map[string][]map[string]string `json:"plugins"`
+	}{}
+	if err := json.Unmarshal(raw, &installed); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range installed.Plugins[id] {
+		entry["version"] = version
+	}
+	updated, err := json.Marshal(installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(record, append(updated, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

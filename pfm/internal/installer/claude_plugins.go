@@ -92,6 +92,8 @@ type ClaudePluginTarget struct {
 	Checkout    string
 	Fallback    string
 	Undecided   string
+	// Uninitialised: the Fallback is a submodule of the source clone that nobody initialised.
+	Uninitialised bool
 	// Own marks a bare name of ours.
 	Own bool
 	// MarketplaceName is the marketplace a full id names; empty for a bare name.
@@ -231,7 +233,8 @@ func (installer *engine) claudePluginBuild() (ClaudePluginBuild, error) {
 // every build then disables each enabled plugin id the retired lists name
 // (retired.Lists ClaudePlugins) once its successor is ensured; the professor marketplace's settings entry is
 // pointed at this pass's source first (ensureProfessorMarketplaceEntry). A bare name
-// whose checkout is undecided, or a listed one with no checkout on a checkout host, is a failure naming why, left as it is. A listed id pfm cannot install is a failure naming it; an id the
+// whose checkout is undecided, or a listed one with no checkout on a checkout host (a waiting successor, see
+// WaitingSuccessors, is a warning), is a failure naming why, left as it is. A listed id pfm cannot install is a failure naming it; an id the
 // list does not name is never read or written. An applied checkout-host install ends
 // by reading every listed plugin of ours back: one not installed from its
 // checkout copy and enabled is a failure (checkListedClaudePlugins).
@@ -264,7 +267,7 @@ func (installer *engine) ensureClaudePlugins(ctx context.Context) error {
 		run.retiredPlugins = lists.ClaudePlugins
 	}
 	installer.retiredPluginIDs = installer.retiredPluginsOnHost(run.retiredPlugins)
-	targets := ClaudePluginTargets(build)
+	targets := installer.withoutWaitingSuccessors(ClaudePluginTargets(build), build, run.retiredPlugins)
 	var err error
 	run.document, err = claudeplugin.ReadSettings(run.settingsPath)
 	if err != nil {

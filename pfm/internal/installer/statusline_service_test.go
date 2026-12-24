@@ -90,6 +90,24 @@ func TestStatuslineServiceLifecycle(t *testing.T) {
 			step("binary change", ModeApply, []string{enable, reloadUnits, restart}, kick)
 			step("unchanged after the change", ModeApply, []string{enable}, nil)
 
+			if !systemd {
+				// A print that got no answer says nothing about the daemon: it may run the old build.
+				writeFixture(t, binary, "build two and a half")
+				runner.statuslinePrintsLost = 2 // the preflight plan asks first, then the install
+				step("binary change, state unread", ModeApply, nil, kick)
+				step("unchanged after the unread state", ModeApply, nil, nil)
+
+				// A restart that failed records nothing: the next install restarts again.
+				writeFixture(t, binary, "build two and three quarters")
+				runner.failKickstart = true
+				if _, err := run(ModeApply); err == nil ||
+					!strings.Contains(err.Error(), "launchctl kickstart -k "+domain+"/"+label) {
+					t.Fatalf("install over a failing kickstart = %v", err)
+				}
+				runner.failKickstart = false
+				step("retry after the failed restart", ModeApply, nil, kick)
+			}
+
 			if systemd {
 				writeFixture(t, binary, "build three, longer still")
 				runner.manager = false
@@ -119,9 +137,26 @@ func TestStatuslineServiceLifecycle(t *testing.T) {
 			step("a definition written but never loaded", ModeApply, []string{enable, reloadUnits, restart}, load)
 
 			units := "pfm-name-sync.path pfm-name-sync.timer pfm-schedule.timer " + unit
-			step("uninstall", ModeUninstall,
-				[]string{"systemctl --user stop " + units, "systemctl --user disable " + units},
-				[]string{"launchctl bootout " + domain + "/" + label})
+			// A record that cannot be removed is reported once the service is gone.
+			if err := os.Remove(stamp); err != nil {
+				t.Fatal(err)
+			}
+			writeFixture(t, filepath.Join(stamp, "held"), "")
+			calls, err := run(ModeUninstall)
+			want := []string{"launchctl bootout " + domain + "/" + label}
+			if systemd {
+				want = []string{"systemctl --user stop " + units, "systemctl --user disable " + units}
+			}
+			if !slices.Equal(calls, want) {
+				t.Fatalf("uninstall over a stuck record calls = %q, want %q (%v)", calls, want, err)
+			}
+			if stuck := "remove " + stamp + ": directory not empty"; err == nil || err.Error() != stuck {
+				t.Fatalf("uninstall over a stuck record = %v, want %q", err, stuck)
+			}
+			if err := os.Remove(filepath.Join(stamp, "held")); err != nil {
+				t.Fatal(err)
+			}
+			step("uninstall again", ModeUninstall, nil, nil)
 			if _, err := os.Lstat(definition); !os.IsNotExist(err) {
 				t.Fatalf("uninstall left %s: %v", definition, err)
 			}

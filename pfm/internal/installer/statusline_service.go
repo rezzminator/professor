@@ -190,7 +190,8 @@ func (installer *engine) wireStatuslineLaunchAgent(ctx context.Context) error {
 	// An earlier install may have written this plist and failed to load it.
 	plistChanged = plistChanged || stamp.definitionStale
 	launchd := installer.launchd()
-	restart := stamp.stale && !plistChanged && launchd.Print(ctx, statuslineLaunchdLabel).OK()
+	// Only a job launchd does not hold starts on the new build below; one whose state got no answer counts as running.
+	restart := stamp.stale && !plistChanged && !launchd.Print(ctx, statuslineLaunchdLabel).Unknown()
 	if installer.apply {
 		if err := installer.reloadLaunchAgentWithLabel(ctx, path, statuslineLaunchdLabel, plistChanged); err != nil {
 			return err

@@ -84,6 +84,39 @@ func keptRetiredPlugins(
 	return kept
 }
 
+// WaitingSuccessors takes out of targets each plugin whose submodule nobody
+// initialised while the retired plugin it replaces is kept (kept): an update
+// brings the submodule and never initialises it, so on a checkout host this is a
+// warning naming the command, never the failure that rolls the update back.
+func WaitingSuccessors(
+	targets []ClaudePluginTarget, kept []KeptRetiredPlugin,
+) (rest, waiting []ClaudePluginTarget) {
+	for index := range targets {
+		target := targets[index]
+		if target.Uninitialised && slices.ContainsFunc(kept, func(plugin KeptRetiredPlugin) bool {
+			return plugin.Successor == target.Name
+		}) {
+			waiting = append(waiting, target)
+		} else {
+			rest = append(rest, target)
+		}
+	}
+	return rest, waiting
+}
+
+// withoutWaitingSuccessors is targets less the WaitingSuccessors, each named in a warning.
+func (installer *engine) withoutWaitingSuccessors(
+	targets []ClaudePluginTarget, build ClaudePluginBuild, successors map[string][]string,
+) []ClaudePluginTarget {
+	kept := KeptRetiredClaudePlugins(installer.options.Home, installer.claudePluginDirs(), successors, build)
+	rest, waiting := WaitingSuccessors(targets, kept)
+	for index := range waiting {
+		gap := ClaudePluginFallbackGap(waiting[index])
+		installer.warn("claude "+gap.Problem+" — "+gap.Fix+"; until then the plugin it replaces stays", nil)
+	}
+	return rest
+}
+
 // pluginRuns reports whether one of dirs has target enabled and installed. A
 // record that cannot be read proves nothing.
 func pluginRuns(dirs []string, target ClaudePluginTarget) bool {

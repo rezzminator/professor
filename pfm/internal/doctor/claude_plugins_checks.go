@@ -60,7 +60,8 @@ func printEngineSyncHookDoctor(stdout io.Writer, plugins []pfmconfig.ClaudePlugi
 // every plugin the source clone's marketplace lists that claude.plugins does
 // not, installed with no copy enabled; a marketplace list it cannot read is a
 // failure. On a checkout host each gap of a plugin of ours claude.plugins
-// lists is a failure, every other gap a warning; a
+// lists is a failure, every other gap a warning, the one of a successor waiting for its submodule
+// included (installer.WaitingSuccessors); a
 // bare name whose source clone or checkout cannot be read is one warning
 // naming the error, neither copy checked. A
 // listed id pfm cannot install is one line naming it, its reason and its repair,
@@ -91,10 +92,14 @@ func printClaudePluginsDoctor(
 	}
 	targets := tally.ignored.targets(installer.ClaudePluginTargets(build))
 	// An id install keeps gets no row telling the user to remove it.
-	retiredPlugins = installer.WithoutKeptRetired(
-		retiredPlugins, installer.KeptRetiredClaudePlugins(build.Home, dirs, retiredPlugins, build))
+	kept := installer.KeptRetiredClaudePlugins(build.Home, dirs, retiredPlugins, build)
+	retiredPlugins = installer.WithoutKeptRetired(retiredPlugins, kept)
+	targets, waiting := installer.WaitingSuccessors(targets, kept)
 	failing := listedPluginGaps(build.FromCheckout, targets)
 	var cannotInstall []installer.ClaudePluginGap
+	for index := range waiting {
+		cannotInstall = append(cannotInstall, installer.ClaudePluginFallbackGap(waiting[index]))
+	}
 	for index := range targets {
 		if targets[index].Fallback != "" {
 			cannotInstall = append(cannotInstall, installer.ClaudePluginFallbackGap(targets[index]))

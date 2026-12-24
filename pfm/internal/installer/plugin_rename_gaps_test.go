@@ -28,7 +28,7 @@ func TestPluginRenameGaps(t *testing.T) {
 			want: []ClaudePluginGap{
 				{
 					Problem: "forward-compaction was renamed handoff-compaction but its old checkout {home}/clone/plugins/forward-compaction is still in the clone",
-					Fix:     "run /pfm:update, which moves a clean retired checkout aside, or move it out of the clone by hand",
+					Fix:     "run pfm update: it moves the checkout out of the clone when it holds no change, unpushed commit or stash, and otherwise says why it stays",
 				},
 				{
 					Problem: "forward-compaction was renamed handoff-compaction but its state folder {home}/.local/state/forward-compaction remains",

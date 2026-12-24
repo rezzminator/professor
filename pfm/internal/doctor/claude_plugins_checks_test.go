@@ -529,7 +529,7 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 		"checkout unlisted plugin disabled", "checkout unlisted plugin enabled", "checkout unlisted plugin disabled, list unset",
 		"checkout cache behind", "checkout cache differs",
 		"checkout cache unreadable", "checkout cache unversioned", "checkout cache behind with its snapshot gone",
-		"checkout marketplace empty", "checkout successor blocked",
+		"checkout marketplace empty", "checkout successor blocked", "checkout successor waits for its submodule",
 	} {
 		t.Run(state, func(t *testing.T) {
 			home := t.TempDir()
@@ -686,6 +686,11 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if state == "checkout successor waits for its submodule" {
+				// The clone gained the successor's submodule and nobody initialised it: the retired id still runs.
+				enabled[retiredID], enabled[doctorPluginIDs[0]] = true, false
+				build.CheckoutRoot, build.SourceRepo = "", cloneWithUninitialised(t, home, root, names, names[0])
+			}
 			if unlisted {
 				enabled["callmeter@professor"] = state == "checkout unlisted plugin enabled"
 				ensured = append(slices.Clone(ensured), "callmeter@professor")
@@ -797,6 +802,12 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 					filepath.Join(root, names[0], "plugins", names[0], manifest)+
 					" (claude.pluginCheckoutRoot) — check the plugin out where named, or set "+
 					"claude.pluginCheckoutRoot, then run pfm install --yes\n", 2
+			case "checkout successor waits for its submodule":
+				want, warnings = "doctor: claude_plugins plugin "+names[0]+
+					" is not installed with claude.pluginSource checkout: submodule plugins/"+names[0]+
+					" is not initialised in "+build.SourceRepo+": run git submodule update --init plugins/"+names[0]+
+					" there — check the plugin out where named, or set claude.pluginCheckoutRoot, then run "+
+					"pfm install --yes\n", 1
 			case "checkout fallback":
 				want, failures = "", len(names)
 				for _, name := range names {

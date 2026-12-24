@@ -76,9 +76,13 @@ func configBackupDir(home string) string {
 // backed up first (migrateRenamedConfig), and this install plans those names
 // whatever the write did. The old state folders merge in mergeRenamedStates,
 // the plugin log folders in retirePluginLogDirs, where every retired plugin's
-// folders are judged.
+// folders are judged. With the retired lists unread nothing is renamed: the old
+// plugin stays enabled, and it reads its old variables only.
 func (installer *engine) migrateRenamedPlugins() error {
-	lists, _ := installer.retiredLists() // A failed read is deferred once by Run.
+	lists, err := installer.retiredLists()
+	if err != nil {
+		return nil //nolint:nilerr // A failed read is deferred once by Run.
+	}
 	renames := PluginRenameConfig(lists.ClaudePlugins)
 	options := &installer.options
 	options.ClaudePlugins = pfmconfig.RenamedClaudePlugins(options.ClaudePlugins, renames.Names)

@@ -83,6 +83,7 @@ func localClaudePluginTarget(target ClaudePluginTarget, build ClaudePluginBuild)
 		if build.CheckoutRoot == "" && uninitialisedSubmodule(build.SourceRepo, target.Name) {
 			target.Fallback = "submodule plugins/" + target.Name + " is not initialised in " + build.SourceRepo +
 				": run git submodule update --init plugins/" + target.Name + " there"
+			target.Uninitialised = true
 		}
 		return target
 	default:

@@ -91,6 +91,12 @@ func TestClaudeStoreEntries(t *testing.T) {
 		"engine-sync.json",
 		"workflows",
 		"rm-guard",
+		"policy-limits.json",
+		"policy-limits.signature.json",
+		"policy-limits.stamp.json",
+		"remote-settings.json",
+		"remote-settings.signature.json",
+		"remote-settings.synced-at",
 	}
 	if !reflect.DeepEqual(IgnoredEntries, ignored) {
 		t.Fatalf("ignored=%v", IgnoredEntries)
@@ -104,6 +110,11 @@ func TestClaudeStoreEntries(t *testing.T) {
 		{[]string{"cc-plugin-buddy", "cc-plugin-easel"}, "account"},
 		{[]string{"cc-plugin", "scratchpad", "future-entry"}, "unclassified"},
 		{ignored, "ignored"},
+		{[]string{"example-mcp.log", "two-part_name.v2-mcp.log"}, "ignored"},
+		{[]string{
+			"-mcp.log", "mcp.log", "examplemcp.log", "example.log", "example-mcp.log.1", "example-mcp.logs",
+			"policy-limits.stamp", "remote-settings.other.json",
+		}, "unclassified"},
 	} {
 		for _, name := range test.names {
 			t.Run(name, func(t *testing.T) {

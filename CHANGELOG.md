@@ -16,6 +16,7 @@ Each `releases/vX.Y.Z.md` is written for the adopter updating onto it. Its secti
 
 ## Releases
 
+- [v0.104.0](releases/v0.104.0.md) — Every plugin pfm manages updates and hot-swaps at install, compaction no longer repeats itself, one background service feeds every status line on Linux and macOS, and OpenCode tabs in Herdr follow their chat's name
 - [v0.103.0](releases/v0.103.0.md) — chats on linked machines, a crosschat router switch, and nine plugin releases
 - [v0.102.0](releases/v0.102.0.md) — doctor agent-tool rows and fleet fixes
 - [v0.101.0](releases/v0.101.0.md) — handoff-compaction rename with a smooth migration, Herdr per-session themes, effort grants for every sub-agent, new default plugins reach explicit lists, push-time author check

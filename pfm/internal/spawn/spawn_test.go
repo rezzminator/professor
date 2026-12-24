@@ -39,6 +39,8 @@ type fakeCodex struct {
 	startupModals   int
 	stuckModal      bool
 	trustModal      bool
+	held            string
+	clearsOn        string // the one key that clears held; it swallows the rest
 	dead            bool
 	modalAfterReads int
 	reads           int
@@ -117,6 +119,9 @@ func (fake *fakeCodex) CaptureScreen(_ context.Context, _ pfmcall.Target) (strin
 	if fake.trustModal {
 		return "Do you trust the contents of this directory?\n" +
 			"› 1. Yes, continue\n  2. No, quit\n\n  Press enter to continue\n", nil
+	}
+	if fake.held != "" {
+		return fake.held, nil
 	}
 	// modalAfterReads reproduces the exact live failure: Codex paints its
 	// composer first and raises its startup modal a beat LATER, so the
@@ -209,6 +214,12 @@ func (fake *fakeCodex) SendKey(_ context.Context, _ pfmcall.Target, key string) 
 		}
 		return nil
 	}
+	if fake.held != "" {
+		if key == fake.clearsOn {
+			fake.held = ""
+		}
+		return nil
+	}
 	switch key {
 	case "Enter":
 		if fake.stage == "composer" && fake.typedBurst {
@@ -262,21 +273,6 @@ func (fake *fakeCodex) SendKey(_ context.Context, _ pfmcall.Target, key string) 
 		fake.stage = "composer"
 	}
 	return nil
-}
-
-func TestCodexTrustDialogUsesAffirmativeEnter(t *testing.T) {
-	fake := newFakeCodex()
-	fake.trustModal = true
-	result, err := Run(context.Background(), fake, codexRequest())
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-	if !result.Named || !result.Prompted || fake.dead {
-		t.Fatalf("trust launch result=%#v dead=%v keys=%v", result, fake.dead, fake.keys)
-	}
-	if len(fake.keys) == 0 || fake.keys[0] != "key:Enter" {
-		t.Fatalf("trust dialog keys=%v, want affirmative Enter first", fake.keys)
-	}
 }
 
 // collapseClears folds a run of BSpace presses into one "clear" token: the

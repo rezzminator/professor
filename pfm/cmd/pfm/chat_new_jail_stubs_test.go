@@ -83,6 +83,16 @@ printf '%s\n' "$*" > "${CX_STUB_ARGV:-/dev/null}"
 stty -icanon -echo -ixon min 1 time 0 2>/dev/null
 ` + stubRecorder + `
 codex_live
+# CX_STUB_HOLD names a file holding a dialog only the person may answer: the
+# stub draws it and logs every key to CX_STUB_KEYS; a Z the test types is the
+# sentinel that proves every key before it was read.
+if [ -n "$CX_STUB_HOLD" ]; then
+  printf '\033[2J\033[H'; cat "$CX_STUB_HOLD"
+  while IFS= read -r -d '' -n1 ch; do
+    if [ "$ch" = Z ]; then : > "$CX_STUB_KEYS.sentinel"; else printf 'key\n' >> "$CX_STUB_KEYS"; fi
+  done
+  exit 0
+fi
 stage=composer; buf=""; name=""
 status='  019f · ~/work · Full Access · Context 0% used · 0 in · 0 out
 '

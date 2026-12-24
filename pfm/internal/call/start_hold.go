@@ -40,6 +40,11 @@ var startHolds = map[pfmengine.ID][]struct {
 	},
 }
 
+// CodexSignInShown reports whether Codex's sign-in screen is what the screen shows.
+func CodexSignInShown(screen string) bool {
+	return strings.Contains(screen, codexSignIn) && !ComposerRowShown(screen)
+}
+
 // StartHoldShown reads the dialog holding a fresh Codex or OpenCode chat off its visible screen
 // (Engine.CaptureScreen's, OpenCode's box projected): only an open dialog counts, never its words above
 // a composer. One it cannot name is still a hold, a Codex one quoted and only when a dialog's key hint
@@ -48,7 +53,7 @@ func StartHoldShown(engine pfmengine.ID, screen string) (StartHold, bool) {
 	quoted := ""
 	switch engine {
 	case pfmengine.Codex:
-		if strings.Contains(screen, codexSignIn) && !ComposerRowShown(screen) {
+		if CodexSignInShown(screen) {
 			return StartHold{"Codex's sign-in screen", "sign in there"}, true
 		}
 		if quoted = SelectorLine(screen); quoted == "" {

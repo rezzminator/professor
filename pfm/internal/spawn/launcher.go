@@ -61,6 +61,7 @@ func RenameCodex(
 	if err := naming.ValidateLabel(name); err != nil {
 		return "", err
 	}
+	door = guardStartKeys(door, pfmengine.Codex)
 	named, warning, blocked := nameCodexThread(ctx, door, target, name, timings, trace, codexRenameProof())
 	if blocked && warning == "" {
 		warning = "composer unavailable; thread was not renamed"

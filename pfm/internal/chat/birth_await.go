@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
@@ -17,12 +18,48 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
 // startScreenLines is how many of a starting chat's last written lines a timed-out await quotes.
 const startScreenLines = 12
+
+// StartHoldReport is the one wording of a held start: the live chat, the dialog and how to answer it.
+func StartHoldReport(chat headless.Chat, socket string, hold pfmcall.StartHold) string {
+	return fmt.Sprintf(
+		"%s is alive in pane %s (%s), held at %s; open it with `pfm chat open %s` and %s; pfm left it unanswered",
+		chat.Name, PaneTarget(chat), socket, hold.Dialog, cmdparse.Quote(chat.Handle()), hold.Cure,
+	)
+}
+
+// RetryLaunchPrompt retries a launch prompt sitting typed-but-unsent (pfmcall.RescueLaunchPrompt) and
+// reports what it did, not whether the model answered: the caller re-proves that against the engine's own
+// transcript. A held start is an error wrapping headless.ErrStartHeld; a chat it cannot find gets no key.
+func RetryLaunchPrompt(
+	ctx context.Context,
+	handle string,
+	runtime *pfmconfig.Runtime,
+	clk clock.Clock,
+	settle time.Duration,
+) (pfmcall.RescueOutcome, error) {
+	chat, found, err := Resolve(ctx, handle, io.Discard, runtime)
+	if err != nil || !found || !chat.Live {
+		return pfmcall.RescueNotSent, err
+	}
+	socketPath, err := paths.SocketPath(chat.Socket)
+	if err != nil {
+		return pfmcall.RescueNotSent, err
+	}
+	outcome, hold, err := pfmcall.RescueLaunchPrompt(
+		ctx, pfmcall.TmuxCaller{}, chat.Engine, socketPath, PaneTarget(chat), clk, settle,
+	)
+	if outcome == pfmcall.RescueStartHeld {
+		return outcome, fmt.Errorf("%w: %s", headless.ErrStartHeld, StartHoldReport(chat, socketPath, hold))
+	}
+	return outcome, err
+}
 
 // LookAtStart reads a starting chat for headless.Await: its state as `pfm chat status` tells it, its screen,
 // and the dialog holding a Codex or OpenCode start (Claude's folder trust is CheckAwait's). It only
@@ -40,10 +77,7 @@ func LookAtStart(runtime *pfmconfig.Runtime) func(context.Context, headless.Chat
 			look.State = strings.TrimSpace(status.State + " " + status.StateSource)
 		}
 		if hold, held := pfmcall.StartHoldShown(chat.Engine, screen); held {
-			look.Hold = fmt.Sprintf(
-				"%s is alive in pane %s (%s), held at %s; open it with `pfm chat open %s` and %s; pfm pressed nothing",
-				chat.Name, PaneTarget(chat), socket, hold.Dialog, cmdparse.Quote(chat.Handle()), hold.Cure,
-			)
+			look.Hold = StartHoldReport(chat, socket, hold)
 		}
 		return look, nil
 	}

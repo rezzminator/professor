@@ -49,7 +49,7 @@ func TestNativeBirthAwaitNamesWhatHoldsTheStart(t *testing.T) {
 			`INSERT INTO part VALUES('p1','m1','ses_new',1,1,'{"type":"text","text":"hello"}');`
 		held     = "pfm chat new: native await: the chat cannot start: INTEGRATION is alive in pane w6:p9 ({socket}), held at "
 		open     = "; open it with `pfm chat open 'seat:{seat}'` and "
-		untyped  = "; pfm pressed nothing"
+		untyped  = "; pfm left it unanswered"
 		timedOut = "pfm chat new: native await: the chat did not answer in time: "
 	)
 	signIn, err := os.ReadFile("testdata/codex-sign-in.txt")

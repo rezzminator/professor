@@ -19,38 +19,73 @@ var openCodeHerdrPlugin string
 //go:embed opencode_engine_guard_plugin.js
 var openCodeEngineGuardPlugin string
 
+//go:embed opencode_plugin_log_dir_plugin.js
+var openCodePluginLogDirPlugin string
+
 // herdrPluginBinaryToken is the placeholder an embedded plugin holds where
 // the staged copy carries the pfm binary's absolute path.
 const herdrPluginBinaryToken = `"__PFM_BINARY__"`
+
+// openCodePluginTemplate is an embedded plugin and the one absolute path, what
+// it names and the placeholder it replaces, its staged copy carries.
+type openCodePluginTemplate struct {
+	label, body, pathName, token string
+}
+
+var (
+	herdrPluginTemplate = openCodePluginTemplate{
+		"OpenCode Herdr plugin", openCodeHerdrPlugin, "pfm binary", herdrPluginBinaryToken,
+	}
+	engineGuardPluginTemplate = openCodePluginTemplate{
+		"OpenCode engine-guard plugin", openCodeEngineGuardPlugin, "pfm binary", herdrPluginBinaryToken,
+	}
+	pluginLogDirPluginTemplate = openCodePluginTemplate{
+		"OpenCode plugin-log-dir plugin", openCodePluginLogDirPlugin, "plugin log folder", `"__PLUGIN_LOG_DIR__"`,
+	}
+)
 
 // StageOpenCodeHerdrPlugin atomically replaces an absent or stale Herdr
 // reporter plugin with the embedded one, carrying pfmBinary — the absolute
 // path the plugin spawns for every report, never a bare PATH name.
 func StageOpenCodeHerdrPlugin(path, pfmBinary string) error {
-	return stageOpenCodePlugin("OpenCode Herdr plugin", openCodeHerdrPlugin, path, pfmBinary)
+	return herdrPluginTemplate.stage(path, pfmBinary)
 }
 
 // OpenCodeHerdrPluginBody is the Herdr reporter plugin as staged with
 // pfmBinary, for a caller judging whether a staged copy is current.
 func OpenCodeHerdrPluginBody(pfmBinary string) (string, error) {
-	return openCodePluginBody("OpenCode Herdr plugin", openCodeHerdrPlugin, pfmBinary)
+	return herdrPluginTemplate.render(pfmBinary)
 }
 
 // StageOpenCodeEngineGuardPlugin atomically replaces an absent or stale
 // engine-guard plugin with the embedded one, carrying pfmBinary, the guard
 // it runs before every OpenCode write tool.
 func StageOpenCodeEngineGuardPlugin(path, pfmBinary string) error {
-	return stageOpenCodePlugin("OpenCode engine-guard plugin", openCodeEngineGuardPlugin, path, pfmBinary)
+	return engineGuardPluginTemplate.stage(path, pfmBinary)
 }
 
 // OpenCodeEngineGuardPluginBody is the engine-guard plugin as staged with
 // pfmBinary, for a caller judging whether a staged copy is current.
 func OpenCodeEngineGuardPluginBody(pfmBinary string) (string, error) {
-	return openCodePluginBody("OpenCode engine-guard plugin", openCodeEngineGuardPlugin, pfmBinary)
+	return engineGuardPluginTemplate.render(pfmBinary)
 }
 
-func stageOpenCodePlugin(label, template, path, pfmBinary string) error {
-	body, err := openCodePluginBody(label, template, pfmBinary)
+// StageOpenCodePluginLogDirPlugin atomically replaces an absent or stale
+// plugin-log-dir plugin with the embedded one, carrying logDir, the
+// PLUGIN_LOG_DIR it gives an OpenCode chat started without one.
+func StageOpenCodePluginLogDirPlugin(path, logDir string) error {
+	return pluginLogDirPluginTemplate.stage(path, logDir)
+}
+
+// OpenCodePluginLogDirPluginBody is the plugin-log-dir plugin as staged with
+// logDir, for a caller judging whether a staged copy is current.
+func OpenCodePluginLogDirPluginBody(logDir string) (string, error) {
+	return pluginLogDirPluginTemplate.render(logDir)
+}
+
+func (template openCodePluginTemplate) stage(path, carried string) error {
+	label := template.label
+	body, err := template.render(carried)
 	if err != nil {
 		obs.Logger(context.Background()).Error(label, "path", path, obs.FieldErr, err)
 		return err
@@ -72,16 +107,16 @@ func stageOpenCodePlugin(label, template, path, pfmBinary string) error {
 	return nil
 }
 
-func openCodePluginBody(label, template, pfmBinary string) (string, error) {
-	if !strings.HasPrefix(pfmBinary, "/") {
-		return "", fmt.Errorf("%s needs an absolute pfm binary path, got %q", label, pfmBinary)
+func (template openCodePluginTemplate) render(carried string) (string, error) {
+	if !strings.HasPrefix(carried, "/") {
+		return "", fmt.Errorf("%s needs an absolute %s path, got %q", template.label, template.pathName, carried)
 	}
-	encoded, err := json.Marshal(pfmBinary)
+	encoded, err := json.Marshal(carried)
 	if err != nil {
-		return "", fmt.Errorf("encode pfm binary path %q: %w", pfmBinary, err)
+		return "", fmt.Errorf("encode %s path %q: %w", template.pathName, carried, err)
 	}
-	if strings.Count(template, herdrPluginBinaryToken) != 1 {
-		return "", fmt.Errorf("embedded %s lacks its %s placeholder", label, herdrPluginBinaryToken)
+	if strings.Count(template.body, template.token) != 1 {
+		return "", fmt.Errorf("embedded %s lacks its %s placeholder", template.label, template.token)
 	}
-	return strings.Replace(template, herdrPluginBinaryToken, string(encoded), 1), nil
+	return strings.Replace(template.body, template.token, string(encoded), 1), nil
 }

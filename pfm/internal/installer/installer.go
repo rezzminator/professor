@@ -83,6 +83,9 @@ type engine struct {
 	// engineSyncAbsent is set when an uninstall found no engine-sync binary:
 	// the global file then stays with the Codex roles, holding their targets.
 	engineSyncAbsent bool
+	// plannedPluginLogDir is the PLUGIN_LOG_DIR a dry run's claude.env step
+	// would set, "" when it sets none; the OpenCode plugin step lists by it.
+	plannedPluginLogDir string
 	// engineSyncDeadline is the test seam of the deadline of `engine-sync
 	// global`; zero is engineSyncGlobalTimeout.
 	engineSyncDeadline time.Duration

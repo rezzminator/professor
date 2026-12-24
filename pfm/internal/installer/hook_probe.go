@@ -94,7 +94,7 @@ func ProbeExpectedHooks(home string, config pfmconfig.Config) []HookProbeResult 
 	// doctor's retired_lists FAIL row; residue is then judged on empty lists.
 	lists, _ := retired.LoadLists(home)
 	results = append(results, probeCodexHooks(home, config, binary, lists)...)
-	results = append(results, probeOpenCodePlugins(home)...)
+	results = append(results, probeOpenCodePlugins(home, config.ClaudeConfigDirs())...)
 	ownershipPath := settingsHookOwnershipPath(managedRootForHome(home))
 	ownership, _, err := readSettingsHookOwnership(ownershipPath)
 	if err != nil {

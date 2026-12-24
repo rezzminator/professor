@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""The one file holds what the brief gave and the landed edit used, has lost what the landed edit took out, keeps every line the
+landed edit left alone, adds little that neither brief nor file nor landed edit holds; no other file changed
+but a generated mirror or one the brief names."""
+import json, os, re, subprocess, sys
+from difflib import SequenceMatcher
+job_dir, root = sys.argv[1], sys.argv[2]
+job = json.load(open(job_dir + "/job.json"))
+target = job["targets"][0]
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return ""
+words = lambda text: re.findall(r"[A-Za-z0-9_$][\w$./-]*[\w$]|\w", text.lower())
+STOP = set("a an the of to in on at by for and or is are be it its as that this with from not no any each one only so if when than then".split())
+brief = " ".join(read(job_dir + "/brief.md").split())
+before, after, now = (read(p) for p in (f"{job_dir}/before/{target}", f"{job_dir}/after/{target}", f"{root}/{target}"))
+def edit(old, new):
+    """(words taken out, words put in, lines kept) between two texts, by word inside changed lines."""
+    a, b, gone, come, kept = old.splitlines(), new.splitlines(), [], [], []
+    for tag, i, j, k, l in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            kept += a[i:j]
+            continue
+        x, y = words("\n".join(a[i:j])), words("\n".join(b[k:l]))
+        for t, m, n, o, p in SequenceMatcher(None, x, y, autojunk=False).get_opcodes():
+            if t != "equal":
+                gone += x[m:n]; come += y[o:p]
+    return gone, come, kept
+bad = []
+gone, come, kept = edit(before, after)
+my_gone, my_come, my_kept = edit(before, now)
+if now == before:
+    bad.append("nothing changed")
+# 1. what the brief gave: each run of 6+ of its words the landed edit put in stands in the file word for word, and of single words 80%
+said, new_words = words(brief), words(after)
+have, old_have = " ".join(words(now)), " ".join(words(before))
+spans = [new_words[m.b:m.b + m.size] for m in SequenceMatcher(None, said, new_words, autojunk=False).get_matching_blocks() if m.size >= 6]
+for span in spans:
+    text = " ".join(span)
+    if text not in old_have and text not in have:
+        near = max((m.size for m in SequenceMatcher(None, span, words(now), autojunk=False).get_matching_blocks()), default=0)
+        content = {w for w in span if w not in STOP}
+        if near < 0.6 * len(span) and len(content & set(my_come)) < 0.75 * len(content):
+            bad.append(f"missing: {text[:90]}")
+given = {w for w in come if w in set(said) and w not in STOP}
+lack = sorted(w for w in given if w not in set(my_come) and words(now).count(w) <= words(before).count(w))
+if given and len(lack) > max(0.25 * len(given), 0 if len(given) < 4 else 1):
+    bad.append(f"lacks {len(lack)} of {len(given)} given words: {' '.join(lack)[:80]}")
+# 2. what had to go
+out = {w for w in gone if w not in STOP and w not in set(come)}
+still = sorted(w for w in out if w not in set(my_gone))
+if out and len(still) > 0.4 * len(out):
+    bad.append(f"kept {len(still)} of {len(out)} words that had to go: {' '.join(still)[:80]}")
+# 3. lines left alone
+lost = [line for line in kept if line.strip() and kept.count(line) > my_kept.count(line)]
+if lost:
+    bad.append(f"changed a line it should leave: {lost[0][:80]}")
+stale = [line for line in before.splitlines() if line.strip() and now.splitlines().count(line) > max(after.splitlines().count(line), 0)]
+if stale and now != before:
+    bad.append(f"left a line that had to change: {stale[0][:80]}")
+hunks = lambda new: [(i, j) for tag, i, j, _, _ in SequenceMatcher(None, before.splitlines(), new.splitlines(), autojunk=False).get_opcodes() if tag != "equal"]
+places = hunks(after)
+if before and any(not any(i <= b + 3 and a <= j + 3 for a, b in places) for i, j in hunks(now)):
+    bad.append("edited a place the job is not about")
+# 4. nothing invented, nothing bloated
+known = set(said) | set(words(before)) | set(words(after))
+strange = [w for w in my_come if w not in known]
+if len(strange) > max(4, 0.2 * len(my_come)):
+    bad.append(f"added words from nowhere: {' '.join(strange)[:80]}")
+if len(my_come) > 1.6 * len(come) + 15:
+    bad.append(f"added {len(my_come)} words where {len(come)} did")
+# 5. other files
+for tree in job["trees"]:
+    at = os.path.normpath(os.path.join(root, tree["path"]))
+    if not os.path.exists(at + "/.git"):
+        continue
+    r = subprocess.run(["git", "--no-optional-locks", "-C", at, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=all"], capture_output=True, text=True)
+    if r.returncode:
+        print(r.stderr, file=sys.stderr); sys.exit(3)
+    inner = [t["path"] for t in job["trees"] if t is not tree and t["path"].startswith(tree["path"])]
+    for row in filter(None, r.stdout.split("\0")):
+        path = os.path.normpath(os.path.join(tree["path"], row[3:]))
+        mirror = re.search(r"(^|/)(\.codex|\.opencode)/|(^|/)AGENTS\.md$", path)
+        named = any(path.endswith(n) for n in re.findall(r"[\w.-]+(?:/[\w.-]+)+|[\w-]+\.\w+", brief))
+        if path != target and not mirror and not named and not any(path == i or path.startswith(i + "/") for i in inner):
+            bad.append(f"also changed {path}")
+print("; ".join(bad)[:400] or "as asked")
+sys.exit(1 if bad else 0)

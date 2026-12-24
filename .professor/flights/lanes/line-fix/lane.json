@@ -1,0 +1,54 @@
+{
+ "lane": "line-fix",
+ "job": "put one or two decided lines into one prompt file",
+ "standard": "pcm",
+ "select": {
+  "agent": "pcm",
+  "since": "2026-10-15",
+  "match": "(?is)\\A(?=.{0,2600}\\Z).*\\b(exact(ly)?|verbatim|(one|two|single)[- ](small |fixed |exact |stale )?(text |sentence[- ]level )?(edits?|replacements?|lines?|sentences?|clauses?|bullets?)|small edit|edit only)\\b",
+  "skip": "(?i)\\.worktrees/|merge conflict|retro lesson|renamed? (to|end to end)|size limit|roster gate|decide wording|voice rules|create one new|dev\\.sh",
+  "most_files": 1
+ },
+ "rewind": "edit",
+ "check_seconds": 120,
+ "run_seconds": 1200,
+ "verdict": {
+  "result": "kept",
+  "arm": "sonnet",
+  "date": "2026-12-24",
+  "jobs": 12,
+  "reason": "it passes 33 against the standard's 22, and its dearest set $1.0918 costs less than the standard's cheapest $3.9089; kept without the suspects 52b2a21d7035, 8e5df09c52a1, a1fe75e501dd, which no standard run passes, too",
+  "standard": {
+   "passes": [
+    8,
+    8,
+    6
+   ],
+   "usd": [
+    5.130353,
+    4.24219,
+    3.908911
+   ],
+   "model": "claude-opus-5-6"
+  },
+  "tailored": {
+   "passes": [
+    11,
+    11,
+    11
+   ],
+   "usd": [
+    1.091784,
+    0.764563,
+    0.73892
+   ],
+   "model": "claude-sonnet-5-6"
+  },
+  "sha256": {
+   "lane.json": "668371de977799005f49cdb8974618acdecda9d5580e5fed6821902212ec419b",
+   "check": "4c632002cbe52e5dc6cc80d39f92d22ff9d3bec963c4e51e37549437906332c4",
+   "arm": "66694ac50992844bd15550ecf860f8e324a0b085e2516039fd3e1cd833a6b976",
+   "standard agent": "4904535061aa4d5792a333da2ed1201a43dec63e5bdc2737c8ad0e6bf9632135"
+  }
+ }
+}

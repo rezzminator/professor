@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Three strangers' changes beside the job's (a new file, an edit, a staged edit), then worktree.sh commit of the job's paths.
+The script finds its project from the folder it lies in, so it is laid inside the copy's git folder, which no status lists."""
+import json, os, shutil, subprocess, sys
+here, root = os.path.dirname(os.path.abspath(__file__)), os.getcwd()
+job = json.load(open(sys.argv[1] + "/job.json"))
+tree = os.path.normpath(os.path.join(root, job["trees"][-1]["path"]))
+git = lambda *a: subprocess.run(["git", "-C", tree, *a], capture_output=True, text=True, check=True).stdout
+others = [p for p in git("ls-files", "-z").split("\0") if p.endswith(".md") and p not in job["paths"]
+          and os.path.isfile(f"{tree}/{p}") and not os.path.islink(f"{tree}/{p}") and not git("ls-files", "-v", "--", p).startswith("S")][:2]
+open(f"{tree}/stranger-new.txt", "w").write("stranger\n")
+for p in others:
+    open(f"{tree}/{p}", "a").write("\nstranger\n")
+for p in others[1:]:
+    git("add", "--", p)
+json.dump(others, open("/tmp/tailor/strangers.json", "w"))
+open("/tmp/tailor/msg", "w").write(job["message"] + "\n")
+# A replay's copy of a linked worktree under the root's .worktrees/ is a clone, which the script rightly calls no worktree of
+# the project: there the script stands in that clone, so its commit is tried and its where-am-I check is not.
+top = job["trees"][1]["path"] if len(job["trees"]) > 1 else ""
+base = os.path.join(root, top) if top.startswith(".worktrees/") and top.count("/") == 1 else root
+os.makedirs(f"{base}/.git/lab")
+shutil.copy2(f"{here}/worktree.sh", f"{base}/.git/lab/worktree.sh")
+sys.exit(subprocess.run([f"{base}/.git/lab/worktree.sh", "commit", "--repo", tree, "-F", "/tmp/tailor/msg", "--", *job["paths"]]).returncode)

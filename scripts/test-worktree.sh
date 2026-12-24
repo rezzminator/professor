@@ -440,16 +440,101 @@ invoke land ghost-land -m 'ghost'
 if [[ "$rc" -ne 0 && "$out" == "Error: could not tell whether vendor at ${ahead:0:12} is behind its pin ${ghost:0:12} on pipeline/ghost-land (object missing?); nothing landed" && "$(sgit "$repo" rev-parse main)" == "$base" && "$(sgit "$w" rev-parse HEAD)" == "$tip" ]]; then
   ok 'land: -m with a pin the submodule cannot resolve refuses, an ancestry check that cannot run never passing'
 else bad 'land: -m with a pin the submodule cannot resolve refuses, an ancestry check that cannot run never passing' "rc=$rc; out=$out"; fi
+# commit: exactly the files named, in the checkout the script runs from, a worktree or a submodule of either.
+ENV_FILES=.env.test submodule_repo
+printf 'PORT=1\n' > "$repo/.env.test" && mkdir "$repo/dir" && printf 'x\n' > "$repo/dir/kept.txt" && printf 'x\n' > "$repo/gone.txt" && printf 'x\n' > "$repo/theirs.txt" || exit 2
+fgit "$repo" add -A && fgit "$repo" commit -q -m 'commit fixture' || exit 2
+invoke create verb
+w="$repo/.worktrees/verb"
+[[ "$rc" -eq 0 && "$(cat "$w/.env.test")" == PORT=12345 && -f "$w/.env.ports" ]] || { echo "test-worktree: setup failure: create verb: $out" >&2; exit 2; }
+# snapshot <checkout>: its commit, index and status; an intent-to-add entry left behind shows in it.
+snapshot() { fgit "$1" rev-parse HEAD; fgit "$1" ls-files -s; fgit "$1" status --porcelain --untracked-files=all; }
+# refuses <label> <checkout> <error text> <commit arguments>...: one line, after what `above` says git, a hook
+# or cat printed first; nothing committed, the index as before.
+refuses() {
+  local label="commit: refuses $1" at="$2" want="${above:-}Error: $3; nothing committed" was; shift 3
+  was="$(snapshot "$at" 2>&1)"
+  invoke commit "$@"
+  if [[ "$rc" -ne 0 && "$out" == "$want" && "$(snapshot "$at" 2>&1)" == "$was" ]]; then ok "$label"
+  else bad "$label" "rc=$rc; out=$out" "want=$want"; fi
+}
+# commits <label> <checkout> <branch> <name-status lines, comma-joined> <commit arguments>...: one commit on top.
+commits() {
+  local label="commit: $1" at="$2" branch="$3" want="$4" was held; shift 4
+  was="$(fgit "$at" rev-parse HEAD)"
+  invoke commit "$@"
+  held="$(fgit "$at" show --format= --name-status --no-renames HEAD | tr '\t\n' ' ,')"
+  if [[ "$rc" -eq 0 && "$out" == "Committed: $(fgit "$at" rev-parse --short=12 HEAD) $(fgit "$at" log -1 --format=%s) on $branch"* && "$(fgit "$at" rev-parse HEAD^)" == "$was" && "$held" == "$want" ]]; then ok "$label"
+  else bad "$label" "rc=$rc; out=$out; held=$held"; fi
+}
+printf 'staged\n' > "$repo/theirs.txt" && fgit "$repo" add theirs.txt && printf 'later\n' > "$repo/theirs.txt" && printf 'mine\n' > "$repo/base.txt" && printf 'mine\n' > "$repo/dir/a b.txt" && rm "$repo/gone.txt" && printf 'PORT=2\n' > "$repo/.env.test" || exit 2
+staged="$(fgit "$repo" diff --cached)"
+printf 'from a file\n\n# kept\n' > "$T/msg" || exit 2
+commits "-F, a new, a modified and a deleted file and the checkout's own env file, on main" "$repo" main 'M .env.test,M base.txt,A dir/a b.txt,D gone.txt,' -F "$T/msg" -- base.txt 'dir/a b.txt' gone.txt .env.test ./base.txt
+if [[ "$(fgit "$repo" log -1 --format=%B)" == "$(cat "$T/msg")" && "$(fgit "$repo" diff --cached)" == "$staged" && "$(cat "$repo/theirs.txt")" == later ]]; then
+  ok "commit: the message stays as written, another chat's staged and unstaged work as it was"
+else bad "commit: the message stays as written, another chat's staged and unstaged work as it was" "$(fgit "$repo" status --porcelain)"; fi
+
+# Every refusal below names a changed file, so only the fault under test stops it.
+for at in "$repo" "$w"; do printf 'next\n' > "$at/base.txt" && printf 'n\n' > "$at/fresh.txt" || exit 2; done
+refuses 'no path' "$repo" 'no path named after --' -m m --
+refuses 'paths without --' "$repo" 'unknown commit option: base.txt (paths follow --)' -m m base.txt
+refuses 'an option without its value' "$repo" '-m needs a value' -m -- base.txt
+refuses 'two messages' "$repo" 'one message only, -m or -F' -m m -F "$T/msg" -- base.txt
+above="$(cat -- "$T/no-msg" 2>&1)"$'\n' refuses 'an unreadable message file' "$repo" "could not read the message file $T/no-msg" -F "$T/no-msg" -- base.txt
+refuses 'an empty message' "$repo" 'empty message' -m $' \n' -- base.txt
+refuses 'an attribution line' "$repo" 'the message carries a Co-Authored-By line' -m $'m\n\nco-authored-by: A <a@example.invalid>' -- base.txt
+refuses 'a session URL' "$repo" 'the message carries a session URL' -m $'m\n\nhttps://claude.ai/code/session_0abc' -- base.txt
+refuses 'a directory that is no checkout' "$repo" "$repo/dir is not the top of a checkout" --repo "$repo/dir" -m m -- kept.txt
+refuses 'a checkout of another repository' "$T/sub $seq" "$T/sub $seq is neither the checkout this script runs from, a worktree under its .worktrees/ nor a submodule inside one" --repo "$T/sub $seq" -m m -- lib.txt
+refuses 'the whole checkout' "$repo" "path '.' names the whole checkout; name each file" -m m -- base.txt .
+refuses 'a path outside the checkout' "$repo" "path '../msg' lies outside $repo" -m m -- base.txt ../msg
+refuses 'a directory' "$repo" 'dir is a directory; name each file' -m m -- base.txt dir/
+refuses 'a glob, a path with no change' "$repo" '*.txt has no change to commit (unchanged, missing or ignored; a path is literal, never a glob)' -m m -- base.txt '*.txt'
+for f in .env.test .env.ports; do
+  refuses "$f, provisioned into a worktree" "$w" "$f is an env file this script provisions into a worktree, never committed from one" --repo "$w" -m m -- base.txt "$f"
+done
+refuses 'a file of a submodule named from its superproject' "$w" "vendor/lib.txt lies in another checkout ($w/vendor); name it with --repo" --repo "$w" -m m -- vendor/lib.txt
+refuses 'a detached HEAD' "$w/vendor" "$w/vendor is on a detached HEAD" --repo "$w/vendor" -m m -- lib.txt
+fgit "$w" rm -q --cached theirs.txt || exit 2
+refuses 'a file staged as deleted that still lies on disk' "$w" "theirs.txt is staged as deleted while it still lies on disk, which is gitter's" --repo "$w" -m m -- theirs.txt
+fgit "$w" reset -q -- theirs.txt && mv "$w/dir" "$T/dir" || exit 2
+refuses 'a tracked directory gone from disk' "$w" 'dir is a directory holding dir/kept.txt; name each file' --repo "$w" -m m -- dir
+mv "$T/dir" "$w/dir" && fgit "$w" symbolic-ref HEAD refs/heads/unborn || exit 2
+refuses 'a branch with no commit' "$w" "unborn in $w has no commit yet" --repo "$w" -m m -- base.txt
+fgit "$w" symbolic-ref HEAD refs/heads/pipeline/verb || exit 2
+# The file is written directly: git 2.53 refuses update-ref on MERGE_HEAD.
+merge_head="$(fgit "$w" rev-parse --path-format=absolute --git-path MERGE_HEAD)" && fgit "$w" rev-parse main > "$merge_head" || exit 2
+refuses 'a merge in progress' "$w" "a merge, rebase or cherry-pick is in progress in $w (MERGE_HEAD)" --repo "$w" -m m -- base.txt
+rm -- "$merge_head" || exit 2
+hook="$repo/.git/hooks/pre-commit"
+mkdir -p "$repo/.git/hooks" && printf '#!/bin/sh\necho "hook refused" >&2\nexit 1\n' > "$hook" && chmod +x "$hook" || exit 2
+above=$'hook refused\n' refuses 'what a hook refuses, a new file among the paths' "$repo" 'git commit refused (see above)' -m m -- base.txt fresh.txt
+printf '#!/bin/sh\ngit add fresh.txt\n' > "$hook" || exit 2
+invoke commit -m widened -- base.txt
+sha="$(fgit "$repo" rev-parse --short=12 HEAD)"
+if [[ "$rc" -eq 1 && "$out" == "Committed: $sha widened on main"*"Error: $sha does not hold exactly the named paths (a hook?): unnamed fresh.txt; the commit stands on main" ]]; then
+  ok 'commit: a commit a hook widened is an error naming the extra path'
+else bad 'commit: a commit a hook widened is an error naming the extra path' "rc=$rc; out=$out"; fi
+rm "$hook" || exit 2
+
+commits 'a file in a worktree, named by its absolute path' "$w" pipeline/verb 'M base.txt,' --repo "$w" -m m -- "$w/base.txt"
+fgit "$w/vendor" switch -q -c feature && printf 'p\n' > "$w/vendor/lib.txt" || exit 2
+commits "a file inside a worktree's submodule" "$w/vendor" feature 'M lib.txt,' --repo "$w/vendor" -m m -- lib.txt
+commits "that submodule's gitlink, ahead of its pin" "$w" pipeline/verb 'M vendor,' --repo "$w" -m m -- vendor/
+pin="$(fgit "$w" rev-parse HEAD:vendor)" && fgit "$w/vendor" checkout -q --detach HEAD^ && at="$(fgit "$w/vendor" rev-parse HEAD)" || exit 2
+refuses 'a gitlink whose checkout is behind its pin' "$w" "vendor is checked out at ${at:0:12}, behind its pin ${pin:0:12} on pipeline/verb; committing it would roll the pin back — run git -C $w submodule update -- vendor" --repo "$w" -m m -- fresh.txt vendor
+commits 'a file beside a submodule behind its pin that nobody named' "$w" pipeline/verb 'A fresh.txt,' --repo "$w" -m m -- fresh.txt
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 # The fixed interface: the header and the case dispatch name one verb set (git-guard keys on it).
 source "$SOURCE_ROOT/scripts/worktree-verbs.sh"
 worktree_verbs_agree "$SUT"; agree=$?
-if [[ "$agree" -eq 0 && "$WORKTREE_VERBS_REPORT" == "header($SUT)={create land list prune remove sync } case={create land list prune remove sync }" ]]; then
+if [[ "$agree" -eq 0 && "$WORKTREE_VERBS_REPORT" == "header($SUT)={commit create land list prune remove sync } case={commit create land list prune remove sync }" ]]; then
   ok 'interface: the header and the case dispatch name the same verbs'
 else bad 'interface: the header and the case dispatch name the same verbs' "rc=$agree; $WORKTREE_VERBS_REPORT"; fi
 sed 's/^  prune)/  sweep)/' "$SUT" > "$T/drifted.sh" || exit 2
 worktree_verbs_agree "$T/drifted.sh"; agree=$?
-if [[ "$agree" -eq 1 && "$WORKTREE_VERBS_REPORT" == "header($T/drifted.sh)={create land list prune remove sync } case={create land list remove sweep sync }" ]]; then
+if [[ "$agree" -eq 1 && "$WORKTREE_VERBS_REPORT" == "header($T/drifted.sh)={commit create land list prune remove sync } case={commit create land list remove sweep sync }" ]]; then
   ok 'interface: a dispatch verb the header does not name is a mismatch'
 else bad 'interface: a dispatch verb the header does not name is a mismatch' "rc=$agree; $WORKTREE_VERBS_REPORT"; fi
 shtest_end

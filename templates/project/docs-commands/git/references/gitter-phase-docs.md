@@ -2,7 +2,7 @@
 
 Gitter phase card — every core `gitter.md` rule (Remote Publication Boundary, Scoped-commit discipline, BANNED commands, commit convention) binds here.
 
-Invoked **after the main-loop session finishes merging permanent docs**, or after a flight lands. A flight's working notes live in its residue dir, never tracked under `docs/`, so nothing is archived here: `Archive:` is `none`, and an entry a brief names anyway is reported back unmoved.
+Invoked for permanent docs the main chat's `./.claude/scripts/worktree.sh commit` refused, or a brief that splits them out of a mixed tree. A flight's working notes live in its residue dir, never tracked under `docs/`, so nothing is archived here: `Archive:` is `none`, and an entry a brief names anyway is reported back unmoved.
 
 `{ROSTER_DOC_PATHS}` below is one `{project}/docs/` per roster project. At roster size 1 the repo-root `docs/` already covers it, so the per-project list may be empty.
 

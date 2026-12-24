@@ -2,7 +2,7 @@
 # This repo's own worktree script: create populates every plugin (from the main checkout's copy when
 # the plugin's remote lacks the gitlink, a WARN either way it falls back), land only fast-forwards
 # develop and never commits a plugin checkout behind its pin, sync brings a clean plugin to the merged
-# pin, remove keeps plugin work.
+# pin, remove keeps plugin work, commit takes exactly the files named and leaves the rest of the index alone.
 set -uo pipefail
 SOURCE_ROOT="${SOURCE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 SUT="${1:-$SOURCE_ROOT/.claude/scripts/worktree.sh}"
@@ -147,15 +147,142 @@ invoke land ghost -m 'ghost'
 if [[ "$rc" -ne 0 && "$out" == "Error: could not tell whether plugins/p at ${ahead:0:12} is behind its pin ${ghost:0:12} on flight/ghost (object missing?); nothing landed" && "$(g "$repo" rev-parse develop)" == "$before" && "$(g "$w" rev-parse HEAD)" == "$tip" ]]; then
   ok 'land: -m with a pin the plugin cannot resolve refuses, an ancestry check that cannot run never passing'
 else bad 'land: -m with a pin the plugin cannot resolve refuses, an ancestry check that cannot run never passing' "rc=$rc; out=$out"; fi
+# commit: exactly the files named, in the main checkout, a worktree or a submodule of either.
+pin="$(g "$repo" rev-parse HEAD:plugins/p)" && g "$repo/plugins/p" fetch -q origin && g "$repo/plugins/p" checkout -q -B develop "$pin" || exit 2
+# state <checkout>: its commit, index and status; an intent-to-add entry left behind shows in it.
+state() { g "$1" rev-parse HEAD; g "$1" ls-files -s; g "$1" status --porcelain --untracked-files=all; }
+# held <checkout>: the name-status lines of its last commit, comma-joined.
+held() { g "$1" show --format= --name-status --no-renames HEAD | tr '\t\n' ' ,'; }
+# refuses <label> <checkout> <error text> <commit arguments>...: one line, after what `above` says git, a hook
+# or cat printed first; nothing committed, index as before.
+refuses() {
+  local label="commit: refuses $1" at="$2" want="${above:-}Error: $3; nothing committed" was; shift 3
+  was="$(state "$at")"
+  invoke commit "$@"
+  if [[ "$rc" -ne 0 && "$out" == "$want" && "$(state "$at")" == "$was" ]]; then ok "$label"
+  else bad "$label" "rc=$rc; out=$out" "want=$want" "$(diff <(printf '%s\n' "$was") <(state "$at"))"; fi
+}
+# commits <label> <checkout> <held> <commit arguments>...: one commit on top, holding exactly <held>.
+commits() {
+  local label="commit: $1" at="$2" want="$3" was; shift 3
+  was="$(g "$at" rev-parse HEAD)"
+  invoke commit "$@"
+  if [[ "$rc" -eq 0 && "$(g "$at" rev-parse HEAD^)" == "$was" && "$(held "$at")" == "$want" ]]; then ok "$label"
+  else bad "$label" "rc=$rc; out=$out; held=$(held "$at")"; fi
+}
+mkdir -p "$repo/sub dir" && for f in gone theirs loose dropped 'sub dir/kept'; do printf 'x\n' > "$repo/$f.txt"; done || exit 2
+g "$repo" add -A && g "$repo" commit -q -m 'commit fixture' || exit 2
+# Another chat's work: a staged edit with a later one on top, a staged new file, an unstaged edit, an
+# untracked file whose name the glob-like path would match.
+printf 'staged\n' > "$repo/theirs.txt" && printf 'new\n' > "$repo/theirs-new.txt" && g "$repo" add theirs.txt theirs-new.txt || exit 2
+printf 'later\n' > "$repo/theirs.txt" && printf 'edit\n' > "$repo/loose.txt" && printf 'u\n' > "$repo/slug.txt" || exit 2
+theirs="$(g "$repo" status --porcelain)"; staged="$(g "$repo" diff --cached)"
+for f in base 'sub dir/a b' '[slug]*'; do printf 'mine\n' > "$repo/$f.txt"; done && rm "$repo/gone.txt" || exit 2
+invoke commit -m 'plain commit' -- base.txt 'sub dir/a b.txt' '[slug]*.txt' "$repo/sub dir/../gone.txt" ./base.txt
+want="Committed: $(g "$repo" rev-parse --short=12 HEAD) plain commit on develop"$'\nA\t[slug]*.txt\nM\tbase.txt\nD\tgone.txt\nA\tsub dir/a b.txt\nLeft uncommitted: 4 paths'
+if [[ "$rc" -eq 0 && "$out" == "$want" && "$(g "$repo" status --porcelain)" == "$theirs" && "$(g "$repo" diff --cached)" == "$staged" ]]; then
+  ok "commit: a new, a modified and a deleted file, one with a space, one spelled like a glob, beside another chat's staged and unstaged work left as it was"
+else bad "commit: a new, a modified and a deleted file, one with a space, one spelled like a glob, beside another chat's staged and unstaged work left as it was" "rc=$rc; out=$out" "$(g "$repo" status --porcelain)"; fi
+
+# Every refusal below names a changed file, so only the fault under test stops it.
+printf 'next\n' > "$repo/base.txt" && printf 'n\n' > "$repo/fresh.txt" && printf 'x\n' > "$T/outside.txt" && printf '/*.log\n' >> "$repo/.git/info/exclude" && printf 'l\n' > "$repo/ignored.log" || exit 2
+refuses 'no path' "$repo" 'no path named after --' -m m --
+refuses 'paths without --' "$repo" 'unknown commit option: base.txt (paths follow --)' -m m base.txt
+refuses 'the whole checkout' "$repo" "path '.' names the whole checkout; name each file" -m m -- base.txt .
+refuses 'a directory' "$repo" 'sub dir is a directory; name each file' -m m -- base.txt 'sub dir/'
+unchanged='has no change to commit (unchanged, missing or ignored; a path is literal, never a glob)'
+refuses 'a glob' "$repo" "*.txt $unchanged" -m m -- fresh.txt '*.txt'
+refuses 'pathspec magic' "$repo" ":(glob)** $unchanged" -m m -- ':(glob)**'
+refuses 'a path with no change' "$repo" "sub dir/kept.txt $unchanged" -m m -- base.txt 'sub dir/kept.txt'
+refuses 'an ignored file' "$repo" "ignored.log $unchanged" -m m -- ignored.log
+refuses 'a relative path outside the checkout' "$repo" "path '../outside.txt' lies outside $repo" -m m -- base.txt ../outside.txt
+refuses 'an absolute path outside the checkout' "$repo" "path '$T/outside.txt' lies outside $repo" -m m -- "$T/outside.txt"
+refuses 'an empty message' "$repo" 'empty message' -m $' \n' -- base.txt
+refuses 'no message' "$repo" 'empty message' -- base.txt
+printf 'from a file\n\n# kept\nNames no Co-Authored-By: trailer; see https://claude.ai/download\n' > "$T/msg" || exit 2
+refuses 'both -m and -F' "$repo" 'one message only, -m or -F' -m m -F "$T/msg" -- base.txt
+above="$(cat -- "$T/no-msg" 2>&1)"$'\n' refuses 'an unreadable message file' "$repo" "could not read the message file $T/no-msg" -F "$T/no-msg" -- base.txt
+refuses 'an attribution line' "$repo" 'the message carries a Co-Authored-By line' -m $'m\n\nco-authored-by: A <a@example.invalid>' -- base.txt
+refuses 'a session URL' "$repo" 'the message carries a session URL' -m $'m\n\nhttps://claude.ai/code/session_0abc' -- base.txt
+refuses 'a checkout of another repository' "$remote" "$remote is neither the main checkout, a worktree under .worktrees/ nor a submodule inside one" --repo "$remote" -m m -- lib.txt
+refuses 'a directory that is no checkout' "$repo" "$repo/sub dir is not the top of a checkout" --repo "$repo/sub dir" -m m -- kept.txt
+g "$repo" worktree add -q -b elsewhere "$T/elsewhere" && printf 'e\n' > "$T/elsewhere/base.txt" || exit 2
+refuses 'a worktree outside .worktrees/' "$T/elsewhere" "$T/elsewhere is neither the main checkout, a worktree under .worktrees/ nor a submodule inside one" --repo "$T/elsewhere" -m m -- base.txt
+commits '-F takes the message whole, a mention of the trailer and a plain URL included' "$repo" 'M base.txt,' -F ../msg -- base.txt
+if [[ "$(g "$repo" log -1 --format=%B)" == "$(cat "$T/msg")" ]]; then ok 'commit: -F leaves every message line as written'
+else bad 'commit: -F leaves every message line as written' "$(g "$repo" log -1 --format=%B)"; fi
+
+g "$repo" rm -q --cached dropped.txt || exit 2
+refuses 'a file staged as deleted that still lies on disk' "$repo" "dropped.txt is staged as deleted while it still lies on disk, which is gitter's" -m m -- dropped.txt
+rm "$repo/dropped.txt" || exit 2
+commits 'a staged deletion whose file is gone from disk' "$repo" 'D dropped.txt,' -m m -- dropped.txt
+mv "$repo/sub dir" "$T/sub dir" || exit 2
+refuses 'a tracked directory gone from disk' "$repo" 'sub dir is a directory holding sub dir/a b.txt; name each file' -m m -- 'sub dir'
+mv "$T/sub dir" "$repo/sub dir" || exit 2
+
+# The hooks run, reading pathspecs as ever: this one refuses unless its own glob finds the files.
+hook="$repo/.git/hooks/pre-commit"
+mkdir -p "$repo/.git/hooks" && printf '#!/bin/sh\necho "hook saw $(git diff --cached --name-only -- "*.txt" | tr "\\n" " ")" >&2\nexit 1\n' > "$hook" && chmod +x "$hook" || exit 2
+printf 'h\n' > "$repo/base.txt" || exit 2
+above=$'hook saw base.txt fresh.txt theirs.txt \n' refuses "what a hook refuses, its output passed through, a new file and another chat's staged one among the paths" "$repo" 'git commit refused (see above)' -m m -- base.txt fresh.txt theirs.txt
+printf '#!/bin/sh\ngit add slug.txt\n' > "$hook" || exit 2
+was="$(g "$repo" rev-parse HEAD)"
+invoke commit -m widened -- base.txt
+sha="$(g "$repo" rev-parse --short=12 HEAD)"
+if [[ "$rc" -eq 1 && "$(g "$repo" rev-parse HEAD^)" == "$was" && "$out" == "Committed: $sha widened on develop"*"Error: $sha does not hold exactly the named paths (a hook?): unnamed slug.txt; the commit stands on develop" ]]; then
+  ok 'commit: a commit a hook widened is an error naming the extra path'
+else bad 'commit: a commit a hook widened is an error naming the extra path' "rc=$rc; out=$out"; fi
+rm "$hook" || exit 2
+
+invoke create verb
+w="$repo/.worktrees/verb"
+[[ "$rc" -eq 0 ]] && printf 'w\n' > "$w/base.txt" && printf 'w\n' > "$w/work.txt" && printf 'p\n' > "$w/plugins/p/lib.txt" || exit 2
+before="$(state "$repo")"
+commits 'a file in a worktree, named by its absolute path' "$w" 'M work.txt,' --repo "$w" -m m -- "$w/work.txt"
+if [[ "$(state "$repo")" == "$before" ]]; then ok 'commit: a worktree commit leaves the main checkout as it was'
+else bad 'commit: a worktree commit leaves the main checkout as it was' "$(diff <(printf '%s\n' "$before") <(state "$repo"))"; fi
+refuses 'a file of a submodule named from its superproject' "$w" "plugins/p/lib.txt lies in another checkout ($w/plugins/p); name it with --repo" --repo "$w" -m m -- plugins/p/lib.txt
+refuses 'a gitlink whose submodule moved nowhere' "$w" "plugins/p $unchanged" --repo "$w" -m m -- plugins/p
+refuses 'a detached HEAD' "$w/plugins/p" "$w/plugins/p is on a detached HEAD" --repo "$w/plugins/p" -m m -- lib.txt
+g "$w/plugins/p" switch -q -c feature || exit 2
+commits "a file inside a worktree's submodule" "$w/plugins/p" 'M lib.txt,' --repo "$w/plugins/p" -m m -- lib.txt
+commits "that submodule's gitlink, ahead of its pin" "$w" 'M plugins/p,' --repo "$w" -m m -- plugins/p/
+pin="$(g "$w" rev-parse HEAD:plugins/p)" && g "$w/plugins/p" checkout -q HEAD^ && at="$(g "$w/plugins/p" rev-parse HEAD)" || exit 2
+refuses 'a gitlink whose checkout is behind its pin' "$w" "plugins/p is checked out at ${at:0:12}, behind its pin ${pin:0:12} on flight/verb; committing it would roll the pin back — run git -C $w submodule update -- plugins/p" --repo "$w" -m m -- base.txt plugins/p
+g "$w" submodule --quiet add "$remote" plugins/q || exit 2
+commits 'a submodule just added, beside one behind its pin' "$w" 'M .gitmodules,A plugins/q,' --repo "$w" -m m -- .gitmodules plugins/q
+printf 'q\n' > "$w/plugins/q/lib.txt" && g "$w/plugins/q" commit -q -am q || exit 2
+commits "a gitlink ahead of its pin, beside one behind its pin that nobody named" "$w" 'M plugins/q,' --repo "$w" -m m -- plugins/q
+commits 'a file beside a submodule behind its pin that nobody named' "$w" 'M base.txt,' --repo "$w" -m m -- base.txt
+g "$w/plugins/p" switch -q feature && printf 'm\n' > "$repo/plugins/p/lib.txt" || exit 2
+commits "a file inside the main checkout's submodule" "$repo/plugins/p" 'M lib.txt,' --repo plugins/p -m m -- lib.txt
+
+printf 'w2\n' > "$w/work.txt" && g "$w" branch -q main && g "$w" switch -q main || exit 2
+refuses 'the branch main' "$w" "$w is on main, which moves only by a release" --repo "$w" -m m -- work.txt
+g "$w" switch -q -c side flight/verb~4 && printf 'side\n' > "$w/side.txt" && printf 'side\n' > "$w/base.txt" && g "$w" add side.txt base.txt && g "$w" commit -q -m side && g "$w" switch -q flight/verb || exit 2
+in_progress() { # in_progress <what> <state> <git command that stops midway>...
+  local what="$1" stopped="$2"; shift 2
+  g "$w" "$@" > /dev/null 2>&1 && [[ "$what" != merge ]] && { echo "test-worktree-local: setup failure: $what did not stop" >&2; exit 2; }
+  refuses "a $what in progress" "$w" "a merge, rebase or cherry-pick is in progress in $w ($stopped)" --repo "$w" -m m -- work.txt
+  g "$w" "$what" --abort || exit 2
+}
+in_progress merge MERGE_HEAD merge --no-commit --no-ff -s ours side
+in_progress cherry-pick CHERRY_PICK_HEAD cherry-pick side
+mv "$w/work.txt" "$T/work.txt" && g "$w" checkout -q -- work.txt || exit 2
+g "$w" rebase -q --exec false HEAD^ > /dev/null 2>&1
+mv "$T/work.txt" "$w/work.txt" || exit 2
+refuses 'a rebase in progress' "$w" "a merge, rebase or cherry-pick is in progress in $w (rebase-merge)" --repo "$w" -m m -- work.txt
+g "$w" checkout -q -- work.txt && g "$w" rebase --abort && printf 'w2\n' > "$w/work.txt" || exit 2
+commits 'the same file once nothing is in progress' "$w" 'M work.txt,' --repo "$w" -m m -- work.txt
 # The fixed interface: the header and the case dispatch name one verb set (git-guard keys on it).
 source "$SOURCE_ROOT/scripts/worktree-verbs.sh"
 worktree_verbs_agree "$SUT"; agree=$?
-if [[ "$agree" -eq 0 && "$WORKTREE_VERBS_REPORT" == "header($SUT)={create land list remove sync } case={create land list remove sync }" ]]; then
+if [[ "$agree" -eq 0 && "$WORKTREE_VERBS_REPORT" == "header($SUT)={commit create land list remove sync } case={commit create land list remove sync }" ]]; then
   ok 'interface: the header and the case dispatch name the same verbs'
 else bad 'interface: the header and the case dispatch name the same verbs' "rc=$agree; $WORKTREE_VERBS_REPORT"; fi
 sed 's/^  list)/  ls)/' "$SUT" > "$T/drifted.sh" || exit 2
 worktree_verbs_agree "$T/drifted.sh"; agree=$?
-if [[ "$agree" -eq 1 && "$WORKTREE_VERBS_REPORT" == "header($T/drifted.sh)={create land list remove sync } case={create land ls remove sync }" ]]; then
+if [[ "$agree" -eq 1 && "$WORKTREE_VERBS_REPORT" == "header($T/drifted.sh)={commit create land list remove sync } case={commit create land ls remove sync }" ]]; then
   ok 'interface: a dispatch verb the header does not name is a mismatch'
 else bad 'interface: a dispatch verb the header does not name is a mismatch' "rc=$agree; $WORKTREE_VERBS_REPORT"; fi
 shtest_end

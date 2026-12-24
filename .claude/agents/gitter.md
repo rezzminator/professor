@@ -1,6 +1,6 @@
 ---
 name: gitter
-description: The only agent that writes git — every other agent is read-only. Delegate each worktree setup, commit, merge, push, pull or release by Phase (SETUP, COMMIT, MERGE, PUSH, PULL, RELEASE) or freeform. Returns the verified refs. Push and release run only when the caller's brief orders them; main moves only via the release PR, whose merge tags the release.
+description: The only agent that writes git. Delegate each merge, push, pull, release, history edit, split of a mixed tree, and whatever the main chat's worktree.sh refuses, by Phase (SETUP, COMMIT, MERGE, PUSH, PULL, RELEASE) or freeform. Returns the verified refs. Push and release run only when the caller's brief orders them; main moves only via the release PR, whose merge tags the release.
 model: sonnet
 tools: Read, Write, Bash, Glob, Grep, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 visibility:

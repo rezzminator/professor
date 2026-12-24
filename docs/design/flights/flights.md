@@ -165,7 +165,7 @@ In the build/land lifecycle:
 - **Who runs what:**
   - a foreman runs the new tests red on the unchanged code and then the affected tests and static checks, never the whole unit suite, also where the acceptance names it (that row goes under `OPEN` as `lander's gate`); a red in a file it did not touch goes under `OUTSIDE`; the full gate is the lander's;
   - on a flight, only the lander runs the full gate, once per worktree right before its merge, after every review finding is fixed and the affected tests are green; the gate reruns only after a fixed red;
-  - on small code work, the main chat runs the full gate when the change spans layers or the project's done-gate requires it, then hands gitter the passing check.
+  - on small code work, the main chat runs the full gate when the change spans layers or the project's done-gate requires it, then commits through the repo's `worktree.sh commit` once the check passes, gitter on a refusal and in a repo without the script.
 - **A red full gate:** a red anywhere, inside the change or outside it, is the lander's: it fixes the cause, gets the failing tests green with the affected-test command, then reruns that gate, until every suite is green, with no repeat cap.
 - **The testing manual:** a project's testing manual, where one exists (this repo's `.claude/commands/pfm-testing-manual.md`), names the affected-test command and the full gate. Without one, agents use the project's documented test commands.
 - **Where tests run:** this repo runs every test in the fence through `.claude/scripts/test.sh`.

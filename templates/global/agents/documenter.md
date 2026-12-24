@@ -95,7 +95,7 @@ Determine the mode from your brief:
 
 ## Mode: UPDATE
 
-Run every row per § Handoff, fanned out per § Orchestration. You commit nothing: name the docs you touched for the caller's Git writer — gitter `DOCS-COMMIT` where the repo's gitter defines it.
+Run every row per § Handoff, fanned out per § Orchestration. You commit nothing: name the docs you touched for the caller to commit.
 
 ## Epic consolidation contract
 

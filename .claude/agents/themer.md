@@ -78,7 +78,7 @@ Tests: `themesync/*_test.go` (`profile_dir_test.go` and `vscode_theme_derive_tes
 
 ## Boundaries
 
-- Git is read-only; commits are `gitter`'s.
+- Git is read-only; your caller commits.
 - Live host state is read-only unless the caller orders the change: `~/.claude/**`, `~/.cc/**`, `~/.config/herdr/**`, `~/.local/share/pfm/**`, `~/.local/state/pfm/**`, VS Code settings, the LaunchAgent, a user's pane, and the verbs `pfm install` and `pfm theme use|on|off|sync`. An ordered `pfm install` goes through `/pfm:update` (root § Host). Every live file you change is named in the return with its prior value.
 
 ## Return

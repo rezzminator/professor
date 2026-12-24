@@ -13,6 +13,7 @@
 #   ./.claude/scripts/worktree.sh remove <pipeline> [--delete-branch] [--discard]
 #   ./.claude/scripts/worktree.sh list [pipeline]
 #   ./.claude/scripts/worktree.sh prune          # remove orphaned worktree dirs
+#   ./.claude/scripts/worktree.sh commit [--repo <dir>] (-m <msg> | -F <file>) -- <path>...
 #
 # <pipeline> is the kebab-case pipeline name (e.g., "session-notes")
 #
@@ -28,6 +29,14 @@
 #
 # sync prints one line: `Synced <branch> with <BASE_BRANCH>: <n> commits`, or `<branch> is current with
 # <BASE_BRANCH>`.
+#
+# commit records exactly the files named, hooks running, and leaves every other staged or changed file as
+# it is. <dir> is the checkout this script runs from (the default), a worktree under its .worktrees/, or a
+# submodule checkout inside either; a <path> is literal, relative to <dir> or absolute inside it, one file
+# or one submodule's gitlink, never a directory; both sides of a rename are named. An env file create
+# provisions is refused in a worktree. It prints `Committed: <sha12> <subject> on <branch>`, the
+# name-status lines, then `Left uncommitted: <n> paths` (what git status lists). A commit a hook widened or
+# narrowed stands, with an Error line naming the difference and exit 1.
 
 set -euo pipefail
 
@@ -274,7 +283,7 @@ cmd_create() {
   # Install dependencies for each project in the roster — a REAL install per
   # worktree, per the NO-SYMLINK LAW above.
   local entry dir install_kind install_cmd env_files src_path dst_path ef install_rc
-  for entry in "${PROJECTS[@]}"; do
+  for entry in ${PROJECTS[@]+"${PROJECTS[@]}"}; do
     IFS='|' read -r dir install_kind install_cmd env_files <<< "$entry"
     src_path="$(proj_path "$ROOT" "$dir")"
     dst_path="$(proj_path "$worktree_dir" "$dir")"
@@ -479,18 +488,22 @@ gitlink_rows() {
   done <<< "$rows"
 }
 
-# pin_guard <worktree> <branch>: refuse in one stderr line when a submodule's checkout is behind its
-# pin at HEAD, since staging it would roll the pin back. A checkout ahead of or diverged from its pin
-# is the pipeline's own work and passes; an ancestry check that cannot run refuses.
+# pin_guard <worktree> <branch> [<path>...]: refuse in one stderr line when a submodule's checkout is
+# behind its pin at HEAD, since staging it would roll the pin back: any submodule's for land, the named
+# paths' for commit. A checkout ahead of or diverged from its pin is the pipeline's own work and passes;
+# an ancestry check that cannot run refuses.
 pin_guard() {
-  local wt="$1" branch="$2" rows pin path sha rc
+  local wt="$1" branch="$2" undone="nothing committed" rows pin path sha rc
+  shift 2
+  [[ $# -gt 0 ]] || undone="nothing landed"
   if ! rows="$(gitlink_rows "$wt")"; then
-    echo "Error: could not compare the submodule checkouts in $wt with their pins on $branch; nothing landed" >&2; return 1
+    echo "Error: could not compare the submodule checkouts in $wt with their pins on $branch; $undone" >&2; return 1
   fi
   while read -r pin path <&3; do
     [ -n "$pin" ] || continue
+    [[ $# -eq 0 ]] || in_list "$path" "$@" || continue
     if [ ! -e "$wt/$path/.git" ] || ! sha="$(git -C "$wt/$path" rev-parse -q --verify HEAD)"; then
-      echo "Error: could not read the checkout of $path in $wt; nothing landed" >&2; return 1
+      echo "Error: could not read the checkout of $path in $wt; $undone" >&2; return 1
     fi
     [ "$sha" != "$pin" ] || continue
     rc=0; git -C "$wt/$path" merge-base --is-ancestor "$sha" "$pin" 2>/dev/null || rc=$?
@@ -500,10 +513,10 @@ pin_guard() {
       rc=0; git -C "$ROOT/$path" merge-base --is-ancestor "$sha" "$pin" 2>/dev/null || rc=$?
     fi
     case "$rc" in
-      0) echo "Error: $path is checked out at ${sha:0:12}, behind its pin ${pin:0:12} on $branch; committing it would roll the pin back — run git -C $wt submodule update -- $path; nothing landed" >&2
+      0) echo "Error: $path is checked out at ${sha:0:12}, behind its pin ${pin:0:12} on $branch; committing it would roll the pin back — run git -C $wt submodule update -- $path; $undone" >&2
          return 1 ;;
       1) ;;
-      *) echo "Error: could not tell whether $path at ${sha:0:12} is behind its pin ${pin:0:12} on $branch (object missing?); nothing landed" >&2
+      *) echo "Error: could not tell whether $path at ${sha:0:12} is behind its pin ${pin:0:12} on $branch (object missing?); $undone" >&2
          return 1 ;;
     esac
   done 3<<< "$rows"
@@ -846,6 +859,184 @@ cmd_list() {
   "$ALLOC" list
 }
 
+commit_refuse() { echo "Error: ${1//$'\n'/ }; nothing committed" >&2; exit 1; }
+
+# in_list <word> [<item>...]: whether an item is exactly the word.
+in_list() {
+  local want="$1" item
+  shift
+  for item in "$@"; do [[ "$item" != "$want" ]] || return 0; done
+  return 1
+}
+
+# commit_is_ours <dir>: the checkout this script runs from, or a linked worktree of it under .worktrees/.
+commit_is_ours() {
+  local root; root="$(cd "$ROOT" && pwd -P)"
+  [[ "$1" == "$root" ]] || { [[ "$1" == "$root/.worktrees/"* ]] &&
+    [ "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)" = "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)" ]; }
+}
+
+# commit_dir <dir>: set COMMIT_DIR to the checkout's physical path and COMMIT_TREE to the one of ours that
+# is it or holds it as a submodule; any other directory is refused.
+COMMIT_DIR=""
+COMMIT_TREE=""
+commit_dir() {
+  if ! COMMIT_DIR="$(CDPATH='' cd -- "$1" 2>/dev/null && pwd -P)" ||
+    [ "$(git -C "$COMMIT_DIR" rev-parse --show-toplevel 2>/dev/null)" != "$COMMIT_DIR" ]; then
+    commit_refuse "$1 is not the top of a checkout"
+  fi
+  COMMIT_TREE="$COMMIT_DIR"
+  while ! commit_is_ours "$COMMIT_TREE"; do
+    COMMIT_TREE="$(git -C "$COMMIT_TREE" rev-parse --show-superproject-working-tree)" && [ -n "$COMMIT_TREE" ] ||
+      commit_refuse "$1 is neither the checkout this script runs from, a worktree under its .worktrees/ nor a submodule inside one"
+  done
+}
+
+# commit_path <dir> <path>: set COMMIT_PATH to the path relative to <dir>, `.` and `..` resolved by name.
+COMMIT_PATH=""
+commit_path() {
+  local dir="$1" given="$2" head tail rest part abs=""
+  if [[ "$given" == /* ]]; then
+    # Its deepest existing directory made physical, as <dir> is.
+    head="${given%/*}"; tail="${given##*/}"
+    while [ ! -d "${head:-/}" ]; do tail="${head##*/}/$tail"; head="${head%/*}"; done
+    rest="$(cd "${head:-/}" && pwd -P)/$tail/"
+  else
+    rest="$dir/$given/"
+  fi
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"; rest="${rest#*/}"
+    case "$part" in
+      ''|.) ;;
+      ..) abs="${abs%/*}" ;;
+      *) abs+="/$part" ;;
+    esac
+  done
+  [[ -n "$given" && "$abs" != "$dir" ]] || commit_refuse "path '$given' names the whole checkout; name each file"
+  [[ "$abs" == "$dir"/* ]] || commit_refuse "path '$given' lies outside $dir"
+  COMMIT_PATH="${abs#"$dir"/}"
+}
+
+# commit_undo: the EXIT trap while new files sit in the index as intent-to-add; a refused or killed
+# commit takes them out again.
+COMMIT_NEW=()
+commit_undo() {
+  local p
+  for p in "${COMMIT_NEW[@]}"; do
+    git -C "$COMMIT_DIR" cat-file -e "HEAD:$p" 2>/dev/null || git -C "$COMMIT_DIR" update-index --force-remove -- "$p" ||
+      echo "Error: could not take $p out of the index of $COMMIT_DIR again" >&2
+  done
+}
+
+# Commit exactly the files named. Pathspecs are spelled :(top,literal), never --literal-pathspecs, which
+# git exports to the hooks.
+cmd_commit() {
+  local repo="$ROOT" msg="" have_msg="" dir branch old state p spec row name imode hmode parent top gitdirs out sha extra="" missing=""
+  local -a paths=() specs=() new_specs=() links=() provisioned=() names held=()
+  while [[ $# -gt 0 && "$1" != -- ]]; do
+    case "$1" in
+      --repo|-m|-F) [[ $# -ge 2 && "$2" != -- ]] || commit_refuse "$1 needs a value" ;;
+      *) commit_refuse "unknown commit option: $1 (paths follow --)" ;;
+    esac
+    if [[ "$1" == --repo ]]; then
+      repo="$2"
+    else
+      [ -z "$have_msg" ] || commit_refuse "one message only, -m or -F"
+      have_msg=1; msg="$2"
+      [[ "$1" == -m ]] || msg="$(cat -- "$2")" || commit_refuse "could not read the message file $2"
+    fi
+    shift 2
+  done
+  [[ $# -ge 2 ]] || commit_refuse "no path named after --"
+  shift
+  [[ "$msg" == *[![:space:]]* ]] || commit_refuse "empty message"
+  if grep -qiE '^[[:space:]]*co-authored-by[[:space:]]*:' <<< "$msg"; then
+    commit_refuse "the message carries a Co-Authored-By line"
+  fi
+  if grep -qiE '(claude\.ai/(code/session|chat/|share/)|chatgpt\.com/(c|codex|share)/)' <<< "$msg"; then
+    commit_refuse "the message carries a session URL"
+  fi
+  commit_dir "$repo"; dir="$COMMIT_DIR"
+  for state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply sequencer; do
+    [ ! -e "$(git -C "$dir" rev-parse --path-format=absolute --git-path "$state")" ] ||
+      commit_refuse "a merge, rebase or cherry-pick is in progress in $dir ($state)"
+  done
+  branch="$(git -C "$dir" symbolic-ref -q --short HEAD)" || commit_refuse "$dir is on a detached HEAD"
+  old="$(git -C "$dir" rev-parse -q --verify HEAD)" || commit_refuse "$branch in $dir has no commit yet"
+  # The env files create provisioned hold a worktree's own ports; the main checkout's are the project's.
+  gitdirs="$(git -C "$COMMIT_TREE" rev-parse --path-format=absolute --git-dir --git-common-dir)" ||
+    commit_refuse "could not read the Git directory of $COMMIT_TREE"
+  if [[ "${gitdirs%%$'\n'*}" != "${gitdirs#*$'\n'}" ]]; then
+    provisioned_env_paths; provisioned=("${PROVISIONED_ENV_FILES[@]}")
+  fi
+  local -a read_git=(git --no-optional-locks -C "$dir")
+  for p in "$@"; do
+    commit_path "$dir" "$p"; p="$COMMIT_PATH"
+    ! in_list "$p" "${paths[@]+"${paths[@]}"}" || continue
+    name="$dir/$p"
+    if in_list "${name#"$COMMIT_TREE"/}" "${provisioned[@]+"${provisioned[@]}"}"; then
+      commit_refuse "$p is an env file this script provisions into a worktree, never committed from one"
+    fi
+    parent="$(dirname -- "$dir/$p")"
+    if [ -d "$parent" ]; then
+      top="$(git -C "$parent" rev-parse --show-toplevel 2>/dev/null)" || top="no checkout"
+      [ "$top" = "$dir" ] || commit_refuse "$p lies in another checkout ($top); name it with --repo"
+    fi
+    spec=":(top,literal)$p"; imode=""; hmode=""; names=()
+    while IFS= read -r -d '' row; do
+      [[ "${row#*$'\t'}" != "$p" ]] || imode="${row%% *}"
+    done < <("${read_git[@]}" ls-files -s -z -- "$spec")
+    IFS= read -r -d '' row < <("${read_git[@]}" ls-tree -z HEAD -- "$spec") && hmode="${row%% *}"
+    if [[ -n "$hmode" && "$hmode" != 040000 && -z "$imode" ]] && [[ -e "$dir/$p" || -L "$dir/$p" ]]; then
+      commit_refuse "$p is staged as deleted while it still lies on disk, which is gitter's"
+    fi
+    if [[ -d "$dir/$p" && ! -L "$dir/$p" && "$imode" != 160000 ]]; then
+      commit_refuse "$p is a directory; name each file"
+    fi
+    while IFS= read -r -d '' name; do names+=("$name"); done < <(
+      "${read_git[@]}" diff --name-only -z --no-renames --ignore-submodules=dirty HEAD -- "$spec"
+      "${read_git[@]}" ls-files -z --others --exclude-standard -- "$spec")
+    [[ ${#names[@]} -gt 0 ]] || commit_refuse "$p has no change to commit (unchanged, missing or ignored; a path is literal, never a glob)"
+    for name in "${names[@]}"; do
+      [ "$name" = "$p" ] || commit_refuse "$p is a directory holding $name; name each file"
+    done
+    paths+=("$p"); specs+=("$spec")
+    [[ -n "$imode" || -n "$hmode" ]] || { COMMIT_NEW+=("$p"); new_specs+=("$spec"); }
+    [[ "$imode" != 160000 || ! -d "$dir/$p" ]] || links+=("$p")
+  done
+  [[ ${#links[@]} -eq 0 ]] || pin_guard "$dir" "$branch" "${links[@]}" || return 1
+
+  # git commit takes a path only once the index or HEAD knows it.
+  if [[ ${#new_specs[@]} -gt 0 ]]; then
+    trap commit_undo EXIT
+    git -C "$dir" add -N -- "${new_specs[@]}" || commit_refuse "git could not take up the new files (see git above)"
+  fi
+  if ! out="$(git -C "$dir" commit --only -F - -- "${specs[@]}" <<< "$msg")"; then
+    [ -z "$out" ] || printf '%s\n' "$out" >&2
+    if [ "$(git -C "$dir" rev-parse HEAD)" != "$old" ]; then
+      echo "Error: git commit failed, yet $branch moved from ${old:0:12}; read its log" >&2; return 1
+    fi
+    commit_refuse "git commit refused (see above)"
+  fi
+  trap - EXIT
+  # The commit git named, not HEAD: another chat may have committed since.
+  if ! [[ "$out" =~ ^\[[^\ ]+\ ([0-9a-f]+)\] ]] || ! sha="$(git -C "$dir" rev-parse -q --verify "${BASH_REMATCH[1]}^{commit}")"; then
+    echo "Error: committed on $branch, but git named no commit to prove: ${out%%$'\n'*}" >&2; return 1
+  fi
+  echo "Committed: ${sha:0:12} $(git -C "$dir" log -1 --format=%s "$sha") on $branch"
+  git -C "$dir" -c core.quotePath=false diff-tree -r --no-commit-id --no-renames --ignore-submodules=none --name-status "$sha"
+  echo "Left uncommitted: $(( $("${read_git[@]}" status --porcelain --no-renames --untracked-files=all | wc -l) )) paths"
+  while IFS= read -r -d '' name; do
+    held+=("$name")
+    in_list "$name" "${paths[@]}" || extra+=", $name"
+  done < <(git -C "$dir" diff-tree -r -z --no-commit-id --no-renames --ignore-submodules=none --name-only "$sha")
+  for name in "${paths[@]}"; do in_list "$name" "${held[@]+"${held[@]}"}" || missing+=", $name"; done
+  if [[ -n "$extra$missing" ]]; then
+    echo "Error: ${sha:0:12} does not hold exactly the named paths (a hook?):${extra:+ unnamed ${extra#, }}${missing:+ missing ${missing#, }}; the commit stands on $branch" >&2
+    return 1
+  fi
+}
+
 case "${1:-help}" in
   create)  cmd_create "${2:?pipeline required}" ;;
   sync)    cmd_sync "${2:?pipeline required}" ;;
@@ -853,8 +1044,9 @@ case "${1:-help}" in
   remove)  shift; cmd_remove "${1:?pipeline required}" "${@:2}" ;;
   list)    cmd_list   "${2:-}" ;;
   prune)   cmd_prune ;;
+  commit)  shift; cmd_commit "$@" ;;
   *)
-    echo "Usage: $0 {create|sync|land|remove|list|prune} <pipeline>" >&2
+    echo "Usage: $0 {create|sync|land|remove|list|prune} <pipeline> | $0 commit [--repo <dir>] (-m <msg>|-F <file>) -- <path>..." >&2
     exit 1
     ;;
 esac

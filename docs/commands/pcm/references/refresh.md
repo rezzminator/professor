@@ -299,7 +299,7 @@ Reconcile telemetry per batch: workers dispatched vs reports received, and the c
 ### Step 5 — Close
 
 1. `bash scripts/refresh-scope.sh regen {live-project-root}` — fresh hashes are the next pass's baseline. Only after every ruling from Step 2 has landed; regen over an unruled MISSING-SOURCE re-baselines a zombie.
-2. `gitter` Phase COMMIT names the refreshed `templates/**` paths and `templates/refresh-map.json`: `refresh: re-derive templates from the live source @{live sha7}` with a `Source: {live sha}` trailer, the source project never named — the trailer is the next pass's `{last-sync}`. A SYNC set needs no ledger entry of its own: that commit's message carries the note's substance, and `changelogger` writes the bullet from it at the next cut.
+2. The main chat's `worktree.sh commit` names the refreshed `templates/**` paths and `templates/refresh-map.json`: `refresh: re-derive templates from the live source @{live sha7}` with a `Source: {live sha}` trailer, the source project never named — the trailer is the next pass's `{last-sync}`. A SYNC set needs no ledger entry of its own: that commit's message carries the note's substance, and `changelogger` writes the bullet from it at the next cut.
 3. Report: templates re-derived / skipped-unchanged / ruled, the per-verdict hunk totals, every UNRULED hunk and how it was ruled, workers dispatched vs reports received, leak-check status, and what a reader must verify by hand.
 
 ### Rules

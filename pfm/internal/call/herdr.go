@@ -25,6 +25,7 @@ const (
 	herdrWorking            = "working"
 	herdrUnknown            = "unknown"
 	statusDelivered         = "delivered"
+	statusQueued            = "queued"
 	statusDeliveredUnproven = "delivered_unproven"
 	statusTypedUnconfirmed  = "typed_unconfirmed"
 )
@@ -185,6 +186,8 @@ type herdrTurn struct {
 	Raw            bool               `json:"raw,omitempty"`
 	Terminal       string             `json:"terminal_id,omitempty"`
 	AgentSession   *herdrAgentSession `json:"agent_session,omitempty"`
+	// Name is the chat a hand-started OpenCode window shows, its one identity.
+	Name string `json:"name,omitempty"`
 }
 
 func (engine *Engine) armSteers(
@@ -242,6 +245,7 @@ func (engine *Engine) deliverHerdrThen(ctx context.Context, wait ThenWait) (resu
 	if turn.SocketPath != target.SocketPath || turn.Pane != target.Pane {
 		return fail(fmt.Errorf("native turn evidence does not match explicit target socket/pane"))
 	}
+	target.Name = turn.Name
 	budget := engine.options.ThenMin + time.Duration(engine.options.ThenBusyTries)*engine.options.Poll +
 		time.Duration(engine.options.ThenIdleTries)*engine.options.ThenIdlePoll + engine.options.ThenSettle
 	bounded, cancel := clock.WithTimeout(ctx, engine.options.Clock, budget)

@@ -46,13 +46,19 @@ func TestHerdrCallBusy(t *testing.T) {
 							composer = ""
 						}
 						screen := "› " + composer
+						if id == pfmengine.OpenCode {
+							screen = openCodeTestScreen(strings.ReplaceAll(composer, "\n", "\n┃"))
+						}
 						if id == pfmengine.Claude {
 							screen = "────────\n❯ " + composer + "\n────────"
 						}
 						if test.idleAfter == 0 || escapes < test.idleAfter {
-							if id == pfmengine.OpenCode {
+							switch {
+							case id == pfmengine.OpenCode && escapes == 1:
+								screen += "\nesc again to interrupt" // one Escape only arms it
+							case id == pfmengine.OpenCode:
 								screen += "\nesc interrupt"
-							} else {
+							default:
 								screen += "\nesc to interrupt"
 							}
 						}

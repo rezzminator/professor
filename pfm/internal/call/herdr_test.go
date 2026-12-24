@@ -32,6 +32,33 @@ type nativeSocket struct {
 	path     string
 	mu       sync.Mutex
 	requests []nativeRequest
+	// title is what an OpenCode running in the fixture's pane shows; "" runs none.
+	title string
+}
+
+func (socket *nativeSocket) show(title string) {
+	socket.mu.Lock()
+	defer socket.mu.Unlock()
+	socket.title = title
+}
+
+// ownership answers the reads that prove a pane's owner.
+func (socket *nativeSocket) ownership(request nativeRequest) (any, bool) {
+	socket.mu.Lock()
+	defer socket.mu.Unlock()
+	reply, ok := nativeOwnershipReply(request)
+	if !ok || socket.title == "" {
+		return reply, ok
+	}
+	if request.Method == "pane.list" {
+		pane := reply.(map[string]any)["panes"].([]any)[0].(map[string]any)
+		pane["agent"], pane["terminal_title"] = "opencode", socket.title
+	} else {
+		reply.(map[string]any)["process_info"].(map[string]any)["foreground_processes"] = []any{
+			map[string]any{"pid": 42, "name": "opencode"},
+		}
+	}
+	return reply, ok
 }
 
 func newNativeSocket(t *testing.T, respond func(nativeRequest) (any, string)) *nativeSocket {
@@ -67,7 +94,7 @@ func newNativeSocket(t *testing.T, respond func(nativeRequest) (any, string)) *n
 				}
 				var result any
 				refusal := ""
-				if proof, ok := nativeOwnershipReply(request); ok {
+				if proof, ok := socket.ownership(request); ok {
 					result = proof
 				} else {
 					socket.mu.Lock()
@@ -789,7 +816,7 @@ func TestHerdrThenRawBoundary(t *testing.T) {
 		{name: "blocked", screens: []string{"› 1. Allow once\n  2. Deny"}, wantCode: CodeUndelivered},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			i, entered := 0, false
+			i, entered, payload := 0, false, ""
 			socket := newNativeSocket(t, func(request nativeRequest) (any, string) {
 				switch request.Method {
 				case "pane.read":
@@ -799,12 +826,18 @@ func TestHerdrThenRawBoundary(t *testing.T) {
 						screen = "› \x1b[2mAsk Codex to do anything\x1b[0m"
 					}
 					if entered {
-						screen = "resume the port\n› "
+						screen = payload + "\n› "
+					}
+					if test.engine == "" {
+						above, box, _ := strings.Cut(screen, "› ")
+						draft, footer, _ := strings.Cut(box, "\n")
+						screen = above + openCodeTestScreen(draft) + "\n" + footer
 					}
 					return nativePaneRead(request, screen), ""
 				case "pane.send_keys":
 					entered = true
 				case "pane.send_input":
+					payload, _ = request.Params["text"].(string)
 				}
 				return map[string]any{"type": "ok"}, ""
 			})

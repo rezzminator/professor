@@ -12,6 +12,10 @@ type herdrRawCase struct {
 	id                                            pfmengine.ID
 	wantCode                                      int
 	wantTyped                                     bool
+	// wantStatus is the delivered receipt's status (empty is delivered); wantMessage the whole message.
+	wantStatus, wantMessage string
+	// drawnLate shows the after screen from the second read past Enter on.
+	drawnLate bool
 	// promptRefusal is Herdr's refusal of agent.prompt to a ready agent.
 	promptRefusal string
 }

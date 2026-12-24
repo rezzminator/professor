@@ -952,7 +952,7 @@ func (engine *Engine) callResolved(
 	}
 	base.Status = "delivered"
 	if queueing {
-		base.Status = "queued"
+		base.Status = statusQueued
 	}
 	base.Code = 0
 	switch {

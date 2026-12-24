@@ -21,6 +21,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - host assets: the files `pfm install` stages onto the host, owned here alone · `pfm/internal/installer/assets/`
 - harvester: the standalone web and document harvester, over a pinned Python conversion sidecar · `plugins/harvester/`
 - flights: the foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, the tracer, its tracetree kit and manual, the reviewer, the meter `/flights:doctor`, coding, testing and life-cycle rules linked as `~/.claude/rules/flights-{x}.md` · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules,rule_links}/` · design `docs/design/flights/`
+- lanes: the repeated jobs `/flights:tailor` proved a cheaper way for on past runs, each with its check and scores · `.professor/flights/lanes/`
 - laws: the `/law:{x}` command family, the rule set every prompt and orientation-file edit but a line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
 - fence: the shared `pfm-dev` container, own namespaces, HOME and `/tmp` per call, and the `pfm-sim` browser target · `infra/fence/` · design `docs/dev/isolated-dev-foundation.md`
 - install record: this repo's own pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`

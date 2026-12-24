@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
+	codexengine "github.com/rezzminator/professor/pfm/internal/engine/codex"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -130,5 +132,43 @@ func TestResolveLaunchCarriesPfmsPlanOrKeepsTheBirth(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+// TestResolveLaunchBlanksClaudeOverlayVariables: crosschat adds a plan's
+// assignments to the environment it inherits and unsets nothing, so a Codex
+// launch blanks each Claude account's overlay variable it inherited, no other.
+func TestResolveLaunchBlanksClaudeOverlayVariables(t *testing.T) {
+	action.RegisterPlanner(pfmengine.Codex, codexengine.HeadlessPlanner{}) // as cmd/pfm's engines.go does
+	t.Setenv("PFM_T_OVERLAY", "theirs")
+	t.Setenv("PFM_T_OWN", "mine")
+	home := t.TempDir()
+	runtime := pfmconfig.Runtime{Config: pfmconfig.Defaults(home, nil), Paths: paths.Values{Home: home}}
+	runtime.Config.Accounts[0].Claude = &pfmconfig.ClaudePrefs{
+		Settings: map[string]any{"env": map[string]any{"PFM_T_OVERLAY": "theirs", "PFM_T_ABSENT": "theirs"}},
+	}
+	runtime.Config.CodexAccounts = []pfmconfig.CodexAccount{{ID: 1, Home: filepath.Join(home, ".codex")}}
+	doors := LaunchDoors{
+		Dir: func(string) (string, error) { return t.TempDir(), nil },
+		EngineAccount: func(string, int, pfmconfig.Config, int, ...paths.Env) (pfmengine.ID, int, error) {
+			return pfmengine.Codex, 1, nil
+		},
+	}
+	parsed, ok := ParseVerb("new", []string{"--name", "w1", "--backend", "tmux"})
+	if !ok {
+		t.Fatal("ParseVerb(new) kept")
+	}
+	launch, ok := ResolveLaunch(context.Background(), parsed, runtime, doors)
+	if !ok {
+		t.Fatalf("ResolveLaunch kept the birth: %+v", launch)
+	}
+	var got []string
+	for _, entry := range launch.Env {
+		if strings.HasPrefix(entry, "PFM_T_") {
+			got = append(got, entry)
+		}
+	}
+	if want := []string{"PFM_T_OVERLAY="}; !slices.Equal(got, want) {
+		t.Errorf("launch env PFM_T_ entries = %q, want %q", got, want)
 	}
 }

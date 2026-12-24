@@ -221,9 +221,9 @@ func openCodePersonaAssignments(request Request) ([]string, error) {
 	}
 	env := append(slices.Clone(pluginLog), "OPENCODE_CONFIG_CONTENT="+string(body))
 	for _, pair := range [][2]string{
-		{"PFM_OPENCODE_MODEL", model},
-		{"PFM_OPENCODE_VARIANT", effort},
-		{"PFM_OPENCODE_POLICY", request.OpenCodePromptChannel},
+		{openCodeModelEnv, model},
+		{openCodeVariantEnv, effort},
+		{openCodePolicyEnv, request.OpenCodePromptChannel},
 	} {
 		if pair[1] != "" {
 			env = append(env, pair[0]+"="+pair[1])
@@ -252,7 +252,7 @@ func openCodeSeatRun(request Request, machine pfmconfig.Config, resume bool) (*f
 	if request.Prompt != "" {
 		args = append(args, "--prompt", request.Prompt)
 	}
-	launch := claudelaunch.Launch{Env: assignments, Unset: opencodeHygieneNames}
+	launch := claudelaunch.Launch{Env: assignments, Unset: openCodeStripNames(machine)}
 	return new(fleetdb.SeatRun{
 		Binary: binaryWord(machine.OpenCode.Binary, pfmengine.MustLookup(pfmengine.OpenCode).Binary, false),
 		Args:   args,

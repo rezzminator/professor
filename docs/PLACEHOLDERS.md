@@ -38,7 +38,7 @@ A roster carries no fixed roles. The only per-entry attributes beyond the fields
 
 ### Materialization (how SETUP expands the roster)
 
-Templates carry per-project **PATTERN blocks** written once with the generic `{project}` tokens. At install SETUP **expands each pattern block once per roster entry**, substituting that entry's fields — so a 1-project and a 7-project adopter get correctly-sized files from the same template. Pattern sites: `commands/per-project/testing-manual.md` (instantiated per entry) and `worktree.sh`/`alloc-ports.sh` (which hold a `PROJECTS=(…)` array SETUP fills and iterate it).
+Templates carry per-project **PATTERN blocks** written once with the generic `{project}` tokens. At install SETUP **expands each pattern block once per roster entry**, substituting that entry's fields — so a 1-project and a 7-project adopter get correctly-sized files from the same template. Pattern sites: `commands/per-project/testing-manual.md` (instantiated per entry), `worktree.conf` (`install`, `env` and `env-port` lines, one set per entry) and `alloc-ports.sh` (which holds a `PROJECTS=(…)` array SETUP fills and iterates).
 
 ### Single-project collapse
 
@@ -57,7 +57,6 @@ These are **NOT hand-filled.** SETUP renders them by expanding the per-project P
 | `{PROJECT_INSTALL_CMD}` | per-project install command |
 | `{PROJECT_BUILD_CMD}` | per-project build command |
 | `{PROJECT_ENV_FILES}` | per-project env-file set |
-| `{ENV_FILE_PROVISION}` | per-roster env-file provisioning block |
 | `{UNIT_RUNNER}` / `{UNIT_TEST_DIR}` | per-project unit-tier runner and test dir (testing manual) |
 | `{INTEGRATION_RUNNER}` / `{INTEGRATION_TEST_DIR}` | per-project integration-tier runner and test dir (testing manual) |
 | `{PARALLEL_FLAG}` | per-project parallel-test-execution flag (testing manual) |

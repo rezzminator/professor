@@ -1,12 +1,18 @@
 package run
 
 import (
+	"context"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
@@ -186,6 +192,83 @@ func TestHeadlessEnvironmentDropsTheHerdrPaneForEveryEngine(t *testing.T) {
 			if lastEnvironmentValue(got, "PATH") != "/usr/bin" {
 				t.Errorf("%s explicit=%t: PATH lost in %q", engine, explicit, got)
 			}
+		}
+	}
+}
+
+// TestHeadlessRunsDropClaudeOverlayVariables: no Claude account's claude.settings
+// overlay variable is a Codex or OpenCode run's own, inherited or under --env;
+// the user's own variables and the ones --env names stay, and a Claude run's
+// explicit environment stays whole.
+func TestHeadlessRunsDropClaudeOverlayVariables(t *testing.T) {
+	t.Setenv("PFM_T_OVERLAY", "theirs")
+	t.Setenv("PFM_T_OWN", "mine")
+	ours := func(environment []string) []string {
+		var found []string
+		for _, entry := range environment {
+			if strings.HasPrefix(entry, "PFM_T_") {
+				found = append(found, entry)
+			}
+		}
+		slices.Sort(found)
+		return found
+	}
+	accounts := []pfmconfig.Account{{
+		ID: 1, ConfigDir: t.TempDir(),
+		Claude: &pfmconfig.ClaudePrefs{Settings: map[string]any{"env": map[string]any{"PFM_T_OVERLAY": "theirs"}}},
+	}}
+	for _, engine := range []pfmengine.ID{pfmengine.Codex, pfmengine.OpenCode} {
+		t.Run(string(engine), func(t *testing.T) {
+			binary := engineBinary(t)
+			machine := pfmconfig.Config{Accounts: accounts}
+			if engine == pfmengine.Codex {
+				machine.Codex = pfmconfig.CodexPrefs{Binary: binary}
+				codexHome := t.TempDir()
+				login := []byte(`{"tokens":{"access_token":"fixture","account_id":"fixture"}}`)
+				if err := os.WriteFile(filepath.Join(codexHome, "auth.json"), login, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				machine.CodexAccounts = []pfmconfig.CodexAccount{{ID: 1, Home: codexHome}}
+			} else {
+				machine.OpenCode = pfmconfig.OpenCodePrefs{Binary: binary}
+				machine.OpenCodeAccounts = []pfmconfig.OpenCodeAccount{{ID: 1, Home: opencodeHome(t)}}
+			}
+			runner := fakeEngine(deps.StartOutput{})
+			// The fake child answers nothing, so only what it was handed is judged.
+			_, runErr := Run(context.Background(), Request{
+				Config: machine, Engine: engine, Prompt: "x", TempDir: t.TempDir(),
+				Runner: runner, Clock: clock.NewFake(time.Unix(0, 0)),
+			})
+			starts := runner.Starts()
+			if len(starts) == 0 {
+				t.Fatalf("no engine started: %v", runErr)
+			}
+			if got, want := ours(starts[0].Opts.Env), []string{"PFM_T_OWN=mine"}; !slices.Equal(got, want) {
+				t.Errorf("child PFM_T_ entries = %q, want %q", got, want)
+			}
+		})
+	}
+	environ := []string{"PFM_T_OVERLAY=theirs", "PFM_T_OWN=mine"}
+	for _, test := range []struct {
+		engine  pfmengine.ID
+		entries []string
+		want    []string
+	}{
+		{pfmengine.Codex, []string{"PFM_T_ADDED=1"}, []string{"PFM_T_ADDED=1", "PFM_T_OWN=mine"}},
+		{pfmengine.OpenCode, []string{"PFM_T_ADDED=1"}, []string{"PFM_T_ADDED=1", "PFM_T_OWN=mine"}},
+		{pfmengine.OpenCode, []string{"PFM_T_OVERLAY=asked"}, []string{"PFM_T_OVERLAY=asked", "PFM_T_OWN=mine"}},
+		{pfmengine.Claude, []string{"PFM_T_OWN=new"}, []string{"PFM_T_OVERLAY=theirs", "PFM_T_OWN=new"}},
+	} {
+		request := Request{Config: pfmconfig.Config{Accounts: accounts}, Engine: test.engine}
+		got, err := EnvWith(environ, request, test.entries)
+		if err != nil || !slices.Equal(ours(got), test.want) {
+			t.Errorf("EnvWith(%s, %q) = %q, %v, want %q", test.engine, test.entries, got, err, test.want)
+		}
+	}
+	for _, entry := range []string{"", "PFM_T_BARE", "=1", "PFM_T_NUL=\x00"} {
+		if got, err := EnvWith(environ, Request{Engine: pfmengine.OpenCode}, []string{entry}); err == nil ||
+			err.Error() != "--env requires KEY=VALUE" {
+			t.Errorf("EnvWith(%q) = %q, %v, want a KEY=VALUE refusal", entry, got, err)
 		}
 	}
 }

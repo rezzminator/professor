@@ -256,7 +256,7 @@ func TestAccountEntryReal(t *testing.T) {
 	fixes := map[string]string{}
 	for _, name := range strings.Fields(
 		"projects file-history tasks session-env paste-cache shell-snapshots plans uploads downloads teams " +
-			"agents commands skills rules themes",
+			"agents commands skills rules scripts themes",
 	) {
 		fixes[name] = "mkdir -p {store}/{entry} && { cp -an {path}/. {store}/{entry}/ || :; } && " +
 			"! diff -rq {path} {store}/{entry} 2>&1 | grep -v '^Only in {store}/{entry}' && " +

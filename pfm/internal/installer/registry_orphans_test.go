@@ -370,7 +370,7 @@ func TestRetireStaleLinkStages(t *testing.T) {
 	}
 }
 
-// TestRetireDeadRulesLink: a rules link into the clone whose rule is gone is
+// TestRetireDeadRulesLink: a rules or scripts link into the clone whose file is gone is
 // retired as a dead pfm link; a live rule the plan writes stays.
 func TestRetireDeadRulesLink(t *testing.T) {
 	t.Parallel()
@@ -405,12 +405,25 @@ func TestRetireDeadRulesLink(t *testing.T) {
 		managedRoot: managedRootForHome(home),
 		apply:       true,
 	}
+	deadScript, goneScript := filepath.Join(
+		store,
+		"scripts",
+		"gone.sh",
+	), filepath.Join(
+		repo,
+		"templates",
+		"global",
+		"scripts",
+		"gone.sh",
+	)
+	symlinkFixture(t, goneScript, deadScript)
 	if err := installer.retireDeadRegistryLinks(); err != nil {
 		t.Fatal(err)
 	}
 	want := "  change  retire " + staleCoding + " (dead pfm link -> " +
 		filepath.Join(repo, "templates", "global", "rules", "coding.md") + ")\n" +
-		"  change  retire " + dead + " (dead pfm link -> " + gone + ")\n"
+		"  change  retire " + dead + " (dead pfm link -> " + gone + ")\n" +
+		"  change  retire " + deadScript + " (dead pfm link -> " + goneScript + ")\n"
 	if output.String() != want {
 		t.Fatalf("transcript=%q, want %q", output.String(), want)
 	}

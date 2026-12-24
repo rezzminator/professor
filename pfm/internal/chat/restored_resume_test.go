@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
@@ -37,6 +38,7 @@ func TestResumeRestoredSeatTakesOnlyADeadSeat(t *testing.T) {
 				return nil, "unexpected_method"
 			})
 			runtime, db, seat := nativeChatSeat(t, socket, "lost")
+			runtime.Config = config.Config{}
 			if test.state == "" {
 				if err := db.DeleteSeat(context.Background(), seat.SeatID); err != nil {
 					t.Fatal(err)

@@ -161,7 +161,7 @@ func CodexLaunchWith(args []string, stderr io.Writer, runtime config.Runtime, ru
 	unset := make(map[string]bool)
 	// PLUGIN_LOG_DIR returns as pluginLog, which keeps a value environ holds.
 	pluginLog := action.LaunchPluginLogEnv(runtime.Config, envs)
-	for _, name := range append(claudelaunch.Hygiene(), claudelaunch.PluginLogDirEnv) {
+	for _, name := range append(claudelaunch.HygieneFor(runtime.Config, 0), claudelaunch.PluginLogDirEnv) {
 		unset[name] = true
 	}
 	for name := range envs {

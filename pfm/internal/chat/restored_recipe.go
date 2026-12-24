@@ -14,7 +14,8 @@ import (
 )
 
 // restoredRecipe is the structured resume recipe of a chat no seat holds,
-// built for its engine with its managed root's settings envs.
+// built for its engine from the current config with its folder's persona: its
+// workbench's prompt and tier, its managed root's settings.
 func restoredRecipe(
 	row compose.Row,
 	id string,
@@ -22,19 +23,23 @@ func restoredRecipe(
 	runtime config.Runtime,
 	stderr io.Writer,
 ) (*fleetdb.SeatRun, error) {
+	if runtime.ConfigError != nil {
+		return nil, notRendered(row.Name, runtime.ConfigError)
+	}
 	engineID := compose.EngineForKind(row.Kind)
 	var recipe *fleetdb.SeatRun
-	var envs map[string]string
-	var claudeSettings map[string]any
-	if engineID == pfmengine.Claude || engineID == pfmengine.Codex {
-		// The managed root's settings envs and Claude settings ride a restore
-		// as every launch; OpenCode reads them through action.Synthesize.
-		persona, warnings, err := action.LaunchPersona(row.CWD, runtime.Paths.Home, engineID, workbench.Resume)
+	var persona workbench.Persona
+	if engineID != pfmengine.OpenCode { // its plan reads the persona itself
+		var warnings []string
+		var err error
+		persona, warnings, err = action.LaunchPersona(row.CWD, runtime.Paths.Home, engineID, workbench.Resume)
 		if err != nil {
 			return nil, err
 		}
+		if engineID == pfmengine.Codex {
+			warnings = append(warnings, action.PersonaMirror(persona, engineID, runtime.Paths.Home, nil)...)
+		}
 		launchnotice.Print(stderr, "pfm chat open", warnings)
-		envs, claudeSettings = persona.Envs, persona.ClaudeSettings
 	}
 	switch engineID {
 	case pfmengine.Claude:
@@ -45,16 +50,19 @@ func restoredRecipe(
 			Cache1H:        &row.C1H,
 			Resume:         id,
 			Machine:        runtime.Config,
-			Envs:           envs,
-			ClaudeSettings: claudeSettings,
+			PromptFile:     persona.Prompt,
+			Model:          persona.Model,
+			Effort:         persona.Effort,
+			Envs:           persona.Envs,
+			ClaudeSettings: persona.ClaudeSettings,
 		}
 		run, err := spawnPlan.SeatRun(row.CWD)
 		if err != nil {
 			return nil, err
 		}
 		recipe = &run
-	case pfmengine.Codex:
-		plan, err := action.PlanCodex(
+	default:
+		plan, err := action.PlanSeat(
 			action.HeadlessRequest{
 				Engine:          engineID,
 				ResumeSessionID: id,
@@ -63,27 +71,16 @@ func restoredRecipe(
 				Home:            runtime.Paths.Home,
 				PrimaryAccount:  account,
 				Config:          runtime.Config,
-				Envs:            envs,
+				Model:           persona.Model,
+				Effort:          persona.Effort,
+				PromptChannel:   persona.Body,
+				Envs:            persona.Envs,
 			},
 		)
 		if err != nil {
 			return nil, err
 		}
-		recipe = plan.SeatRun
-	case pfmengine.OpenCode:
-		row.Kind = compose.ResumeKindFor(row.Kind)
-		plan, err := action.Synthesize(
-			action.Request{
-				Row:            row,
-				Home:           runtime.Paths.Home,
-				PrimaryAccount: account,
-				Config:         runtime.Config,
-				FreshSocket:    "restored",
-			},
-		)
-		if err != nil {
-			return nil, err
-		}
+		plan.Report(stderr, "pfm chat open")
 		recipe = plan.SeatRun
 	}
 	if recipe == nil {

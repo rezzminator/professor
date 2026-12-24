@@ -63,7 +63,7 @@ func (installer *engine) retireDeadRegistryLinks() error {
 		installer.skip("registry-ownership entry left alone: " + unreadable.Error())
 	}
 	registries := map[string]bool{}
-	for _, name := range []string{"agents", "commands", "skills", globalRulesRegistry} {
+	for _, name := range []string{"agents", "commands", "skills", globalRulesRegistry, globalScriptsRegistry} {
 		registries[filepath.Join(installer.options.ConfigDir, name)] = true
 	}
 	registries[filepath.Join(installer.options.Home, ".agents", "skills")] = true
@@ -143,6 +143,7 @@ func (installer *engine) retireStaleLinkStagesWithWalk(walk func(string, fs.Walk
 		filepath.Join(installer.options.ConfigDir, "agents"),
 		filepath.Join(installer.options.ConfigDir, "commands"),
 		filepath.Join(installer.options.ConfigDir, globalRulesRegistry),
+		filepath.Join(installer.options.ConfigDir, globalScriptsRegistry),
 		filepath.Join(installer.options.ConfigDir, "skills"),
 		filepath.Join(installer.options.Home, ".agents", "skills"),
 	}

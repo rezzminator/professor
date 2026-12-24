@@ -41,6 +41,7 @@
 // themes_unowned.go: shipped themes install left alone as the user's, and the stale copies it adopts instead.
 // skill_sources_claude.go: a source-fetched skill withheld from a Claude config dir whose installed and enabled plugin carries its name.
 // vscode_account.go: VS Code's CLAUDE_CONFIG_DIR kept on the best account, by install and on every prompt.
+// global_files.go: the store registries linked file by file, rules and scripts: their source, links and doctor rows.
 // adopted_projects.go: the always-on rule listing this host's Professor-adopted projects, which engine-sync carries.
 // vscode_presence.go: the VS Code product roots present on the host, and the window-reload line install --vscode ends on.
 package installer
@@ -308,7 +309,9 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.deferFailure(installer.retirePredecessors())
 	installer.deferFailure(installer.retireRenamedGlobalAgents())
 	installer.deferFailure(installer.wireGlobalCommands())
-	installer.deferFailure(installer.wireGlobalRules())
+	for _, files := range globalFileRegistries {
+		installer.deferFailure(installer.wireGlobalFiles(files))
+	}
 	installer.deferFailure(installer.retireDeadRegistryLinks())
 	// A failed plugin install is reported at once and fails the run only
 	// after every later step has landed. It runs before engine-sync global,

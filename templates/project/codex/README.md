@@ -129,7 +129,7 @@ The `Executor:` stamp is not decoration: a downstream judge weighs an inline ver
 
 ## gitter registration
 
-The compiler registers `gitter.toml` from `.claude/agents/gitter.md` like every other role, yet on Codex no role writes git, gitter included, and the main chat only through `.claude/scripts/worktree.sh` (every verb its header declares, while git tracks it unchanged from HEAD). pfm's engine guard, a PreToolUse hook `pfm install` writes into each Codex home's `hooks.json`, denies every other git write and every framework-file change; a denied change goes back to the user, and Claude's gitter lands it. Git ownership is that hook's, not execpolicy's: `rules/repo-law.rules` stays the tool-name door lock.
+The compiler registers `gitter.toml` from `.claude/agents/gitter.md` like every other role, yet on Codex no role writes git, gitter included, and the main chat only through `~/.claude/scripts/worktree.sh` (every verb its header declares, while git tracks it in the Professor clone, and `.claude/scripts/worktree.conf` and each script that names, unchanged from HEAD). pfm's engine guard, a PreToolUse hook `pfm install` writes into each Codex home's `hooks.json`, denies every other git write and every framework-file change; a denied change goes back to the user, and Claude's gitter lands it. Git ownership is that hook's, not execpolicy's: `rules/repo-law.rules` stays the tool-name door lock.
 
 ---
 

@@ -50,12 +50,13 @@ func TestReloadWorkbench(t *testing.T) {
 				PromptChannel: "keep explicit channel",
 			}
 			want := request
-			want.Effort = "xhigh"
+			want.Effort, want.effortFromPersona = "xhigh", true
+			want.personaPrompt = filepath.Join(scribe, ".professor", "scribe.md")
 			var wantError, mirrorRecord, wantStderr string
 			var engineSync deps.Runner
 			switch name {
 			case "explicit":
-				request.Effort, want.Effort = "low", "low"
+				request.Effort, want.Effort, want.effortFromPersona = "low", "low", false
 			case "bad effort":
 				// The reload validates the persona's effort word as every launch door does.
 				manifest := `{"prompt":"scribe.md","title":"Scribe","name":"_SCRIBE","effort":"loud"}`
@@ -71,6 +72,8 @@ func TestReloadWorkbench(t *testing.T) {
 				request.Engine, request.CWD = pfmengine.Codex, duo
 				want = request
 				want.Model, want.Effort = "gpt-x", "high"
+				want.personaPrompt = "You are duo."
+				want.modelFromPersona, want.effortFromPersona = true, true
 				reply, code := testjail.CleanMirrorReply, 0
 				if name == "mirror failure" {
 					reply, code = testjail.FailedMirrorReply, 1

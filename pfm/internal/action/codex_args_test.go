@@ -13,6 +13,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
@@ -220,5 +221,106 @@ func TestCodexAndOpenCodeLaunchesCarryThePluginLogDir(t *testing.T) {
 			)
 			check("adopter envs recipe", adopter.Env, codexHome, []string{"PLUGIN_LOG_DIR=/adopter"})
 		})
+	}
+}
+
+// overlayEnv is a Claude account whose claude.settings overlay sets names.
+func overlayEnv(account pfmconfig.Account, names ...string) pfmconfig.Account {
+	env := map[string]any{}
+	for _, name := range names {
+		env[name] = "theirs"
+	}
+	account.Claude = &pfmconfig.ClaudePrefs{Settings: map[string]any{"env": env}}
+	return account
+}
+
+// TestCodexAndOpenCodeLaunchesDropEveryClaudeOverlayVariable: no Claude account's
+// claude.settings overlay is a Codex or OpenCode chat's own, the first account's
+// included, so every launch door drops them all and nothing else of the user's;
+// an overlay's PLUGIN_LOG_DIR never rides in from the launching chat.
+func TestCodexAndOpenCodeLaunchesDropEveryClaudeOverlayVariable(t *testing.T) {
+	t.Setenv("PFM_T_FIRST", "theirs")
+	t.Setenv("PFM_T_SECOND", "theirs")
+	t.Setenv("PFM_T_OWN", "mine")
+	t.Setenv(claudelaunch.PluginLogDirEnv, "/leaked")
+	home := t.TempDir()
+	machine := testMachineConfig(home)
+	machine.OpenCodeAccounts = []pfmconfig.OpenCodeAccount{{ID: 1, Home: home + "/opencode"}}
+	machine.Accounts[0] = overlayEnv(machine.Accounts[0], "PFM_T_FIRST")
+	machine.Accounts[1] = overlayEnv(machine.Accounts[1], "PFM_T_SECOND", claudelaunch.PluginLogDirEnv)
+
+	doors := map[string][]string{}
+	recipe := func(door string, run *fleetdb.SeatRun) {
+		doors[door+" recipe"] = run.Unset
+		if slices.Contains(run.Env, "PLUGIN_LOG_DIR=/leaked") {
+			t.Errorf("%s recipe carries the overlay's PLUGIN_LOG_DIR: %q", door, run.Env)
+		}
+	}
+	shell := func(door, run string) {
+		words := strings.Fields(run)
+		var unset []string
+		for index, word := range words {
+			if word == "-u" && index+1 < len(words) {
+				unset = append(unset, words[index+1])
+			}
+		}
+		doors[door+" shell"] = unset
+		if slices.Contains(words, "PLUGIN_LOG_DIR="+cmdparse.Quote("/leaked")) {
+			t.Errorf("%s shell carries the overlay's PLUGIN_LOG_DIR: %q", door, run)
+		}
+	}
+	for door, row := range map[string]compose.Row{
+		"NewCodex":       {Kind: compose.NewCodex, CWD: "/work/native"},
+		"ResumeCodex":    {Kind: compose.ResumeCodex, CWD: "/work/native", ID: "thread-1"},
+		"NewOpenCode":    {Kind: compose.NewOpenCode, CWD: "/work/native"},
+		"ResumeOpenCode": {Kind: compose.ResumeOpenCode, CWD: "/work/native", ID: "ses_1"},
+	} {
+		plan, err := Synthesize(Request{
+			Row: row, Home: home, PrimaryAccount: 1, Config: machine, FreshSocket: "/tmp/fresh.sock",
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", door, err)
+		}
+		recipe(door, plan.SeatRun)
+		if row.Kind != compose.NewCodex {
+			shell(door, plan.Run)
+		}
+	}
+	headless := HeadlessRequest{Name: "worker", CWD: home, Home: home, PrimaryAccount: 1, Config: machine}
+	for door, planner := range map[string]func(HeadlessRequest) (HeadlessPlan, error){
+		"PlanCodex": PlanCodex, "PlanOpenCode": PlanOpenCode,
+	} {
+		plan, err := planner(headless)
+		if err != nil {
+			t.Fatalf("%s: %v", door, err)
+		}
+		recipe(door, plan.SeatRun)
+		shell(door, plan.Run)
+	}
+	fork, err := HeadlessFork(HeadlessForkRequest{
+		Engine: pfmengine.Codex, SessionID: "thread-123", Name: "branch", CWD: "/work",
+		Home: home, PrimaryAccount: 1, Config: machine,
+	})
+	if err != nil {
+		t.Fatalf("HeadlessFork: %v", err)
+	}
+	recipe("HeadlessFork", fork.SeatRun)
+	shell("HeadlessFork", fork.Run)
+
+	if len(doors) != 13 {
+		t.Fatalf("checked %d doors, want 13: %v", len(doors), doors)
+	}
+	for door, unset := range doors {
+		if !slices.Contains(unset, "CLAUDECODE") {
+			t.Fatalf("%s drops no CLAUDECODE, so it did not build its strip: %q", door, unset)
+		}
+		for _, name := range []string{"PFM_T_FIRST", "PFM_T_SECOND"} {
+			if !slices.Contains(unset, name) {
+				t.Errorf("%s keeps the overlay variable %s", door, name)
+			}
+		}
+		if slices.Contains(unset, "PFM_T_OWN") {
+			t.Errorf("%s drops the user's own PFM_T_OWN", door)
+		}
 	}
 }

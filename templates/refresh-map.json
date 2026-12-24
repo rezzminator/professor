@@ -29,8 +29,7 @@
     ".claude/scripts/prod-deploy-watch.sh",
     ".claude/agents/changelogger.md",
     ".claude/agents/themer.md",
-    ".claude/agents/pcm.md",
-    ".claude/agents/pcm-line.md"
+    ".claude/agents/pcm.md"
   ],
   "templates": {
     "global/agents/documenter.md": {
@@ -244,7 +243,7 @@
         ".claude/scripts/git-lock.sh": "05fafa1527026175f8cbaca74fc03155f2a6bb359304f826a830e44b3e798b43"
       }
     },
-    "project/scripts/worktree.sh": {
+    "project/scripts/worktree.conf": {
       "curated": true
     },
     "project/settings-global.json": {

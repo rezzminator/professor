@@ -47,6 +47,8 @@ func claudeSpawn(request Request) (action.ClaudeSpawn, error) {
 		Envs:           request.Envs,
 		ClaudeSettings: request.ClaudeSettings,
 		Name:           request.Name,
+		Args:           request.keptArgs,
+		ConfigDir:      request.configDir,
 	}
 	if request.fresh {
 		spawn.Purpose, spawn.SessionID = action.PurposeInteractive, request.SessionID

@@ -419,8 +419,8 @@ func TestInspectClaudeStore(t *testing.T) {
 			acct := report.Accounts[0]
 			switch scenario {
 			case "missing-store":
-				if report.Entries[17].State != "missing" {
-					t.Fatalf("entry=%+v", report.Entries[17])
+				if report.Entries[18].State != "missing" {
+					t.Fatalf("entry=%+v", report.Entries[18])
 				}
 			case "missing-account":
 				if acct.State != "missing" {
@@ -476,7 +476,7 @@ func TestInspectClaudeStore(t *testing.T) {
 			case "wrong-entry":
 				target = filepath.Join(store, "commands")
 			case "dangling-store", "linked-store":
-				index, path = 6, filepath.Join(store, "projects")
+				index, path = 7, filepath.Join(store, "projects")
 				want, reason = "broken", "a dangling link"
 				if scenario == "linked-store" {
 					target, want, reason = filepath.Join(home, "data", "projects"), "ok", ""
@@ -487,7 +487,7 @@ func TestInspectClaudeStore(t *testing.T) {
 			case "file-in-dir":
 				path, want, reason = filepath.Join(store, "agents"), "broken", "a file where a directory belongs"
 			case "dir-in-file":
-				index, path, want, reason = 16, filepath.Join(
+				index, path, want, reason = 17, filepath.Join(
 					store,
 					"settings.json",
 				), "broken", "a directory where a file belongs"

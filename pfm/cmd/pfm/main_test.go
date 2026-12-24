@@ -21,6 +21,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/doctor"
+	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -605,6 +606,34 @@ func TestCommandsRefuseOnABrokenConfig(t *testing.T) {
 		if !strings.HasPrefix(stderr.String(), want) {
 			t.Fatalf("ls stderr=%q, want it to begin %q", stderr.String(), want)
 		}
+	}
+}
+
+// The line Herdr runs for a pane it restores refuses the chat by name on a
+// broken config, so its seat can say why it did not come back.
+func TestRestoredOpenNamesItsChatOnABrokenConfig(t *testing.T) {
+	path := brokenConfigJail(t)
+	for _, name := range []string{"HERDR_ENV", "HERDR_SOCKET_PATH", "HERDR_PANE_ID", "TMUX"} {
+		t.Setenv(name, "")
+	}
+	const session = "019f0000-0000-7000-8000-000000000003"
+	db := fleetdb.OpenSharedState(context.Background(), jailPaths(t))
+	seat := fleetdb.Seat{SeatID: "desk-seat", SessionID: session, Name: "desk", Backend: "herdr", State: "lost"}
+	if err := errors.Join(db.PutSeat(context.Background(), seat), db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"chat", "open", "--restored", session}, &stdout, &stderr)
+	want := `pfm chat open: chat "desk": its launch cannot be rendered from the current config: parse config ` + path +
+		" at byte 1: unexpected EOF\n"
+	if code != 1 || stdout.Len() != 0 || stderr.String() != want {
+		t.Fatalf(
+			"restored open code=%d stdout=%q stderr=%q, want 1 and %q",
+			code,
+			stdout.String(),
+			stderr.String(),
+			want,
+		)
 	}
 }
 

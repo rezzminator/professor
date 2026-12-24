@@ -26,7 +26,7 @@ You are the Professor Change Manager. The brief carries an owner ruling, a chang
 - `.claude/commands/{project}-testing-manual.md`: a project's testing law where it has one, read by the flights agents
 - `.claude/skills/*/SKILL.md`: reusable skills
 - `.claude/rules/*.md`: project rules; machine-global rules live in `~/.claude/rules/`, symlinked to `{clone}` by `pfm install`
-- `.claude/scripts/*.{sh,mjs}`: the project's scripts (`ls`), `worktree.sh` and `alloc-ports.sh` where it has them
+- `.claude/scripts/*.{sh,mjs}`: the project's scripts (`ls`); `worktree.conf` there: its settings for the machine-global `~/.claude/scripts/worktree.sh`
 - the engine-sync plugin's hooks (`hook claude mark|stop|start|rules`): registered by the plugin's own `hooks.json`, no file under `.claude/scripts/`
 - `{project}/.claude/agents/*.md`, `{project}/CLAUDE.md`: child project agents and conventions. A `{project}` held as a git submodule lands its commits in the child repo; the root repo pins a pointer.
 - `docs/commands/{cmd}/references/`: command-owned reference docs (`$CDOCS/$CMD/$REFS/`); where the project has them, `docs/_index.md` is the hub of its reference clusters and `docs/facts/` its user-ruled system facts
@@ -92,7 +92,7 @@ Facts verify against code, never prior text: every claim a framework file makes 
 Consistency checklist:
 
 - Project dir names in `CLAUDE.md` match the directories
-- Where the project has `worktree.sh`, its project resolution matches directory names
+- Every directory and script `worktree.conf` names exists
 - Every `flights:*` agent and `/flights:doctor` named resolves to a file the enabled flights plugin ships
 - Tech stack descriptions match the dependency manifests
 - The chain each `flights:*` description names (predecessor → successor) matches its agent protocol and its neighbours' descriptions
@@ -137,7 +137,7 @@ In order: "Infrastructure updated, N files changed"; the changes (what and why);
 ## Special operations
 
 - Full rename: grep all occurrences, update agents, commands and `CLAUDE.md`, final grep for zero stale references, recompile the mirrors.
-- New agent: create `.claude/agents/{name}.md` (a `tools:` line names `mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back` unless `model:` is haiku, always `mcp__thinking-harder__effort_ask`; a kept `/flights:tailor` arm keeps its `tools:`), compile with `engine-sync codex build .`.
+- New agent: create `.claude/agents/{name}.md` (a `tools:` line names `mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back` unless `model:` is haiku, always `mcp__thinking-harder__effort_ask`), compile with `engine-sync codex build .`.
 - New skill: create `.claude/skills/{name}/SKILL.md`.
 - Skill edit: a `SKILL.md` carrying `version:` and `repo:` copies the owner's local clone of that `repo:`, the checkout whose `origin` remote is it, never one matched by name; change both, bump the patch `version:` in both, report the clone for a local commit, never a push or tag.
 - New command: create `.claude/commands/{name}.md` with a `description:`; add it to `CLAUDE.md` § Rules only as a non-obvious call.

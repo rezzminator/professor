@@ -25,19 +25,6 @@ func HygieneNames() []string { return append([]string(nil), hygieneNames...) }
 
 var hygiene = envStripWords(hygieneNames)
 
-// opencodeHygieneNames widens the fleet strip for OpenCode alone. An OpenCode
-// born in a VS Code terminal inherits CLAUDE_CODE_SSE_PORT from the Claude
-// Code extension; OpenCode then dials that port without the lock-file token,
-// the extension closes the socket with 1008, and OpenCode's backoff resets on
-// every open — one rejected handshake per second for the life of the chat.
-// Claude keeps the variable: the CLI reads the token and the IDE link is wanted.
-var opencodeHygieneNames = append(append([]string{}, hygieneNames...),
-	"CLAUDE_CODE_SSE_PORT", "PFM_OPENCODE_MODEL", "PFM_OPENCODE_VARIANT", "PFM_OPENCODE_POLICY",
-	"PFM_OPENCODE_SYSTEM_FILE", "PFM_OPENCODE_FLEET_FILE",
-)
-
-var opencodeHygiene = envStripWords(opencodeHygieneNames)
-
 // envStripWords renders one strip list as the `env -u NAME …` prefix.
 func envStripWords(names []string) string {
 	var words strings.Builder
@@ -136,8 +123,8 @@ func LauncherLaunchAs(
 		Machine: pfmconfig.Config{
 			Claude: claude, Accounts: machine.Accounts, MCPServers: machine.MCPServers, MCP: machine.MCP,
 		},
-		explicitConfigDir: configDir,
-		binary:            realBinary,
+		ConfigDir: configDir,
+		binary:    realBinary,
 	}
 	if run, err = spawn.ShellCommand(); err != nil {
 		return "", "", err
@@ -339,7 +326,7 @@ func Synthesize(request Request) (Plan, error) {
 			return Plan{}, errors.New("new OpenCode action requires cwd and fresh socket")
 		}
 		var command strings.Builder
-		command.WriteString(opencodeHygiene)
+		command.WriteString(envStripWords(openCodeStripNames(machine)))
 		personaEnv, err := openCodePersonaEnv(request)
 		if err != nil {
 			return Plan{}, err
@@ -371,7 +358,7 @@ func Synthesize(request Request) (Plan, error) {
 			)
 		}
 		var command strings.Builder
-		command.WriteString(opencodeHygiene)
+		command.WriteString(envStripWords(openCodeStripNames(machine)))
 		personaEnv, err := openCodePersonaEnv(request)
 		if err != nil {
 			return Plan{}, err
@@ -514,7 +501,7 @@ func Synthesize(request Request) (Plan, error) {
 			machine, request.PrimaryAccount, request.Persona.Envs, request.Row.CWD, arguments...,
 		)
 		plan.Run = continuityBanner(request.Row) +
-			codexCommandWithAccount(hygiene, machine, request.PrimaryAccount, request.Persona.Envs, arguments...)
+			codexCommandWithAccount(machine, request.PrimaryAccount, request.Persona.Envs, arguments...)
 		plan = onChatServer(plan, request, machine, pfmengine.Codex)
 	}
 	return plan, nil
@@ -656,7 +643,6 @@ func opencodeContinuityBanner(row compose.Row) string {
 }
 
 func codexCommandWithAccount(
-	environmentStrip string,
 	machine pfmconfig.Config,
 	account int,
 	envs map[string]string,
@@ -664,7 +650,7 @@ func codexCommandWithAccount(
 ) string {
 	var command strings.Builder
 	policy := machine.EffectiveCodex(account)
-	command.WriteString(environmentStrip)
+	command.WriteString(envStripWords(codexStripNames(machine)))
 	own := LaunchPluginLogEnv(machine, envs)
 	if selected, found := machine.CodexAccountByID(account); found {
 		own = append(own, "CODEX_HOME="+selected.Home)

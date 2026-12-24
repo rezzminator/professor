@@ -24,36 +24,42 @@ import (
 // to read, nothing proves the chat unprompted, so it resumes.
 func TestNativeLaunchStartsAnEngineChatNeverPromptedFresh(t *testing.T) {
 	const id = "019f0000-0000-7000-8000-000000000001"
-	codexArgs := []string{"--no-daemon", "--full-auto"}
-	openCodeArgs := []string{"--model", "custom", "/work/project"}
-	openCodeResume := []string{"--model", "custom", "--session", id, "/work/project"}
+	codexArgs := []string{"--no-daemon", "--sandbox", "workspace-write"}
+	openCodeModel := []string{"--model", "lab/one"}
 	for _, tc := range []struct {
 		engine   pfmengine.ID
-		args     []string
 		prompted bool
 		where    string // "seat home": the rollout under the recipe's CODEX_HOME alone; "no store": none seeded
 		want     []string
 	}{
-		{pfmengine.Codex, codexArgs, false, "", codexArgs},
-		{pfmengine.Codex, codexArgs, true, "", append(slices.Clone(codexArgs), "resume", id)},
-		{pfmengine.Codex, codexArgs, true, "seat home", append(slices.Clone(codexArgs), "resume", id)},
-		{pfmengine.OpenCode, openCodeArgs, false, "", openCodeArgs},
-		{pfmengine.OpenCode, openCodeArgs, true, "", openCodeResume},
-		{pfmengine.OpenCode, openCodeArgs, true, "no store", openCodeResume},
+		{pfmengine.Codex, false, "", codexArgs},
+		{pfmengine.Codex, true, "", append(slices.Clone(codexArgs), "resume", id)},
+		{pfmengine.Codex, true, "seat home", append(slices.Clone(codexArgs), "resume", id)},
+		{pfmengine.OpenCode, false, "", append([]string{"{home}"}, openCodeModel...)},
+		{pfmengine.OpenCode, true, "", append([]string{"--session", id, "{home}"}, openCodeModel...)},
+		{pfmengine.OpenCode, true, "no store", append([]string{"--session", id, "{home}"}, openCodeModel...)},
 	} {
 		t.Run(fmt.Sprintf("%s prompted=%t %s", tc.engine, tc.prompted, tc.where), func(t *testing.T) {
 			root, home := t.TempDir(), t.TempDir()
-			runtime := config.Runtime{Paths: paths.Values{Roots: map[pfmengine.ID][]string{tc.engine: {root}}}}
-			var env []string
+			runtime := config.Runtime{
+				Paths:  paths.Values{Home: home, Roots: map[pfmengine.ID][]string{tc.engine: {root}}},
+				Config: currentMachine(t, home),
+			}
+			saved := fleetdb.SeatRun{Binary: "/fixture/stale", CWD: home}
+			switch tc.engine {
+			case pfmengine.Codex:
+				saved.Args, saved.Env = []string{"--full-auto"}, []string{"CODEX_HOME=" + fixtureCodexHome(home)}
+			case pfmengine.OpenCode:
+				saved.Args, saved.Env = openCodeModel, []string{"PFM_OPENCODE_MODEL=lab/one"}
+			}
+			rollouts := root
 			if tc.where == "seat home" {
-				env = []string{"CODEX_HOME=" + home}
-			} else {
-				home = root
+				rollouts = fixtureCodexHome(home)
 			}
 			switch {
 			case tc.where == "no store":
 			case tc.engine == pfmengine.Codex && tc.prompted:
-				dir := filepath.Join(home, "sessions", "2030", "01", "02")
+				dir := filepath.Join(rollouts, "sessions", "2030", "01", "02")
 				if err := os.MkdirAll(dir, 0o700); err != nil {
 					t.Fatal(err)
 				}
@@ -83,12 +89,15 @@ func TestNativeLaunchStartsAnEngineChatNeverPromptedFresh(t *testing.T) {
 				}
 			}
 			run, fresh, err := nativeLaunch(
-				context.Background(), runtime,
-				fleetdb.SeatRun{Binary: "custom", CWD: "/work/project", Args: tc.args, Env: env},
-				fleetdb.Seat{Engine: string(tc.engine), SessionID: id}, io.Discard,
+				context.Background(), runtime, saved,
+				fleetdb.Seat{SeatID: "seat", Engine: string(tc.engine), SessionID: id}, io.Discard,
 			)
-			if err != nil || fresh == tc.prompted || !slices.Equal(run.Args, tc.want) {
-				t.Fatalf("args=%q fresh=%t err=%v, want %q fresh=%t", run.Args, fresh, err, tc.want, !tc.prompted)
+			want := slices.Clone(tc.want)
+			if at := slices.Index(want, "{home}"); at >= 0 {
+				want[at] = home
+			}
+			if err != nil || fresh == tc.prompted || !slices.Equal(run.Args, want) {
+				t.Fatalf("args=%q fresh=%t err=%v, want %q fresh=%t", run.Args, fresh, err, want, !tc.prompted)
 			}
 		})
 	}

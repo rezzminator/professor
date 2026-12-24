@@ -25,11 +25,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
-const (
-	restoredKnobFork = "fork"
-	restoredKnobName = "name"
-)
-
 type (
 	restoredOpenKey struct{}
 	restoredGate    struct{}
@@ -63,6 +58,10 @@ func OpenRestoredID(ctx context.Context, id string, stdout, stderr io.Writer, ru
 		return spawn.FailureCode(err)
 	}
 	if choice.Backend != spawn.BackendHerdr {
+		if effective.ConfigError != nil {
+			fmt.Fprintf(stderr, "pfm chat open: %v\n", notRendered(cmp.Or(initial.Name, id), effective.ConfigError))
+			return 1
+		}
 		// The open births where this placement said, without asking again.
 		return OpenID(WithPlacement(ctx, choice), id, stdout, stderr, &effective)
 	}

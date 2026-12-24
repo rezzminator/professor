@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -31,7 +32,7 @@ func TestOpenRestoredIDRejectsMissingSession(t *testing.T) {
 }
 
 func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
-	for _, history := range []string{"never-bound absent", "unanswered", "answered", "malformed", "protocol mismatch", "unsafe live owner", "unsafe old probe", "agent missing", "agent denied", "pane agent missing", "unknown legacy", "same address legacy", "same address never-bound", "same address live legacy", "same address older conversation", "same address live older conversation", "same address refused", "unlearned restore", "unrelated caller", "unnamed", "never prompted"} {
+	for _, history := range []string{"never-bound absent", "unanswered", "answered", "malformed", "protocol mismatch", "unsafe live owner", "unsafe old probe", "agent missing", "agent denied", "pane agent missing", "unknown legacy", "same address legacy", "same address never-bound", "same address live legacy", "same address older conversation", "same address live older conversation", "same address refused", "unlearned restore", "unrelated caller", "unnamed", "never prompted", "same address account gone", "same address broken config"} {
 		t.Run(history, func(t *testing.T) {
 			testjail.Fleet(t)
 			notices := make(chan string, 4)
@@ -147,23 +148,19 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			run := fleetdb.SeatRun{
-				Binary:     "/fixture/claude",
-				CWD:        runtime.Paths.Home,
-				CostLedger: true,
-				Args: []string{
-					"--session-id",
-					seat.SessionID,
-					"--name",
-					"old name",
-					"--model",
-					"fixture-model",
-					"--effort",
-					"high",
-					"--settings",
-					`{"env":{"FIXTURE":"yes"}}`,
-				},
-				Env: []string{"ACCOUNT=2", "HERDR_SOCKET_PATH=/old/socket", "HERDR_PANE_ID=w6:p3", "TMUX=old"},
+			run := staleClaudeRun(runtime.Paths.Home,
+				"--session-id", seat.SessionID, "--name", "old name", "PRIVATE PROMPT",
+				"--model", "fixture-model", "--effort", "high")
+			run.Env = append(run.Env, "HERDR_SOCKET_PATH=/old/socket", "HERDR_PANE_ID=w6:p3", "TMUX=old")
+			cause := ""
+			switch history {
+			case "same address account gone":
+				gone := filepath.Join(runtime.Paths.Home, "account-gone")
+				run.Env = append(run.Env, "CLAUDE_CONFIG_DIR="+gone)
+				cause = "its saved launch runs on " + gone + ", which no single configured claude account owns"
+			case "same address broken config":
+				runtime.ConfigError = errors.New("parse fixture.config.json: unexpected EOF")
+				cause = runtime.ConfigError.Error()
 			}
 			if err := db.WriteSeatRun(seat.SeatID, run); err != nil {
 				t.Fatal(err)
@@ -268,6 +265,23 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 				}
 				return
 			}
+			if cause != "" {
+				// Named with its cause, and never started on the stale recipe, which stays for the next try.
+				current, _, err := db.Seat(context.Background(), seat.SeatID)
+				recipe, recipeErr := db.ReadSeatRun(seat.SeatID)
+				want := `chat "INTEGRATION": its launch cannot be rendered from the current config: ` + cause
+				if code != 1 || stdout.Len() != 0 ||
+					stderr.String() != "pfm chat open: restored recovery: "+want+"\n" ||
+					err != nil ||
+					current.State != "failed" ||
+					current.LostNote != "restore refused: "+want ||
+					recipeErr != nil ||
+					!slices.Equal(recipe.Args, run.Args) {
+					t.Fatalf("unrenderable restore code=%d out=%q err=%q seat=%+v recipe=%+v (%v/%v), want %q",
+						code, stdout.String(), stderr.String(), current, recipe, err, recipeErr, want)
+				}
+				return
+			}
 			if history == "protocol mismatch" {
 				current, _, err := db.Seat(context.Background(), seat.SeatID)
 				if code != 1 || !strings.Contains(stderr.String(), "DIVERGES") || err != nil ||
@@ -341,45 +355,27 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if recipe.Binary != run.Binary || recipe.CWD != run.CWD || !recipe.CostLedger ||
-				!slices.Contains(recipe.Env, "ACCOUNT=2") ||
-				!slices.Contains(recipe.Env, "HERDR_PANE_ID=w9:p2") {
-				t.Fatalf("lost recipe preferences: %+v", recipe)
+			parsed := assertCurrentClaude(t, recipe, runtime.Paths.Home)
+			if recipe.CWD != run.CWD || !slices.Contains(recipe.Env, "HERDR_PANE_ID=w9:p2") ||
+				parsed.Model != "fixture-model" || parsed.Effort != "high" ||
+				slices.Contains(recipe.Args, "PRIVATE PROMPT") {
+				t.Fatalf("lost the chat's own launch choices, or resent its prompt: %+v", recipe)
 			}
+			wantResume, wantSession, wantName := seat.SessionID, "", ""
 			switch history {
 			case "unlearned restore":
-				if !slices.Equal(recipe.Args, run.Args) {
-					t.Fatalf("unlearned seat did not preserve birth recipe: %q", recipe.Args)
-				}
+				wantName = seat.Name
 			case "never prompted":
 				// It starts again under its own session id, a resume refused by Claude Code.
-				want := []string{
-					"--model", "fixture-model", "--effort", "high", "--settings", `{"env":{"FIXTURE":"yes"}}`,
-					"--session-id", seat.SessionID,
-				}
-				if !slices.Equal(recipe.Args, want) {
-					t.Fatalf("never-prompted argv=%q, want %q", recipe.Args, want)
-				}
+				wantResume, wantSession, wantName = "", seat.SessionID, seat.Name
 				if current.LostNote != "" || len(notices) != 0 {
 					t.Fatalf("never-prompted loss note=%q notices=%d, want none; stderr=%q",
 						current.LostNote, len(notices), stderr.String())
 				}
-			default:
-				if !slices.Equal(
-					recipe.Args,
-					[]string{
-						"--model",
-						"fixture-model",
-						"--effort",
-						"high",
-						"--settings",
-						`{"env":{"FIXTURE":"yes"}}`,
-						"--resume",
-						seat.SessionID,
-					},
-				) {
-					t.Fatalf("resume argv=%q", recipe.Args)
-				}
+			}
+			if parsed.Resume != wantResume || parsed.SessionID != wantSession || parsed.Name != wantName {
+				t.Fatalf("restored argv=%q, want resume %q, session %q, name %q",
+					recipe.Args, wantResume, wantSession, wantName)
 			}
 			switch history {
 			case "same address older conversation":

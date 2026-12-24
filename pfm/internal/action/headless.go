@@ -27,9 +27,6 @@ const (
 	HeadlessHeight = 50
 )
 
-// Detached Codex commands share the registry's identity strip.
-var headlessHygiene = envStripWords(claudelaunch.Hygiene())
-
 // HeadlessRequest is one detached, named chat to start.
 type HeadlessRequest struct {
 	Engine          pfmengine.ID
@@ -116,7 +113,7 @@ func codexModelArgs(model, home string) ([]string, error) {
 	if err != nil || resolved == "" {
 		return nil, err
 	}
-	return []string{"--model", resolved}, nil
+	return []string{codexModelFlag, resolved}, nil
 }
 
 // CodexDeveloperInstructionsArg renders one complete developer-instructions
@@ -263,7 +260,6 @@ func PlanCodex(request HeadlessRequest) (HeadlessPlan, error) {
 		Engine:  pfmengine.Codex,
 		SeatRun: codexSeatRun(machine, request.PrimaryAccount, request.Envs, request.CWD, arguments...),
 		Run: codexCommandWithAccount(
-			headlessHygiene,
 			machine,
 			request.PrimaryAccount,
 			request.Envs,
@@ -295,8 +291,12 @@ func PlanOpenCode(request HeadlessRequest) (HeadlessPlan, error) {
 		return HeadlessPlan{}, err
 	}
 	machine := normalizedMachineConfig(request.Config, request.Home)
+	row := compose.Row{Kind: compose.NewOpenCode, CWD: request.CWD}
+	if request.ResumeSessionID != "" {
+		row.Kind, row.ID = compose.ResumeOpenCode, request.ResumeSessionID
+	}
 	launch := Request{
-		Row:            compose.Row{Kind: compose.NewOpenCode, CWD: request.CWD},
+		Row:            row,
 		FreshSocket:    "headless-plan",
 		PrimaryAccount: request.PrimaryAccount,
 		Home:           request.Home,

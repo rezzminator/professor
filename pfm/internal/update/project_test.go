@@ -357,7 +357,7 @@ func TestUpdateAdoptAtPinsAgainstBlueprintRefAndValidatesIt(t *testing.T) {
 		"templates/project/pfm.config.json":                                "{}\n",
 		"templates/project/commands/dev.md":                                "old\n",
 		"templates/project/agents/gitter.md":                               "body\n",
-		"templates/project/scripts/worktree.sh":                            "#!/usr/bin/env bash\n",
+		"templates/project/scripts/format-md.sh":                           "#!/usr/bin/env bash\n",
 		"templates/project/skills/legal/SKILL.md":                          "body\n",
 		"templates/project/epics/TEMPLATE.md":                              "# Epic\n",
 		"templates/project/codex/config.toml":                              "model=\"x\"\n",

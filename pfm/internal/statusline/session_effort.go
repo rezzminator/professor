@@ -2,24 +2,13 @@ package statusline
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/atomicfile"
-	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/sessiontier"
 )
-
-// sessionEffortRecord is the effort the main statusline last showed for a
-// session, with the model it was resolved for: the picker's rows read it
-// (ReadSession).
-type sessionEffortRecord struct {
-	Level string `json:"level"`
-	Model string `json:"model"`
-}
 
 // RecordSession persists what the main statusline payload says about its
 // session, for the picker's rows. Fail-open like the rest of the statusline: a
@@ -43,11 +32,11 @@ func RecordSession(raw []byte, sidDir string, warn io.Writer) {
 	if sessionID == "" {
 		return
 	}
-	record := sessionEffortRecord{
+	record := sessiontier.Record{
 		Level: strings.TrimSpace(sample.Effort.Level),
 		Model: strings.TrimSpace(sample.Model.ID),
 	}
-	if err := writeSessionEffort(sidDir, sessionID, record); err != nil {
+	if err := sessiontier.WriteRecord(sidDir, sessionID, record); err != nil {
 		fmt.Fprintf(warn, "pfm statusline: record session effort (fail-open): %v\n", err)
 	}
 }
@@ -61,60 +50,12 @@ func sessionIDOf(sessionID, transcriptPath string) string {
 	return strings.TrimSuffix(filepath.Base(transcriptPath), filepath.Ext(transcriptPath))
 }
 
-// writeSessionEffort replaces the session's record whole, so a reader of it
-// mid-write sees the old record or the new one; an empty level is recorded
-// too, so a session that dropped its effort never keeps a stale one.
-func writeSessionEffort(sidDir, sessionID string, record sessionEffortRecord) error {
-	encoded, err := json.Marshal(record)
-	if err != nil {
-		return fmt.Errorf("encode session effort: %w", err)
-	}
-	if err := os.MkdirAll(sidDir, 0o700); err != nil {
-		return fmt.Errorf("create session effort directory %s: %w", sidDir, err)
-	}
-	path := sessionEffortPath(sidDir, sessionID)
-	if err := atomicfile.Write(path, append(encoded, '\n'), 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	return nil
-}
-
 // SessionRecord is the model id and effort level the main statusline last
 // recorded for a session; either is "" when the statusline had none to record.
-type SessionRecord struct{ Model, Level string }
+type SessionRecord = sessiontier.Record
 
 // ReadSession reads the record the main statusline left for sessionID, for the
-// picker's rows. No directory, no session or no record yet is the zero record
-// and no error; a record that exists but cannot be read or parsed is an error
-// naming its path.
+// picker's rows (sessiontier.ReadRecord).
 func ReadSession(sidDir, sessionID string) (SessionRecord, error) {
-	record, err := inheritedEffort(sidDir, sessionID)
-	return SessionRecord{Model: record.Model, Level: record.Level}, err
-}
-
-func sessionEffortPath(sidDir, sessionID string) string {
-	return filepath.Join(sidDir, paths.SIDEffortPrefix+sessionID)
-}
-
-// inheritedEffort reads the effort recorded for sessionID: no directory, no
-// session or no record yet is the zero record and no error; a record that
-// exists but cannot be read or parsed is an error naming its path.
-func inheritedEffort(sidDir, sessionID string) (sessionEffortRecord, error) {
-	sessionID = strings.TrimSpace(sessionID)
-	if sidDir == "" || sessionID == "" {
-		return sessionEffortRecord{}, nil
-	}
-	path := sessionEffortPath(sidDir, sessionID)
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return sessionEffortRecord{}, nil
-	}
-	if err != nil {
-		return sessionEffortRecord{}, fmt.Errorf("read %s: %w", path, err)
-	}
-	var record sessionEffortRecord
-	if err := json.Unmarshal(raw, &record); err != nil {
-		return sessionEffortRecord{}, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return record, nil
+	return sessiontier.ReadRecord(sidDir, sessionID)
 }

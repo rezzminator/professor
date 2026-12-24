@@ -11,11 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/index"
+	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
@@ -38,18 +38,7 @@ func NeverPrompted(
 	}
 	switch engine {
 	case pfmengine.Codex:
-		homes := slices.Clone(runtime.Paths.Roots[pfmengine.Codex])
-		seatHome := ""
-		for _, entry := range env {
-			if value, ok := strings.CutPrefix(entry, "CODEX_HOME="); ok {
-				seatHome = value // the last assignment wins, as in the environment it builds
-			}
-		}
-		for _, home := range append(runtime.Config.CodexHomes(), seatHome) {
-			if home != "" && !slices.Contains(homes, home) {
-				homes = append(homes, home)
-			}
-		}
+		homes := reload.CodexSeatHomes(runtime, env)
 		if len(homes) == 0 {
 			return false
 		}

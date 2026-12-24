@@ -1,0 +1,102 @@
+package reload
+
+import (
+	"io"
+	"slices"
+	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/workbench"
+)
+
+// Who wins a chat's tier: the request, then a switch made in the chat, then
+// the workbench's current word, then the saved launch.
+func TestKeepChoicesRanksWhoNamedTheTier(t *testing.T) {
+	saved := fleetdb.SeatRun{Args: []string{"--model", "opus", "--effort", "max"}}
+	bench := workbench.Persona{Model: "haiku", Effort: "low"}
+	switched := seatTier{"claude-sonnet-5-5", "high"}
+	for _, tc := range []struct {
+		name    string
+		typed   seatTier
+		persona workbench.Persona
+		now     seatTier
+		want    seatTier
+	}{
+		{name: "saved", want: seatTier{"opus", "max"}},
+		{name: "same tier now", now: seatTier{"claude-opus-5-5", "max"}, want: seatTier{"opus", "max"}},
+		{name: "workbench", persona: bench, want: seatTier{"haiku", "low"}},
+		{name: "switched", now: switched, want: switched},
+		{name: "switched under a workbench", persona: bench, now: switched, want: switched},
+		{name: "typed", typed: seatTier{"fable", "xhigh"}, persona: bench, now: switched, want: seatTier{"fable", "xhigh"}},
+		{name: "model typed", typed: seatTier{model: "fable"}, now: switched, want: seatTier{"fable", "high"}},
+	} {
+		request := Request{
+			Engine: pfmengine.Claude,
+			Model:  tc.typed.model,
+			Effort: tc.typed.effort,
+		}.withPersona(
+			tc.persona,
+		)
+		got := keepChoices(request, saved, tc.now, io.Discard)
+		if got.Model != tc.want.model || got.Effort != tc.want.effort {
+			t.Errorf("%s: %s/%s, want %+v", tc.name, got.Model, got.Effort, tc.want)
+		}
+	}
+}
+
+// A restore holds the chat to its saved permissions; a reload, a person's own
+// act, takes the config's.
+func TestOnlyARestoreCapsPermissions(t *testing.T) {
+	home := t.TempDir()
+	binary := home + "/claude"
+	if err := testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	machine := pfmconfig.Defaults(home, nil)
+	machine.Accounts, machine.Claude.Binary = nil, binary
+	runtime := pfmconfig.Runtime{Paths: paths.Values{Home: home}, Config: machine}
+	seat := fleetdb.Seat{SeatID: "seat", Name: "desk", Engine: string(pfmengine.Claude), SessionID: "session"}
+	saved := fleetdb.SeatRun{
+		Binary: binary,
+		CWD:    home,
+		Args:   []string{"--permission-mode", "plan"},
+		Env:    []string{"CLAUDE_CONFIG_DIR=" + home},
+	}
+	restored, err := RestoredSeatRun(t.Context(), runtime, seat, saved, false, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := Request{
+		Engine:      pfmengine.Claude,
+		SessionID:   seat.SessionID,
+		CWD:         home,
+		Home:        home,
+		Machine:     machine,
+		seatChoices: seatChoices{configDir: home},
+	}
+	_, reloaded, err := renderSeatRun(t.Context(), runtime, request, seat, saved, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		run  fleetdb.SeatRun
+		want []string
+	}{
+		"restore": {restored, []string{"--permission-mode", "plan"}},
+		"reload":  {reloaded, []string{"--allow-dangerously-skip-permissions", "--dangerously-skip-permissions"}},
+	} {
+		parsed, err := claudelaunch.Parse(append([]string{tc.run.Binary}, tc.run.Args...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tail := tc.run.Args[len(tc.run.Args)-2:]; !slices.Equal(tail, tc.want) ||
+			(parsed.PermissionMode == "plan") != (name == "restore") {
+			t.Errorf("%s argv = %q, want it to end on %q", name, tc.run.Args, tc.want)
+		}
+	}
+}

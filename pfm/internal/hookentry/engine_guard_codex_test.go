@@ -100,6 +100,10 @@ func TestEngineGuardCodexMainChatRunsTheCommittedWorktreeScript(t *testing.T) {
 		}
 		return want
 	}
+	global := gitGuardGlobalWorld(t)
+	unchecked := gitGuardGlobalWorld(t)
+	unchecked.write(t, filepath.Join(unchecked.project, "tools", "check.sh"), "#!/bin/sh\ngit push\n")
+	t.Setenv("HOME", global.home)
 	for _, row := range []struct {
 		name, engine, command, cwd, session, transcript, agentType, want string
 	}{
@@ -139,6 +143,21 @@ func TestEngineGuardCodexMainChatRunsTheCommittedWorktreeScript(t *testing.T) {
 			name: "main chat script running a committed build with a subprocess writing CLAUDE.md", cwd: buildEscapingWrite,
 			command: gitGuardWorktreeSh + " list", session: "main", transcript: main,
 			want: fileDenied(filepath.Join(buildEscapingWrite, "CLAUDE.md")),
+		},
+		{
+			name: "main chat global script", command: global.installed() + " land x", cwd: global.project,
+			session: "main", transcript: main,
+		},
+		{
+			name: "main chat global script beside an edited check", command: global.installed() + " land x",
+			cwd: unchecked.project, session: "main", transcript: main,
+			want: strings.Replace(denied(global.installed()+" land x", true), "\nthe worktree script", "\ngit-guard: "+
+				filepath.Join(unchecked.project, "tools", "check.sh")+", which "+
+				filepath.Join(unchecked.project, gitGuardSettings)+" names, is not committed unchanged.\nthe worktree script", 1),
+		},
+		{
+			name: "sub-agent global script", command: global.installed() + " land x", cwd: global.project,
+			session: "sub", transcript: sub, agentType: "worker", want: denied(global.installed()+" land x", true),
 		},
 		{
 			name: "sub-agent land", command: script + " land x", session: "sub", transcript: sub, agentType: "worker",

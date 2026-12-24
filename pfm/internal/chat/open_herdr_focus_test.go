@@ -515,6 +515,7 @@ func TestOpenNativeDeadResumesInTheCallerPane(t *testing.T) {
 					Binary: binary,
 					CWD:    runtime.Paths.Home,
 					Args:   []string{"--resume", seat.SessionID},
+					Env:    []string{"CLAUDE_CONFIG_DIR=" + fixtureAccount(runtime.Paths.Home)},
 				}
 				if err := db.WriteSeatRun(seat.SeatID, run); err != nil {
 					t.Fatal(err)

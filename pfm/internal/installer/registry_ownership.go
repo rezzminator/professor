@@ -94,12 +94,14 @@ func PlanRegistryLinks(
 	for _, entry := range entries {
 		plan.Links[filepath.Join(store, globalCommandsRegistry, entry.Name())] = true
 	}
-	rules, _, err := globalRuleNames(globalRulesSource(clone))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return RegistryPlan{}, fmt.Errorf("plan registry rules: %w", err)
-	}
-	for _, name := range rules {
-		plan.Links[filepath.Join(store, globalRulesRegistry, name)] = true
+	for _, files := range globalFileRegistries {
+		names, _, err := files.names(files.source(clone))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return RegistryPlan{}, fmt.Errorf("plan registry %s: %w", files.registry, err)
+		}
+		for _, name := range names {
+			plan.Links[filepath.Join(store, files.registry, name)] = true
+		}
 	}
 	skills := filepath.Join(clone, "templates", "global", "skills")
 	entries, err = os.ReadDir(skills)
@@ -167,9 +169,9 @@ func ScanRegistryOwnership(
 	})
 }
 
-// InspectRegistryOwnership classes every Professor-owned link in the five
-// registries ({store}/agents, {store}/commands, {store}/rules, {store}/skills,
-// ~/.agents/skills) and lists the unmarked entries named for a retired name.
+// InspectRegistryOwnership classes every Professor-owned link in the six
+// registries ({store}/agents, {store}/commands, {store}/rules, {store}/scripts,
+// {store}/skills, ~/.agents/skills) and lists the unmarked entries named for a retired name.
 // A link outside the owned roots and any other unmarked entry is never listed.
 // WalkDir never follows a symlink into an operator's directory. A registry it
 // cannot walk returns an empty result and the error; an entry it cannot read,
@@ -181,6 +183,7 @@ func InspectRegistryOwnership(scan RegistryScan) (RegistryOwnership, error) {
 		{filepath.Join(scan.Store, globalAgentsRegistry), globalAgentsRegistry},
 		{filepath.Join(scan.Store, globalCommandsRegistry), globalCommandsRegistry},
 		{filepath.Join(scan.Store, globalRulesRegistry), globalRulesRegistry},
+		{filepath.Join(scan.Store, globalScriptsRegistry), globalScriptsRegistry},
 		{filepath.Join(scan.Store, globalSkillsRegistry), globalSkillsRegistry},
 		{filepath.Join(scan.Home, ".agents", globalSkillsRegistry), globalSkillsRegistry},
 	} {

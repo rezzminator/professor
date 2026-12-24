@@ -11,6 +11,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // The two thread verbs a Codex launch can carry after the override words.
@@ -76,19 +77,26 @@ func codexSeatRun(
 	}
 	launch := claudelaunch.Launch{
 		Env:   claudelaunch.WithEnvs(envs, env),
-		Unset: append(append([]string{}, hygieneNames...), "CODEX_HOME"),
+		Unset: append(codexStripNames(machine), "CODEX_HOME"),
 	}
 	arguments := append(codexAutonomyArgs(machine.EffectiveCodex(account).Yolo), args...)
 	return new(fleetdb.SeatRun{Binary: codexBinaryWord(machine, account), Args: arguments, CWD: cwd}.
 		WithEnvDelta(launch.Recipe(os.Environ())))
 }
 
+const (
+	codexBypassFlag       = "--dangerously-bypass-approvals-and-sandbox"
+	codexModelFlag        = "--model"
+	codexSandboxFlag      = "--sandbox"
+	codexSandboxWorkspace = "workspace-write"
+)
+
 func codexAutonomyArgs(yolo bool) []string {
 	args := []string{pfmengine.CodexNoDaemon}
 	if yolo {
-		return append(args, "--dangerously-bypass-approvals-and-sandbox")
+		return append(args, codexBypassFlag)
 	}
-	return append(args, "--sandbox", "workspace-write")
+	return append(args, codexSandboxFlag, codexSandboxWorkspace)
 }
 
 // LaunchPluginLogEnv is the PLUGIN_LOG_DIR assignment every Codex and OpenCode launch
@@ -100,9 +108,35 @@ func LaunchPluginLogEnv(machine pfmconfig.Config, envs map[string]string) []stri
 	if _, set := envs[claudelaunch.PluginLogDirEnv]; set {
 		return nil
 	}
-	env, err := claudelaunch.PluginLogEnv(os.Environ(), machine.ClaudeConfigDirs())
+	// A value an account's overlay put in this process is not the user's.
+	environ := paths.ApplyEnv(os.Environ(), machine.ForeignAccountEnv(0), nil)
+	env, err := claudelaunch.PluginLogEnv(environ, machine.ClaudeConfigDirs())
 	if err != nil {
 		obs.Logger(context.Background()).Warn("plugin log dir of the launch", obs.FieldErr, err)
 	}
 	return env
+}
+
+// opencodeHygieneNames widens the fleet strip for OpenCode alone. An OpenCode
+// born in a VS Code terminal inherits CLAUDE_CODE_SSE_PORT from the Claude
+// Code extension; OpenCode then dials that port without the lock-file token,
+// the extension closes the socket with 1008, and OpenCode's backoff resets on
+// every open — one rejected handshake per second for the life of the chat.
+// Claude keeps the variable: the CLI reads the token and the IDE link is wanted.
+var opencodeHygieneNames = append(append([]string{}, hygieneNames...), opencodeOnlyNames...)
+
+var opencodeOnlyNames = []string{
+	"CLAUDE_CODE_SSE_PORT", openCodeModelEnv, openCodeVariantEnv, openCodePolicyEnv,
+	"PFM_OPENCODE_SYSTEM_FILE", "PFM_OPENCODE_FLEET_FILE",
+}
+
+// codexStripNames is what a Codex launch drops from its inherited environment: no Claude account's
+// claude.settings overlay is its own (account 0 of claudelaunch.HygieneFor).
+func codexStripNames(machine pfmconfig.Config) []string {
+	return claudelaunch.HygieneFor(machine, 0)
+}
+
+// openCodeStripNames is codexStripNames and OpenCode's own rows.
+func openCodeStripNames(machine pfmconfig.Config) []string {
+	return append(codexStripNames(machine), opencodeOnlyNames...)
 }

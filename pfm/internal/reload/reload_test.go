@@ -460,7 +460,12 @@ func TestCodexRespawnCarriesThePluginLogDir(t *testing.T) {
 			}
 			run, err := codexRun(Request{
 				SessionID: "019ff700-0000-7000-8000-000000000001", CodexHome: "/jail/codex/9",
-				Machine: pfmconfig.Config{Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: account}}},
+				Machine: pfmconfig.Config{Accounts: []pfmconfig.Account{{
+					ID: 1, ConfigDir: account,
+					Claude: &pfmconfig.ClaudePrefs{
+						Settings: map[string]any{"env": map[string]any{"PFM_T_OVERLAY": "theirs"}},
+					},
+				}}},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -477,6 +482,9 @@ func TestCodexRespawnCarriesThePluginLogDir(t *testing.T) {
 			}
 			if !slices.Equal(got, test.want) {
 				t.Errorf("codexRun PLUGIN_LOG_DIR = %q, want %q (run %q)", got, test.want, run)
+			}
+			if !strings.Contains(run, " -u PFM_T_OVERLAY ") || strings.Contains(run, "PFM_T_OWN") {
+				t.Errorf("codexRun must drop the overlay's PFM_T_OVERLAY and nothing of the user's: %q", run)
 			}
 		})
 	}

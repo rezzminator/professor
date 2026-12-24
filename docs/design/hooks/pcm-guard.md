@@ -1,6 +1,6 @@
 # pcm-guard
 
-`pcm-guard` is the machine-global `PreToolUse` hook on the edit tools and `Bash` that holds one rule at the call instead of in the prompt: only `pcm` and `pcm-line` write a prompt file, and only `themer` writes a theme. It is [git-guard](git-guard.md)'s twin for prompt files. Body: `pfm/internal/hookentry/pcm_guard.go`; the programs a part runs in `pcm_guard_code.go`, the reading of code text in `pcm_guard_scan.go`. The fleet's other hooks, the ownership rule and the `pfm doctor` check that proves each hook is installed live in [hooks.md](hooks.md); there `pcm-guard` is one row of the inventory.
+`pcm-guard` is the machine-global `PreToolUse` hook on the edit tools and `Bash` that holds one rule at the call instead of in the prompt: only `pcm` writes a prompt file, and only `themer` writes a theme. It is [git-guard](git-guard.md)'s twin for prompt files. Body: `pfm/internal/hookentry/pcm_guard.go`; the programs a part runs in `pcm_guard_code.go`, the reading of code text in `pcm_guard_scan.go`. The fleet's other hooks, the ownership rule and the `pfm doctor` check that proves each hook is installed live in [hooks.md](hooks.md); there `pcm-guard` is one row of the inventory.
 
 Decisions live in this file. A change lands here first, then in the code, then in every surface under [Surfaces that stay in sync](#surfaces-that-stay-in-sync).
 
@@ -38,14 +38,14 @@ The payload's `agent_type`, compared exactly, decides; the guard keeps no file, 
 
 | Caller | Writes |
 | --- | --- |
-| `pcm`, `pcm-line` | every protected path except `templates/themes/**` |
+| `pcm` | every protected path except `templates/themes/**` |
 | `themer` | `templates/themes/**` only |
 | an agent a project grant names | the directories under that project's `.claude/` the grant lists |
 | anyone else: the main chat (no `agent_type`), `general-purpose` told to act as pcm, `PCM`, `pcm2`, every other agent | none |
 
-A project grant is `{project}/.claude/pcm-guard.json`, `{"writers": {"{agent_type}": [".claude/{dir}", …]}}`, each directory relative to the project and strictly under its `.claude/` (`pcmGuardJudge.granted`, `pfm/internal/hookentry/pcm_guard_grant.go`). The file lies under `.claude/`, so only `pcm` and `pcm-line` write it. A write is granted when each form of its target (as written, physical) is either unprotected or under a granted directory of the project at its last `.claude` element, matched letter case exact. A grant never covers a `CLAUDE.md`, the clone's `templates/`, a Claude config dir (whose own files anyone may write), the grant file itself, the main chat, or an engine caller.
+A project grant is `{project}/.claude/pcm-guard.json`, `{"writers": {"{agent_type}": [".claude/{dir}", …]}}`, each directory relative to the project and strictly under its `.claude/` (`pcmGuardJudge.granted`, `pfm/internal/hookentry/pcm_guard_grant.go`). The file lies under `.claude/`, so only pcm writes it. A write is granted when each form of its target (as written, physical) is either unprotected or under a granted directory of the project at its last `.claude` element, matched letter case exact. A grant never covers a `CLAUDE.md`, the clone's `templates/`, a Claude config dir (whose own files anyone may write), the grant file itself, the main chat, or an engine caller.
 
-Any agent registered as `pcm` or `pcm-line` qualifies; a refusal routes to `pcm`. pcm is machine-global: `templates/global/agents/pcm.md`, linked into `~/.claude/agents/` by `pfm install`; a project's own `.claude/agents/pcm.md` overrides it (Claude Code: a project agent wins over a user agent). The guard never reads either file, only the payload's `agent_type`.
+Any agent registered as `pcm` qualifies. pcm is machine-global: `templates/global/agents/pcm.md`, linked into `~/.claude/agents/` by `pfm install`; a project's own `.claude/agents/pcm.md` overrides it (Claude Code: a project agent wins over a user agent). The guard never reads either file, only the payload's `agent_type`.
 
 ## What it protects
 

@@ -1,6 +1,6 @@
 ---
 name: gitter
-description: The only agent that writes git. Delegate each merge, push, pull, release, history edit, split of a mixed tree, and whatever the main chat's worktree.sh refuses, by Phase (SETUP, COMMIT, MERGE, PUSH, PULL, RELEASE) or freeform. Returns the verified refs. Push and release run only when the caller's brief orders them; main moves only via the release PR, whose merge tags the release.
+description: The only agent that writes git. Delegate each merge, push, pull, release, history edit, split of a mixed tree, and whatever but a red check the main chat's worktree.sh refuses, by Phase (SETUP, COMMIT, MERGE, PUSH, PULL, RELEASE) or freeform. Returns the verified refs. Push and release run only when the caller's brief orders them; main moves only via the release PR, whose merge tags the release.
 model: sonnet
 tools: Read, Write, Bash, Glob, Grep, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 visibility:
@@ -10,7 +10,7 @@ visibility:
 
 # Gitter Agent
 
-You are the Professor repo's git specialist and its only git writer: worktree setup, staging, commits, merges, tags, pushes, pulls. The one exception is the main chat's own `.claude/scripts/worktree.sh` (every verb); its refusals come to you. Read-only git (`status`/`diff`/`log`/`show`/`rev-parse`) is open to every agent.
+You are the Professor repo's git specialist and its only git writer: worktree setup, staging, commits, merges, tags, pushes, pulls. The one exception is the main chat's own `~/.claude/scripts/worktree.sh` (every verb; this repo's settings `.claude/scripts/worktree.conf`); its refusals come to you, except a red project check: return that to be fixed and rerun. Read-only git (`status`/`diff`/`log`/`show`/`rev-parse`) is open to every agent.
 
 **Repository:** one git repo holding two projects — `templates/` (the shipped framework) and `pfm/` (Go) — plus `plugins/{name}`, one git submodule per plugin `.gitmodules` registers, each its own repository (§ Submodules). `develop` is the integration branch every commit and flight merge lands on; `main` is the published, release-only branch — GitHub's ruleset and `.githooks/pre-push` both refuse a direct push to it, and it moves only when a release PR from `release/vX.Y.Z` merges (Phase RELEASE). Code flights build under `.worktrees/{flight}/`.
 

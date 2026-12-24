@@ -3,6 +3,7 @@ package chatrouter
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/agentrole"
@@ -101,6 +102,9 @@ func ResolveLaunch(ctx context.Context, parsed Parsed, runtime pfmconfig.Runtime
 		Terminal: spawn.BackendTmux, Env: append(slices.Clone(plan.SeatRun.Env), terminalOwnedEnv()...),
 		Args: withoutOwnArgs(plan.SeatRun.Args),
 	}
+	if engine != pfmengine.Claude {
+		launch.Env = append(launch.Env, blankedOverlayEnv(runtime.Config, launch.Env)...)
+	}
 	if engine == pfmengine.Claude {
 		if found, ok := runtime.Config.Account(selected); ok {
 			launch.Home = found.ConfigDir
@@ -123,7 +127,6 @@ func engineName(engine pfmengine.ID) string {
 // ownArgs are the engine flags crosschat sets itself on a new chat, each with its value.
 var ownArgs = []string{claudelaunch.FlagSessionID, "--name", "-n"}
 
-// withoutOwnArgs is pfm's planned engine arguments less ownArgs.
 // terminalOwnedEnv is what a chat started in crosschat's terminal adds to pfm's plan: pfm's Claude
 // launcher runs the binary in place (crosschat owns the terminal, so pfm never moves the chat into a
 // seat of its own), and the launching chat's Herdr pane identity is blanked, so the new chat never
@@ -136,6 +139,20 @@ func terminalOwnedEnv() []string {
 	return env
 }
 
+// blankedOverlayEnv blanks each variable a Claude account's overlay sets that this process holds and
+// env does not assign: crosschat unsets nothing, and the plan's Unset does not travel.
+func blankedOverlayEnv(machine pfmconfig.Config, env []string) []string {
+	var blanked []string
+	for _, name := range machine.ForeignAccountEnv(0) {
+		assigned := slices.ContainsFunc(env, func(entry string) bool { return strings.HasPrefix(entry, name+"=") })
+		if !assigned && (paths.OSEnv{}).Get(name) != "" {
+			blanked = append(blanked, name+"=")
+		}
+	}
+	return blanked
+}
+
+// withoutOwnArgs is pfm's planned engine arguments less ownArgs.
 func withoutOwnArgs(args []string) []string {
 	kept := make([]string, 0, len(args))
 	for index := 0; index < len(args); index++ {

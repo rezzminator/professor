@@ -203,6 +203,8 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 			if err := os.Unsetenv("PLUGIN_LOG_DIR"); err != nil {
 				t.Fatal(err)
 			}
+			t.Setenv("PFM_T_OVERLAY", "theirs")
+			t.Setenv("PFM_T_OWN", "mine")
 			account := filepath.Join(t.TempDir(), "account")
 			if err := os.MkdirAll(account, 0o700); err != nil {
 				t.Fatal(err)
@@ -216,12 +218,15 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			var gotArgv, gotEnv []string
+			var gotArgv, gotEnv, gotKept []string
 			LaunchExec = func(_ string, argv, env []string) error {
 				gotArgv = append([]string(nil), argv...)
 				for _, entry := range env {
 					if strings.HasPrefix(entry, "PLUGIN_LOG_DIR=") {
 						gotEnv = append(gotEnv, entry)
+					}
+					if strings.HasPrefix(entry, "PFM_T_") {
+						gotKept = append(gotKept, entry)
 					}
 				}
 				return nil
@@ -231,7 +236,10 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 				StateDB: filepath.Join(root, "state", "pfm.db"),
 				SIDDir:  filepath.Join(root, "sid"),
 				TmuxDir: filepath.Join(root, "tmux"),
-			}, Config: config.Config{Accounts: []config.Account{{ID: 1, ConfigDir: account}}}}
+			}, Config: config.Config{Accounts: []config.Account{{
+				ID: 1, ConfigDir: account,
+				Claude: &config.ClaudePrefs{Settings: map[string]any{"env": map[string]any{"PFM_T_OVERLAY": "theirs"}}},
+			}}}}
 			var stderr bytes.Buffer
 			if code := CodexLaunchWith(test.args, &stderr, runtime, codex); code != 0 {
 				t.Fatalf("CodexLaunch code=%d stderr=%q", code, stderr.String())
@@ -244,6 +252,9 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 			}
 			if !slices.Equal(gotEnv, test.wantEnv) {
 				t.Fatalf("CodexLaunch(%q) PLUGIN_LOG_DIR = %q, want %q", test.args, gotEnv, test.wantEnv)
+			}
+			if want := []string{"PFM_T_OWN=mine"}; !slices.Equal(gotKept, want) {
+				t.Errorf("CodexLaunch(%q) kept %q of the overlay and own variables, want %q", test.args, gotKept, want)
 			}
 		})
 	}

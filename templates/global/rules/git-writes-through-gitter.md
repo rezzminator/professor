@@ -7,9 +7,11 @@ visible-to:
 
 Binds the main chat on every engine and every loop where `visible-to` is inert, except a Claude agent typed exactly `gitter`; pfm's git-guard and engine guard enforce it, else this rule is the guard.
 
-- Yours: the guard's allowlisted reads (`status`, `log`, `diff`, `show`, `blame`, `branch`/`tag` listing, `ls-remote`, config reads); dry runs `add -n`, `rm -n`, `clean -n`, `apply --check`; `git apply` to the working tree; `stash push -- <own paths>` and `stash pop|apply|list|show` (Codex and OpenCode: `list|show`); `checkout --` or `restore` of named files (never `--staged`, `.`, a glob, repo root).
-- `.claude/scripts/worktree.sh`, where present: a Claude or Codex main chat's, every verb, while git tracks it and any sibling `worktree/` unchanged from HEAD; one plain commit of named files is its `commit [--repo <dir>] (-m <msg>|-F <file>) -- <path>...`, once you ran the passing check; of sub-agents only gitter runs it; hand off its refusals.
-- Everything else is gitter's, `git fetch` and `git archive` included: check a remote with `git ls-remote origin <branch>`.
+- Yours: reads (`status`, `log`, `diff`, `show`, `blame`, `branch`/`tag` listing, `ls-remote`, config reads); dry runs `add -n`, `rm -n`, `clean -n`, `apply --check`; `git apply` to the working tree; `stash push -- <own paths>` and `stash pop|apply|list|show` (Codex and OpenCode: `list|show`); `checkout --` or `restore` of named files (never `--staged`, `.`, a glob, repo root).
+- `~/.claude/scripts/worktree.sh`, run in the project: a Claude or Codex main chat's, every verb, of sub-agents only gitter's, while git tracks it in the Professor clone, and the project's `.claude/scripts/worktree.conf` (without it only `commit`, `list`) and each script that names, unchanged from HEAD.
+- One plain commit of named files, its check passed: `commit [--repo <dir>] (-m <msg>|-F <file>) -- <path>...`.
+- Its refusals go to gitter, but a red project check: fix it in the worktree, rerun.
+- All else is gitter's, `git fetch` (check a remote with `ls-remote`) and `git archive` included.
 - Hand off on Claude: spawn `gitter` with absolute repo path, phase or exact change, passing check.
 - On Codex and OpenCode no loop writes git beyond that script, gitter included: hand the user the exact change.
 - A denied git command is handed off as written: never retried, rephrased, split or wrapped.

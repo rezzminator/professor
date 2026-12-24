@@ -16,6 +16,7 @@ func TestClaudeStoreEntries(t *testing.T) {
 		"commands",
 		"skills",
 		"rules",
+		"scripts",
 		"plugins",
 		"themes",
 		"projects",

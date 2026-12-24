@@ -34,7 +34,8 @@ func TestSynthesizeNewOpenCodeLaunchesFreshConfiguredSeat(t *testing.T) {
 	if !strings.Contains(plan.Run, cmdparse.Quote(machine.OpenCode.Binary)) || strings.Contains(plan.Run, "--session") {
 		t.Fatalf("fresh OpenCode run = %q", plan.Run)
 	}
-	if !strings.HasPrefix(plan.Run, opencodeHygiene+" ") || !strings.Contains(plan.Run, " -u CLAUDE_CODE_SSE_PORT ") {
+	if !strings.HasPrefix(plan.Run, envStripWords(opencodeHygieneNames)+" ") ||
+		!strings.Contains(plan.Run, " -u CLAUDE_CODE_SSE_PORT ") {
 		t.Fatalf("fresh OpenCode run = %q, want the OpenCode hygiene prefix", plan.Run)
 	}
 	if plan.Line != "TMUX= tmux -L 'ox-1-2-4' attach -t 'ox-1-2-4'" ||

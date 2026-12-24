@@ -56,6 +56,7 @@ func TestHerdrScheduleSurvivesRestart(t *testing.T) {
 			}
 			configBody, err := json.Marshal(map[string]any{
 				"version": 2,
+				"claude":  map[string]any{"binary": filepath.Join(runtime.Paths.Home, "fake-claude")},
 				"accounts": []map[string]any{
 					{"id": 1, "configDir": pfmconfig.DefaultAccountDir(runtime.Paths.Home, 1)},
 					{"id": 2, "configDir": account},

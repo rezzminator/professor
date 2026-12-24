@@ -238,9 +238,11 @@ func ReportGlobalRegistries(
 	skillWarnings, skillFailures := ReportSkillSources(w, home, paths.SkillSourcesOfflineIn(env), plugins)
 	warnings += skillWarnings
 	failures += skillFailures
-	ruleWarnings, ruleFailures := ReportGlobalRules(w, home)
-	warnings += ruleWarnings
-	failures += ruleFailures
+	for _, files := range globalFileRegistries {
+		fileWarnings, fileFailures := files.report(w, home)
+		warnings += fileWarnings
+		failures += fileFailures
+	}
 	hostWarnings, hostFailures := ReportEngineSyncHost(w, home, env)
 	warnings += hostWarnings
 	failures += hostFailures

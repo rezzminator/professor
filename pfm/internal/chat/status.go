@@ -148,6 +148,13 @@ func Status(
 	if err != nil {
 		return headless.Status{}, err
 	}
+	values, err := targetPaths(runtime)
+	if err != nil {
+		return headless.Status{}, err
+	}
+	if target, err = handStartedOpenCode(ctx, values, target); err != nil {
+		return headless.Status{}, err
+	}
 	status, err := InspectSeat(ctx, runtime, target, clock.Real.Now(), request.Capture)
 	if err != nil {
 		return headless.Status{}, err

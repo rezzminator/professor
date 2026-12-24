@@ -1,12 +1,14 @@
 package call
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -196,7 +198,6 @@ func TestHerdrCallRaw(t *testing.T) {
 	for _, test := range append([]herdrRawCase{
 		{name: "multiline", id: pfmengine.Codex, body: "a\nb", wantPayload: "a\nb", wantTyped: true},
 		{name: "controls-unframed", id: pfmengine.Codex, body: "one\ntwo\t\x03", wantPayload: "one\ntwo\t\x03", wantTyped: true},
-		{name: "opencode", id: pfmengine.OpenCode, body: "a\nb", wantPayload: "a\nb", wantTyped: true},
 		{name: "large", id: pfmengine.Codex, body: strings.Repeat("line\n", 2000), wantTyped: true},
 		{name: "command", id: pfmengine.Codex, body: "/status", wantTyped: true},
 		{name: "draft", id: pfmengine.Codex, body: "a\nb", before: "› unsent", wantCode: CodeUndelivered},
@@ -218,9 +219,9 @@ func TestHerdrCallRaw(t *testing.T) {
 			name: "native-not-ready", id: pfmengine.Claude, body: "a\nb", before: "────────\n❯ \n────────",
 			promptRefusal: "agent_not_ready", wantCode: CodeUndelivered,
 		},
-	}, append(herdrRawStyleCases(), herdrOpenCodeCases()...)...) {
+	}, slices.Concat(herdrRawStyleCases(), herdrOpenCodeCases(), herdrOpenCodeScreenCases(t))...) {
 		t.Run(test.name, func(t *testing.T) {
-			entered := false
+			entered, drawn := false, false
 			var payload string
 			socket := newNativeSocket(t, func(request nativeRequest) (any, string) {
 				if request.Method == test.refusal {
@@ -270,7 +271,9 @@ func TestHerdrCallRaw(t *testing.T) {
 					if screen == "" {
 						screen = "› "
 					}
-					if entered {
+					if entered && test.drawnLate && !drawn {
+						screen, drawn = openCodeTestScreen(""), true // the next read finds the message
+					} else if entered {
 						screen = test.after
 						if screen == "" {
 							screen = strings.TrimSuffix(strings.TrimPrefix(payload, "\x1b[200~"), "\x1b[201~") + "\n› "
@@ -298,13 +301,19 @@ func TestHerdrCallRaw(t *testing.T) {
 			if err != nil || result.Code != test.wantCode || result.Typed != test.wantTyped {
 				t.Fatalf("raw call=%+v err=%v; want code=%d typed=%t", result, err, test.wantCode, test.wantTyped)
 			}
+			if test.wantMessage != "" && result.Message != test.wantMessage {
+				t.Fatalf("raw message=%q want %q", result.Message, test.wantMessage)
+			}
+			if !test.wantTyped && payload != "" {
+				t.Fatalf("refused call typed %q: %+v", payload, result)
+			}
 			if test.styleRefused || test.styleMalformed || test.styleFormat != "" {
 				if !strings.Contains(result.Message, "styling") || payload != "" {
 					t.Fatalf("styled-read failure lost evidence or typed bytes: %+v payload=%q", result, payload)
 				}
 			}
 			if test.wantCode == 0 {
-				if result.Status != statusDelivered {
+				if result.Status != cmp.Or(test.wantStatus, statusDelivered) {
 					t.Fatalf("raw status=%+v", result)
 				}
 				wantPayload := test.wantPayload
@@ -318,6 +327,9 @@ func TestHerdrCallRaw(t *testing.T) {
 				wantCalls, first := 4, 0
 				if test.styled != "" {
 					wantCalls = 5
+				}
+				if test.drawnLate {
+					calls = calls[:len(calls)-1] // the read that found the message
 				}
 				if test.id == pfmengine.Claude {
 					wantCalls, first = wantCalls+1, 1

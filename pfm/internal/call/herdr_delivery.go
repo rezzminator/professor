@@ -2,9 +2,9 @@ package call
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -274,6 +274,9 @@ func (engine *Engine) callHerdrRaw(
 		if checkErr != nil || !empty {
 			base.Status, base.Code = statusUndelivered, CodeUndelivered
 			base.Message = "ABORT: Herdr composer is not empty and ready; nothing was typed, existing draft/menu preserved"
+			if id == pfmengine.OpenCode {
+				base.Message = openCodeRefusal(before)
+			}
 			if checkErr != nil {
 				base.Message = fmt.Sprintf(
 					"ABORT: Herdr composer styling could not be checked; nothing was typed: %v",
@@ -328,6 +331,7 @@ func (engine *Engine) callHerdrRaw(
 	target = sent
 	base.SocketPath, base.Pane = target.SocketPath, target.Pane
 	prefix := headRunes(normalizeSpace(prepared.Message), 24)
+	probes := openCodeProbes(prepared.Message, request.Message)
 	for attempt := 1; attempt <= engine.options.EnterTries; attempt++ {
 		if err := ctx.Err(); err != nil {
 			base.Status, base.Code, base.Message = statusTypedUnconfirmed, CodeUndelivered, fmt.Sprintf(
@@ -360,15 +364,39 @@ func (engine *Engine) callHerdrRaw(
 		if HasPastePlaceholder(input) || (input != "" && strings.Contains(normalizeSpace(input), prefix)) {
 			continue
 		}
-		if id == pfmengine.OpenCode && strings.Contains(before, "╹") &&
-			strings.Count(normalizeSpace(after), prefix) <= strings.Count(normalizeSpace(before), prefix) {
-			break
-		}
-		if !ComposerRowShown(after) && !deliveryProven(id, before, after, prepared.Message, false, request.FileBacked) {
+		if id == pfmengine.OpenCode {
+			if held := normalizeSpace(input); slices.ContainsFunc(probes, func(probe string) bool {
+				return strings.Contains(held, probe)
+			}) {
+				continue
+			}
+			landed := false
+			if after, landed, err = engine.awaitOpenCodeLanded(ctx, target, before, after, probes, !busy); err != nil {
+				base.Status, base.Code, base.Message = statusTypedUnconfirmed, CodeUndelivered, fmt.Sprintf(
+					"Herdr raw confirmation failed: %v",
+					err,
+				)
+				return base, nil
+			}
+			if !landed {
+				break
+			}
+			// The transcript holds the message: a prompt that took the box's
+			// place since then does not unsend it.
+		} else if !ComposerRowShown(after) &&
+			!deliveryProven(id, before, after, prepared.Message, false, request.FileBacked) {
 			break
 		}
 		base.Status, base.Code = statusDelivered, 0
 		base.Message = fmt.Sprintf("called LIVE into %q — Herdr raw composer confirmed", target.Pane)
+		if id == pfmengine.OpenCode && openCodeQueued(after, probes) {
+			base.Status = statusQueued
+			base.Message = fmt.Sprintf(
+				"queued into %q — OpenCode is mid-turn and shows the message QUEUED; "+
+					"the model reads it once, when its current step ends",
+				target.Pane,
+			)
+		}
 		base.Proof = lastNonEmptyLines(after, engine.options.ProofLines)
 		for _, warning := range prepared.Warnings {
 			base.Message += " — WARNING: " + warning
@@ -383,6 +411,7 @@ func (engine *Engine) callHerdrRaw(
 				&herdrTurn{
 					SocketPath: target.SocketPath,
 					Pane:       target.Pane,
+					Name:       target.Name,
 					Raw:        true,
 					SawWorking: IsFooterBusy(id, after),
 				},
@@ -394,79 +423,4 @@ func (engine *Engine) callHerdrRaw(
 	}
 	base.Status, base.Code, base.Message = statusTypedUnconfirmed, CodeUndelivered, "typed Herdr raw text but could not confirm submission; do not retry blindly"
 	return base, nil
-}
-
-// A busy footer does not make the composer unsafe: it is the engine's queue.
-// Native Claude still requires the full bounded box, including wrapped lines.
-func herdrComposerEmpty(ctx context.Context, target Target, id pfmengine.ID, screen string) (bool, error) {
-	// An engine this binary cannot name may be native Claude: it must show the
-	// full bounded box empty too.
-	descriptor, lookupErr := pfmengine.Lookup(id)
-	nativePrompt := lookupErr != nil || descriptor.HerdrNativePrompt
-	ready := func(capture string) bool {
-		return ComposerRowShown(capture) && SelectorLine(capture) == "" &&
-			!pfmengine.ClaudeTrustDialog(capture) &&
-			(!nativePrompt || ComposerBoxEmpty(capture))
-	}
-	if !ready(screen) {
-		return false, nil
-	}
-	empty, _, err := ComposerEmpty(screen, func() (string, error) {
-		styled, readErr := herdrRawCapture(ctx, target, "ansi")
-		if readErr != nil {
-			return "", readErr
-		}
-		if !ready(styled) {
-			return "", fmt.Errorf("herdr composer changed while checking styling")
-		}
-		return styled, nil
-	})
-	return empty, err
-}
-
-// herdrSendText proves the seat, then sends text to the pane it holds now,
-// returning that proved target so a receipt names where the text went.
-func herdrSendText(ctx context.Context, target Target, text, method string) (Target, error) {
-	target, err := ProveHerdrTarget(ctx, target)
-	if err != nil {
-		return target, &herdr.InputNotSentError{Cause: err}
-	}
-	result, err := herdr.SeatRequest(
-		ctx,
-		target.SocketPath,
-		method,
-		map[string]any{"pane_id": target.Pane, "text": text},
-	)
-	if err != nil {
-		return target, fmt.Errorf("send literal to Herdr pane %s: %w", target.Pane, err)
-	}
-	var ack struct {
-		Type string `json:"type"`
-	}
-	if err := json.Unmarshal(result, &ack); err != nil {
-		return target, fmt.Errorf("decode Herdr literal acknowledgement for %s: %w", target.Pane, err)
-	}
-	if ack.Type != "ok" {
-		return target, fmt.Errorf("herdr literal acknowledgement for %s: unexpected type %q", target.Pane, ack.Type)
-	}
-	return target, nil
-}
-
-func herdrInputUnsent(err error) bool {
-	var unsent *herdr.InputNotSentError
-	if errors.As(err, &unsent) {
-		return true
-	}
-	var tooLarge *herdr.RequestTooLargeError
-	if errors.As(err, &tooLarge) {
-		return true
-	}
-	var refusal *herdr.Refusal
-	if errors.As(err, &refusal) {
-		switch refusal.Code {
-		case "agent_not_ready", "agent_blocked", "empty_agent_prompt", "agent_not_found", "pane_not_found":
-			return true
-		}
-	}
-	return false
 }

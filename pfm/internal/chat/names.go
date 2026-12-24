@@ -9,6 +9,7 @@ import (
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
@@ -26,7 +27,8 @@ type NameResolver struct {
 
 // ResolveName matches name against the live roster (exact before prefix, a
 // genuine collision refused as ambiguous); a requiredEngine keeps only that
-// engine's seats.
+// engine's seats. An OpenCode chat with no seat is also a target while a Herdr
+// window the user opened shows it.
 func (resolver NameResolver) ResolveName(
 	ctx context.Context,
 	name, requiredEngine string,
@@ -39,7 +41,39 @@ func (resolver NameResolver) ResolveName(
 	if err != nil {
 		return pfmcall.Target{}, pfmcall.CodeUndelivered, "", fmt.Errorf("resolve roster name %q: %w", name, err)
 	}
-	return rosterTarget(values, rows, requiredEngine, name)
+	target, code, detail, err := rosterTarget(values, rows, requiredEngine, name)
+	if err != nil || code != pfmcall.CodeUnknown ||
+		requiredEngine != "" && requiredEngine != string(pfmengine.OpenCode) {
+		return target, code, detail, err
+	}
+	// The newest chat of that name has no live seat. One OpenCode shows in a
+	// window the user opened by hand runs all the same.
+	dead, found, matchErr := Match(engineRows(rows, string(pfmengine.OpenCode)), name)
+	if matchErr != nil || !found || dead.Live {
+		return target, code, detail, err // rosterTarget answered these already
+	}
+	window, err := handStartedOpenCode(ctx, values, dead)
+	if err != nil {
+		return pfmcall.Target{}, pfmcall.CodeUndelivered, "", fmt.Errorf("resolve roster name %q: %w", name, err)
+	}
+	if !window.Live {
+		return target, code, detail, nil
+	}
+	return pfmcall.Target{
+		Backend: window.Backend, HerdrWorkspace: window.HerdrWorkspace, SocketPath: window.Socket,
+		Pane: window.Pane, Engine: string(window.Engine), Name: window.Name, ID: window.ID,
+	}, 0, "", nil
+}
+
+// engineRows are the rows of requiredEngine, every row when it is empty.
+func engineRows(rows []compose.Row, requiredEngine string) []compose.Row {
+	kept := make([]compose.Row, 0, len(rows))
+	for index := range rows {
+		if requiredEngine == "" || string(compose.EngineForKind(rows[index].Kind)) == requiredEngine {
+			kept = append(kept, rows[index])
+		}
+	}
+	return kept
 }
 
 // rosterTarget is ResolveName over an already-read roster. Only a live seat is
@@ -55,13 +89,7 @@ func rosterTarget(
 	if err != nil || code != pfmcall.CodeUnknown {
 		return target, code, detail, err
 	}
-	engineRows := make([]compose.Row, 0, len(rows))
-	for index := range rows {
-		if requiredEngine == "" || string(compose.EngineForKind(rows[index].Kind)) == requiredEngine {
-			engineRows = append(engineRows, rows[index])
-		}
-	}
-	dead, found, err := Match(engineRows, name)
+	dead, found, err := Match(engineRows(rows, requiredEngine), name)
 	if err != nil {
 		var ambiguous *resolve.RosterAmbiguityError
 		if errors.As(err, &ambiguous) {

@@ -230,6 +230,7 @@ func statusFromHerdr(
 		SocketPath: chat.Socket,
 		Pane:       chat.Pane,
 		Engine:     string(chat.Engine),
+		Name:       chat.Name,
 	})
 	if err != nil {
 		return status, fmt.Errorf("read %s Herdr state: %w", chat.Name, err)

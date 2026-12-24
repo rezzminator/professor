@@ -20,7 +20,7 @@ import (
 var doctorPluginIDs = []string{
 	"cache-live-control@professor",
 	"handoff-compaction@professor",
-	"auto-effort@professor",
+	"thinking-harder@professor",
 	"god-speed@professor",
 	"engine-sync@professor",
 	"flights@professor",
@@ -112,12 +112,20 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 		known              string
 		want               func(path, store string) string
 		warnings, failures int
+		ignored            ignoredPlugins
 	}{
 		{
 			"no source",
 			pfmconfig.ClaudePlugin{ID: "typesafe@typesafe-ai"},
 			false, `{"some-other":{}}`,
-			func(string, string) string { return cannot }, 1, 0,
+			func(string, string) string { return cannot }, 1, 0, nil,
+		},
+		{
+			"no source, the plugin ignored",
+			pfmconfig.ClaudePlugin{ID: "typesafe@typesafe-ai"},
+			false, `{"some-other":{}}`,
+			func(string, string) string { return "doctor: claude_plugins ok\n" }, 0, 0,
+			ignoredPlugins{"typesafe"},
 		},
 		{
 			"no source and no settings.json",
@@ -129,25 +137,25 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 					"doctor: claude_plugins plugin installed@gone-market cannot be installed: marketplace gone-market" +
 					" is not known to Claude Code and its claude.plugins entry has no source — " +
 					installer.ClaudePluginUnresolvedFix + "\n"
-			}, 2, 0,
+			}, 2, 0, nil,
 		},
 		{"with a source", pfmconfig.ClaudePlugin{ID: "typesafe@typesafe-ai", Source: "typesafe-ai/skills"}, false, `{"some-other":{}}`, func(path, store string) string {
 			return "doctor: claude_plugins plugin typesafe@typesafe-ai not enabled in " + path + " — run pfm install --yes\n" +
 				"doctor: claude_plugins plugin typesafe@typesafe-ai not installed in " + store + " — run pfm install --yes\n"
-		}, 2, 0},
+		}, 2, 0, nil},
 		{
 			"an unreadable marketplace record",
-			pfmconfig.ClaudePlugin{ID: "auto-effort"},
+			pfmconfig.ClaudePlugin{ID: "thinking-harder"},
 			false, `{`,
 			func(path, store string) string {
 				return "doctor: claude_plugins could not read the plugin records in " + store + ": parse " +
 					filepath.Join(store, "plugins", "known_marketplaces.json") + ": unexpected end of JSON input\n" +
-					"doctor: claude_plugins plugin auto-effort@professor not enabled in " + path + " — " + bareNameFix("auto-effort") + "\n" +
-					"doctor: claude_plugins plugin auto-effort@professor not installed in " + store + " — " + bareNameFix("auto-effort") + "\n" +
+					"doctor: claude_plugins plugin thinking-harder@professor not enabled in " + path + " — " + bareNameFix("thinking-harder") + "\n" +
+					"doctor: claude_plugins plugin thinking-harder@professor not installed in " + store + " — " + bareNameFix("thinking-harder") + "\n" +
 					"doctor: claude_plugins plugin typesafe@typesafe-ai cannot be checked: marketplace typesafe-ai cannot be looked up" +
 					" while the plugin records are unreadable, and its claude.plugins entry has no source — " +
 					"repair the unreadable file named above, then run pfm doctor again\n"
-			}, 3, 1,
+			}, 3, 1, nil,
 		},
 		{
 			"a marketplace record of the wrong type",
@@ -160,7 +168,7 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 					filepath.Join(store, "plugins", "known_marketplaces.json") + ": " + wrongType.Error() + "\n" +
 					"doctor: claude_plugins plugin typesafe@typesafe-ai not enabled in " + path + " — run pfm install --yes\n" +
 					"doctor: claude_plugins plugin typesafe@typesafe-ai not installed in " + store + " — run pfm install --yes\n"
-			}, 2, 1,
+			}, 2, 1, nil,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -181,7 +189,7 @@ func TestClaudePluginsDoctorNamesAPluginItCannotInstall(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out bytes.Buffer
-			tally := &doctorTally{}
+			tally := &doctorTally{ignored: test.ignored}
 			plugins := []pfmconfig.ClaudePlugin{test.plugin, {ID: "installed@gone-market"}}
 			if test.known == `{` {
 				plugins = append(plugins, pfmconfig.ClaudePlugin{ID: "typesafe@typesafe-ai"})
@@ -509,7 +517,7 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 	names := []string{
 		"cache-live-control",
 		"handoff-compaction",
-		"auto-effort",
+		"thinking-harder",
 		"god-speed",
 		"engine-sync",
 		"flights",
@@ -521,7 +529,7 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 		"checkout unlisted plugin disabled", "checkout unlisted plugin enabled", "checkout unlisted plugin disabled, list unset",
 		"checkout cache behind", "checkout cache differs",
 		"checkout cache unreadable", "checkout cache unversioned", "checkout cache behind with its snapshot gone",
-		"checkout marketplace empty",
+		"checkout marketplace empty", "checkout successor blocked", "checkout successor waits for its submodule",
 	} {
 		t.Run(state, func(t *testing.T) {
 			home := t.TempDir()
@@ -671,6 +679,18 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 			if state == "checkout retired copy enabled" {
 				enabled[retiredID] = true
 			}
+			if state == "checkout successor blocked" {
+				// The successor cannot be installed, so install keeps the retired id: no row says uninstall it.
+				enabled[retiredID], enabled[doctorPluginIDs[0]] = true, false
+				if err := os.RemoveAll(filepath.Join(root, names[0])); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if state == "checkout successor waits for its submodule" {
+				// The clone gained the successor's submodule and nobody initialised it: the retired id still runs.
+				enabled[retiredID], enabled[doctorPluginIDs[0]] = true, false
+				build.CheckoutRoot, build.SourceRepo = "", cloneWithUninitialised(t, home, root, names, names[0])
+			}
 			if unlisted {
 				enabled["callmeter@professor"] = state == "checkout unlisted plugin enabled"
 				ensured = append(slices.Clone(ensured), "callmeter@professor")
@@ -771,6 +791,23 @@ func TestClaudePluginsDoctorChecksTheBuildsCopies(t *testing.T) {
 			case "checkout unlisted plugin enabled":
 				want, warnings = "doctor: claude_plugins plugin callmeter enabled (callmeter@professor) in "+path+
 					", but claude.plugins does not list it — run pfm install --yes\n", 1
+			case "checkout successor blocked":
+				want, failures = "doctor: claude_plugins FAIL plugin "+doctorPluginIDs[0]+" not enabled in "+path+
+					" (its install record holds version 1.0.0, which may be behind its marketplace) — run pfm install --yes; "+
+					"if it keeps failing, claude.plugins entry \""+names[0]+"\" is a bare name: pfm installs it from the "+
+					"professor marketplace github.com/rezzminator/professor — fix or remove the entry in claude.plugins "+
+					"if that marketplace does not list it\n"+
+					"doctor: claude_plugins FAIL plugin "+names[0]+
+					" is not installed with claude.pluginSource checkout: no checkout at "+
+					filepath.Join(root, names[0], "plugins", names[0], manifest)+
+					" (claude.pluginCheckoutRoot) — check the plugin out where named, or set "+
+					"claude.pluginCheckoutRoot, then run pfm install --yes\n", 2
+			case "checkout successor waits for its submodule":
+				want, warnings = "doctor: claude_plugins plugin "+names[0]+
+					" is not installed with claude.pluginSource checkout: submodule plugins/"+names[0]+
+					" is not initialised in "+build.SourceRepo+": run git submodule update --init plugins/"+names[0]+
+					" there — check the plugin out where named, or set claude.pluginCheckoutRoot, then run "+
+					"pfm install --yes\n", 1
 			case "checkout fallback":
 				want, failures = "", len(names)
 				for _, name := range names {

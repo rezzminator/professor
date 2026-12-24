@@ -271,7 +271,7 @@ func (current *backend) listProjected(
 			State:          projectedState(ctx, current.chat, *row, inspect),
 			Dir:            row.CWD,
 			Project:        row.Project,
-			Name:           row.Name,
+			Name:           projectedName(row, inspect),
 			Account:        account,
 			Kind:           row.Kind.String(),
 			Killed:         row.Killed,

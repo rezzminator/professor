@@ -21,6 +21,7 @@ import (
 type Probe interface {
 	ServerPID(ctx context.Context, socket string) (int, error)
 	ShowGlobalOption(ctx context.Context, socket, name string) (string, error)
+	ShowGlobalOptions(ctx context.Context, socket string, names []string) (map[string]string, error)
 	ApplyGlobalOptions(ctx context.Context, socket string, options [][]string) error
 }
 
@@ -116,6 +117,11 @@ func (servers Servers) Show(ctx context.Context, socket, name string) (string, e
 		return "", fmt.Errorf("%w: %w", themesync.ErrTmuxOptionUnset, err)
 	}
 	return value, err
+}
+
+// ShowAll reads many global options at once; an unset one is absent.
+func (servers Servers) ShowAll(ctx context.Context, socket string, names []string) (map[string]string, error) {
+	return servers.Probe.ShowGlobalOptions(ctx, socket, names)
 }
 
 // Apply runs each set-option vector against socket's server.

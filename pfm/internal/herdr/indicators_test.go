@@ -336,17 +336,20 @@ func TestLockIsReleasedAndTakenAgainWhenBlockedAppearsAfterTheUnlock(t *testing.
 	}
 }
 
-func TestBlinkerGivesUpAfterThreeConsecutiveSocketFailures(t *testing.T) {
+func TestBlinkerGivesUpOnRefusalsAndOnALongStall(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		failure error
 		err     string // run's returned error
+		// stalledLists is the last list, from the second, a stall answers
+		// before failure takes over; lists is how many the run makes.
+		stalledLists, lists int
 		// rows are the indicators log's rows, timestamps cut: a stall the next
 		// tick retries is an INFO row; only the bound reached is a reporter error.
 		rows []string
 	}{
 		{
-			name: "refused", failure: errors.New("connection refused"),
+			name: "refused", failure: errors.New("connection refused"), lists: 4,
 			err: "herdr indicators: blinker on socket /fake/herdr.sock gave up after 3 failed repaints in a row: " +
 				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: connection refused",
 			rows: []string{
@@ -358,12 +361,26 @@ func TestBlinkerGivesUpAfterThreeConsecutiveSocketFailures(t *testing.T) {
 		},
 		{
 			name: "stalled", failure: &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded},
-			err: "herdr indicators: blinker on socket /fake/herdr.sock gave up after 3 failed repaints in a row: " +
+			// Herdr answers no repaint from the second list on: one INFO row, then
+			// the reporter error once maxPaintStall has passed, not after three.
+			lists: 242,
+			err: "herdr indicators: blinker on socket /fake/herdr.sock gave up on a stalled Herdr: " +
 				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout",
 			rows: []string{
 				"INFO\therdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout (Herdr stalled; repainted at the next tick)\n",
+				"herdr indicators: blinker on socket /fake/herdr.sock gave up: Herdr answered no repaint for 2m0s: " +
+					"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout\n",
+			},
+		},
+		{
+			name: "stall over, then refused", failure: errors.New("connection refused"), stalledLists: 3, lists: 6,
+			err: "herdr indicators: blinker on socket /fake/herdr.sock gave up after 3 failed repaints in a row: " +
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: connection refused",
+			rows: []string{
 				"INFO\therdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout (Herdr stalled; repainted at the next tick)\n",
-				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout\n",
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: connection refused\n",
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: connection refused\n",
+				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: connection refused\n",
 				"herdr indicators: blinker on socket /fake/herdr.sock gave up after 3 failed repaints in a row\n",
 			},
 		},
@@ -371,20 +388,24 @@ func TestBlinkerGivesUpAfterThreeConsecutiveSocketFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			herdr := blockedHerdr()
 			herdr.failList = func(listNo int) error {
-				if listNo > 1 {
-					return tc.failure
+				switch {
+				case listNo <= 1:
+					return nil
+				case listNo <= tc.stalledLists:
+					return &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded}
 				}
-				return nil
+				return tc.failure
 			}
 			painter, stepping, stderr := newTestPainter(t, herdr, phaseOn)
 			if err := painter.run(context.Background()); fmt.Sprint(err) != tc.err {
 				t.Fatalf("run = %v, want %q", err, tc.err)
 			}
-			if herdr.lists != 4 || len(stepping.sleeps) != 3 {
+			if herdr.lists != tc.lists || len(stepping.sleeps) != tc.lists-1 {
 				t.Fatalf(
-					"lists %d, sleeps %v, want the first paint and exactly three failed ticks",
+					"lists %d, sleeps %d, want %d and one sleep fewer",
 					herdr.lists,
-					stepping.sleeps,
+					len(stepping.sleeps),
+					tc.lists,
 				)
 			}
 			// stderr names each row as it is logged, its level cut.

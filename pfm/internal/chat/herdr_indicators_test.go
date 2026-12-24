@@ -17,6 +17,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
@@ -187,6 +188,16 @@ func TestHerdrTabProviderReadFailureIsVisible(t *testing.T) {
 		info.String() != "Herdr tab status of s1: read Herdr endpoint: read unix: i/o timeout\n" {
 		t.Fatalf("stalled read: tabs=%+v err=%v warnings=%q info=%q", got, err, warnings, info)
 	}
+	// The painter's own shutdown cancelling a read is no reporter error.
+	info.Reset()
+	ticking.inspect = func(context.Context, headless.Chat, time.Time) (headless.Status, error) {
+		return headless.Status{}, fmt.Errorf("read fleet store: %w", context.Canceled)
+	}
+	if _, err := ticking.tabs(context.Background(), "endpoint", true); err != nil ||
+		warnings.String() != "Herdr tab status of s1: transcript denied\n" ||
+		info.String() != "Herdr tab status of s1: read fleet store: context canceled\n" {
+		t.Fatalf("cancelled read: err=%v warnings=%q info=%q", err, warnings, info)
+	}
 	provider.scan = func(context.Context) (FleetScan, error) { return FleetScan{}, fmt.Errorf("fleet denied") }
 	if _, err := provider.tabs(
 		context.Background(),
@@ -333,6 +344,11 @@ func TestHerdrTabViewReaderUsesActualClientsAndGeneration(t *testing.T) {
 	}
 	if got, err := reader.views(context.Background(), target, "endpoint", panes); err != nil || len(got) != 0 {
 		t.Fatalf("replacement views=%+v err=%v", got, err)
+	}
+	// OpenCode's row names the session its window shows, before OpenCode reports the switch.
+	switched := headless.Chat{ID: "s1", Live: true, Socket: "tmux", Session: "Chat", Engine: pfmengine.OpenCode}
+	if got, err := reader.views(context.Background(), switched, "endpoint", panes); err != nil || len(got) != 2 {
+		t.Fatalf("an OpenCode chat switched inside its window: views=%+v err=%v, want both clients", got, err)
 	}
 	noServer := headless.Chat{ID: "s3", Live: true, Session: "Chat"}
 	if got, err := reader.views(context.Background(), noServer, "endpoint", panes); err != nil || len(got) != 0 {

@@ -418,7 +418,7 @@ func nativeResumeRow(
 	stderr io.Writer,
 ) (row compose.Row, returnErr error) {
 	row = nativeRow(seat)
-	rows, err := Rows(ctx, stderr, &runtime)
+	rows, err := resumeRows(ctx, seat, runtime, stderr)
 	if err != nil {
 		return row, err
 	}

@@ -73,10 +73,10 @@ func TestSeatRunEnvironment(t *testing.T) {
 		{
 			name: "full-copy-as-stored",
 			run: fleetdb.SeatRun{Env: []string{
-				"AUTO_EFFORT_CONTROL_JUDGE=true", "CLAUDE_CONFIG_DIR=/store/1", "HERDR_PANE_ID=w1:p1", "LC_ALL=POSIX",
+				"THINKING_HARDER_JUDGE=true", "CLAUDE_CONFIG_DIR=/store/1", "HERDR_PANE_ID=w1:p1", "LC_ALL=POSIX",
 			}},
 			want: []string{
-				"AUTO_EFFORT_CONTROL_JUDGE=true", "CLAUDE_CONFIG_DIR=/store/1",
+				"THINKING_HARDER_JUDGE=true", "CLAUDE_CONFIG_DIR=/store/1",
 				"HERDR_ENV=1", "HERDR_PANE_ID=w9:p2", "TERM=xterm-256color", "LC_CTYPE=C.UTF-8",
 			},
 		},

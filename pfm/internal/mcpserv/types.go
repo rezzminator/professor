@@ -169,6 +169,7 @@ type StatusOutput struct {
 	State         string       `json:"state"`
 	StateSource   string       `json:"state_source,omitempty"`
 	IdleSeconds   int64        `json:"idle_seconds"`
+	TurnStartedAt string       `json:"turn_started_at,omitempty"`
 	Engine        pfmengine.ID `json:"engine"`
 	Model         string       `json:"model,omitempty"`
 	CWD           string       `json:"cwd,omitempty"`

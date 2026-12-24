@@ -122,7 +122,7 @@
     {
       "name": "flights-hunter",
       "kind": "agent",
-      "successor": "flights:diff-checker",
+      "successor": "flights:reviewer",
       "match": "exact"
     },
     {
@@ -134,7 +134,7 @@
     {
       "name": "flights-spec-walker",
       "kind": "agent",
-      "successor": "flights:spec-checker",
+      "successor": "flights:reviewer",
       "match": "exact"
     },
     {
@@ -146,31 +146,48 @@
     {
       "name": "flights-sub-lander",
       "kind": "agent",
-      "successor": "flights:usage-checker",
+      "successor": "flights:reviewer",
+      "match": "exact"
+    },
+    {
+      "name": "flights:diff-checker",
+      "kind": "agent",
+      "successor": "flights:reviewer",
       "match": "exact"
     },
     {
       "name": "flights:hunter",
       "kind": "agent",
-      "successor": "flights:diff-checker",
+      "successor": "flights:reviewer",
+      "match": "exact"
+    },
+    {
+      "name": "flights:spec-checker",
+      "kind": "agent",
+      "successor": "flights:reviewer",
       "match": "exact"
     },
     {
       "name": "flights:spec-walker",
       "kind": "agent",
-      "successor": "flights:spec-checker",
+      "successor": "flights:reviewer",
       "match": "exact"
     },
     {
       "name": "flights:sub-lander",
       "kind": "agent",
-      "successor": "flights:usage-checker",
+      "successor": "flights:reviewer",
+      "match": "exact"
+    },
+    {
+      "name": "flights:usage-checker",
+      "kind": "agent",
+      "successor": "flights:reviewer",
       "match": "exact"
     },
     {
       "name": "lander-inventory",
       "kind": "skill",
-      "successor": "flights:lander-inventory",
       "match": "exact"
     },
     {
@@ -240,9 +257,6 @@
   "hookBinaries": [],
   "hookShimHints": [],
   "claudePlugins": {
-    "auto-effort": [
-      "auto-effort-control@professor"
-    ],
     "cache-live-control": [
       "cache-keepwarm@professor"
     ],
@@ -252,6 +266,10 @@
     "professor": [
       "tool-visibility-controller@professor",
       "rule-control@professor"
+    ],
+    "thinking-harder": [
+      "auto-effort@professor",
+      "auto-effort-control@professor"
     ],
     "(none)": [
       "buddy@professor",

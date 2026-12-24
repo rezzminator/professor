@@ -181,7 +181,7 @@ func TestCodexExecPersistenceFollowsEphemeral(t *testing.T) {
 	}
 }
 
-func TestCodexAppServerFeedsPfmsStatuslineCache(t *testing.T) {
+func TestCodexAppServerFeedsPfmsStatuslineQuota(t *testing.T) {
 	fix := newFixture(t)
 	setScenarioField(t, fix, "rate_limits", json.RawMessage(fixtureRateLimits))
 	frames := "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\"}\n" +
@@ -213,11 +213,14 @@ func TestCodexAppServerFeedsPfmsStatuslineCache(t *testing.T) {
 			t.Fatalf("reply %d = %s", i, line)
 		}
 	}
-	cache := filepath.Join(fix.root, "rate-limits.json")
-	if err := statusline.RefreshCodex(context.Background(), statusline.CodexOptions{
-		CachePath: cache, Binary: filepath.Join(fix.bin, "codex"),
-	}); err != nil {
-		t.Fatalf("pfm statusline refresh: %v", err)
+	quota := statusline.CodexQuotaSource(func(string) string { return filepath.Join(fix.bin, "codex") })
+	value, err := quota.Fetch(context.Background(), filepath.Join(fix.root, "codex-home"))
+	if err != nil {
+		t.Fatalf("pfm codex-quota fetch: %v", err)
+	}
+	body, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
 	}
 	var got struct {
 		Primary struct {
@@ -232,12 +235,12 @@ func TestCodexAppServerFeedsPfmsStatuslineCache(t *testing.T) {
 		}
 		PlanType string
 	}
-	if err := json.Unmarshal([]byte(readFile(t, cache)), &got); err != nil {
+	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
 	}
 	if got.Primary.UsedPercent != 12 || got.Primary.WindowDurationMins != 300 || got.Primary.ResetsAt != 4102444800 ||
 		got.Secondary.UsedPercent != 34 || got.Secondary.WindowDurationMins != 10080 || got.PlanType != "plus" {
-		t.Fatalf("pfm cache = %+v", got)
+		t.Fatalf("pfm quota = %+v", got)
 	}
 }
 

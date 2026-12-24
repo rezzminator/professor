@@ -34,7 +34,7 @@ const (
 // startPromptClear starts the clear of the typed command prompt a hook
 // blocked; swapped only by this package's tests.
 var startPromptClear = func(ctx context.Context, prompt string) error {
-	ctx, cancel := context.WithTimeout(ctx, promptClearIdentify)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(promptClearIdentify))
 	defer cancel()
 	identifier, err := resolve.NewWhoami(resolve.WhoamiDependencies{})
 	if err != nil {

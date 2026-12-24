@@ -42,7 +42,7 @@ func boundedOutputWithEnvironment(
 	if bound != nil {
 		ctx, cancel = clock.WithTimeout(parent, bound, effectiveTimeout(timeout))
 	} else {
-		ctx, cancel = context.WithTimeout(parent, effectiveTimeout(timeout))
+		ctx, cancel = context.WithTimeout(parent, clock.Bound(effectiveTimeout(timeout)))
 	}
 	defer cancel()
 	if runner == nil {

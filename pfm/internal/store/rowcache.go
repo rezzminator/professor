@@ -51,26 +51,31 @@ func (s *Store) Transcripts(ctx context.Context) ([]Transcript, error) {
 	var err error
 	if s.readOnly || s.transcripts == nil {
 		// A read-only open never migrates, so it may predate row_seq; a Store
-		// opened without withRowCache reads whole and keeps nothing.
+		// opened without WithRowCache reads whole and keeps nothing.
 		transcripts, err = queryRows(ctx, s.logged(),
 			"SELECT "+transcriptColumns+" FROM transcripts AS t ORDER BY t.uuid", "transcript", scanTranscript)
 	} else {
-		transcripts, err = s.transcripts.rows(ctx, s.db, func(present map[string]Transcript) {
-			// Superseded names another row, which may have come or gone
-			// without this one being written: it is taken from the table as
-			// it is now, as transcriptSupersededSQL takes it.
-			for uuid := range present {
-				transcript := present[uuid]
-				_, successor := present[transcript.ContinuedIn]
-				transcript.Superseded = transcript.ContinuedIn != "" && transcript.ContinuedIn != uuid && successor
-				present[uuid] = transcript
-			}
-		})
+		transcripts, err = s.cachedTranscripts(ctx)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return s.clearNames(ctx, transcripts), nil
+}
+
+// cachedTranscripts returns the cached transcripts under their engine titles.
+func (s *Store) cachedTranscripts(ctx context.Context) ([]Transcript, error) {
+	return s.transcripts.rows(ctx, s.db, func(present map[string]Transcript) {
+		// Superseded names another row, which may have come or gone
+		// without this one being written: it is taken from the table as
+		// it is now, as transcriptSupersededSQL takes it.
+		for uuid := range present {
+			transcript := present[uuid]
+			_, successor := present[transcript.ContinuedIn]
+			transcript.Superseded = transcript.ContinuedIn != "" && transcript.ContinuedIn != uuid && successor
+			present[uuid] = transcript
+		}
+	})
 }
 
 // Rollouts returns all rollouts ordered by ID.
@@ -84,12 +89,20 @@ func (s *Store) Rollouts(ctx context.Context) ([]Rollout, error) {
 // rows brings the cache up to the table's present state in one read
 // transaction and returns a copy of it ordered by key. derive, when set,
 // recomputes fields that depend on other rows after any change.
-func (cache *rowCache[T]) rows(ctx context.Context, db *sql.DB, derive func(map[string]T)) (_ []T, returnErr error) {
+func (cache *rowCache[T]) rows(ctx context.Context, db *sql.DB, derive func(map[string]T)) ([]T, error) {
+	rows, _, err := cache.rowsAt(ctx, db, derive)
+	return rows, err
+}
+
+// rowsAt is rows with the write count they were read at.
+func (cache *rowCache[T]) rowsAt(
+	ctx context.Context, db *sql.DB, derive func(map[string]T),
+) (_ []T, seq int64, returnErr error) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, fmt.Errorf("begin %s read: %w", cache.table, err)
+		return nil, 0, fmt.Errorf("begin %s read: %w", cache.table, err)
 	}
 	defer func() {
 		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
@@ -100,7 +113,7 @@ func (cache *rowCache[T]) rows(ctx context.Context, db *sql.DB, derive func(map[
 	if err != nil {
 		// A half-applied refresh is never trusted: the next read starts over.
 		cache.loaded, cache.byID, cache.sorted = false, nil, nil
-		return nil, err
+		return nil, 0, err
 	}
 	if changed {
 		if derive != nil {
@@ -114,7 +127,7 @@ func (cache *rowCache[T]) rows(ctx context.Context, db *sql.DB, derive func(map[
 			return cache.id(&cache.sorted[left]) < cache.id(&cache.sorted[right])
 		})
 	}
-	return append(make([]T, 0, len(cache.sorted)), cache.sorted...), nil
+	return append(make([]T, 0, len(cache.sorted)), cache.sorted...), cache.seq, nil
 }
 
 // refresh applies every write since the last read and reports whether any

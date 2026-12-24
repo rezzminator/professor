@@ -15,5 +15,5 @@ func openProjectContext() (context.Context, context.CancelFunc) {
 	if openProjectTimer != nil {
 		return clock.WithTimeout(context.Background(), openProjectTimer, openProjectDeadline)
 	}
-	return context.WithTimeout(context.Background(), openProjectDeadline)
+	return context.WithTimeout(context.Background(), clock.Bound(openProjectDeadline))
 }

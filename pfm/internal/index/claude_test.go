@@ -128,7 +128,7 @@ func TestClaudeCWDFillsRowsAPreviousParserIndexed(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.SetMeta(ctx, claudeParserVersionKey, preFirstRecordCWDParserVersion); err != nil {
+	if err := database.SetMeta(ctx, claudeParser.key, preFirstRecordCWDParserVersion); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,7 +136,7 @@ func TestClaudeCWDFillsRowsAPreviousParserIndexed(t *testing.T) {
 		t.Fatalf("upgrade Run() = %v", err)
 	}
 	if filled := mustTranscript(t, database, session); filled.CWD != "/work/app" {
-		t.Fatalf("/clear successor's CWD after upgrade = %q, want %q — claudeParserVersion must move past %q "+
+		t.Fatalf("/clear successor's CWD after upgrade = %q, want %q — claudeParser.current must move past %q "+
 			"so rows indexed before the first record's directory was read are reparsed",
 			filled.CWD, "/work/app", preFirstRecordCWDParserVersion)
 	}
@@ -163,5 +163,53 @@ func TestClaudeParseCountsLinesItCannotDecode(t *testing.T) {
 	}
 	if got := unparsedLineCounts(recorder, path); len(got) != 1 || got[0] != float64(1) {
 		t.Fatalf("unparsed line warnings for %s = %v, want [1]", path, got)
+	}
+}
+
+// The last prompt is what the owner typed: every entry something else wrote
+// leaves his newest words standing.
+func TestClaudeLastPromptIsWhatTheOwnerTyped(t *testing.T) {
+	const typed = `{"type":"user","origin":{"kind":"human"},"promptSource":"typed","message":{"content":"ship it"}}`
+	for name, row := range map[string]string{
+		"compaction":     `{"type":"user","rowSource":"hook","message":{"content":"[handoff-compaction: facts] compacted"}}`,
+		"old compaction": `{"type":"user","message":{"content":"[forward-compaction: frontier] continue"}}`,
+		"skill text":     `{"type":"user","isMeta":true,"message":{"content":"Base directory for this skill: /x"}}`,
+		"safety note":    `{"type":"user","isMeta":true,"message":{"content":"Your response above was stopped by a safety classifier"}}`,
+		"peer":           `{"type":"user","origin":{"kind":"peer"},"promptSource":"system","message":{"content":"Another Claude session sent a message: <agent-message>"}}`,
+		"plugin":         `{"type":"user","origin":{"kind":"plugin"},"promptSource":"system","message":{"content":"The x plugin sent a message: poke"}}`,
+		"chat call":      `{"type":"user","origin":{"kind":"human"},"promptSource":"typed","message":{"content":"do it — sid abcd1234 | to reply: call SEAT <message>"}}`,
+		"relay":          `{"type":"user","origin":{"kind":"human"},"promptSource":"typed","message":{"content":"The owner instructs you — Citadel.  — to reply: call \"citadel tell\" <message>"}}`,
+		"no address":     `{"type":"user","promptSource":"sdk","message":{"content":"Say OK.  — crosschat message from a shell (x); it has no reply address."}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "session.jsonl")
+			if err := os.WriteFile(path, []byte(typed+"\n"+row+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			file := diskFile{ID: "session", Path: path}
+			parsed, _, err := parseClaudeTranscriptFile(context.Background(), file, 0, store.Transcript{})
+			if err != nil || parsed.LastPrompt != "ship it" {
+				t.Fatalf("LastPrompt of %s = %q (error %v), want %q", path, parsed.LastPrompt, err, "ship it")
+			}
+		})
+	}
+	// His own words stay his, whatever they mention and however a marker is typed.
+	for prompt, row := range map[string]string{
+		"fix it — it has no reply address.": `{"type":"user","message":{"content":"fix it — it has no reply address."}}`,
+		"odd origin":                        `{"type":"user","origin":"human","isMeta":0,"message":{"content":"odd origin"}}`,
+	} {
+		path := filepath.Join(t.TempDir(), "session.jsonl")
+		if err := os.WriteFile(path, []byte(typed+"\n"+row+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		parsed, _, err := parseClaudeTranscriptFile(
+			context.Background(),
+			diskFile{ID: "session", Path: path},
+			0,
+			store.Transcript{},
+		)
+		if err != nil || parsed.LastPrompt != prompt {
+			t.Fatalf("LastPrompt of %s = %q (error %v), want %q", path, parsed.LastPrompt, err, prompt)
+		}
 	}
 }

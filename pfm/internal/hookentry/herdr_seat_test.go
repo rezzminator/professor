@@ -22,6 +22,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestHerdrNativeClaudeDefersLifecycle(t *testing.T) {
@@ -252,7 +253,13 @@ func TestHerdrTmuxSeatFailurePreservesBridge(t *testing.T) {
 		{"delete", "end"},
 	} {
 		t.Run(test.failure+"/"+test.event, func(t *testing.T) {
-			t.Parallel()
+			// The lock is held until the case ends, so only the report can hit its busy timeout; the
+			// case reads that bound as written, which keeps it out of the parallel set.
+			if test.failure == "locked" {
+				testwait.ExactBusyTimeout(t)
+			} else {
+				t.Parallel()
+			}
 			rig := newChatRig(t)
 			rig.seed(rig.registered("working", map[string]herdrClient{"4242": rig.client("w1:p1", "term_1")}))
 			values := paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")}

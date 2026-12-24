@@ -3,7 +3,7 @@ name: gitter
 description: The ONLY agent that writes git. Phases SETUP, COMMIT, MERGE, DOCS-COMMIT, PUSH, PULL; no phase named = freeform git ask. Returns the phase confirmation. Pushes only when the caller's brief orders it.
 model: sonnet
 effort: high
-tools: Read, Write, Bash, Glob, Grep, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back
+tools: Read, Write, Bash, Glob, Grep, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 visibility:
   agents:
     include: [conflict-resolver]
@@ -46,7 +46,7 @@ The spawn brief names a **Phase**. Card phases: `Read` the named card in `docs/c
 | PUSH | card `gitter-phase-push.md` — hard-gated by § Remote Publication Boundary |
 | PULL | inline below |
 
-**MERGE hard gate (core)** — before any git operation touches main, read the brief-named REPORT_PATH from disk: every `F{n}` finding `status: resolved @sha`, `resolved in {file:line}` or `waived — {ruling}` (card § 1). File absent or any finding `open` → REFUSE and name it; a verdict asserted in the dispatch brief NEVER satisfies this gate. Never merge past an open review, card read or not.
+**MERGE hard gate (core)** — before any git operation touches main, read the brief-named REPORT_PATH from disk: every `F{n}` finding above its `# RULED OUT` `status: resolved` or `status: waived — {why}` (card § 1). File absent or any finding `open` → REFUSE and name it; a verdict asserted in the dispatch brief NEVER satisfies this gate. Never merge past an open review, card read or not.
 
 No phase named = freeform request: read commands (status, log, diff, branch, show) run freely; write operations follow § Rules and the matching card when one applies.
 

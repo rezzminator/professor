@@ -16,6 +16,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -40,7 +41,7 @@ const (
 	reloadManifests  = `{"id":"pfm-reload-agent-manifests","method":"server.reload_agent_manifests","params":{}}`
 )
 
-var reloadMarker = regexp.MustCompile(
+var reloadMarker = lazyregexp.MustCompile(
 	"^" + regexp.QuoteMeta(reloadMarkerHead) + "([0-9a-f]{64})" + regexp.QuoteMeta(reloadMarkerTail) + "$",
 )
 
@@ -71,7 +72,7 @@ func (state ReloadRuleState) String() string {
 // 'literal' key, with spaces or tabs around it and the brackets, and a trailing comment.
 // shortcut: a line inside a multi-line string reading like the header also matches, and an escaped basic key
 // ("\u0072ules") does not; upgrade to a TOML token position when Herdr ships one.
-var rulesHeader = regexp.MustCompile(`(?m)^[ \t]*\[\[[ \t]*(rules|"rules"|'rules')[ \t]*\]\][ \t]*(#.*)?$`)
+var rulesHeader = lazyregexp.MustCompile(`(?m)^[ \t]*\[\[[ \t]*(rules|"rules"|'rules')[ \t]*\]\][ \t]*(#.*)?$`)
 
 // BuildReloadOverride is the remote manifest with pfm's rule inserted before its first rules header line, under pfm's marker line.
 // A CRLF manifest is written with LF endings: TOML reads both alike, and the marker keeps the raw manifest's sha256.

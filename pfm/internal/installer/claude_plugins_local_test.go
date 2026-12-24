@@ -18,6 +18,7 @@ import (
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
 // writePluginCheckout lays out {root}/{name}/plugins/{name} the way a plugin
@@ -239,11 +240,11 @@ func TestClaudePluginTargets(t *testing.T) {
 		}, pro(local(extra, root))},
 		{"full ids are ensured as named, on any build", ClaudePluginBuild{
 			FromCheckout: true, Home: home, CheckoutRoot: root, Plugins: []pfmconfig.ClaudePlugin{
-				{ID: "typesafe@typesafe-ai", Source: "typesafe-ai/skills"}, {ID: "auto-effort@some-market"},
+				{ID: "typesafe@typesafe-ai", Source: "typesafe-ai/skills"}, {ID: "thinking-harder@some-market"},
 			},
 		}, []ClaudePluginTarget{
 			{Name: "typesafe", ID: "typesafe@typesafe-ai", Source: "typesafe-ai/skills", MarketplaceName: "typesafe-ai"},
-			{Name: "auto-effort", ID: "auto-effort@some-market", MarketplaceName: "some-market"},
+			{Name: "thinking-harder", ID: "thinking-harder@some-market", MarketplaceName: "some-market"},
 		}},
 		{"a checkout host keeps every unlisted marketplace plugin disabled", ClaudePluginBuild{
 			FromCheckout: true, Home: home, CheckoutRoot: root,
@@ -464,6 +465,8 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 		// uninitialised lists the plugins the clone's .gitmodules registers with
 		// an empty directory: a submodule never initialised.
 		uninitialised []int
+		// renamed: each uninitialised plugin replaces one still on the host.
+		renamed bool
 	}{
 		{
 			"checkout source without the key or a clone at the default path", true, false, false, nil,
@@ -473,6 +476,7 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 					".claude-plugin", "plugin.json") + " (the source clone's plugins/; claude.pluginCheckoutRoot unset)"
 			},
 			nil,
+			false,
 		},
 		{
 			"checkout source without the key installs from the source clone", true, false, true,
@@ -480,6 +484,7 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 			[]bool{true, true, true, true, true, true, true},
 			nil,
 			nil,
+			false,
 		},
 		{
 			"checkout source from the source clone with a submodule never initialised", true, false, true,
@@ -490,6 +495,14 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 					": run git submodule update --init plugins/" + p.Name + " there"
 			},
 			[]int{1},
+			false,
+		},
+		{
+			name:         "checkout source from the source clone with a renamed plugin's submodule never initialised",
+			fromCheckout: true, fromClone: true, renamed: true,
+			checkouts:     []int{0, 2, 3, 4, 5, 6},
+			local:         []bool{true, false, true, true, true, true, true},
+			uninitialised: []int{1},
 		},
 		{
 			"checkout source with a checkout missing", true, true, false,
@@ -500,8 +513,9 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 					" (claude.pluginCheckoutRoot)"
 			},
 			nil,
+			false,
 		},
-		{"release", false, true, false, []int{0, 1, 2, 3, 4, 5, 6}, []bool{false, false, false, false, false, false, false}, nil, nil},
+		{"release", false, true, false, []int{0, 1, 2, 3, 4, 5, 6}, []bool{false, false, false, false, false, false, false}, nil, nil, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -534,11 +548,30 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 			if test.fromClone {
 				inst.options.SourceRepo = root
 			}
+			if test.renamed {
+				successors := map[string][]string{}
+				for _, index := range test.uninitialised {
+					successors[testPlugins[index].Name] = []string{"former@professor"}
+				}
+				inst.options.retired = &retired.Lists{ClaudePlugins: successors}
+				writeInstalledPlugins(t, first, "former@professor")
+			}
 			simulateClaude(t, runner)
 			err := inst.ensureClaudePlugins(context.Background())
+			if test.renamed && err != nil {
+				t.Fatalf("ensureClaudePlugins with the former plugin still on the host: %v\n%s", err, out.String())
+			}
 			var want []pluginCall
 			for index, p := range testPlugins {
 				switch {
+				case test.renamed && slices.Contains(test.uninitialised, index):
+					row := "  warn    claude plugin " + p.Name + " is not installed with claude.pluginSource checkout: submodule " +
+						"plugins/" + p.Name + " is not initialised in " + root + ": run git submodule update --init plugins/" +
+						p.Name + " there — check the plugin out where named, or set claude.pluginCheckoutRoot, then run " +
+						"pfm install --yes; until then the plugin it replaces stays"
+					if !slices.Contains(strings.Split(out.String(), "\n"), row) {
+						t.Fatalf("output lacks the row %q:\n%s", row, out.String())
+					}
 				case test.local[index]:
 					want = append(
 						want,
@@ -576,6 +609,21 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestOnlyAnUninitialisedSuccessorOfAKeptPluginWaits: either half alone stays
+// a target, whose missing checkout fails install.
+func TestOnlyAnUninitialisedSuccessorOfAKeptPluginWaits(t *testing.T) {
+	t.Parallel()
+	targets := []ClaudePluginTarget{
+		{Name: "both", Uninitialised: true},
+		{Name: "no-predecessor", Uninitialised: true},
+		{Name: "plain-missing"},
+	}
+	rest, waiting := WaitingSuccessors(targets, []KeptRetiredPlugin{{Successor: "both"}, {Successor: "plain-missing"}})
+	if !reflect.DeepEqual(waiting, targets[:1]) || !reflect.DeepEqual(rest, targets[1:]) {
+		t.Fatalf("waiting = %+v, rest = %+v; want %+v and %+v", waiting, rest, targets[:1], targets[1:])
 	}
 }
 
@@ -663,7 +711,7 @@ func TestEnsureClaudePluginsUndecidedLeavesEveryID(t *testing.T) {
 // between pfm's read and its rename; pfm re-reads before the rename and
 // re-applies its edit to that content, so neither write is lost.
 func TestSettingsEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
-	const name = "auto-effort"
+	const name = "thinking-harder"
 	target := &ClaudePluginTarget{Name: name, ID: ownID(name), Own: true}
 	installOnly := &ClaudePluginTarget{Name: name, ID: ownID(name), Own: true, InstallOnly: true}
 	for _, test := range []struct {
@@ -675,7 +723,7 @@ func TestSettingsEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
 			return planInstallOnlyDisable(path, installOnly)
 		}, ownID(name)},
 		{"retired plugin disable", func(path string) (string, func() error, error) {
-			return planRetiredPluginDisable(path, target, testRetiredPlugins[name])
+			return planRetiredPluginDisable(path, target, testRetiredPlugins[name], "fixture")
 		}, "old-effort@old-effort"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

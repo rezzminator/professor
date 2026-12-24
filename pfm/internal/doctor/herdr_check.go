@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -17,13 +18,12 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 )
 
-// The herdr-integration check keeps Herdr's own bundled integration for codex
-// or opencode off the host: when one is installed, Herdr holds the pane's agent
-// state under its own source and pfm's reporter is locked out of it
+// The herdr-integration check keeps Herdr's own bundled integration for codex or
+// opencode off the host: when one is installed, Herdr holds the pane's agent state
+// under its own source and pfm's reporter is locked out of it
 // (docs/design/hooks/hooks.md § Herdr reporter). Claude is the other way round:
-// Herdr's own Claude integration must be present, exactly once per Claude
-// settings store (herdr.ClaudeStores). Herdr is optional: a host without it
-// passes.
+// Herdr's own Claude integration must be present, exactly once per Claude settings
+// store (herdr.ClaudeStores). Herdr is optional: a host without it passes.
 const (
 	herdrIntegrationRow = "doctor: herdr-integration:"
 	// herdrStatusBound caps the one subprocess the check starts.
@@ -148,7 +148,7 @@ func printHerdrIntegrationHome(
 	}
 
 	command := "herdr integration status" + scope
-	bounded, cancel := context.WithTimeout(ctx, herdrStatusBound)
+	bounded, cancel := context.WithTimeout(ctx, clock.Bound(herdrStatusBound))
 	defer cancel()
 	result, err := runner.Run(bounded, []string{binary, "integration", "status"}, deps.RunOptions{
 		WaitDelay: 2 * time.Second, ProcessGroup: true, Env: environment,

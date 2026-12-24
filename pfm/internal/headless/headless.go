@@ -15,6 +15,7 @@
 // alone, and Ask reports a capture it could not take as an explicit failure
 // rather than as an empty screen. StateBlocked is likewise never Inspect's
 // verdict: it is the pane rule's, decided in internal/chat on top of Inspect.
+// turnstart.go says when a working chat's turn began.
 package headless
 
 import (
@@ -110,14 +111,17 @@ type Status struct {
 	// is idle or error, both a turn that has ended. A working chat mid tool
 	// run writes nothing for minutes; that silence is not idleness, and
 	// reporting it as such made the number contradict the state beside it.
-	IdleSeconds int64        `json:"idle_seconds"`
-	Engine      pfmengine.ID `json:"engine"`
-	Model       string       `json:"model,omitempty"`
-	CWD         string       `json:"cwd,omitempty"`
-	SessionID   string       `json:"session_id,omitempty"`
-	Socket      string       `json:"socket,omitempty"`
-	ContextPct  float64      `json:"context_pct,omitempty"`
-	Last        string       `json:"last,omitempty"`
+	IdleSeconds int64 `json:"idle_seconds"`
+	// TurnStartedAt is when a working chat's current turn began (RFC3339 UTC).
+	TurnStartedAt string       `json:"turn_started_at,omitempty"`
+	turnStart     string       // the transcript's open turn's start, whatever State says
+	Engine        pfmengine.ID `json:"engine"`
+	Model         string       `json:"model,omitempty"`
+	CWD           string       `json:"cwd,omitempty"`
+	SessionID     string       `json:"session_id,omitempty"`
+	Socket        string       `json:"socket,omitempty"`
+	ContextPct    float64      `json:"context_pct,omitempty"`
+	Last          string       `json:"last,omitempty"`
 	// Error is the kind of the error the turn ended on (server_overloaded,
 	// server_error, ...), set only when State is error.
 	Error string `json:"error,omitempty"`
@@ -249,15 +253,10 @@ func InspectWith(
 	meta := reading.Meta
 	status.Model = meta.Model
 	status.ContextPct = meta.ContextPercent()
-	if meta.ModifiedUnixNS > 0 {
-		idle := now.UnixNano() - meta.ModifiedUnixNS
-		if idle < 0 {
-			idle = 0
-		}
-		status.IdleSeconds = idle / int64(time.Second)
-		if chat.Live {
-			status.QuietSeconds = status.IdleSeconds
-		}
+	// Idle age is activity; quiet, birth and sub-agent checks ask file freshness.
+	var quiet int64
+	if status.IdleSeconds, quiet = meta.Ages(now); chat.Live {
+		status.QuietSeconds = quiet
 	}
 
 	if reading.HasLast {
@@ -314,7 +313,8 @@ func InspectWith(
 	if status.State != StateIdle && status.State != StateError {
 		status.IdleSeconds = 0
 	}
-	return status, nil
+	status.turnStart = meta.OpenTurnStart()
+	return status.WithTurnStart(), nil
 }
 
 // applyCodexTurnRecord lets a Codex rollout's own turn records overrule the

@@ -7,22 +7,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/statusline"
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 	"github.com/rezzminator/professor/pfm/internal/usagehook"
 )
-
-var statuslineCodexOptions = func() statusline.CodexOptions {
-	return statusline.CodexOptions{}
-}
 
 func runStatuslineWithRuntime(
 	args []string,
@@ -34,10 +29,9 @@ func runStatuslineWithRuntime(
 	env = defaultEnv(env)
 	flags := cli.NewFlagSet(
 		"statusline",
-		"usage: pfm statusline [--refresh-gpt | --agents TRANSCRIPT [AGENT-ID[=MODEL]...]]",
+		"usage: pfm statusline [--agents TRANSCRIPT [AGENT-ID[=MODEL]...]]",
 		stderr,
 	)
-	refreshCodex := flags.Bool("refresh-gpt", false, "refresh the GPT usage cache")
 	agents := flags.String(
 		"agents",
 		"",
@@ -52,7 +46,7 @@ func runStatuslineWithRuntime(
 	agentsMode := false
 	flags.Visit(func(f *flag.Flag) { agentsMode = agentsMode || f.Name == "agents" })
 	modes := 0
-	for _, set := range []bool{*refreshCodex, *pacedKey != "", agentsMode} {
+	for _, set := range []bool{*pacedKey != "", agentsMode} {
 		if set {
 			modes++
 		}
@@ -64,35 +58,38 @@ func runStatuslineWithRuntime(
 	}
 
 	ctx := context.Background()
-	if *refreshCodex {
-		options := statuslineCodexOptions()
-		account := reload.CodexHomeAccount(machine.Config, env.Get("CODEX_HOME"))
-		options.Binary = machine.Config.EffectiveCodex(account).Binary
-		if err := statusline.RefreshCodex(ctx, options); err != nil {
-			fmt.Fprintf(stderr, "pfm statusline: refresh GPT cache: %v\n", err)
-			return 1
-		}
-		return 0
-	}
-
 	if agentsMode {
 		return runStatuslineAgents(*agents, flags.Args(), stdout, stderr, machine, env)
 	}
 
+	ask := statuslineSource(machine.Paths.Home, env, stderr)
 	paced := statusline.Paced{
-		CacheDir: filepath.Dir(statusline.CodexStatuslineCachePath(env.Get(paths.EnvHome), os.Getuid())),
+		CacheDir: paths.TempBase(env.Get(paths.EnvHome)),
 		Render: func(raw []byte) (string, error) {
 			runtime, err := statuslineRuntime(machine, env, stderr)
 			if err != nil {
 				return "", err
 			}
+			runtime.Source = ask
 			return statusline.Render(ctx, raw, runtime)
 		},
 		Spawn: statuslinePacedSpawn,
 		Warn:  stderr,
 	}
 	if *pacedKey != "" {
-		work := func() int { return runPacedStatuslineWorker(paced, *pacedKey, machine.Config.Path, stderr) }
+		work := func() int {
+			runtime, err := statuslineRuntime(machine, env, stderr)
+			if err != nil {
+				fmt.Fprintf(stderr, "pfm statusline: paced worker: usage meter off: %v\n", err)
+			}
+			paced.Key = *pacedKey
+			// The zero runtime of a failure names no engine, so MeterFor gives no meter.
+			if err := paced.WorkMetered(statusline.MeterFor(runtime, commandRunner), machine.Config.Path); err != nil {
+				fmt.Fprintf(stderr, "pfm statusline: paced worker: %v\n", err)
+				return 1
+			}
+			return 0
+		}
 		return hookentry.DailyInstallPingDuring(ctx, machine, env, work)
 	}
 	raw, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
@@ -141,25 +138,10 @@ var statuslinePacedSpawn = func(key string) error {
 	return statusline.SpawnDetached(statusline.RefreshKindPaced, commandRunner, key)
 }
 
-// runPacedStatuslineWorker is `pfm statusline --paced KEY`, started detached by
-// a front. It ends when its executable or the machine config is replaced, so
-// the next front starts one that renders with the new binary and config.
-func runPacedStatuslineWorker(paced statusline.Paced, key, configPath string, stderr io.Writer) int {
-	executable, err := os.Executable()
-	if err == nil {
-		executable, err = filepath.EvalSymlinks(executable)
-	}
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm statusline: paced worker: resolve pfm executable: %v\n", err)
-		return 1
-	}
-	paced.Key = key
-	paced.Watch = []string{executable, configPath}
-	if err := paced.Work(); err != nil {
-		fmt.Fprintf(stderr, "pfm statusline: paced worker: %v\n", err)
-		return 1
-	}
-	return 0
+// statuslineSource is how one process's renders ask the source daemon; tests
+// replace it, since the test binary is no pfm to start as one.
+var statuslineSource = func(home string, env paths.Env, warn io.Writer) func(string, string) (source.Answer, error) {
+	return statusline.NewSourceReader(home, env, commandRunner, warn).Ask
 }
 
 // statuslineRuntime is the render runtime of one main-statusline render, the
@@ -191,9 +173,6 @@ func statuslineRuntime(machine commandRuntime, env paths.Env, stderr io.Writer) 
 			runtime.AccountDirs[canonicalAccountPath(account.ConfigDir)] = account.ID
 			runtime.AccountEmojis[account.ID] = machine.Config.EmojiFor(account.ID)
 		}
-	}
-	runtime.Spawn = func(kind statusline.RefreshKind) error {
-		return statusline.SpawnDetached(kind, commandRunner)
 	}
 	return runtime, nil
 }

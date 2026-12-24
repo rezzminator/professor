@@ -45,7 +45,7 @@ func plainReloadTyped(c *harness.Ctx, s State) State {
 		return run == "", run
 	})
 	term.WaitGone("/pfm:reload")
-	plainStatusRow(c, s)
+	requireStatusRow(c, s, "🌿 master")
 	s = plainClaudeLive(c, s, socket)
 	if s.Chat.Seat != before.Seat || s.Chat.Engine == before.Engine {
 		c.Failf("after the reload chat %s is on seat %s with engine %d, want seat %s and an engine other than %d",
@@ -130,19 +130,6 @@ func reloadRun(c *harness.Ctx, socket string) string {
 		}
 	}
 	return ""
-}
-
-// plainStatusRow waits for the chat's status line under its box: the account's medal, the model,
-// the project and its git branch, then the fleet's counts, which every branch's chats move, so only
-// their shape is pinned; an ERR, fleet! or git! segment or a blank row never matches.
-func plainStatusRow(c *harness.Ctx, s State) {
-	want := regexp.MustCompile(`^🥇 ◇ Sonnet·effort unknown │ ` + regexp.QuoteMeta(filepath.Base(s.Project)) +
-		` │ 🌿 master │` + fleetCounts)
-	c.Terminal(s.Term).WaitScreen("the status line "+want.String()+" under the box",
-		func(screen string) bool {
-			row, found := statusRow(screen)
-			return found && want.MatchString(row)
-		})
 }
 
 // tmuxClient matches the socket a tmux client names: `-L {name}` or `-S {path}`.

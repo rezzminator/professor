@@ -3,8 +3,8 @@ package harness
 import (
 	"testing"
 
+	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/charmbracelet/x/vt"
 
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -58,7 +58,7 @@ func TestTheScreenShowsOnlyWholeSynchronizedUpdates(t *testing.T) {
 		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			s := &session{emu: vt.NewSafeEmulator(Cols, Rows)}
+			s := &session{emu: cvt.NewSafeEmulator(Cols, Rows)}
 			s.followUpdates()
 			for i, step := range row.steps {
 				if step.cols > 0 {
@@ -79,7 +79,7 @@ func TestTheScreenShowsOnlyWholeSynchronizedUpdates(t *testing.T) {
 // brackets none otherwise, and the picker's frames reached the screen half drawn), which followUpdates
 // then shows whole.
 func TestTheTerminalSaysItKeepsSynchronizedUpdates(t *testing.T) {
-	s := &session{emu: vt.NewSafeEmulator(Cols, Rows)}
+	s := &session{emu: cvt.NewSafeEmulator(Cols, Rows)}
 	s.followUpdates()
 	replies := make(chan string, 1)
 	go func() {

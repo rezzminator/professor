@@ -17,7 +17,7 @@ import (
 // The fake starts at the wall time: a socket call under the hook's deadline sets a kernel deadline
 // from the context's, which must not already be past.
 func (jail *herdrJail) fakeClock() *clock.Fake {
-	fake := clock.NewFake(time.Now())
+	fake := clock.NewFake(time.Now().Add(testwait.HungLimit))
 	jail.clock = fake
 	return fake
 }
@@ -91,7 +91,7 @@ func lockRetryOnRelease(t *testing.T, fake *clock.Fake, path string) bool {
 // retries never pass, so a test that wants one to pass takes fakeClock.
 func testHerdrDeps() herdrDeps {
 	deps := realHerdrDeps()
-	deps.clock = clock.NewFake(time.Now())
+	deps.clock = clock.NewFake(time.Now().Add(testwait.HungLimit))
 	return deps
 }
 
@@ -100,5 +100,5 @@ func testHerdrDeps() herdrDeps {
 // does when the call answers.
 func idleProcessClock(t *testing.T) {
 	t.Helper()
-	testwait.ProcessClock(t, clock.NewFake(time.Now()))
+	testwait.ProcessClock(t, clock.NewFake(time.Now().Add(testwait.HungLimit)))
 }

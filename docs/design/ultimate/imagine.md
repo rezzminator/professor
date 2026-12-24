@@ -27,13 +27,13 @@ The imagine pair is the `/imagine` command and the `imaginator` agent. Together 
 
 ## The flow
 
-`/imagine [work]` → loads `ultimate` → the chat writes `$HOME/.local/state/imagine/{slug}/brief.md` → one `imaginator` agent (loads `ultimate`) builds it → the parent chat looks and raises → delivers to the user.
+`/imagine [work]` → loads `ultimate` → the chat writes `$HOME/.local/state/imagine/{slug}/brief.md` → one `imaginator` agent (loads `ultimate`) builds it → the parent chat looks → delivers to the user.
 
-1. The chat loads `ultimate`; a failed load stops the run and says so.
-2. It says in a few plain lines what will exist, where the user meets it, the material and its scope in the user's own words, and who builds it. A request that reads two ways on the surface or the scope gets one question first; under god speed the likelier reading is taken and named.
+1. The chat loads `ultimate` and declares the greenfield to the user; a failed load stops the run and says so. Raising the ask and running the skill's order are the maker's.
+2. It says in a few plain lines the work asked for, its form still open, where the user meets it, the material and its scope in the user's own words, and who builds it. A request that reads two ways on the surface or the scope gets one question first; under god speed the likelier reading is taken and named.
 3. It writes the brief and dispatches the builder.
 4. It gives the user the path of the build's `CHECKPOINT.md` and ends the message; asked how it goes, it answers from that file.
-5. When the builder returns, the chat looks at the work as its receiver does, sends the weakest findings back to the same builder, and delivers.
+5. When the builder returns, the chat looks at the work as its receiver does, and delivers with its findings; the builder raises further only on the user's word.
 
 ## Why one builder
 
@@ -47,7 +47,7 @@ The main chat used to build by hand, so the work was made under the chat's own h
 
 ## The brief and the dispatch
 
-The brief carries the vision and its hard edges only: the user's words verbatim; every edge they fixed (medium, target, scope, model, effort, budget); where the material lives and its read-only route; what the machine and the target run. Angle, metaphor, form and which data to use stay the maker's to discover. That split keeps the chat from pre-deciding what the builder was dispatched to imagine.
+The brief carries the vision and its hard edges only: the user's words verbatim; every edge they fixed (medium, target, scope, model, effort, budget); where the material lives, an existing version of the work included, and its read-only route; what the machine and the target run. Angle, metaphor, form and which data to use stay the maker's to discover. That split keeps the chat from pre-deciding what the builder was dispatched to imagine.
 
 The chat running `/imagine` holds the same depth rule the `imaginator` agent carries, stated in the command between its opening paragraph and step 1: "Go deeper than the ask, never wider: interaction, motion, colour, the edge case, the detail found on a second look, all inside the asked-for work; nothing outside it changes." It binds the brief the chat writes and the findings it sends back to the builder after its look. The chat writes the brief and judges the build but never reads `imaginator.md`, so the command carries the rule itself; without it the chat's brief or raise round could widen the work the builder keeps bounded.
 
@@ -72,12 +72,12 @@ The agent is the one maker. Its prompt carries the family's law in five parts:
 | Part | What it holds |
 | --- | --- |
 | The nine laws | floor not ceiling; imagine; the boldest element; one living view; imagination not a menu; the form imagined and the facts read, never invented; look and raise; deliver plain; raise the work, never the permissions |
-| Imagine | the steps before the first file: find the work's own conception, push past the first idea until one surprises, leap in kind not polish, name the boldest element, go deeper never wider |
+| Imagine | the steps before the first file: find the work's own conception in the written conclusions, push past the first idea until one surprises, leap in kind not polish, name the boldest element, go deeper never wider |
 | Make | one maker, one finished work, a prototype before wiring into an existing system, the visual work as one living view with time as its motion, scripted numbers, chosen details |
 | Look and raise | meeting the work on its real surface with real input, the checks per kind of work, the harshest-expert judgment, forcing a failure to prove it |
 | Live and visual work | the target proof (an `Artifact` that is absent or denied ends the run as `BLOCKED`, never a local file in its place), the limits, the traps met before, the browser look, publishing |
 
-Its run is bounded by a checkpoint: `CHECKPOINT.md` in the build directory is updated at every milestone and before every compaction, and a resumed or raised build starts from it, never from a fresh read of the brief. The agent's own first move after loading `ultimate` is to read the brief once and go into the material under the Depth rule.
+Its run is bounded by a checkpoint: `CHECKPOINT.md` in the build directory is updated at every milestone and before every compaction, and a resumed or raised build starts from it, never from a fresh read of the brief. The agent's own first move after loading `ultimate` is to read the brief once, raise the ask and run the skill's order through its first three steps, the conclusions written to `CHECKPOINT.md` before anything is designed.
 
 ### Three counted passes
 

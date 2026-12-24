@@ -174,7 +174,7 @@ while offset < len(data):
 queries = sum(names.values())
 outside_count = sum(destinations.values())
 if not marker_seen:
-    sys.exit(unavailable(f'end marker not captured within {os.environ.get("EGRESS_END_WAIT_S", "5")} s'))
+    sys.exit(unavailable(f'end marker not captured within {os.environ.get("EGRESS_END_WAIT_S", "120")} s'))
 if queries or outside_count or undecoded:
     print(f'EGRESS FAIL {queries} DNS queries, {outside_count} outside destinations ({pcap})')
     for name in sorted(names, key=lambda key: (name_first[key], key)):
@@ -224,7 +224,8 @@ run() {
   done
   if [ "$ready" -eq 0 ]; then
     reason="$(tr '\n' ' ' <"$log")"
-    kill -INT "$pid" 2>/dev/null || :
+    # KILL, not INT: a recorder still starting ignores INT, and it has no capture to flush.
+    kill -KILL "$pid" 2>/dev/null || :
     wait "$pid" 2>/dev/null || :
     "$@"; rc=$?
     not_recorded "tcpdump not listening: $reason" || :

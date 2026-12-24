@@ -73,7 +73,7 @@ func placeChat(
 	}
 	choice, err := spawn.Place(ctx, door, requested, recorded, revive, caller.identity, caller.err, server)
 	if choice.Backend == spawn.BackendHerdr {
-		choice.Places = herdrPlacesFor(runtime)
+		choice.Places = herdrPlacesFor(ctx, runtime)
 	}
 	return choice, err
 }

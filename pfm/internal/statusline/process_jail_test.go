@@ -178,21 +178,36 @@ exit 2
 	}
 }
 
-func TestReadCodexRateLimitsRejectsMalformedOrWrongIDResponses(t *testing.T) {
-	command := exec.Command("sh", "-c", `
+func TestReadCodexRateLimitsNamesWhyNoAnswerCame(t *testing.T) {
+	for _, tc := range []struct{ name, answer, want string }{
+		{
+			"another request's answer", `{"jsonrpc":"2.0","id":2,"result":{"rateLimits":{"primary":{}}}}`,
+			"command from App Server returned no id=1 response: wait=<nil> stderr=",
+		},
+		{
+			"expired login", `{"id":1,"error":{"code":-32603,"message":"401 Unauthorized: token_expired"}}`,
+			"rate-limits read refused by the Codex App Server: 401 Unauthorized: token_expired",
+		},
+		{
+			"an error with no message", `{"id":1,"error":{"code":-32603}}`,
+			`rate-limits read refused by the Codex App Server: {"code":-32603}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := exec.Command("sh", "-c", `
 while IFS= read -r line; do
   count=$((count + 1))
   if [ "$count" -eq 3 ]; then
-    printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"rateLimits":{"primary":{}}}}'
+    printf '%s\n' "$1"
     exit 0
   fi
 done
-`)
-	_, err := readCodexRateLimitsCommand(context.Background(), command)
-	if got, want := fmt.Sprint(
-		err,
-	), "command from App Server returned no id=1 response: wait=<nil> stderr="; got != want {
-		t.Fatalf("wrong-id App Server response error = %q, want %q", got, want)
+`, "sh", tc.answer)
+			body, err := readCodexRateLimitsCommand(context.Background(), command)
+			if fmt.Sprint(err) != tc.want || body != nil {
+				t.Fatalf("App Server read = %q %v, want error %q", body, err, tc.want)
+			}
+		})
 	}
 }
 

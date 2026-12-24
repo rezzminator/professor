@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 )
 
@@ -46,4 +49,23 @@ func resumeNativeUnder(
 	}
 	row.C1H = cache1H
 	return openRowReplacing(ctx, row, primary, cache1H, "", stdout, stderr, runtime, &seat)
+}
+
+// resumeRows is the fleet a dead native seat's resume is checked against: the
+// look its Enter took, or a scan when there is none or it does not hold the chat.
+func resumeRows(
+	ctx context.Context,
+	seat fleetdb.Seat,
+	runtime config.Runtime,
+	stderr io.Writer,
+) ([]compose.Row, error) {
+	if look, taken := ctx.Value(lookKey{}).(*fleet.Look); taken {
+		rows, err := look.Rows(ctx, pfmengine.ID(seat.Engine), seat.SessionID)
+		if err != nil {
+			fmt.Fprintf(stderr, "pfm chat open: read the picked chat's rows, scanning every chat instead: %v\n", err)
+		} else if rows != nil {
+			return rows, nil
+		}
+	}
+	return Rows(ctx, stderr, &runtime)
 }

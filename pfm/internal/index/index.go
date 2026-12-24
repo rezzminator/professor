@@ -1,6 +1,7 @@
 // Package index incrementally indexes every registered engine's sessions.
 //
 //   - claude.go: parses a Claude transcript file into session rows.
+//   - claude_refresh.go: RefreshClaudeTranscript, the catch-up of one transcript.
 //   - codex.go: parses a Codex rollout file into session rows.
 //   - codex_refresh.go: RefreshCodexLineage, the catch-up of one Codex lineage.
 //   - codexstate.go: reconciles the index with Codex's own state store.
@@ -11,6 +12,7 @@
 //   - opencode_schema.go: which OpenCode schema (1.x, 2.x) a store holds, the door every reader queries through;
 //     ProbeOpenCodeStore, doctor's read of it.
 //   - opencode_v2.go: the OpenCode 2.x store's tables presented as 1.x's session, message and part.
+//   - parser_generation.go: when a newer parser reparses every file, and which process does.
 //   - source.go: the per-engine Source registry.
 //   - sync_sources.go: each engine's complete sync pass.
 //   - walk.go: walks the engines' transcript roots for files.
@@ -22,6 +24,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -30,12 +33,6 @@ import (
 )
 
 const (
-	codexParserVersionKey = "codex_parser_version"
-	codexParserVersion    = "5"
-
-	claudeParserVersionKey = "claude_parser_version"
-	claudeParserVersion    = "5"
-
 	// openCodeStoreStampKey holds the stamp of the OpenCode stores the
 	// oc_sessions mirror was last replaced from; a change to the mirror's
 	// columns or to how a session row is read bumps openCodeMirrorVersion.
@@ -73,6 +70,21 @@ type Counters struct {
 	OpenCodeSessions      int
 	options               Options
 	legacySingleCodexHome bool
+}
+
+// add folds one engine's pass into the run's counters.
+func (counters *Counters) add(pass Counters) {
+	counters.FilesSeen += pass.FilesSeen
+	counters.FilesSkipped += pass.FilesSkipped
+	counters.DeltaParsed += pass.DeltaParsed
+	counters.FullParsed += pass.FullParsed
+	counters.Deleted += pass.Deleted
+	counters.RowsTouched += pass.RowsTouched
+	counters.BytesRead += pass.BytesRead
+	counters.CxNamesReloaded = counters.CxNamesReloaded || pass.CxNamesReloaded
+	counters.CodexThreads += pass.CodexThreads
+	counters.CodexRowsCreated += pass.CodexRowsCreated
+	counters.OpenCodeSessions += pass.OpenCodeSessions
 }
 
 // Indexer incrementally mirrors session stores into SQLite.
@@ -158,15 +170,27 @@ func (indexer *Indexer) Run(ctx context.Context, options Options) (Counters, err
 		}
 		engineSources = append(engineSources, source)
 	}
-	failures := make([]error, 0)
+	// The passes run side by side: each writes its own tables, and a pass
+	// spends most of its time walking its own files.
+	passes := make([]Counters, len(engineSources))
+	errs := make([]error, len(engineSources))
+	var running sync.WaitGroup
 	for position, source := range engineSources {
-		if err := source.Sync(ctx, indexer.database, indexer.roots[ids[position]], &counters); err != nil {
-			err = fmt.Errorf("index engine %s: %w", ids[position], err)
-			if ctx.Err() != nil {
-				return counters, err
-			}
-			failures = append(failures, err)
+		passes[position] = counters
+		running.Go(func() {
+			errs[position] = source.Sync(ctx, indexer.database, indexer.roots[ids[position]], &passes[position])
+		})
+	}
+	running.Wait()
+	failures := make([]error, 0)
+	for position, err := range errs {
+		counters.add(passes[position])
+		if err != nil {
+			failures = append(failures, fmt.Errorf("index engine %s: %w", ids[position], err))
 		}
+	}
+	if len(failures) > 0 && ctx.Err() != nil {
+		return counters, failures[0]
 	}
 	switch len(failures) {
 	case 0:

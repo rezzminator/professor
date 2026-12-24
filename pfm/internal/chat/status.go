@@ -43,6 +43,9 @@ type StatusRequest struct {
 // one place the evidence exists: its own pane. A live chat stuck on a tool call
 // whose transcript has gone quiet reads the pane too, to tell a tool still
 // running from a dialog holding it for its human (blocked).
+//
+// A status is polled, so each transcript is read from its end alone
+// (transcript.StateReader).
 func InspectSeat(
 	ctx context.Context,
 	runtime *pfmconfig.Runtime,
@@ -50,12 +53,11 @@ func InspectSeat(
 	now time.Time,
 	capture PaneCapture,
 ) (headless.Status, error) {
-	return inspectTarget(ctx, runtime, target, now, capture, nil)
+	return inspectTarget(ctx, runtime, target, now, capture, transcript.StateReader())
 }
 
 // ListInspected is List followed by every listed row's inspection
-// (InspectSeat), reading each transcript only for its state
-// (transcript.StateReader): a Claude status carries no Model or ContextPct.
+// (InspectSeat).
 // The statuses and errors run parallel to the result's Rows.
 func ListInspected(
 	ctx context.Context,
@@ -131,7 +133,7 @@ func inspectTarget(
 			status.LostNote = seat.LostNote
 		}
 	}
-	return status, nil
+	return status.WithTurnStart(), nil
 }
 
 // Status inspects the target. A dead chat is a status, not an error: the

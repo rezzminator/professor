@@ -40,6 +40,7 @@ func TestUnitTransitionsUseOnlyTheInjectedManager(t *testing.T) {
 					nameSyncStateProbe,
 					"systemctl --user daemon-reload",
 					"systemctl --user enable --now pfm-name-sync.path " + nameSyncTimerUnit + " " + scheduleTimerUnit,
+					"systemctl --user enable --now pfm-statusline.service",
 					"systemctl --user enable --now " + mcpUnitName,
 					"systemctl --user restart " + mcpUnitName,
 				}
@@ -55,6 +56,7 @@ func TestUnitTransitionsUseOnlyTheInjectedManager(t *testing.T) {
 					"launchctl bootstrap " + domain + " " + filepath.Join(agents, launchdLabel+".plist"),
 					"launchctl bootstrap " + domain + " " + filepath.Join(agents, scheduleLaunchdLabel+".plist"),
 					"launchctl bootstrap " + domain + " " + filepath.Join(agents, mcpLaunchdLabel+".plist"),
+					"launchctl bootstrap " + domain + " " + filepath.Join(agents, "com.professor.pfm.statusline.plist"),
 					themeFollowerCall,
 				}
 			},

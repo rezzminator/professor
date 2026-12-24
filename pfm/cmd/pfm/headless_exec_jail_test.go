@@ -271,6 +271,7 @@ func TestHeadlessExecOutCarriesOnlyAPaidAnswer(t *testing.T) {
 		}
 	})
 	t.Run("timeout", func(t *testing.T) {
+		testwait.ExactBounds(t) // the run's --timeout is the subject, and the stub never returns
 		binary := writeHeadlessCLIStub(t, testwait.Hold)
 		commandEnv := headlessCLIRuntime(t, binary)
 		out := filepath.Join(t.TempDir(), "out.json")
@@ -278,7 +279,7 @@ func TestHeadlessExecOutCarriesOnlyAPaidAnswer(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		code := runHeadlessExec([]string{
 			"--engine", "claude", "--prompt", "timeout", "--output-format", "json",
-			"--timeout", "0.05", "--out", out, "--receipt", receipt,
+			"--timeout", "0.000001", "--out", out, "--receipt", receipt,
 		}, strings.NewReader(""), &stdout, &stderr, commandEnv)
 		if code != 3 || !strings.Contains(stderr.String(), "timed out") {
 			t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())

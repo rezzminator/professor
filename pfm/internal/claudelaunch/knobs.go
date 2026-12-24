@@ -290,7 +290,7 @@ var Knobs = func() []Knob {
 			nil,
 			"Carry the selected Claude theme unless theme sync owns it.",
 		},
-		Knob{knobHooks, WireSettings, knobHooks, SourceConstant, "24 registrations", "Attach the fleet hook set."},
+		Knob{knobHooks, WireSettings, knobHooks, SourceConstant, "12 registrations", "Attach the fleet hook set."},
 		Knob{
 			knobStatusLine, WireSettings, knobStatusLine, SourceConfig, statusLineDefault,
 			"Show fleet status, or run the claude.statusLine command.",

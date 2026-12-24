@@ -96,8 +96,8 @@ func (buffer *bufferedWarnings) Write(p []byte) (int, error) {
 }
 
 // flush prints every warning collected so far and clears the buffer, so a
-// caller that flushes between picker frames never
-// prints the same warning twice.
+// caller that flushes between picker frames prints
+// each collected warning once.
 func (buffer *bufferedWarnings) flush(stderr io.Writer) {
 	buffer.mu.Lock()
 	pending := buffer.warnings
@@ -221,7 +221,7 @@ type indexRunner interface {
 }
 
 type refreshDependencies struct {
-	discover   func([]string) ([]workbench.Bench, []workbench.WalkError)
+	discover   func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError)
 	newIndexer func(*store.Store) (indexRunner, error)
 	// activity is the picker's presence clock. Nil — every non-interactive
 	// caller and every existing stream test — reads as permanently active and
@@ -274,7 +274,7 @@ func streamFleetRefreshesWith(
 	if ctx.Err() != nil {
 		return
 	}
-	if err := refreshWorkbenches(request, dependencies.discover); err != nil {
+	if err := refreshWorkbenches(ctx, request, dependencies.discover); err != nil {
 		writeRefreshError(ctx, stderr, " workbenches", err)
 	}
 	refreshClock := dependencies.clock
@@ -730,7 +730,10 @@ func primaryWriteback(kind ui.OutcomeKind, account, current int) (int, bool) {
 	return account, true
 }
 
-func refreshWorkbenches(request scanRequest, discover func([]string) ([]workbench.Bench, []workbench.WalkError)) error {
+func refreshWorkbenches(
+	ctx context.Context, request scanRequest,
+	discover func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError),
+) error {
 	var values paths.Values
 	if request.Runtime != nil {
 		values = request.Runtime.Paths
@@ -756,25 +759,23 @@ func refreshWorkbenches(request scanRequest, discover func([]string) ([]workbenc
 	} else {
 		dirs = append(dirs, currentDir)
 	}
-	seen := make(map[string]bool)
 	for _, dir := range dirs {
 		managed, err := workbench.ManagedRoots([]string{dir})
 		if err != nil {
 			faults = append(faults, workbench.WalkError{Root: dir, Path: dir, Err: err})
 			continue
 		}
-		for _, root := range managed {
-			if !seen[root] {
-				roots = append(roots, root)
-				seen[root] = true
-			}
-		}
+		roots = append(roots, managed...)
 	}
 	slices.Sort(roots)
+	roots = slices.Compact(roots)
 	if discover == nil {
 		discover = workbench.Discover
 	}
-	benches, walkErrors := discover(roots)
+	benches, walkErrors := discover(ctx, roots)
+	if err := ctx.Err(); err != nil {
+		return err // a walk cut short has not seen every bench
+	}
 	return workbench.WriteCache(paths.WorkbenchCache(values), benches, append(faults, walkErrors...))
 }
 

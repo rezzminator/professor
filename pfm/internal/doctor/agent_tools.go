@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 )
@@ -114,7 +115,7 @@ func agentToolProbe(ctx context.Context, runner deps.Runner, path string, probe 
 	if len(probe) == 0 {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, agentToolProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(agentToolProbeTimeout))
 	defer cancel()
 	result, err := runner.Run(ctx, append([]string{path}, probe...), deps.RunOptions{})
 	argv := strings.Join(probe, " ")

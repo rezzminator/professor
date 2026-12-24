@@ -29,7 +29,7 @@ Every agent this repository improved on purpose was improved the same way. Each 
 
 | Element | Where it shows |
 | --- | --- |
-| A real brief from history, fixed before any run | tracer: one spec-writer brief, 4 questions, then B1, B3, B4 over `pfm/` (`docs/design/tracing/tracer-bench.md` § Single-agent bench, § Tree bench); collector: two real extraction briefs from spec-writer transcripts (`docs/design/tracing/collector.md` § Measured); reviewer: past commits whose defects later fix commits proved (`docs/design/review/reviewer.md` § Benchmark); flights:lander: replayed landings (`docs/design/flights/flights-lander.md` § The bench) |
+| A real brief from history, fixed before any run | tracer: one spec-writer brief, 4 questions, then B1, B3, B4 over `pfm/` (`docs/design/tracing/tracer-bench.md` § Single-agent bench, § Tree bench); collector: two real extraction briefs from spec-writer transcripts (`docs/design/tracing/collector.md` § Measured); reviewer: real change sets with defects planted before the first run (`docs/design/review/reviewer-bench.md` § Bench input); flights:lander: real commit ranges with defects planted before the first run (`docs/design/flights/flights-lander-bench.md` § Bench input) |
 | A key an independent judge builds from the source before any return | tracer: a 30-facet key by an `opus` judge, then 33- and 21-facet keys (`tracer-bench.md`); mapper against tracer: a 42-facet key built before either return was read (commit b7176eac) |
 | Blind scoring under a neutral letter | tracer's single-agent bench: DELIVERED 1, PARTIAL 0.5, MISSING and WRONG 0, a declared NOT READ never wrong, a second blind judge landing on the same 28.0; the replay bench's judge told neither design; reviewer's grader with hidden labels |
 | Each version one named theory, every run a ledger row | tracer tree v1–v7, each with its one-line change (`tracer-bench.md` § Tree bench); collector revisions 1–4 ("text retyped into the message", "manifest and file", "`--expect`, zero-hit grep is a MISS", "one-call prompt") |
@@ -60,7 +60,7 @@ rr:
 
 1. Born with one digger per rabbit hole, up to 8 a round and a 6-round ceiling (bfa8c33b).
 2. Its first live run spent 21 diggers over 3 rounds, so the lead batched the frontier into at most 4 diggers a round (5563b950).
-3. Lenses and a red-team digger were added (642f6254); the red team was dropped the same day, the lenses kept (c58aac7e). The lenses rest on the essay `docs/design/RR/rr.md` § What the evidence says quotes for Range (a question read as verbs, through several fields) and Depth (the rawest material, the field's methods), the two steps `/ultimate`'s § Raise the ask, before the first edit carries under those names.
+3. Lenses and a red-team digger were added (642f6254); the red team was dropped the same day, the lenses kept (c58aac7e). The lenses rest on the essay `docs/design/RR/rr.md` § What the evidence says quotes for Range (a question read as verbs, through several fields) and Depth (the rawest material, the field's methods), the two steps `/ultimate`'s § Raise the ask carries under those names.
 4. Each run saves a directory holding every digger's report (27c37fab), and the deeper tiers became pinned declarations (bb3a550b).
 
 The method's own record: `/improve:iterative` was committed (3a17d3e6) 68 minutes after the tracer tree (c1e79562), its rules — the ladder, replay of the heaviest past runs, blind grading, a change kept only beyond the spread, a rule disobeyed twice moved into a mechanism — the tree bench's practice written down. `/ultimate` predates the tree (265825ed).
@@ -76,7 +76,7 @@ Unproven: the user's account is that both agents were grown from a greenfield br
 
 ## Why each method step
 
-1. Greenfield: the large gains came from a new shape, never a rewording — the tree over the single agent, the batched diggers over one digger per hole, the script-written file over retyped text. The foreman's cut rule, disobeyed as prose, was not reworded a third time: it became a cut-gate hook (deabcbff), then a kit decision the foreman follows or overrides on a checkable fact (1bb04200).
+1. Greenfield: the large gains came from a new shape, never a rewording — the tree over the single agent, the batched diggers over one digger per hole, the script-written file over retyped text. The foreman's cut rule, disobeyed as prose, was not reworded a third time: it became a cut-gate hook (deabcbff), then a kit decision the foreman follows or overrides on a checkable fact (1bb04200). By the owner's ruling an `improve` round still changes one thing on the standing agent, over `/ultimate`'s greenfield, until two rounds could not move it: a round that rebuilds cannot show which change helped.
 2. Bench fixed first: a key built after the returns grades the returns' own framing; tracer's facets corrected against the code were carried to every later judge, so scores stay comparable across versions.
 3. One theory per version, two runs each: tracer's tree versions changed several rules at once, so a row shows why a rule exists and not its isolated effect (`tracer-bench.md` § Tree bench); v6's two runs on one brief differed by 75%, and reviewer's spread reached 0.11 a rung.
 4. Model and effort: accuracy moved within 3% across every setup while price moved more than threefold; quoting did not rise with effort, and a `medium` lead dropped facts (23/33 on B1 against `high`'s 30.5).
@@ -92,7 +92,7 @@ Unproven: the user's account is that both agents were grown from a greenfield br
 - Model on the bench's pick: `flights:tracer` `sonnet` `high`, `flights:sub-tracer` `haiku` `low` (a `medium` node cost about $0.04, mostly thinking, `low` $0.01–0.02), sub-rr and collector `haiku` `medium`.
 - A tool omission can be the guard: sub-rr holds no `Read`, so the harness refuses its Write over an existing report and the digger returns `NOT SAVED` instead of overwriting it; an agent that holds `Read` is not refused, so rr's lead, which holds it, checks a taken run directory itself by a Read of `plan.md` (`docs/design/RR/sub-rr.md`, `docs/design/RR/rr.md` § The document).
 - A stale tool name fails silently: sub-rr's harvester calls rose from 0–2 to 10–22 a run once `tools:` named the live tools (`docs/design/RR/sub-rr.md` § What the runs measured).
-- `visibility.visible-to` with the class token: sub-rr, `flights:sub-tracer` and the lander's diff-checkers are reachable only from their callers.
+- `visibility.visible-to` with the class token: sub-rr and `flights:sub-tracer` are reachable only from their callers.
 - `skills:` and `hooks:` load only for a registered `subagent_type`: the caller manual reaches clone-distiller through `skills: [flights:trace-guide]` with no Skill tool (26ecad5e).
 - `engines.codex.sandbox: workspace-write`: Codex compiles a tools list without a write tool read-only (`interface.md` § Agent frontmatter), and tracer's kit writes its run directory (`tracer.md` § Model).
 - Brief fields spelled as written: tracer's `RECALL: {run}` and `BUDGET {n}`, sub-rr's `Report: {path}` and `Report: none — {reason}`.

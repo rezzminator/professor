@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
@@ -16,12 +17,13 @@ import (
 // loaded and waiting between fires and reads `running` only mid-fire, so
 // Active would report a healthy schedule as dead.
 var launchdServiceManager = serviceManagerProbe{
-	manager:      "launchd",
-	binary:       servicemanager.LaunchctlBinary,
-	mcpUnit:      "com.professor.pfm.mcp",
-	scheduleUnit: "com.professor.pfm.schedule",
-	probeUnit:    probeLaunchdLabel,
-	armed:        func(unit serviceManagerUnitState) bool { return unit.Present },
+	manager:        "launchd",
+	binary:         servicemanager.LaunchctlBinary,
+	mcpUnit:        "com.professor.pfm.mcp",
+	scheduleUnit:   "com.professor.pfm.schedule",
+	statuslineUnit: "com.professor.pfm.statusline",
+	probeUnit:      probeLaunchdLabel,
+	armed:          func(unit serviceManagerUnitState) bool { return unit.Present },
 }
 
 // probeLaunchdLabel reads `launchctl print gui/<uid>/<label>`: a zero exit is
@@ -35,7 +37,7 @@ var launchdServiceManager = serviceManagerProbe{
 // installer.launchAgentRunning's own comment documents.
 func probeLaunchdLabel(ctx context.Context, runner deps.Runner, label string) serviceManagerUnitState {
 	state := serviceManagerUnitState{Unit: label}
-	probeCtx, cancel := context.WithTimeout(ctx, deps.ProbeTimeout)
+	probeCtx, cancel := context.WithTimeout(ctx, clock.Bound(deps.ProbeTimeout))
 	defer cancel()
 	answer := servicemanager.NewLaunchd(runner, nil).Print(probeCtx, label)
 	if answer.RunErr != nil {

@@ -2,16 +2,17 @@ package tokens
 
 import (
 	"math"
-	"regexp"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 var (
 	briefItem   = jsRegexp(`(?m)^\s*(\d+[.)]|[-*•]|#{1,4})\s+\S`)
-	briefPath   = regexp.MustCompile(`[\w.@-]+(?:/[\w.@\[\]-]+)+\.\w{1,5}\b`)
-	briefFence  = regexp.MustCompile("```")
-	briefAccept = regexp.MustCompile(`(?i)accept|done when|definition of done|must pass|verify`)
-	testPath    = regexp.MustCompile(`(?i)test|spec`)
+	briefPath   = lazyregexp.MustCompile(`[\w.@-]+(?:/[\w.@\[\]-]+)+\.\w{1,5}\b`)
+	briefFence  = lazyregexp.MustCompile("```")
+	briefAccept = lazyregexp.MustCompile(`(?i)accept|done when|definition of done|must pass|verify`)
+	testPath    = lazyregexp.MustCompile(`(?i)test|spec`)
 )
 
 // briefRow is one sub-agent run of a matching family: its brief, and what

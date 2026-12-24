@@ -36,6 +36,8 @@
 // This file holds every wait and the one limit; the other files:
 //   - stacks.go: the parsed stack dump under Blocked, Drive's family rule
 //     and Goroutines.
+//   - bounds.go: ExactBounds, the product's bounds as written for a test
+//     whose subject is one of them; ExactBusyTimeout, the busy timeout alone.
 //   - hold.go: Hold, HoldAs, HoldArgv: a child kept alive until the test
 //     kills it, quiet whatever the host's inotify capacity.
 package testwait
@@ -50,9 +52,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 )
 
-// HungLimit is the only wall-clock limit in pfm's tests: a wait that has not
-// ended after it is hung, never slow.
-const HungLimit = 2 * time.Minute
+// HungLimit is the only wall-clock limit in pfm's tests: a wait that has not ended after it is hung,
+// never slow. A runner's `go test -timeout` closer than that, less Margin, ends a wait first, so the
+// failure still names its condition.
+const HungLimit = clock.TestFloor
 
 // ProcessPace and ProcessTries are the pace and the number of tries a test
 // hands production code that polls a real process (a jailed tmux pane, a

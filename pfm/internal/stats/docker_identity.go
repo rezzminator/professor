@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
@@ -97,11 +98,11 @@ func newDockerInspector(socketPath string) func(string) (string, string, error) 
 	transport := &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			dialer := net.Dialer{Timeout: 750 * time.Millisecond}
+			dialer := net.Dialer{Timeout: clock.Bound(750 * time.Millisecond)}
 			return dialer.DialContext(ctx, "unix", socketPath)
 		},
 	}
-	client := obs.WrapClient(&http.Client{Transport: transport, Timeout: time.Second})
+	client := obs.WrapClient(&http.Client{Transport: transport, Timeout: clock.Bound(time.Second)})
 	return func(id string) (string, string, error) {
 		request, err := http.NewRequestWithContext(
 			obs.Presence(context.Background()),

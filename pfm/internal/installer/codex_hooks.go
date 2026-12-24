@@ -1,7 +1,6 @@
 package installer
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +21,9 @@ const codexResumeUnkillHookName = "resume-unkill"
 // codexResumeUnkillTimeoutSeconds is the resume-unkill handler's timeout.
 const codexResumeUnkillTimeoutSeconds = 30
 
+// codexToolMatcher matches Codex's shell and edit tools.
+const codexToolMatcher = "Bash|apply_patch"
+
 // codexEngineGuardTimeoutSeconds bounds the engine guard; past it Codex runs
 // the tool unjudged, as a failed hook does.
 const codexEngineGuardTimeoutSeconds = 10
@@ -33,7 +35,7 @@ func codexEngineGuardHook(home string) ExpectedHook {
 	return ExpectedHook{
 		Target:  hookTargetCodex,
 		Event:   "PreToolUse",
-		Matcher: "Bash|apply_patch",
+		Matcher: codexToolMatcher,
 		Command: home + "/.local/bin/pfm internal engine-guard --engine codex",
 		Name:    "engine-guard",
 	}
@@ -470,88 +472,6 @@ func codexHooksCarried(raw []byte, home string) ([]ExpectedHook, error) {
 		}
 	}
 	return carried, nil
-}
-
-// wireCodexHookTrust records or removes Codex's trust of every owned handler
-// per physical account.
-func (installer *engine) wireCodexHookTrust(carriesHook map[string][]ExpectedHook) error {
-	if _, err := codexOwnedHooks(installer.options.Home); err != nil {
-		return err
-	}
-	seenAccounts := map[string]bool{}
-	for _, account := range installer.codexHomes() {
-		physical := physicalSettingsPath(account)
-		if seenAccounts[physical] {
-			continue
-		}
-		seenAccounts[physical] = true
-		if err := installer.wireHandlerTrust(account, carriesHook); err != nil {
-			//nolint:staticcheck // Codex is a product name.
-			failure := fmt.Errorf(
-				"Codex hook trust for %s: %w",
-				account,
-				err,
-			)
-			installer.deferFailure(installer.fail(failure))
-		}
-	}
-	return nil
-}
-
-// wireHandlerTrust trusts, quietly, every owned handler the account's
-// hooks.json carries, with one Codex discovery for the lot. A trust Codex
-// already holds for the exact handler is no change, so a repeat install stays
-// changed=0; a handler its operator disabled is left alone. Any other state,
-// an unreadable one included, records the trust again, and that call reports
-// its own error.
-func (installer *engine) wireHandlerTrust(account string, carriesHook map[string][]ExpectedHook) error {
-	if installer.options.Mode == ModeUninstall {
-		if !codexappendix.HookTrustRecorded(account) {
-			return nil
-		}
-		return installer.change(
-			"remove Codex hook trust "+account,
-			func() error { return codexappendix.UnregisterHookTrust(account) },
-		)
-	}
-	carried := carriesHook[physicalSettingsPath(filepath.Join(account, "hooks.json"))]
-	if len(carried) == 0 {
-		return nil
-	}
-	if installer.options.CodexBinary == "" {
-		installer.skip("Codex hook trust not recorded for " + account +
-			": no Codex binary configured — the owned hooks stay untrusted")
-		return nil
-	}
-	handlers := make([]codexappendix.Handler, 0, len(carried))
-	for _, hook := range carried {
-		handlers = append(handlers, codexHandler(hook))
-	}
-	ctx := codexappendix.WithAppServerRunner(context.Background(), installer.processRunner())
-	states := codexappendix.NativeHookTrustStates(ctx, installer.options.CodexBinary, account, handlers)
-	var untrusted []codexappendix.Handler
-	for index, state := range states {
-		name := carried[index].Name
-		switch {
-		case state.Err == nil && state.Trusted:
-			installer.ok(name + " hook trusted in " + account)
-		case errors.Is(state.Err, codexappendix.ErrNativeHookDisabled):
-			installer.skip(name + " hook trust in " + account + ": its operator disabled the handler, left alone")
-		default:
-			untrusted = append(untrusted, state.Handler)
-		}
-	}
-	if len(untrusted) == 0 {
-		return nil
-	}
-	return installer.change("trust Codex hooks "+account, func() error {
-		if err := codexappendix.RegisterHookTrusts(
-			ctx, installer.options.CodexBinary, account, untrusted,
-		); err != nil {
-			return fmt.Errorf("record Codex hook trust for %s: %w", account, err)
-		}
-		return nil
-	})
 }
 
 // retireRecordedClaudeHooks also covers a retired Codex alias of an active

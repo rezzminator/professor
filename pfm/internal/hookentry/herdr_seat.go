@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"strings"
 	"sync"
 
@@ -70,10 +69,16 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 	if err != nil {
 		return true, undeliveredUnderLoad(ctx, fmt.Errorf("resolve native seat: %w", err))
 	}
+	if reporter.superseded(seat, found, payload) {
+		return true, nil
+	}
 	if !found {
 		return true, fmt.Errorf(
 			"native seat ownership unproved: no matching durable owner; repair: restore the intended pane with pfm chat open --restored",
 		)
+	}
+	if reporter.resolvedSeat(proc, seat) {
+		return true, nil
 	}
 	unlockSession, unlockBridge, err := reporter.lockNativeReport(ctx, seat)
 	if err != nil {
@@ -97,6 +102,9 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 		return true, undeliveredUnderLoad(ctx, fmt.Errorf("prove native reporter seat: %w", err))
 	}
 	if !owned {
+		if reporter.replaying {
+			return true, nil // the chat ended since: nothing is left to deliver
+		}
 		return true, fmt.Errorf("native reporter seat %s supervisor is dead", seat.SeatID)
 	}
 	if source.SeatHostPID > 0 &&
@@ -129,7 +137,7 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 			detected, err = herdr.EngineForeground(processes, seat.HerdrPane, pfmengine.Claude)
 		}
 		if err != nil {
-			reporter.warn("pfm internal herdr-state %s: native Claude seat %s: read pane %s foreground "+
+			reporter.fault(err, "pfm internal herdr-state %s: native Claude seat %s: read pane %s foreground "+
 				"(any report goes under pfm's own source): %v", reporter.options.event, seat.SeatID, seat.HerdrPane, err)
 		}
 	}
@@ -148,6 +156,9 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 			return true, err
 		}
 		if owner.Seq > reporter.seq {
+			if reporter.replaying {
+				return true, nil // a newer hook owns the pane
+			}
 			return true, fmt.Errorf("native Claude hook predates current ownership sequence")
 		}
 	}
@@ -221,6 +232,10 @@ func (reporter *herdrReporter) nativeReporterSeat(
 	if err != nil {
 		return fleetdb.Seat{}, true, fmt.Errorf("enumerate native reporter seats: %w", err)
 	}
+	if reporter.replaying {
+		seat, found := reporter.replayedSeat(seats)
+		return seat, found, nil
+	}
 	identity := reporter.deps.identity()
 	socket, pane := identity.HerdrSocket, identity.HerdrPane
 	candidates, hinted := false, false
@@ -248,30 +263,6 @@ func (reporter *herdrReporter) nativeReporterSeat(
 		return fleetdb.Seat{}, true, fmt.Errorf("native reporter is outside its saved supervisor ancestry")
 	}
 	return fleetdb.Seat{}, false, nil
-}
-
-// herdrAncestry is pid and its ancestors, nearest first, the chain
-// gather.HerdrChatSeat looks for a chat's supervisor in. An ancestor that
-// exited ends it; one that cannot be read is an error, and so is a cycle.
-func herdrAncestry(proc gather.ProcFS, pid int) ([]int, error) {
-	var chain []int
-	seen := map[int]bool{}
-	for depth := 0; pid > 1 && depth < herdrMaxProcessDepth; depth++ {
-		if seen[pid] {
-			return nil, fmt.Errorf("ancestry cycle at %d", pid)
-		}
-		seen[pid] = true
-		chain = append(chain, pid)
-		stat, err := proc.Stat(pid)
-		if errors.Is(err, fs.ErrNotExist) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("ancestor %d: %w", pid, err)
-		}
-		pid = stat.ParentPID
-	}
-	return chain, nil
 }
 
 // herdrChatPane is gather.HerdrChatPane for a hook: the pane the chat of pid

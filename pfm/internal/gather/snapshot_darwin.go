@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
@@ -40,7 +41,7 @@ func runDarwinCommand(name string, args ...string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolve %s: %w", name, err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), darwinCommandTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(darwinCommandTimeout))
 	defer cancel()
 	result, err := obs.Runner(deps.RealRunner{}).Run(ctx, append([]string{path}, args...), deps.RunOptions{})
 	if err == nil && result.ExitCode != 0 {

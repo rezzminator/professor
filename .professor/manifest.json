@@ -20,7 +20,7 @@
       {
         "dir": "pfm",
         "role": "fleet engine",
-        "stack": "Go 1.27.1",
+        "stack": "Go 1.27.5",
         "pkg_mgr": "go",
         "test_runner": "go test ./...",
         "ports": []

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
-	"github.com/rezzminator/professor/pfm/internal/deps"
 )
 
 // Claude Code install and update copy a directory-marketplace plugin into
@@ -157,47 +156,6 @@ func claudePluginScopeDir(id, verb string, entry claudeplugin.Install) (dir, rep
 	}
 }
 
-// updateClaudePluginEntries runs `claude plugin update {id} --scope {scope}
-// -y` once per scope and project over entries, each change line naming
-// why(entry), and returns which (scope, dir) moved and every failure: an entry
-// pfm cannot reach is one naming why(entry) and its repair, the rest still
-// updated.
-func (installer *engine) updateClaudePluginEntries(
-	ctx context.Context,
-	run *claudePluginRun,
-	id string,
-	entries []claudeplugin.Install,
-	why func(claudeplugin.Install) string,
-) (map[[2]string]bool, []error) {
-	var failures []error
-	moved := map[[2]string]bool{}
-	for _, entry := range entries {
-		dir, repair := claudePluginScopeDir(id, "update", entry)
-		if repair != "" {
-			failures = append(failures, errors.New(why(entry)+" — "+repair))
-			continue
-		}
-		key := [2]string{entry.Scope, dir}
-		if _, seen := moved[key]; seen {
-			continue
-		}
-		update := []string{run.binary, claudePluginCommand, "update", id, "--scope", entry.Scope, "-y"}
-		line := fmt.Sprintf("%s=%s %s", claudeConfigDirEnv, run.dir, shellCommandLine(update...))
-		if dir != "" {
-			line = "cd " + shellCommandLine(dir) + " && " + line
-		}
-		err := installer.change("run "+line+": "+why(entry), func() error {
-			options := deps.RunOptions{Env: pluginCommandEnvironment(run.dir), Dir: dir}
-			return installer.runClaudePluginCommand(ctx, update, options)
-		})
-		moved[key] = err == nil
-		if err != nil {
-			failures = append(failures, err)
-		}
-	}
-	return moved, failures
-}
-
 // ensureClaudePluginCache moves every entry of an installed local target that
 // records a version other than its checkout's with `claude plugin update {id}
 // --scope {scope} -y`, once per scope and project, then reads the record back:
@@ -227,7 +185,7 @@ func (installer *engine) ensureClaudePluginCache(
 			cache.behindGap(cache.behind[0]).Problem, run.resolveErr)
 	}
 	moved, failures := installer.updateClaudePluginEntries(ctx, run, target.ID, cache.behind,
-		func(entry claudeplugin.Install) string { return cache.behindGap(entry).Problem })
+		func(entry claudeplugin.Install) string { return cache.behindGap(entry).Problem }, installer.change, true)
 	if !installer.apply {
 		return errors.Join(failures...)
 	}

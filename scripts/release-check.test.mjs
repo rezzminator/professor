@@ -339,8 +339,8 @@ describe("scope", { concurrency: availableParallelism() }, () => {
     }
     assert.ok(imported.has("enginesync") && imported.has("globallink"), `import scan lost its known imports: ${[...imported]}`);
     const generic = new Set([
-      "atomicfile", "clock", "cli", "cmdparse", "deps", "engine", "fleetdb", "gather", "obs", "paths",
-      "pricing", "pricing/modelcost", "reload", "restart", "schedule", "semver", "store",
+      "atomicfile", "clock", "cli", "cmdparse", "deps", "engine", "fleetdb", "gather", "lazyregexp", "obs", "paths",
+      "pricing", "pricing/modelcost", "reload", "restart", "schedule", "semver", "statusline/source", "store",
     ]);
     const script = readFileSync(SCRIPT, "utf8");
     const listed = (text) => new Set(text.split(",").map((n) => n.replace(/["\s]/g, "")).filter(Boolean));

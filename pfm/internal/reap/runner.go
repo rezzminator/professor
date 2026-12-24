@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/agentrole"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
@@ -241,7 +242,7 @@ func (runner *Runner) Run(
 	input.RecentIDs = runner.recentSessions(sockets, input.BusyRecent)
 
 	if options.onlySocket == "" {
-		sessionCtx, cancelSessions := context.WithTimeout(ctx, probeTimeout)
+		sessionCtx, cancelSessions := context.WithTimeout(ctx, clock.Bound(probeTimeout))
 		sessions, err := runner.tmux.Sessions(sessionCtx, "vsct")
 		cancelSessions()
 		if err != nil {
@@ -447,7 +448,7 @@ func (runner *Runner) listPanes(
 	ctx context.Context,
 	socket string,
 ) ([]gather.ProbePane, error) {
-	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+	probeCtx, cancel := context.WithTimeout(ctx, clock.Bound(probeTimeout))
 	defer cancel()
 	panes, err := runner.tmux.ListPanes(probeCtx, socket)
 	if err != nil && probeCtx.Err() != nil && ctx.Err() == nil {
@@ -505,7 +506,7 @@ func (runner *Runner) probeIdleSignals(ctx context.Context, sockets []Socket) {
 		if !sockets[index].Attached {
 			continue
 		}
-		clientCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+		clientCtx, cancel := context.WithTimeout(ctx, clock.Bound(probeTimeout))
 		idle, found, err := runner.tmux.ClientIdle(clientCtx, sockets[index].Name)
 		cancel()
 		// Carry the probe's own success — never infer it from a duration.
@@ -609,7 +610,7 @@ func (runner *Runner) apply(
 			}
 		case ActionKillSession:
 			name := strings.TrimPrefix(decision.Socket, "vsct:")
-			probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+			probeCtx, cancel := context.WithTimeout(ctx, clock.Bound(probeTimeout))
 			sessions, err := runner.tmux.Sessions(probeCtx, "vsct")
 			cancel()
 			if err != nil {

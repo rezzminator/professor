@@ -38,7 +38,7 @@ type promptBlockHookOutput struct {
 // on a SUCCESSFUL action must say why, or the user reads success as breakage.
 func blockPrompt(stdout io.Writer, reason string) int {
 	encoded, err := json.Marshal(promptBlockDecision{
-		Decision: "block",
+		Decision: decisionBlock,
 		Reason:   reason,
 		HookSpecificOutput: promptBlockHookOutput{
 			HookEventName:          claudelaunch.HookEventUserPromptSubmit,

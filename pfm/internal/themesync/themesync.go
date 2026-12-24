@@ -188,6 +188,8 @@ var ErrTmuxOptionUnset = errors.New("tmux option unset")
 type TmuxServers interface {
 	Sockets(ctx context.Context) ([]string, error)
 	Show(ctx context.Context, socket, name string) (string, error)
+	// ShowAll is Show over many names in one read: an unset option is absent.
+	ShowAll(ctx context.Context, socket string, names []string) (map[string]string, error)
 	Apply(ctx context.Context, socket string, options [][]string) error
 }
 

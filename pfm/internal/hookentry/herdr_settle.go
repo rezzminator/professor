@@ -27,13 +27,15 @@ const (
 	herdrSettleTmux   = "tmux"
 	// herdrSettleEvent records a native Claude event its hook could not record.
 	herdrSettleEvent = "event"
+	// herdrSettleSeat delivers a native seat's event again (herdr_settle_seat.go).
+	herdrSettleSeat = "seat"
 	// herdrSettleUnproved replays a tmux chat's event dropped before the engine proof.
 	herdrSettleUnproved = "unproved"
 )
 
 // herdrUndelivered marks a failure that left an event's state unstored or
 // unsent: the lock, read, store or send a settle process retries. Any other
-// failure (a proof, a name, Herdr's own refusal) a retry would only repeat.
+// failure (a proof, a name, Herdr's own refusal, a gone seat) a retry would only repeat.
 type herdrUndelivered struct{ err error }
 
 func (failure herdrUndelivered) Error() string { return failure.err.Error() }
@@ -42,7 +44,7 @@ func (failure herdrUndelivered) Unwrap() error { return failure.err }
 
 func undelivered(err error) error {
 	var refusal *herdr.Refusal
-	if err == nil || errors.As(err, &refusal) {
+	if err == nil || errors.As(err, &refusal) || seatGone(err) {
 		return err
 	}
 	return herdrUndelivered{err: err}
@@ -70,7 +72,7 @@ func undeliveredUnderLoad(ctx context.Context, err error) error {
 // settleNativeLater starts the settle process for a native Claude's state the
 // activity record holds but this event could not deliver.
 func (reporter *herdrReporter) settleNativeLater(session string, state herdrActivity, err error) error {
-	if reporter.options.socket != "" {
+	if reporter.options.socket != "" || reporter.replaying {
 		return nil
 	}
 	return reporter.settleRecordedLater(session, state, err)
@@ -89,6 +91,7 @@ func (reporter *herdrReporter) settleRecordedLater(session string, state herdrAc
 	); err != nil {
 		return fmt.Errorf("start the settle process for the undelivered %s: %w", state.Stored.State, err)
 	}
+	reporter.carried = true
 	return nil
 }
 
@@ -162,7 +165,7 @@ func (reporter *herdrReporter) spawnSettle(
 	if err != nil {
 		return fmt.Errorf("encode the undelivered state: %w", err)
 	}
-	payload.ToolInput, payload.Prompt = nil, ""
+	payload.ToolInput, payload.Prompt = nil, replayedPrompt(payload.Prompt)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("encode the undelivered event's payload: %w", err)
@@ -174,6 +177,7 @@ func (reporter *herdrReporter) spawnSettle(
 	if err := reporter.deps.spawn(argv); err != nil {
 		return fmt.Errorf("start the settle process for the undelivered %s: %w", reporter.options.event, err)
 	}
+	reporter.carried = true
 	return nil
 }
 
@@ -401,7 +405,7 @@ func (reporter *herdrReporter) settled(err error) (bool, error) {
 	if isUndelivered(err) {
 		return false, err
 	}
-	if err != nil {
+	if err := withoutSeatGone(err); err != nil {
 		reporter.warn("pfm internal herdr-state settle: stopped, a retry would repeat: %v", err)
 	}
 	return true, nil

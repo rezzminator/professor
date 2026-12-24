@@ -45,7 +45,7 @@ Co-change evidence is the number of commits since 2026-06-01, releases excluded,
 | Statusline and usage hook | render; the fail-open prompt hook | `internal/statusline/`, `internal/usagehook/` | statusline+ui 15 |
 | Installer | host wiring (links, units, settings, Codex agents, overlays, MCP clients) | `internal/installer/` split by surface | `installer.go` 2,484 lines, 32 commits |
 | Installer migrations | one-time retire/migrate steps with a sunset | `internal/installer/migrations/` **new** | 1,624 lines in 49 retire/migrate/legacy funcs (name heuristic) |
-| Harvester | standalone plugin; no active PFM integration | `plugins/harvester/` (separate module) | the plugin owns native engine registration, fetch, MCP and conversion packages |
+| Harvester | standalone plugin; `pfm install` builds its checkout binary and swaps its running daemon through the plugin's own commands | `plugins/harvester/` (separate module) | the plugin owns native engine registration, fetch, MCP and conversion packages |
 | Headless | one-shot engine processes; two-way await | `internal/headless/`, `headless/run/`, `ask/` | unchanged |
 | Hygiene | dry-run-first reap, archive, heal | `internal/{reap,archive,heal}/` | unchanged |
 | Engine registry | which engines exist; per-engine adapters | `internal/engine/**` | `matchutil` folds into `engine` |

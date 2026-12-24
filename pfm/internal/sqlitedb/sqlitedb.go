@@ -19,6 +19,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,7 +94,7 @@ func storePragmas(ctx context.Context, database *sql.DB) error {
 func connectionPragmas(ctx context.Context, database *sql.DB) error {
 	if _, err := database.ExecContext(
 		ctx,
-		fmt.Sprintf("PRAGMA busy_timeout=%d", StoreBusyTimeout.Milliseconds()),
+		fmt.Sprintf("PRAGMA busy_timeout=%d", clock.BusyBound(StoreBusyTimeout).Milliseconds()),
 	); err != nil {
 		return fmt.Errorf("set busy_timeout: %w", err)
 	}
@@ -176,6 +177,34 @@ func OpenReadOnly(path string, busy time.Duration) (*sql.DB, error) {
 	return openForeign(path, "readonly", "mode=ro&", busy)
 }
 
+// ChangeStamp fingerprints the database file at path by size and mtime, its own
+// and those of the WAL a live writer commits to: two equal stamps mean no commit
+// between them. It is empty, which equals no stamp, when there is no file to
+// read it from: none at path, one that cannot be read, or one served from memory.
+func ChangeStamp(path string) string {
+	if served(path) {
+		return ""
+	}
+	// SQLite keeps the WAL beside the file a link names, not beside the link.
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return ""
+	}
+	stamp := ""
+	for _, file := range []string{path, path + "-wal"} {
+		info, err := os.Stat(file)
+		switch {
+		case err == nil:
+			stamp += fmt.Sprintf("%d %d;", info.Size(), info.ModTime().UnixNano())
+		case errors.Is(err, fs.ErrNotExist) && file != path:
+			stamp += "none;"
+		default:
+			return ""
+		}
+	}
+	return stamp
+}
+
 // OpenReadWrite opens a database another program owns for a write, on one
 // connection, without changing its journal or sync settings. busy bounds how
 // long a statement waits on the owner's writer.
@@ -197,7 +226,7 @@ func openForeign(path, kind, mode string, busy time.Duration) (*sql.DB, error) {
 	}
 	database, err := sql.Open(
 		driverName,
-		fileURI(path, fmt.Sprintf("%s_pragma=busy_timeout(%d)", mode, busy.Milliseconds())),
+		fileURI(path, fmt.Sprintf("%s_pragma=busy_timeout(%d)", mode, clock.BusyBound(busy).Milliseconds())),
 	)
 	if err != nil {
 		finish(err)

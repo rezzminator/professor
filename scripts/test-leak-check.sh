@@ -72,7 +72,26 @@ if [[ -n "${GREP_FORCE_C:-}" ]]; then
 fi
 exec /usr/bin/grep "$@"
 EOF
-chmod +x "$T/bin/git" "$T/bin/grep"
+# The perl stub breaks the escape decoder alone (the one program that calls utf8::encode): PERL_FAIL_DECODER=1
+# fails every run of it, PERL_FAIL_BATCH=1 only the --files pass over whole files, PERL_FAIL_STDIN=<text> only a
+# run whose stdin holds that text.
+cat > "$T/bin/perl" <<EOF
+#!/usr/bin/env bash
+real=$(printf '%q' "$(command -v perl)")
+EOF
+cat >> "$T/bin/perl" <<'EOF'
+if [[ "$*" == *utf8::encode* ]]; then
+  [[ -z "${PERL_FAIL_DECODER:-}" ]] || exit 5
+  [[ -z "${PERL_FAIL_BATCH:-}" || "$*" != *'$dir/$name'* ]] || exit 5
+  if [[ -n "${PERL_FAIL_STDIN:-}" && "$*" != *'$dir/$name'* ]]; then
+    input=$(cat)
+    [[ "$input" != *"$PERL_FAIL_STDIN"* ]] || exit 5
+    exec "$real" "$@" <<<"$input"
+  fi
+fi
+exec "$real" "$@"
+EOF
+chmod +x "$T/bin/git" "$T/bin/grep" "$T/bin/perl"
 
 # leak_run <leak-check args>: LC_ALL=C.UTF-8 is the fence image's own locale (LEAK_LC_ALL names another
 # caller locale), and stdin is /dev/null so a grep that reads a file name as an option fails instead of hanging.
@@ -897,4 +916,136 @@ if [[ "$rc" -ne 0 && "$(cat "$T/hook-err")" == *'PUSH BLOCKED: refs/heads/main i
 else
   bad 'PFM_LEAK_CHECK_ROOT set on a clone push keeps the release-only main block' "rc=$rc; err=$(cat "$T/hook-err")"
 fi
+# ---- a line is judged by the characters its escapes stand for ------------------
+# The second term and the ignore token hold non-ASCII characters, written as octal so this suite stays ASCII:
+# \302\267 is the middle dot, \360\237\230\200 a character outside the BMP (a surrogate pair in JSON).
+printf 'syntheticsecret\nmark\360\237\230\200x\n!ignore-token syntheticsecret \302\267 public\n!identity t@t\n' > "$T/terms-esc"
+# added_diff <line>...: the staged and range diff that adds exactly those lines to r.txt.
+added_diff() {
+  printf 'diff --git a/r.txt b/r.txt\n--- a/r.txt\n+++ b/r.txt\n@@ -0,0 +1,%d @@\n' "$#" > "$T/diff"
+  printf '+%s\n' "$@" >> "$T/diff"
+}
+# escape_case <name> <clean|hit> <line>...: the lines through --files, the staged diff and a range diff. A clean
+# case's lines are all suppressed or unmatched; a hit case reports every line, as written.
+escape_case() {
+  local name="$1" want="$2" mode file expected line
+  shift 2
+  printf '%s\n' "$@" > "$T/repo/esc.txt"
+  added_diff "$@"
+  for mode in files staged range; do
+    case "$mode" in
+      files) TERMS="$T/terms-esc" run_check esc.txt; file=esc.txt ;;
+      staged) TERMS="$T/terms-esc" leak_run; file=r.txt ;;
+      range) TERMS="$T/terms-esc" run_range; file=r.txt ;;
+    esac
+    expected=""
+    for line in "$@"; do expected+="${expected:+$'\n'}LEAK $file: $line"; done
+    if [[ "$want" == clean && "$rc" -eq 0 && "$out" == 'leak-check: clean'* && "$out" != *LEAK* ]] ||
+      [[ "$want" == hit && "$rc" -eq 1 && "$out" == "$expected" ]]; then
+      ok "$mode: $name"
+    else
+      bad "$mode: $name" "rc=$rc; expected=$expected; out=$out; err=$err"
+    fi
+  done
+}
+escape_case 'an escaped ignore-token line is clean' clean \
+  'syntheticsecret \u00b7 public' 'syntheticsecret \u00B7 public' 'syntheticsecret \xb7 public' \
+  'syntheticsecret \u{b7} public' '\u0053yntheticsecret\u0020\u{00000B7} public'
+escape_case 'an escaped private term is caught in every escape form' hit \
+  '\u0073yntheticsecret' 'synthetic\x73ecret' '\u{53}YNTHETIC\u{000073}ECRET' \
+  'mark\ud83d\ude00x' 'mark\uD83D\uDE00x' 'mark\u{1F600}x'
+# A term starting inside an escape's digits is gone once decoded; the line as written still holds it.
+printf 'syntheticsecret\nbeef\ndead$\n!ignore-token syntheticsecret \302\267 public\n!ignore-token xbeef ok\n!identity t@t\n' > "$T/terms-hidden"
+printf 'syntheticsecret\nmark\360\237\230\200x\n!ignore-token syntheticsecret \302\267 public\n!identity t@t\n' > "$T/terms-main"
+cp "$T/terms-hidden" "$T/terms-esc"
+escape_case 'a term starting inside an escape is caught' hit \
+  'a\xbeef b' 'a\ubeef' 'a\u00dead' 'a\u{beef}'
+escape_case 'a term starting inside an escape is caught beside a decoded one' hit \
+  'syntheticsecret \xbeef'
+escape_case 'an ignore token spelling the written escape suppresses it' clean 'a\xbeef ok'
+cp "$T/terms-main" "$T/terms-esc"
+# Joined, each of these would spell the term; dropped or turned into a line break, it would move the next
+# line's report off its own line.
+escape_case 'an escape for a control character, a line break or a lone surrogate joins nothing' clean \
+  'synthetic\u0000secret' 'synthetic\x0asecret' 'synthetic\u000Dsecret' 'synthetic\u2028secret' \
+  'synthetic\u{85}secret' 'synthetic\ud800secret' 'synthetic\udc00secret' 'synthetic\u{110000}secret'
+escape_case 'an escaped line break splits no line' hit \
+  'syntheticsecret\u000aone\x0d\u2029two' '\u0073yntheticsecret three'
+
+printf 'a\\u000ab \\x0a\n\\u0073yntheticsecret\n' > "$T/repo/esc.txt"
+printf 'ordinary fixture\n' > "$T/repo/bad.txt"
+GREP_FAIL_FILE=bad.txt TERMS="$T/terms-esc" run_check esc.txt bad.txt
+if [[ "$rc" -eq 1 && "$out" == $'LEAK esc.txt: \\u0073yntheticsecret\nSCAN-ERROR bad.txt: leak-check could NOT read this file (grep rc=2) — treated as FAILURE, never as clean' ]]; then
+  ok 'the per-file fallback judges an escaped term and reports the line as written'
+else
+  bad 'the per-file fallback judges an escaped term and reports the line as written' "rc=$rc; out=$out; err=$err"
+fi
+
+# Each decoded copy's hits are read back from its own file, whether named relative or absolute.
+printf 'ordinary\n\\u0073yntheticsecret one\n\nsynthetic\\x73ecret two\n' > "$T/repo/esc.txt"
+printf '\\u0073yntheticsecret three\n' > "$T/repo/esc-two.txt"
+TERMS="$T/terms-esc" run_check "$T/repo/esc.txt" esc-two.txt
+expected="LEAK $T/repo/esc.txt: \\u0073yntheticsecret one
+LEAK $T/repo/esc.txt: synthetic\\x73ecret two
+LEAK esc-two.txt: \\u0073yntheticsecret three"
+if [[ "$rc" -eq 1 && "$out" == "$expected" ]]; then
+  ok 'every hit of every decoded file is reported as written, under its own name'
+else
+  bad 'every hit of every decoded file is reported as written, under its own name' "rc=$rc; expected=$expected; out=$out; err=$err"
+fi
+
+# A decoder that fails is a scan failure in every door, never a clean verdict.
+printf 'syntheticsecret\n' > "$T/repo/esc.txt"
+added_diff syntheticsecret
+for case_name in load files-batch files-judge files-fallback staged range message; do
+  case "$case_name" in
+    load) PERL_FAIL_DECODER=1 run_check clean-1.txt; expected='refusing to scan' ;;
+    files-batch) PERL_FAIL_BATCH=1 run_check esc.txt; expected='SCAN-ERROR esc.txt: leak-check could NOT clean' ;;
+    files-judge) PERL_FAIL_STDIN=syntheticsecret run_check esc.txt; expected='could NOT decode' ;;
+    files-fallback) GREP_FAIL_FILE=bad.txt PERL_FAIL_STDIN=syntheticsecret run_check esc.txt bad.txt; expected='SCAN-ERROR esc.txt: matched line could not be judged' ;;
+    staged) PERL_FAIL_STDIN=syntheticsecret leak_run; expected='SCAN-ERROR r.txt: staged diff matcher failed' ;;
+    range) PERL_FAIL_STDIN=syntheticsecret run_range; expected='SCAN-ERROR r.txt: range diff matcher failed' ;;
+    message) added_diff ordinary; PERL_FAIL_STDIN='fixture message' run_range; expected='commit metadata scan failed' ;;
+  esac
+  if [[ "$rc" -ne 0 && "$out$err" == *"$expected"* && "$out$err" != *'leak-check: clean'* ]]; then
+    ok "$case_name: a broken escape decoder fails the scan"
+  else
+    bad "$case_name: a broken escape decoder fails the scan" "rc=$rc; out=$out; err=$err"
+  fi
+done
+
+esc_from="$(pgit rev-parse HEAD)"
+printf 'clean\n' > "$pushed/esc-1.txt"
+pgit add esc-1.txt && pgit commit -q -m 'says \u0073yntheticsecret here'
+esc_sha="$(pgit rev-parse --short=12 HEAD)"
+printf 'clean\n' > "$pushed/esc-2.txt"
+pgit add esc-2.txt && pgit commit -q -m 'byline syntheticsecret \u00b7 public'
+TERMS="$T/terms-esc" real_range "$esc_from" HEAD
+if [[ "$rc" -eq 1 && "$out" == "LEAK commit $esc_sha: says \\u0073yntheticsecret here" ]]; then
+  ok 'a commit message is judged by the characters its escapes stand for'
+else
+  bad 'a commit message is judged by the characters its escapes stand for' "rc=$rc; out=$out; err=$err"
+fi
+
+esc_from="$(pgit rev-parse HEAD)"
+printf 'clean\n' > "$pushed/esc-3.txt"
+pgit add esc-3.txt && pgit commit -q -m 'says \xbeef here'
+esc_sha="$(pgit rev-parse --short=12 HEAD)"
+TERMS="$T/terms-hidden" real_range "$esc_from" HEAD
+if [[ "$rc" -eq 1 && "$out" == "LEAK commit $esc_sha: says \\xbeef here" ]]; then
+  ok 'a commit message term starting inside an escape is caught'
+else
+  bad 'a commit message term starting inside an escape is caught' "rc=$rc; out=$out; err=$err"
+fi
+
+# The --files fallback reads the written line too.
+printf 'a\\xbeef b\n' > "$T/repo/esc.txt"
+printf 'ordinary fixture\n' > "$T/repo/bad.txt"
+GREP_FAIL_FILE=bad.txt TERMS="$T/terms-hidden" run_check esc.txt bad.txt
+if [[ "$rc" -eq 1 && "$out" == $'LEAK esc.txt: a\\xbeef b\nSCAN-ERROR bad.txt:'* ]]; then
+  ok 'the per-file fallback catches a term starting inside an escape'
+else
+  bad 'the per-file fallback catches a term starting inside an escape' "rc=$rc; out=$out; err=$err"
+fi
+
 shtest_end

@@ -60,7 +60,7 @@ func engineOf(c *harness.Ctx, s State) int {
 			return false, fmt.Sprintf("engines %v", found)
 		}
 		if server := herdrServer(table, s); server == 0 || !under(table, found[0], server) {
-			return false, fmt.Sprintf("engine %d not under the Herdr server (pid %d) of `%s`",
+			return false, fmt.Sprintf("engine %d not under the Herdr server (pid %d) of %#q",
 				found[0], server, strings.Join(herdrCLI(s), " "))
 		}
 		pid = found[0]

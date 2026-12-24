@@ -25,6 +25,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -254,7 +255,7 @@ func TestSeatHostPTY(t *testing.T) {
 			done := make(chan error, 1)
 			go func() { done <- command.Wait() }()
 			if mode == "move-start" {
-				waitSeatFixture(t, done, func() bool {
+				waitSeatFixture(t, done, &output, func() bool {
 					current, found, err := db.Seat(context.Background(), "native-seat")
 					return err == nil && found && current.State == "live" && current.HerdrPane == "w9:p2"
 				})
@@ -264,14 +265,16 @@ func TestSeatHostPTY(t *testing.T) {
 			}
 			if mode == "failed-hangup" {
 				// The pane closes while the failed start waits at its retry prompt.
-				waitSeatFixture(t, done, func() bool {
+				waitSeatFixture(t, done, &output, func() bool {
 					current, found, err := db.Seat(context.Background(), "native-seat")
 					return err == nil && found && current.State == "failed"
 				})
 				if err := master.Close(); err != nil {
 					t.Fatal(err)
 				}
-				<-done
+				if waitErr := <-done; command.ProcessState == nil {
+					t.Fatalf("wait for the seat host: %v", waitErr)
+				}
 				if got := command.ProcessState.ExitCode(); got != 129 ||
 					strings.Contains(output.String(), "read retry choice") {
 					t.Fatalf(
@@ -293,6 +296,7 @@ func TestSeatHostPTY(t *testing.T) {
 				waitSeatFixture(
 					t,
 					done,
+					&output,
 					func() bool { _, err := os.Stat(filepath.Join(root, "engine-report")); return err == nil },
 				)
 				// Run the real reloader against a real supervisor. Its next exec fails.
@@ -302,7 +306,9 @@ func TestSeatHostPTY(t *testing.T) {
 				_, reloadErr := reload.RunHerdr(ctx, request, options, io.Discard)
 				// Stop the helper before reading its shared output buffer on either path.
 				cancel()
-				<-done
+				if waitErr := <-done; command.ProcessState == nil {
+					t.Fatalf("wait for the seat host: %v", waitErr)
+				}
 				current, found, readErr := db.Seat(context.Background(), "native-seat")
 				if reloadErr == nil || !strings.Contains(reloadErr.Error(), "new engine failed") ||
 					!strings.Contains(reloadErr.Error(), "missing-next-engine") {
@@ -326,6 +332,7 @@ func TestSeatHostPTY(t *testing.T) {
 				waitSeatFixture(
 					t,
 					done,
+					&output,
 					func() bool { _, err := os.Stat(filepath.Join(root, "engine-report")); return err == nil },
 				)
 				seat, found, err := db.Seat(context.Background(), "native-seat")
@@ -360,7 +367,7 @@ func TestSeatHostPTY(t *testing.T) {
 					t.Fatal(err)
 				}
 				if mode != "reload-success" && mode != "reload-replaced" {
-					waitSeatFixture(t, done, func() bool {
+					waitSeatFixture(t, done, &output, func() bool {
 						current, found, err := db.Seat(context.Background(), seat.SeatID)
 						return err == nil && found && current.State == "failed"
 					})
@@ -405,7 +412,7 @@ func TestSeatHostPTY(t *testing.T) {
 					}
 				}
 				if mode != "reload-close" {
-					waitSeatFixture(t, done, func() bool {
+					waitSeatFixture(t, done, &output, func() bool {
 						current, found, err := db.Seat(context.Background(), seat.SeatID)
 						_, fileErr := os.Stat(filepath.Join(root, "engine-report-next"))
 						return err == nil && found && current.State == "live" && !current.ReloadPending &&
@@ -460,6 +467,7 @@ func TestSeatHostPTY(t *testing.T) {
 				waitSeatFixture(
 					t,
 					done,
+					&output,
 					func() bool { _, err := os.Stat(filepath.Join(root, "engine-report")); return err == nil },
 				)
 				// make host-install renames the new build over the running one, then the chat ends.
@@ -487,14 +495,16 @@ func TestSeatHostPTY(t *testing.T) {
 				}
 			}
 			if mode == "hangup-exit-one" {
-				waitSeatFixture(t, done, func() bool {
+				waitSeatFixture(t, done, &output, func() bool {
 					_, err := os.Stat(filepath.Join(root, "engine-report"))
 					return err == nil
 				})
 				if err := master.Close(); err != nil {
 					t.Fatal(err)
 				}
-				<-done
+				if waitErr := <-done; command.ProcessState == nil {
+					t.Fatalf("wait for the seat host: %v", waitErr)
+				}
 				if command.ProcessState.ExitCode() != 129 {
 					t.Fatalf("terminal loss status=%d output=%s", command.ProcessState.ExitCode(), &output)
 				}
@@ -688,6 +698,8 @@ func init() {
 	if os.Getenv("PFM_S3_FIXTURE") != "1" {
 		return
 	}
+	// This child runs before TestMain, whose jail lifts the product's time limits for a slow machine.
+	clock.SetBoundFloor(clock.TestFloor)
 	if len(os.Args) >= 4 && os.Args[1] == "internal" && os.Args[2] == "seat-host" {
 		TestSeatHostPTY(nil)
 		return

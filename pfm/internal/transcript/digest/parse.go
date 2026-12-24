@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/jsvalue"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pyvalue"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
@@ -54,7 +54,7 @@ const (
 
 var (
 	notificationPrefixes = []string{"[SYSTEM NOTIFICATION", "<task-notification>", "<system-reminder>"}
-	pluginPrompt         = regexp.MustCompile(`^The \S+ plugin sent a message:`)
+	pluginPrompt         = lazyregexp.MustCompile(`^The \S+ plugin sent a message:`)
 	codexTypes           = []string{"session_meta", codexResponseItem, codexEventMsg, "turn_context", "world_state"}
 	claudeTypes          = []string{
 		transcript.RoleUser,

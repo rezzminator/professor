@@ -762,9 +762,10 @@ test('no OpenCode mirror, gitter included, holds a Git write permission', () => 
   }
 });
 
-// auto-effort steers an agent whose frontmatter carries `effortControl`, and only a steered agent may press
+// thinking-harder steers an agent whose frontmatter carries `effortControl`, and only a steered agent may press
 // its buttons: exactly these Claude roles hold both; every other rendered agent and pcm neither.
-const effortButtons = ['effort_up', 'effort_down', 'effort_auto'].map((tool) => `mcp__auto-effort__${tool}`);
+const effortButtons = ['effort_up', 'effort_down', 'effort_auto'].map((tool) => `mcp__thinking-harder__${tool}`);
+const effortAsk = 'mcp__thinking-harder__effort_ask';
 const effortSteered = new Map([['documenter', true]]);
 function assertEffortPermission(name, text) {
   const fm = parseFrontmatter(name, text);
@@ -801,6 +802,32 @@ test('effort permission gate evaluates native exclusions without reducing inheri
     assert.throws(() => assertEffortPermission('unapproved', `---\nname: unapproved\ndisallowedTools: ${JSON.stringify(denied)}\n---\nRead.\n`));
   }
   assert.throws(() => assertEffortPermission('documenter', `---\nname: documenter\neffortControl: true\ndisallowedTools: [${effortButtons[0]}]\n---\nDocument.\n`));
+});
+
+// Every agent may ask for more effort: a fixed tools list names the ask once, no list inherits it.
+function assertEffortAsk(name, text) {
+  const fm = parseFrontmatter(name, text);
+  assert.ok(!(fm.disallowedTools ?? []).includes(effortAsk), `${name}: denies ${effortAsk}`);
+  if (fm.tools === undefined) return;
+  const tools = fm.tools.split(',').map((tool) => tool.trim());
+  if (tools.includes('*')) return;
+  assert.equal(tools.filter((tool) => tool === effortAsk).length, 1, `${name}: must list ${effortAsk} once; tools ${fm.tools}`);
+}
+
+test('effort ask gate takes one listed ask or an inherited one, nothing else', () => {
+  assertEffortAsk('a', `---\nname: a\ntools: Read, ${effortAsk}\n---\nRead.\n`);
+  assertEffortAsk('a', '---\nname: a\n---\nRead.\n');
+  assert.throws(() => assertEffortAsk('a', '---\nname: a\ntools: Read\n---\nRead.\n'), /must list/);
+  assert.throws(() => assertEffortAsk('a', `---\nname: a\ntools: ${effortAsk}, ${effortAsk}\n---\nRead.\n`), /must list/);
+  assert.throws(() => assertEffortAsk('a', `---\nname: a\ndisallowedTools: [${effortAsk}]\n---\nRead.\n`), /denies/);
+});
+
+test('every rendered Claude agent holds the effort ask', () => {
+  const render = renderShipped([CAPABILITY]);
+  const dir = join(render.home, '.claude/agents');
+  const files = readdirSync(dir).filter((file) => file.endsWith('.md'));
+  assert.ok(files.length > 0, `no agent rendered into ${dir}`);
+  for (const file of files) assertEffortAsk(file.slice(0, -3), readFileSync(join(dir, file), 'utf8'));
 });
 
 test('effort buttons ride exactly the steered Claude roles, never another rendered agent or pcm', () => {

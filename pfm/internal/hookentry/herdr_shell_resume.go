@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -39,7 +40,7 @@ func herdrShellResume(ctx context.Context, args []string, stdout, stderr io.Writ
 		fmt.Fprintln(stdout, resumeNotPending)
 		return 0
 	}
-	ctx, cancel := context.WithTimeout(ctx, herdr.ReportDeadline)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(herdr.ReportDeadline))
 	defer cancel()
 	pending, err := herdr.ResumePending(ctx, env, socket, pane)
 	if err != nil {

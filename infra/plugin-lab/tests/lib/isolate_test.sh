@@ -24,10 +24,10 @@ printf '{"version":2,"plugins":{"handoff-compaction@elsewhere":[],"handoff-compa
 mapfile -t ids < <(lab_installed_ids "$store" handoff-compaction)
 expect_eq 'live ids of the plugin under test' "${ids[*]}" 'handoff-compaction@elsewhere handoff-compaction@professor'
 LAB_OPTIONS='{"floor":"bogus"}'; LAB_ALLOW=(Read mcp__handoff-compaction__look_back); LAB_DENY=(Bash Grep); LAB_LAB=$LAB_DIR
-lab_settings_render auto-effort "${ids[@]}"
+lab_settings_render thinking-harder "${ids[@]}"
 s=$LAB_RUN/settings.json
 expect_eq 'enabledPlugins off' "$(jq -c .enabledPlugins "$s")" '{"handoff-compaction@elsewhere":false,"handoff-compaction@professor":false}'
-expect_eq 'options under name@inline' "$(jq -c '.pluginConfigs["auto-effort@inline"].options.floor' "$s")" '"bogus"'
+expect_eq 'options under name@inline' "$(jq -c '.pluginConfigs["thinking-harder@inline"].options.floor' "$s")" '"bogus"'
 expect_eq 'dontAsk' "$(jq -r .permissions.defaultMode "$s")" dontAsk
 expect_eq 'allow list exactly the scenario tools' "$(jq -c .permissions.allow "$s")" '["Read","mcp__handoff-compaction__look_back"]'
 expect_eq 'deny list exactly the scenario denials' "$(jq -c .permissions.deny "$s")" '["Bash","Grep"]'

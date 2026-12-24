@@ -33,7 +33,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/kill"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/picker"
 	modelcostcmd "github.com/rezzminator/professor/pfm/internal/pricing/command"
@@ -41,6 +40,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/restart"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/stale"
+	"github.com/rezzminator/professor/pfm/internal/statusline"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/themecmd"
 	"github.com/rezzminator/professor/pfm/internal/tokens"
@@ -89,10 +89,10 @@ var internalSubcommands = []string{
 	"agent-open", "chat-server", "claude-launch", "claude-version", "clear-kill", "clear-name", "clear-close",
 	"codex-launch", "codex-transport", "cost-launch", "cost-sink", "engine-guard", "epic-inject", "schedule-fire",
 	"exit-close", "exit-intercept", "git-guard", "herdr-indicators", "herdr-places", "herdr-shell", "herdr-state",
-	"kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
+	"hook-event", "kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
 	"launcher-repair", "orchestrator-wait", "primary-get", "primary-set", "resume-unkill", "rr-dir",
 	reloadRunCommand, staleCommand, statuslineCommand, "store-guard", thenAction, "tmux-title-renudge",
-	"update-check", linkCommand,
+	"update-check", linkCommand, "statusline-source",
 }
 
 func main() {
@@ -456,17 +456,26 @@ func runUnkill(args []string, stdout, stderr io.Writer, runtimes ...commandRunti
 	return 0
 }
 
-func runInternal(args []string, stdout, stderr io.Writer, runtime commandRuntime) (exitCode int) {
-	stdout, stderr, finishHook := obs.Hook(context.Background(), obs.Verb(args), stdout, stderr)
-	defer func() { finishHook(exitCode) }()
-	return runInternalEntry(args, stdout, stderr, runtime)
+func runInternal(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
+	return internalEntries(runtime).Run(clock.Real, args, os.Stdin, stdout, stderr)
 }
 
-// runInternalEntry dispatches one `pfm internal` subcommand inside runInternal's obs record.
-func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRuntime) (exitCode int) {
+func internalEntries(runtime commandRuntime) hookentry.HookEntries {
+	return hookentry.HookEntries{
+		Internal: func(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+			return runInternalEntry(args, stdin, stdout, stderr, runtime)
+		},
+		Usage: func(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+			return runUsageHookWithRuntime(args, stdout, stderr, runtime, paths.OSEnv{})
+		},
+	}
+}
+
+// runInternalEntry dispatches one `pfm internal` subcommand inside its hook's obs record (hookentry.HookEntries.Job).
+func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime commandRuntime) (exitCode int) {
 	if len(args) != 0 &&
 		(args[0] == "clear-kill" || args[0] == "clear-name" || args[0] == "clear-close" || args[0] == "resume-unkill") {
-		return hookentry.ClearHook(args, os.Stdin, stdout, stderr, runtime, runKill)
+		return hookentry.ClearHook(args, stdin, stdout, stderr, runtime, runKill)
 	}
 	if len(args) != 0 && args[0] == "agent-open" {
 		return hookentry.AgentOpen(args[1:], stderr, runtime)
@@ -493,22 +502,17 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		return hookentry.ClaudeVersion(args[1:], stdout, stderr, runtime)
 	}
 	if len(args) != 0 && (args[0] == "herdr-state" || args[0] == "herdr-shell") {
-		return hookentry.PayloadHook(args, os.Stdin, stderr)
+		return hookentry.PayloadHook(args, stdin, stderr)
 	}
 	if len(args) != 0 && (args[0] == "cost-launch" || args[0] == "cost-sink") {
 		return costsink.Main(args, stderr, paths.OSEnv{})
 	}
-	if len(args) != 0 && (args[0] == "git-guard" || args[0] == "store-guard") {
-		return hookentry.BashGuard(args[0], os.Stdin, stdout, stderr)
-	}
-	if len(args) != 0 && args[0] == "pcm-guard" {
-		return hookentry.PcmGuard(os.Stdin, stdout, stderr)
+	if len(args) != 0 && (args[0] == "git-guard" || args[0] == "store-guard" || args[0] == "pcm-guard" ||
+		args[0] == "orchestrator-wait") {
+		return hookentry.ToolGuard(args[0], stdin, stdout, stderr)
 	}
 	if len(args) != 0 && args[0] == "engine-guard" {
-		return hookentry.EngineGuard(args[1:], os.Stdin, stdout, stderr)
-	}
-	if len(args) != 0 && args[0] == "orchestrator-wait" {
-		return hookentry.OrchestratorWait(os.Stdin, stdout, stderr)
+		return hookentry.EngineGuard(args[1:], stdin, stdout, stderr)
 	}
 	if len(args) != 0 && args[0] == "herdr-indicators" {
 		// The painter outlives the hook's directory, often a worktree removed under it, and every scan reads it.
@@ -522,22 +526,22 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		return pfmchat.HerdrPlacesEntry(stderr, paths.OSEnv{}, runtime)
 	}
 	if len(args) != 0 && args[0] == "rr-dir" {
-		return runRRDirEntry(os.Stdin, stdout, stderr, paths.OSEnv{})
+		return hookentry.RRDirEntry(stdin, stdout, stderr, paths.OSEnv{})
 	}
 	if len(args) != 0 && args[0] == "epic-inject" {
-		return hookentry.EpicInject(os.Stdin, stdout, stderr)
+		return hookentry.EpicInject(stdin, stdout, stderr)
 	}
 	if len(args) != 0 && args[0] == "command-intercept" {
 		reloadFront := func(ctx context.Context, args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
 			return runChatReloadWithRuntime(ctx, args, stdout, stderr, runtime, paths.OSEnv{})
 		}
-		return hookentry.CommandIntercept(args[1:], os.Stdin, stdout, stderr, runtime, reloadFront, pfmchat.Space)
+		return hookentry.CommandIntercept(args[1:], stdin, stdout, stderr, runtime, reloadFront, pfmchat.Space)
 	}
 	if len(args) != 0 && args[0] == "exit-close" {
 		return exitclose.TerminalVerb(args[1:], stderr)
 	}
 	if len(args) != 0 && args[0] == "exit-intercept" {
-		return hookentry.ExitIntercept(os.Stdin, stdout, stderr, runtime, runKill)
+		return hookentry.ExitIntercept(stdin, stdout, stderr, runtime, runKill)
 	}
 	if len(args) != 0 && args[0] == "reload-run" {
 		return runChatReloadWorkerWithRuntime(args[1:], os.Stdout, stderr, runtime, paths.OSEnv{})
@@ -579,7 +583,10 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		return stale.Run(args[1:], stdout, stderr)
 	}
 	if len(args) != 0 && args[0] == "statusline" {
-		return runStatuslineWithRuntime(args[1:], os.Stdin, stdout, stderr, runtime, paths.OSEnv{})
+		return runStatuslineWithRuntime(args[1:], stdin, stdout, stderr, runtime, paths.OSEnv{})
+	}
+	if len(args) != 0 && args[0] == "statusline-source" {
+		return statusline.SourceEntry(args[1:], stderr, runtime, paths.OSEnv{})
 	}
 	if len(args) != 0 && args[0] == "primary-set" {
 		flags := cli.NewFlagSet("internal primary-set", "usage: pfm internal primary-set <account>", stderr)
@@ -605,7 +612,7 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|store-guard|then|tmux-title-renudge|update-check|link [options]",
+			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|hook-event|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|statusline-source|store-guard|then|tmux-title-renudge|update-check|link [options]",
 		)
 		return 2
 	}
@@ -663,13 +670,4 @@ func runInternalEntry(args []string, stdout, stderr io.Writer, runtime commandRu
 		return 1
 	}
 	return 0
-}
-
-func runRRDirEntry(input io.Reader, stdout, stderr io.Writer, env paths.Env) int {
-	home, err := env.Home()
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal rr-dir: resolve home directory: %v\n", err)
-		home = ""
-	}
-	return hookentry.RRDir(input, stdout, stderr, home)
 }

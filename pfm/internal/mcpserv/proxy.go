@@ -248,11 +248,12 @@ func (professor *FamilyServers) runStdioTransport(
 		warnings = os.Stderr
 	}
 	consequence := "if `pfm install` replaces this binary, this chat's MCP tools fail until the chat restarts"
-	if options.Handover != nil {
+	if options.Handover != nil || options.HandedOver {
 		consequence = "a `pfm install` that replaces this binary moves this chat onto the installed pfm"
 	}
 	inProcess := func(reason string) error {
 		fmt.Fprintf(warnings, "pfm mcp stdio: %s; using in-process MCP; %s\n", reason, consequence)
+		defer options.holdWhileMovable(warnings)()
 		input := reader
 		if options.Family == pfmconfig.MCPServerChat {
 			caller := newStdioProxy(ctx, "", warnings)

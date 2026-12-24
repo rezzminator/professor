@@ -39,7 +39,7 @@ The axes fix the metric before the first run: value = (facets delivered ÷ key) 
 
 Run the loop as an `/improve:iterative` lab on the agent, the axes as its metric, and load `/ultimate` for every design round; the two own the loop's mechanics. An agent adds these steps:
 
-1. Greenfield: `build`, and an `improve` whose agent two rounds could not move, start from the goal and the axes alone. The first version is the boldest design the goal admits (a lead over cheaper readers, a script holding what prose kept losing, a different split of the work), never the old prompt reworded.
+1. Greenfield: only `build`'s first version, and the version after two rounds that could not move the agent, start from the goal and the axes alone, as the boldest design the goal admits (a lead over cheaper readers, a script holding what prose kept losing, a different split of the work), never the old prompt reworded. Every other round, an `improve`'s first included, makes one change to the agent as it stands, so its result shows which change helped; a rebuilt whole is not one change. Such a round skips `/ultimate` § Greenfield, declared first, its declaration included, and the start-over in `/improve:iterative` § Round step 2; the rest of `/ultimate` governs it.
 2. Bench, fixed before any run:
    - input: the settled brief, verbatim, over a source whose facts can be checked
    - key: an independent judge (a fresh top-tier agent that designs nothing) builds a facet key from the source before any return exists; a facet later proved wrong against the source is corrected for every later judge
@@ -65,7 +65,7 @@ Run the loop as an `/improve:iterative` lab on the agent, the axes as its metric
 - `visibility.visible-to`: an agent spawned by one caller alone lists that caller, its description opening with the `{CALLER}-ONLY` class.
 - `skills:` preloads a manual the agent must follow without a Skill call; `hooks:` holds an invariant prose kept losing. Both load only when the agent spawns as its registered `subagent_type`, never for a `general-purpose` agent reading the file.
 - `engines.codex.sandbox: workspace-write` where a tools list without a write tool still runs a script that writes (a kit's run directory): Codex compiles such a list read-only. Every key compiles for Codex and OpenCode: `engine-sync codex check .` and `engine-sync opencode doctor .` stay clean for a project agent, `engine-sync doctor --machine` for a machine one.
-- The compaction tools: per the `pcm` agent's new-agent rule.
+- The compaction tools and the effort ask: per the `pcm` agent's new-agent rule; neither needs a line in the body.
 
 ### Body, in order
 
@@ -97,7 +97,7 @@ An agent type registers at session start: an edited file runs in the next sessio
 
 1. Frontmatter: YAML that does not parse; a `name` other than the stem; `model` or `effort` neither set nor inherited through `from:`.
 2. Description: `/law:description` § Approval fails.
-3. Tools: a tool the body calls missing; one listed the body never calls and no design doc names as a guard; a `{CALLER}-ONLY` agent without `visibility.visible-to`; a writing script under a read-only list without `engines.codex.sandbox: workspace-write`.
+3. Tools: a tool the body calls or the `pcm` agent's new-agent rule requires missing; one listed the body never calls that neither that rule nor a design doc, as a guard, names; a `{CALLER}-ONLY` agent without `visibility.visible-to`; a writing script under a read-only list without `engines.codex.sandbox: workspace-write`.
 4. Brief: a field the body reads that no line names; a required field with no missing-field behaviour.
 5. Procedure: steps not numbered; a fan-out, re-read, retry or wait loop without a count.
 6. Budget: a cap without a default; a cut that leaves no NOT READ line.

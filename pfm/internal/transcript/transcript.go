@@ -5,11 +5,13 @@
 // everything that scrolled, blurs a dead chat into a quiet one, and breaks the
 // day an engine repaints. The file is the record.
 //
+// activity.go tells a turn row from the rows that are no activity.
 // meta.go folds a transcript into the run's own facts (ReadMeta, MetaFold);
 // meta_claude.go folds a Claude record's prompts, model and usage into them.
 // derived.go reads the session a /clear successor was cleared from
 // (FileClearedFrom). newest.go reads a transcript's newest entry with its
-// facts (ReadNewest, StateReader); tail.go reads backward from the end.
+// facts (ReadNewest, StateReader); tail.go reads backward from the end;
+// backward.go folds a status's facts from there.
 package transcript
 
 import (

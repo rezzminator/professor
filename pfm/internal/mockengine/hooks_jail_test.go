@@ -89,7 +89,7 @@ func TestClaudePfmsRenderedSettingsRunPlayedHooks(t *testing.T) {
 			hook.Event != hookSessionEnd {
 			continue
 		}
-		if hook.Event == hookPreToolUse && hook.Matcher != "Bash" && hook.Matcher != "*" && hook.Matcher != "" {
+		if hook.Event == hookPreToolUse && !hook.Selects("Bash") {
 			continue
 		}
 		// A SessionStart matcher selects the start source; this run is a fresh
@@ -456,7 +456,7 @@ func TestClaudeSettingsPathStatusPrecedenceMatchersAndDedup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (statusLineSetting{command: mark("status-inline"), refresh: 2 * time.Second}); status != want {
+	if want := (statusLineSetting{command: mark("status-inline"), refresh: 5 * time.Second}); status != want {
 		t.Fatalf("status=%+v want %+v", status, want)
 	}
 	for _, tool := range []string{"Bash", "Write"} {

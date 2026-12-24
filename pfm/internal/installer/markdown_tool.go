@@ -24,7 +24,7 @@ import (
 // args below. It is the same release the shipped .rumdl.toml policy
 // (MD060 compact style, per-file-ignores) was validated against — the
 // deps registry's "rumdl" entry carries the matching MinVersion.
-const rumdlPinnedVersion = "0.2.73"
+const rumdlPinnedVersion = "0.4.3"
 
 // maxRumdlFailureOutput bounds how much of a failed `uv tool install`
 // invocation's combined output reaches the install log line — enough to

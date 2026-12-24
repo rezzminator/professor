@@ -3,12 +3,16 @@
 package journey
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
@@ -52,8 +56,13 @@ func newChatSelected(term *harness.Terminal) {
 
 // pickerSelect steps the picker's cursor down, a row at a time, until the selected row is the one is
 // accepts, what naming it in a failure. A row is told from the next by its mark and name, the cells before
-// its first gap: its age cell ticks every second.
+// its first gap: its age cell ticks every second. The walk starts once the terminal has shown a whole
+// synchronized update: until the picker hears that the terminal keeps them, late on a loaded machine, any of
+// its frames may show half drawn, and a row read beside another frame's dossier walks past the row asked for.
 func pickerSelect(term *harness.Terminal, what string, is func(cells string) bool) {
+	term.WaitScreen("the picker drawing in synchronized updates", func(string) bool {
+		return bytes.Contains(term.Raw(), []byte(ansi.ResetModeSynchronizedOutput))
+	})
 	selected := func(screen string) string {
 		cells, _, _ := strings.Cut(selectedRow(screen), "  ")
 		return cells
@@ -70,15 +79,20 @@ func pickerSelect(term *harness.Terminal, what string, is func(cells string) boo
 			return
 		}
 		walked = append(walked, on)
+		// Two chats may share a row's cells: the dossier's session tells them apart.
+		session := dossierSession.FindString(term.Screen())
 		term.Press(harness.Down)
 		term.WaitScreen("the picker's cursor off "+on, func(screen string) bool {
 			now := selected(screen)
-			return now != "" && !pickerSameRow(now, on)
+			return now != "" && (!pickerSameRow(now, on) || dossierSession.FindString(screen) != session)
 		})
 	}
 	term.WaitScreen(fmt.Sprintf("the picker's %s selected (the cursor walked %q)", what, walked),
 		func(screen string) bool { return is(selected(screen)) })
 }
+
+// dossierSession matches the session id line of the dossier beside the selected row.
+var dossierSession = regexp.MustCompile(`session\s+…\S+`)
 
 // pickerSameRow reports whether two readings of the selected row's cells are one row: the same cells,
 // or the shorter's name cut by "…" at a stem that starts the longer, as a pane relaid out under a resting

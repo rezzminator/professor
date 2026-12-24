@@ -766,6 +766,10 @@ func (current *composer) agentRows() []Row {
 			continue
 		}
 		if !found {
+			// No pane and no transcript: nothing is there to be a chat.
+			if agent.PaneID == "" {
+				continue
+			}
 			transcript = store.Transcript{UUID: id}
 		}
 		current.liveTranscripts[id] = struct{}{}
@@ -781,9 +785,7 @@ func (current *composer) agentRows() []Row {
 			row.WindowName = pane.WindowName
 			row.Attached = pane.Attached
 		}
-		if row.Name == "" {
-			row.Name = "(no prompt)"
-		}
+		current.nameless(&row)
 		// The process's config dir is the seat, whatever store the transcript
 		// sits in: with seats sharing one store, the path names every seat.
 		if account := current.accountForConfigDir(agent.ConfigDir); account != 0 {
@@ -792,6 +794,25 @@ func (current *composer) agentRows() []Row {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// nameless shows a chat no source names as a live tmux row does: under its
+// last prompt, else as unnamed, with the folder its pane stands in.
+func (current *composer) nameless(row *Row) {
+	if row.CWD == "" {
+		if pane, found := current.paneByTarget[targetKey(row.Socket, row.PaneID)]; found {
+			row.CWD = pane.CurrentPath
+			row.Project = current.projects.of(pane.CurrentPath)
+		}
+	}
+	row.Name = row.ListedName()
+}
+
+// ListedName is the name a chat listing shows: the row's own, else its last
+// prompt, else naming.Unnamed. Name itself stays empty for a nameless native
+// seat, since callers sign with it and a restart names the seat by it.
+func (row *Row) ListedName() string {
+	return naming.LiveFallback(row.Name, "", "", "", row.LastPrompt, false)
 }
 
 func (current *composer) transcriptRow(

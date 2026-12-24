@@ -18,6 +18,8 @@ func TestPluginRenameGaps(t *testing.T) {
 		stateDir, oldCheckout         bool
 		want                          []ClaudePluginGap
 		wantErr                       bool
+		ignored                       []string
+		kept                          []KeptRetiredPlugin
 	}{
 		{
 			name: "every trace", stateDir: true, oldCheckout: true,
@@ -26,7 +28,7 @@ func TestPluginRenameGaps(t *testing.T) {
 			want: []ClaudePluginGap{
 				{
 					Problem: "forward-compaction was renamed handoff-compaction but its old checkout {home}/clone/plugins/forward-compaction is still in the clone",
-					Fix:     "run /pfm:update, which moves a clean retired checkout aside, or move it out of the clone by hand",
+					Fix:     "run pfm update: it moves the checkout out of the clone when it holds no change, unpushed commit or stash, and otherwise says why it stays",
 				},
 				{
 					Problem: "forward-compaction was renamed handoff-compaction but its state folder {home}/.local/state/forward-compaction remains",
@@ -56,6 +58,18 @@ func TestPluginRenameGaps(t *testing.T) {
 			config:   `{"claude":{"plugins":["handoff-compaction"],"env":{"HANDOFF_COMPACTION_DEBUG":"1"}}}`,
 			settings: `{"env":{"HANDOFF_COMPACTION_LIMIT":"9"}}`,
 		},
+		{
+			name: "an ignored plugin's traces are not named", stateDir: true, oldCheckout: true,
+			ignored:  []string{"handoff-compaction"},
+			config:   `{"claude":{"plugins":["forward-compaction"],"env":{"FORWARD_COMPACTION_DEBUG":"1"}}}`,
+			settings: `{"env":{"FORWARD_COMPACTION_LIMIT":"9"}}`,
+		},
+		{
+			name: "a kept plugin's state folder and old variables are not named", stateDir: true,
+			config:   `{"claude":{"plugins":["handoff-compaction"],"env":{"FORWARD_COMPACTION_DEBUG":"1"}}}`,
+			settings: `{"env":{"FORWARD_COMPACTION_LIMIT":"9"}}`,
+			kept:     []KeptRetiredPlugin{{ID: "forward-compaction@professor", Successor: "handoff-compaction"}},
+		},
 		{name: "settings unreadable", settings: `{"env":`, wantErr: true},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -79,7 +93,8 @@ func TestPluginRenameGaps(t *testing.T) {
 			if testCase.stateDir {
 				mustWrite(t, filepath.Join(home, ".local", "state", "forward-compaction", "notes.json"), "{}")
 			}
-			got, err := PluginRenameGaps(home, filepath.Join(home, "clone"), configPath, []string{store}, retired)
+			got, err := PluginRenameGaps(home, filepath.Join(home, "clone"), configPath, []string{store}, retired,
+				testCase.kept, testCase.ignored...)
 			if (err != nil) != testCase.wantErr {
 				t.Fatalf("err = %v, want error %v", err, testCase.wantErr)
 			}

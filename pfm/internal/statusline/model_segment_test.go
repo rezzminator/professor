@@ -26,7 +26,7 @@ func TestEffortBarWearsItsLevelsColourAndOnlyItsFilledBlocks(t *testing.T) {
 	for _, want := range levels {
 		data.Effort.Level = want.level
 		paint := want.colour + want.bar + reset + cEffort + " " + want.level + reset
-		got := effortSuffix(data, autoEffortState{}, true)
+		got := effortSuffix(data, thinkingHarderState{}, true)
 		if wantLine := cMuted + "·" + reset + paint; got != wantLine {
 			t.Errorf("main line at %s = %q, want %q", want.level, got, wantLine)
 		}
@@ -41,7 +41,7 @@ func TestEffortBarWearsItsLevelsColourAndOnlyItsFilledBlocks(t *testing.T) {
 		seen[want.colour] = want.level
 	}
 	data.Effort.Level = "turbo"
-	if got, want := effortSuffix(data, autoEffortState{}, true),
+	if got, want := effortSuffix(data, thinkingHarderState{}, true),
 		cMuted+"·"+reset+cEffort+"effort turbo (unknown)"+reset; got != want {
 		t.Errorf("an unknown level = %q, want %q: no bar, no level colour", got, want)
 	}
@@ -49,9 +49,9 @@ func TestEffortBarWearsItsLevelsColourAndOnlyItsFilledBlocks(t *testing.T) {
 
 // The plugin rewrites the file in place, so a read can meet a torn write: the
 // reader reads once more before it calls the file broken.
-func TestAutoEffortStateReadsATornWriteOnceMore(t *testing.T) {
+func TestThinkingHarderStateReadsATornWriteOnceMore(t *testing.T) {
 	good := []byte(
-		`{"version":3,"mode":"auto","level":"medium","reason":"r","keeper":42,"updatedAt":"2026-10-17T09:30:00.000Z"}` + "\n",
+		`{"version":4,"mode":"auto","level":"medium","reason":"r","keeper":42,"updatedAt":"2026-10-17T09:30:00.000Z"}` + "\n",
 	)
 	for _, testcase := range []struct {
 		name      string
@@ -60,12 +60,12 @@ func TestAutoEffortStateReadsATornWriteOnceMore(t *testing.T) {
 		wantLevel string
 		wantErr   string
 	}{
-		{name: "torn then whole", reads: [][]byte{[]byte(`{"version":3,"mo`), good}, wantMode: "auto", wantLevel: "medium"},
-		{name: "torn twice", reads: [][]byte{[]byte(`{"version":3,"mo`), []byte(`{"vers`)}, wantErr: "parse"},
+		{name: "torn then whole", reads: [][]byte{[]byte(`{"version":4,"mo`), good}, wantMode: "auto", wantLevel: "medium"},
+		{name: "torn twice", reads: [][]byte{[]byte(`{"version":4,"mo`), []byte(`{"vers`)}, wantErr: "parse"},
 	} {
 		t.Run(testcase.name, func(t *testing.T) {
 			calls := 0
-			got := parseAutoEffortState("/state/state.s.json", func(string) ([]byte, error) {
+			got := parseThinkingHarderState("/state/state.s.json", func(string) ([]byte, error) {
 				calls++
 				return testcase.reads[calls-1], nil
 			}, func(pid int) (bool, error) { return pid == 42, nil })
@@ -83,7 +83,7 @@ func TestAutoEffortStateReadsATornWriteOnceMore(t *testing.T) {
 			}
 		})
 	}
-	if got := parseAutoEffortState(
+	if got := parseThinkingHarderState(
 		"/state/none.json",
 		func(string) ([]byte, error) { return nil, os.ErrNotExist },
 		func(int) (bool, error) { return true, nil },
@@ -91,7 +91,7 @@ func TestAutoEffortStateReadsATornWriteOnceMore(t *testing.T) {
 		got.err != nil {
 		t.Fatalf("missing file state = %+v, want absent", got)
 	}
-	if got := parseAutoEffortState(
+	if got := parseThinkingHarderState(
 		"/state/big.json",
 		func(string) ([]byte, error) { return nil, errors.New("denied") },
 		func(int) (bool, error) { return true, nil },
@@ -143,10 +143,10 @@ func TestKeeperProbeSeparatesFailureFromAbsence(t *testing.T) {
 
 // A keeper the reader refuses reaches the warn line quoted and clipped, as the
 // mode and the parse text do: the file's bytes never reach stderr raw.
-func TestAutoEffortStateQuotesTheKeeperItRefuses(t *testing.T) {
+func TestThinkingHarderStateQuotesTheKeeperItRefuses(t *testing.T) {
 	keeper := "\"" + strings.Repeat("x", 200) + "\u009b[2J\""
-	got := parseAutoEffortState("/state/state.s.json", func(string) ([]byte, error) {
-		return []byte(`{"version":3,"mode":"auto","level":"medium","reason":"r","keeper":` + keeper + `}`), nil
+	got := parseThinkingHarderState("/state/state.s.json", func(string) ([]byte, error) {
+		return []byte(`{"version":4,"mode":"auto","level":"medium","reason":"r","keeper":` + keeper + `}`), nil
 	}, func(int) (bool, error) { return true, nil })
 	if got.err == nil {
 		t.Fatalf("state = %+v, want an error", got)
@@ -159,15 +159,15 @@ func TestAutoEffortStateQuotesTheKeeperItRefuses(t *testing.T) {
 
 // A state file with no path (the home is unknown) is named once, by its cause:
 // the warn line holds no empty path slot.
-func TestAutoEffortWarnNamesAStateFileWithNoHome(t *testing.T) {
+func TestThinkingHarderWarnNamesAStateFileWithNoHome(t *testing.T) {
 	var warn bytes.Buffer
 	data := input{SessionID: "sess1"}
 	data.Thinking.Enabled = true
-	got := sessionAutoEffort(Runtime{Env: map[string]string{}, Warn: &warn}, data)
+	got := sessionThinkingHarder(Runtime{Env: map[string]string{}, Warn: &warn}, data)
 	if got.err == nil {
 		t.Fatalf("state = %+v, want an error for the unknown home", got)
 	}
-	if line := warn.String(); line != "statusline: auto-effort state file ~/.local/state/auto-effort/state.json: the home directory is unknown (effort shows ERR)\n" {
+	if line := warn.String(); line != "statusline: thinking-harder state file ~/.local/state/thinking-harder/state.json: the home directory is unknown (effort shows ERR)\n" {
 		t.Fatalf("warn = %q, want one line naming the state file by its cause", line)
 	}
 }

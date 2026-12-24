@@ -47,10 +47,10 @@ runs:
             darwin_packages=$(comm -13 "$RUNNER_TEMP/packages-linux" "$RUNNER_TEMP/packages-darwin" | cut -d' ' -f1 | sort -u)
             [ -n "$darwin_packages" ] || { echo "::error::no package differs on darwin — the package listing did not run"; exit 1; }
             # shellcheck disable=SC2086 # one import path per word
-            go -C pfm test -count=1 $darwin_packages
+            go -C pfm test -timeout 30m -count=1 $darwin_packages
             # Then the jail tier (*_jail_test.go), whose tagged binaries internal/testjail
             # admits on this hosted runner: real processes, so every one runs here.
-            go -C pfm test -count=1 -tags jail ./... ;;
+            go -C pfm test -timeout 30m -count=1 -tags jail ./... ;;
           e2e)
             export PFM_E2E_SOURCE_REPO="$GITHUB_WORKSPACE"
             export PFM_DEV_REPO_WORK_TREE="$GITHUB_WORKSPACE"

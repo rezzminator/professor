@@ -311,6 +311,8 @@ type Pane struct {
 	Tokens        map[string]string
 	CWD           string
 	ForegroundCWD string
+	Agent         string
+	TerminalTitle string
 }
 
 // Directory is the directory pane works in: its foreground process's, else its
@@ -332,6 +334,8 @@ type paneWire struct {
 	Tokens        map[string]string `json:"tokens"`
 	CWD           string            `json:"cwd"`
 	ForegroundCWD string            `json:"foreground_cwd"`
+	Agent         string            `json:"agent"`
+	TerminalTitle string            `json:"terminal_title"`
 }
 
 // ParsePanes is the one reading of a pane.list result
@@ -355,17 +359,6 @@ func ParsePanes(result json.RawMessage) ([]Pane, error) {
 		panes[index] = Pane(decoded.Panes[index])
 	}
 	return panes, nil
-}
-
-// ListPanes is one pane.list of the Herdr server at socket (SeatRequest), read
-// by ParsePanes. A server that cannot answer, or answers malformed, is an
-// error, never an empty list.
-func ListPanes(ctx context.Context, socket string) ([]Pane, error) {
-	body, err := SeatRequest(ctx, socket, "pane.list", struct{}{})
-	if err != nil {
-		return nil, err
-	}
-	return ParsePanes(body)
 }
 
 // ProcessInfo is one pane.process_info request: the processes in the pane's
@@ -517,7 +510,8 @@ func callOne(ctx context.Context, socket string, line []byte) (json.RawMessage, 
 }
 
 func callOneWithin(ctx context.Context, socket string, line []byte, limit time.Duration) (json.RawMessage, error) {
-	conn, err := deps.DialUnix(ctx, socket, dialTimeout)
+	dial, limit := exchangeLimits(ctx, limit)
+	conn, err := deps.DialUnix(ctx, socket, dial)
 	if err != nil {
 		return nil, &InputNotSentError{
 			Cause: fmt.Errorf("herdr socket %s: dial for %s: %w", socket, requestName(line), err),

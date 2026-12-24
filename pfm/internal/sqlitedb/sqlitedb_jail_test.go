@@ -14,6 +14,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func pragma(t *testing.T, database *sql.DB, name string) string {
@@ -29,6 +30,7 @@ func pragma(t *testing.T, database *sql.DB, name string) string {
 // store runs on: its directory created, WAL, synchronous=NORMAL (1), foreign
 // keys on, and the store busy timeout.
 func TestOpenStoreAppliesTheStorePragmaSet(t *testing.T) {
+	testwait.ExactBusyTimeout(t) // the busy_timeout asked for is asserted
 	dir := t.TempDir()
 	testjail.DatabaseFiles(t, dir)
 	path := filepath.Join(dir, "nested", "store.db")
@@ -55,6 +57,7 @@ func TestOpenStoreAppliesTheStorePragmaSet(t *testing.T) {
 // a name another handle reaches the same database by, a new database per call,
 // InMemory true for the names it created alone, and no file written.
 func TestOpenStoreMemoryKeepsItsDatabaseInMemory(t *testing.T) {
+	testwait.ExactBusyTimeout(t) // the busy_timeout asked for is asserted
 	dir := t.TempDir()
 	t.Chdir(dir)
 	ctx := context.Background()
@@ -121,6 +124,7 @@ func TestOpenStoreMemoryKeepsItsDatabaseInMemory(t *testing.T) {
 // read-only refuses a write, read-write can write, both carry the caller's
 // busy timeout, and neither switches the owner's rollback journal to WAL.
 func TestForeignOpenersKeepTheOwnersSettings(t *testing.T) {
+	testwait.ExactBusyTimeout(t) // the busy_timeout asked for is asserted
 	dir := t.TempDir()
 	testjail.DatabaseFiles(t, dir)
 	path := filepath.Join(dir, "owner.db")
@@ -134,6 +138,24 @@ func TestForeignOpenersKeepTheOwnersSettings(t *testing.T) {
 	if err := owner.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if stamp := sqlitedb.ChangeStamp(filepath.Join(filepath.Dir(path), "absent.db")); stamp != "" {
+		t.Fatalf("ChangeStamp(absent) = %q, want none", stamp)
+	}
+	// A store reached through a link is stamped with the WAL beside its target.
+	linked, link := filepath.Join(t.TempDir(), "linked.db"), filepath.Join(filepath.Dir(path), "link.db")
+	for _, file := range []string{linked, linked + "-wal"} {
+		if err := os.WriteFile(file, []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(linked, link); err != nil {
+		t.Fatal(err)
+	}
+	testjail.DatabaseFiles(t, filepath.Dir(linked))
+	if got, want := sqlitedb.ChangeStamp(link), sqlitedb.ChangeStamp(linked); got == "" || got != want {
+		t.Fatalf("ChangeStamp(link) = %q, want its target's %q", got, want)
+	}
+	unwritten := sqlitedb.ChangeStamp(path)
 	readOnly, err := sqlitedb.OpenReadOnly(path, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +167,9 @@ func TestForeignOpenersKeepTheOwnersSettings(t *testing.T) {
 	}()
 	if _, err := readOnly.Exec("INSERT INTO threads VALUES ('a')"); err == nil {
 		t.Fatal("a read-only handle accepted a write")
+	}
+	if stamp := sqlitedb.ChangeStamp(path); unwritten == "" || stamp != unwritten {
+		t.Fatalf("ChangeStamp() = %q after a read alone, want the %q before it", stamp, unwritten)
 	}
 	if got := pragma(t, readOnly, "busy_timeout"); got != "2000" {
 		t.Fatalf("read-only busy_timeout = %q, want 2000", got)
@@ -160,6 +185,9 @@ func TestForeignOpenersKeepTheOwnersSettings(t *testing.T) {
 	}()
 	if _, err := readWrite.Exec("INSERT INTO threads VALUES ('a')"); err != nil {
 		t.Fatalf("read-write insert: %v", err)
+	}
+	if stamp := sqlitedb.ChangeStamp(path); stamp == "" || stamp == unwritten {
+		t.Fatalf("ChangeStamp() = %q after a commit, want another than %q", stamp, unwritten)
 	}
 	if got := pragma(t, readWrite, "busy_timeout"); got != "5000" {
 		t.Fatalf("read-write busy_timeout = %q, want 5000", got)

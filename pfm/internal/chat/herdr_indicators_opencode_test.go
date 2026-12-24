@@ -1,0 +1,324 @@
+package chat
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/compose"
+	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/headless"
+	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/index"
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
+)
+
+// openCodeWindowRig is a painter over one Herdr pane and one OpenCode store.
+type openCodeWindowRig struct {
+	provider *herdrTabProvider
+	pane     *herdr.TabPane
+	rows     *[]compose.Row
+	warn     *bytes.Buffer
+	root     string
+}
+
+func newOpenCodeWindowRig(t *testing.T) openCodeWindowRig {
+	t.Helper()
+	root := t.TempDir()
+	db, err := sqlitedb.OpenStore(context.Background(), index.OpenCodeStorePath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := db.Exec(
+		`CREATE TABLE session(id TEXT,parent_id TEXT,title TEXT,directory TEXT,time_created INT,time_updated INT);`+
+			`INSERT INTO session VALUES('ses_lab',NULL,'LAB','/work',1,5),('ses_labber',NULL,'LABBER','/work',1,4),`+
+			`('ses_sub','ses_lab','Read docs (@general subagent)','/work',1,9),`+
+			`('ses_deep','ses_sub','Read more (@explore subagent)','/work',1,9),`+
+			`('ses_new',NULL,'New session - 2026-10-16T01:02:03.456Z','/work',1,8),`+
+			`('ses_newsub','ses_new','Look (@general subagent)','/work',1,8),`+
+			`('ses_twin_there',NULL,'Twin','/there',1,9),('ses_twin_here',NULL,'Twin','/work',1,2),`+
+			`('ses_long',NULL,?,'/work',1,3);`, strings.Repeat("long", 10)+" title",
+	); err != nil {
+		t.Fatal(err)
+	}
+	focused := true
+	pane := &herdr.TabPane{
+		Pane: "w1:p1", Terminal: "term1", Workspace: "w1", Tab: "w1:t1", Focused: &focused,
+		Revision: 1, State: "idle", Agent: "opencode", Directory: "/work",
+	}
+	panes := func(context.Context, string) ([]herdr.TabPane, error) { return []herdr.TabPane{*pane}, nil }
+	rows, warn := &[]compose.Row{}, &bytes.Buffer{}
+	provider := &herdrTabProvider{
+		scan: func(context.Context) (FleetScan, error) { return FleetScan{Rows: *rows}, nil },
+		inspect: func(_ context.Context, c headless.Chat, _ time.Time) (headless.Status, error) {
+			if !c.Live {
+				return headless.Status{State: headless.StateDead}, nil
+			}
+			return headless.Status{State: "working"}, nil
+		},
+		views: func(_ context.Context, c headless.Chat, _ string) ([]herdr.TabDecoration, error) {
+			view := tabView(*pane, c.SeatID+":"+c.ID)
+			if c.Name == "Ended" {
+				view.State = headless.StateDead
+			}
+			return []herdr.TabDecoration{view}, nil
+		},
+		mode: func() (string, error) { return "emoji", nil }, warn: warn,
+		windows: &openCodeWindows{panes: panes, roots: []string{t.TempDir(), root}, warn: warn},
+		probe: &tabProbe{
+			panes:      panes,
+			foreground: func(context.Context, fleetdb.Seat) (bool, error) { return true, nil },
+		},
+	}
+	return openCodeWindowRig{provider: provider, pane: pane, rows: rows, warn: warn, root: root}
+}
+
+// An OpenCode chat pfm did not start: its tab carries the name of the main
+// session its window shows and the state Herdr detects, through an automatic
+// title, a rename, a switch and its end; a name the user chose is told apart
+// from OpenCode's first title, so it alone replaces a label set in Herdr.
+func TestOpenCodeWindowNamesItsTab(t *testing.T) {
+	long := strings.Repeat("long", 10)
+	type step struct {
+		does, agent, title, status string
+		name, user, state          string
+	}
+	untitled := step{"home screen", "opencode", "OpenCode", "idle", "New OpenCode chat", "", "idle"}
+	lab := step{"OpenCode titles it", "opencode", "OC | LAB", "working", "LAB", "", "working"}
+	for _, tc := range []struct {
+		name  string
+		steps []step
+	}{
+		{"titled, switched, ended, started again", []step{
+			untitled, lab,
+			{"another session", "opencode", "OC | LABBER", "blocked", "LABBER", "LABBER", "blocked"},
+			{"back home", "opencode", "OpenCode", "idle", "New OpenCode chat", "LABBER", "idle"},
+			{"OpenCode clears its title as it exits", "opencode", "", "idle", "New OpenCode chat", "LABBER", "idle"},
+			{"the shell is back", "", "~/work", "unknown", "New OpenCode chat", "LABBER", "dead"},
+			{"still the shell", "", "~/work", "unknown", "New OpenCode chat", "LABBER", "dead"},
+			{"started again", "opencode", "OC | LAB", "done", "LAB", "LAB", "done"},
+			{"another engine takes the pane", "claude", "* LAB", "idle", "", "", ""},
+			{"and leaves", "", "", "unknown", "", "", ""},
+		}},
+		{"a sub-agent's session shows its main one", []step{
+			{"first seen in the sub-agent", "opencode", "OC | Read more (@explore subagent)", "working", "LAB", "", "working"},
+			{"one level up", "opencode", "OC | Read docs (@general subagent)", "working", "LAB", "", "working"},
+			{"an untitled chat's", "opencode", "OC | Look (@general subagent)", "working", "New OpenCode chat", "", "working"},
+		}},
+		{"a cut title is whole", []step{
+			{"past 40", "opencode", "OC | " + long[:37] + "...", "idle", long + " title", "", "idle"},
+		}},
+		{"twins", []step{{"the pane's directory", "opencode", "OC | Twin", "idle", "Twin", "", "idle"}}},
+		{"no session of the store", []step{
+			{"a sub-agent never names a tab", "opencode", "OC | Gone (@general subagent)", "idle", "", "", ""},
+			{"another store's chat", "opencode", "OC | Elsewhere", "idle", "Elsewhere", "", "idle"},
+			lab,
+			{"a plugin's screen", "opencode", "OC | goal", "idle", "LAB", "", "idle"},
+		}},
+		{"nothing said yet", []step{{"booting", "opencode", "", "unknown", "", "", ""}}},
+		{"another engine", []step{{"claude", "claude", "OC | LAB", "idle", "", "", ""}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rig := newOpenCodeWindowRig(t)
+			for at, step := range tc.steps {
+				rig.pane.Agent, rig.pane.Title, rig.pane.State = step.agent, step.title, step.status
+				// The probe alone, no hook and no new revision, sees each step.
+				if changed, err := rig.provider.changed(context.Background(), "endpoint"); err != nil ||
+					changed != (at == 0 || tc.steps[at-1] != step && step.does != "still the shell") {
+					t.Fatalf("%s: changed = %t, %v", step.does, changed, err)
+				}
+				got, err := rig.provider.tabs(context.Background(), "endpoint", at == 0)
+				if err != nil {
+					t.Fatalf("%s: %v", step.does, err)
+				}
+				if step.name == "" {
+					if len(got) != 0 {
+						t.Fatalf("%s: tabs = %+v, want none", step.does, got)
+					}
+					continue
+				}
+				if len(got) != 1 || got[0].Name != step.name || got[0].UserName != step.user || !got[0].UserKnown ||
+					got[0].State != step.state || got[0].Mode != "emoji" || !got[0].SoleNamer ||
+					got[0].Identity != "opencode:term1" || got[0].Tab != "w1:t1" || got[0].AgentStatus != step.status {
+					t.Fatalf("%s: tabs = %+v, want %+v", step.does, got, step)
+				}
+			}
+			if rig.warn.Len() != 0 {
+				t.Fatalf("warnings = %q, want none", rig.warn)
+			}
+		})
+	}
+}
+
+// A rename in OpenCode is the user's, whichever way the store tells it: the
+// shown title changes, or only its part past the cut, read at the refresh.
+func TestOpenCodeWindowFollowsARename(t *testing.T) {
+	rig := newOpenCodeWindowRig(t)
+	ctx := context.Background()
+	db, err := sqlitedb.OpenStore(ctx, index.OpenCodeStorePath(rig.root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	long := strings.Repeat("long", 10)
+	for _, step := range []struct{ stored, shown, user string }{
+		{"LAB", "LAB", ""},
+		{"Mine", "Mine", "Mine"},
+		{long + " one", long[:37] + "...", long + " one"},
+		{long + " two", long[:37] + "...", long + " two"},
+	} {
+		if _, err := db.Exec(`UPDATE session SET title=? WHERE id='ses_lab'`, step.stored); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`DELETE FROM session WHERE id='ses_long'`); err != nil {
+			t.Fatal(err)
+		}
+		rig.pane.Title = "OC | " + step.shown
+		got, err := rig.provider.tabs(ctx, "endpoint", true)
+		if err != nil || len(got) != 1 || got[0].Name != step.stored || got[0].UserName != step.user {
+			t.Fatalf(
+				"stored %q: tabs = %+v, %v; want the name %q, the user's %q",
+				step.stored,
+				got,
+				err,
+				step.stored,
+				step.user,
+			)
+		}
+	}
+}
+
+// A chat pfm started keeps its row's name while its window shows its own
+// session, and follows the window to another one; a pane whose seat is dead
+// and runs OpenCode again is the new window's.
+func TestOpenCodeWindowOfANativeSeat(t *testing.T) {
+	for _, tc := range []struct {
+		does, row, title, want, state string
+		live                          bool
+	}{
+		{"its own session under the seat's name", "Seat name", "OC | LAB", "Seat name", "working", true},
+		{"its sub-agent's session", "Seat name", "OC | Read docs (@general subagent)", "Seat name", "working", true},
+		{"another session", "Seat name", "OC | LABBER", "LABBER", "working", true},
+		{"no title yet", "Seat name", "OpenCode", "Seat name", "working", true},
+		{"a dead seat's pane running OpenCode again", "Ended", "OC | LABBER", "LABBER", "idle", false},
+	} {
+		rig := newOpenCodeWindowRig(t)
+		kind := compose.LiveOpenCode
+		if !tc.live {
+			kind = compose.ResumeOpenCode
+		}
+		*rig.rows = []compose.Row{
+			{
+				Backend: "herdr",
+				SeatID:  "seat1",
+				ID:      "ses_lab",
+				Socket:  "endpoint",
+				PaneID:  "w1:p1",
+				Name:    tc.row,
+				Kind:    kind,
+			},
+		}
+		rig.pane.Title = tc.title
+		for range 2 { // a second, partial read draws the same
+			got, err := rig.provider.tabs(context.Background(), "endpoint", true)
+			if err != nil || len(got) != 1 || got[0].Name != tc.want || got[0].State != tc.state {
+				t.Fatalf("%s: tabs = %+v, %v; want %q %s", tc.does, got, err, tc.want, tc.state)
+			}
+		}
+	}
+}
+
+// OpenCode typed where a chat pfm started just quit is a new window at once,
+// never held back by the fleet read that still names the old chat.
+func TestOpenCodeWindowAfterASeatQuit(t *testing.T) {
+	rig, ctx := newOpenCodeWindowRig(t), context.Background()
+	*rig.rows = []compose.Row{{
+		Backend: "herdr", SeatID: "seat1", ID: "ses_lab", Socket: "endpoint", PaneID: "w1:p1",
+		Name: "Seat name", Kind: compose.LiveOpenCode,
+	}}
+	rig.pane.Title = "OC | LAB"
+	if got, err := rig.provider.tabs(ctx, "endpoint", true); err != nil || len(got) != 1 || got[0].Name != "Seat name" {
+		t.Fatalf("the seat: tabs = %+v, %v", got, err)
+	}
+	*rig.rows = nil
+	for _, step := range []struct{ agent, title, want string }{{"", "", ""}, {"opencode", "OC | LABBER", "LABBER"}} {
+		rig.pane.Agent, rig.pane.Title = step.agent, step.title
+		if changed, err := rig.provider.changed(ctx, "endpoint"); err != nil || !changed {
+			t.Fatalf("agent %q: changed = %t, %v", step.agent, changed, err)
+		}
+		got, err := rig.provider.tabs(ctx, "endpoint", false)
+		if err != nil || len(got) != min(len(step.want), 1) || len(got) == 1 && got[0].Name != step.want {
+			t.Fatalf("agent %q: tabs = %+v, %v; want %q", step.agent, got, err, step.want)
+		}
+	}
+}
+
+func TestProveOpenCodePaneAdmitsOnlyARunningOpenCode(t *testing.T) {
+	unproved, noFleet := errors.New("unproved"), errors.Join(herdr.ErrNotFleetPane, errors.New("no owner"))
+	for _, tc := range []struct {
+		does        string
+		proof, read error
+		runs        bool
+		want        error
+	}{
+		{"a proved chat", nil, nil, false, nil},
+		{"a read that failed", unproved, nil, true, unproved},
+		{"OpenCode typed by hand", noFleet, nil, true, nil},
+		{"a shell", noFleet, nil, false, noFleet},
+		{"an unreadable foreground", noFleet, errors.New("stalled"), true, noFleet},
+	} {
+		got := proveOpenCodePane(context.Background(), tc.proof, "endpoint", "w1:p1",
+			func(_ context.Context, seat fleetdb.Seat) (bool, error) {
+				if seat != (fleetdb.Seat{HerdrSocket: "endpoint", HerdrPane: "w1:p1", Engine: "ox"}) {
+					t.Errorf("%s: asked for %+v", tc.does, seat)
+				}
+				return tc.runs, tc.read
+			})
+		if got != tc.want {
+			t.Errorf("%s: proof = %v, want %v", tc.does, got, tc.want)
+		}
+	}
+}
+
+// A store that cannot be read is named and never costs the tab its name; a
+// pane list that cannot be read fails the read, never empties the tabs.
+func TestOpenCodeWindowReadFailures(t *testing.T) {
+	rig := newOpenCodeWindowRig(t)
+	broken := t.TempDir()
+	testjail.DatabaseFiles(t, broken)
+	if err := os.WriteFile(index.OpenCodeStorePath(broken), []byte("not a database\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rig.provider.windows.roots = []string{broken}
+	rig.pane.Title = "OC | LAB"
+	got, err := rig.provider.tabs(context.Background(), "endpoint", true)
+	if err != nil || len(got) != 1 || got[0].Name != "LAB" {
+		t.Fatalf("unreadable store: tabs = %+v, %v; want LAB", got, err)
+	}
+	if !strings.HasPrefix(rig.warn.String(), "Herdr tab title of OpenCode pane w1:p1: ") {
+		t.Fatalf("unreadable store named %q", rig.warn)
+	}
+	rig.pane.Terminal, rig.pane.Title = "term2", "OC | "+strings.Repeat("long", 10)[:37]+"..."
+	if got, err := rig.provider.tabs(context.Background(), "endpoint", true); err != nil || len(got) != 0 {
+		t.Fatalf("unreadable store, a cut title: tabs = %+v, %v; want none", got, err)
+	}
+	refused := errors.New("refused")
+	rig.provider.windows.panes = func(context.Context, string) ([]herdr.TabPane, error) { return nil, refused }
+	if got, err := rig.provider.tabs(context.Background(), "endpoint", true); !errors.Is(err, refused) || got != nil {
+		t.Fatalf("unreadable panes: tabs = %+v, %v; want the refusal", got, err)
+	}
+}

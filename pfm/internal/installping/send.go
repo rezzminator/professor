@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
@@ -37,7 +38,7 @@ func post(ctx context.Context, options Options, event string) (returnErr error) 
 	if err != nil {
 		return fmt.Errorf("encode the ping: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(Timeout))
 	defer cancel()
 	// Best effort: a failed round trip is the caller's "install ping: not sent" WARN, never an ERROR record.
 	request, err := http.NewRequestWithContext(

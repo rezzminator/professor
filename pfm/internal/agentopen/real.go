@@ -154,8 +154,8 @@ func (commands ExecCommands) View(ctx context.Context, configName, cwd string) e
 
 type RealProcesses struct{ Root string }
 
-func (processes RealProcesses) Processes(ctx context.Context) ([]Process, error) {
-	rows, err := (action.RealProcesses{Root: processes.Root}).Processes(ctx)
+func (processes RealProcesses) Processes(ctx context.Context, matches func(argv []string) bool) ([]Process, error) {
+	rows, err := (action.RealProcesses{Root: processes.Root}).Processes(ctx, matches)
 	if err != nil {
 		return nil, err
 	}

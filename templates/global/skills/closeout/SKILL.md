@@ -53,7 +53,7 @@ On "exit", the report message goes out first, then `mcp__chat-professor__exit` i
 
 ### Example — a promise in the middle of the chat
 
-Turn 4 said "I'll add a test for the empty case later" and no later turn did. Do: write the test, watch it fail against the unfixed code where that still applies, run it green, list it under Done.
+Turn 4 said "I'll add a test for the empty case later" and no later turn did. Do: a foreman writes the test, seen failing against the unfixed code where that still applies; run it green, list it under Done.
 
 ### Example — a green change that is not published
 

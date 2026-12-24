@@ -3,12 +3,17 @@ package chat
 import (
 	"bytes"
 	"context"
+	"io"
 	"maps"
+	"reflect"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
+	fleetscan "github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/place"
+	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
@@ -48,5 +53,46 @@ func TestHerdrPlacesCarriesEveryRecordedSpace(t *testing.T) {
 	}
 	if want := map[string]string{id: "glass"}; !maps.Equal(fleet.Spaces, want) {
 		t.Fatalf("spaces = %v, want %v", fleet.Spaces, want)
+	}
+
+	// An Enter in a Herdr pane reads the same places ahead, from its own look
+	// at the fleet the call above indexed; outside one it reads none.
+	database, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := database.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	look, err := fleetscan.StartLook(ctx, database, &config.Runtime{Paths: values}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer look.Wait()
+	t.Setenv("HERDR_PANE_ID", "")
+	outside, wait := WithLook(ctx, look, &config.Runtime{Paths: values})
+	wait()
+	if outside.Value(placesKey{}) != nil {
+		t.Fatal("outside a Herdr pane the places are read ahead")
+	}
+	t.Setenv("HERDR_PANE_ID", "w1:p1")
+	inside, wait := WithLook(ctx, look, &config.Runtime{Paths: values})
+	defer wait()
+	read, _ := inside.Value(placesKey{}).(func(context.Context) (*place.Fleet, error))
+	ahead, err := read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := func(fleet *place.Fleet) place.Fleet {
+		aged := *fleet
+		for index := range aged.Rows {
+			aged.Rows[index].AgeNS = 0
+		}
+		return aged
+	}
+	if got, want := now(ahead), now(fleet); len(want.Rows) == 0 || !reflect.DeepEqual(got, want) {
+		t.Fatalf("places read ahead = %+v, want %+v", got, want)
 	}
 }

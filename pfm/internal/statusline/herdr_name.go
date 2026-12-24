@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -50,7 +51,7 @@ func convergeHerdrName(ctx context.Context, runtime Runtime, data input) {
 	if cached, err := os.ReadFile(cachePath); err == nil && string(cached) == stamp {
 		return
 	}
-	renameContext, cancel := context.WithTimeout(ctx, herdrConvergeTimeout)
+	renameContext, cancel := context.WithTimeout(ctx, clock.Bound(herdrConvergeTimeout))
 	defer cancel()
 	values := paths.Values{StateDB: runtime.stateDB(), ProcRoot: runtime.ProcRoot}
 	if err := RenameHerdrSeat(renameContext, values, data.SessionID, data.SessionName); err != nil {

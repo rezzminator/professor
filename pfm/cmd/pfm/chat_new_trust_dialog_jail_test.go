@@ -35,7 +35,7 @@ func TestChatNewRefusesAtTheClaudeFolderTrustDialogWithoutAKey(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed")
 	}
-	for _, arrival := range []string{"now", "late"} {
+	for _, arrival := range []string{"now", "late", "repository"} {
 		t.Run(arrival, func(t *testing.T) {
 			jail := newRunJail(t)
 			defer jail.killSockets(t)
@@ -109,7 +109,7 @@ func TestChatNewRefusesAtTheClaudeFolderTrustDialogWithoutAKey(t *testing.T) {
 					code, codeUndelivered, stdout.String(), stderr.String())
 			}
 			if !strings.Contains(stderr.String(), "folder-trust dialog") ||
-				!strings.Contains(stderr.String(), "Yes, I trust this folder") {
+				!strings.Contains(stderr.String(), `choose the "Yes, I trust …" option`) {
 				t.Fatalf("refusal = %q, want it to name the dialog and how to answer it", stderr.String())
 			}
 			if strings.Contains(stderr.String(), "never recorded the prompt") {

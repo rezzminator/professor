@@ -21,6 +21,7 @@ It reads and writes the user's real chat state: a destructive operation on a liv
 - machine config: gitignored `{clone}/pfm.config.json`, seeded from `example.pfm.config.json`; `PFM_CONFIG` overrides · design `docs/design/engines/pfm-home.md`
 - launch registry: every flag, env value and `--settings` key a Claude chat starts with · `internal/claudelaunch/` · design `docs/design/engines/claude-launch.md`
 - cost ledger: every Claude API call's price, `{session_id}.jsonl` joined from the OpenTelemetry log and span a per-chat `pfm internal cost-sink` receives on loopback; the one source of the status line's dollars, `pfm tokens` and callmeter · `internal/costledger/`, `internal/costsink/` · design `docs/design/engines/cost-ledger.md`
+- status-line source daemon: the one process per user that fetches what every chat's status line shares (git state, Codex quota, `statusline.sources` commands); a new shared reading is a `Source` added in `daemonSources`, never a fetch in a render · `internal/statusline/source/`, `internal/statusline/source_daemon.go`
 - workbench: a nested sub-project marked by `.professor/workbench.json`, its own picker group `{project} › {title}`, every launch door running on its prompt · `internal/workbench/` · manual `/pfm:workbench` · design `docs/design/engines/workbench.md`
 - `deps.Registry`: the single place a platform difference is declared; `deps.Resolve` refuses a gated name off-platform even when it is on PATH · `internal/deps/registry.go`
 - config: account identity, emoji, theme and permission posture · `internal/config/`

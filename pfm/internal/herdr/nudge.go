@@ -103,10 +103,14 @@ func (painter *indicatorPainter) runTabs(ctx context.Context) error {
 // again; a cancelled painter restores its tabs before it lets go.
 func (painter *indicatorPainter) blinkTabs(ctx context.Context) (again bool, err error) {
 	blocked, _, err := painter.paint(ctx)
-	if err != nil {
+	switch {
+	case Stalled(err):
+		// Herdr is slow, not gone: the blink below repaints until it answers.
+		painter.stalledSince = painter.clock.Now()
+		painter.infof("%v (Herdr stalled; repainted at the next tick)", err)
+	case err != nil:
 		return false, painter.failed(err)
-	}
-	if !blocked && !painter.hasDone && !painter.hasTabs {
+	case !blocked && !painter.hasDone && !painter.hasTabs:
 		return true, nil
 	}
 	stopped, err := painter.blink(ctx)

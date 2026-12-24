@@ -92,6 +92,10 @@ func (f *prefixFaultTmux) Show(_ context.Context, _, name string) (string, error
 	return string(body), err
 }
 
+func (f *prefixFaultTmux) ShowAll(ctx context.Context, socket string, names []string) (map[string]string, error) {
+	return showEach(ctx, f.Show, socket, names)
+}
+
 func (f *prefixFaultTmux) Apply(_ context.Context, _ string, commands [][]string) error {
 	f.commands += len(commands)
 	if f.remaining >= 0 {

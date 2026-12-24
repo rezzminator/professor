@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -81,7 +82,7 @@ func reportShellRun(args []string, stderr io.Writer, deps herdrDeps) int {
 	if deps.getenv(herdr.EnvMarker) != "1" {
 		return 0
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), herdr.ReportDeadline)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(herdr.ReportDeadline))
 	defer cancel()
 	logRun := func(err error) {
 		logHerdrShell(
@@ -430,9 +431,8 @@ func shellTitleLater(lockDir, pane string, at float64, warn func(error)) (bool, 
 }
 
 // recordShellTitle records the shell clock of the done whose title the pane
-// shows or may show, under the pane's lock, before the title is sent, in one
-// rename, so a write cut short never
-// leaves a record holding no clock.
+// shows or may show, under the pane's lock, before the title is sent, in
+// one rename, so a write cut short never leaves a record holding no clock.
 func recordShellTitle(lockDir, pane string, at float64) error {
 	if at == 0 {
 		return nil

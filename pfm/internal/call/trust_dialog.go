@@ -10,9 +10,9 @@ import (
 )
 
 // refuseTrustDialog turns base into the refusal for a pane held at Claude Code's
-// folder-trust dialog. Its default row is "No, exit" and trusting a folder is
-// the human's decision, so nothing is typed or pressed — not even a force-now
-// Escape.
+// folder-trust dialog. A key there can select "No, exit", and trusting a folder
+// or repository is the human's decision, so nothing is typed or pressed — not
+// even a force-now Escape.
 func refuseTrustDialog(base Result, pane, capture string) (Result, bool) {
 	if !pfmengine.ClaudeTrustDialog(capture) {
 		return base, false
@@ -20,8 +20,9 @@ func refuseTrustDialog(base Result, pane, capture string) (Result, bool) {
 	base.Code = CodeUndelivered
 	base.Message = fmt.Sprintf(
 		"ABORT: %q is held at Claude Code's folder-trust dialog; nothing was typed or pressed "+
-			"(attach it and choose \"Yes, I trust this folder\" yourself)",
+			"(attach it and choose %s yourself)",
 		pane,
+		pfmengine.ClaudeTrustYesOption,
 	)
 	return base, true
 }

@@ -12,6 +12,9 @@
 // herdr_seat_nested.go judges a hook whose engine is not its native seat's: one nested in the seat's engine reports nothing.
 // herdr_settle_process.go is the detached settle process: the mode a hook hands it and its
 // bounded, backing-off retry of a Herdr state the host's load left undelivered.
+// herdr_settle_seat.go carries a native seat's event a slow Herdr kept from its pane to a settle process
+// that proves the seat again, and keeps a stall out of the reporter errors.
+// herdr_seat_gone.go is the tmux door of the herdr-state verbs, telling a chat server that is gone from a failed call.
 // herdr_state_clock.go gives a Herdr reporter its clock and the deadline context its hook runs under.
 // herdr_reload_rule.go keeps Herdr's Claude override carrying pfm's plugin-reload rule on Claude's SessionStart.
 // herdr_watch_scan.go reads a watch's transcript for Claude's interrupt entry, waiting for one not yet created.
@@ -20,6 +23,8 @@
 // into: pfm internal command-intercept clear, started detached.
 // herdr_tmux_seat.go binds and ends a tmux chat's seat on its engine's session start and end.
 // herdr_tmux_exit.go closes the terminals a tmux chat is attached from when its end is a full close.
+// hook_event.go runs every synchronous pfm hook of one Claude event in this one process, each under its own record.
+// hook_event_answer.go folds the answers of one event's hooks into the one Claude Code reads.
 // install_ping.go sends pfm install's install ping and the daily one, printing nothing.
 // pcm_guard_inline.go reads the inline code an interpreter call carries (python -c, node -e,
 // --eval) by the paths it names, for pcm-guard, the literal paths a program's write calls name, and a

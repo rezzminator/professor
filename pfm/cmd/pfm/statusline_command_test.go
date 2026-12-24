@@ -2,23 +2,28 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/statusline"
+	"github.com/rezzminator/professor/pfm/internal/statusline/source"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func statuslineTestRuntime(t *testing.T) commandRuntime {
@@ -117,38 +122,6 @@ func TestUsageHookOnABrokenConfigRunsOnDefaults(t *testing.T) {
 	}
 	if got := string(mustReadFile(t, configPath)); got != "{" {
 		t.Fatalf("broken config %s after mcp chat disable = %q, want %q", configPath, got, "{")
-	}
-}
-
-func TestDetachedRefreshCLIPathWritesCodexCacheInTwinHome(t *testing.T) {
-	jailTest(t)
-	root := t.TempDir()
-	cacheDir := filepath.Join(root, "tmp")
-	t.Setenv("PFM_HOME", root)
-
-	originalCodex := statuslineCodexOptions
-	t.Cleanup(func() {
-		statuslineCodexOptions = originalCodex
-	})
-	statuslineCodexOptions = func() statusline.CodexOptions {
-		return statusline.CodexOptions{
-			Now: func() time.Time { return time.Unix(1_786_838_400, 0) },
-			ReadRateLimits: func(context.Context) ([]byte, error) {
-				return os.ReadFile(
-					filepath.Join("..", "..", "internal", "statusline", "testdata", "gpt-app-server.jsonl"),
-				)
-			},
-		}
-	}
-
-	var stdout, stderr bytes.Buffer
-	if code := runStatuslineWithRuntime([]string{"--refresh-gpt"}, strings.NewReader(""), &stdout, &stderr,
-		statuslineTestRuntime(t), paths.OSEnv{}); code != 0 {
-		t.Fatalf("--refresh-gpt code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	path := filepath.Join(cacheDir, "cc-gpt-usage-"+strconv.Itoa(os.Getuid())+".json")
-	if info, err := os.Stat(path); err != nil || info.Size() == 0 {
-		t.Fatalf("native refresher did not write %s: info=%v err=%v", path, info, err)
 	}
 }
 
@@ -362,13 +335,92 @@ func TestStatuslineFrontStartsTheWorkerThenServesItsLine(t *testing.T) {
 	}
 }
 
+// The one worker of a chat does both its jobs: it renders what the source
+// daemon holds and hands the payload's changed Claude limit reading to callmeter.
+func TestStatuslinePacedWorkerRendersTheSourceAndMetersThePayload(t *testing.T) {
+	jailTest(t)
+	root := t.TempDir()
+	configDir, plugin := filepath.Join(root, ".cc", "1"), filepath.Join(root, "callmeter")
+	repo, dir := filepath.Join(root, "repo"), filepath.Join(root, "tmp", "cc-sl-paced-"+strconv.Itoa(os.Getuid()))
+	input := `{"session_id":"both-jobs","cwd":"` + repo +
+		`","rate_limits":{"five_hour":{"used_percentage":7,"resets_at":100}}}`
+	key := statusline.PacedKey([]byte(input), "", configDir, resolve.WhoamiEnvironment{})
+	for path, body := range map[string]string{
+		filepath.Join(configDir, "settings.json"): `{"enabledPlugins":{"callmeter@market":true}}`,
+		filepath.Join(configDir, "plugins", "installed_plugins.json"): `{"version":2,"plugins":{"callmeter@market":[{"installPath":"` +
+			plugin + `"}]}}`,
+		filepath.Join(repo, ".git", "HEAD"): "ref: refs/heads/on-disk\n",
+		filepath.Join(dir, key+".input"):    input,
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, value := range map[string]string{
+		"PFM_HOME": root, "CLAUDE_CONFIG_DIR": configDir, "COLUMNS": "",
+		"PFM_TMUX_DIR": filepath.Join(root, "tmux"), "PFM_SID_DIR": filepath.Join(root, "sid"),
+		"TMUX": "", "TMUX_PANE": "", "HERDR_SOCKET_PATH": "", "HERDR_PANE_ID": "",
+	} {
+		t.Setenv(name, value)
+	}
+	runner, previousRunner, previousSource := &deps.FakeRunner{}, commandRunner, statuslineSource
+	t.Cleanup(func() { commandRunner, statuslineSource = previousRunner, previousSource })
+	meter := []string{filepath.Join(plugin, "libexec", "callmeter"), "meter"}
+	runner.Script(meter, deps.RunResult{}, nil)
+	commandRunner = runner
+	statuslineSource = func(string, paths.Env, io.Writer) func(string, string) (source.Answer, error) {
+		return func(name, key string) (source.Answer, error) {
+			if name == "git" && key == repo {
+				return source.Answer{Value: json.RawMessage(`{"branch":"from-daemon","staged":0,"modified":0}`)}, nil
+			}
+			return source.Answer{}, nil
+		}
+	}
+	runtime := statuslineTestRuntime(t)
+	fake := clock.NewFake(clock.Wall())
+	testwait.ProcessClock(t, fake)
+	var stdout, stderr bytes.Buffer
+	code := -1
+	testwait.Drive(t, "the worker leaving its quiet chat", fake, func() {
+		code = runStatuslineWithRuntime([]string{"--paced", key}, strings.NewReader(""), &stdout, &stderr, runtime,
+			paths.OSEnv{})
+	})
+	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("worker code=%d stdout=%q stderr=%q; want a silent 0", code, stdout.String(), stderr.String())
+	}
+	body, err := os.ReadFile(filepath.Join(dir, key+".out.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var line struct{ Output, Error string }
+	if err := json.Unmarshal(body, &line); err != nil {
+		t.Fatal(err)
+	}
+	if got := regexp.MustCompile(`🌿 [\w-]+`).FindAllString(line.Output, -1); line.Error != "" ||
+		!slices.Equal(got, []string{"🌿 from-daemon"}) {
+		t.Fatalf("cached line %s: git segments %q; want the daemon's branch once", body, got)
+	}
+	var metered []string
+	for _, call := range runner.Calls() {
+		if slices.Equal(call.Argv, meter) {
+			metered = append(metered, string(call.Opts.Stdin))
+		}
+	}
+	if !slices.Equal(metered, []string{input}) {
+		t.Fatalf("callmeter got %q; want the payload once", metered)
+	}
+}
+
 func TestStatuslinePacedWorkerFlagIsExclusiveAndRefusesABadKey(t *testing.T) {
 	jailTest(t)
 	t.Setenv("PFM_HOME", t.TempDir())
 	var stdout, stderr bytes.Buffer
-	if code := runStatuslineWithRuntime([]string{"--paced", "0123", "--refresh-gpt"}, strings.NewReader(""),
+	if code := runStatuslineWithRuntime([]string{"--paced", "0123", "--agents", "x.jsonl"}, strings.NewReader(""),
 		&stdout, &stderr, statuslineTestRuntime(t), paths.OSEnv{}); code != 2 {
-		t.Fatalf("--paced with --refresh-gpt code=%d stderr=%q; want usage 2", code, stderr.String())
+		t.Fatalf("--paced with --agents code=%d stderr=%q; want usage 2", code, stderr.String())
 	}
 	stderr.Reset()
 	if code := runStatuslineWithRuntime([]string{"--paced", "../escape"}, strings.NewReader(""),
@@ -454,11 +506,6 @@ func TestStatuslineAgentsPrintsOneJSONLineOrFails(t *testing.T) {
 		})
 	}
 	var stdout, stderr bytes.Buffer
-	if code := runStatuslineWithRuntime([]string{"--agents", "x.jsonl", "--refresh-gpt"}, strings.NewReader(""),
-		&stdout, &stderr, statuslineTestRuntime(t), paths.OSEnv{}); code != 2 || stdout.Len() != 0 {
-		t.Fatalf("--agents with --refresh-gpt code=%d stdout=%q; want usage 2", code, stdout.String())
-	}
-	stdout.Reset()
 	if code := runStatuslineWithRuntime([]string{"a1"}, strings.NewReader(""),
 		&stdout, &stderr, statuslineTestRuntime(t), paths.OSEnv{}); code != 2 || stdout.Len() != 0 {
 		t.Fatalf("an agent id without --agents code=%d stdout=%q; want usage 2", code, stdout.String())
@@ -475,14 +522,14 @@ func TestStatuslineWarningsReachTheActivityLog(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, ".cc", "1"))
 	t.Setenv("PFM_TMUX_DIR", filepath.Join(root, "tmux"))
 	t.Setenv("PFM_SID_DIR", filepath.Join(root, "sid"))
-	stateDir := filepath.Join(root, "auto-effort")
+	stateDir := filepath.Join(root, "thinking-harder")
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(stateDir, "state.sess-w.json"), []byte("not json\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AUTO_EFFORT_STATE_FILE", filepath.Join(stateDir, "state.json"))
+	t.Setenv("THINKING_HARDER_STATE_FILE", filepath.Join(stateDir, "state.json"))
 	// No worker in this test: the front renders inline, through the runtime the
 	// detached worker renders with, whose stderr nobody reads.
 	original := statuslinePacedSpawn
@@ -515,7 +562,7 @@ func TestStatuslineWarningsReachTheActivityLog(t *testing.T) {
 	if got, want := fmt.Sprintf(
 		"%q",
 		causes,
-	), "[\"pfm statusline: paced render (rendering inline): spawn paced worker {hash}: no worker in this test\" \"statusline: auto-effort state {root}/auto-effort/state.sess-w.json (effort shows ERR): parse \\\"not json\\\": invalid character 'o' in literal null (expecting 'u')\"]"; got != want {
+	), "[\"pfm statusline: paced render (rendering inline): spawn paced worker {hash}: no worker in this test\" \"statusline: thinking-harder state {root}/thinking-harder/state.sess-w.json (effort shows ERR): parse \\\"not json\\\": invalid character 'o' in literal null (expecting 'u')\"]"; got != want {
 		t.Fatalf("statusline.warn causes = %q, want %q", got, want)
 	}
 }

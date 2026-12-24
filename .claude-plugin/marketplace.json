@@ -49,12 +49,25 @@
       "name": "auto-effort",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/rezzminator/auto-effort.git",
+        "url": "https://github.com/rezzminator/thinking-harder.git",
         "path": "./plugins/auto-effort",
         "ref": "main"
       },
+      "description": "Renamed thinking-harder: this entry only moves an install of auto-effort to thinking-harder@professor at the next session start, then removes itself.",
+      "homepage": "https://github.com/rezzminator/thinking-harder",
+      "license": "MIT",
+      "keywords": ["claude-code", "effort", "professor"]
+    },
+    {
+      "name": "thinking-harder",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/rezzminator/thinking-harder.git",
+        "path": "./plugins/thinking-harder",
+        "ref": "main"
+      },
       "description": "Tune reasoning levels — automatic main-chat tuning; set_effort, effort_up, effort_down and effort_auto choices; /effort pins; [effort: low|medium|high|xhigh|max] sub-agent launches with bounded failure escalation.",
-      "homepage": "https://github.com/rezzminator/auto-effort",
+      "homepage": "https://github.com/rezzminator/thinking-harder",
       "license": "MIT",
       "keywords": ["claude-code", "claude-code-plugin", "effort", "reasoning-effort", "thinking", "function-hooks", "claude-mods", "token-cost", "prompt-cache", "professor"]
     },
@@ -85,6 +98,19 @@
       "keywords": ["claude-code", "claude-code-plugin", "quote", "reply", "function-hooks", "professor"]
     },
     {
+      "name": "fix-your-prompt-files",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/rezzminator/fix-your-prompt-files.git",
+        "path": "./plugins/fix-your-prompt-files",
+        "ref": "main"
+      },
+      "description": "See at once when two of Claude Code's loaded prompt files order opposite things: a notice above the prompt shows both orders, the one Claude followed and why, with a fix for each side that one press writes and one press undoes; a badly worded prompt gets better words on one quiet line.",
+      "homepage": "https://github.com/rezzminator/fix-your-prompt-files",
+      "license": "MIT",
+      "keywords": ["claude-code", "claude-code-plugin", "prompts", "claude-md", "conflicts", "function-hooks", "professor"]
+    },
+    {
       "name": "flights",
       "source": {
         "source": "git-subdir",
@@ -92,7 +118,7 @@
         "path": "./plugins/flights",
         "ref": "main"
       },
-      "description": "Claude Code plugin for the flights agents that build and land work — two foremen, a lander with its three reviewers, a speccer, a tracer that answers questions from code, a read-only diff reviewer, /flights:spec and /flights:doctor — and a codebase map, ponytail's symbol map ported: one line per source folder naming its exported functions, classes and types, within 2,000 characters, given to the main chat and the flights builder agents at their start, cached per commit",
+      "description": "Claude Code plugin for the flights agents that build and land work — two foremen, a lander, a speccer, a tracer that answers questions from code, a read-only diff reviewer, /flights:spec and /flights:doctor — and a codebase map, ponytail's symbol map ported: one line per source folder naming its exported functions, classes and types, within 2,000 characters, given to the main chat at its start and, in Codex, to the flights builder roles, cached per commit",
       "homepage": "https://github.com/rezzminator/flights",
       "license": "MIT",
       "keywords": ["claude-code", "codebase-map", "subagents", "context-engineering", "hooks", "professor"]

@@ -1,10 +1,10 @@
 package digest
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pyvalue"
 )
 
@@ -100,8 +100,8 @@ var options = map[string]*optionSpec{
 }
 
 var (
-	negativeNumber = regexp.MustCompile(`^-\d+$|^-\d*\.\d+$`)
-	resultsMode    = regexp.MustCompile(`^(?:brief|none|full|tail:\d+)$`)
+	negativeNumber = lazyregexp.MustCompile(`^-\d+$|^-\d*\.\d+$`)
+	resultsMode    = lazyregexp.MustCompile(`^(?:brief|none|full|tail:\d+)$`)
 )
 
 // isOptionArg reports an argument read as an option, as argparse reads one: a

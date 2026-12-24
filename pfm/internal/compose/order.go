@@ -50,7 +50,7 @@ func withNewRows(output Output) Output {
 	if output.includeNewOpenCode {
 		rows = append(rows, Row{
 			Kind:    NewOpenCode,
-			Name:    "New OpenCode chat",
+			Name:    NewOpenCodeName,
 			Project: project,
 			CWD:     directory,
 			Account: output.primaryOpenCode,
@@ -60,6 +60,9 @@ func withNewRows(output Output) Output {
 	output.Rows = rows
 	return output
 }
+
+// NewOpenCodeName names an OpenCode chat that has no title yet.
+const NewOpenCodeName = "New OpenCode chat"
 
 func newTarget(output Output) (string, string) {
 	project := ""

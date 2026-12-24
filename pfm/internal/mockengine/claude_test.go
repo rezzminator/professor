@@ -497,14 +497,6 @@ func TestClaudeMCPWithoutAToolKeepsItsNamedRefusal(t *testing.T) {
 	}
 }
 
-// quietCommands is a closed CommandRunner: a statusline render in this test
-// never shells out to git.
-type quietCommands struct{}
-
-func (quietCommands) Output(context.Context, string, ...string) ([]byte, error) {
-	return nil, os.ErrNotExist
-}
-
 func TestParseClaudeArgsRemoteControlName(t *testing.T) {
 	for _, row := range []struct {
 		name           string

@@ -21,7 +21,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/themesync"
-	"github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
 const (
@@ -153,17 +152,6 @@ func listTmuxPanesForHerdr(ctx context.Context, socket string) ([]gather.ProbePa
 	return gather.ProbePanes(ctx, "", socket)
 }
 
-func runTmuxForHerdr(ctx context.Context, socket string, args ...string) (string, error) {
-	var stderr strings.Builder
-	command := tmux.Exec(ctx, "", socket, args...)
-	command.Stderr = &stderr
-	output, err := command.Output()
-	if err != nil {
-		return "", fmt.Errorf("tmux %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
-	}
-	return string(output), nil
-}
-
 // herdrClient (a tmux client attached from a Herdr pane: the pane its chat reports
 // to while that client stays attached) and herdrStored are the reporter's names
 // for the stored state pfm chat ls reads too (herdr.Client, herdr.Stored).
@@ -251,11 +239,10 @@ type herdrReporter struct {
 	// seq orders EVENTS: the start time of this process. sent orders the
 	// REQUESTS to Herdr: each is taken under the session lock, so Herdr sees
 	// them in the order they were made.
-	seq  uint64
-	sent uint64
-	// fired is when Claude fired a hook's main-turn event (firedSeq), the
-	// clock main_seq orders by; zero is seq.
-	fired uint64
+	seq   uint64
+	sent  uint64
+	fired uint64 // Claude's main-turn event time (firedSeq), main_seq's clock; zero is seq
+	herdrSeatDelivery
 	// session is the chat session once known: the name its error log carries.
 	session string
 	// tmuxPane is the engine's tmux pane (tmuxOrigin, or a Codex session's
@@ -426,7 +413,7 @@ func (reporter *herdrReporter) runTmux(ctx context.Context, payload herdrPayload
 	}
 	session, panePID, err := reporter.tmuxSession(ctx)
 	if err != nil {
-		return errors.Join(reporter.tmuxReadFailure(err), reporter.settleUnprovedLater(ctx, payload))
+		return errors.Join(err, reporter.settleUnprovedLater(ctx, payload))
 	}
 	reporter.session = session
 	if reporter.firedByEngine() {

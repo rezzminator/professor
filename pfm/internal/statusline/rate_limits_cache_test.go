@@ -434,7 +434,7 @@ func TestARedrawOfAnUnchangedPayloadKeepsItsConfirmationTime(t *testing.T) {
 // one is named in the warning.
 func TestSiblingSnapshotReadingsSurviveAnUnreadableSibling(t *testing.T) {
 	runtime := fableRuntime(t.TempDir(), 2, quotaNow)
-	weeklyCache(t, runtime, quotaCodexCache, time.Minute)
+	weeklyCache(&runtime, quotaCodexCache, time.Minute)
 	var warn bytes.Buffer
 	runtime.Warn = &warn
 	if err := os.MkdirAll(runtime.RateLimitDir, 0o700); err != nil {

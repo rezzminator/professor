@@ -1,18 +1,18 @@
 ---
 name: design:test-suite
-description: Designs every test tier — its validity law, and the live tier as one tree of owner steps; `/design:test-suite <project|subsystem>`, "design our test suite", "refactor the e2e suite", before building any test harness. Returns a design document; edits no code. Source-tree layout → /design:codebase.
+description: Designs every test tier — its validity law, the live tier as one tree of owner steps, the project's testing rules; `/design:test-suite <project|subsystem>`, "design our test suite", "refactor the e2e suite", before building any test harness. Returns a design document and the rules, placed or waiting; edits no code. Source-tree layout → /design:codebase.
 argument-hint: <project|subsystem>
 ---
 
 # Integration Suite
 
-Each rule's reasoning lives in the design record, read from disk:
+Each rule's reasoning, and the harness contract of step 6, live in the design record, read from disk:
 
 ```bash
 DESIGN="$(cd "$(dirname "$(readlink -f "$HOME/.claude/commands/design/test-suite.md")")/../../../../docs/design/integration-suite" && pwd)"
 ```
 
-Run it first; when it fails, or `$DESIGN` lacks `journey-tree.md`, `laws.md`, `validity.md` or `field-lessons.md`, stop and report `DESIGN-UNREACHABLE <the directory the cd tried>`. `<file> § <heading>` names a section of a file in `$DESIGN`; one ending a line holds that line's reasoning: read it before a judgement the line leaves open. This command governs where a design section differs; `journey-tree.md § What it replaced` lists the sections it supersedes. Before step 1, read `$DESIGN/journey-tree.md` whole.
+Run it first; when it fails, or `$DESIGN` lacks `journey-tree.md`, `laws.md`, `validity.md`, `field-lessons.md` or `test-rules.md`, stop and report `DESIGN-UNREACHABLE <the directory the cd tried>`. `<file> § <heading>` names a section of a file in `$DESIGN`; one ending a line holds that line's reasoning: read it before a judgement the line leaves open. This command governs where a design section differs; `journey-tree.md § What it replaced` lists the sections it supersedes. Before step 1, read `$DESIGN/journey-tree.md` whole.
 
 ## Inputs
 
@@ -20,7 +20,7 @@ Run it first; when it fails, or `$DESIGN` lacks `journey-tree.md`, `laws.md`, `v
 - live tree: the entry registries (router, command tree, job registry, tool list; a library's exported interface), build configuration, settings schema and existing tests, read from code, never docs or memory.
 - fix history: the version-control log and issue tracker, source of the escapes.
 - orientation file: the project's test tiers, isolation rules and what a test run may never touch; each absent one is an Open ruling.
-- owner: the step 9 rulings.
+- owner: the step 10 rulings.
 
 ## Terms
 
@@ -44,7 +44,7 @@ Names are kebab-case domain words, one string on every surface (file stem, node 
 
 ### Where each tier gates
 
-- Gates: when each tier runs is an owner ruling (step 9). The live tree runs on every OS the Tiers section lists, paid or credentialed dependencies through their recorded mocks or fakes, all real in the release run. No run below release holds a credential or calls a paid or live dependency; each denies outbound network where the platform allows. `laws.md § Law 1` `field-lessons.md § What the owner removed`
+- Gates: when each tier runs is an owner ruling (step 10). The live tree runs on every OS the Tiers section lists, paid or credentialed dependencies through their recorded mocks or fakes, all real in the release run. No run below release holds a credential or calls a paid or live dependency; each denies outbound network where the platform allows. `laws.md § Law 1` `field-lessons.md § What the owner removed`
 - CI machine: the unit and hermetic blocking commands also run natively on the runner's image, on the shipped runtime, parallelism sized to the runner; gate and harness scripts target the strictest shell, core utilities and inherited signal state, self-tested on a lost creation race and an ignored signal; each CI job prints its CPUs and memory under a hung-only time bound; one command runs one OS's tree on CI over uncommitted work. `field-lessons.md § The CI machine`
 - Mocks: one scripted mock per external dependency family, speaking its real protocol both ways (replies; events and callbacks into the product) from a scenario file, shapes and event order recorded from the real dependency at release, re-recorded when a defect traces to one it lacked; an unscripted request fails the test by name. Every internal fake, in the fakes directory, passes the real implementation's contract cases (event order included), run against both. A did-not-happen assertion counts only beside proof the double can make it happen. No test swaps a product module in place for an inline stand-in. `laws.md § Law 2` `field-lessons.md § Fakes and mocks in practice`
 - Tier spend: a tier holds only what the one below cannot observe: hermetic, a process boundary, real I/O, a boot path or the assembled artifact; live, the owner's path reaching a decision. A step never re-proves a decision a unit test pins; another literal input is a table-driven unit case. `laws.md § Law 3`
@@ -99,7 +99,7 @@ Names are kebab-case domain words, one string on every surface (file stem, node 
 
 ## Refused shapes
 
-Each shape is a rule in the project's linter, or one small script where the linter cannot express it, with one planted violation, run by the blocking command; violations already in the tree sit in a shrink-only baseline anchored on signatures (the enclosing symbol plus the normalised statement), never a line number. What each searches for: `validity.md § The refused shapes`
+Each shape is a rule in the project's linter, or one small script where the linter cannot express it, with one planted violation, run by the blocking command; violations already in the tree sit in a shrink-only baseline anchored on signatures (the enclosing symbol plus the normalised statement), never a line number. A finding's message says what to write instead and names the rule governing it (§ Rules). What each searches for: `validity.md § The refused shapes`
 
 | Shape | Law | Scope |
 | --- | --- | --- |
@@ -119,6 +119,16 @@ Each shape is a rule in the project's linter, or one small script where the lint
 | Machine in a fixture | Fixtures | fixture directories |
 | Internal entry, forced or script click, load by address as action | Entries | step files |
 
+## Rules
+
+A rule gives the agent writing a test this project's own answer at the file it is writing. `test-rules.md § Why three carriers`
+
+- Which: one per concern where a writer who knows how to test still goes wrong here, because the project has its own answer: its door, its fake, its command, its owner's decision. Each names its evidence: an escape, a refused shape's violation count, a decision of this run. No evidence, no rule; a small project may get one, or `none — <reason>`. A rule never restates what already reaches the writer: the always-on testing rule, the testing manual, another rule.
+- Kinds: waits, reach of a tier, live steps, surface contract, protected measurement, OS doors, hand runs; an open list, never a quota. When each is placed, on which files, and what it holds: `test-rules.md § Kinds`
+- Shape: it opens on the moment of the mistake. One list, in this order: the right call, copyable; one `✗ <what the writer was about to type> → ✓ <what to write>` item per mistake; limits and exemptions; last, the guard's command and the lines review alone holds. Reasons and long mechanism go to the testing manual or the design document. `test-rules.md § A filled rule`
+- Guard: a refused shape or a § Checks row wherever a check can hold the law.
+- Placement: `/law:rules` § Placing a rule from a design. The pointer line of a rule on test files goes in the testing manual's Where a test lives section; of a rule on product files, in the orientation file.
+
 ## Layout
 
 The live tier's files, named for the stack in the design; nothing else is written for it:
@@ -135,7 +145,7 @@ machine/       the machine definition; the script that builds and boots it, runs
 
 ## Procedure
 
-Steps 1–3 run together, then 4–9 in order.
+Steps 1–3 run together, then 4–10 in order.
 
 ### 1. Read the product
 
@@ -189,19 +199,13 @@ install
 
 ### 6. Harness
 
-Read `journey-tree.md § The harness`. Write it in the product's own test language; this contract holds in any.
-
-- Runner: the language's own test runner walks the tree: a node is a named subtest, a together node's children parallel subtests; its name filter runs one path with its ancestors and nothing beside, its parallelism flag is the concurrency knob, its machine-readable output the record; no scheduler or ledger of its own.
-- Tree: `do(name, step, children…)` and `together(name, step, children…)`; a step is `step(ctx, state) → state`, state passed by value, so a child gets its parent's output and a branch never a sibling's. The walker validates the tree before running (name shape, duplicate siblings); on a failed step it starts none of its children and prints `BLOCKED <n> steps under <path>: <names>`; at the end it prints the timeline (path, PASS, FAIL or BLOCKED, start offset, seconds) and `PASS <a> · FAIL <b> · BLOCKED <c>`, writes the timeline file, and prints Speed's numbers and any warning line, its exit status unchanged.
-- Context: `terminal(name)`, open for the node's subtree; `read(argv…)`, a command run as the owner to read state; `wait(what, condition)`, the one wait function every terminal and browser wait goes through; `unique(label)`; `expect(pattern)`, declaring an error the step causes; `artifact(name, bytes)`; `cleanup(fn)`, run when the subtree ends, failed or not, after its evidence is read. The suite fills an after-step hook with the log gate and the evidence; the harness knows nothing of the product.
-- Terminal: a kernel pseudo-terminal running the owner's login shell as session leader at a fixed size, read through a screen emulator also answering the terminal's queries (device attributes, cursor reports); `type`, `press(keys…)`, `screen()`, `waitFor(text)`, `waitGone(text)`, `waitScreen(what, condition)`, `resize`. Its environment is a fresh login's, from an allowlist, so no test variable or multiplexer ancestry reaches it; its last raw output is kept; closing hangs up, kills its process group and waits for it to exit. A browser entry: one real browser page per node, same contract.
-- Self-tests in the normal gate, each property once with its exact value: serial order; a child gets its parent's state, a branch not its sibling's; together children overlap, proven by a latch both must reach, never a sleep; a join starts after every branch; a failed step blocks exactly its descendants, the count line exact; a bad name and a duplicate sibling refused; the terminal against a plain shell (typed text, keys, the screen after cursor movement and a clear, a resize the child sees, a close leaving no child, a failed wait's message carrying the screen); the Speed warning at the target and one step either side, exit zero each time.
+Read `journey-tree.md § The harness`: the contract, binding as § Laws does. Adapt it to the product's own test language and write every item of it into the design's Harness section: runner, tree, context, terminal or browser, evidence, machine, and each self-test with its exact value.
 
 ### 7. Activity log
 
 Read `laws.md § Law 17`. With no runtime (a library, a UI component suite), section 8 reads `none — <reason>`.
 
-Design the log per Activity log: one JSON-lines stream per environment root, one record shape and one destination for a product of several processes; the record `ts level msg op pid version`, the ids in play, `dur_ms`, `err`, the injected run id and node path. Wrap the seams of step 2, never the call sites. Name the level per environment, the redaction test, the rotation and the log gate's reader (a filter by time window, level, run and node).
+The logger itself (module, record, levels, redaction and its test, rotation) comes from the project's `/design:observability` design; with none, run `/design:observability design logging <target>` first, its build a step before the suite's. Hold it to Activity log and design what the tests add: one JSON-lines stream per environment root, one destination for a product of several processes; the injected run id and node path on every record; the seams of step 2 wrapped, never the call sites; the level per environment; the log gate's reader (a filter by time window, level, run and node).
 
 ### 8. Speed
 
@@ -209,13 +213,19 @@ Read `journey-tree.md § Speed`.
 
 Set the targets per Speed, a branch's through the run filter. The per-change policy: while working, the affected unit and hermetic tests and the touched branch through the run filter. Price nothing on paper: a trunk over the tree's target re-cuts the tree before another branch is written.
 
-### 9. Owner review
+### 9. Rules
+
+Read `test-rules.md` whole and load `/law:rules`.
+
+Count each refused shape's violations in the test tree; with the escapes of step 1 and this run's decisions they are the evidence. Write each rule § Rules admits into `rules/` beside `design.md`. After step 10, place each rule whose right call exists; one whose door, fake or script is still to be built waits for that build step, one resting on an open ruling for that ruling.
+
+### 10. Owner review
 
 The owner rules: when each tier runs; a real dependency versus a mock or fake, per tier; the machine's setup against the owner's own; the OSes the tree runs on; the trunk and which escapes go first; the speed targets; the logging framework; the LLM and setting running the LLM-driven steps at release; the size ceiling. Present each research finding and draft decision in one plain line; each ruling moves from Open rulings into the section it changes. With no owner present, every item stays under Open rulings, recommendation first, and the document is marked `DRAFT — unruled`.
 
 ## Output and build order
 
-Write the design document to the path the request names, else `<the project's design-doc directory, else docs/design>/<target>-integration-suite/design.md`, and state the path in the reply. Edit no product code and no test. Each section is a `## <n>. <name>` heading:
+Write the design document to the path the request names, else `<the project's design-doc directory, else docs/design>/<target>-integration-suite/design.md`, its rules in `rules/` beside it, and state the path in the reply. Edit no product code and no test: a placed rule and its pointer line are the run's only edits to the project. Each section is a `## <n>. <name>` heading:
 
 1. Tiers: per tier what it asserts, what it fakes, when it runs as the owner ruled, its exact blocking command and boot; the OSes the tree runs on; the settings paths triggering the double run; when the scheduled leg runs
 2. The product read: entries, the escapes by area and entry, the existing tests kept and retiring
@@ -226,9 +236,10 @@ Write the design document to the path the request names, else `<the project's de
 7. Harness: the contract adapted to the stack, the layout, the self-tests
 8. Activity log
 9. Speed: the targets, the per-change policy
-10. Build order: below
-11. Not covered: every step and surface left out, with what it needs or its external reference
-12. Open rulings
+10. Rules: per rule its file, scope, evidence, guard, pointer line and state (placed at a path, or waiting for a build step or a ruling)
+11. Build order: below
+12. Not covered: every step and surface left out, with what it needs or its external reference
+13. Open rulings
 
 A section with nothing to design has `none — <reason>` as its whole body; a tier with no tests is its Tiers line `<tier>: none — <reason>`.
 
@@ -241,6 +252,8 @@ Build order, by risk and dependency; on a live tier each phase ends on a run the
 5. The trunk, green end to end on every listed OS, its wall time measured, then watched red three times: a break in two of its paths and the revert of a real past fix, each failing exactly the expected step with a readable screen, only its descendants blocked, the other branches passing.
 6. The fork: the remaining branches, several builders at once, each owning one branch (its step files and its own tree-file lines; the shared state and reads files changed only by adding). A step's builder lands the assertions for the escapes it walks past. A branch joins when green alone three times through the run filter, every step watched red; the whole tree is done when green twice, its timeline showing the branches overlapping.
 7. The tree wired into CI on every listed OS, run when the owner ruled; the old suite retired in that change (Retirement).
+
+Each waiting rule lands in the phase that builds the last thing it names: hand runs in 1; waits, reach of a tier and OS doors in 2; live steps in 4; a surface contract in 5 or 6, with the steps citing its clauses; a protected measurement with the script that writes it.
 
 With no live tier, steps 4–7 drop, and done is one green run of the blocking commands on the change.
 
@@ -256,6 +269,8 @@ The refused-shape rules plus these rows, run by the blocking command in the proj
 | `size` | a test, step or harness file above the size ceiling beyond its baseline | the ceiling not declared |
 | `env-twice` | the unit tier's results differ between the base and the perturbed configuration | no scheduled-leg result readable |
 
+Before the reply the run itself runs `rule` and `globs` (`/law:rules` § Placing a rule from a design) over the rules of section 10, their lines in the reply.
+
 ## Where enforcement ends
 
 Read `integration-suite.md § The threat model`.
@@ -264,7 +279,7 @@ The checks stop accident, laziness and the pull toward green, not forgery. Every
 
 ## Hand-off
 
-The design is reviewed before anything is built: a trunk off the owner's commonest day, a chain that should fork, a branch reading what it does not own, a step acting through an internal entry, an escape with no step, a check whose broken state would read as PASS. The project's testing manual carries the per-change duty under its Suite duties section (a feature lands with its watched-red step or test; an escape's fix with its assertion per Breadth) and the refused shapes under What not to test; a rule only this command holds is not in force.
+The design is reviewed before anything is built: a trunk off the owner's commonest day, a chain that should fork, a branch reading what it does not own, a step acting through an internal entry, an escape with no step, a check whose broken state would read as PASS. The project's testing manual carries the per-change duty under its Suite duties section (a feature lands with its watched-red step or test; an escape's fix with its assertion per Breadth), the refused shapes under What not to test and each rule's pointer line under Where a test lives; a law only the design document holds is not in force. Whether a rule works is read later from history: `test-rules.md § Reading the effect`
 
 In a project installed from this blueprint, a flights foreman builds the suite in Build order, one per branch on the fork; the flights lander runs the blocking commands, the touched branch while it fixes and the whole tree in its full gate, and does the reviewer's reading. Elsewhere the owner assigns the build, the runs and the review.
 

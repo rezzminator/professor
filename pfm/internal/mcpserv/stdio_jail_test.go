@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/stale"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -216,6 +218,17 @@ func TestStdioHandoverMovesALiveChatOntoTheInstalledBuild(t *testing.T) {
 	if parentErr != nil || imageErr != nil || wantErr != nil || parent != first.PID || running != want {
 		t.Fatalf("server child %d: parent %d (%v), image %+v (%v); want parent %d running the installed %s %+v (%v)",
 			child, parent, parentErr, running, imageErr, first.PID, installed, want, wantErr)
+	}
+	// The replaced server has no daemon: doctor and an install's sweep still read it as moved, not left behind.
+	scan, err := stale.Find(proc, installed, gather.ProbeProcess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obsolete, compatible, err := stale.ClassifyCompatibleProxies(proc, "", jail.home, gather.ProbeProcess, scan.Stale)
+	isFirst := func(process stale.Process) bool { return process.PID == first.PID }
+	if err != nil || slices.ContainsFunc(obsolete, isFirst) || !slices.ContainsFunc(compatible, isFirst) {
+		t.Fatalf("handed-over server %d: obsolete %+v, compatible %+v (%v), want it compatible; server stderr %s",
+			first.PID, obsolete, compatible, err, report+".stderr")
 	}
 	awaitHandoverSignal(t, report, release)
 	var exit int

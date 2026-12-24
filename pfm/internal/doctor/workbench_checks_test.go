@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -142,7 +143,7 @@ func TestWorkbenchDoctorWalkError(t *testing.T) {
 	if err := os.MkdirAll(deep, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, walkErrors := workbench.Discover([]string{root})
+	_, walkErrors := workbench.Discover(context.Background(), []string{root})
 	if len(walkErrors) != 1 {
 		t.Fatalf("walk errors=%v", walkErrors)
 	}

@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -263,7 +264,7 @@ func TestWorkbenchNestedManagedRootJoinsRepositoryFamily(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(professorDir, "scribe.md"), []byte("You are scribe."), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	benches, walkErrors := workbench.Discover([]string{root})
+	benches, walkErrors := workbench.Discover(context.Background(), []string{root})
 	if len(walkErrors) != 0 || len(benches) != 1 {
 		t.Fatalf("Discover = %#v, walk errors %v", benches, walkErrors)
 	}
@@ -358,7 +359,7 @@ func TestWorkbenchTwoClonesKeepOneGroupPerBench(t *testing.T) {
 			),
 		)
 	}
-	benches, walkErrors := workbench.Discover(roots)
+	benches, walkErrors := workbench.Discover(context.Background(), roots)
 	if len(walkErrors) != 0 || len(benches) != 2 {
 		t.Fatalf("Discover = %#v, walk errors %v", benches, walkErrors)
 	}

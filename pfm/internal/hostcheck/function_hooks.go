@@ -21,10 +21,11 @@ const (
 
 // functionHookModules reads, per account, the GrowthBook rollout flag Claude
 // Code caches in {configDir}/.claude.json and gates every plugin hook module
-// on. A cached false, or an unset flag while a function-hook plugin is
-// installed, means those plugins list as enabled and never run: a gateway
-// host never refreshes the cache, and the launch's function-hooks variable
-// does not override it. A read that fails is a row, never a clean answer.
+// on. A cached false means function-hook plugins list as enabled and never
+// run: a gateway host never refreshes the cache, and the launch's
+// function-hooks variable does not override it. An unset flag, or no state
+// file, loads them (seen on Claude Code 2.1.335 and 2.1.354). A read that
+// fails is a row, never a clean answer.
 func functionHookModules(env Env) ([]Row, error) {
 	var rows []Row
 	for _, dir := range accountConfigDirs(env) {
@@ -53,59 +54,38 @@ func accountHookModules(rows *[]Row, dir string) {
 		*rows = append(*rows, unreadable(checkFunctionHookModules, path, err))
 		return
 	}
-	stateExists := err == nil
-	var flag json.RawMessage
-	if stateExists {
-		var state struct {
-			Features map[string]json.RawMessage `json:"cachedGrowthBookFeatures"`
-		}
-		if err := json.Unmarshal(raw, &state); err != nil {
-			*rows = append(*rows, unparsable(checkFunctionHookModules, path, err,
-				"whether Claude Code loads function-hook plugin modules in this account is unknown"))
-			return
-		}
-		flag = state.Features[hookModulesFlagKey]
+	if err != nil {
+		return
 	}
-	if string(flag) == "true" {
+	var state struct {
+		Features map[string]json.RawMessage `json:"cachedGrowthBookFeatures"`
+	}
+	if err := json.Unmarshal(raw, &state); err != nil {
+		*rows = append(*rows, unparsable(checkFunctionHookModules, path, err,
+			"whether Claude Code loads function-hook plugin modules in this account is unknown"))
+		return
+	}
+	flag := state.Features[hookModulesFlagKey]
+	if string(flag) != "false" {
 		return
 	}
 	plugins, ok := modulePlugins(rows, dir)
 	if !ok {
 		return
 	}
-	fix := fmt.Sprintf(
+	installed := ""
+	if len(plugins) != 0 {
+		installed = " (installed: " + strings.Join(plugins, ", ") + ")"
+	}
+	*rows = append(*rows, Row{Warn, checkFunctionHookModules, path, fmt.Sprintf(
+		"%s.%s is false: Claude Code loads no function-hook plugin module in this account%s; "+
+			"a gateway host never refreshes this GrowthBook cache, and %s=1 does not override a cached false",
+		growthBookCacheKey, hookModulesFlagKey, installed, claudelaunch.FunctionHooksEnv,
+	), fmt.Sprintf(
 		"with no Claude chat running in this account (pfm chat ls), set %s.%s to true in %s, then start a new chat; "+
 			"a later GrowthBook fetch that serves false undoes it",
 		growthBookCacheKey, hookModulesFlagKey, path,
-	)
-	override := claudelaunch.FunctionHooksEnv + "=1 does not override"
-	switch {
-	case len(flag) != 0:
-		installed := ""
-		if len(plugins) != 0 {
-			installed = " (installed: " + strings.Join(plugins, ", ") + ")"
-		}
-		*rows = append(*rows, Row{Warn, checkFunctionHookModules, path, fmt.Sprintf(
-			"%s.%s is %s: Claude Code loads no function-hook plugin module in this account%s; "+
-				"a gateway host never refreshes this GrowthBook cache, and %s a cached false",
-			growthBookCacheKey, hookModulesFlagKey, flag, installed, override,
-		), fix})
-	case len(plugins) == 0:
-	case !stateExists:
-		*rows = append(*rows, Row{Warn, checkFunctionHookModules, path, fmt.Sprintf(
-			"%s does not exist, so %s.%s is unset while function-hook plugins %s are installed: "+
-				"Claude Code loads none of their modules until a GrowthBook fetch sets it, "+
-				"which never succeeds behind a gateway, and %s an unset flag",
-			path, growthBookCacheKey, hookModulesFlagKey, strings.Join(plugins, ", "), override,
-		), "start one chat in this account so Claude Code writes " + path + ", then " + fix})
-	default:
-		*rows = append(*rows, Row{Warn, checkFunctionHookModules, path, fmt.Sprintf(
-			"%s.%s is unset while function-hook plugins %s are installed: "+
-				"Claude Code loads none of their modules until a GrowthBook fetch sets it, "+
-				"which never succeeds behind a gateway, and %s an unset flag",
-			growthBookCacheKey, hookModulesFlagKey, strings.Join(plugins, ", "), override,
-		), fix})
-	}
+	)})
 }
 
 // modulePlugins names, sorted, every plugin dir's installed_plugins.json

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -24,6 +25,7 @@ func openActivityLog(args []string, runtime commandRuntime, stderr io.Writer) fu
 		Components: machine.Components,
 		KeepFiles:  machine.KeepFiles,
 		MaxMB:      machine.MaxMB,
+		LeaveRoll:  len(args) > 1 && args[0] == internalCommand && args[1] == claudelaunch.HookEventCommand,
 		Stderr:     stderr,
 	})
 	return finish

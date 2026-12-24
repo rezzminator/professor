@@ -149,6 +149,13 @@ func nativePaneRead(request nativeRequest, text string) map[string]any {
 func nativeEngine(t *testing.T, target Target) *Engine {
 	t.Helper()
 	engine := newTestEngine(t, "cc-1-2-3", &fakeTmux{capture: "conversation\n❯ ", submitOnEnter: true})
+	// Herdr builds each exchange's socket deadline from the caller's context
+	// deadline read as wall time, and a waiter's bound reports this clock's: the
+	// clock starts one hung-only limit ahead of the wall, so a slow host never
+	// ends an exchange the logical bound still allows.
+	stepping := newSteppingClock()
+	stepping.at = stepping.at.Add(testwait.HungLimit)
+	engine.options.Clock = stepping
 	engine.names = nativeNames{target: target}
 	if target.Backend == "herdr" {
 		seedNativeOwner(t, target)

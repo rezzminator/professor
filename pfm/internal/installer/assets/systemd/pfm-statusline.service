@@ -1,0 +1,16 @@
+[Unit]
+Description=Fetch pfm's status-line sources once for every chat (pfm internal statusline-source)
+
+[Service]
+Type=simple
+# The one search path every pfm unit shares (paths.ServicePath): systemd's bare
+# default PATH cannot see ~/.local/bin, where a source's command may live.
+Environment=PATH=__PFM_SERVICE_PATH__
+Environment=PFM_INSTALL_MARK=__PFM_INSTALL_MARK__
+ExecStart=%h/.local/bin/pfm internal statusline-source
+# Every status line depends on this daemon, so it comes back from any exit.
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

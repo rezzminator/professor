@@ -26,11 +26,11 @@ func TestPluginRenameMigration(t *testing.T) {
 		changes             []string
 	}{
 		{
-			name: "bare name, object entry, both env maps",
-			file: `{"version":2,"claude":{"plugins":["auto-effort",{"id":"forward-compaction@professor","source":"o/r"}],` +
+			name: "bare name, object entry, every env map",
+			file: `{"version":2,"envs":{"FORWARD_COMPACTION_CEILING":"2","TEAM":"y"},"claude":{"plugins":["god-speed",{"id":"forward-compaction@professor","source":"o/r"}],` +
 				`"env":{"FORWARD_COMPACTION_DEBUG":"1","OTHER":"x"},"settings":{"cleanupPeriodDays":5,"env":{"FORWARD_COMPACTION_MAIN_FORK":"1"}}}}`,
-			want: map[string]any{"version": 2.0, "claude": map[string]any{
-				"plugins":  []any{"auto-effort", map[string]any{"id": "handoff-compaction@professor", "source": "o/r"}},
+			want: map[string]any{"version": 2.0, "envs": map[string]any{"HANDOFF_COMPACTION_CEILING": "2", "TEAM": "y"}, "claude": map[string]any{
+				"plugins":  []any{"god-speed", map[string]any{"id": "handoff-compaction@professor", "source": "o/r"}},
 				"env":      map[string]any{"HANDOFF_COMPACTION_DEBUG": "1", "OTHER": "x"},
 				"settings": map[string]any{"cleanupPeriodDays": 5.0, "env": map[string]any{"HANDOFF_COMPACTION_MAIN_FORK": "1"}},
 			}},
@@ -38,6 +38,7 @@ func TestPluginRenameMigration(t *testing.T) {
 				"claude.plugins: forward-compaction@professor → handoff-compaction@professor",
 				"claude.env: FORWARD_COMPACTION_DEBUG → HANDOFF_COMPACTION_DEBUG",
 				"claude.settings.env: FORWARD_COMPACTION_MAIN_FORK → HANDOFF_COMPACTION_MAIN_FORK",
+				"envs: FORWARD_COMPACTION_CEILING → HANDOFF_COMPACTION_CEILING",
 			},
 		},
 		{

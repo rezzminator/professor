@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/pricing"
@@ -31,7 +32,7 @@ func priceFailureLabel(embeddedErr error) string {
 // could not be read or written, an unusable state file, an invalid override.
 // Offline and current are no warning. It returns the number of warnings.
 func printPrices(stdout io.Writer, runtime config.Runtime, dependencies Dependencies) int {
-	ctx, cancel := context.WithTimeout(context.Background(), priceRefreshTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(priceRefreshTimeout))
 	defer cancel()
 	prices, result, err := modelcost.Refresh(ctx, modelcost.Options{
 		Home:       runtime.Paths.Home,

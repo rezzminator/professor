@@ -8,7 +8,7 @@ import (
 )
 
 func TestDefaultCandidatesListEveryEligibleChatAndCountsStayHonest(t *testing.T) {
-	database := openTestStore(t)
+	database := openTestStore(t, WithRowCache())
 	defer func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close database: %v", err)
@@ -102,19 +102,20 @@ func TestDefaultCandidatesListEveryEligibleChatAndCountsStayHonest(t *testing.T)
 	// Newest first: cc-grown (auto-unkilled) above cc-34…cc-00, cx-19…cx-00,
 	// more than any old cap held; cc-killed and cx-killed stay out, bg-* and
 	// empty-* are suppressed.
-	transcripts, rollouts, counts, err := database.DefaultCandidates(ctx)
+	view, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotTranscripts := make([]string, 0, len(transcripts))
-	for _, transcript := range transcripts {
+	counts := view.Hidden.Counts(LiveClaims{})
+	gotTranscripts := make([]string, 0, len(view.Transcripts))
+	for _, transcript := range view.Transcripts {
 		gotTranscripts = append(gotTranscripts, transcript.UUID)
 	}
 	if want := append([]string{"cc-grown"}, descendingIDs("cc", 34, 0)...); !reflect.DeepEqual(gotTranscripts, want) {
 		t.Errorf("transcripts =\n%v\nwant\n%v", gotTranscripts, want)
 	}
-	gotRollouts := make([]string, 0, len(rollouts))
-	for _, rollout := range rollouts {
+	gotRollouts := make([]string, 0, len(view.Rollouts))
+	for _, rollout := range view.Rollouts {
 		gotRollouts = append(gotRollouts, rollout.ID)
 	}
 	if want := descendingIDs("cx", 19, 0); !reflect.DeepEqual(gotRollouts, want) {
@@ -163,10 +164,7 @@ func TestDefaultCandidatesListEveryEligibleChatAndCountsStayHonest(t *testing.T)
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			counts, err := database.DefaultCounts(ctx, test.claims)
-			if err != nil {
-				t.Fatal(err)
-			}
+			counts := view.Hidden.Counts(test.claims)
 			if counts != test.wantCounts {
 				t.Errorf("cached counts = %+v, want %+v", counts, test.wantCounts)
 			}
@@ -190,7 +188,7 @@ func descendingIDs(prefix string, from, to int) []string {
 // the root nor the newest file, so a fix that only special-cases those two
 // would still miss it.
 func TestDefaultRolloutsKilledOnAnyLineageMember(t *testing.T) {
-	database := openTestStore(t)
+	database := openTestStore(t, WithRowCache())
 	defer func() {
 		if err := database.Close(); err != nil {
 			t.Errorf("close database: %v", err)
@@ -203,12 +201,13 @@ func TestDefaultRolloutsKilledOnAnyLineageMember(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, rollouts, counts, err := database.DefaultCandidates(ctx)
+	view, err := database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rollouts) != 1 || rollouts[0].LineageRoot != "root" {
-		t.Fatalf("unkilled lineage = %#v, want exactly the root-lineage row", rollouts)
+	counts := view.Hidden.Counts(LiveClaims{})
+	if len(view.Rollouts) != 1 || view.Rollouts[0].LineageRoot != "root" {
+		t.Fatalf("unkilled lineage = %#v, want exactly the root-lineage row", view.Rollouts)
 	}
 	if counts.Killed != 0 {
 		t.Fatalf("counts before kill = %+v, want zero killed", counts)
@@ -217,14 +216,15 @@ func TestDefaultRolloutsKilledOnAnyLineageMember(t *testing.T) {
 	if err := database.Kill(ctx, Killed{ID: "child-old", Engine: "cx"}); err != nil {
 		t.Fatal(err)
 	}
-	_, rollouts, counts, err = database.DefaultCandidates(ctx)
+	view, err = database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rollouts) != 0 {
+	counts = view.Hidden.Counts(LiveClaims{})
+	if len(view.Rollouts) != 0 {
 		t.Fatalf(
 			"a kill on a non-root, non-newest member left the lineage listed: %#v",
-			rollouts,
+			view.Rollouts,
 		)
 	}
 	if counts.Killed != 1 {
@@ -234,11 +234,11 @@ func TestDefaultRolloutsKilledOnAnyLineageMember(t *testing.T) {
 	if _, err := database.Unkill(ctx, "child-old"); err != nil {
 		t.Fatal(err)
 	}
-	_, rollouts, _, err = database.DefaultCandidates(ctx)
+	view, err = database.DefaultCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rollouts) != 1 || rollouts[0].LineageRoot != "root" {
-		t.Fatalf("unkill did not bring the lineage back: %#v", rollouts)
+	if len(view.Rollouts) != 1 || view.Rollouts[0].LineageRoot != "root" {
+		t.Fatalf("unkill did not bring the lineage back: %#v", view.Rollouts)
 	}
 }

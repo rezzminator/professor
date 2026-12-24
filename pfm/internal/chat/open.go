@@ -379,6 +379,15 @@ func openDetachedRow(
 	return result, nil
 }
 
+// beforeDispatchKey holds what an open finishes before its dispatch.
+type beforeDispatchKey struct{}
+
+// BeforeDispatch is ctx whose open runs finish once the chat is open, before
+// the dispatch that on a terminal execs and never returns.
+func BeforeDispatch(ctx context.Context, finish func()) context.Context {
+	return context.WithValue(ctx, beforeDispatchKey{}, finish)
+}
+
 // OpenRow builds and dispatches the action for one composed row.
 func OpenRow(
 	ctx context.Context,
@@ -461,6 +470,9 @@ func openRowReplacing(
 	markSchedulesSeen(ctx, effective.Paths, &row, stderr)
 	if line != "" {
 		retireOtherHerdrViews(ctx, row, effective, stderr)
+		if finish, held := ctx.Value(beforeDispatchKey{}).(func()); held {
+			finish()
+		}
 		if err := action.Dispatch(stdout, line); err != nil {
 			fmt.Fprintf(stderr, "pfm chat open: execute action: %v\n", err)
 			return spawn.FailureCode(err)

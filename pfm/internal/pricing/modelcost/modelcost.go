@@ -11,12 +11,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
@@ -76,7 +76,7 @@ type Fetcher struct {
 // NewFetcher returns a Fetcher; a nil client uses a 45-second HTTP timeout.
 func NewFetcher(client *http.Client, ticker clock.Clock) *Fetcher {
 	if client == nil {
-		client = obs.WrapClient(&http.Client{Timeout: 45 * time.Second})
+		client = obs.WrapClient(&http.Client{Timeout: clock.Bound(45 * time.Second)})
 	}
 	if ticker == nil {
 		ticker = clock.Real
@@ -87,7 +87,7 @@ func NewFetcher(client *http.Client, ticker clock.Clock) *Fetcher {
 // Fetch retrieves and parses both official pricing pages, Claude first; any
 // fetch or parse failure is an error, never a partial catalog.
 func (s *Fetcher) Fetch(ctx context.Context) ([]Catalog, error) {
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, clock.Bound(90*time.Second))
 	defer cancel()
 	catalogs := make([]Catalog, 0, 2)
 	for _, provider := range []struct{ name, url string }{{providerAnthropic, claudeURL}, {providerOpenAI, openAIURL}} {
@@ -161,17 +161,17 @@ func (s *Fetcher) fetchSource(ctx context.Context, sourceURL string) (Source, er
 const claudePriceTable = "model pricing"
 
 var (
-	linkPattern       = regexp.MustCompile(`\[([^]]+)\]\([^)]*\)`)
-	tagPattern        = regexp.MustCompile(`<[^>]*>`)
-	claudeNamePattern = regexp.MustCompile(`(?i)claude\s+[a-z]+(?:\s+\d+(?:\.\d+)?)?`)
+	linkPattern       = lazyregexp.MustCompile(`\[([^]]+)\]\([^)]*\)`)
+	tagPattern        = lazyregexp.MustCompile(`<[^>]*>`)
+	claudeNamePattern = lazyregexp.MustCompile(`(?i)claude\s+[a-z]+(?:\s+\d+(?:\.\d+)?)?`)
 	// previewPattern is the word that makes a label a preview ("Claude Mythos
 	// Preview", "Claude Sonnet 4.5 Preview"): wherever a version sits in it, it
 	// names no model the catalog serves.
-	previewPattern = regexp.MustCompile(`(?i)\bpreview\b`)
+	previewPattern = lazyregexp.MustCompile(`(?i)\bpreview\b`)
 	// groupPattern is a whole label of generation ranges ("Claude 4.6 and
 	// earlier models"), preview names and the catch-all "All other models",
 	// joined by "and" or commas: it names no model.
-	groupPattern = regexp.MustCompile(`(?i)^(?:` + groupPart + `)(?:\s*,?\s+(?:and\s+)?(?:` + groupPart + `))*$`)
+	groupPattern = lazyregexp.MustCompile(`(?i)^(?:` + groupPart + `)(?:\s*,?\s+(?:and\s+)?(?:` + groupPart + `))*$`)
 )
 
 // groupPart is one part of a group label: a generation range, a preview name

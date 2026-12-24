@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"reflect"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -49,6 +48,9 @@ type TabDecoration struct {
 	// own label record for the tab names its Identity and the tab still shows
 	// the label pfm rendered.
 	Retained bool
+	// SoleNamer marks a chat no other writer names (an OpenCode window pfm did
+	// not start): its tab follows Name under TabStatusOff too.
+	SoleNamer bool
 }
 
 // TabProvider enumerates the chats on one Herdr endpoint; a read not fresh may reuse what its TabProbe saw unchanged.
@@ -124,97 +126,6 @@ func DecoratedTabLabel(base, state, mode string, frame int, glyphs TabGlyphs) st
 		base = strings.TrimRight(string(runes[:limit]), " ")
 	}
 	return marker + " " + base
-}
-
-// TabPane is the producer's PaneInfo projection used for ownership checks.
-// Focused is a pointer so a missing mandatory field is not a false observation.
-type TabPane struct {
-	Pane      string          `json:"pane_id"`
-	Terminal  string          `json:"terminal_id"`
-	Workspace string          `json:"workspace_id"`
-	Tab       string          `json:"tab_id"`
-	Focused   *bool           `json:"focused"`
-	Revision  uint64          `json:"revision"`
-	Session   json.RawMessage `json:"agent_session"`
-	State     string          `json:"agent_status"`
-}
-
-func (pane TabPane) valid() bool {
-	return pane.Pane != "" && pane.Terminal != "" && pane.Workspace != "" && pane.Tab != "" && pane.Focused != nil
-}
-
-// IncompleteTabPanesError names the panes pane.list listed without a full
-// identity. ReadTabPanes returns it beside every complete pane: a caller may
-// paint those, but must not read a skipped pane as gone.
-type IncompleteTabPanesError struct {
-	Skipped []string
-}
-
-func (e *IncompleteTabPanesError) Error() string {
-	quoted := make([]string, len(e.Skipped))
-	for index, pane := range e.Skipped {
-		quoted[index] = strconv.Quote(pane)
-	}
-	return "tab panes: incomplete PaneInfo for " + strings.Join(quoted, ", ")
-}
-
-// ReadTabPanes reads pane.list (ListPanes) and validates its identity fields
-// at data entry. An incomplete pane is skipped and named in an
-// IncompleteTabPanesError returned with the complete ones.
-func ReadTabPanes(ctx context.Context, socket string) ([]TabPane, error) {
-	listed, err := ListPanes(ctx, socket)
-	if err != nil {
-		return nil, fmt.Errorf("list tab panes: %w", err)
-	}
-	panes := make([]TabPane, 0, len(listed))
-	var skipped []string
-	for index := range listed {
-		pane := &listed[index]
-		tab := TabPane{
-			Pane: pane.PaneID, Terminal: pane.TerminalID, Workspace: pane.WorkspaceID, Tab: pane.TabID,
-			Focused: pane.Focused, Revision: pane.Revision, Session: pane.AgentSession, State: pane.AgentStatus,
-		}
-		if !tab.valid() {
-			skipped = append(skipped, tab.Pane)
-			continue
-		}
-		panes = append(panes, tab)
-	}
-	if len(skipped) > 0 {
-		return panes, &IncompleteTabPanesError{Skipped: skipped}
-	}
-	return panes, nil
-}
-
-func readTabPane(
-	ctx context.Context,
-	socket, pane string,
-	call func(context.Context, string, ...[]byte) ([]json.RawMessage, error),
-) (TabPane, error) {
-	line, err := json.Marshal(
-		request{ID: "pfm-tab-pane", Method: "pane.get", Params: map[string]string{"pane_id": pane}},
-	)
-	if err != nil {
-		return TabPane{}, fmt.Errorf("encode tab pane: %w", err)
-	}
-	bodies, err := call(ctx, socket, line)
-	if err != nil {
-		return TabPane{}, err
-	}
-	if len(bodies) != 1 {
-		return TabPane{}, fmt.Errorf("pane.get returned %d results", len(bodies))
-	}
-	var result struct {
-		Type string  `json:"type"`
-		Pane TabPane `json:"pane"`
-	}
-	if err := json.Unmarshal(bodies[0], &result); err != nil {
-		return TabPane{}, fmt.Errorf("decode tab pane: %w", err)
-	}
-	if result.Type != paneInfoType || !result.Pane.valid() {
-		return TabPane{}, fmt.Errorf("incomplete pane.get: %s", bodies[0])
-	}
-	return result.Pane, nil
 }
 
 func sameTabObservation(pane TabPane, d TabDecoration) bool {
@@ -298,7 +209,7 @@ func reconcileTab(
 				record.Rendered,
 			)
 		}
-		if d.Mode == TabStatusOff {
+		if !d.named() {
 			if record.Identity != d.Identity || !record.owns(tab.Label) {
 				return nil
 			}
@@ -336,7 +247,7 @@ func reconcileTab(
 				record.Base, record.Seen = d.Name, d.Name
 			}
 		}
-		if d.Mode != TabStatusOff && d.UserKnown {
+		if d.named() && d.UserKnown {
 			// Only a row read from its source is followed: the first one seen
 			// is the baseline a later user rename is told by, never a rename
 			// itself; a known row with no user name keeps the last one seen.
@@ -437,7 +348,7 @@ func (painter *indicatorPainter) restoreTabs(ctx context.Context) error {
 			continue
 		}
 		d.AgentStatus = pane.State
-		d.Mode = TabStatusOff
+		d.Mode, d.SoleNamer = TabStatusOff, false
 		if _, _, err := reconcileTab(ctx, painter.socket, painter.lockDir, d, 0, painter.call); err != nil &&
 			!errors.Is(err, errTabLabelForeign) {
 			failures = append(failures, err)

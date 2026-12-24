@@ -744,6 +744,8 @@ func (h *e2eHarness) assertUninstalled(home string) {
 			".config/systemd/user/pfm-schedule.service",
 			".config/systemd/user/pfm-schedule.timer",
 			".config/systemd/user/timers.target.wants/pfm-schedule.timer",
+			".config/systemd/user/pfm-statusline.service",
+			".config/systemd/user/default.target.wants/pfm-statusline.service",
 		} {
 			if _, err := os.Lstat(filepath.Join(home, relative)); !os.IsNotExist(err) {
 				h.t.Fatalf("uninstall failed; differing paths: %s; status: %v", relative, err)
@@ -832,7 +834,13 @@ func addSnapshotFile(path, home string, snapshot surfaceSnapshot) error {
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256([]byte(normalizeHome(string(body), home)))
+	text := string(body)
+	if key == e2eStatuslineRecord {
+		if text, err = normalizeStatuslineRecord(text, home); err != nil {
+			return err
+		}
+	}
+	sum := sha256.Sum256([]byte(normalizeHome(text, home)))
 	snapshot[key] = "file:" + hex.EncodeToString(sum[:])
 	return nil
 }

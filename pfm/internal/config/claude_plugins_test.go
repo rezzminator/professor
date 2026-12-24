@@ -26,7 +26,7 @@ func TestClaudePluginsKey(t *testing.T) {
 			want: []ClaudePlugin{
 				{ID: "cache-live-control"},
 				{ID: "handoff-compaction"},
-				{ID: "auto-effort"},
+				{ID: "thinking-harder"},
 				{ID: "god-speed"},
 				{ID: "engine-sync"},
 				{ID: "flights"},
@@ -132,18 +132,18 @@ func TestClaudePluginsKey(t *testing.T) {
 			source: SourceFile,
 		},
 		{
-			name: "a full id of a listed bare name's professor id", content: `{"version":2,"claude":{"plugins":["auto-effort","auto-effort@professor"]}}`,
-			err: `claude.plugins[1] auto-effort@professor is the id of claude.plugins[0] auto-effort, which ensures it: list the plugin once`,
+			name: "a full id of a listed bare name's professor id", content: `{"version":2,"claude":{"plugins":["thinking-harder","thinking-harder@professor"]}}`,
+			err: `claude.plugins[1] thinking-harder@professor is the id of claude.plugins[0] thinking-harder, which ensures it: list the plugin once`,
 		},
 		{
-			name: "a bare name of a listed professor id", content: `{"version":2,"claude":{"plugins":["auto-effort@professor","c","auto-effort"]}}`,
-			err: `claude.plugins[2] auto-effort is a bare name of claude.plugins[0] auto-effort@professor, which it ensures: list the plugin once`,
+			name: "a bare name of a listed professor id", content: `{"version":2,"claude":{"plugins":["thinking-harder@professor","c","thinking-harder"]}}`,
+			err: `claude.plugins[2] thinking-harder is a bare name of claude.plugins[0] thinking-harder@professor, which it ensures: list the plugin once`,
 		},
 		{
 			name:        "a bare name beside the same plugin of another marketplace",
-			content:     `{"version":2,"claude":{"plugins":["auto-effort","auto-effort@some-market"]}}`,
-			want:        []ClaudePlugin{{ID: "auto-effort"}, {ID: "auto-effort@some-market"}},
-			wantMarshal: []any{"auto-effort", "auto-effort@some-market"},
+			content:     `{"version":2,"claude":{"plugins":["thinking-harder","thinking-harder@some-market"]}}`,
+			want:        []ClaudePlugin{{ID: "thinking-harder"}, {ID: "thinking-harder@some-market"}},
+			wantMarshal: []any{"thinking-harder", "thinking-harder@some-market"},
 			source:      SourceFile,
 		},
 		{

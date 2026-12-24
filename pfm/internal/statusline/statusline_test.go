@@ -107,7 +107,6 @@ func TestClaudeAccountFourDoesNotRenderCodexUsage(t *testing.T) {
 		AccountDirs:   map[string]int{configDir: 4},
 		AccountEmojis: map[int]string{4: "🍀"},
 		Env:           map[string]string{},
-		Command:       quietRunner{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +125,7 @@ func TestStatuslineRendersFableRateAndSymbol(t *testing.T) {
   "model":{"display_name":"Fable"},
   "rate_limits":{"limits":[{"kind":"weekly_scoped","percent":22.6,"resets_at":"2030-01-07T08:00:00Z","scope":{"model":{"display_name":" fAbLe "}},"is_active":true}]}
 }`), Runtime{
-		Home: t.TempDir(), Columns: 120, UID: 1000, Command: quietRunner{},
+		Home: t.TempDir(), Columns: 120, UID: 1000,
 		Now: func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {
@@ -152,7 +151,7 @@ func TestStatuslineQuotaSnapshotCarriesAccountConfigIdentity(t *testing.T) {
 		CacheDir: filepath.Join(root, "cache"), RateLimitDir: rateDir,
 		SIDDir: filepath.Join(root, "sid"), TmuxDir: filepath.Join(root, "tmux"),
 		ProcRoot: filepath.Join(root, "proc"), Columns: 120, UID: 1000,
-		AccountDirs: map[string]int{configDir: 2}, Env: map[string]string{}, Command: quietRunner{},
+		AccountDirs: map[string]int{configDir: 2}, Env: map[string]string{},
 	}
 	if _, account := accountBadge(runtime); account != 2 {
 		t.Fatalf("accountBadge(config 2)=%d, want 2", account)
@@ -194,7 +193,7 @@ func TestStatuslineDropsUnknownTopLevelWindows(t *testing.T) {
     "plan_type":"fixture"
   }
 }`), Runtime{
-		Home: t.TempDir(), Columns: 120, UID: 1000, Command: quietRunner{},
+		Home: t.TempDir(), Columns: 120, UID: 1000,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -206,16 +205,6 @@ func TestStatuslineDropsUnknownTopLevelWindows(t *testing.T) {
 ` {
 		t.Fatalf("unknown top-level key rendered as a window: %q", plain)
 	}
-}
-
-type quietRunner struct{}
-
-func (quietRunner) Output(
-	context.Context,
-	string,
-	...string,
-) ([]byte, error) {
-	return nil, nil
 }
 
 func TestStatuslineCapturedInputGoldens(t *testing.T) {
@@ -248,13 +237,9 @@ func TestStatuslineCapturedInputGoldens(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			quota := ""
 			if sample.account == 4 {
-				writeGoldenCache(
-					t,
-					filepath.Join(cacheDir, "cc-gpt-usage-1000.json"),
-					`{"primary":{"usedPercent":31.6,"windowDurationMins":300,"resetsAt":1786845600},"secondary":{"usedPercent":70.5,"windowDurationMins":10080,"resetsAt":1787443200},"planType":"plus"}`,
-					now,
-				)
+				quota = `{"primary":{"usedPercent":31.6,"windowDurationMins":300,"resetsAt":1786845600},"secondary":{"usedPercent":70.5,"windowDurationMins":10080,"resetsAt":1787443200},"planType":"plus"}`
 			}
 			raw, err := os.ReadFile(filepath.Join("testdata", "render-"+sample.fixture+".json"))
 			if err != nil {
@@ -270,6 +255,13 @@ func TestStatuslineCapturedInputGoldens(t *testing.T) {
 				"__TRANSCRIPT__",
 				writeGoldenTranscript(t, root, now.Add(-12*time.Minute), sample.engine),
 			))
+			// An existing directory that is no checkout: no git segment.
+			for _, name := range []string{"sample", "proxy"} {
+				if err := os.MkdirAll(filepath.Join(root, "work", name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			raw = []byte(strings.ReplaceAll(string(raw), `"/work/`, `"`+root+`/work/`))
 			if sample.engine == "claude" {
 				cacheLaunch(t, root, "11111111-1111-4111-8111-111111111111", true)
 			}
@@ -290,8 +282,8 @@ func TestStatuslineCapturedInputGoldens(t *testing.T) {
 				UID:          1000,
 				Engine:       engineID,
 				Env:          sample.env,
-				Command:      quietRunner{},
 				Prices:       testPrices(t),
+				Source:       codexHeld(now, quota, 5*time.Minute),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -324,17 +316,6 @@ func writeGoldenTranscript(t *testing.T, root string, turn time.Time, engine str
 		t.Fatal(err)
 	}
 	return path
-}
-
-func writeGoldenCache(t *testing.T, path, body string, now time.Time) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	stamp := now.Add(-5 * time.Minute)
-	if err := os.Chtimes(path, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestRenderCarriesNativeIdentityMetricsAndSky(t *testing.T) {
@@ -375,7 +356,6 @@ func TestRenderCarriesNativeIdentityMetricsAndSky(t *testing.T) {
 		Columns:      120,
 		UID:          1000,
 		Env:          map[string]string{"PFM_TEST_PROBE_SOCKETS": "1"},
-		Command:      quietRunner{},
 	}
 	got, err := Render(context.Background(), input, runtime)
 	if err != nil {
@@ -452,7 +432,6 @@ func renderPostCompactEstimate(t *testing.T, model string, replayed ...string) {
 		Columns:  120,
 		UID:      1000,
 		Env:      map[string]string{"XDG_CACHE_HOME": xdgCache},
-		Command:  quietRunner{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -492,7 +471,6 @@ func TestRenderMarksCompactBoundaryEstimateWithoutPostTokens(t *testing.T) {
 }`), Runtime{
 		Home: root, CacheDir: filepath.Join(root, "cache"), TmuxDir: filepath.Join(root, "tmux"),
 		ProcRoot: filepath.Join(root, "proc"), Columns: 120, UID: 1000, Env: map[string]string{},
-		Command: quietRunner{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -529,7 +507,7 @@ func TestRenderUsesMeasuredTranscriptAndCachesFloorWithPromptCount(t *testing.T)
 }`), Runtime{
 		Home: root, CacheDir: filepath.Join(root, "cache"), TmuxDir: filepath.Join(root, "tmux"),
 		ProcRoot: filepath.Join(root, "proc"), Columns: 120, UID: 1000, Env: map[string]string{},
-		Command: quietRunner{}, Prices: testPrices(t),
+		Prices: testPrices(t),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -588,7 +566,7 @@ func TestCodexSegmentDoesNotOverwriteTranscriptGauge(t *testing.T) {
 }`), Runtime{
 		Home: root, CacheDir: filepath.Join(root, "cache"), TmuxDir: filepath.Join(root, "tmux"),
 		ProcRoot: filepath.Join(root, "proc"), Columns: 120, UID: 1000, Engine: pfmengine.Codex,
-		Env: map[string]string{"ANTHROPIC_MODEL": "gpt-5.6-sol"}, Command: quietRunner{},
+		Env: map[string]string{"ANTHROPIC_MODEL": "gpt-5.6-sol"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -650,7 +628,7 @@ func TestFleetSnapshotCountsOnlySocketsPresentInProcOnLinux(t *testing.T) {
 	got, err := Render(context.Background(), []byte(`{"model":{"display_name":"Claude"}}`), Runtime{
 		Home: root, ConfigDir: filepath.Join(root, ".cc", "1"), CacheDir: filepath.Join(root, "cache"),
 		TmuxDir: tmuxDir, ProcRoot: filepath.Join(root, "proc"), UID: 1000,
-		Env: map[string]string{"PFM_TEST_PROBE_SOCKETS": "1"}, Command: quietRunner{},
+		Env: map[string]string{"PFM_TEST_PROBE_SOCKETS": "1"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -726,7 +704,6 @@ func TestCacheWindowSaysSoWhenTheTranscriptCannotBeRead(t *testing.T) {
 				Columns:  columns,
 				UID:      1000,
 				Env:      map[string]string{},
-				Command:  quietRunner{},
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -755,7 +732,7 @@ func TestStatuslineQuotaSnapshotCarriesTheScopedFableWindow(t *testing.T) {
 		CacheDir: filepath.Join(root, "cache"), RateLimitDir: rateDir,
 		SIDDir: filepath.Join(root, "sid"), TmuxDir: filepath.Join(root, "tmux"),
 		ProcRoot: filepath.Join(root, "proc"), Columns: 120, UID: 1000,
-		AccountDirs: map[string]int{configDir: 2}, Env: map[string]string{}, Command: quietRunner{},
+		AccountDirs: map[string]int{configDir: 2}, Env: map[string]string{},
 	}
 	input := []byte(fmt.Sprintf(`{
   "model":{"display_name":"Fable 5.1"},
@@ -807,7 +784,7 @@ func TestStatuslineQuotaSnapshotRecordsAZeroFiveHourReadingAndEveryWindow(t *tes
 		CacheDir: filepath.Join(root, "cache"), RateLimitDir: rateDir,
 		SIDDir: filepath.Join(root, "sid"), TmuxDir: filepath.Join(root, "tmux"),
 		ProcRoot: filepath.Join(root, "proc"), Columns: 120, UID: 1000,
-		AccountDirs: map[string]int{configDir: 2}, Env: map[string]string{}, Command: quietRunner{},
+		AccountDirs: map[string]int{configDir: 2}, Env: map[string]string{},
 	}
 	input := []byte(fmt.Sprintf(`{
   "model":{"display_name":"Opus 4"},

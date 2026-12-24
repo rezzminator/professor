@@ -1,5 +1,6 @@
 # pfm test timing budgets. Both suites are checked at budget x tolerance.
-# Above the effective limit WARN through x fail_factor; beyond it FAIL.
+# Above the effective limit WARN, past x fail_factor too: a wall time is never red.
+# A package or suite with no row here is UNBUDGETED and fails.
 # Unit: -p 6 -parallel 4; max of three passing 2026-10-01 iso gate all
 # captures r5/all-2, all-3, all-4; sharded (pfm/scripts/test-shard.sh),
 # rounded up (minimum 1), doubled per package and suite.
@@ -50,6 +51,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/engine/opencode: 2
       github.com/rezzminator/professor/pfm/internal/enginesync: 2
       github.com/rezzminator/professor/pfm/internal/exitclose: 2
+      github.com/rezzminator/professor/pfm/internal/filestat: 2
       github.com/rezzminator/professor/pfm/internal/fleet: 6
       github.com/rezzminator/professor/pfm/internal/fleetdb: 4
       github.com/rezzminator/professor/pfm/internal/gather: 4
@@ -71,6 +73,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/jsvalue: 2
       github.com/rezzminator/professor/pfm/internal/kill: 16
       github.com/rezzminator/professor/pfm/internal/launchnotice: 2
+      github.com/rezzminator/professor/pfm/internal/lazyregexp: 2
       github.com/rezzminator/professor/pfm/internal/link: 2
       github.com/rezzminator/professor/pfm/internal/loginshell: 2
       github.com/rezzminator/professor/pfm/internal/mcpserv: 44
@@ -104,6 +107,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/stale: 2
       github.com/rezzminator/professor/pfm/internal/stats: 4
       github.com/rezzminator/professor/pfm/internal/statusline: 6
+      github.com/rezzminator/professor/pfm/internal/statusline/source: 6
       github.com/rezzminator/professor/pfm/internal/store: 10
       github.com/rezzminator/professor/pfm/internal/testjail: 12
       github.com/rezzminator/professor/pfm/internal/testjail/fakegit: 2

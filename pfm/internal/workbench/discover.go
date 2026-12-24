@@ -29,8 +29,9 @@ func (err WalkError) Error() string {
 	return fmt.Sprintf("workbench discovery under %s could not read %s: %v", err.Root, err.Path, err.Err)
 }
 
-// Discover walks eligible directories, preserving failures alongside benches.
-func Discover(roots []string) ([]Bench, []WalkError) {
+// Discover walks eligible directories, preserving failures alongside benches;
+// once ctx ends it returns what it had read.
+func Discover(ctx context.Context, roots []string) ([]Bench, []WalkError) {
 	var benches []Bench
 	var walkErrors []WalkError
 	seen := make(map[string]bool)
@@ -38,13 +39,16 @@ func Discover(roots []string) ([]Bench, []WalkError) {
 		root = filepath.Clean(root)
 		var walk func(string)
 		walk = func(dir string) {
+			if ctx.Err() != nil {
+				return
+			}
 			entries, err := readDir(dir)
 			if err != nil {
 				if skippedUnreadable(root, dir, err) {
 					return
 				}
 				walkError := WalkError{Root: root, Path: dir, Err: err}
-				obs.Logger(context.Background()).Error("workbench discovery", "path", dir, obs.FieldErr, walkError)
+				obs.Logger(ctx).ErrorContext(ctx, "workbench discovery", "path", dir, obs.FieldErr, walkError)
 				walkErrors = append(walkErrors, walkError)
 				return
 			}
@@ -55,7 +59,7 @@ func Discover(roots []string) ([]Bench, []WalkError) {
 					return
 				case err != nil:
 					walkError := WalkError{Root: root, Path: dir, Err: err}
-					obs.Logger(context.Background()).Error("workbench discovery", "path", dir, obs.FieldErr, walkError)
+					obs.Logger(ctx).ErrorContext(ctx, "workbench discovery", "path", dir, obs.FieldErr, walkError)
 					walkErrors = append(walkErrors, walkError)
 				case found:
 					benches = append(benches, LoadBench(dir, root))

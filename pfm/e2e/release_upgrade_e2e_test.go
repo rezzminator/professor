@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -63,18 +64,22 @@ func TestUpdateFromReleasesE2E(t *testing.T) {
 	tags := releaseTagsNewestFirst(t)
 	candidate := upgradeCandidateTag(t, tags)
 	for _, release := range []struct {
-		name  string
-		env   string
-		index int
+		name       string
+		env        string
+		index      int
+		submodules bool // the host's clone has its plugin submodules initialised
 	}{
-		{"previous", e2ePreviousTag, 0},
-		{"old", e2eOldTag, 4},
+		{"previous", e2ePreviousTag, 0, true},
+		{"old", e2eOldTag, 4, false},
 	} {
 		t.Run(release.name, func(t *testing.T) {
 			t.Parallel()
 			holdUpgradeSlot(t)
 			tag := releaseTagFor(t, tags, release.env, release.index)
 			h, home := installBase(t, tag, tag, candidate, nil)
+			if release.submodules {
+				initSubmodules(t, h.repo)
+			}
 			result := h.pfm(home, "update", "--to", candidate, "--repo", h.repo)
 			h.requireSuccess("update from "+tag, result)
 			if !strings.Contains(result.stdout, "updated "+candidate) {
@@ -82,7 +87,9 @@ func TestUpdateFromReleasesE2E(t *testing.T) {
 			}
 			h.requireVersion(home, candidate)
 			h.assertInstalled(home)
-			h.requireInstalledDoctor(h.pfm(home, "doctor"))
+			if !release.submodules {
+				h.requireInstalledDoctor(h.pfm(home, "doctor"))
+			}
 			updated, err := h.snapshot(home)
 			if err != nil {
 				t.Fatalf("snapshot host updated from %s: %v", tag, err)
@@ -105,7 +112,79 @@ func TestUpdateFromReleasesE2E(t *testing.T) {
 				t.Fatalf("host updated from %s differs from a fresh install of %s; differing paths: %s\n%s",
 					tag, candidate, strings.Join(differences, ", "), differenceBodies(fresh, home, differences))
 			}
+			if release.submodules {
+				h.updatesPastRetiredCheckouts(home, tag, candidate)
+				h.requireInstalledDoctor(h.pfm(home, "doctor"))
+			}
 		})
+	}
+}
+
+// updatesPastRetiredCheckouts runs the update after the one from base to
+// current, by the pfm that one installed, on a clone whose submodules were
+// initialised at base: each plugin current no longer pins left its checkout
+// behind. An edited one is kept and named; clean ones are moved out of the clone.
+func (h *e2eHarness) updatesPastRetiredCheckouts(home, base, current string) {
+	h.t.Helper()
+	next := nextPatchTag(h.t, current)
+	later := runGit(h.repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "fixture "+next)
+	if later.err != nil {
+		h.t.Fatalf("commit %s: %v: %s", next, later.err, later.stderr)
+	}
+	runGitFixture(h.t, h.repo, "tag", next, strings.TrimSpace(later.stdout))
+	var left []string
+	pinned := gitlinks(h.t, h.repo, current)
+	for submodule := range gitlinks(h.t, h.repo, base) {
+		if _, still := pinned[submodule]; !still {
+			left = append(left, submodule)
+		}
+	}
+	for _, submodule := range left {
+		readme := filepath.Join(h.repo, submodule, e2eSubmoduleFile)
+		if err := os.WriteFile(readme, []byte("edited\n"), 0o600); err != nil {
+			h.t.Fatal(err)
+		}
+		refused := h.pfm(home, "update", "--to", next, "--repo", h.repo)
+		h.t.Logf("%s: update with %s edited: %v: %s", base, submodule, refused.err, refused.stderr)
+		want := "pfm update: refuse dirty worktree; " + filepath.Join(
+			h.repo,
+			submodule,
+		) + " is the old checkout of a retired " +
+			"plugin and stays where it is: it holds uncommitted changes — save what you need from it, move it out of the " +
+			"clone, then run pfm update again\n"
+		if refused.err == nil || refused.stderr != want {
+			h.t.Fatalf("update with %s edited: err=%v stderr=%q, want %q", submodule, refused.err, refused.stderr, want)
+		}
+		if body, err := os.ReadFile(readme); err != nil || string(body) != "edited\n" {
+			h.t.Fatalf("%s after the refusal = %q, %v; want the edit kept", readme, body, err)
+		}
+		h.requireVersion(home, current)
+		runGitFixture(h.t, filepath.Join(h.repo, submodule), "checkout", "-q", "--", e2eSubmoduleFile)
+	}
+	result := h.pfm(home, "update", "--to", next, "--repo", h.repo)
+	h.requireSuccess("update from "+current+" to "+next, result)
+	for _, line := range strings.Split(result.stdout, "\n") {
+		if strings.HasPrefix(line, "pfm update: ") || strings.HasPrefix(line, "updated ") {
+			h.t.Logf("%s, then %s: %s", base, current, line)
+		}
+	}
+	h.requireVersion(home, next)
+	for _, submodule := range left {
+		aside := filepath.Join(
+			home,
+			".local",
+			"state",
+			"pfm",
+			"retired-plugins",
+			filepath.Base(submodule),
+			e2eSubmoduleFile,
+		)
+		if _, err := os.Stat(aside); err != nil {
+			h.t.Fatalf("the old checkout %s was not set aside: %v", submodule, err)
+		}
+		if _, err := os.Lstat(filepath.Join(h.repo, submodule)); !errors.Is(err, os.ErrNotExist) {
+			h.t.Fatalf("the old checkout %s is still in the clone: %v", submodule, err)
+		}
 	}
 }
 
@@ -234,6 +313,61 @@ func TestUpdateOnALivedInHostE2E(t *testing.T) {
 	}
 }
 
+// TestUpdateOfACheckoutHostE2E lets the previous release update a host that
+// installs its plugins from the clone's submodules, all initialised. The update
+// brings submodules nobody initialised; where one replaces a renamed plugin the
+// host runs, the update still lands, that plugin stays enabled, and doctor names
+// the command that finishes the move.
+func TestUpdateOfACheckoutHostE2E(t *testing.T) {
+	t.Parallel()
+	requireE2EFence(t)
+	holdUpgradeSlot(t)
+	tags := releaseTagsNewestFirst(t)
+	tag := releaseTagFor(t, tags, e2ePreviousTag, 0)
+	candidate := upgradeCandidateTag(t, tags)
+	h, home := installShapedBase(t, tag, tag, candidate, nil, func(h *e2eHarness, home string) {
+		initSubmodules(t, h.repo)
+		config := h.readJSON(filepath.Join(home, "pfm.config.json"))
+		claude, _ := config["claude"].(map[string]any)
+		if claude == nil {
+			claude = map[string]any{}
+		}
+		claude["pluginSource"] = "checkout"
+		claude["plugins"] = []any{"auto-effort", "god-speed"}
+		config["claude"] = claude
+		h.writeJSON(filepath.Join(home, "pfm.config.json"), config)
+	})
+	result := h.pfm(home, "update", "--to", candidate, "--repo", h.repo)
+	h.requireSuccess("update of a checkout host from "+tag, result)
+	h.requireVersion(home, candidate)
+	doctor := h.pfm(home, "doctor")
+	waiting := "doctor: claude_plugins plugin thinking-harder is not installed with claude.pluginSource checkout: submodule " +
+		"plugins/thinking-harder is not initialised in " + h.repo + ": run git submodule update --init " +
+		"plugins/thinking-harder there — check the plugin out where named, or set claude.pluginCheckoutRoot, then run " +
+		"pfm install --yes"
+	if !slices.Contains(strings.Split(doctor.stdout, "\n"), waiting) {
+		t.Fatalf("doctor of the updated checkout host lacks %q: %s", waiting, doctor.stdout)
+	}
+	requireEnabled := func(phase string, want map[string]any) {
+		t.Helper()
+		enabled, _ := h.readJSON(filepath.Join(home, ".claude", "settings.json"))["enabledPlugins"].(map[string]any)
+		for _, id := range []string{"auto-effort@professor", "thinking-harder@professor"} {
+			if enabled[id] != want[id] {
+				t.Fatalf("%s: enabledPlugins[%s] = %v, want %v", phase, id, enabled[id], want[id])
+			}
+		}
+	}
+	requireEnabled("updated", map[string]any{"auto-effort@professor": true})
+	h.updatesPastRetiredCheckouts(home, tag, candidate)
+	initSubmodules(t, h.repo)
+	h.requireSuccess("install once the submodules are initialised", h.pfm(home, "install", "--yes"))
+	requireEnabled("submodules initialised", map[string]any{"thinking-harder@professor": true})
+	settled := h.pfm(home, "doctor").stdout
+	if !slices.Contains(strings.Split(settled, "\n"), "doctor: claude_plugins ok") {
+		t.Fatalf("doctor once the submodules are initialised: %s", settled)
+	}
+}
+
 // upgradeSlot keeps one release-upgrade e2e in flight: each holds a source
 // fixture, a home and the update's three pfm builds, and the fence's /tmp is a
 // capped tmpfs the rest of the suite shares.
@@ -351,7 +485,7 @@ func installShapedBase(
 	fixture := stageUpgradeRepo(t, base, baseTag, candidate, inject)
 	binary := filepath.Join(t.TempDir(), "pfm-"+baseTag)
 	if err := testjail.GoBuild(
-		filepath.Join(fixture, "pfm"), binary, "./cmd/pfm", "-ldflags", "-X main.version="+baseTag,
+		filepath.Join(fixture, "pfm"), binary, "./cmd/pfm", "-tags", "pfmfloor", "-ldflags", "-X main.version="+baseTag,
 	); err != nil {
 		t.Fatalf("build %s: %v", baseTag, err)
 	}
@@ -402,6 +536,7 @@ func stageUpgradeRepo(t *testing.T, base, baseTag, candidate string, inject map[
 		t.Helper()
 		stageFixtureSkill(t, fixture)
 		git("add", "-A")
+		stageGitlinks(t, fixture, tag)
 		git("add", "-f", filepath.ToSlash(e2eFixtureSkill))
 		git("commit", "-qm", message)
 		git("tag", tag)

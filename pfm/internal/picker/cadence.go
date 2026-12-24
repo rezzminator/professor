@@ -2,6 +2,7 @@ package picker
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/ui"
@@ -63,17 +64,19 @@ func failureBackoff(streak int) time.Duration {
 	return min(wait, fleetRefreshParkThreshold)
 }
 
-// pickThenDrain runs pick, then stops the refresh stream and waits for it to
-// close updates: a pass still in flight would otherwise read the databases the
-// caller's deferred closes shut the moment it returns.
+// pickThenDrain runs pick, then stops the refresh stream. drained waits for it
+// to close updates: a pass still in flight would otherwise read the databases
+// the caller's deferred closes shut the moment it returns. The caller runs what
+// the pass cannot disturb first, since a pass takes a while to stop.
 func pickThenDrain(
 	pick func() (ui.Outcome, error),
 	stopStream context.CancelFunc,
 	updates <-chan ui.Snapshot,
-) (ui.Outcome, error) {
-	outcome, err := pick()
+) (outcome ui.Outcome, drained func(), err error) {
+	outcome, err = pick()
 	stopStream()
-	for range updates {
-	}
-	return outcome, err
+	return outcome, sync.OnceFunc(func() {
+		for range updates {
+		}
+	}), err
 }

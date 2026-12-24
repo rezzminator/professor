@@ -102,7 +102,7 @@ Procedures and reference docs one task needs, each behind the trigger that requi
 - 32,768 bytes for the Codex chain — in each directory from the git root down to the file's, the first of `AGENTS.override.md`, `AGENTS.md` and the `project_doc_fallback_filenames` names (`CLAUDE.md` under engine-sync's opt-in native orientation): Codex's `project_doc_max_bytes` default, where it stops reading.
 - The root file carries only what binds the whole repository — two or more of its projects.
 - A child orientation file in a project directory carries only that project's delta and loads when the reader works there; a rule scoped to one project moves down into it.
-- A rule bound to a file pattern goes to a child orientation file in the directory it binds. A path-scoped rule file (Claude Code: `.claude/rules/*.md` with `paths:`) serves only where every engine reads it: a single-engine repository, or a mirror generator that carries it to each engine.
+- A rule bound to a file pattern goes to a path-scoped rule file (Claude Code: `.claude/rules/*.md` with `paths:`; `/law:rules`) where every engine gets it: a single-engine repository, or a mirror generator that carries it to each engine. Elsewhere it goes to a child orientation file in the directory it binds.
 
 ## What never goes in
 

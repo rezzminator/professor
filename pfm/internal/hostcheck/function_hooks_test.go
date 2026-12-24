@@ -6,7 +6,10 @@ import (
 	"testing"
 )
 
-const hookModulesFlag = "tengu_plugin_hooks_modules"
+const (
+	hookModulesFlag = "tengu_plugin_hooks_modules"
+	hookModulesOff  = `{"cachedGrowthBookFeatures":{"` + hookModulesFlag + `":false}}`
+)
 
 // installModulePlugin records plugin id as installed in dir's shared plugin
 // record, its hooks.json declaring modules when modules is true.
@@ -47,13 +50,13 @@ func TestFunctionHookModulesCachedFalseWarnsWithCauseAndFix(t *testing.T) {
 	env := fixtureEnv(t)
 	path := accountStateFile(env)
 	writeFile(t, path, `{"cachedGrowthBookFeatures":{"`+hookModulesFlag+`":false}}`)
-	installModulePlugin(t, env.Accounts[0].ConfigDir, "auto-effort@professor", true)
+	installModulePlugin(t, env.Accounts[0].ConfigDir, "thinking-harder@professor", true)
 	row := onlyRow(t, detect(t, "function-hook-modules", env))
 	if row.Severity != Warn || row.Check != "function-hook-modules" || row.Path != path {
 		t.Fatalf("row=%+v, want WARN function-hook-modules at %s", row, path)
 	}
 	assertContains(t, "problem", row.Problem,
-		"cachedGrowthBookFeatures."+hookModulesFlag+" is false", "auto-effort@professor",
+		"cachedGrowthBookFeatures."+hookModulesFlag+" is false", "thinking-harder@professor",
 		"gateway", "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 does not override")
 	assertContains(t, "fix", row.Fix, "no Claude chat running", hookModulesFlag+" to true in "+path, "new chat")
 }
@@ -61,32 +64,17 @@ func TestFunctionHookModulesCachedFalseWarnsWithCauseAndFix(t *testing.T) {
 func TestFunctionHookModulesCachedTrueIsClean(t *testing.T) {
 	env := fixtureEnv(t)
 	writeFile(t, accountStateFile(env), `{"cachedGrowthBookFeatures":{"`+hookModulesFlag+`":true}}`)
-	installModulePlugin(t, env.Accounts[0].ConfigDir, "auto-effort@professor", true)
+	installModulePlugin(t, env.Accounts[0].ConfigDir, "thinking-harder@professor", true)
 	assertRows(t, detect(t, "function-hook-modules", env))
 }
 
-func TestFunctionHookModulesUnsetFlagWarnsOnlyWithModulePlugins(t *testing.T) {
+// An unset flag, or no state file at all, loads the modules: nothing to warn of.
+func TestFunctionHookModulesUnsetFlagIsClean(t *testing.T) {
 	env := fixtureEnv(t)
-	dir := env.Accounts[0].ConfigDir
+	installModulePlugin(t, env.Accounts[0].ConfigDir, "thinking-harder@professor", true)
+	assertRows(t, detect(t, "function-hook-modules", env))
 	writeFile(t, accountStateFile(env), `{"cachedGrowthBookFeatures":{"other":true}}`)
-	installModulePlugin(t, dir, "plain@plain", false)
 	assertRows(t, detect(t, "function-hook-modules", env))
-	installModulePlugin(t, dir, "auto-effort@professor", true)
-	row := onlyRow(t, detect(t, "function-hook-modules", env))
-	if row.Severity != Warn {
-		t.Fatalf("row=%+v, want WARN", row)
-	}
-	assertContains(t, "problem", row.Problem, hookModulesFlag+" is unset", "auto-effort@professor")
-}
-
-func TestFunctionHookModulesMissingStateFileWarnsWithModulePlugins(t *testing.T) {
-	env := fixtureEnv(t)
-	installModulePlugin(t, env.Accounts[0].ConfigDir, "auto-effort@professor", true)
-	row := onlyRow(t, detect(t, "function-hook-modules", env))
-	if row.Severity != Warn || row.Path != accountStateFile(env) {
-		t.Fatalf("row=%+v, want WARN at %s", row, accountStateFile(env))
-	}
-	assertContains(t, "problem", row.Problem, "does not exist", hookModulesFlag+" is unset", "auto-effort@professor")
 }
 
 func TestFunctionHookModulesUnreadableStateFileIsReportedNotClean(t *testing.T) {
@@ -111,7 +99,7 @@ func TestFunctionHookModulesUnparsableStateFileIsReportedNotClean(t *testing.T) 
 
 func TestFunctionHookModulesUnreadablePluginRecordIsReportedNotClean(t *testing.T) {
 	env := fixtureEnv(t)
-	writeFile(t, accountStateFile(env), `{}`)
+	writeFile(t, accountStateFile(env), hookModulesOff)
 	record := filepath.Join(env.Accounts[0].ConfigDir, "plugins", "installed_plugins.json")
 	makeDir(t, record)
 	row := onlyRow(t, detect(t, "function-hook-modules", env))
@@ -145,33 +133,53 @@ func installDirectoryPlugin(t *testing.T, dir, plugin, market string, folderModu
 
 func TestFunctionHookModulesDirectoryMarketplaceReadsItsFolderNotTheSnapshot(t *testing.T) {
 	env := fixtureEnv(t)
-	writeFile(t, accountStateFile(env), `{}`)
-	installDirectoryPlugin(t, env.Accounts[0].ConfigDir, "auto-effort", "professor", true, true)
+	writeFile(t, accountStateFile(env), hookModulesOff)
+	installDirectoryPlugin(t, env.Accounts[0].ConfigDir, "thinking-harder", "professor", true, true)
 	row := onlyRow(t, detect(t, "function-hook-modules", env))
 	if got, want := strings.ReplaceAll(
 		row.Problem,
 		env.Home,
 		"{home}",
-	), "cachedGrowthBookFeatures.tengu_plugin_hooks_modules is unset while function-hook plugins auto-effort@professor are installed: Claude Code loads none of their modules until a GrowthBook fetch sets it, which never succeeds behind a gateway, and CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 does not override an unset flag"; got != want {
+	), "cachedGrowthBookFeatures.tengu_plugin_hooks_modules is false: Claude Code loads no function-hook plugin module in this account (installed: thinking-harder@professor); a gateway host never refreshes this GrowthBook cache, and CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 does not override a cached false"; got != want {
 		t.Fatalf("problem = %q, want %q", got, want)
 	}
 }
 
 func TestFunctionHookModulesDirectoryMarketplaceFolderWithoutModulesIsClean(t *testing.T) {
 	env := fixtureEnv(t)
-	writeFile(t, accountStateFile(env), `{}`)
+	writeFile(t, accountStateFile(env), hookModulesOff)
 	dir := env.Accounts[0].ConfigDir
-	installDirectoryPlugin(t, dir, "auto-effort", "professor", false, true)
-	snapshot := filepath.Join(dir, "plugins", "cache", "professor", "auto-effort", "hooks", "hooks.json")
+	installDirectoryPlugin(t, dir, "thinking-harder", "professor", false, true)
+	snapshot := filepath.Join(dir, "plugins", "cache", "professor", "thinking-harder", "hooks", "hooks.json")
 	writeFile(t, snapshot, `{"modules":["./old.ts"]}`)
-	assertRows(t, detect(t, "function-hook-modules", env))
+	row := onlyRow(t, detect(t, "function-hook-modules", env))
+	if got, want := row.Problem, "cachedGrowthBookFeatures."+hookModulesFlag+" is false: Claude Code loads "+
+		"no function-hook plugin module in this account; a gateway host never refreshes this GrowthBook cache, "+
+		"and CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 does not override a cached false"; got != want {
+		t.Fatalf("problem = %q, want %q", got, want)
+	}
+}
+
+// rowAt is the one row of rows at path, beside the cached-false row of the account itself.
+func rowAt(t *testing.T, rows []Row, path string) Row {
+	t.Helper()
+	var at []Row
+	for _, row := range rows {
+		if row.Path == path {
+			at = append(at, row)
+		}
+	}
+	if len(rows) != 2 || len(at) != 1 {
+		t.Fatalf("rows=%+v, want 2 with one at %s", rows, path)
+	}
+	return at[0]
 }
 
 func TestFunctionHookModulesGithubMarketplaceStillReadsInstallPath(t *testing.T) {
 	env := fixtureEnv(t)
 	dir := env.Accounts[0].ConfigDir
-	writeFile(t, accountStateFile(env), `{}`)
-	installModulePlugin(t, dir, "auto-effort@professor", true)
+	writeFile(t, accountStateFile(env), hookModulesOff)
+	installModulePlugin(t, dir, "thinking-harder@professor", true)
 	writeFile(t, filepath.Join(dir, "plugins", "known_marketplaces.json"),
 		`{"professor":{"source":{"source":"github","repo":"owner/professor"}}}`)
 	row := onlyRow(t, detect(t, "function-hook-modules", env))
@@ -179,44 +187,44 @@ func TestFunctionHookModulesGithubMarketplaceStillReadsInstallPath(t *testing.T)
 		row.Problem,
 		env.Home,
 		"{home}",
-	), "cachedGrowthBookFeatures.tengu_plugin_hooks_modules is unset while function-hook plugins auto-effort@professor are installed: Claude Code loads none of their modules until a GrowthBook fetch sets it, which never succeeds behind a gateway, and CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 does not override an unset flag"; got != want {
+	), "cachedGrowthBookFeatures.tengu_plugin_hooks_modules is false: Claude Code loads no function-hook plugin module in this account (installed: thinking-harder@professor); a gateway host never refreshes this GrowthBook cache, and CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 does not override a cached false"; got != want {
 		t.Fatalf("problem = %q, want %q", got, want)
 	}
 }
 
 func TestFunctionHookModulesUnresolvableDirectoryFolderIsReportedNotClean(t *testing.T) {
 	env := fixtureEnv(t)
-	writeFile(t, accountStateFile(env), `{}`)
-	root := installDirectoryPlugin(t, env.Accounts[0].ConfigDir, "auto-effort", "professor", true, false)
+	writeFile(t, accountStateFile(env), hookModulesOff)
+	root := installDirectoryPlugin(t, env.Accounts[0].ConfigDir, "thinking-harder", "professor", true, false)
 	manifest := filepath.Join(root, ".claude-plugin", "marketplace.json")
-	row := onlyRow(t, detect(t, "function-hook-modules", env))
-	if row.Severity != Warn || row.Path != manifest {
-		t.Fatalf("row=%+v, want WARN at %s", row, manifest)
+	row := rowAt(t, detect(t, "function-hook-modules", env), manifest)
+	if row.Severity != Warn {
+		t.Fatalf("row=%+v, want WARN", row)
 	}
-	assertContains(t, "problem", row.Problem, "auto-effort@professor", "unknown")
+	assertContains(t, "problem", row.Problem, "thinking-harder@professor", "unknown")
 }
 
 func TestFunctionHookModulesUnlistedDirectoryPluginIsReportedNotClean(t *testing.T) {
 	env := fixtureEnv(t)
-	writeFile(t, accountStateFile(env), `{}`)
-	root := installDirectoryPlugin(t, env.Accounts[0].ConfigDir, "auto-effort", "professor", true, false)
+	writeFile(t, accountStateFile(env), hookModulesOff)
+	root := installDirectoryPlugin(t, env.Accounts[0].ConfigDir, "thinking-harder", "professor", true, false)
 	writeFile(
 		t,
 		filepath.Join(root, ".claude-plugin", "marketplace.json"),
 		`{"plugins":[{"name":"other","source":"./plugins/other"}]}`,
 	)
-	row := onlyRow(t, detect(t, "function-hook-modules", env))
+	row := rowAt(t, detect(t, "function-hook-modules", env), filepath.Join(root, ".claude-plugin", "marketplace.json"))
 	if row.Severity != Warn {
 		t.Fatalf("row=%+v, want WARN", row)
 	}
-	assertContains(t, "problem", row.Problem, "lists no folder source for plugin auto-effort", "unknown")
+	assertContains(t, "problem", row.Problem, "lists no folder source for plugin thinking-harder", "unknown")
 }
 
 func TestFunctionHookModulesUnparsableKnownMarketplacesIsReportedNotClean(t *testing.T) {
 	env := fixtureEnv(t)
 	dir := env.Accounts[0].ConfigDir
-	writeFile(t, accountStateFile(env), `{}`)
-	installModulePlugin(t, dir, "auto-effort@professor", true)
+	writeFile(t, accountStateFile(env), hookModulesOff)
+	installModulePlugin(t, dir, "thinking-harder@professor", true)
 	known := filepath.Join(dir, "plugins", "known_marketplaces.json")
 	writeFile(t, known, `{nope`)
 	row := onlyRow(t, detect(t, "function-hook-modules", env))
@@ -232,14 +240,14 @@ func TestFunctionHookModulesUnparsableKnownMarketplacesIsReportedNotClean(t *tes
 func TestFunctionHookModulesUnparsablePluginHooksKeepsItsSiblings(t *testing.T) {
 	env := fixtureEnv(t)
 	dir := env.Accounts[0].ConfigDir
-	writeFile(t, accountStateFile(env), `{}`)
-	good := filepath.Join(dir, "plugins", "cache", "auto-effort")
+	writeFile(t, accountStateFile(env), hookModulesOff)
+	good := filepath.Join(dir, "plugins", "cache", "thinking-harder")
 	bad := filepath.Join(dir, "plugins", "cache", "broken")
 	writeFile(t, filepath.Join(good, "hooks", "hooks.json"), `{"modules":["./plugin.ts"]}`)
 	badHooks := filepath.Join(bad, "hooks", "hooks.json")
 	writeFile(t, badHooks, `{"modules":`)
 	writeFile(t, filepath.Join(dir, "plugins", "installed_plugins.json"),
-		`{"version":2,"plugins":{"auto-effort@professor":[{"installPath":"`+good+`"}],`+
+		`{"version":2,"plugins":{"thinking-harder@professor":[{"installPath":"`+good+`"}],`+
 			`"broken@professor":[{"installPath":"`+bad+`"}]}}`)
 	rows := detect(t, "function-hook-modules", env)
 	want := []Row{
@@ -251,10 +259,9 @@ func TestFunctionHookModulesUnparsablePluginHooksKeepsItsSiblings(t *testing.T) 
 		},
 		{
 			Warn, "function-hook-modules", accountStateFile(env),
-			"cachedGrowthBookFeatures." + hookModulesFlag + " is unset while function-hook plugins " +
-				"auto-effort@professor are installed: Claude Code loads none of their modules until a GrowthBook " +
-				"fetch sets it, which never succeeds behind a gateway, and " +
-				"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 does not override an unset flag",
+			"cachedGrowthBookFeatures." + hookModulesFlag + " is false: Claude Code loads no function-hook plugin " +
+				"module in this account (installed: thinking-harder@professor); a gateway host never refreshes this " +
+				"GrowthBook cache, and CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 does not override a cached false",
 			"with no Claude chat running in this account (pfm chat ls), set cachedGrowthBookFeatures." +
 				hookModulesFlag + " to true in " + accountStateFile(env) + ", then start a new chat; " +
 				"a later GrowthBook fetch that serves false undoes it",

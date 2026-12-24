@@ -105,8 +105,8 @@ feature flags keep their shipped defaults: fetched afresh into each throwaway co
 would switch prompt variants between identical captures. A flag-gated variant a networked session
 receives is therefore outside the baseline; review the CLI's gated prompt text when re-pinning. Render system blocks with
 `jq -r '.system | map(.text) | join("\n\n=== SYSTEM BLOCK ===\n\n")'` before normalization.
-Re-pinning requires human review of instruction differences, followed by updating the prompt,
-SHA256, and model provenance together. Never automatically accept a newly captured prompt.
+Only the owner re-pins: by his own order, or by typing `/pfm:happy`, whose report tells him the instruction
+differences. The prompt, SHA256, and model provenance move together. No agent accepts a new capture on its own.
 `pfm doctor --verbose` retains each successful request as a private
 `harness-prompt-<alias>.request.json` in its printed verbose directory for that review.
 

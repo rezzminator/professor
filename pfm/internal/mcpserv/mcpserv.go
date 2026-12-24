@@ -27,6 +27,7 @@
 // stdio.go runs a chat's stdio server, handing it over once an install replaced it.
 // stdio_handover.go decides and starts that hand-over to the installed pfm.
 // stdio_handover_child.go carries frames to and from the installed pfm serving the chat.
+// stdio_handover_marker.go marks an in-process server an install moves, so nothing reads it as left behind.
 // stdio_handover_requests.go routes a cancellation to the process holding its request.
 // types.go holds the tools' input and output shapes.
 package mcpserv

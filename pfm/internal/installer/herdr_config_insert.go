@@ -7,11 +7,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // herdrTableHeaderAny matches any table header line, where a top-level key
 // can go just before.
-var herdrTableHeaderAny = regexp.MustCompile(`(?m)^[ \t]*\[`)
+var herdrTableHeaderAny = lazyregexp.MustCompile(`(?m)^[ \t]*\[`)
 
 // herdrConfigTableHeader matches the header line of table, each dotted segment bare
 // or quoted, a trailing comment allowed.
@@ -28,7 +30,7 @@ func herdrConfigTableHeader(table []string) *regexp.Regexp {
 
 // herdrManagedBlock matches one block pfm owns by its markers (theme, shell,
 // keys), which its own step rewrites whole: nothing else goes inside.
-var herdrManagedBlock = regexp.MustCompile(`(?m)^# >>> pfm [^\n]*\n(?:[^\n]*\n)*?# <<< pfm [^\n]*$`)
+var herdrManagedBlock = lazyregexp.MustCompile(`(?m)^# >>> pfm [^\n]*\n(?:[^\n]*\n)*?# <<< pfm [^\n]*$`)
 
 // insertHerdrConfigLines is the one door adding keys to a Herdr config.toml
 // as text, every other byte kept: lines (key = value lines, comments allowed)

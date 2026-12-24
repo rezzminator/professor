@@ -150,22 +150,35 @@ func TestDeadChatTranscriptReadFailureIsNotRenderedAsAbsence(t *testing.T) {
 	}
 }
 
-func TestIdleSecondsComeFromTheTranscriptMtime(t *testing.T) {
-	path := writeChat(t, userLine("go"), assistantLine("done"))
-	stamp := time.Now().Add(-90 * time.Second)
-	if err := os.Chtimes(path, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
-	status, err := Inspect(
-		context.Background(),
-		Chat{Name: "seat", Engine: "cc", Path: path, Live: true},
-		time.Now(),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if status.IdleSeconds < 89 || status.IdleSeconds > 92 {
-		t.Fatalf("idle seconds = %d, want ~90", status.IdleSeconds)
+// Idle age counts from the last turn row; the transcript's mtime stands in
+// only where no row is stamped, and alone dates the quiet time.
+func TestIdleSecondsComeFromTheLastTurnElseTheMtime(t *testing.T) {
+	now := time.Now()
+	stamped := `{"type":"assistant","timestamp":"` + now.Add(-time.Hour).UTC().Format(time.RFC3339Nano) +
+		`","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}`
+	for _, testCase := range []struct {
+		name     string
+		lines    []string
+		wantIdle int64
+	}{
+		{"stamped turn under bookkeeping", []string{stamped, `{"type":"mode","mode":"normal"}`}, 3600},
+		{"no stamp", []string{userLine("go"), assistantLine("done")}, 90},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			path := writeChat(t, testCase.lines...)
+			stamp := now.Add(-90 * time.Second)
+			if err := os.Chtimes(path, stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+			status, err := Inspect(context.Background(), Chat{Name: "seat", Engine: "cc", Path: path, Live: true}, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status.IdleSeconds != testCase.wantIdle || status.QuietSeconds != 90 {
+				t.Fatalf("idle = %d quiet = %d, want %d and 90 (%s)",
+					status.IdleSeconds, status.QuietSeconds, testCase.wantIdle, path)
+			}
+		})
 	}
 }
 
@@ -414,7 +427,11 @@ func TestIdleSecondsStayZeroWhileAToolRuns(t *testing.T) {
 }
 
 func TestIdleSecondsStayZeroWhileANewerClaudeSidechainRuns(t *testing.T) {
-	path := writeChat(t, userLine("go"), assistantLine("waiting"))
+	path := writeChat(
+		t,
+		`{"type":"user","timestamp":"2026-01-01T01:00:00Z","message":{"content":"go"}}`,
+		`{"type":"assistant","timestamp":"2026-01-01T01:00:01Z","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"waiting"}]}}`,
+	)
 	sessionID := "session-with-agent"
 	sidechainDir := filepath.Join(filepath.Dir(path), sessionID, "subagents")
 	if err := os.MkdirAll(sidechainDir, 0o700); err != nil {
@@ -439,8 +456,9 @@ func TestIdleSecondsStayZeroWhileANewerClaudeSidechainRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.State != StateWorking || status.IdleSeconds != 0 {
-		t.Fatalf("status = %#v, want working with zero idle seconds", status)
+	// The chat's own turn ended: its start is no start of the agent's work.
+	if status.State != StateWorking || status.IdleSeconds != 0 || status.TurnStartedAt != "" {
+		t.Fatalf("status = %#v, want working with zero idle seconds and no turn start", status)
 	}
 }
 
@@ -544,14 +562,16 @@ func TestATurnThatEndedOnAnErrorIsErrorNotWorking(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			path := writeChat(t, testCase.lines...)
-			stamp := time.Now().Add(-90 * time.Second)
+			// 90 s after the Codex turn's end record; the Claude rows are unstamped.
+			now := time.Date(2026, 1, 1, 0, 1, 33, 0, time.UTC)
+			stamp := now.Add(-90 * time.Second)
 			if err := os.Chtimes(path, stamp, stamp); err != nil {
 				t.Fatal(err)
 			}
 			status, err := Inspect(
 				context.Background(),
 				Chat{Name: "seat", Engine: pfmengine.ID(testCase.engine), Path: path, Live: true},
-				time.Now(),
+				now,
 			)
 			if err != nil {
 				t.Fatalf("Inspect() error = %v", err)
@@ -562,8 +582,8 @@ func TestATurnThatEndedOnAnErrorIsErrorNotWorking(t *testing.T) {
 			if status.Last != testCase.wantLast {
 				t.Fatalf("last = %q, want %q", status.Last, testCase.wantLast)
 			}
-			if status.IdleSeconds < 89 || status.IdleSeconds > 92 {
-				t.Fatalf("idle seconds = %d, want ~90 since the turn ended", status.IdleSeconds)
+			if status.IdleSeconds != 90 {
+				t.Fatalf("idle seconds = %d, want 90 since the turn ended", status.IdleSeconds)
 			}
 			if !status.Alive() {
 				t.Fatalf("Alive() = false for a seat stopped on an error")

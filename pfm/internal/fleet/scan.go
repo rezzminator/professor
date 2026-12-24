@@ -110,6 +110,10 @@ func Scan(
 	if err != nil {
 		return Result{}, err
 	}
+	// After the index pass, which can take many seconds: a seat opened, closed
+	// or moved during it is composed as it is now.
+	seats := startNativeSeats(ctx, env, request)
+	defer seats()
 	data, err := LoadData(ctx, database)
 	if err != nil {
 		return Result{}, err
@@ -137,8 +141,10 @@ func Scan(
 		if err != nil {
 			return Result{}, err
 		}
+		seats()
+		seats = startNativeSeats(ctx, env, request)
 	}
-	output, failures := composeNativeFleet(ctx, database, env, request, data, live)
+	output, failures := composeNativeFleet(ctx, database, env, request, data, live, seats())
 	failures = append(slices.Clone(env.Faults), failures...)
 	return Result{
 		Errors:   failures,
@@ -161,6 +167,8 @@ func ScanCached(
 	if err != nil {
 		return Result{}, err
 	}
+	seats := startNativeSeats(ctx, env, request)
+	defer seats()
 	var data Data
 	if request.View == compose.DefaultView {
 		data, err = LoadDefaultData(ctx, database)
@@ -177,6 +185,7 @@ func ScanCached(
 		request,
 		data,
 		gather.Snapshot{},
+		seats(),
 	)
 	failures = append(slices.Clone(env.Faults), failures...)
 	return Result{
@@ -240,29 +249,6 @@ func ResolveRow(
 		}
 	}
 	return RowAddress{}, false, nil
-}
-
-// rowsForKill shares the no-index snapshot used for explicit and self targets.
-func rowsForKill(
-	ctx context.Context,
-	database *store.Store,
-	stderr io.Writer,
-	runtime *pfmconfig.Runtime,
-) ([]compose.Row, error) {
-	request := Request{View: compose.AllView, Runtime: runtime}
-	env, err := ResolveEnv(request)
-	if err != nil {
-		return nil, fmt.Errorf("resolve env: %w", err)
-	}
-	data, err := LoadData(ctx, database)
-	if err != nil {
-		return nil, fmt.Errorf("load data: %w", err)
-	}
-	live, err := Gather(ctx, database, env, data, false, PrintWarn(stderr), stderr)
-	if err != nil {
-		return nil, fmt.Errorf("gather: %w", err)
-	}
-	return ComposeFleet(env, request.View, data, live).Rows, nil
 }
 
 // ResolveEnv reads the machine state a scan composes against: the request's
@@ -339,7 +325,7 @@ func ResolveEnv(request Request) (Env, error) {
 				faults = append(faults, workbench.WalkError{Root: currentDir, Path: currentDir, Err: rootsErr})
 			}
 			var walkErrors []workbench.WalkError
-			env.Workbenches, walkErrors = workbench.Discover(roots)
+			env.Workbenches, walkErrors = workbench.Discover(context.Background(), roots)
 			faults = append(faults, walkErrors...)
 			env.WorkbenchErrors = faults
 		}

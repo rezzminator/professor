@@ -16,10 +16,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 	"github.com/rezzminator/professor/pfm/internal/usagehook"
@@ -203,8 +203,7 @@ func (limits rateLimits) windowsAt(
 }
 
 // Render is the native high-frequency path. It performs no network work and
-// never waits for a refresher: stale caches only arm detached children through
-// Runtime.Spawn.
+// waits on no fetch: what a source holds comes through Runtime.Source.
 func Render(ctx context.Context, raw []byte, runtime Runtime) (string, error) {
 	runtime = runtime.normalized()
 	var data input
@@ -259,8 +258,8 @@ func Render(ctx context.Context, raw []byte, runtime Runtime) (string, error) {
 	}
 	l1 := identityLine(runtime, identityFacts{
 		alarm: diskAlarm(runtime, data),
-		badge: badge, data: data, effort: sessionAutoEffort(runtime, data), directory: directoryName,
-		worktree: worktree, git: gitRead(ctx, runtime, directory), agent: data.Agent.Name, vim: data.Vim.Mode,
+		badge: badge, data: data, effort: sessionThinkingHarder(runtime, data), directory: directoryName,
+		worktree: worktree, git: gitSegment(runtime, directory), agent: data.Agent.Name, vim: data.Vim.Mode,
 		session: data.SessionName, fleet: fleetSegment(runtime),
 	})
 
@@ -276,6 +275,11 @@ func Render(ctx context.Context, raw []byte, runtime Runtime) (string, error) {
 
 	if l3 != "" {
 		l2 += "\n" + reset + l3
+	}
+	for _, name := range runtime.CommandSources {
+		if row := commandRow(runtime, name); row != "" {
+			l2 += "\n" + reset + row
+		}
 	}
 	return reset + l1 + "\n" + reset + l2 + "\n", nil
 }
@@ -562,7 +566,7 @@ func convergeWindowName(ctx context.Context, runtime Runtime, data input) {
 	if cached, err := os.ReadFile(cachePath); err == nil && string(cached) == stamp {
 		return
 	}
-	commandContext, cancel := context.WithTimeout(ctx, windowConvergeTimeout)
+	commandContext, cancel := context.WithTimeout(ctx, clock.Bound(windowConvergeTimeout))
 	defer cancel()
 	socketPath := filepath.Join(runtime.TmuxDir, socket)
 	// window_panes gates the rename the same way gather's claude half does: a
@@ -751,66 +755,21 @@ func unchangedSince(
 	return previous.TS
 }
 
-func statuslineFileAge(path string, now time.Time) time.Duration {
-	info, err := os.Stat(path)
-	if err != nil {
-		return 100 * 365 * 24 * time.Hour
-	}
-	return now.Sub(info.ModTime())
-}
-
-func armRefresh(runtime Runtime, kind RefreshKind, cachePath string, ttl time.Duration) {
-	attemptPath := cachePath + ".attempt"
-	if runtime.Spawn == nil || statuslineFileAge(cachePath, runtime.now()) <= ttl ||
-		statuslineFileAge(attemptPath, runtime.now()) <= ttl {
-		return
-	}
-	lockPath := strings.TrimSuffix(cachePath, ".json") + ".lock"
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o700); err != nil {
-		return
-	}
-	held, err := takeStatuslineRefreshLock(lockPath, runtime.now(), ttl)
-	if err != nil {
-		obs.Logger(context.Background()).
-			Warn("take statusline refresh lock", "kind", kind, "path", lockPath, obs.FieldErr, err.Error())
-		return
-	}
-	if !held {
-		return
-	}
-	// Bound failed/missing-Codex retries too; an absent cache must not spawn
-	// another app-server on every Claude statusline update after a failed fetch.
-	if err := atomicfile.Write(attemptPath, nil, 0o600); err != nil {
-		_ = os.Remove(lockPath)
-		obs.Logger(context.Background()).
-			Warn("record statusline refresh attempt", "kind", kind, "path", attemptPath, obs.FieldErr, err.Error())
-		return
-	}
-	if err := os.Chtimes(attemptPath, runtime.now(), runtime.now()); err != nil {
-		_ = os.Remove(lockPath)
-		obs.Logger(context.Background()).
-			Warn("timestamp statusline refresh attempt", "kind", kind, "path", attemptPath, obs.FieldErr, err.Error())
-		return
-	}
-	if err := runtime.Spawn(kind); err != nil {
-		_ = os.Remove(lockPath)
-		obs.Logger(context.Background()).Warn("start statusline refresh", "kind", kind, obs.FieldErr, err.Error())
-	}
-}
-
 const codexQuotaLabel = "ChatGPT quota "
 
 func codexQuotaSegment(runtime Runtime, now time.Time) string {
-	path := filepath.Join(runtime.CacheDir, fmt.Sprintf("cc-gpt-usage-%d.json", runtime.UID))
-	armRefresh(runtime, RefreshKindCodex, path, 5*time.Minute)
-	body, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
+	reading := readCodexQuota(runtime)
+	switch {
+	case reading.mark == codexFailed:
 		return cWarn + codexQuotaLabel + "missing" + reset
+	case reading.mark == codexPending:
+		return dim + codexQuotaLabel + string(codexPending) + reset
+	case reading.mark != "":
+		return cWarn + codexQuotaLabel + string(reading.mark) + reset
+	case reading.body == nil:
+		return ""
 	}
-	if err != nil {
-		fmt.Fprintf(runtime.Warn, "statusline: read Codex quota %s: %v\n", path, err)
-		return cBad + codexQuotaLabel + catalogError + reset
-	}
+	body := reading.body
 	var rawUsage struct {
 		Primary   json.RawMessage `json:"primary"`
 		Secondary json.RawMessage `json:"secondary"`
@@ -846,7 +805,7 @@ func codexQuotaSegment(runtime Runtime, now time.Time) string {
 			fmt.Fprintf(
 				runtime.Warn,
 				"statusline: Codex quota %s: window used percent %v outside 0..100\n",
-				path,
+				reading.home,
 				window.UsedPercent,
 			)
 			segment = appendSegment(segment, cBad+windowLabel(window.WindowDurationMins)+"-used:"+catalogError+reset)
@@ -870,12 +829,19 @@ func codexQuotaSegment(runtime Runtime, now time.Time) string {
 			),
 		)
 	}
+	plan := ""
+	if usage.PlanType != "" {
+		plan = dim + "ChatGPT " + usage.PlanType + reset
+	}
 	// No window answered (an account on credits): the plan alone shows.
-	if segment != "" && statuslineFileAge(path, now) > 5*time.Minute {
+	if segment == "" {
+		segment, plan = plan, ""
+	}
+	if segment != "" && reading.stale {
 		segment += " " + cWarn + "stale" + reset
 	}
-	if usage.PlanType != "" {
-		segment = appendSegment(segment, dim+"ChatGPT "+usage.PlanType+reset)
+	if plan != "" {
+		segment = appendSegment(segment, plan)
 	}
 	return segment
 }

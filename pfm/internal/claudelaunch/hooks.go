@@ -2,6 +2,8 @@ package claudelaunch
 
 import (
 	"path/filepath"
+	"slices"
+	"strings"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -24,6 +26,9 @@ const (
 	// tools by their path, Bash by its parsed command.
 	HookPcmGuardMatcher = "Edit|Write|MultiEdit|NotebookEdit|Bash"
 	hookEventPreToolUse = "PreToolUse"
+	// HookEventCommand is the `pfm internal` entry that runs every synchronous
+	// job of the event it names in one process (hookentry.HookEvent).
+	HookEventCommand = "hook-event"
 )
 
 type Hook struct {
@@ -31,8 +36,69 @@ type Hook struct {
 	Async                         bool
 }
 
+// HookTemplates is what a launch registers: an async job as its own row, and
+// the synchronous jobs of one event as one row whose command runs them all in
+// one process, so a tool call pays one process start however many guards judge
+// it. An event with a single synchronous job keeps that job's own row.
 func HookTemplates(home string) []Hook {
-	binary := filepath.Join(home, ".local", "bin", "pfm")
+	jobs := HookJobs(home)
+	synchronous := map[string][]Hook{}
+	for _, job := range jobs {
+		if !job.Async {
+			synchronous[job.Event] = append(synchronous[job.Event], job)
+		}
+	}
+	var rows []Hook
+	merged := map[string]bool{}
+	for _, job := range jobs {
+		group := synchronous[job.Event]
+		if job.Async || len(group) == 1 {
+			rows = append(rows, job)
+			continue
+		}
+		if merged[job.Event] {
+			continue
+		}
+		merged[job.Event] = true
+		rows = append(rows, Hook{
+			Event: job.Event, Matcher: unionMatcher(group),
+			Command: installedPfm(home) + " internal " + HookEventCommand + " " + job.Event,
+			Name:    job.Event,
+		})
+	}
+	return rows
+}
+
+// unionMatcher selects whatever any of the jobs selects; a job without a
+// matcher selects everything.
+func unionMatcher(jobs []Hook) string {
+	var words []string
+	for _, job := range jobs {
+		if job.Matcher == "" {
+			return ""
+		}
+		for word := range strings.SplitSeq(job.Matcher, "|") {
+			if !slices.Contains(words, word) {
+				words = append(words, word)
+			}
+		}
+	}
+	return strings.Join(words, "|")
+}
+
+// Selects reports whether the hook's matcher, a list of exact words, takes the
+// value Claude Code matches its event on.
+func (hook Hook) Selects(value string) bool {
+	return hook.Matcher == "" || slices.Contains(strings.Split(hook.Matcher, "|"), value)
+}
+
+func installedPfm(home string) string { return filepath.Join(home, ".local", "bin", "pfm") }
+
+// HookJobs is every pfm hook, one row per job with the command that runs it
+// alone. A chat opened before the merged rows still calls those commands, and
+// Codex's hooks.json carries resume-unkill's.
+func HookJobs(home string) []Hook {
+	binary := installedPfm(home)
 	return []Hook{
 		{Event: "SessionStart", Command: binary + " internal launcher-repair", Name: "launcher-repair"},
 		{
@@ -100,9 +166,17 @@ func HookTemplates(home string) []Hook {
 			Name:    "herdr-notification",
 			Async:   true,
 		},
-		{Event: "Stop", Command: herdrCommand(binary, herdr.EventIdle), Name: "herdr-idle"},
+		// Async, as the turn's state flips are: a stalled Herdr server holds the report up to
+		// herdr.ReportDeadline (3 s), and a turn's end never waits on it.
+		{Event: "Stop", Command: herdrCommand(binary, herdr.EventIdle), Name: "herdr-idle", Async: true},
 		{Event: "SubagentStart", Command: herdrCommand(binary, herdr.EventAgentStart), Name: "herdr-agent-start"},
-		{Event: "SubagentStop", Command: herdrCommand(binary, herdr.EventAgentStop), Name: "herdr-agent-stop"},
+		{
+			// The agent's start stays synchronous: it is counted before its stop can be.
+			Event:   "SubagentStop",
+			Command: herdrCommand(binary, herdr.EventAgentStop),
+			Name:    "herdr-agent-stop",
+			Async:   true,
+		},
 		{Event: "SessionEnd", Command: herdrCommand(binary, herdr.EventEnd), Name: "herdr-end"},
 	}
 }

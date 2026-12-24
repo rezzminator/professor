@@ -330,7 +330,7 @@ func TestRetireClaudePlugins(t *testing.T) {
 			assertGaps := func(when string, want []ClaudePluginGap) {
 				t.Helper()
 				got, gapErr := RetiredClaudePluginGaps(
-					home, []string{cc1, cc2}, tc.ids, ClaudePluginBuild{Home: home, Plugins: tc.plugins},
+					home, []string{cc1, cc2}, tc.ids, nil, ClaudePluginBuild{Home: home, Plugins: tc.plugins},
 				)
 				if tc.gapErr != "" {
 					if gapErr == nil || gapErr.Error() != fill.Replace(tc.gapErr) {

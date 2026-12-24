@@ -6,11 +6,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 func sameFile(path string, content []byte, mode fs.FileMode) bool {
@@ -101,7 +101,7 @@ func isFleetSourceLine(line string) bool {
 // Longest names lead the alternation: Go's regexp picks the branch a
 // backtracking search would find first, so `cc` ahead of `cc-ls` would match
 // the prefix, fail the trailing separator, and miss the line.
-var fleetCommandCall = regexp.MustCompile(
+var fleetCommandCall = lazyregexp.MustCompile(
 	`(^|[;&|(){}])[ \t]*(cc-swap|cc-open|cc-ls|cc1|cc2|cc|cx)([ \t;&|)}]|$)`,
 )
 

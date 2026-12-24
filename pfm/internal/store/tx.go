@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
@@ -149,7 +150,7 @@ func (s *Store) WithImmediateTx(
 			transaction.End(-1, err)
 			return
 		}
-		rollbackCtx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
+		rollbackCtx, cancel := context.WithTimeout(context.Background(), clock.Bound(rollbackTimeout))
 		defer cancel()
 		if _, rollbackErr := conn.ExecContext(rollbackCtx, "ROLLBACK"); rollbackErr != nil {
 			err = errors.Join(err, fmt.Errorf("rollback immediate transaction: %w", rollbackErr))

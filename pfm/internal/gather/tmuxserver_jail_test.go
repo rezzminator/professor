@@ -5,7 +5,9 @@ package gather
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -22,6 +24,8 @@ import (
 // tmux's own "no server" words are dead, a server past the bound is
 // unresponsive, and every other failure is unknown with tmux's reason.
 func TestProbeServerNeverReadsAFailureAsDead(t *testing.T) {
+	// A listening socket: the kernel passes it, so the fake tmux's answer decides.
+	socket := listeningSocket(t)
 	cases := []struct {
 		name      string
 		script    string
@@ -60,7 +64,7 @@ func TestProbeServerNeverReadsAFailureAsDead(t *testing.T) {
 			if err := testjail.WriteExecutable(binary, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			state, panes, err := ProbeServer(context.Background(), binary, "/tmp/x")
+			state, panes, err := ProbeServer(context.Background(), binary, socket)
 			var ids []string
 			for _, pane := range panes {
 				ids = append(ids, pane.PaneID)
@@ -84,6 +88,7 @@ func TestProbeServerNeverReadsAFailureAsDead(t *testing.T) {
 			}
 		})
 	}
+	t.Run("kernel first", probeDoorsAskTheKernelFirst)
 	t.Run("hung", func(t *testing.T) {
 		// exec, so the killed client is the process holding its pipes: the
 		// probe returns at its bound, not after the door's pipe wait.
@@ -95,10 +100,10 @@ func TestProbeServerNeverReadsAFailureAsDead(t *testing.T) {
 		var state ServerState
 		err := endAtProbeBound(t, fake, 1, func() error {
 			var err error
-			state, _, err = ProbeServer(WithProbeClock(context.Background(), fake), binary, "/tmp/x")
+			state, _, err = ProbeServer(WithProbeClock(context.Background(), fake), binary, socket)
 			return err
 		})
-		want := "tmux server did not answer within 2s: /tmp/x"
+		want := "tmux server did not answer within 2s: " + socket
 		if state != ServerUnresponsive || !errors.Is(err, ErrServerUnresponsive) || err.Error() != want {
 			t.Fatalf("ProbeServer() over a hung server = %v %v, want unresponsive %q", state, err, want)
 		}
@@ -156,5 +161,81 @@ func TestTmuxReadGivesUpOnAFrozenServer(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), ProbeTimeout.String()) {
 		t.Fatalf("read of a frozen server = %v, want an error naming the %s bound", err, ProbeTimeout)
+	}
+}
+
+// listeningSocket is a unix socket named x that something listens on.
+func listeningSocket(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(testjail.ShortRoot(t), "x")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	return path
+}
+
+// probeDoorsAskTheKernelFirst: a socket the kernel refuses, and a missing one,
+// read as gone through every probe door with no tmux process started; a
+// listening one is read by tmux as before.
+func probeDoorsAskTheKernelFirst(t *testing.T) {
+	t.Helper()
+	root := testjail.ShortRoot(t)
+	ran := filepath.Join(root, "tmux-ran")
+	binary := filepath.Join(root, "tmux")
+	script := "#!/bin/sh\necho ran >>" + ran + "\necho 'no current target' >&2\nexit 1\n"
+	if err := testjail.WriteExecutable(binary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	refused := filepath.Join(root, "cc-1")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: refused, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.SetUnlinkOnClose(false)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for name, socket := range map[string]string{"refused": refused, "missing": filepath.Join(root, "cc-9")} {
+		t.Run(name, func(t *testing.T) {
+			state, panes, err := ProbeServer(ctx, binary, socket)
+			if state != ServerDead || panes != nil || err != nil {
+				t.Errorf("ProbeServer() = %v %v %v, want dead", state, panes, err)
+			}
+			want := "no tmux server on socket: " + socket
+			if _, err := ProbePanes(ctx, binary, socket); !errors.Is(err, ErrServerGone) || err.Error() != want {
+				t.Errorf("ProbePanes() = %v, want %q", err, want)
+			}
+			client := TmuxProbe{Binary: binary, TmuxDir: root}
+			want = "no tmux server on socket: " + filepath.Base(socket)
+			_, err = client.ListPanes(ctx, filepath.Base(socket))
+			if !errors.Is(err, ErrServerGone) || err.Error() != want {
+				t.Errorf("ListPanes() = %v, want %q", err, want)
+			}
+		})
+	}
+	// TmuxRead runs the registered tmux, so its proof is the error alone: the
+	// test process refuses a real tmux, which would read as "could not run".
+	_, err = TmuxRead(ctx, refused, "show-options", "-qv")
+	want := "tmux show-options -qv: no tmux server on socket: " + refused
+	if !errors.Is(err, ErrServerGone) || err.Error() != want {
+		t.Errorf("TmuxRead() = %v, want %q", err, want)
+	}
+	snapshot, err := ProbeTmuxReadOnly(ctx, root, TmuxProbe{Binary: binary, TmuxDir: root}, time.Unix(0, 0))
+	warned := len(snapshot.ProbeWarnings) + len(snapshot.Unreadable) + len(snapshot.EmptyServers)
+	if err != nil || warned != 0 {
+		t.Errorf("ProbeTmuxReadOnly() = %+v %v, want a silent dead socket", snapshot, err)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a tmux process ran for a socket nothing listens on (stat %s: %v)", ran, err)
+	}
+	live := listeningSocket(t)
+	if state, _, err := ProbeServer(ctx, binary, live); state != ServerAlive || err != nil {
+		t.Errorf("ProbeServer() over a listening socket = %v %v, want alive", state, err)
+	}
+	if _, err := os.Stat(ran); err != nil {
+		t.Errorf("the listening socket's server was not asked: %v", err)
 	}
 }

@@ -185,10 +185,10 @@ func TestProbeTmuxFailsWholeWhenTmuxCannotRun(t *testing.T) {
 		{name: "read-only", run: ProbeTmuxReadOnly},
 	} {
 		t.Run(probe.name, func(t *testing.T) {
-			tmuxDir := t.TempDir()
+			tmuxDir := testjail.ShortRoot(t)
 			now := time.Now()
-			createCorpseSocket(t, filepath.Join(tmuxDir, "cc-7-8-9"), now.Add(-2*time.Hour))
-			client := TmuxProbe{Binary: "pfm-test-missing-tmux", TmuxTmpDir: tmuxDir}
+			createListeningSocket(t, filepath.Join(tmuxDir, "cc-7-8-9"), now.Add(-2*time.Hour))
+			client := TmuxProbe{Binary: "pfm-test-missing-tmux", TmuxDir: tmuxDir}
 
 			result, err := probe.run(context.Background(), tmuxDir, client, now)
 			if err == nil {
@@ -207,6 +207,11 @@ func TestProbeTmuxFailsWholeWhenTmuxCannotRun(t *testing.T) {
 			// A probe that could not read a socket must never sweep it.
 			if _, statErr := os.Stat(filepath.Join(tmuxDir, "cc-7-8-9")); statErr != nil {
 				t.Fatalf("probe that could not run removed a socket it never read: %v", statErr)
+			}
+			// A leftover socket refuses its connect: gone, whether or not tmux runs.
+			createCorpseSocket(t, filepath.Join(tmuxDir, "cc-7-8-10"), now)
+			if panes, err := client.ListPanes(context.Background(), "cc-7-8-10"); !errors.Is(err, ErrServerGone) {
+				t.Fatalf("ListPanes of a leftover socket = %v, %v; want ErrServerGone", panes, err)
 			}
 		})
 	}
@@ -236,14 +241,14 @@ func TestProbeTmuxKeepsTheReadablePanesOfAPartlyMalformedAnswer(t *testing.T) {
 	tmuxDir := t.TempDir()
 	now := time.Now()
 	socket := filepath.Join(tmuxDir, "cc-7-8-9")
-	createCorpseSocket(t, socket, now.Add(-2*time.Hour))
+	createListeningSocket(t, socket, now.Add(-2*time.Hour))
 	binary := filepath.Join(t.TempDir(), "tmux")
 	script := "#!/bin/sh\nprintf '" + paneLine("%%1", "42", "0") + "garbage\\n" + paneLine("%%2", "43", "0") + "'\n"
 	if err := testjail.WriteExecutable(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	result, err := ProbeTmux(context.Background(), tmuxDir, TmuxProbe{Binary: binary, TmuxTmpDir: tmuxDir}, now)
+	result, err := ProbeTmux(context.Background(), tmuxDir, TmuxProbe{Binary: binary, TmuxDir: tmuxDir}, now)
 	if err != nil {
 		t.Fatalf("ProbeTmux() error = %v, want the readable panes kept", err)
 	}
@@ -376,8 +381,8 @@ func TestProbeFailureCarriesTmuxReasonAndAHandCheck(t *testing.T) {
 	}
 	const socket = "cc-7-8-9"
 	tmuxDir := t.TempDir()
-	createCorpseSocket(t, filepath.Join(tmuxDir, socket), time.Now())
-	client := TmuxProbe{Binary: binary, TmuxTmpDir: t.TempDir()}
+	createListeningSocket(t, filepath.Join(tmuxDir, socket), time.Now())
+	client := TmuxProbe{Binary: binary, TmuxDir: tmuxDir}
 	_, err := client.ListPanes(context.Background(), socket)
 	if err == nil || errors.Is(err, ErrServerEmpty) || errors.Is(err, ErrServerGone) ||
 		!strings.Contains(err.Error(), "permission denied") {

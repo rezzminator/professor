@@ -25,14 +25,14 @@ type CodexLineage struct {
 func ResolveCodexLineages(
 	rollouts []Rollout,
 ) ([]CodexLineage, map[string]string) {
-	byID := make(map[string]Rollout, len(rollouts))
+	byID := make(map[string]*Rollout, len(rollouts))
 	ids := make([]string, 0, len(rollouts))
 	for index := range rollouts {
 		rollout := &rollouts[index]
 		if rollout.ID == "" {
 			continue
 		}
-		byID[rollout.ID] = *rollout
+		byID[rollout.ID] = rollout
 		ids = append(ids, rollout.ID)
 	}
 	sort.Strings(ids)
@@ -87,7 +87,7 @@ func ResolveCodexLineages(
 
 func resolveCodexRoot(
 	start string,
-	byID map[string]Rollout,
+	byID map[string]*Rollout,
 	roots map[string]string,
 ) string {
 	if root := roots[start]; root != "" {
@@ -132,7 +132,7 @@ func resolveCodexRoot(
 	return root
 }
 
-func lineageParent(rollout Rollout) string {
+func lineageParent(rollout *Rollout) string {
 	if rollout.SessionID != "" {
 		if rollout.SessionID == rollout.ID {
 			return ""
@@ -156,53 +156,6 @@ func initialLineageRoot(rollout Rollout) string {
 		return rollout.ParentThread
 	}
 	return rollout.ID
-}
-
-// CodexLineage returns the conversation containing id.
-func (s *Store) CodexLineage(
-	ctx context.Context,
-	id string,
-) (CodexLineage, bool, error) {
-	rollouts, err := s.Rollouts(ctx)
-	if err != nil {
-		return CodexLineage{}, false, err
-	}
-	lineages, roots := ResolveCodexLineages(rollouts)
-	root := roots[id]
-	if root == "" {
-		root = id
-	}
-	for index := range lineages {
-		lineage := &lineages[index]
-		if lineage.RootID == root {
-			return *lineage, true, nil
-		}
-	}
-	return CodexLineage{}, false, nil
-}
-
-// RolloutLineage returns all indexed files in id's conversation.
-func (s *Store) RolloutLineage(
-	ctx context.Context,
-	id string,
-) ([]Rollout, error) {
-	rollouts, err := s.Rollouts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	_, roots := ResolveCodexLineages(rollouts)
-	root := roots[id]
-	if root == "" {
-		root = id
-	}
-	family := make([]Rollout, 0)
-	for index := range rollouts {
-		rollout := &rollouts[index]
-		if roots[rollout.ID] == root {
-			family = append(family, *rollout)
-		}
-	}
-	return family, nil
 }
 
 // ReconcileCodexLineageRoots refreshes denormalized roots after an index pass.

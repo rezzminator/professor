@@ -3,7 +3,7 @@
 # infra/fence/pinned-tools.sh. It holds nothing of pfm/: a pfm edit never rebuilds it.
 # infra/fence/journey/run.sh builds it from a context holding this file, pinned-tools.sh and
 # go-runtime-patch.{sh,diff}, and tags it with a hash of those inputs.
-FROM ubuntu:24.04
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 ARG GO_VERSION
 ARG GO_ARCH
 ENV DEBIAN_FRONTEND=noninteractive

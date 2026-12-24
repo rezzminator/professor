@@ -419,7 +419,7 @@ func Run(parent context.Context, request Request) (result Result, runErr error) 
 	ctx := parent
 	var cancel context.CancelFunc
 	if request.Timeout > 0 {
-		ctx, cancel = context.WithTimeout(parent, request.Timeout)
+		ctx, cancel = context.WithTimeout(parent, clock.Bound(request.Timeout))
 		defer cancel()
 	}
 	// The engine process is not always the last thing a run waits on: an

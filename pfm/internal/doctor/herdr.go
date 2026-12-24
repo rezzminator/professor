@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -135,7 +136,7 @@ func herdrDoctorSocket(ctx context.Context, dependencies Dependencies) (string, 
 	if binary == "" {
 		return "", errors.New("herdr not installed but chat.backend=herdr requires it")
 	}
-	bounded, cancel := context.WithTimeout(ctx, herdrStatusBound)
+	bounded, cancel := context.WithTimeout(ctx, clock.Bound(herdrStatusBound))
 	defer cancel()
 	result, err := dependencies.Runner.Run(bounded, []string{binary, "status", "--json"}, deps.RunOptions{
 		WaitDelay: 2 * time.Second, ProcessGroup: true,

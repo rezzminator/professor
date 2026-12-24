@@ -33,7 +33,6 @@ func fableRuntime(root string, account int, now time.Time) Runtime {
 		UID:          1000,
 		AccountDirs:  map[string]int{configDir: account},
 		Env:          map[string]string{},
-		Command:      quietRunner{},
 	}
 }
 

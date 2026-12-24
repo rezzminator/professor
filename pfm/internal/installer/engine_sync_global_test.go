@@ -521,7 +521,8 @@ func TestWireEngineSyncGlobalUninstallFaultPreviewSkipsAndApplyDefers(t *testing
 
 // unitTeardown is the systemd scheduler's uninstall: its units stop, then are disabled.
 const unitTeardown = "systemctl --user stop pfm-name-sync.path " + nameSyncTimerUnit + " " + scheduleTimerUnit +
-	"\nsystemctl --user disable pfm-name-sync.path " + nameSyncTimerUnit + " " + scheduleTimerUnit
+	" " + statuslineUnitName + "\nsystemctl --user disable pfm-name-sync.path " + nameSyncTimerUnit + " " +
+	scheduleTimerUnit + " " + statuslineUnitName
 
 // A faulty engine-sync on a whole uninstall run: the preflight lets it
 // through, every unwire step runs, and the run's error names the fault. The

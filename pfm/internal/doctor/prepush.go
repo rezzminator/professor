@@ -118,6 +118,9 @@ func printPluginPrePushDoctor(
 	}
 	warnings := 0
 	for _, gate := range gates {
+		if ignoredPlugins(config.Doctor.IgnorePlugins).has(gate.Name) {
+			continue
+		}
 		switch gate.State {
 		case installer.PluginGateArmed:
 			fmt.Fprintf(stdout, "doctor: pre-push gate=armed plugin=%s hook=%s\n", gate.Name, gate.Hook)

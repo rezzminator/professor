@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
+	"github.com/rezzminator/professor/pfm/internal/filestat"
 )
 
 type diskFile struct {
@@ -48,6 +49,8 @@ func walkClaudeRoots(ctx context.Context, roots []string) ([]diskFile, bool, err
 		}
 		seenRoots[absolute] = struct{}{}
 
+		var paths []string
+		var entries []fs.DirEntry
 		// The trailing "/." makes WalkDir descend a symlinked root; filepath.Join would clean it away.
 		walkRoot := fmt.Sprintf("%s%c.", absolute, os.PathSeparator)
 		err = filepath.WalkDir(walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
@@ -86,26 +89,29 @@ func walkClaudeRoots(ctx context.Context, roots []string) ([]diskFile, bool, err
 				return nil
 			}
 
-			info, err := entry.Info()
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil // removed mid-walk: gone, not unread
-			}
-			if err != nil {
-				warnUnreadable(ctx, "claude transcript", path, err)
-				complete = false
-				return nil
-			}
-			path = filepath.Clean(path)
-			filesByPath[path] = diskFile{
-				ID:      strings.TrimSuffix(entry.Name(), ".jsonl"),
-				Path:    path,
-				Size:    info.Size(),
-				MTimeNS: info.ModTime().UnixNano(),
-			}
+			paths = append(paths, filepath.Clean(path))
+			entries = append(entries, entry)
 			return nil
 		})
 		if err != nil {
 			return nil, false, fmt.Errorf("walk Claude root %q: %w", absolute, err)
+		}
+		for position, info := range filestat.Entries(entries) {
+			path := paths[position]
+			if errors.Is(info.Err, fs.ErrNotExist) {
+				continue // removed mid-walk: gone, not unread
+			}
+			if info.Err != nil {
+				warnUnreadable(ctx, "claude transcript", path, info.Err)
+				complete = false
+				continue
+			}
+			filesByPath[path] = diskFile{
+				ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
+				Path:    path,
+				Size:    info.Size(),
+				MTimeNS: info.ModTime().UnixNano(),
+			}
 		}
 	}
 

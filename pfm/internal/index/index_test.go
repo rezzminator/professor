@@ -591,7 +591,7 @@ func TestSDKSpawnedSessionsIndexAsBackgroundAndReparseOnVersionBump(t *testing.T
 		t.Fatal("stale row was repaired without a parser version bump")
 	}
 
-	if err := database.SetMeta(ctx, claudeParserVersionKey, "0"); err != nil {
+	if err := database.SetMeta(ctx, claudeParser.key, "0"); err != nil {
 		t.Fatal(err)
 	}
 	bumped, err := indexer.Run(ctx, Options{})
@@ -605,9 +605,13 @@ func TestSDKSpawnedSessionsIndexAsBackgroundAndReparseOnVersionBump(t *testing.T
 	if err != nil || !found || !repaired.IsBG {
 		t.Fatalf("repaired row = %#v found=%t err=%v, want is_bg set", repaired, found, err)
 	}
-	version, found, err := database.Meta(ctx, claudeParserVersionKey)
-	if err != nil || !found || version != claudeParserVersion {
-		t.Fatalf("stored parser version = %q found=%t err=%v", version, found, err)
+	// The generation is the parser's own; the key older builds compare keeps
+	// the version they expect, so none of them reparses this index in turn.
+	for key, want := range map[string]string{"claude_parser_generation": "6", "claude_parser_version": "5"} {
+		stored, found, err := database.Meta(ctx, key)
+		if err != nil || !found || stored != want {
+			t.Fatalf("stored %s = %q found=%t err=%v, want %q", key, stored, found, err, want)
+		}
 	}
 }
 

@@ -387,18 +387,3 @@ func TestCacheAnchorReadsFurtherWhenTheLastLineIsLargerThanEveryWindow(t *testin
 		t.Fatalf("cacheAnchor = %s, want the request before the large last line %s", got, want)
 	}
 }
-
-// countingRunner is the real command runner with a call counter around it: the
-// statusline's own runner must never be handed tmux, since every tmux call goes
-// through internal/tmux, whose tmux.exec records tmuxExecs counts.
-type countingRunner struct {
-	inner commandRunner
-	tmux  int
-}
-
-func (runner *countingRunner) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
-	if name == "tmux" {
-		runner.tmux++
-	}
-	return runner.inner.Output(ctx, name, args...)
-}

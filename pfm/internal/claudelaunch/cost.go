@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
@@ -59,7 +60,7 @@ var costVars = []costVar{
 	{"OTEL_BSP_SCHEDULE_DELAY", "1000"},
 }
 
-var ownEndpoint = regexp.MustCompile(`^` + regexp.QuoteMeta(costLoopback) + `[0-9]+$`)
+var ownEndpoint = lazyregexp.MustCompile(`^` + regexp.QuoteMeta(costLoopback) + `[0-9]+$`)
 
 // CostEnv is the environment of a launch whose sink listens on 127.0.0.1:port and serves process
 // pid: every exporter variable, the marker (on) and the pid.
@@ -145,7 +146,7 @@ func CostArmedFor(environ []string, pid int) bool {
 // CostWrapper is the argv words that run in front of Claude: pfm's own binary at its installed
 // path, the same one the hooks and the status line run.
 func CostWrapper(home string) []string {
-	return []string{filepath.Join(home, ".local", "bin", "pfm"), "internal", "cost-launch", "--"}
+	return []string{installedPfm(home), "internal", "cost-launch", "--"}
 }
 
 func namesTelemetry(name string) bool {

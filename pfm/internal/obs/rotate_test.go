@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -325,5 +326,55 @@ func BenchmarkRotatorWrite(b *testing.B) {
 	b.StopTimer()
 	if err := writer.Close(); err != nil {
 		b.Fatal(err)
+	}
+}
+
+// TestRotatorNeverWaitsForAnotherProcessToRoll: with the roll lock held
+// elsewhere an oversized append still lands and returns, leaving the segment.
+func TestRotatorNeverWaitsForAnotherProcessToRoll(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log", "pfm.jsonl")
+	var stderr bytes.Buffer
+	writer := openLogAt(t, path, 10, true, clock.NewFake(segmentStart), &stderr)
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	record := strings.Repeat("r", mebibyte) + "\n"
+	mustWrite(t, writer, record)
+	segments := filepath.Join(filepath.Dir(path), "pfm.segments")
+	if got := listDir(t, segments); len(got) != 0 || len(readFile(t, path)) != len(record) || stderr.Len() != 0 {
+		t.Fatalf(
+			"under a held lock: segments %v, current %d bytes, stderr %q",
+			got,
+			len(readFile(t, path)),
+			stderr.String(),
+		)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, writer, "x\n")
+	if got := listDir(t, segments); strings.Join(got, ",") != "2026-11-12T10-00-00.000Z.jsonl" {
+		t.Fatalf("after the lock freed: segments %v, want the full one closed", got)
+	}
+}
+
+// TestLeaveRollLeavesAFullSegmentUpToTwiceItsSize: a process a user waits on
+// rolls only a segment no other writer rolled in time.
+func TestLeaveRollLeavesAFullSegmentUpToTwiceItsSize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log", "pfm.jsonl")
+	writer := openLogAt(t, path, 10, true, clock.NewFake(segmentStart), io.Discard)
+	writer.leaveRoll = true
+	segments := filepath.Join(filepath.Dir(path), "pfm.segments")
+	mustWrite(t, writer, strings.Repeat("r", 2*mebibyte))
+	if got := listDir(t, segments); len(got) != 0 {
+		t.Fatalf("at twice the size: segments %v, want none", got)
+	}
+	mustWrite(t, writer, "x")
+	if got := listDir(t, segments); strings.Join(got, ",") != "2026-11-12T10-00-00.000Z.jsonl" {
+		t.Fatalf("past twice the size: segments %v, want one", got)
 	}
 }

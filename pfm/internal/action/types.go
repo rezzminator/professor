@@ -186,7 +186,7 @@ func (process Process) Identity() gather.Identity {
 // the action core. Terminate goes through gather's signal door: it sends
 // nothing to a process that is no longer the target's identity.
 type ProcessTable interface {
-	Processes(ctx context.Context) ([]Process, error)
+	Processes(ctx context.Context, argvMatches func(argv []string) bool) ([]Process, error)
 	Terminate(target gather.Target) (gather.Outcome, error)
 }
 

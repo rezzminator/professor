@@ -188,7 +188,11 @@ func TestInspectSeatReportsDurableLossUntilNextPrompt(t *testing.T) {
 }
 
 func TestHerdrStatusReconcilesTranscript(t *testing.T) {
-	for _, record := range []string{assistantSaid("ready"), `{"type":"assistant","isApiErrorMessage":true,"error":"server_error","message":{"role":"assistant","content":[{"type":"text","text":"API Error: overloaded"}]}}`, ""} {
+	const openTurn = `{"type":"user","timestamp":"2026-01-01T01:00:00Z","message":{"content":"go"}}
+{"type":"assistant","timestamp":"2026-01-01T01:00:01Z","message":{"stop_reason":"tool_use","role":"assistant","content":[{"type":"text","text":"looking"}]}}`
+	const endedTurn = `{"type":"user","timestamp":"2026-01-01T01:00:00Z","message":{"content":"go"}}
+{"type":"assistant","timestamp":"2026-01-01T01:00:01Z","message":{"stop_reason":"end_turn","role":"assistant","content":[{"type":"text","text":"done"}]}}`
+	for _, record := range []string{openTurn, endedTurn, assistantSaid("ready"), `{"type":"assistant","isApiErrorMessage":true,"error":"server_error","message":{"role":"assistant","content":[{"type":"text","text":"API Error: overloaded"}]}}`, ""} {
 		for _, native := range []string{"idle", "done", "working", "blocked", "unknown"} {
 			for _, cached := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%t/%d", native, cached, len(record)), func(t *testing.T) {
@@ -233,6 +237,20 @@ func TestHerdrStatusReconcilesTranscript(t *testing.T) {
 					}
 					if err != nil || got.State != want {
 						t.Fatalf("native=%s transcript=%+v got=%+v err=%v want=%s", native, before, got, err, want)
+					}
+					// Only a working chat whose turn is open says when it began.
+					wantStart := ""
+					if record == openTurn && native == "working" {
+						wantStart = "2026-01-01T01:00:00Z"
+					}
+					if got.TurnStartedAt != wantStart {
+						t.Fatalf(
+							"native=%s turn_started_at = %q, want %q (%+v)",
+							native,
+							got.TurnStartedAt,
+							wantStart,
+							got,
+						)
 					}
 					if native == "working" || native == "blocked" {
 						if got.IdleSeconds != 0 || got.Error != "" {

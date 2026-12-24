@@ -71,7 +71,13 @@ func (installer *engine) unwireAgentLauncher() error {
 
 // pfmLaunchAgentLabels are the launch agents pfm writes on macOS; doctor holds
 // every one that exists to the launcher.
-var pfmLaunchAgentLabels = []string{mcpLaunchdLabel, launchdLabel, scheduleLaunchdLabel, themesync.FollowerLabel}
+var pfmLaunchAgentLabels = []string{
+	mcpLaunchdLabel,
+	launchdLabel,
+	scheduleLaunchdLabel,
+	statuslineLaunchdLabel,
+	themesync.FollowerLabel,
+}
 
 // LauncherFinding is one launch-agent file that does not run through the
 // stable launcher, or could not be read to tell.

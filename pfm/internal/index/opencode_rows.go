@@ -193,6 +193,24 @@ func sortMessages(messages []OpenCodeRow) {
 	})
 }
 
+// ReadOpenCodeLineage reads every session of root's store without its
+// messages, last updated first: whose title a window shows, and whose child it is.
+func ReadOpenCodeLineage(ctx context.Context, root string) ([]OpenCodeSessionRows, error) {
+	var sessions []OpenCodeSessionRows
+	err := queryOpenCodeStore(ctx, root, `
+SELECT id, COALESCE(parent_id, ''), title, directory, time_created, time_updated
+  FROM session ORDER BY time_updated DESC, id`, nil, func(rows *sql.Rows) error {
+		var session OpenCodeSessionRows
+		if err := rows.Scan(&session.ID, &session.ParentID, &session.Title, &session.Directory,
+			&session.TimeCreatedMS, &session.TimeUpdatedMS); err != nil {
+			return fmt.Errorf("scan opencode lineage row: %w", err)
+		}
+		sessions = append(sessions, session)
+		return nil
+	})
+	return sessions, err
+}
+
 // ReadOpenCodeTitles reads the titles of the sessions ids names from root's
 // store, keyed by id: a keyed read of those rows only, never the whole table.
 // An id the store does not hold is absent; a missing store is ErrNoOpenCodeStore.

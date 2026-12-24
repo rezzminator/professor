@@ -916,7 +916,7 @@ func TestHerdrNativeWatchReportsIdleOnTheInterruptEntry(t *testing.T) {
 				return nil
 			}
 			var stderr bytes.Buffer
-			fake := clock.NewFake(time.Now())
+			fake := clock.NewFake(time.Now().Add(testwait.HungLimit))
 			testwait.ProcessClock(t, fake)
 			done := make(chan int)
 			go func() { done <- watchForHerdr(argv[3:], &stderr, deps, fastPoll) }()

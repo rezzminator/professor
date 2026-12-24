@@ -50,7 +50,7 @@ type fixture struct {
 	// control is the FIFO write names as every scenario's Scenario.Control: the mock's clock is the test's.
 	control string
 	// statusRefresh is the statusLine.refreshInterval installHooks writes, in
-	// seconds: pfm's own 2 unless a test waits on the interval itself.
+	// seconds: pfm's own 5 unless a test waits on the interval itself.
 	statusRefresh float64
 }
 
@@ -71,7 +71,7 @@ func newFixture(t *testing.T) *fixture {
 		work:      filepath.Join(root, "work", "repo"),
 		control:   filepath.Join(root, "control"),
 
-		statusRefresh: 2,
+		statusRefresh: 5,
 	}
 	for _, directory := range []string{
 		fix.bin, fix.home, fix.configDir, fix.codexHome, fix.procRoot, fix.sidDir, fix.recordDir, fix.work,

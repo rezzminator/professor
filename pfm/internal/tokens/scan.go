@@ -6,9 +6,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
@@ -234,9 +234,9 @@ func eachLine(file string, handle func(line []byte)) error {
 }
 
 var (
-	worktreeTail  = regexp.MustCompile(`/\.worktrees/.*$`)
-	trailingSlash = regexp.MustCompile(`/+$`)
-	homeDirectory = regexp.MustCompile(`^(/home/[^/]+|/Users/[^/]+|/root|/)$`)
+	worktreeTail  = lazyregexp.MustCompile(`/\.worktrees/.*$`)
+	trailingSlash = lazyregexp.MustCompile(`/+$`)
+	homeDirectory = lazyregexp.MustCompile(`^(/home/[^/]+|/Users/[^/]+|/root|/)$`)
 )
 
 // foldCwd is a cwd's project: a worktree folds onto its repository.

@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sync"
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
@@ -102,7 +104,7 @@ func Run(
 		view = compose.AllView
 	}
 	ctx := context.Background()
-	database, err := store.Open(store.WithWarningWriter(stderr))
+	database, err := store.Open(store.WithWarningWriter(stderr), store.WithRowCache())
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm ls: %v\n", err)
 		return 1
@@ -125,6 +127,7 @@ func Run(
 	}
 	var scan scanResult
 	var outcome ui.Outcome
+	drained := func() {}
 	if *plain || *tsv {
 		scan, err = scanFleet(ctx, database, request, stderr)
 		if err != nil {
@@ -229,10 +232,21 @@ func Run(
 			updates,
 			activity,
 		)
-		outcome, err = pickThenDrain(func() (ui.Outcome, error) {
+		// The launch a pick renders needs the login shell's PATH: asked now, it
+		// is there by the Enter.
+		go claudelaunch.WarmLoginPATH()
+		var stopped func()
+		outcome, stopped, err = pickThenDrain(func() (ui.Outcome, error) {
 			return (ui.BubblePicker{Updates: updates}).Pick(ctx, scan.Snapshot)
 		}, refreshCancel, updates)
-		warnings.flush(stderr)
+		drained = sync.OnceFunc(func() {
+			stopped()
+			warnings.flush(stderr)
+		})
+		defer drained()
+		if outcome.Kind != ui.OutcomeSelected {
+			drained()
+		}
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm ls: %v\n", err)
@@ -293,14 +307,29 @@ func Run(
 		}
 		return pfmchat.OpenRow(ctx, row, outcome.PrimaryAccount, cache1H, "", stdout, stderr, &runtime)
 	case ui.OutcomeSelected:
-		selectedRow, err := resolveSelectedRow(ctx, database, outcome.Row, &runtime, stderr)
+		look, err := fleet.StartLook(ctx, database, &runtime, stderr)
+		switch {
+		case err == nil:
+			defer look.Wait()
+			looked, placed := pfmchat.WithLook(ctx, look, &runtime)
+			defer placed()
+			ctx = looked
+		case outcome.Row.ID != "" && outcome.Row.Kind.IsResumable():
+			fmt.Fprintf(stderr, "pfm ls: read the live chats before the open: %v\n", err)
+			return 1
+		default:
+			// This row's open reads no chat: a failed look costs it nothing.
+			fmt.Fprintf(stderr, "pfm ls: read the live chats before the open (opening without them): %v\n", err)
+		}
+		selectedRow, err := resolveSelectedRow(ctx, look, outcome.Row)
 		if err != nil {
 			fmt.Fprintf(stderr, "pfm ls: %v\n", err)
 			return 1
 		}
 		var primary int
 		selectedRow, primary, cache1H = resumeUnder(selectedRow, outcome, cache1H)
-		ctx = pfmchat.WithResumeChoice(ctx, outcome.Resume != nil)
+		// The open may replace this process: no pass is cut off half-written.
+		ctx = pfmchat.WithResumeChoice(pfmchat.BeforeDispatch(ctx, drained), outcome.Resume != nil)
 		return openAndRemember(ctx, sharedState, outcome, stderr, func() int {
 			return pfmchat.OpenRow(
 				ctx,
@@ -384,48 +413,35 @@ func isNewChatLaunch(outcome ui.Outcome) bool {
 // that goes live after that frame was painted still renders as a stale
 // Resume row when Enter lands, and opening it straight would have OpenRow's
 // Resume branch synthesize a FRESH server for a chat that is already
-// running: a second seat of the same conversation. fleet.Scan, ReadOnly, is
-// the same live re-scan chat.OpenID already resolves an id through before
-// opening it (internal/chat/open.go) — reusing it here is what lets a row
-// that is live NOW attach instead of resuming.
+// running: a second seat of the same conversation. look, begun at the Enter,
+// is what lets a row that is live NOW attach instead of resuming.
 //
 // A row with no ID (a new-chat or split row) or one that is not a Resume
 // kind is already the freshest thing the picker can act on, so there is
-// nothing to re-resolve and no extra scan is paid for it. A scan failure is
-// returned rather than swallowed: silently keeping the stale row here is
-// exactly the hazard this function exists to close.
-func resolveSelectedRow(
-	ctx context.Context,
-	database *store.Store,
-	row compose.Row,
-	runtime *pfmconfig.Runtime,
-	stderr io.Writer,
-) (compose.Row, error) {
+// nothing to re-resolve. A failed look is returned rather than swallowed:
+// silently keeping the stale row here is exactly the hazard this function
+// exists to close.
+func resolveSelectedRow(ctx context.Context, look *fleet.Look, row compose.Row) (compose.Row, error) {
 	// The resumable kinds are the ones scanFleetCached's empty gather can
 	// paint for a chat that is actually live right now.
 	if row.ID == "" || !row.Kind.IsResumable() {
 		return row, nil
 	}
-	scan, err := fleet.Scan(ctx, database, fleet.Request{
-		View: compose.AllView, ReadOnly: true, Runtime: runtime,
-	}, stderr)
+	current, found, err := look.Row(ctx, row.Kind, row.ID)
 	if err != nil {
 		return compose.Row{}, fmt.Errorf("re-resolve %s before open: %w", row.ID, err)
 	}
-	for index := range scan.Output.Rows {
-		// A row painted killed (the Killed or All view) opens as it did; only a
-		// row painted live and killed since is refused.
-		if scan.Output.Rows[index].ID == row.ID && (row.Killed || !scan.Output.Rows[index].Killed) {
-			return scan.Output.Rows[index], nil
-		}
+	// A row painted killed (the Killed or All view) opens as it did; only a
+	// row painted live and killed since is refused.
+	if found && (row.Killed || !current.Killed) {
+		return current, nil
 	}
-	// The rescan RAN and came back without this id, or with it killed — not
+	// The look RAN and came back without this id, or with it killed — not
 	// a failure to look, a real answer: the chat was killed or resumed
 	// elsewhere between the picker's paint and this Enter. Opening the stale
 	// row here is exactly the second-seat hazard this function exists to
 	// close (and opening a killed one would undo the kill), so the picker
-	// names the miss instead of acting on it. The rescan stays the full
-	// AllView: a partial scan would read a live row as gone.
+	// names the miss instead of acting on it.
 	name := row.Name
 	if name == "" {
 		name = row.ID

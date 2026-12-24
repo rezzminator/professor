@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -95,7 +95,7 @@ func StoreGuard(input io.Reader, stdout, stderr io.Writer) int {
 
 // storeGuardClaudeWord finds claude as a word of the command text, never as
 // a path element such as ~/.claude.
-var storeGuardClaudeWord = regexp.MustCompile(`(^|[^A-Za-z0-9_.-])claude([^A-Za-z0-9_.-]|$)`)
+var storeGuardClaudeWord = lazyregexp.MustCompile(`(^|[^A-Za-z0-9_.-])claude([^A-Za-z0-9_.-]|$)`)
 
 // storeGuardOpaque runs a command string the parse may not read: eval (read
 // unless Unread), a shell with no -c string (fed from a pipe or heredoc),
@@ -219,19 +219,10 @@ func storeGuardInStore(store, dir string) bool {
 	return dir == store || strings.HasPrefix(dir, store+string(filepath.Separator))
 }
 
-// BashGuard runs the Bash PreToolUse guard the subcommand names: store-guard
-// or, for any other name, git-guard.
-func BashGuard(name string, input io.Reader, stdout, stderr io.Writer) int {
-	if name == "store-guard" {
-		return StoreGuard(input, stdout, stderr)
-	}
-	return GitGuard(input, stdout, stderr)
-}
-
 // preToolUseDenyResponse builds the PreToolUse deny hookSpecificOutput
 // payload shared by every PreToolUse deny hook in this package.
 func preToolUseDenyResponse(reason string) map[string]any {
 	return map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason,
+		"hookEventName": preToolUseEvent, "permissionDecision": "deny", "permissionDecisionReason": reason,
 	}}
 }

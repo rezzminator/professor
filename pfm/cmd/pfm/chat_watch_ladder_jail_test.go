@@ -12,7 +12,9 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -54,6 +56,7 @@ func newWatchLadder(t *testing.T) *watchLadder {
 		clock:     newLadderTime(),
 		configDir: filepath.Join(jail.root, "cc"),
 		scenario:  filepath.Join(jail.root, "scenario.json"),
+		tmux:      &ladderTmux{probes: clock.NewFake(time.Unix(0, 0))},
 	}
 	for _, directory := range []string{
 		filepath.Join(ladder.configDir, "projects"), filepath.Join(jail.root, "holds"), filepath.Join(jail.root, "control"),
@@ -101,10 +104,45 @@ func TestWatchLadderFollowsOneSeatThroughTurnsToItsExit(t *testing.T) {
 	watch.expect("WORKING lad-a", "IDLE lad-a idle_seconds=10")
 	watch.poll()
 	watch.expect()
+	assertIdleAgeIgnoresBookkeeping(t, seat)
 	seat.exit()
 	watch.poll()
 	watch.expect("EXIT lad-a")
 	watch.expectEnded(codeDeadChat)
+}
+
+// assertIdleAgeIgnoresBookkeeping: `chat status --json` counts a chat's idle
+// age from its last turn row, however freshly Claude Code's bookkeeping rows
+// moved the transcript's mtime (plugin reload, reopen).
+func assertIdleAgeIgnoresBookkeeping(t *testing.T, seat *ladderSeat) {
+	t.Helper()
+	const age = 415 * time.Hour
+	old := time.Now().Add(-age).UTC().Format("2006-01-02T15:04:05.000Z")
+	fresh := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	body := fmt.Sprintf(`{"type":"custom-title","customTitle":"lad-a","sessionId":%[1]q}
+{"type":"user","sessionId":%[1]q,"timestamp":%[2]q,"message":{"role":"user","content":"warm up"}}
+{"type":"assistant","sessionId":%[1]q,"timestamp":%[2]q,"message":{"role":"assistant","content":[{"type":"text","text":"ready"}]}}
+{"type":"user","isMeta":true,"timestamp":%[3]q,"message":{"role":"user","content":"Continue from where you left off."}}
+{"type":"assistant","timestamp":%[3]q,"message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"No response requested."}]}}
+{"type":"permission-mode","permissionMode":"default","timestamp":%[3]q}
+{"type":"last-prompt","lastPrompt":"warm up","sessionId":%[1]q}
+`, seat.sid, old, fresh)
+	if err := os.WriteFile(seat.transcript, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"chat", "status", "lad-a", "--json"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("status code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	var status headless.Status
+	if err := json.Unmarshal(stdout.Bytes(), &status); err != nil {
+		t.Fatalf("decode %q: %v", stdout.String(), err)
+	}
+	want := int64(age / time.Second)
+	if status.State != headless.StateIdle || status.IdleSeconds < want || status.IdleSeconds > want+120 {
+		t.Fatalf("status = %s idle_seconds=%d, want idle %d..%d (%s)",
+			status.State, status.IdleSeconds, want, want+120, seat.transcript)
+	}
 }
 
 // Rung: --once announces the first idle and stops.
@@ -409,7 +447,7 @@ func TestWatchLadderAFrozenTmuxServerIsNeverAnExit(t *testing.T) {
 		}
 		bystander.turn()
 		watch.poll()
-		got := watch.stdout.String()
+		got := ladderTurnStart.ReplaceAllString(watch.stdout.String(), "")
 		if got != `SEEN lad-a idle idle_seconds=0
 SEEN lad-b idle idle_seconds=0
 WORKING lad-a

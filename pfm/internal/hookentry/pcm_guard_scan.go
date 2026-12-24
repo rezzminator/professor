@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 func pcmGuardPythonWrites(code string) ([]string, bool) {
@@ -388,7 +390,7 @@ func pcmGuardAssigns(stmt string) []int {
 }
 
 // values; ok is false for a splat, which could carry either.
-func pcmGuardKeywords(args []string, keyword *regexp.Regexp) ([]string, map[string]string, bool) {
+func pcmGuardKeywords(args []string, keyword *lazyregexp.Regexp) ([]string, map[string]string, bool) {
 	var positional []string
 	keywords := map[string]string{}
 	for _, arg := range args {

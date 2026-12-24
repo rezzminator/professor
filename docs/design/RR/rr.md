@@ -225,7 +225,7 @@ An error and an absence never share a mark: `SEARCH FAILED` against `NOTHING FOU
 
 ## What the evidence says
 
-The rulings rest on the research survey saved in the ledger as `.professor/RR/deep-research-agent-implementations-2026-09-20.md`, and the lens on Felix Rieseberg's essay. Each source below was fetched and its sentence found in the page text; a figure that could not be matched that way is not cited here.
+The rulings rest on a survey of deep-research agent implementations, and the lens on Felix Rieseberg's essay. Each source below was fetched and its sentence found in the page text; a figure that could not be matched that way is not cited here.
 
 - Briefs are self-contained and bounded: "Each subagent needs an objective, an output format" and clear task boundaries ([Anthropic, multi-agent research system](https://www.anthropic.com/engineering/multi-agent-research-system)). The same post attributes most of the performance variance to tokens spent, which is why the budget counts lead calls.
 - Stop on convergence, and default to fewer agents: "Your last 2 searches returned similar information" and "Bias towards single agent" ([open_deep_research prompts](https://raw.githubusercontent.com/langchain-ai/open_deep_research/main/src/open_deep_research/prompts.py)).
@@ -248,7 +248,7 @@ The rulings rest on the research survey saved in the ledger as `.professor/RR/de
 | --- | --- | --- |
 | The agents | `templates/global/agents/rr.md`, `sub-rr.md`, `clone-distiller.md`, `rr-pro.md`, `rr-pro-max.md`, `shared/repo-lane.md` | The three protocols, the lens rules in `rr.md` step 2 and step 4, and the digger's side in `sub-rr.md`; the `rr-pro` and `rr-pro-max` overrides of `rr.md`'s § Budget and § Spawning, each hash-pinned, and their repository lane, the shared file `shared/repo-lane.md` |
 | The rendered variants | `templates/generated/agents/` (tracked), linked into `~/.claude/agents/` and `~/.codex/agents/` | `rr-pro` and `rr-pro-max`, re-rendered by `pfm install` (`engine-sync global`) after every edit of `rr.md` or `shared/repo-lane.md`; the fence step `templates.generated-agents` fails when the tracked files differ from a fresh render |
-| The hook | `pfm internal rr-dir`, registered by `HookTemplates` in `pfm/internal/claudelaunch/hooks.go` (matcher `HookRRDirMatcher`) | The `RR-DIR:` line; its matcher names every agent rendered from `rr.md` |
+| The hook | `pfm internal rr-dir`, registered by `HookJobs` in `pfm/internal/claudelaunch/hooks.go` (matcher `HookRRDirMatcher`) | The `RR-DIR:` line; its matcher names every agent rendered from `rr.md` |
 | The ignore lines | `.gitignore` | `sub-rr/` and `clone-distiller/` under each run directory stay machine-local |
 | This directory | `docs/design/RR/` | This file and one file per other member |
 

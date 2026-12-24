@@ -126,48 +126,43 @@ func tmuxOptions(applied Applied, appearance Appearance, generation int) []tmuxO
 // themed before the chips existed still gets them), then every option set in
 // one apply.
 func (s *session) tmuxApplySocket(ctx context.Context, socket string) error {
-	if _, err := s.servers.Show(ctx, socket, tmuxLivenessProbe); err != nil {
+	marks, err := s.servers.ShowAll(ctx, socket, []string{tmuxLivenessProbe, tmuxGenerationKey, tmuxChipsKey})
+	if err != nil {
 		return fmt.Errorf("tmux %s: %w", socket, err)
 	}
-	mark, markErr := s.servers.Show(ctx, socket, tmuxGenerationKey)
-	if markErr != nil && !errors.Is(markErr, ErrTmuxOptionUnset) {
-		return fmt.Errorf("tmux %s: read %s: %w", socket, tmuxGenerationKey, markErr)
+	if _, answered := marks[tmuxLivenessProbe]; !answered {
+		return fmt.Errorf("tmux %s: read %s: %w", socket, tmuxLivenessProbe, ErrTmuxOptionUnset)
 	}
-	themed := markErr == nil && mark != ""
-	chipMark, chipMarkErr := s.servers.Show(ctx, socket, tmuxChipsKey)
-	if chipMarkErr != nil && !errors.Is(chipMarkErr, ErrTmuxOptionUnset) {
-		return fmt.Errorf("tmux %s: read %s: %w", socket, tmuxChipsKey, chipMarkErr)
-	}
-	chipped := chipMarkErr == nil && chipMark != ""
-	var commands [][]string
 	options := tmuxOptions(s.theme(), s.state.Appearance, s.state.Generation)
+	var captured, names []string
 	for _, option := range options {
-		if isTmuxChip(option.Name) {
-			if !chipped {
-				var err error
-				if commands, err = s.tmuxCaptureChip(ctx, socket, option.Name, commands); err != nil {
-					return err
-				}
+		chip := isTmuxChip(option.Name)
+		if chip && marks[tmuxChipsKey] == "" ||
+			!chip && marks[tmuxGenerationKey] == "" && !strings.HasPrefix(option.Name, "@") {
+			captured = append(captured, option.Name)
+			names = append(names, option.Name, tmuxPriorName(option.Name))
+		}
+	}
+	var held map[string]string
+	if len(names) > 0 {
+		if held, err = s.servers.ShowAll(ctx, socket, names); err != nil {
+			return fmt.Errorf("tmux %s: %w", socket, err)
+		}
+	}
+	var commands [][]string
+	for _, name := range captured {
+		if held[tmuxPriorName(name)] != "" {
+			continue
+		}
+		current, set := held[name]
+		prior := tmuxPriorValue(current)
+		if !set {
+			if !isTmuxChip(name) {
+				return fmt.Errorf("tmux %s: read %s: %w", socket, name, ErrTmuxOptionUnset)
 			}
-			continue
+			prior = tmuxPriorUnset
 		}
-		if themed || strings.HasPrefix(option.Name, "@") {
-			continue
-		}
-		current, err := s.servers.Show(ctx, socket, option.Name)
-		if err != nil {
-			return fmt.Errorf("tmux %s: read %s: %w", socket, option.Name, err)
-		}
-		prior, priorErr := s.servers.Show(ctx, socket, tmuxPriorName(option.Name))
-		if priorErr != nil && !errors.Is(priorErr, ErrTmuxOptionUnset) {
-			return fmt.Errorf("tmux %s: read %s: %w", socket, tmuxPriorName(option.Name), priorErr)
-		}
-		if priorErr != nil || prior == "" {
-			commands = append(
-				commands,
-				[]string{tmuxSetOption, tmuxGlobal, tmuxPriorName(option.Name), tmuxPriorValue(current)},
-			)
-		}
+		commands = append(commands, []string{tmuxSetOption, tmuxGlobal, tmuxPriorName(name), prior})
 	}
 	for _, option := range options {
 		commands = append(commands, []string{tmuxSetOption, tmuxGlobal, option.Name, option.Value})
@@ -176,32 +171,6 @@ func (s *session) tmuxApplySocket(ctx context.Context, socket string) error {
 		return fmt.Errorf("tmux %s: apply: %w", socket, err)
 	}
 	return nil
-}
-
-// tmuxCaptureChip appends the command keeping one chip option's value, unless
-// a prior of it is already held. Only tmux's answer that the option is unset
-// (ErrTmuxOptionUnset) captures the unset prior; any other failed read, of the
-// option or of its prior, captures nothing and is the server's error, so an
-// off never unsets a value it failed to read.
-func (s *session) tmuxCaptureChip(
-	ctx context.Context, socket, name string, commands [][]string,
-) ([][]string, error) {
-	prior, err := s.servers.Show(ctx, socket, tmuxPriorName(name))
-	switch {
-	case err == nil && prior != "":
-		return commands, nil
-	case err != nil && !errors.Is(err, ErrTmuxOptionUnset):
-		return commands, fmt.Errorf("tmux %s: read %s: %w", socket, tmuxPriorName(name), err)
-	}
-	captured := tmuxPriorUnset
-	current, err := s.servers.Show(ctx, socket, name)
-	switch {
-	case err == nil:
-		captured = tmuxPriorValue(current)
-	case !errors.Is(err, ErrTmuxOptionUnset):
-		return commands, fmt.Errorf("tmux %s: read %s: %w", socket, name, err)
-	}
-	return append(commands, []string{tmuxSetOption, tmuxGlobal, tmuxPriorName(name), captured}), nil
 }
 
 const (

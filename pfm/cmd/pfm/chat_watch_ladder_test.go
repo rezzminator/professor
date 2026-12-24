@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -23,9 +25,11 @@ import (
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/mockengine/control"
 	"github.com/rezzminator/professor/pfm/internal/mockengine/control/controltest"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
+	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
 // newLadderTime is a ladder's time: a fake clock every watch of the ladder
@@ -91,9 +95,51 @@ type watchLadder struct {
 	scenario  string
 	seats     int
 	replies   int
+	// tmux is the client every watch of the ladder reaches its real servers through.
+	tmux *ladderTmux
+}
+
+// ladderTmux runs the real tmux for a ladder's watches. A watch's probe bound is timed on probes,
+// which nothing advances for a server that answers, so a healthy probe never times out on a slow
+// machine; a client of the frozen server is started and its bound passed at once, since it can
+// never answer.
+type ladderTmux struct {
+	deps.RealRunner
+	probes *clock.Fake
+	mu     sync.Mutex
+	frozen string // the SIGSTOPped server's socket path, "" for none
+}
+
+func (client *ladderTmux) freeze(socket string) {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	client.frozen = socket
+}
+
+func (client *ladderTmux) Run(ctx context.Context, argv []string, opts deps.RunOptions) (deps.RunResult, error) {
+	client.mu.Lock()
+	frozen := client.frozen != "" && slices.Contains(argv, client.frozen)
+	client.mu.Unlock()
+	if !frozen {
+		return client.RealRunner.Run(ctx, argv, opts)
+	}
+	type answer struct {
+		result deps.RunResult
+		err    error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		result, err := client.RealRunner.Run(ctx, argv, opts)
+		answered <- answer{result, err}
+	}()
+	client.probes.Advance(gather.ProbeTimeout)
+	got := <-answered
+	return got.result, got.err
 }
 
 type ladderSeat struct {
+	// stamps are the row stamps restamp has given out.
+	stamps     map[string]bool
 	ladder     *watchLadder
 	name       string
 	socket     string
@@ -112,6 +158,7 @@ func (ladder *watchLadder) start(name string) *ladderSeat {
 	ladder.seats++
 	seat := &ladderSeat{
 		ladder: ladder,
+		stamps: map[string]bool{},
 		name:   name,
 		// A spawn-shaped socket name, so the seat's crumbs are honored and
 		// the fleet finds it the way it finds a chat pfm started.
@@ -251,8 +298,8 @@ func (seat *ladderSeat) waitPane(want string) {
 }
 
 // pin sets every transcript in the seat's project directory to the ladder's
-// time, so the idle and quiet seconds a watch prints count the ladder's time
-// since the last write. Each wait for a write pins once the write is on disk.
+// time, its mtime and the stamps of the rows written since the last pin, so the
+// idle and quiet seconds a watch prints count the ladder's time. Each wait for a write pins once the write is on disk.
 func (seat *ladderSeat) pin() {
 	seat.ladder.t.Helper()
 	project := filepath.Dir(seat.transcript)
@@ -262,9 +309,38 @@ func (seat *ladderSeat) pin() {
 	}
 	now := seat.ladder.clock.Now()
 	for _, path := range transcripts {
+		seat.restamp(path, now)
 		if err := os.Chtimes(path, now, now); err != nil {
 			seat.ladder.t.Fatalf("pin %s to the ladder's time: %v", path, err)
 		}
+	}
+}
+
+// rowStamp is a row's timestamp as the mock engine and the seed write it.
+var rowStamp = regexp.MustCompile(`"timestamp":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"`)
+
+// restamp rewrites in place, byte for byte as long, every stamp of path's whole
+// rows that is not yet the ladder's: the mock engine stamps with the wall clock,
+// the ladder counts its own.
+func (seat *ladderSeat) restamp(path string, now time.Time) {
+	seat.ladder.t.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		seat.ladder.t.Fatalf("restamp %s: %v", path, err)
+	}
+	stamp := `"timestamp":"` + now.UTC().Format("2006-01-02T15:04:05.000Z") + `"`
+	seat.stamps[stamp] = true
+	file, err := os.OpenFile(path, os.O_WRONLY, 0o600)
+	if err != nil {
+		seat.ladder.t.Fatalf("restamp %s: %v", path, err)
+	}
+	for _, at := range rowStamp.FindAllIndex(content[:bytes.LastIndexByte(content, '\n')+1], -1) {
+		if !seat.stamps[string(content[at[0]:at[1]])] && err == nil {
+			_, err = file.WriteAt([]byte(stamp), int64(at[0]))
+		}
+	}
+	if err := errors.Join(err, file.Close()); err != nil {
+		seat.ladder.t.Fatalf("restamp %s: %v", path, err)
 	}
 }
 
@@ -385,6 +461,12 @@ func (seat *ladderSeat) signalServer(sig syscall.Signal) {
 	if err := syscall.Kill(seat.pid, sig); err != nil {
 		seat.ladder.t.Fatalf("signal %v to %s's server: %v", sig, seat.name, err)
 	}
+	switch sig {
+	case syscall.SIGSTOP:
+		seat.ladder.tmux.freeze(seat.socketPath())
+	case syscall.SIGCONT:
+		seat.ladder.tmux.freeze("")
+	}
 }
 
 // killEngine kills the mock engine in the seat's pane, after checking the pid
@@ -423,6 +505,7 @@ type ladderWatch struct {
 func (ladder *watchLadder) watch(args ...string) *ladderWatch {
 	ladder.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
+	ctx = gather.WithProbeClock(pfmtmux.WithClientRunner(ctx, ladder.tmux), ladder.tmux.probes)
 	watch := &ladderWatch{
 		t: ladder.t, clock: newLadderClock(ladder.clock), stdout: &lockedBuffer{}, stderr: &lockedBuffer{},
 		cancel: cancel, done: make(chan int, 1),
@@ -491,6 +574,8 @@ func (watch *ladderWatch) stop() {
 	watch.ended = true
 }
 
+var ladderTurnStart = regexp.MustCompile(` turn_started_at=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
+
 // expect checks the event lines written since the last check are exactly
 // want, in order.
 func (watch *ladderWatch) expect(want ...string) {
@@ -499,7 +584,12 @@ func (watch *ladderWatch) expect(want ...string) {
 	if len(all) == 1 && all[0] == "" {
 		all = nil
 	}
-	got := all[watch.read:]
+	// A WORKING line's turn start is the run's own clock: the watch unit test
+	// asserts it exactly, the ladder only the events.
+	var got []string
+	for _, line := range all[watch.read:] {
+		got = append(got, ladderTurnStart.ReplaceAllString(line, ""))
+	}
 	watch.read = len(all)
 	if !slices.Equal(got, want) {
 		watch.t.Fatalf("event lines = %q, want %q (stderr %q)", got, want, watch.stderr.String())

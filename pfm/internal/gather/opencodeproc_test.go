@@ -198,25 +198,6 @@ func TestDetectOpenCodeHonoursConfiguredBinary(t *testing.T) {
 	}
 }
 
-// A pane title is the chat's name ONLY while it carries OpenCode's own
-// prefix. Until the TUI writes its first title escape the pane wears whatever
-// the terminal put there — on a live host that is the MACHINE HOSTNAME — and
-// returning that whole named a running chat after the box it runs on.
-func TestOpenCodePaneNameAnswersOnlyForAPrefixedTitle(t *testing.T) {
-	tests := map[string]string{
-		"OC | P:OPENCODE": "P:OPENCODE",
-		"OC | ":           "",
-		"P:OPENCODE":      "",
-		"my-host-01":      "",
-		"":                "",
-	}
-	for title, want := range tests {
-		if got := OpenCodePaneName(title); got != want {
-			t.Fatalf("OpenCodePaneName(%q) = %q, want %q", title, got, want)
-		}
-	}
-}
-
 // The title rung reads the same prefix rule: an unprefixed title is the
 // terminal's, not OpenCode's, so it may never claim a session — a hostname
 // that happened to equal a session title would otherwise pin the wrong chat

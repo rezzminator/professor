@@ -17,11 +17,13 @@ import (
 // ({home}/.local/state/{name}), its plugin log folder ({PLUGIN_LOG_DIR}/{name})
 // and its environment variables ({NAME}_*) move to the successor's names. The
 // retired lists file from@professor under to (TestPluginRenamesAreRetired); the
-// plugin itself migrates the same folders at load by the same rules
-// (mergePluginDir), for a user without pfm.
+// plugin itself migrates the same folders at load, for a user without pfm.
 type pluginRename struct{ from, to string }
 
-var pluginRenames = []pluginRename{{from: "forward-compaction", to: "handoff-compaction"}}
+var pluginRenames = []pluginRename{
+	{from: "forward-compaction", to: "handoff-compaction"},
+	{from: "auto-effort", to: "thinking-harder"},
+}
 
 // pluginEnvPrefix is a plugin's variable prefix: its name in upper snake case, then "_".
 func pluginEnvPrefix(name string) string {
@@ -43,7 +45,9 @@ func renamedPluginTo(name string) string {
 
 // PluginRenameConfig is what install renames in pfm.config.json: each retired
 // professor plugin's bare name to its successor's (the retired lists'
-// claudePlugins, retired), and each renamed plugin's variable prefix.
+// claudePlugins, retired), and each renamed plugin's variable prefix. The
+// variables of any other retired name were never read by the successor: its
+// prefix maps to itself, so AUTO_EFFORT_CONTROL_* is not taken for AUTO_EFFORT_*.
 func PluginRenameConfig(retired map[string][]string) pfmconfig.PluginRenames {
 	renames := pfmconfig.PluginRenames{Names: map[string]string{}, EnvPrefixes: map[string]string{}}
 	for successor, ids := range retired {
@@ -51,6 +55,7 @@ func PluginRenameConfig(retired map[string][]string) pfmconfig.PluginRenames {
 			name, marketplace, _ := strings.Cut(id, "@")
 			if marketplace == pfmconfig.ProfessorMarketplace && name != successor {
 				renames.Names[name] = successor
+				renames.EnvPrefixes[pluginEnvPrefix(name)] = pluginEnvPrefix(name)
 			}
 		}
 	}
@@ -60,7 +65,7 @@ func PluginRenameConfig(retired map[string][]string) pfmconfig.PluginRenames {
 	return renames
 }
 
-// configBackupDir is where install keeps the pfm.config.json it rewrote, aged out by expireStateBackups.
+// configBackupDir is where install keeps the pfm.config.json and settings.json it rewrote, aged out by expireStateBackups.
 func configBackupDir(home string) string {
 	return filepath.Join(home, ".local", "state", "pfm", "config-backups")
 }
@@ -69,29 +74,63 @@ func configBackupDir(home string) string {
 // change row that a second install finds done: pfm.config.json's
 // claude.plugins entries and variables take the successor's names, the file
 // backed up first (migrateRenamedConfig), and this install plans those names
-// whatever the write did; then each old state folder merges into the
-// successor's (mergePluginDir). The plugin log folders merge in
-// retirePluginLogDirs, where every retired plugin's folders are judged.
+// whatever the write did. The old state folders merge in mergeRenamedStates,
+// the plugin log folders in retirePluginLogDirs, where every retired plugin's
+// folders are judged. With the retired lists unread nothing is renamed: the old
+// plugin stays enabled, and it reads its old variables only.
 func (installer *engine) migrateRenamedPlugins() error {
-	lists, _ := installer.retiredLists() // A failed read is deferred once by Run.
+	lists, err := installer.retiredLists()
+	if err != nil {
+		return nil //nolint:nilerr // A failed read is deferred once by Run.
+	}
 	renames := PluginRenameConfig(lists.ClaudePlugins)
-	failed := installer.migrateRenamedConfig(renames)
 	options := &installer.options
 	options.ClaudePlugins = pfmconfig.RenamedClaudePlugins(options.ClaudePlugins, renames.Names)
+	installer.keepOldVariables(&renames, lists.ClaudePlugins)
+	failed := installer.migrateRenamedConfig(renames)
 	options.ClaudeEnv, _ = pfmconfig.RenamedEnv(options.ClaudeEnv, renames.EnvPrefixes, pfmconfig.KeyClaudeEnv)
 	if env, ok := options.ClaudeSettings["env"].(map[string]any); ok {
 		settings := maps.Clone(options.ClaudeSettings)
 		settings["env"], _ = pfmconfig.RenamedEnv(env, renames.EnvPrefixes, "claude.settings.env")
 		options.ClaudeSettings = settings
 	}
+	return failed
+}
+
+// keepOldVariables drops from renames the env prefix of each renamed plugin
+// install keeps: that plugin reads its old variables only. With the plugin list
+// unread nothing is retired, so no variable is renamed.
+func (installer *engine) keepOldVariables(renames *pfmconfig.PluginRenames, successors map[string][]string) {
+	build, err := installer.claudePluginBuild() // the retire step names an unread list
+	if err != nil {
+		renames.EnvPrefixes = nil
+		return
+	}
+	kept := KeptRetiredClaudePlugins(installer.options.Home, installer.claudePluginDirs(), successors, build)
 	for _, rename := range pluginRenames {
-		old, target := pluginStateDir(
-			installer.options.Home,
-			rename.from,
-		), pluginStateDir(
-			installer.options.Home,
-			rename.to,
-		)
+		if keepsPluginName(kept, rename.from) {
+			delete(renames.EnvPrefixes, pluginEnvPrefix(rename.from))
+		}
+	}
+}
+
+// mergeRenamedStates merges each renamed plugin's old state folder into the
+// successor's (mergePluginDir), once the planned plugins are final. A plugin
+// install keeps (KeptRetiredClaudePlugins) keeps its folder.
+func (installer *engine) mergeRenamedStates() error {
+	lists, listsErr := installer.retiredLists()
+	build, buildErr := installer.claudePluginBuild()
+	if listsErr != nil || buildErr != nil {
+		return nil // each is reported elsewhere; with either unread no plugin is retired, so no folder moves
+	}
+	home := installer.options.Home
+	kept := installer.keptAfterPluginStep(lists.ClaudePlugins, build)
+	var failed error
+	for _, rename := range pluginRenames {
+		if keepsPluginName(kept, rename.from) {
+			continue
+		}
+		old, target := pluginStateDir(home, rename.from), pluginStateDir(home, rename.to)
 		failed = errors.Join(failed, installer.mergeRenamedDir(old, target, rename))
 	}
 	return failed
@@ -159,82 +198,19 @@ func (installer *engine) mergeRenamedDir(old, target string, rename pluginRename
 		return installer.fail(fmt.Errorf("plugin rename %s → %s: %s is not a directory; move it to %s by hand",
 			rename.from, rename.to, old, target))
 	}
-	if err := installer.change("merge "+old+" into "+target+" ("+rename.from+" is now "+rename.to+")", func() error {
-		return mergePluginDir(old, target)
+	var held []string
+	message := "merge " + old + " into " + target + " (" + rename.from + " is now " + rename.to + ")"
+	if err := installer.change(message, func() (err error) {
+		held, err = mergePluginDir(old, target)
+		return err
 	}); err != nil {
 		return installer.fail(fmt.Errorf("plugin rename %s → %s: merge %s into %s: %w",
 			rename.from, rename.to, old, target, err))
 	}
-	return nil
-}
-
-// mergePluginDir moves the folder old to target: renamed when target is
-// absent; else each entry target lacks moves in, a folder both hold merges the
-// same way, a *.jsonl log both hold becomes old's lines then target's, and any
-// other entry both hold stays target's (the newer); then old goes. The
-// plugin's own migration at load (src/rename.ts) follows the same rules.
-func mergePluginDir(old, target string) error {
-	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return fmt.Errorf("create %s: %w", filepath.Dir(target), err)
-		}
-		return os.Rename(old, target)
-	} else if err != nil {
-		return err
-	}
-	if err := mergePluginEntries(old, target); err != nil {
-		return err
-	}
-	return os.RemoveAll(old)
-}
-
-func mergePluginEntries(old, target string) error {
-	entries, err := os.ReadDir(old)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		from, to := filepath.Join(old, entry.Name()), filepath.Join(target, entry.Name())
-		info, err := os.Lstat(to)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			err = os.Rename(from, to)
-		case err != nil:
-		case entry.IsDir() && info.IsDir():
-			err = mergePluginEntries(from, to)
-		case strings.HasSuffix(entry.Name(), ".jsonl") && entry.Type().IsRegular() && info.Mode().IsRegular():
-			err = concatPluginLog(from, to, info.Mode().Perm())
-		}
-		if err != nil {
-			return err
-		}
+	for _, path := range held {
+		installer.skip(
+			path + " kept — a running chat on " + rename.from + " still uses it; it moves once that chat ends",
+		)
 	}
 	return nil
-}
-
-// concatPluginLog writes from's lines, then those of to not already among them,
-// over to: a journal rewritten whole by a still-loaded old plugin repeats its
-// lines, so no line is stored twice.
-func concatPluginLog(from, to string, mode fs.FileMode) error {
-	older, err := os.ReadFile(from)
-	if err != nil {
-		return err
-	}
-	newer, err := os.ReadFile(to)
-	if err != nil {
-		return err
-	}
-	seen := map[string]bool{}
-	var merged []byte
-	for _, data := range [][]byte{older, newer} {
-		for _, line := range strings.SplitAfter(string(data), "\n") {
-			text := strings.TrimSuffix(line, "\n")
-			if line == "" || seen[text] {
-				continue
-			}
-			seen[text] = true
-			merged = append(merged, text+"\n"...)
-		}
-	}
-	return atomicfile.Write(to, merged, mode)
 }

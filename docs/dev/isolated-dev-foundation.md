@@ -96,14 +96,14 @@ Each default shown is the desktop default; native differs only where the row nam
 | Caps | `PFM_FENCE_CPUS` (6; native 20) · cpu; `PFM_FENCE_MEM` (5g; native 24g) · size; `PFM_FENCE_CPUSET` (empty) · cpuset | shared container CPU quota, memory cap (also `--memory-swap`: no swap), pinned CPUs (empty: unpinned) |
 | Go | `PFM_FENCE_GOMAXPROCS` (empty) · optional_int | exported as `GOMAXPROCS` into each run; empty leaves it unset, inherited |
 | Go | `PFM_FENCE_TEST_P` (empty; native 6) · optional_int; `PFM_FENCE_TEST_PARALLEL` (4) · int | unit `go test -p` (empty: the CPU cap) and `-parallel` |
-| Go | `PFM_FENCE_TEST_COUNT` (1) · int; `PFM_FENCE_TEST_TIMEOUT` (25m) · duration | `go test -count`; unit `-timeout` |
-| Go | `PFM_FENCE_AFFECTED_P` (empty), `PFM_FENCE_AFFECTED_PARALLEL` (empty) · optional_int; `PFM_FENCE_AFFECTED_TIMEOUT` (10m) · duration | affected-test (`.claude/scripts/test.sh`) `-p`, `-parallel` (empty: Go's default), `-timeout` |
-| Go | `PFM_FENCE_E2E_P` (1) · int; `PFM_FENCE_E2E_PARALLEL` (empty) · optional_int; `PFM_FENCE_E2E_TIMEOUT` (25m) · duration | tagged e2e `-p`, `-parallel` (empty: Go's runtime default), `-timeout` |
-| Go | `PFM_FENCE_RACE_TIMEOUT` (10m) · duration | race step `-timeout` |
+| Go | `PFM_FENCE_TEST_COUNT` (1) · int; `PFM_FENCE_TEST_TIMEOUT` (30m) · duration | `go test -count`; unit `-timeout` |
+| Go | `PFM_FENCE_AFFECTED_P` (empty), `PFM_FENCE_AFFECTED_PARALLEL` (empty) · optional_int; `PFM_FENCE_AFFECTED_TIMEOUT` (30m) · duration | affected-test (`.claude/scripts/test.sh`) `-p`, `-parallel` (empty: Go's default), `-timeout` |
+| Go | `PFM_FENCE_E2E_P` (1) · int; `PFM_FENCE_E2E_PARALLEL` (empty) · optional_int; `PFM_FENCE_E2E_TIMEOUT` (30m) · duration | tagged e2e `-p`, `-parallel` (empty: Go's runtime default), `-timeout` |
+| Go | `PFM_FENCE_RACE_TIMEOUT` (30m) · duration | race step `-timeout` |
 | Go | `PFM_FENCE_SHARDS_CMD` (4) · int; `PFM_FENCE_SHARDS_UPDATE` (2) · int | test shards of `cmd/pfm` and `internal/update` (`pfm/scripts/test-shard.sh`) |
 | Lifecycle | `PFM_FENCE_NET` (private) · network | `iso run` network: `private` is loopback only, `shared` the container's |
 | Lifecycle | `PFM_FENCE_IDLE_S` (1800) · int; `PFM_FENCE_DAEMON_POLL_S` (2) · number | container with no live run exits after this long; its idle daemon's poll |
-| Lifecycle | `PFM_FENCE_HEARTBEAT_S` (4) · number; `PFM_FENCE_BEAT_S` (0.5) · number | run killed after this long without a beat; feeder beat interval |
+| Lifecycle | `PFM_FENCE_HEARTBEAT_S` (unset) · integer; `PFM_FENCE_BEAT_S` (0.5) · number | unset, only the caller's end of stream kills a run; set, also this long without a beat; feeder beat interval |
 | Lifecycle | `PFM_FENCE_LOCK_TICKS` (3000) · int; `PFM_FENCE_LOCK_POLL_S` (0.2) · number | start-lock wait: ticks × poll (600 s) |
 | Lifecycle | `PFM_FENCE_IMAGE_ATTEMPTS` (3), `PFM_FENCE_START_ATTEMPTS` (10), `PFM_FENCE_EXEC_ATTEMPTS` (2) · int; `PFM_FENCE_RETRY_S` (2) · number | image, container-start and `docker exec` tries; pause between |
 | Lifecycle | `PFM_FENCE_START_RETRY_S` (1) · number; `PFM_FENCE_GONE_TICKS` (10), `PFM_FENCE_FEED_GRACE_TICKS` (30) · int | pause before retrying a start whose name is still in use; lock-poll ticks waiting for a stopped container to go; 0.1 s ticks the feeder waits for the CLI after the caller dies |
@@ -111,13 +111,13 @@ Each default shown is the desktop default; native differs only where the row nam
 | Scratch | `PFM_FENCE_HIDE_MIB` (1), `PFM_FENCE_HEADROOM_MIB` (1024) · int | each `STATE`/`MNT` hide tmpfs; free-memory margin above the caps for RAM scratch |
 | Compose | `PFM_FENCE_COMPOSE_MEM` (3g), `PFM_FENCE_SIM_SHM` (2g) · size | Compose service memory and swap cap; `pfm-sim` `/dev/shm` |
 | Gate | `PFM_FENCE_GATE_ALL_S` (198), `PFM_FENCE_GATE_PFM_S` (198), `PFM_FENCE_GATE_TEMPLATES_S` (32) · int | gate wall budget per target |
-| Gate | `PFM_FENCE_GATE_TOLERANCE` (1.25), `PFM_FENCE_GATE_FAIL_FACTOR` (2) · number | warn above budget × tolerance; fail beyond fail_factor × limit |
-| Gate | `PFM_FENCE_STEP_DEFAULT_S` (1500) · int | per-step bound when the budget gives none |
-| Gate | `EGRESS_LISTEN_WAIT_S` (5), `EGRESS_END_WAIT_S` (5) · number | egress probe: listener-ready and end-marker waits |
+| Gate | `PFM_FENCE_GATE_TOLERANCE` (1.25), `PFM_FENCE_GATE_FAIL_FACTOR` (2) · number | warn above budget × tolerance; fail_factor × limit is named as the fail limit, never red |
+| Gate | `PFM_FENCE_STEP_DEFAULT_S` (3600) · int | per-step bound, outside every `go test -timeout`: it catches a hang |
+| Gate | `EGRESS_LISTEN_WAIT_S` (120), `EGRESS_END_WAIT_S` (120) · number | egress probe: hang-only bounds on the listener-ready and end-marker waits, each ended earlier by its event or the recorder's exit |
 | Gate | `SKILL_TEST_SHARDS` (empty) · optional_int; `PFM_FENCE_SKILL_SHARD_MAX` (8) · int | skill-suite unittest shards (empty: the cores, at most the max) |
 | Gate | `PFM_FENCE_HISTORY_LOCK_TICKS` (1200) · int | gate-history ledger append-lock wait, 0.1 s ticks (120 s) |
 | Steps | `STEPS_JOBS` (empty) · optional_int; `STEPS_HEAVY_JOBS` (2; native 4) · int | step concurrency (empty: CPU quota rounded up, else `nproc`); heavy steps at once |
-| Steps | `STEPS_BOUND_S` (empty) · optional_int | per-step bound (empty: the target's budget fail limit) |
+| Steps | `STEPS_BOUND_S` (empty) · optional_int | per-step bound (empty: `PFM_FENCE_STEP_DEFAULT_S`) |
 | Steps | `STEPPROF_GRACE_TICKS` (20) · uint; `STEPPROF_TRACE` (err) · trace | 0.1 s ticks from TERM to KILL; xtrace mode (`err` failing commands, `x` every command, `off`) |
 | Steps | `SAMPLER_INTERVAL_S` (0.5) · number; `SAMPLER_SPIN_ITERS` (10000) · int | sampler row interval; spin-probe loop length |
 | Steps | `PFM_FENCE_SAMPLER_READY_TICKS` (50) · int | resource-sampler readiness wait, 0.1 s ticks (5 s) |

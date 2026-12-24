@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"uuid"
 
@@ -265,7 +264,7 @@ func settingsFor(request Request, prefs pfmconfig.ClaudePrefs, fullscreen bool) 
 		settings[knobHooks] = hookSettings(HookTemplates(request.Home))
 		settings[knobStatusLine] = map[string]any{
 			typeWord: commandWord, commandWord: statusLineFor(prefs, request.Home), "padding": 0,
-			"refreshInterval": 2, "hideVimModeIndicator": true,
+			"refreshInterval": 5, "hideVimModeIndicator": true,
 		}
 	}
 	return settings
@@ -318,7 +317,7 @@ func mcpConfig(home string, machine pfmconfig.Config) map[string]any {
 		if !machine.MCPServers[family].Enabled {
 			continue
 		}
-		command := filepath.Join(home, ".local", "bin", "pfm")
+		command := installedPfm(home)
 		args := []string{knobMCP, "serve", "--stdio", "--family", family}
 		servers[pfmconfig.MCPRegistrationName(family)] = map[string]any{
 			typeWord:    "stdio",

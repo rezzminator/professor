@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -75,5 +76,36 @@ func TestPathListKeysLoadValidateAndRoundTrip(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// doctor.ignorePlugins is a list of distinct plugin names, without their
+// marketplace: it loads and round-trips, and a bad entry is refused.
+func TestDoctorIgnorePluginsLoadsValidatesAndRoundTrips(t *testing.T) {
+	const bad = "doctor.ignorePlugins[0] must be a plugin name, unpadded and without @marketplace"
+	for _, test := range []struct{ name, names, err string }{
+		{"valid", `"callmeter","thinking-harder"`, ""},
+		{"empty", `""`, bad},
+		{"padded", `" callmeter"`, bad},
+		{"qualified", `"callmeter@professor"`, bad},
+		{"repeated", `"callmeter","callmeter"`, "doctor.ignorePlugins[1] duplicate name"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := loadTmuxConfig(t, `,"doctor":{"ignorePlugins":[`+test.names+`]}`)
+			if test.err != "" {
+				if err == nil || !strings.Contains(err.Error(), test.err) {
+					t.Fatalf("error=%v, want one containing %q", err, test.err)
+				}
+				return
+			}
+			want := []string{"callmeter", "thinking-harder"}
+			if err != nil || !slices.Equal(got.Doctor.IgnorePlugins, want) ||
+				got.Source(keyDoctorIgnorePlugins) != SourceFile {
+				t.Fatalf("Load = %q from %q, %v", got.Doctor.IgnorePlugins, got.Source(keyDoctorIgnorePlugins), err)
+			}
+			if block := marshalDoctor(got); !reflect.DeepEqual(block["ignorePlugins"], want) {
+				t.Fatalf("marshalled = %#v, want %q", block["ignorePlugins"], want)
+			}
+		})
 	}
 }

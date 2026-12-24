@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
@@ -37,9 +38,16 @@ func HerdrPlaces(ctx context.Context, runtime *pfmconfig.Runtime) (result *place
 			returnErr = errors.Join(returnErr, fmt.Errorf("herdr places: close fleet database: %w", err))
 		}
 	}()
-	scan, err := fleet.Scan(ctx, database, fleet.Request{
-		View: compose.DefaultView, ReadOnly: true, Workbenches: true, NoCurrentDir: true, Runtime: &loaded,
-	}, io.Discard)
+	return placesOf(fleet.Scan(ctx, database, placesRequest(&loaded), io.Discard))
+}
+
+func placesRequest(runtime *pfmconfig.Runtime) fleet.Request {
+	return fleet.Request{
+		View: compose.DefaultView, ReadOnly: true, Workbenches: true, NoCurrentDir: true, Runtime: runtime,
+	}
+}
+
+func placesOf(scan fleet.Result, err error) (*place.Fleet, error) {
 	if err != nil {
 		return nil, fmt.Errorf("herdr places: scan fleet: %w", err)
 	}
@@ -57,9 +65,46 @@ func HerdrPlaces(ctx context.Context, runtime *pfmconfig.Runtime) (result *place
 	}, nil
 }
 
-// herdrPlacesFor is HerdrPlaces on runtime, the seam a birth scans through.
-func herdrPlacesFor(runtime *pfmconfig.Runtime) func(context.Context) (*place.Fleet, error) {
+// herdrPlacesFor is the seam a birth reads its places through: those ctx
+// carries from its Enter's look, else HerdrPlaces on runtime.
+func herdrPlacesFor(ctx context.Context, runtime *pfmconfig.Runtime) func(context.Context) (*place.Fleet, error) {
+	if ahead, read := ctx.Value(placesKey{}).(func(context.Context) (*place.Fleet, error)); read {
+		return ahead
+	}
 	return func(ctx context.Context) (*place.Fleet, error) { return HerdrPlaces(ctx, runtime) }
+}
+
+type (
+	// placesKey holds the places an Enter reads ahead of the birth that files under them.
+	placesKey struct{}
+	// lookKey holds the look an Enter took at the live chats.
+	lookKey struct{}
+)
+
+// WithLook is ctx whose open answers from look instead of scanning the fleet
+// again. In a Herdr pane the places its birth files under are read from look
+// now, beside the rest of the open; the caller waits for that read before it
+// closes look's database.
+func WithLook(ctx context.Context, look *fleet.Look, runtime *pfmconfig.Runtime) (context.Context, func()) {
+	ctx = context.WithValue(ctx, lookKey{}, look)
+	if resolve.CallerEnvironment().HerdrPane == "" {
+		return ctx, func() {}
+	}
+	type read struct {
+		places *place.Fleet
+		err    error
+	}
+	done := make(chan read, 1)
+	go func() {
+		places, err := placesOf(look.Scan(ctx, placesRequest(runtime)))
+		done <- read{places, err}
+	}()
+	places := sync.OnceValues(func() (*place.Fleet, error) {
+		result := <-done
+		return result.places, result.err
+	})
+	ahead := func(context.Context) (*place.Fleet, error) { return places() }
+	return context.WithValue(ctx, placesKey{}, ahead), func() { _, _ = places() }
 }
 
 // HerdrPlacesEntry is `pfm internal herdr-places`, the startup hook of pfm's

@@ -370,8 +370,9 @@ func TestIdentifyRecoversPastAnUnreadableTmuxServer(t *testing.T) {
 			wantPane: "%3",
 		},
 		{
+			// The ended server's socket is never asked, so its failure is not one.
 			name:   "no server proves the caller",
-			owners: ownersBySocket{"cc-1-1-1": {err: failure}, "cc-2-2-2": {}},
+			owners: ownersBySocket{"cc-0-0-0": {err: failure}, "cc-1-1-1": {err: failure}, "cc-2-2-2": {}},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -382,6 +383,14 @@ func TestIdentifyRecoversPastAnUnreadableTmuxServer(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Cleanup(func() { _ = listener.Close() })
+			}
+			ended, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(tmuxDir, "cc-0-0-0"), Net: "unix"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ended.SetUnlinkOnClose(false)
+			if err := ended.Close(); err != nil {
+				t.Fatal(err)
 			}
 			// The entry a server removes mid-scan; listed, gone by its stat.
 			if err := os.WriteFile(filepath.Join(tmuxDir, "cc-1-1-2"), nil, 0o600); err != nil {

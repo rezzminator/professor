@@ -10,9 +10,9 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// installedServices is what pfm's install and its theme on leave loaded: the name-sync, schedule and
-// theme follower agents.
-const installedServices = "com.professor.pfm.name-sync\ncom.professor.pfm.schedule\ncom.professor.pfm.theme"
+// installedServices is what pfm's install and its theme on leave loaded: the name-sync, schedule,
+// status-line source and theme follower agents.
+const installedServices = "com.professor.pfm.name-sync\ncom.professor.pfm.schedule\ncom.professor.pfm.statusline\ncom.professor.pfm.theme"
 
 // services is pfm's launchd agents as launchctl lists them for the owner, one label a line.
 func services(c *harness.Ctx) string {
@@ -51,16 +51,30 @@ launchctl bootstrap "gui/$(id -u)" "$1"`, "sh",
 }
 
 // serviceStarts is each of pfm's agents with the pid launchctl lists for it ("-" while it is not
-// running): an agent an install booted out and bootstrapped again runs under a new pid.
+// running): an agent an install booted out and bootstrapped again runs under a new pid. The status-line
+// daemon is left out: it restarts itself when pfm's binary is swapped (statuslinePID reads it).
 func serviceStarts(c *harness.Ctx) string {
 	var rows []string
 	for _, line := range strings.Split(read(c, "launchctl", "list"), "\n") {
-		if f := strings.Fields(line); len(f) == 3 && strings.HasPrefix(f[2], "com.professor.pfm.") {
+		if f := strings.Fields(line); len(f) == 3 && strings.HasPrefix(f[2], "com.professor.pfm.") &&
+			f[2] != statuslineAgent {
 			rows = append(rows, f[0]+" "+f[2])
 		}
 	}
 	slices.Sort(rows)
 	return strings.Join(rows, "\n")
+}
+
+const statuslineAgent = "com.professor.pfm.statusline"
+
+// statuslinePID is the status-line daemon's running pid as launchctl lists it, "" while it is not running.
+func statuslinePID(c *harness.Ctx) string {
+	for _, line := range strings.Split(read(c, "launchctl", "list"), "\n") {
+		if f := strings.Fields(line); len(f) == 3 && f[2] == statuslineAgent && f[0] != "-" {
+			return f[0]
+		}
+	}
+	return ""
 }
 
 // serviceDefinitions is every plist pfm's agents run from, "== {path}" then its bytes, and the digest of
@@ -77,6 +91,19 @@ func serviceDefinitions(c *harness.Ctx) string {
 	}
 	return read(c, "sh", "-c", `for f in "$HOME"/Library/LaunchAgents/com.professor.pfm.*.plist; do
 printf '== %s\n' "$f"; cat "$f"; done; shasum -a 256 "$1"`, "sh", agent)
+}
+
+// floorServiceBounds gives every job the service manager starts from now on the environment
+// assignment floor, and returns once no theme run started without it is left; teardown takes it back.
+func floorServiceBounds(c *harness.Ctx, floor string) {
+	name, value, _ := strings.Cut(floor, "=")
+	read(c, "launchctl", "setenv", name, value)
+	c.Cleanup(func() { read(c, "launchctl", "unsetenv", name) })
+	c.Poll("the theme sync run older than the floor to end", func() (bool, string) {
+		out := read(c, "sh", "-c", `launchctl print "gui/$(id -u)/$1" 2>/dev/null || true`, "sh",
+			"com.professor.pfm.theme")
+		return !strings.Contains(out, "state = running"), out
+	})
 }
 
 // jobsRunning is the name-sync and schedule jobs that are mid-run, "" when both are at rest: an install

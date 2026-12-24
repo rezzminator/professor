@@ -16,6 +16,11 @@ export function registrationRefused(error: unknown): boolean {
   return /no session is bound in this process|has no built-in tools \(--tools ""\)/.test(message(error));
 }
 
+/** A session that offers no `/reload-plugins` (a headless run) cannot reload and has nothing to repair. */
+export function noReloadCommand(error: unknown): boolean {
+  return /no command named \/reload-plugins in this session/.test(message(error));
+}
+
 /** Claude Code refuses `$.command.run` in a session stopped with no input since: the chat is idle by its owner's choice, not broken. */
 export function sessionStopped(error: unknown): boolean {
   return /the session was stopped and nobody has sent input since/.test(message(error));

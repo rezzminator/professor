@@ -128,7 +128,7 @@ func TestRunHerdrLocksSeatBeforeSessionDiscovery(t *testing.T) {
 		}
 	}
 	// The lock probe's own wait reads the process clock: the same fake serves it.
-	fake := clock.NewFake(time.Now())
+	fake := clock.NewFake(time.Now().Add(testwait.HungLimit))
 	f.options.Clock = fake
 	testwait.ProcessClock(t, fake)
 	result, err := runHerdrOnFake(t, context.Background(), f.request, f.options, io.Discard)

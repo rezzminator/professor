@@ -8,12 +8,6 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
-// OpenCodePaneTitlePrefix is what OpenCode's own terminal-title escape puts in
-// front of a session title, which tmux's automatic-rename then copies into the
-// pane title ("OC | P:OPENCODE"). No pfm code writes it — it is read here and
-// nowhere else.
-const OpenCodePaneTitlePrefix = "OC | "
-
 // openCodeBirthSlackMS is how far BEFORE its socket's birth second a session
 // may have been created and still be the one that socket's TUI opened: the
 // session row is written by the engine as it starts, and pfm mints the socket
@@ -120,22 +114,6 @@ func IsOpenCodeCommand(cmdline []string, binaries ...string) bool {
 	return pfmengine.MatchCommand(pfmengine.OpenCode, cmdline, false, binaries...)
 }
 
-// OpenCodePaneName is the session name a live OpenCode pane title carries:
-// the title minus OpenCode's own "OC | " prefix.
-//
-// The prefix is the whole test. A pane whose TUI has not written its title
-// escape yet still wears whatever the terminal put there — on a real host that
-// is the MACHINE HOSTNAME — and that string names the box, not the chat.
-// Returning it whole named a running chat after the machine and let the title
-// rung below claim a session for a hostname that merely matched its title.
-// No prefix, no name: the caller falls back to the seat's socket.
-func OpenCodePaneName(title string) string {
-	if !strings.HasPrefix(title, OpenCodePaneTitlePrefix) {
-		return ""
-	}
-	return strings.TrimPrefix(title, OpenCodePaneTitlePrefix)
-}
-
 // identifyOpenCodeSeats walks the identification ladder over seats in place.
 //
 // OpenCode exports no session variable and holds no session file descriptor,
@@ -167,7 +145,7 @@ func identifyOpenCodeSeats(seats []LiveOpenCode, sessions []OpenCodeSession, cmd
 	}
 }
 
-// openCodeTitleMatch is rung 1: the pane title IS the session title, and the
+// openCodeTitleMatch is rung 1: the pane title shows the session title, and the
 // pane's directory is the session's directory.
 func openCodeTitleMatch(
 	seat LiveOpenCode,
@@ -179,7 +157,7 @@ func openCodeTitleMatch(
 		return ""
 	}
 	return theOneUnclaimed(sessions, claimed, func(session OpenCodeSession) bool {
-		return session.Title == title && session.Directory == seat.CWD
+		return OpenCodePaneShows(title, session.Title) && session.Directory == seat.CWD
 	})
 }
 

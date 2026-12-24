@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pyvalue"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
@@ -17,9 +18,9 @@ import (
 var eventKinds = []string{"prompt", "reply", "call", "error", "note", "final"}
 
 var (
-	relativeTime = regexp.MustCompile(`^([+-])(\d+)([smh])$`)
-	clockTime    = regexp.MustCompile(`^\d{1,2}:\d{2}(:\d{2})?$`)
-	lineSpan     = regexp.MustCompile(`^(\d+)(?:-(\d*))?$`)
+	relativeTime = lazyregexp.MustCompile(`^([+-])(\d+)([smh])$`)
+	clockTime    = lazyregexp.MustCompile(`^\d{1,2}:\d{2}(:\d{2})?$`)
+	lineSpan     = lazyregexp.MustCompile(`^(\d+)(?:-(\d*))?$`)
 )
 
 // selectEvents applies every filter in order: --only, --tool, --lines,

@@ -1,8 +1,8 @@
 # rules
 
-A rule is a Markdown instruction file under `.claude/rules/`. Claude Code reads rules natively; Codex and OpenCode have no equivalent. engine-sync (`docs/design/engine-sync/engine-sync.md`) carries every rule to both engines by compiling it into an instruction file the engine reads at session start: an always-on rule (no `paths:`) is inlined, and a path-scoped rule becomes a read-on-match pointer, one line telling the loop to read the rule when it works on a matching file. Global rules compile into the Codex home's `AGENTS.md` block and an OpenCode `instructions` file; a project's own rules compile into that project's `AGENTS.md`, which OpenCode reads too. A designed injector would add a path-scoped rule's body mid-session, from one engine-sync matcher run by a Codex hook entry and an OpenCode shim.
+A rule is a Markdown instruction file under `.claude/rules/`. Claude Code reads rules natively; Codex and OpenCode have no equivalent. engine-sync (`docs/design/engine-sync/engine-sync.md`) carries every rule to both engines by compiling it into an instruction file the engine reads at session start: an always-on rule (no `paths:`) is inlined, and a path-scoped rule is delivered whole by a hook at the tool call that names a matching file, on Claude Code too where it does not load the rule itself; while that hook is not proven on an engine, the compiled file keeps a read-on-match pointer, one line telling the loop to read the rule. Global rules compile into the Codex home's `AGENTS.md` block and an OpenCode `instructions` file; a project's own rules compile into that project's `AGENTS.md`, which OpenCode reads too.
 
-**Status:** built except the injector. Built: [Global rule source](#global-rule-source), [Global always-on rules](#global-always-on-rules) (the Codex block, the OpenCode file and `instructions` entry), [Always-on project rules](#always-on-project-rules), the [read-on-match pointer](#read-on-match-pointer) for global and project path-scoped rules, [Agent targeting](#agent-targeting) on Claude Code (the professor plugin), the [freshness](#freshness) triggers at `pfm install`, `engine-sync doctor` and the Claude `SessionStart` hook, and the [Checks](#checks) rows marked built. Designed, not built: the [`engine-sync hook {codex|opencode}`](#engine-sync-hook-codexopencode) injector, its Codex hook entries and OpenCode shim, and the launch-time [freshness](#freshness) trigger — **Build path for the rest:** engine-sync phase P3, `flights:foreman` with this file as the spec — **Consumers:** `professor`, `rm-rf-absolute-path`, `no-reader-proxy` and `git-writes-through-gitter`, shipped always-on and machine-global, the last `visible-to: include: ["main"]`, so on Claude Code only the main chat reads it ([Global rule](#global-rule-source)); `flights-life-cycle`, `flights-persona` and `flights-testing`, always-on, linked by the flights plugin ([Flights-owned rules](#flights-owned-rules)); `integration-tests`, shipped path-scoped; `no-hardcoded-locations`, this repo's own project rule, path-scoped to `pfm/**/*.go`, served by the pointer in `AGENTS.md` ([First consumer](#first-consumer)); `pfm-testing-manual`, not yet a rule; the professor plugin, which reads a rule's `visible-to:` key to deliver it to chosen loops on Claude Code ([Agent targeting](#agent-targeting))
+**Status:** built, except the launch-time freshness trigger and nested `AGENTS.md` on Codex. Built: the [rule hook](#the-rule-hook) on Claude Code, Codex and OpenCode, [Global rule source](#global-rule-source), [Global always-on rules](#global-always-on-rules) (the Codex block, the OpenCode file and `instructions` entry), [Always-on project rules](#always-on-project-rules), the [read-on-match pointer](#read-on-match-pointer) for global and project path-scoped rules, [Agent targeting](#agent-targeting) on Claude Code (the professor plugin), the [freshness](#freshness) triggers at `pfm install`, `engine-sync doctor` and the Claude `SessionStart` hook, and the [Checks](#checks) rows marked built. Designed, not built: the launch-time [freshness](#freshness) trigger and [nested `AGENTS.md`](#delivery-matrix) on Codex — **Build path for the rest:** engine-sync phase P3, `flights:foreman` with this file as the spec — **Consumers:** `professor`, `rm-rf-absolute-path`, `no-reader-proxy` and `git-writes-through-gitter`, shipped always-on and machine-global, the last `visible-to: include: ["main"]`, so on Claude Code only the main chat reads it ([Global rule](#global-rule-source)); `flights-life-cycle`, `flights-persona` and `flights-testing`, always-on, linked by the flights plugin ([Flights-owned rules](#flights-owned-rules)); `integration-tests`, shipped path-scoped; `no-hardcoded-locations`, this repo's own project rule, path-scoped to `pfm/**/*.go`, served by the rule hook ([First consumer](#first-consumer)); `pfm-testing-manual`, not yet a rule; the professor plugin, which reads a rule's `visible-to:` key to deliver it to chosen loops on Claude Code ([Agent targeting](#agent-targeting))
 
 `{codex home}` is one Codex account's home; `{claude config dir}` is one Claude account's `configDir`; `{engine-sync home}` is `~/.local/share/engine-sync`; `{engine-sync state}` is `~/.local/state/engine-sync`.
 
@@ -11,6 +11,7 @@ A rule is a Markdown instruction file under `.claude/rules/`. Claude Code reads 
 - [Decisions](#decisions)
 - [Engine facts](#engine-facts)
 - [Claude Code, native](#claude-code-native)
+- [Reach, measured](#reach-measured)
 - [Delivery matrix](#delivery-matrix)
 - [Always-on project rules](#always-on-project-rules)
 - [Path-scoped rules](#path-scoped-rules)
@@ -30,14 +31,14 @@ A rule is a Markdown instruction file under `.claude/rules/`. Claude Code reads 
 
 - **`.claude/rules/` is the one source.** Project rules live in `{project}/.claude/rules/**/*.md`, global rules in `~/.claude/rules/**/*.md`. `rules` is a shared store entry (`pfm/internal/installer/claude_store.go`), so every `{claude config dir}/rules` links to `~/.claude/rules`. Professor's own global rules ship as `templates/global/rules/*.md`, which `pfm install` links into `~/.claude/rules/` ([Global rule source](#global-rule-source)); the three flights rules are the exception, shipped and linked by the flights plugin ([Flights-owned rules](#flights-owned-rules)). engine-sync reads rules and never writes into either directory.
 - **Two classes, one scope law.** A rule without `paths:` is always-on; a rule with `paths:` is path-scoped. A rule's scope is its owner directory intersected with its `paths:`: a rule in a nested `{dir}/.claude/rules/` applies only under `{dir}`, so a nested always-on rule is path-scoped to `{dir}/**`.
-- **Always-on compiles inline; path-scoped compiles to a pointer.** Compiled text survives compaction and costs nothing per tool call. A pointer is one line in the compiled text naming the rule file and its globs: the loop reads the rule when it works on a matching file, so the body arrives only if the loop obeys. Only an injector can make the body appear when a matching file is touched ([designed](#path-scoped-rules)).
-- **One matcher for both non-Claude engines (designed).** `engine-sync hook {codex|opencode}` (Go, in the engine-sync binary) holds path extraction, glob matching, the once-per-agent ledger and the output shape. The Codex hook entry and the OpenCode shim are thin callers of `{engine-sync home}/bin/engine-sync`. A Go binary exec costs about 10 ms on the host (measured on `pfm --version`, three runs).
-- **Claude stays native.** engine-sync adds nothing to Claude's delivery; it only lints rule frontmatter, because Claude silently loads an unparseable `paths:` rule as always-on.
+- **Always-on compiles inline; path-scoped arrives by hook.** Compiled text survives compaction and costs nothing per tool call. A path-scoped body goes to the loop whose tool call names a matching file, once per context (a repeat on Claude Code is possible, [below](#the-rule-hook)). The read-on-match pointer is the fallback: it stays in a compiled file until the hook is proven for every engine reading that file, so no engine loses a rule.
+- **One matcher for all three engines.** `engine-sync hook {claude|codex|opencode} rules` holds path extraction, glob matching, the once-per-context record and the output shape; the plugin hooks, the Codex entries and the OpenCode plugin file only call it.
+- **Claude loads what it can.** Claude Code loads a path-scoped rule itself for its file tools and plain shell reads; the hook leaves those to it and covers every other shell shape. engine-sync also lints rule frontmatter, because Claude silently loads an unparseable `paths:` rule as always-on.
 - **Rules reach every agent, the fleet prompt does not.** Rules never ride pfm's fleet-prompt channels (`developer_instructions` on Codex, the composed prompt's `instructions` entry on OpenCode). Those carry the main chat's system layer, and a Codex agent role replaces `developer_instructions`.
 - **Global always-on on Codex:** an engine-sync-owned fenced block in every `{codex home}/AGENTS.md`.
 - **Global always-on on OpenCode:** an engine-sync-owned entry in the global `instructions` array pointing at a compiled file, never `~/.config/opencode/AGENTS.md`.
 - **Freshness.** `engine-sync global` compiles global rules, writing only when bytes differ. Built: it runs at `pfm install` and at every Claude `SessionStart` through the plugin, and `engine-sync doctor` reports `STALE` for any drift. Designed, not built: a run at every pfm launch of a Codex or OpenCode chat. No filesystem watcher. A project's rules compile with its `AGENTS.md`, rebuilt by the plugin's `Stop` hook and repaired at `SessionStart`.
-- **Codex nested `AGENTS.md` rides the injector (designed).** A Codex session never reads an `AGENTS.md` below its working directory; the injector treats each one as a rule scoped to its own directory.
+- **Codex nested `AGENTS.md` rides the rule hook (designed).** A Codex session never reads an `AGENTS.md` below its working directory; the hook would treat each one as a rule scoped to its own directory.
 - **Rules carry protocol, engines differ in mechanics.** A compiled or injected rule body gets the same transform `CLAUDE.md` gets for `AGENTS.md` (`/command` and model-name rewrites, `CLAUDE.md` read as `AGENTS.md`), and nothing else.
 
 ## Engine facts
@@ -52,7 +53,7 @@ Verified against Claude Code 2.1.295 and 2.1.312 (probes), Codex 0.161.0 (source
 | Rule targeting by agent | not natively (`paths` only); the professor plugin's `visible-to:` key | no | no |
 | Mid-session injection point | built in (`nested_memory`) | `PreToolUse`/`PostToolUse` `additionalContext` | plugin `tool.execute.after` mutating `output.output` |
 | Injected text lands as | a system-reminder after the tool result | a `developer`-role message | part of the tool result |
-| File read tool | Read (also `cat`/`head` on one file) | none: `exec_command`, matched as `Bash` | `read` (`filePath`) |
+| File read tool | Read (also a plain shell read, [Triggers](#claude-code-native)) | none: `exec_command`, matched as `Bash` | `read` (`filePath`) |
 | File edit tools | Edit, Write | `apply_patch`, matched as `apply_patch`, `Edit`, `Write` | `edit`, `write` (`filePath`), `apply_patch` (`patchText`) |
 | Hooks in sub-agents | built in, fires (probed) | yes, child inherits hook config | yes, `task` runs the same prompt loop |
 | Unknown `paths:` in a skill | n/a | dropped silently | dropped silently |
@@ -62,7 +63,7 @@ Verified against Claude Code 2.1.295 and 2.1.312 (probes), Codex 0.161.0 (source
 
 **Mechanism:** a path-scoped rule is not a user hook. The session transcript records a `nested_memory` attachment, the one that also loads a subdirectory's `CLAUDE.md`, rendered as `<system-reminder>Contents of {path}:` plus the body, after the tool result that touched the file. It loads once per agent per session and loads again on demand after compaction.
 
-**Triggers:** Read, Write or Edit on a matching file, and a Bash command that counts as a read (`cat`, `head` on one file). Glob and Grep do not trigger, nor does a Bash write: in a live test, a chat in a plugin directory edited `CLAUDE.md` with `sed -i` and a user rule globbing `**/CLAUDE.md` never loaded. A law that must bind every write to a file is therefore always-on.
+**Triggers:** Read, Write or Edit on a matching file, and a Bash command that is nothing but plain reads: `sed -n 1,80p path` or `cat path`, alone or several chained with `;`, `&&` and `echo`. The same read loads nothing behind a leading `cd` to another directory or piped into another command; a leading `cd` into the directory the shell is already in is stripped by the harness and does not block. Glob and Grep do not trigger; a shell `grep`, a script, a heredoc write and `sed -i` almost never do: in a live test, a chat in a plugin directory edited `CLAUDE.md` with `sed -i` and a user rule globbing `**/CLAUDE.md` never loaded. A path-scoped rule therefore needs a guard and a pointer line beside it ([Reach, measured](#reach-measured)).
 
 **Sub-agents:** a sub-agent's own Read loads the rule into the sub-agent only. Probe: the `InstructionsLoaded` hook logged `agent_type: general-purpose`, `load_reason: path_glob_match`, `trigger_file_path: …/x_test.go`, and the parent reported no canary.
 
@@ -93,18 +94,64 @@ So a user rule guards files only by project-relative globs, and only in sessions
 
 **The engine-sync gap:** Codex and OpenCode have no per-loop delivery. engine-sync reads only `paths:`, so a rule with `visible-to:` and no `paths:` stays always-on: it compiles into the Codex block and the OpenCode file like any other, frontmatter stripped, and reaches every loop there. `engine-sync doctor --machine` names each one in a `global-rules VISIBLE-TO {rule} delivered to every Codex and OpenCode loop` row, level `ok`: a known gap with no repair, never a failure.
 
+## Reach, measured
+
+How many agents a path-scoped rule reaches before they write, from one month of agent transcripts joined with the files each agent wrote (measured 2026-12-23):
+
+| Project | Agents that wrote a file under a path-scoped rule | Rule in context before the first write | Never got the rule | First write made by shell | Opened the testing manual before the first test write |
+| --- | --- | --- | --- | --- | --- |
+| this repo, pfm tests | 120 | 29 (24%) | 73 | 91 | 70 of 120 |
+| a second project | 49 | 9 (18%) | 34 | 41 | 30 of 36 |
+| a third project | 117 | 11 (9%) | 88 | 95 | 20 of 56 |
+
+About four writers in five start without the rule. An agent whose first touch is an Edit or a Write gets it only with that write, and a shell command loads it in one shape only.
+
+Which shell command loads it, from this repo's transcripts since the rule existed: each call naming a matching pfm Go file before the rule had loaded, counted as loading when the rule arrived right after it (measured 2026-12-23):
+
+| Command | Loaded the rule |
+| --- | --- |
+| a plain read, nothing else in the command (`sed -n 1,80p path`, `cat path`), or several chained with `;`, `&&` and `echo` | 39 of 41 |
+| the same reads behind a leading `cd` to another directory | 0 of 223 |
+| a read piped into another command (`sed -n … \| head`) | 0 of 291 |
+| a piped read with a leading `cd` as well | 1 of 728 |
+| `grep`, a script, a heredoc write, `sed -i` | about 1 in 200 or fewer, the few hits not individually explained |
+
+A live check the same day, one chat, one file, one change per call, agrees: `cd {other dir} && sed -n 1,3p f` and `sed -n 1,3p f | cat` loaded nothing, `sed -n 1,3p f` loaded the rule.
+
+Of the 555 agents that touched such a file, 98 ever got the rule. What stood in the way of the other 457:
+
+| Agents | How they touched the files |
+| --- | --- |
+| 201 | read only through a pipe or mixed with other commands |
+| 186 | only `grep`, scripts or other commands |
+| 69 | plain reads with nothing but a leading `cd` in the way |
+| 1 | unexplained |
+
+What moves a habit, counted as violations per 1,000 added test lines:
+
+| Habit | Held by | Before | After |
+| --- | --- | --- | --- |
+| fixed sleeps, pfm | a path-scoped rule and three checks without exceptions | 1.24 (406 in 326,615 lines) | 0 (28,796 lines) |
+| fixed sleeps, five plugin repos | one sentence in an always-on rule | 1.65 | 1.29 (24 in 18,563 lines, some of them zero-delay yields) |
+| substring assertions | a check that catches only a test asserting nothing but substrings | 14.4 | 3.7 |
+| substring assertions | the sentence alone | 16.4 | 5.5 |
+
+pfm reached zero although most of its writers never saw the rule, so the checks did it. The substring rows do not repeat the gap: there the sentence moved the habit about as far as the partial check. So a sentence can move a habit, only a check without exceptions ends one, and a check holds exactly what it matches.
+
+The placement law built on this, a rule file with a guard whose message carries the law and a pointer line in the text writers load first (the writer then reads the rule file by its own path, which works in any command shape), is `/law:rules` § Placing a rule from a design.
+
 ## Delivery matrix
 
 | Scope | Class | Claude Code | Codex | OpenCode |
 | --- | --- | --- | --- | --- |
 | project | always-on | native | inlined in the project's `AGENTS.md` | the same `AGENTS.md` |
-| project | path-scoped | native | read-on-match pointer in the project's `AGENTS.md` | the same `AGENTS.md` |
+| project | path-scoped | native, the rule hook where native loads nothing | the rule hook; a pointer in the project's `AGENTS.md` until proven | the rule hook; the same `AGENTS.md` until proven |
 | global | always-on | native | inlined in the owned block in `{codex home}/AGENTS.md` | inlined in the owned `instructions` entry |
-| global | path-scoped | native | read-on-match pointer in the owned block | read-on-match pointer in the owned `instructions` entry |
+| global | path-scoped | native, the rule hook where native loads nothing | the rule hook; a pointer in the owned block until proven | the rule hook; a pointer in the owned `instructions` entry until proven |
 | nested `{dir}/.claude/rules` of a child project | either | native, on demand | compiled into `{dir}/AGENTS.md`, which Codex reads only for a session started at or below `{dir}` | compiled into `{dir}/AGENTS.md`, attached on a `read` below `{dir}` |
-| nested `{dir}/AGENTS.md` | n/a | native (`CLAUDE.md`) | the injector, scoped to `{dir}/**` (designed) | native on `read` |
+| nested `{dir}/AGENTS.md` | n/a | native (`CLAUDE.md`) | the rule hook, scoped to `{dir}/**` (designed) | native on `read` |
 
-Every cell is built except the Codex nested `AGENTS.md` one. A pointer asks the loop to read the rule; no engine hook enforces it, so the rule body reaches the context only when the loop follows the line. The injector (designed) would add the body on top of the pointer.
+Every cell is built except the Codex nested `AGENTS.md` one. A pointer only asks the loop to read the rule; the hook puts the body in its context.
 
 ## Always-on project rules
 
@@ -112,7 +159,7 @@ Every cell is built except the Codex nested `AGENTS.md` one. A pointer asks the 
 
 **Loading:** `source.Rules` (`plugins/engine-sync/internal/source/rules.go`) reads a rules directory, the one door global rules use too: every `.md` below it, links followed, in sorted relative-path order; an absent directory holds no rules. `LoadProject` (`internal/source/project.go`) calls it for `{project}/.claude/rules` of each project.
 
-**Compile point:** `orientations` in `plugins/engine-sync/internal/target/codex/orientation.go` appends `codex.CompileRules` output after the compiled `CLAUDE.md` body and before `codex.rootAdapter`. Rules sit in sorted path order, each under `<!-- rule: {project-relative}/.claude/rules/{rel} -->` (`.claude/rules/…` at the root, `{child}/.claude/rules/…` in a child), frontmatter stripped. An always-on rule's body gets the same transform the `CLAUDE.md` body gets, so `CLAUDE.md` inside a rule reads `AGENTS.md`. A rule with `visible-to:` and no `paths:` stays always-on. A path-scoped rule becomes its [pointer](#read-on-match-pointer). A project with no rules compiles unchanged.
+**Compile point:** `orientations` in `plugins/engine-sync/internal/target/codex/orientation.go` appends `codex.CompileRules` output after the compiled `CLAUDE.md` body and before `codex.rootAdapter`. Rules sit in sorted path order, each under `<!-- rule: {project-relative}/.claude/rules/{rel} -->` (`.claude/rules/…` at the root, `{child}/.claude/rules/…` in a child), frontmatter stripped. An always-on rule's body gets the same transform the `CLAUDE.md` body gets, so `CLAUDE.md` inside a rule reads `AGENTS.md`. A rule with `visible-to:` and no `paths:` stays always-on. A path-scoped rule becomes its [pointer](#read-on-match-pointer) where one is compiled, and nothing where it is not. A project with no rules compiles unchanged.
 
 **Failure:** an unparseable rule header is `RULE-FRONTMATTER {path}: {error}`, a rule body holding the engine-sync rules fence line `RULE-FENCE {path}: …`, an unreadable rule or directory `read rule {path}: …` or `read rules {dir}: …`. Each is a problem that fails the run: that project's `AGENTS.md` is not compiled, and a failure never reads as no rules.
 
@@ -135,50 +182,18 @@ Every cell is built except the Codex nested `AGENTS.md` one. A pointer asks the 
 Before working on a file matching `{glob}`, read {path} and follow it.
 ```
 
-Several globs read `` `{glob}`, `{glob}` ``. `{path}` is `{project-relative}/.claude/rules/{rel}` for a project rule, in that project's `AGENTS.md`, and `~/.claude/rules/{rel}` for a global rule, in the owned Codex block and the OpenCode `instructions` file (`internal/machine/rules.go`). A global pointer counts toward `GLOBAL-BUDGET`. `engine-sync doctor --machine` names each global one in a `global-rules PATH-SCOPED {rule} delivered to Codex and OpenCode as a read-on-match pointer` row, level `ok`.
+Several globs read `` `{glob}`, `{glob}` ``. `{path}` is `{project-relative}/.claude/rules/{rel}` for a project rule, in that project's `AGENTS.md`, and `~/.claude/rules/{rel}` for a global rule, in the owned Codex block and the OpenCode `instructions` file (`internal/machine/rules.go`). A global pointer counts toward `GLOBAL-BUDGET`. `engine-sync doctor --machine` names each global one in a `global-rules PATH-SCOPED {rule} delivered to Codex and OpenCode by the rule hook where its HOOK row says so, as a read-on-match pointer elsewhere` row, level `ok`.
 
-The pointer is the delivery on Codex and OpenCode today: both engines have no path trigger, so the line is an instruction the loop follows when it touches a matching file.
+The pointer is the fallback: it is compiled into a file while any engine reading that file has no proven [rule hook](#the-rule-hook), and into a project's `AGENTS.md` also while git tracks that file.
 
-### `engine-sync hook {codex|opencode}`
+### The rule hook
 
-**Designed, not built.** The injector would add the rule body when a matching file is touched, on top of the pointer. Today `engine-sync hook codex` and `hook opencode` (`internal/cli/hook.go`, `runHook`) exit 0 with no output, and no Codex hook entry or OpenCode shim calls them.
+**Built** in `plugins/engine-sync/internal/ruledelivery/` (matching and delivery), `internal/rulehook/` (one run) and `internal/ruleproof/` (install and proof). The contract, covered shell shapes, trust boundary, size cap and limits are `plugins/engine-sync/docs/interface.md` § Path-scoped rules. The reasons:
 
-**Input:** the engine's hook JSON on stdin. Codex: `session_id`, `agent_id` (sub-agents only), `cwd`, `tool_name`, `tool_input`. OpenCode: the shim forwards `sessionID`, `tool`, `args` and the instance directory.
-
-**Path extraction:**
-
-| Engine | Tool | Paths taken from |
-| --- | --- | --- |
-| Codex | `apply_patch` | `*** Add File:`, `*** Update File:` and `*** Move to:` headers of the raw patch in `tool_input.command` |
-| Codex | `Bash` | every shell word of the command that resolves, against the command's working directory, to an existing regular file |
-| OpenCode | `read`, `edit`, `write` | `args.filePath` |
-| OpenCode | `apply_patch` | the file headers of `args.patchText` |
-| OpenCode | `bash` | every shell word of `args.command` resolving against `args.workdir` to an existing regular file |
-
-Codex reads through `sed`, `nl`, `rg`, `cat` and others, so the Bash rule takes any existing-file argument, not a verb list; an extra match costs one rule, once. Glob, grep and directory arguments never trigger, matching Claude.
-
-**Rule set:** global rules from `~/.claude/rules/**/*.md`, plus the rules of every `.claude/rules/` from the project root down to the touched file's directory, plus (Codex only) every `AGENTS.md` strictly below the session's working directory on that path. The project root is the git root above the working directory. Rules are read live from source on each call; there is no compiled index to go stale.
-
-**Matching:** `paths:` globs resolve against the project root, with `**` and brace expansion as Claude documents them; a rule outside the root project matches only under its owner directory. A rule with unparseable frontmatter is skipped and reported, never treated as always-on.
-
-**Ledger:** `{engine-sync state}/rules/{engine}/{session}-{agent}.json` records each rule path already injected for that agent, so a rule lands once per agent per session and a sub-agent gets its own copy. A compaction clears the agent's ledger.
-
-**Output:** the body under the line `Contents of {project-relative path}:`, the shape Claude renders. Codex receives `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"…"}}` and nothing else, because every Codex output struct denies unknown fields. OpenCode receives the text, which the shim appends to `output.output` inside `<system-reminder>` tags.
-
-**Failure:** the injector never blocks a tool. On any error it exits 0 with no output, writes the error with its full context to `{engine-sync state}/rules/errors.log`, and `engine-sync doctor` reports errors logged since its last run.
-
-### Codex wiring
-
-**Designed, not built.** `engine-sync global` would add two engine-sync-owned entries to every target `{codex home}/hooks.json`, beside pfm's `resume-unkill` entry:
-
-- `PreToolUse`, matcher `Bash|apply_patch` (a pattern of `[A-Za-z0-9_|]` is an exact name list), command `$HOME/.local/share/engine-sync/bin/engine-sync hook codex`. Pre, not Post: an edit receives its rule before it writes.
-- `PostCompact`, command `$HOME/.local/share/engine-sync/bin/engine-sync hook codex --reset`, clearing the ledger because hook developer messages are not carried across a local compaction.
-
-Codex runs a hook only once trusted, by a `sha256` of its event, matcher and handler. The command strings never change across engine-sync versions, so trust survives an update. pfm records trust for the fleet through `codexappendix.RegisterHookTrust` (`pfm/internal/codexappendix/trust.go:264`), as it does for `resume-unkill`; a standalone user trusts once in `/hooks`.
-
-### OpenCode wiring
-
-**Designed, not built.** `engine-sync global` would write an engine-sync-owned shim at `~/.config/opencode/plugins/engine-sync.js`, auto-loaded from that directory, with an ownership receipt. Its `tool.execute.after` runs `{engine-sync home}/bin/engine-sync hook opencode` for `read`, `edit`, `write`, `apply_patch` and `bash`, and appends the result to `output.output`. Appending to the tool result keeps the system prompt byte-stable for prompt caching. A session-compaction event resets the session's ledger. pfm's workbench seat plugin (`pfm/internal/workbench/opencode_seat.go:15`) is the precedent for a staged OpenCode plugin file.
+- **Before the call.** `PreToolUse` on Claude Code and Codex: the working directory is the one the command starts in, a failing call is covered, and the text still lands with that call's result. OpenCode has only `tool.execute.after`.
+- **Another repository's rules never reach a session.** A rule is text its author chose; a file outside the session's project gets its own rules only in a worktree of the same repository, which git's own record must confirm.
+- **Proof before a pointer goes.** Installed, trusted and seen running, on every engine that reads the file. Codex runs a hook only once it is trusted: `pfm install` records that trust for engine-sync's entries, `engine-sync global` alone leaves it to the user, and no install proves the hook until it has run.
+- **A duplicate over a loss.** Where the hook cannot know that Claude Code loaded a rule (after a compaction, or a file-tool load of a rule already sent), the rule arrives twice.
 
 ## Global rule source
 
@@ -246,7 +261,7 @@ No project build covers `~/.claude/rules/`. Triggers 1, 3 and 4 run `engine-sync
 | `engine-sync doctor --machine` | `global-rules codex {path} state=MISSING`, `STALE` or `SHADOWED` | built |
 | `engine-sync doctor --machine` | `global-rules opencode {file} state=MISSING` or `STALE`; `global-rules opencode instructions entry {config} state=MISSING` or `STALE` | built |
 | `engine-sync doctor --machine` | `RULE-FRONTMATTER {path}: {parse error}` or `RULE-FENCE {path}: …` for a global rule, level `fail`, the rule skipped | built |
-| `engine-sync doctor --machine` | `global-rules PATH-SCOPED {rule} delivered to Codex and OpenCode as a read-on-match pointer` (`ok`: the [pointer](#read-on-match-pointer), no repair) | built |
+| `engine-sync doctor --machine` | `global-rules PATH-SCOPED {rule} delivered to Codex and OpenCode by the rule hook where its HOOK row says so, as a read-on-match pointer elsewhere` (`ok`, no repair) | built |
 | `engine-sync doctor --machine` | `global-rules VISIBLE-TO {rule} delivered to every Codex and OpenCode loop` (`ok`: the [agent-targeting](#agent-targeting) gap, no repair) | built |
 | `engine-sync doctor --machine` | `GLOBAL-BUDGET {bytes} > 13312` when the compiled global set (always-on bodies and pointers) exceeds 13 KiB, the cost every agent of every project pays (warning); the compiled set is 12,499 bytes against the 13,312 budget | built |
 | `engine-sync doctor --machine` | `global-rules ERROR …` when a source, target or config cannot be read, `read rule {path}: …` and `read rules {dir}: …` included; never shown as a clean state | built |
@@ -255,9 +270,8 @@ No project build covers `~/.claude/rules/`. Triggers 1, 3 and 4 run `engine-sync
 | `engine-sync codex check`, `build` | `RULE-FRONTMATTER {path}: {parse error}`, `RULE-FENCE {path}: …`, `read rule {path}: …` or `read rules {dir}: …` for a project rule: a problem, that project's `AGENTS.md` not compiled | built |
 | `engine-sync codex check` | `AGENTS-BUDGET {path}: its Codex chain is {bytes} > {limit} bytes (…)` when a compiled `AGENTS.md` plus the project `AGENTS.md` above it exceeds `project_doc_max_bytes`; a failure in `check`, a warning in `build`, never a cut | built |
 | `engine-sync opencode check`, `doctor` | `STALE {path}` for an engine-sync-owned `AGENTS.md` that differs from a fresh compile, remedy `OpenCode reads it; run engine-sync codex build` | built |
-| `engine-sync doctor` | Codex hook entry `MISSING` or `UNTRUSTED` in a `{codex home}` | designed |
-| `engine-sync doctor` | OpenCode shim `MISSING` or `STALE` | designed |
-| `engine-sync doctor` | injector errors logged since the last doctor run | designed |
+| `engine-sync doctor --machine` | `global-rules HOOK codex {home}` or `HOOK opencode` `is not proven, so AGENTS.md pointers stay: {reason}` (not installed, not trusted, turned off, never run), a warning | built |
+| `engine-sync build`, `check`, `plan` | `ORIENTATION {n} path-scoped project rule(s) reach Codex and OpenCode as AGENTS.md pointers, not by the rule hook: {reason}` | built |
 
 ## Rejected alternatives
 
@@ -289,9 +303,9 @@ Always fresh, at the cost of one more background process; refresh at `pfm instal
 
 It ignores `paths:`, spends Codex's 32 KiB project budget, and loads text into sessions that never touch the files it governs.
 
-### A Codex plugin and an OpenCode plugin for the injector
+### A Codex plugin and an OpenCode plugin for the rule hook
 
-A Codex plugin cannot carry roles or instructions, so it would add only the hook, which needs trust either way; a hook entry and a shim written by `engine-sync global` deliver the same runtime with nothing installed in either engine (`docs/design/engine-sync/engine-sync.md`).
+A Codex plugin cannot carry roles or instructions, so it would add only the hook, which needs trust either way; a hook entry and a plugin file written by `engine-sync global` deliver the same runtime with nothing installed in either engine (`docs/design/engine-sync/engine-sync.md`).
 
 ## The canary probe
 
@@ -309,12 +323,8 @@ Claude passed 1–5 on 2.1.295 in `/tmp/professor/rules-test/`.
 
 ## Unverified
 
-- The field names of Codex `exec_command` in `tool_input` (command and working directory).
-- Whether a Codex hook runs inside the sandbox, which decides whether the ledger write in `{engine-sync state}` succeeds.
-- Whether Codex hook developer messages are dropped on compaction (inferred from source, not run).
-- Whether OpenCode code-mode (`experimentalCodeMode`) skips `tool.execute.after`, and whether OpenCode compaction drops text appended to a tool result.
+- Whether OpenCode code-mode (`experimentalCodeMode`) skips `tool.execute.after`.
 - Whether a `SubagentStart` hook's `additionalContext` survives a sub-agent's compaction.
-- The Go glob library: engine-sync's `go.mod` starts with none; the build picks and validates one that supports `**` and brace expansion.
 
 ## Open questions
 
@@ -324,9 +334,9 @@ Claude passed 1–5 on 2.1.295 in `/tmp/professor/rules-test/`.
 
 **Global, shipped:** `templates/global/rules/rm-rf-absolute-path.md`, an always-on rule ([Global rule source](#global-rule-source)). It reaches Claude natively, and reaches Codex and OpenCode through the built global channel.
 
-**Project path-scoped, built:** `.claude/rules/no-hardcoded-locations.md`, this repo's own rule (`paths: ["pfm/**/*.go"]`), binds every loop editing Go under `pfm/`. It reaches Claude natively, and Codex and OpenCode through the [pointer](#read-on-match-pointer) `engine-sync codex build` compiles into the root `AGENTS.md` under `<!-- rule: .claude/rules/no-hardcoded-locations.md (path-scoped) -->`. The pointer delivers an instruction to read the rule, not its body; the injector would add the body.
+**Project path-scoped, built:** `.claude/rules/no-hardcoded-locations.md`, this repo's own rule (`paths: ["pfm/**/*.go"]`), binds every loop editing Go under `pfm/`. It reaches every engine through the [rule hook](#the-rule-hook), Claude natively first; until the hook is proven Codex and OpenCode have the [pointer](#read-on-match-pointer) `engine-sync codex build` compiles into the root `AGENTS.md` under `<!-- rule: .claude/rules/no-hardcoded-locations.md (path-scoped) -->`.
 
-**Project path-scoped, not yet a rule:** `pfm-testing-manual`. Its file, `.claude/commands/pfm-testing-manual.md`, carries no `paths:` and no `.claude/rules/pfm-testing.md` exists, so no pointer serves it. The plan is a symlink `.claude/rules/pfm-testing.md` to `../commands/pfm-testing-manual.md`, whose frontmatter gains `paths:` for `pfm/**/*_test.go`; the pointer would then serve it on Codex and OpenCode, with the injector adding the body later. Local to this repo, no `templates/project/` twin. One file stays both the `/pfm-testing-manual` command and the rule; Claude ignores `name` and `description` on the rule, and the skill loaders ignore `paths`. The flights briefs keep naming the manual explicitly: the rule adds automatic delivery, the explicit read stays the protocol on every engine.
+**Project path-scoped, not yet a rule:** `pfm-testing-manual`. Its file, `.claude/commands/pfm-testing-manual.md`, carries no `paths:` and no `.claude/rules/pfm-testing.md` exists, so nothing delivers it. The plan is a symlink `.claude/rules/pfm-testing.md` to `../commands/pfm-testing-manual.md`, whose frontmatter gains `paths:` for `pfm/**/*_test.go`; the rule hook would then deliver it on every engine. Local to this repo, no `templates/project/` twin. One file stays both the `/pfm-testing-manual` command and the rule; Claude ignores `name` and `description` on the rule, and the skill loaders ignore `paths`. The flights briefs keep naming the manual explicitly: the rule adds automatic delivery, the explicit read stays the protocol on every engine.
 
 ## Surfaces that stay in sync
 
@@ -339,12 +349,9 @@ Built channel, kept in step with this file:
 
 Changes that land with the designed parts:
 
-- `docs/design/hooks/hooks.md`: the Codex hook rows and the OpenCode row ("carries none") gain engine-sync's entries and shim, once the injector ships.
 - `.claude/commands/pfm-testing-manual.md`: the `paths:` key, through the `pcm` agent, when it becomes a rule.
 - `README.md`, `docs/SETUP.md`: wherever they list what the engine mirrors compile, now that project rules compile into `AGENTS.md`.
 
 ## Sources
 
-- `.professor/RR/codex-path-scoped-instruction-injection-2026-10-09.md`
-- `.professor/RR/opencode-path-scoped-instruction-injection-2026-10-09.md`
 - Claude Code memory and sub-agent docs: `https://code.claude.com/docs/en/memory`, `https://code.claude.com/docs/en/sub-agents`

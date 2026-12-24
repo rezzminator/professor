@@ -2,8 +2,8 @@
 // Render, Claude Code's and Codex's main status line; Agents, the facts of a
 // Claude Code session's running sub-agents the professor plugin's agent row
 // draws; Paced, the front that serves
-// a chat's cached line and the detached worker that renders it; RefreshCodex
-// and SpawnDetached, the detached cache refreshers a render arms.
+// a chat's cached line and the detached worker that renders it; SourceEntry, the
+// source daemon every render asks; CodexQuotaSource, its Codex rate-limit fetch.
 //
 //   - render.go: Render, the main line from its payload, and the 🔖 label's tmux window name.
 //   - disk_alarm.go: line 1's red ⚠ disk alarm when the chat's volume is under diskspace.Floor.
@@ -12,9 +12,11 @@
 //   - input_validation.go: out-of-range payload values degraded to unknown, one note each.
 //   - herdr_name.go: a Claude /rename carried to the chat's native Herdr seat; the render's fleet database.
 //   - paced.go: Paced, the per-chat front and its detached render worker.
+//   - meter.go: Meter, the paced worker's hand-off of changed rate limits to the callmeter plugin.
 //   - process.go: SpawnDetached and the Codex App Server rate-limit read.
-//   - refresh_codex.go: RefreshCodex, the detached Codex rate-limit cache refresh.
-//   - codex_weekly.go: the Codex weekly quota row from the shared Codex cache.
+//   - codex_source.go: the source daemon's Codex rate-limit fetch, and a render's ask of it.
+//   - command_source.go: a configured command source, its fetch and its row.
+//   - codex_weekly.go: the Codex weekly quota row.
 //   - rate_limits_cache.go: the quota windows' cache and their reset stamps.
 //   - full_width_row.go: quota readings drawn as labelled full-width bars.
 //   - cache_window.go: the prompt cache's time left and hit share, 💾1h✓59m28s 94%.
@@ -35,7 +37,9 @@
 //   - agents_look.go: the main line's look and units an agent's facts carry.
 //   - agents_running.go: the running sub-agents, read from the session's subagents directory.
 //   - agent_ends.go: the agents a transcript's task notifications end, each at the time of its end.
-//   - peripheral.go: the fleet and git segments.
+//   - peripheral.go: the fleet segment.
+//   - git_source.go: the git segment and the source daemon's fetch behind it.
+//   - source_daemon.go: `pfm internal statusline-source`, the daemon of the source package, its list of sources, its config watch and the reader a render asks it through.
 //   - subagents.go: what an agent's own transcript says; the machine's served price table.
 //   - subagents_nest.go: the agents below an agent's task.
 //   - subagents_spend.go: what an agent billed over its whole transcript.

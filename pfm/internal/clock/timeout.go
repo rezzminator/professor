@@ -8,7 +8,7 @@ import (
 
 // WithTimeout is production's one way to bound work by a context on the clock seam: a child of
 // parent that ends with context.DeadlineExceeded once c's timer fires d after this call. On the real
-// clock it is context.WithTimeout(parent, d) exactly. On any other clock (a Fake, or the real-wait
+// clock it is context.WithTimeout(parent, Bound(d)). On any other clock (a Fake, or the real-wait
 // tripwire's recorder, which waits on the real clock and is therefore not the real clock here) it
 // ends with context.DeadlineExceeded when c's timer fires after d, never before; Deadline reports
 // c.Now().Add(d); the parent's end carries the parent's error and cause; cancel ends it with
@@ -19,7 +19,7 @@ func WithTimeout(parent context.Context, c Clock, d time.Duration) (context.Cont
 		c = Real
 	}
 	if _, isReal := c.(realClock); isReal {
-		return context.WithTimeout(parent, d)
+		return context.WithTimeout(parent, Bound(d))
 	}
 	bound := &clockBound{parent: parent, deadline: c.Now().Add(d), done: make(chan struct{})}
 	// The returned context is the standard library's own, so its children, its Cause and every

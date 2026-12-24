@@ -3,18 +3,18 @@ package transcript
 import (
 	"bytes"
 	"encoding/json"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/jsvalue"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pyvalue"
 )
 
 // codexOutputHead is how much of a tool output's text the failure rule reads.
 const codexOutputHead = 400
 
-var codexExitCode = regexp.MustCompile(
+var codexExitCode = lazyregexp.MustCompile(
 	`(?:Process exited with code|Exit code:?)[\s\x{85}\x{a0}\x{1c}-\x{1f}\p{Z}]*(-?[0-9]+)`,
 )
 

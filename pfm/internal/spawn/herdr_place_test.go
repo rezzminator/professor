@@ -342,7 +342,7 @@ func TestPlaceHerdrBirthsRacingCreateOneWorkspace(t *testing.T) {
 	}
 	// The placement lock's poll runs on the process clock: a parked poll is a
 	// birth waiting on the lock.
-	polls := clock.NewFake(time.Now())
+	polls := clock.NewFake(time.Now().Add(testwait.HungLimit))
 	testwait.ProcessClock(t, polls)
 	entered, release := make(chan struct{}), make(chan struct{})
 	fake := &placeHerdr{workspaces: [][3]any{{"wF", "orchard", 7}}, listEntered: entered, listRelease: release}

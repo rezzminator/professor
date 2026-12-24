@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"time"
 
@@ -59,6 +60,7 @@ type stdioHandover struct {
 	current  *handoverChild
 	children []*handoverChild
 	ended    bool
+	marker   movableMarker
 }
 
 // carry hands frame to the installed pfm, starting it first when an install has
@@ -67,8 +69,11 @@ func (handover *stdioHandover) carry(frame []byte) bool {
 	var envelope proxyFrame
 	_ = json.Unmarshal(frame, &envelope)
 	handover.mutex.Lock()
-	current := handover.current
+	current, ended := handover.current, handover.ended
 	handover.mutex.Unlock()
+	if ended {
+		return true // the server is ending: no child is started that nothing would wait for
+	}
 	serving := handover.options.Image
 	if current != nil {
 		serving = current.image
@@ -77,7 +82,9 @@ func (handover *stdioHandover) carry(frame []byte) bool {
 		if child, err := handover.start(); err != nil {
 			handover.warn("move this chat's MCP server onto the installed pfm %s, keeping the running one: %v",
 				handover.options.Image.Path, err)
+			handover.marker.update(handover.warnings, func() { handover.marker.stuck = true })
 		} else {
+			handover.marker.update(handover.warnings, func() { handover.marker.stuck = false })
 			handover.mutex.Lock()
 			handover.current = child
 			handover.mutex.Unlock()
@@ -206,18 +213,22 @@ func (handover *stdioHandover) warn(format string, args ...any) {
 }
 
 // OwnHandover is the hand-over a stdio server started from this executable
-// arms: nil for the installed pfm a hand-over started (EnvMCPHandoverChild),
-// which serves and never moves itself, or when this executable cannot be read,
-// said on stderr.
-func OwnHandover(args []string, runner deps.Runner, stderr io.Writer) *Handover {
+// arms: nil when this executable cannot be read, said on stderr, and nil with
+// handedOver for the installed pfm a hand-over started (EnvMCPHandoverChild),
+// which serves and never moves itself. The variable is consumed here: a chat
+// this server launches must not take the mark for its own.
+func OwnHandover(args []string, runner deps.Runner, stderr io.Writer) (own *Handover, handedOver bool) {
 	if (paths.OSEnv{}).Get(paths.EnvMCPHandoverChild) == "1" {
-		return nil
+		if err := os.Unsetenv(paths.EnvMCPHandoverChild); err != nil {
+			fmt.Fprintf(stderr, "pfm mcp serve --stdio: clear the hand-over mark: %v\n", err)
+		}
+		return nil, true
 	}
 	image, err := binwatch.OwnImage()
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm mcp serve --stdio: cannot watch own executable (%v); "+
 			"a new install will NOT reach this chat's MCP tools until the chat restarts\n", err)
-		return nil
+		return nil, false
 	}
-	return &Handover{Image: image, Args: args, Runner: runner}
+	return &Handover{Image: image, Args: args, Runner: runner}, false
 }

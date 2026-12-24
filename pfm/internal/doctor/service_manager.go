@@ -49,8 +49,10 @@ type serviceManagerProbe struct {
 	binary       string
 	mcpUnit      string
 	scheduleUnit string
-	probeUnit    func(context.Context, deps.Runner, string) serviceManagerUnitState
-	armed        func(serviceManagerUnitState) bool
+	// statuslineUnit is the status-line source daemon's service.
+	statuslineUnit string
+	probeUnit      func(context.Context, deps.Runner, string) serviceManagerUnitState
+	armed          func(serviceManagerUnitState) bool
 }
 
 // serviceManagerFor is kind's doctor rows.
@@ -150,13 +152,22 @@ func printServiceManagerDoctor(ctx context.Context, stdout io.Writer, runner dep
 	if runner == nil {
 		runner = obs.Runner(deps.RealRunner{})
 	}
-	report := configuredServiceManagerProbe(ctx, runner)
+	return printServiceUnit(
+		stdout,
+		configuredServiceManagerProbe(ctx, runner),
+		"the pfm daemon must be started by hand",
+	)
+}
+
+// printServiceUnit writes one long-running service's row and returns its
+// warnings.
+func printServiceUnit(stdout io.Writer, report ServiceManagerReport, unmanaged string) int {
 	if !report.Present {
 		fmt.Fprintf(
 			stdout,
 			"doctor: service-manager=none manager=%s unit=%s state=%s — no %s user manager on this host "+
-				"(container or unmanaged); the pfm daemon must be started by hand\n",
-			report.Manager, report.Unit.Unit, StateUnavailable, report.Manager,
+				"(container or unmanaged); %s\n",
+			report.Manager, report.Unit.Unit, StateUnavailable, report.Manager, unmanaged,
 		)
 		return 0
 	}

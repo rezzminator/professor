@@ -47,12 +47,15 @@ func TestMCPWireFailureStillRefreshesRunningLinuxDaemon(t *testing.T) {
 		t.Fatalf("install error = %v, want the retained deferred wireMCP failure %q", err, wantErr)
 	}
 	wantCalls := []string{
+		"systemctl --user show --property=ActiveState --value pfm-statusline.service",
 		"systemctl --user show-environment",
 		"systemctl --user show-environment",
 		"systemctl --user daemon-reload",
 		"systemctl --user enable --now pfm-name-sync.path pfm-name-sync.timer pfm-schedule.timer",
+		"systemctl --user enable --now pfm-statusline.service",
 		"systemctl --user enable --now pfm-mcp.service",
 		"systemctl --user show --property=ActiveState --value pfm-schedule.timer",
+		"systemctl --user show-environment",
 		"systemctl --user show-environment",
 		"systemctl --user restart pfm-mcp.service",
 		"systemctl --user show --property=ActiveState --value pfm-mcp.service",

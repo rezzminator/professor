@@ -2,12 +2,12 @@ package digest
 
 import (
 	"encoding/json"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/jsvalue"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pyvalue"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
@@ -17,7 +17,7 @@ var (
 		"# AGENTS.md instructions", "<environment_context>", "<user_instructions>", "<INSTRUCTIONS>",
 		"<permissions instructions>",
 	}
-	patchFile     = regexp.MustCompile(`(?m)^\*{3} (Update|Add|Delete) File: (.+)$`)
+	patchFile     = lazyregexp.MustCompile(`(?m)^\*{3} (Update|Add|Delete) File: (.+)$`)
 	readOnlyCmds  = []string{"read", "search", "list_files"}
 	duplicateKind = []string{"UserMessage", "AgentMessage", "Reasoning"}
 )

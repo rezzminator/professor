@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
@@ -150,7 +151,7 @@ func startOpenCodeServer(
 	if request.Timeout > 0 {
 		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
 			var cancel context.CancelFunc
-			startupCtx, cancel = context.WithTimeout(ctx, request.Timeout)
+			startupCtx, cancel = context.WithTimeout(ctx, clock.Bound(request.Timeout))
 			defer cancel()
 		}
 	}
@@ -279,7 +280,7 @@ func openCodeServerHealthy(
 	address string,
 	environment []string,
 ) (healthy bool, probeErr error) {
-	attemptCtx, cancel := context.WithTimeout(ctx, openCodeProbeTimeout)
+	attemptCtx, cancel := context.WithTimeout(ctx, clock.Bound(openCodeProbeTimeout))
 	defer cancel()
 	request, err := http.NewRequestWithContext(
 		obs.Presence(attemptCtx), http.MethodGet, address+"/global/health", http.NoBody,
@@ -324,7 +325,7 @@ func openCodeToolCatalog(
 	address, cwd string,
 	environment []string,
 ) (ready bool, catalogErr error) {
-	attemptCtx, cancel := context.WithTimeout(ctx, openCodeProbeTimeout)
+	attemptCtx, cancel := context.WithTimeout(ctx, clock.Bound(openCodeProbeTimeout))
 	defer cancel()
 	endpoint, err := url.Parse(address + "/experimental/tool/ids")
 	if err != nil {

@@ -7,17 +7,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // generationName is a log file of the rotation pfm used before segments:
 // {name}.jsonl or one of its numbered generations {name}.jsonl.{n}.
-var generationName = regexp.MustCompile(`^(.+\.jsonl)(\.\d+)?$`)
+var generationName = lazyregexp.MustCompile(`^(.+\.jsonl)(\.\d+)?$`)
 
 // moveLogsToRoot moves every log file the home's state folder still holds into
 // the log root (paths.LogRoot) once, the run the root first differs from it:

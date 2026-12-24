@@ -88,3 +88,44 @@ func TestProjectLabelsADirectoryByItsRepository(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckoutNamesTheCheckoutItself(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(path string) string { return filepath.Join(base, path) }
+	for _, dir := range []string{"repo/.git", "repo/src", "repo/sub/deep", "repo/stray/.git", "plain"} {
+		if err := os.MkdirAll(at(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, body := range map[string]string{"repo/.git/HEAD": "ref: refs/heads/main\n", "repo/sub/.git": "gitdir: ../.git/modules/sub\n"} {
+		if err := os.WriteFile(at(path), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(at("repo/src"), at("link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, testCase := range []struct{ name, dir, want, err string }{
+		{name: "top", dir: at("repo"), want: at("repo")},
+		{name: "subdirectory", dir: at("repo/src"), want: at("repo")},
+		{name: "through a symlink", dir: at("link"), want: at("repo")},
+		{name: "submodule or linked worktree", dir: at("repo/sub/deep"), want: at("repo/sub")},
+		{name: "a .git with no HEAD is no repository", dir: at("repo/stray"), want: at("repo")},
+		{name: "outside", dir: at("plain")},
+		{name: "missing", dir: at("gone"), err: "lstat " + at("gone") + ": no such file or directory"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, err := Checkout(testCase.dir)
+			text := ""
+			if err != nil {
+				text = err.Error()
+			}
+			if got != testCase.want || text != testCase.err {
+				t.Fatalf("Checkout(%q) = %q, %q; want %q, %q", testCase.dir, got, text, testCase.want, testCase.err)
+			}
+		})
+	}
+}

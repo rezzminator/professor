@@ -126,6 +126,10 @@ func runConfigInit(args []string, stdout, stderr io.Writer, runtime commandRunti
 		stdout,
 		"  nameSync.interval: how often the window-name backstop runs (Go duration, minimum 1m); rendered into the launchd StartInterval and the systemd OnUnitInactiveSec at install time",
 	)
+	fmt.Fprintln(
+		stdout,
+		"  statusline.sources: commands whose first output line is a status-line row, each {name, argv, ttl, timeout}; run with no shell by the source daemon",
+	)
 	fmt.Fprintln(stdout, "  theme: embedded palette name (default or tokyo-night)")
 	fmt.Fprintln(stdout, "  mcp: enabled servers and the loopback HTTP port (chat, no auth)")
 	fmt.Fprintln(stdout, "  ask: default one-shot engine, model, and effort")
@@ -145,6 +149,7 @@ func printResolvedConfig(stdout io.Writer, runtime commandRuntime) {
 	fmt.Fprint(stdout, config.InstallPingSummary())
 	fmt.Fprint(stdout, config.ChatSummary())
 	fmt.Fprint(stdout, config.HerdrSummary())
+	fmt.Fprint(stdout, config.StatuslineSummary())
 	for index, value := range []string{runtime.Paths.StateDB, runtime.Paths.CacheDB} {
 		source := config.Source([]string{"state.db", "state.cacheDb"}[index])
 		if (paths.OSEnv{}).Get([]string{paths.EnvStateDB, paths.EnvCacheDB}[index]) != "" {

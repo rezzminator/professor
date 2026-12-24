@@ -1,6 +1,6 @@
 # GPT sub-agents behind a model-fork router
 
-**Status:** Implemented as the standalone `plugins/gpt-gateway` plugin, with its ChatGPT translation in `gpt_gateway/chatgpt/`; the build plan below records the original design rather than the current file layout. Wire facts were measured on 2026-09-22 (Claude Code 2.1.280, codex-cli 0.155.1) against a loopback fake Anthropic server (§ Reproducing the probes). The translator design (2026-10-09) rests on two source maps, both cited in § Prior art. Current setup and behavior are documented in the plugin's README and `docs/design/gpt-gateway-layout.md`.
+**Status:** Implemented as the standalone `plugins/gpt-gateway` plugin, with its ChatGPT translation in `gpt_gateway/chatgpt/`; the build plan below records the original design rather than the current file layout. Wire facts were measured on 2026-09-22 (Claude Code 2.1.280, codex-cli 0.155.1) against a loopback fake Anthropic server (§ Reproducing the probes). The translator design (2026-10-09) rests on the two code bases named in § Prior art. Current setup and behavior are documented in the plugin's README and `docs/design/gpt-gateway-layout.md`.
 
 ## Contents
 
@@ -70,10 +70,10 @@ What the rows establish:
 
 ## Prior art
 
-Two source maps back this section and § Translator, each code fact quoted and pinned to a commit:
+Two code bases back this section and § Translator, each read at a pinned commit:
 
-- `.professor/RR/codex-chatgpt-backend-wire-protocol-2026-10-09.md`: the official Codex CLI (`openai/codex`, `codex-rs/`, commit `9a59289`) against the ChatGPT backend.
-- `.professor/RR/claude-code-to-codex-translators-2026-10-09.md`: claude-code-proxy (`raine/claude-code-proxy`, commit `4b5c058a`), compared with CLIProxyAPI, LiteLLM, opencode-openai-codex-auth, musistudio/llms and ccproxy-api.
+- The official Codex CLI (`openai/codex`, `codex-rs/`, commit `9a59289`) against the ChatGPT backend.
+- claude-code-proxy (`raine/claude-code-proxy`, commit `4b5c058a`), compared with CLIProxyAPI, LiteLLM, opencode-openai-codex-auth, musistudio/llms and ccproxy-api.
 
 What they settle:
 
@@ -316,7 +316,7 @@ The same estimate fills `message_start.usage.input_tokens`. The real figure arri
 
 ## Distillation sources
 
-Every piece is distilled, not vendored: rewritten as stdlib Python from the named source. Each distilled file carries its source's licence attribution. The evidence is in `.professor/RR/distill-sources-codex-translator-2026-10-09.md`, plus a code trace of ChatMock (`RayBytes/ChatMock` @ `5bd6e77`) and codex-lb (`Soju06/codex-lb` @ `f8ffbac`), both MIT and both Python. No candidate can be taken whole: none combines an Anthropic ingress, a ChatGPT login and per-agent cache lanes.
+Every piece is distilled, not vendored: rewritten as stdlib Python from the named source. Each distilled file carries its source's licence attribution. The evidence is a source survey and a code trace of ChatMock (`RayBytes/ChatMock` @ `5bd6e77`) and codex-lb (`Soju06/codex-lb` @ `f8ffbac`), both MIT and both Python. No candidate can be taken whole: none combines an Anthropic ingress, a ChatGPT login and per-agent cache lanes.
 
 | Piece | Primary source | Adds | Skipped, and why |
 | --- | --- | --- | --- |

@@ -21,7 +21,7 @@ func TestHookTemplates(t *testing.T) {
 func TestBashGuardsRideEveryLaunch(t *testing.T) {
 	home := t.TempDir()
 	var got []Hook
-	for _, hook := range HookTemplates(home) {
+	for _, hook := range HookJobs(home) {
 		if hook.Event == hookEventPreToolUse && hook.Matcher == "Bash" {
 			got = append(got, hook)
 		}
@@ -46,7 +46,7 @@ func TestBashGuardsRideEveryLaunch(t *testing.T) {
 func TestPcmGuardRidesEveryWritingTool(t *testing.T) {
 	home := t.TempDir()
 	var got []Hook
-	for _, hook := range HookTemplates(home) {
+	for _, hook := range HookJobs(home) {
 		if hook.Name == "pcm-guard" {
 			got = append(got, hook)
 		}
@@ -61,7 +61,7 @@ func TestPcmGuardRidesEveryWritingTool(t *testing.T) {
 }
 
 // The Herdr reporter rides every Claude launch: one row per lifecycle event,
-// the per-turn and per-tool state flips async so a turn never waits on Herdr,
+// every state flip async so a turn never waits on Herdr,
 // PermissionRequest reports blocked with the tool it names, and the
 // Notification row selects only the types the reporter maps.
 func TestHerdrReporterRowsCoverTheClaudeLifecycle(t *testing.T) {
@@ -77,13 +77,13 @@ func TestHerdrReporterRowsCoverTheClaudeLifecycle(t *testing.T) {
 			Event: "Notification", Matcher: "permission_prompt|elicitation_dialog|idle_prompt|plugin_notification",
 			Command: binary + "notification", Name: "herdr-notification", Async: true,
 		},
-		{Event: "Stop", Command: binary + "idle", Name: "herdr-idle"},
+		{Event: "Stop", Command: binary + "idle", Name: "herdr-idle", Async: true},
 		{Event: "SubagentStart", Command: binary + "agent-start", Name: "herdr-agent-start"},
-		{Event: "SubagentStop", Command: binary + "agent-stop", Name: "herdr-agent-stop"},
+		{Event: "SubagentStop", Command: binary + "agent-stop", Name: "herdr-agent-stop", Async: true},
 		{Event: "SessionEnd", Command: binary + "end", Name: "herdr-end"},
 	}
 	var got []Hook
-	for _, hook := range HookTemplates(home) {
+	for _, hook := range HookJobs(home) {
 		if strings.HasPrefix(hook.Name, "herdr-") {
 			got = append(got, hook)
 		}
@@ -109,7 +109,7 @@ func TestClearNamingHooksUseSupportedLifecycleSurfaces(t *testing.T) {
 		},
 	}
 	var got []Hook
-	for _, hook := range HookTemplates(home) {
+	for _, hook := range HookJobs(home) {
 		if strings.HasPrefix(hook.Name, "clear-name-") {
 			got = append(got, hook)
 		}

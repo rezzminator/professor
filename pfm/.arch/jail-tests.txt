@@ -57,6 +57,7 @@ cmd/pfm/reconcile_codex_panes_jail_test.go 15
 cmd/pfm/recover_jail_test.go 3
 cmd/pfm/resolve_row_target_jail_test.go 1
 cmd/pfm/same_name_resolution_jail_test.go 3
+cmd/pfm/statusline_source_jail_test.go 2
 cmd/pfm/testmain_jail_test.go 2
 cmd/pfm/two_way_jail_test.go 5
 cmd/pfm/update_command_jail_test.go 2
@@ -78,6 +79,7 @@ internal/chat/tmux_jail_test.go 3
 internal/chat/workbench_name_jail_test.go 1
 internal/claudelaunch/session_env_jail_test.go 1
 internal/claudelaunch/shell_jail_test.go 1
+internal/clock/bound_floor_jail_test.go 1
 internal/cmdparse/words_jail_test.go 1
 internal/codexappendix/trust_jail_test.go 1
 internal/config/tmux_titles_render_jail_test.go 1
@@ -86,7 +88,7 @@ internal/deps/probe_home_jail_test.go 3
 internal/deps/probe_jail_test.go 12
 internal/deps/resolve_jail_test.go 4
 internal/deps/runner_group_darwin_jail_test.go 2
-internal/deps/runner_group_jail_test.go 1
+internal/deps/runner_group_jail_test.go 2
 internal/deps/runner_jail_test.go 16
 internal/doctor/engine_roster_jail_test.go 1
 internal/doctor/logged_out_home_jail_test.go 1
@@ -119,6 +121,7 @@ internal/gather/signal_linux_jail_test.go 1
 internal/gather/stress_jail_test.go 1
 internal/gather/tmux_jail_test.go 9
 internal/gather/tmux_stopped_jail_test.go 1
+internal/gather/tmuxoptions_jail_test.go 1
 internal/gather/tmuxprobe_jail_test.go 11
 internal/gather/tmuxprobe_obs_jail_test.go 1
 internal/gather/tmuxserver_jail_test.go 2
@@ -220,8 +223,8 @@ internal/sqlitedb/sqlitedb_jail_test.go 5
 internal/stale/stale_jail_test.go 2
 internal/stats/stats_darwin_jail_test.go 1
 internal/statusline/cache_window_jail_test.go 1
+internal/statusline/git_source_jail_test.go 1
 internal/statusline/model_segment_jail_test.go 1
-internal/statusline/peripheral_jail_test.go 1
 internal/statusline/process_jail_test.go 6
 internal/statusline/process_obs_jail_test.go 1
 internal/statusline/runtime_obs_jail_test.go 1

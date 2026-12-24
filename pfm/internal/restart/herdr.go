@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 )
 
 const (
 	// herdrStatusBound bounds one `herdr status --json`.
 	herdrStatusBound = 5 * time.Second
-	// herdrServerVerb is `herdr server`: the server process, and the verb
-	// that starts and stops it.
+	// herdrServerVerb is `herdr server`: the server process, and the verb that starts and stops it.
 	herdrServerVerb = "server"
 )
 
@@ -40,7 +40,7 @@ type herdrServer struct {
 
 // status asks the binary for its server's state. A non-answer is an error.
 func (server herdrServer) status(ctx context.Context) (herdrStatus, error) {
-	bounded, cancel := context.WithTimeout(ctx, herdrStatusBound)
+	bounded, cancel := context.WithTimeout(ctx, clock.Bound(herdrStatusBound))
 	defer cancel()
 	result, err := server.runner.Run(bounded, []string{server.binary, "status", "--json"}, deps.RunOptions{
 		Env: server.env, WaitDelay: 2 * time.Second, ProcessGroup: true,

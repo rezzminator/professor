@@ -83,7 +83,7 @@ func TestARunThatBeganBeforeThemeOffLeavesTheStopMarker(t *testing.T) {
 func TestThemeOffAfterAPaintReadsNoMarkerStillClearsItsWrite(t *testing.T) {
 	// The stop lock's poll runs on the process clock: a parked poll is the
 	// theme off waiting on the lock.
-	polls := clock.NewFake(time.Now())
+	polls := clock.NewFake(time.Now().Add(testwait.HungLimit))
 	testwait.ProcessClock(t, polls)
 	server := blockedHerdr()
 	painter, _, _ := newTestPainter(t, server, phaseOn)

@@ -108,7 +108,7 @@ Right (in the prompt):
 
 ## Enforce invariants with mechanisms, not repetition
 
-For things that must happen every time (formatting, validation, secret-scanning), use the consumer's deterministic enforcement layer instead of repeating "ALWAYS DO X" in the prompt — and once a mechanism owns an invariant, delete the prompt rule that restated it. The Claude-harness mechanism is hooks: the `pcm` agent § Claude-harness prompt law.
+For things that must happen every time (formatting, validation, secret-scanning), use the consumer's deterministic enforcement layer instead of repeating "ALWAYS DO X" in the prompt — and once a mechanism owns an invariant, delete the prompt rule that restated it; a rule file keeps what to write instead and the mechanism's command (`/law:rules`). The Claude-harness mechanism is hooks: the `pcm` agent § Claude-harness prompt law.
 
 ## Pre-commit self-check
 

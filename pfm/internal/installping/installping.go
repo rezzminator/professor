@@ -92,7 +92,7 @@ func ForRuntime(runtime pfmconfig.Runtime, env paths.Env) Options {
 		OS:              goos,
 		Arch:            goarch,
 		Endpoint:        Endpoint,
-		Client:          obs.WrapClient(&http.Client{Timeout: Timeout}),
+		Client:          obs.WrapClient(&http.Client{Timeout: clock.Bound(Timeout)}),
 		Clock:           clock.Real,
 	}
 }

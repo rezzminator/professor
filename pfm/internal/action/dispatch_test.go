@@ -121,7 +121,18 @@ func TestDispatchRefusesTmuxClientInHerdr(t *testing.T) {
 				terminal, err, stdout.String(), calls, want)
 		}
 	}
-	if err := Dispatch(io.Discard, "exec command pfm internal seat-host 87caf6bf"); err != nil || len(calls) != 1 {
-		t.Fatalf("shell line in Herdr: err=%v execs=%v; want it run", err, calls)
+	// The seat host is exec'd itself; a line no more than like it stays the shell's.
+	for _, line := range []string{
+		"exec command pfm internal seat-host 87caf6bf", "exec command pfm internal seat-host 87caf6bf; true",
+	} {
+		if err := Dispatch(io.Discard, line); err != nil {
+			t.Fatalf("Dispatch(%q) in Herdr = %v; want it run", line, err)
+		}
+	}
+	if want := [][]string{
+		{"pfm", "internal", "seat-host", "87caf6bf"},
+		{"zsh", "-ic", "exec command pfm internal seat-host 87caf6bf; true"},
+	}; !reflect.DeepEqual(calls, want) {
+		t.Fatalf("execs = %q, want %q", calls, want)
 	}
 }

@@ -23,7 +23,11 @@ import (
 // and costs no other dir; the log folders wait until every dir is clean.
 //
 // An id the install still plans (RetiredClaudePluginsPlanned) is a plugin in
-// use: it stays, named, and so does every id when the plan cannot be read.
+// use, and one whose successor cannot be installed stays for this run
+// (KeptRetiredClaudePlugins): each stays, named, and so does every id when the
+// plan cannot be read.
+//
+// It runs after the plugin step, so an id goes only once its successor runs.
 func (installer *engine) retireClaudePlugins() error {
 	lists, _ := installer.retiredLists() // A failed read is deferred once by Run.
 	retiredIDs := lists.ClaudePluginsRetired()
@@ -41,7 +45,12 @@ func (installer *engine) retireClaudePlugins() error {
 		installer.skip("claude plugins: retired plugin " + id + " kept — " + retiredPluginPlanned + "; " +
 			retiredPluginPlannedFix)
 	}
-	if len(ids) == 0 {
+	kept := installer.keptAfterPluginStep(lists.ClaudePlugins, build)
+	for _, plugin := range kept {
+		installer.skip("claude plugins: retired plugin " + plugin.ID + " kept — " + plugin.why() + " — " +
+			keptRetiredPluginFix)
+	}
+	if ids = withoutKeptIDs(ids, kept); len(ids) == 0 {
 		return nil
 	}
 	dirs := retiredPluginDirs(installer.options.Home, installer.claudePluginDirs())
@@ -66,28 +75,6 @@ func (installer *engine) retireClaudePlugins() error {
 // update back) over it, as an unread Herdr plugin registry does not.
 const retiredPluginLocalUnread = "pfm only retires plugins there, so the file stays as it is; " +
 	"a retired plugin it enables stays enabled until the file reads and pfm install --yes runs again"
-
-// retiredPluginPlanned and retiredPluginPlannedFix are why install keeps a
-// retired id it still plans and the repair, its skip line's and doctor's.
-const (
-	retiredPluginPlanned    = "claude.plugins or the source clone's marketplace still plans it"
-	retiredPluginPlannedFix = "drop it there or from claudePlugins in the retired lists"
-)
-
-// RetiredClaudePluginsPlanned splits ids (retired.Lists ClaudePluginsRetired)
-// into those to retire and those build still plans (ClaudePluginTargets:
-// claude.plugins and, on a checkout host, the source clone's marketplace).
-func RetiredClaudePluginsPlanned(ids []string, build ClaudePluginBuild) (retire, planned []string) {
-	targets := ClaudePluginTargets(build)
-	for _, id := range ids {
-		if slices.ContainsFunc(targets, func(target ClaudePluginTarget) bool { return target.ID == id }) {
-			planned = append(planned, id)
-		} else {
-			retire = append(retire, id)
-		}
-	}
-	return retire, planned
-}
 
 // retiredPluginDirs is dirs with the Claude store of home added last, where
 // doctor looks first: a retired plugin's records there are traces too.
@@ -130,8 +117,11 @@ func retiredPluginTake(ids []string) claudePluginTake {
 // found elsewhere, never an answer.
 //
 // An id build still plans (RetiredClaudePluginsPlanned) is one gap naming
-// where, never judged by its traces: install keeps it.
-func RetiredClaudePluginGaps(home string, dirs, ids []string, build ClaudePluginBuild) ([]ClaudePluginGap, error) {
+// where, never judged by its traces: install keeps it. So is one whose
+// successor, its key in successors, cannot be installed (KeptRetiredClaudePlugins).
+func RetiredClaudePluginGaps(
+	home string, dirs, ids []string, successors map[string][]string, build ClaudePluginBuild,
+) ([]ClaudePluginGap, error) {
 	ids, planned := RetiredClaudePluginsPlanned(ids, build)
 	var gaps []ClaudePluginGap
 	for _, id := range planned {
@@ -140,6 +130,13 @@ func RetiredClaudePluginGaps(home string, dirs, ids []string, build ClaudePlugin
 			Fix:     retiredPluginPlannedFix,
 		})
 	}
+	kept := KeptRetiredClaudePlugins(home, dirs, successors, build)
+	for _, plugin := range kept {
+		gaps = append(gaps, ClaudePluginGap{
+			Problem: "plugin " + plugin.ID + " is retired but kept: " + plugin.why(), Fix: keptRetiredPluginFix,
+		})
+	}
+	ids = withoutKeptIDs(ids, kept)
 	dirs = retiredPluginDirs(home, dirs)
 	// a kept folder is no trace: install leaves it
 	folders, _, failed := retiredPluginLogFolders(home, ManagedRoot(home), dirs, ids)
@@ -224,4 +221,19 @@ func retiredPluginTraces(dirs []string, take claudePluginTake) (traces []string,
 		}
 	}
 	return traces, unread, failed
+}
+
+// retiredPluginsOnHost holds true for each retired plugin id found on the host:
+// open chats still run it.
+func (installer *engine) retiredPluginsOnHost(successors map[string][]string) map[string]bool {
+	dirs := retiredPluginDirs(installer.options.Home, installer.claudePluginDirs())
+	found := map[string]bool{}
+	for _, ids := range successors {
+		for _, id := range ids {
+			// the retirement's take reports what cannot be read
+			traces, _, _ := retiredPluginTraces(dirs, retiredPluginTake([]string{id}))
+			found[id] = len(traces) != 0
+		}
+	}
+	return found
 }

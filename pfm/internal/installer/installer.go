@@ -1,16 +1,28 @@
 // Package installer owns the host-level pfm command, hook, launcher, and unit
 // wiring. Its assets are embedded so one pfm binary is a complete installer.
 //
+// codex_hook_trust.go: Codex's trust of pfm's hooks and of engine-sync's rule-delivery hooks.
+// claude_entries.go: which top-level Claude entries are shared, per account or ignored (EntryClass).
+// statusline_service.go: the status-line source daemon's service, restarted when the pfm binary changed.
 // herdr_claude.go: Herdr's own Claude integration, once per Claude settings store.
-// claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline.
+// claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline; the per-scope plugin update.
+// claude_plugins_gobinary.go: a plugin's Go binary built from its checkout before its copy is refreshed.
+// claude_plugins_gobinary_place.go: that binary put in place under its wrapper's lock, and its stable link.
+// claude_plugins_release.go: an enabled plugin a release build takes from a marketplace brought to its current version.
+// claude_plugins_harvester.go: where harvester's launcher keeps its binary and its lock.
+// claude_plugins_service.go: a plugin's running service replaced by the build just installed, read back.
+// claude_plugins_service_command.go: the commands of the installed binary that swap and report the service.
 // claude_plugins_unwire.go: uninstall takes back what install wrote into the Claude settings and plugin records.
 // claude_plugins_take.go: the take-back of plugin keys and copies from one Claude config dir, uninstall's and retirement's.
-// claude_plugins_retire.go: install removes every trace of a retired plugin; doctor names one left.
+// claude_plugins_retire.go: install removes every trace of a retired plugin it does not keep; doctor names one left.
+// claude_plugins_retire_kept.go: the retired ids install keeps: still planned, or their successor cannot be installed.
 // claude_plugins_retire_dev.go: a retired plugin's entry and copy in the local professor marketplace.
 // claude_plugins_retire_logs.go: the plugin log folder of a retired plugin, and whether it is still held.
+// claude_plugins_settle.go: a retired id set off in settings.json, its options moved to the successor.
 // claude_plugins_reload.go: a refreshed plugin copy reaches the chats already open, through the reload signal.
 // plugin_rename.go: a renamed plugin's config entries, variables, state and log folders carried to its successor.
 // plugin_defaults.go: a new default plugin added once to an explicit claude.plugins, and the per-host record of each offered.
+// plugin_rename_merge.go: a renamed plugin's old folder merged into its successor's, what a running chat holds left in place.
 // plugin_rename_gaps.go: what pfm doctor warns of while a renamed plugin's traces remain.
 // log_root.go: install moves the logs pfm wrote before the log root into it, once.
 // claude_registry_defaults.go: install sets the launch defaults' registry values in each account's .claude.json.
@@ -79,6 +91,12 @@ type engine struct {
 	// claudePluginTimer is the test seam of the clock every `claude plugin`
 	// command's deadline runs on; nil is the real context timeout.
 	claudePluginTimer clock.Clock
+	// retiredPluginIDs holds true for each retired plugin id the plugin step
+	// found on the host: open chats still run it.
+	retiredPluginIDs map[string]bool
+	// pluginsEnsured is set once the plugin step ran: from then on a retired id
+	// goes only when its successor runs.
+	pluginsEnsured bool
 	// removedPaths are the paths this pass removed, or — in a dry run, where
 	// nothing is removed at all — planned to remove. retireEmptyDir discounts
 	// them before refusing a non-empty directory (retire_empty_dir.go).
@@ -298,8 +316,11 @@ func (installer *engine) install(ctx context.Context) error {
 	// copies this step refreshes, and before the global skills, which withhold
 	// a source-fetched skill from a Claude dir by the plugin state this step
 	// leaves, so one install converges.
-	installer.deferFailure(installer.retireClaudePlugins())
 	installer.deferFailure(installer.ensureClaudePlugins(ctx))
+	// After the plugin step: an old plugin, its state folder included, goes
+	// only once its successor runs.
+	installer.deferFailure(installer.mergeRenamedStates())
+	installer.deferFailure(installer.retireClaudePlugins())
 	installer.deferFailure(installer.wirePluginPrePushGates(ctx))
 	installer.deferFailure(installer.wireGlobalSkills())
 	installer.deferFailure(installer.retireStaleLinkStages())
@@ -661,15 +682,18 @@ func (installer *engine) uninstall(ctx context.Context) error {
 	if err := installer.unwireAgentLauncher(); err != nil {
 		return err
 	}
+	// Deferred: a record left behind must not leave the service running.
+	installer.deferFailure(installer.removeStatuslineStamp())
 	managerAvailable := installer.options.jobScheduler().managerAvailable(ctx, installer)
 	if managerAvailable && installer.apply {
 		// systemctl disables none of the units it is named when one has no unit file, and the chat MCP unit
 		// exists only where the chat server is enabled. The units stop before they are disabled: disabling
 		// a linked timer reloads the manager while it still runs, it loses its service and stays failed.
 		units := []string{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}
-		mcpUnit := filepath.Join(paths.SystemdUserDir(installer.options.Home), mcpUnitName)
-		if _, err := os.Lstat(mcpUnit); err == nil {
-			units = append(units, mcpUnitName)
+		for _, name := range []string{mcpUnitName, statuslineUnitName} {
+			if _, err := os.Lstat(filepath.Join(paths.SystemdUserDir(installer.options.Home), name)); err == nil {
+				units = append(units, name)
+			}
 		}
 		installer.runSystemctl(ctx, append([]string{"stop"}, units...)...)
 		installer.runSystemctl(ctx, append([]string{"disable"}, units...)...)
@@ -1111,6 +1135,7 @@ var unitNames = []string{
 	nameSyncTimerUnit,
 	scheduleServiceUnit,
 	scheduleTimerUnit,
+	statuslineUnitName,
 }
 
 const (
@@ -1133,6 +1158,7 @@ var unitEnablements = []struct {
 	{unit: nameSyncTimerUnit, wants: "timers.target.wants"},
 	{unit: scheduleTimerUnit, wants: "timers.target.wants"},
 	{unit: mcpUnitName, wants: systemdDefaultWants},
+	{unit: statuslineUnitName, wants: systemdDefaultWants},
 }
 
 // retireRenamedUnits disables each unit pfm renamed away from (a unit file in
@@ -1278,7 +1304,7 @@ func (installer *engine) reloadUnits(ctx context.Context) {
 		return
 	}
 	installer.runSystemctl(ctx, "daemon-reload")
-	enablements := [][]string{{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}}
+	enablements := [][]string{{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}, {statuslineUnitName}}
 	if installer.options.MCPEnabled[chatName] {
 		enablements = append(enablements, []string{mcpUnitName})
 	}

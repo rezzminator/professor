@@ -175,8 +175,8 @@ func TestRenderFreshInteractive(t *testing.T) {
 			t.Errorf("env %s=%q, want %q", name, got, want)
 		}
 	}
-	if len(parsed.Hooks) != 24 {
-		t.Errorf("hooks=%d, want 24", len(parsed.Hooks))
+	if len(parsed.Hooks) != 12 {
+		t.Errorf("hooks=%d, want 12", len(parsed.Hooks))
 	}
 	// claude.statusLine unset runs pfm's own status line; set, its command verbatim, the rest unchanged.
 	custom := machine
@@ -196,7 +196,7 @@ func TestRenderFreshInteractive(t *testing.T) {
 		)
 		want := map[string]any{
 			"type": "command", "command": row.command, "padding": float64(0),
-			"refreshInterval": float64(2), "hideVimModeIndicator": true,
+			"refreshInterval": float64(5), "hideVimModeIndicator": true,
 		}
 		if got := rendered.Settings["statusLine"]; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: statusLine=%#v, want %#v", row.name, got, want)

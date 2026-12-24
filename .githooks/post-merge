@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# post-merge — starts the private overlay sync (.githooks/private-overlay) after a pull or merge.
+"$(dirname "$0")/private-overlay" sync || true

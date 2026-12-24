@@ -378,10 +378,10 @@ proof_run() {
 }
 proof_run "$T/runp" 3
 eq 'run: go test takes -p from PFM_FENCE_TEST_P' \
-  "test -count=1 -json -timeout 20m -p 3 -exec bash '$SUT' --exec '$TP/runp' ./..." "$(cat "$T/go.argv" 2>&1)"
+  "test -count=1 -json -timeout 60m -p 3 -exec bash '$SUT' --exec '$TP/runp' ./..." "$(cat "$T/go.argv" 2>&1)"
 proof_run "$T/rund" ''
 eq 'run: without PFM_FENCE_TEST_P go test keeps its own package concurrency' \
-  "test -count=1 -json -timeout 20m -exec bash '$SUT' --exec '$TP/rund' ./..." "$(cat "$T/go.argv" 2>&1)"
+  "test -count=1 -json -timeout 60m -exec bash '$SUT' --exec '$TP/rund' ./..." "$(cat "$T/go.argv" 2>&1)"
 proof_run "$T/runbad" many; rc=$?
 eq 'run: a PFM_FENCE_TEST_P that is no positive integer is an error before any test runs' \
   "2|UNIT-PROOF ERROR PFM_FENCE_TEST_P must be a positive integer (got 'many')|absent" \

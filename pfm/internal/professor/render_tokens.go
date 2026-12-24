@@ -1,14 +1,15 @@
 package professor
 
 import (
-	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // installTimeTokenPattern matches an ALL-CAPS brace metavariable, with the
 // `$` that makes it a shell parameter expansion (${NAME}) when one leads it.
-var installTimeTokenPattern = regexp.MustCompile(`\$?\{[A-Z][A-Z0-9_]+\}`)
+var installTimeTokenPattern = lazyregexp.MustCompile(`\$?\{[A-Z][A-Z0-9_]+\}`)
 
 // bareTokens returns every {TOKEN} of text, braces kept, a `$`-led ${TOKEN}
 // (shell parameter expansion, never an install-time token) excluded.

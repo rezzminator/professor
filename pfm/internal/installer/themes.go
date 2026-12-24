@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -486,7 +487,7 @@ func validateThemeURL(raw string) error {
 // it builds or is handed is wrapped, so every theme fetch leaves one record.
 func fetchTheme(ctx context.Context, client *http.Client, raw string) ([]byte, error) {
 	if client == nil {
-		client = obs.WrapClient(&http.Client{Timeout: 30 * time.Second})
+		client = obs.WrapClient(&http.Client{Timeout: clock.Bound(30 * time.Second)})
 	}
 	request, err := http.NewRequestWithContext(obs.Presence(ctx), http.MethodGet, raw, http.NoBody)
 	if err != nil {

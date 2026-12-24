@@ -45,15 +45,18 @@ type indicatorCadence struct {
 
 // blink repaints on every half-second boundary until nothing is blocked or done
 // and no tab is decorated. A cancelled context ends it cleanly;
-// maxPaintFailures failed repaints in a row end it with the last error. A tick
+// maxPaintFailures failed repaints in a row, or a Herdr stalling for maxPaintStall, end it with the last error. A tick
 // that finds the socket's stop marker, or its record gone (ClearIndicators:
 // pfm's Herdr theme is off), clears the indicators and stops the blinker,
 // stopped true. A tick that finds its owner gone (the socket removed, taken by
 // a new Herdr server, or refusing connections) stops it, stopped true, with
-// nothing to clear. Every failure is written to stderr as it happens.
+// nothing to clear. Every failure is written to stderr as it happens, a stall when it begins.
 func (painter *indicatorPainter) blink(ctx context.Context) (stopped bool, err error) {
 	failures := 0
 	painter.startCadence()
+	if !painter.stalledSince.IsZero() {
+		painter.cadence.lastScan = time.Time{} // the paint that stalled read nothing
+	}
 	for {
 		wait := blinkHalfPeriod - time.Duration(painter.clock.Now().UnixNano())%blinkHalfPeriod
 		if err := painter.clock.Sleep(ctx, wait); err != nil {
@@ -86,11 +89,27 @@ func (painter *indicatorPainter) blink(ctx context.Context) (stopped bool, err e
 			if ctx.Err() != nil {
 				return false, nil
 			}
-			if Stalled(err) && failures+1 < maxPaintFailures {
-				// Herdr did not answer in time: the next tick repaints, and only a stall
-				// lasting maxPaintFailures ticks is a reporter error.
-				painter.infof("%v (Herdr stalled; repainted at the next tick)", err)
-			} else if painter.failed(err) == nil {
+			if Stalled(err) {
+				// Herdr is slow, not gone: the next tick repaints, and only a stall
+				// lasting maxPaintStall is a reporter error.
+				if painter.stalledSince.IsZero() {
+					painter.stalledSince = painter.clock.Now()
+					painter.infof("%v (Herdr stalled; repainted at the next tick)", err)
+				}
+				if painter.clock.Now().Sub(painter.stalledSince) < maxPaintStall {
+					if painter.ownerGone() {
+						return true, nil
+					}
+					painter.cadence.lastScan = time.Time{}
+					continue
+				}
+				painter.logf("herdr indicators: blinker on socket %s gave up: Herdr answered no repaint for %s: %v",
+					painter.socket, maxPaintStall, err)
+				return false, fmt.Errorf("herdr indicators: blinker on socket %s gave up on a stalled Herdr: %w",
+					painter.socket, err)
+			}
+			painter.stalledSince = time.Time{}
+			if painter.failed(err) == nil {
 				return true, nil
 			}
 			if errors.Is(err, syscall.ECONNREFUSED) {
@@ -119,7 +138,7 @@ func (painter *indicatorPainter) blink(ctx context.Context) (stopped bool, err e
 		if scan && painter.cadence.fresh {
 			painter.cadence.lastScan = painter.clock.Now()
 		}
-		failures = 0
+		failures, painter.stalledSince = 0, time.Time{}
 		if !blocked && !painter.hasDone && !painter.hasTabs {
 			return false, nil
 		}

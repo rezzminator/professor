@@ -61,7 +61,7 @@ STRUCTURAL_COUNT=$(( $(printf '%s' "$STRUCTURAL_PATTERN" | tr -cd '|' | wc -c) +
 # Ordered longest-first so a longer token always wins over a shorter one it contains.
 # ONLY invented names may be added here — a name that exists on somebody's machine does
 # not belong in an allowlist, it belongs in the terms file.
-#   /home/account-42, /home/tester, /home/test, /home/me, /home/x
+#   /home/account-42, /home/tester, /home/test, /home/me, /home/x, /home/u
 #                    — the Go suites' synthetic HOMEs; no machine on earth is any of these
 #   ~/work/alpha, ~/work/Foo — invented project names in a fixture statusline and a doc example
 #   ~/work/professor — this repo's own public name, quoted in a historical release note
@@ -69,7 +69,7 @@ STRUCTURAL_COUNT=$(( $(printf '%s' "$STRUCTURAL_PATTERN" | tr -cd '|' | wc -c) +
 #                     notes; a private term that is a substring of it must not fail them
 #   alirezarezvani  — a third-party GitHub owner (alirezarezvani/claude-skills) quoted by saved
 #                     research reports; a private term that is a substring of it must not fail them
-BENIGN_TOKENS='(/home/account-42|~/work/professor|alirezarezvani|mreza0100|/home/tester|~/work/alpha|/home/test|~/work/Foo|/home/me|/home/x)'
+BENIGN_TOKENS='(/home/account-42|~/work/professor|alirezarezvani|mreza0100|/home/tester|~/work/alpha|/home/test|~/work/Foo|/home/me|/home/x|/home/u)'
 
 # The one door for the benign-token replacement, stdin to stdout, one line per input line: each line must end in
 # the space the token's trailing-character match needs, and that space is removed again, so a term anchored with

@@ -1,6 +1,7 @@
 package action
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,10 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
 func TestHeadlessClaudeAssignsSessionAndLaunchRecord(t *testing.T) {
@@ -630,4 +633,78 @@ func TestOpenCodeNativePolicyDoesNotDependOnReporter(t *testing.T) {
 		err.Error() != "OpenCode model, effort and prompt channel require the native seat plugin" {
 		t.Fatalf("missing delivery mechanism error=%v", err)
 	}
+}
+
+// A planned chat and the launcher read the user's skill choices in the directory the chat starts in.
+func TestClaudeSpawnDoorsKeepTheUsersSkillChoices(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	for _, path := range []string{filepath.Join(home, ".claude"), filepath.Join(home, ".cc", "1"), filepath.Join(dir, ".claude")} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local := filepath.Join(dir, ".claude", "settings.local.json")
+	if err := os.WriteFile(local, []byte(`{"skillOverrides":{"init":"on"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Every shipped entry but the one the user set.
+	want, _ := claudelaunch.EffectiveSettings(nil)["skillOverrides"].(map[string]any)
+	if want["init"] != "name-only" || len(want) != 41 {
+		t.Fatalf("shipped skillOverrides = %v, want 41 entries with init", want)
+	}
+	delete(want, "init")
+	check := func(door string, args []string) {
+		t.Helper()
+		var settings struct {
+			SkillOverrides map[string]any `json:"skillOverrides"`
+		}
+		index := slices.Index(args, "--settings")
+		if index < 0 || index+1 == len(args) {
+			t.Fatalf("%s: no --settings in %q", door, args)
+		}
+		if err := json.Unmarshal([]byte(args[index+1]), &settings); err != nil {
+			t.Fatalf("%s: %v", door, err)
+		}
+		if !reflect.DeepEqual(settings.SkillOverrides, want) {
+			t.Errorf("%s: skillOverrides = %v, want %v", door, settings.SkillOverrides, want)
+		}
+	}
+	plan, err := PlanClaude(HeadlessRequest{
+		Engine: pfmengine.Claude, Name: "n", CWD: dir, Home: home, PrimaryAccount: 1,
+		Config: pfmconfig.Config{Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: filepath.Join(home, ".claude")}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	words, err := cmdparse.SplitShellWords(plan.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("planner run", words)
+	check("planner seat recipe", plan.SeatRun.Args)
+	t.Chdir(dir)
+	run, err := LauncherRunAs(
+		workbench.Persona{}, "claude", nil, filepath.Join(home, ".claude"), home,
+		pfmconfig.Config{}, pfmconfig.ClaudePrefs{}, "",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if words, err = cmdparse.SplitShellWords(run); err != nil {
+		t.Fatal(err)
+	}
+	check("launcher", words)
+	// A directory the launcher cannot name leaves its choices unread and never stops the launch.
+	testjail.ChdirUnnamable(t)
+	want["init"] = "name-only"
+	if run, err = LauncherRunAs(
+		workbench.Persona{}, "claude", nil, filepath.Join(home, ".claude"), home,
+		pfmconfig.Config{}, pfmconfig.ClaudePrefs{}, "",
+	); err != nil {
+		t.Fatal(err)
+	}
+	if words, err = cmdparse.SplitShellWords(run); err != nil {
+		t.Fatal(err)
+	}
+	check("launcher in an unnamable directory", words)
 }

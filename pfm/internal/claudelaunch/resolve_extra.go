@@ -89,6 +89,11 @@ func layeredDefault(knob Knob, claude map[string]any) (any, bool) {
 			return value, set
 		}
 		value, set := claude[knob.Target]
+		if _, entries := value.(map[string]any); entries {
+			// An object default merges entry by entry (skillOverrides): show the shipped and configured
+			// entries. Which of them a user's own files take out depends on the chat's directory.
+			return EffectiveSettings(claude)[knob.Target], true
+		}
 		return value, set
 	}
 	return nil, false

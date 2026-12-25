@@ -88,6 +88,7 @@ func launchNative(
 		MCPServers: runtime.Config.MCPServers, MCP: runtime.Config.MCP,
 	}
 	request.Account = 0 // ConfigDir already came from launcherSeatAccount.
+	request.Dir = cwd
 	launch, err := claudelaunch.Render(request, machine)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm internal launch: build native Claude command: %v\n", err)

@@ -158,7 +158,7 @@ func TestSynthesizeRoutesAndEnvHygiene(t *testing.T) {
 
 	request.Row = compose.Row{
 		Kind: compose.NewClaude,
-		CWD:  "/rotated/project",
+		CWD:  filepath.Join(t.TempDir(), "rotated", "project"),
 	}
 	request.Cache1H = false
 	plan, err = synthesizeWithTestConfig(request)

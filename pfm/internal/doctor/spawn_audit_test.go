@@ -157,6 +157,13 @@ func TestSpawnAuditLaunchDefaultKeys(t *testing.T) {
 	if verdict != spawnViolation || reason != want {
 		t.Errorf("a dropped default: %s: %q, want %s: %q", verdict, reason, spawnViolation, want)
 	}
+	// A key claude.settings nulls is not missing: its launches carry none.
+	nulled := machine.EffectiveClaude(1)
+	nulled.Settings = map[string]any{"showThinkingSummaries": nil}
+	verdict, reason = classifySpawn(dropped, spawnObservation{StartedUnix: 200}, nulled, home, 100, nil)
+	if verdict != spawnInjected {
+		t.Errorf("a configured null: %s: %s, want %s", verdict, reason, spawnInjected)
+	}
 }
 
 func TestSpawnAuditBypassAndUndecodable(t *testing.T) {

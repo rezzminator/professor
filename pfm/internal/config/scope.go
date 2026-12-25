@@ -57,8 +57,8 @@ func EnvReserved(name string) bool {
 }
 
 // DecodeClaudeSettings is body as Claude settings to lay over pfm's own: a JSON object whose hooks and
-// env, when present, are objects, since any other shape would replace pfm's hooks or variables whole.
-// source names the body in the error.
+// env, when present, are objects, since any other shape would replace pfm's hooks or variables whole, and
+// whose skillOverrides is null or an object of strings and nulls. source names the body in the error.
 func DecodeClaudeSettings(body []byte, source string) (map[string]any, error) {
 	var settings map[string]any
 	if err := json.Unmarshal(body, &settings); err != nil || settings == nil {
@@ -71,7 +71,7 @@ func DecodeClaudeSettings(body []byte, source string) (map[string]any, error) {
 			}
 		}
 	}
-	return settings, nil
+	return settings, checkClaudeSkillOverrides(settings, source)
 }
 
 // decodeLaunchClaudeSettings is DecodeClaudeSettings whose env names no reserved variable: Claude applies

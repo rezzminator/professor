@@ -172,6 +172,13 @@ func TestParseRoundTripEveryKnob(t *testing.T) {
 				if parsed.SettingsEnv["GOD_SPEED_COLOR"] != "claude" {
 					t.Errorf("GOD_SPEED_COLOR=%q, want claude", parsed.SettingsEnv["GOD_SPEED_COLOR"])
 				}
+			case "skillOverrides":
+				if skills, _ := parsed.Settings["skillOverrides"].(map[string]any); !reflect.DeepEqual(
+					skills,
+					skillsBut(nil),
+				) {
+					t.Errorf("skillOverrides=%#v, want the shipped entries", parsed.Settings["skillOverrides"])
+				}
 			case "tui":
 				if parsed.Settings["tui"] != "fullscreen" {
 					t.Errorf("tui=%#v, want fullscreen", parsed.Settings["tui"])

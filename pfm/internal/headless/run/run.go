@@ -692,7 +692,12 @@ func arguments(request Request) ([]string, error) {
 		if !request.WithoutAccount {
 			overlay = request.Config.AccountClaudeSettings(request.Account)
 		}
-		return claudelaunch.HeadlessSettingsArgs(args, request.Args, overlay, request.Settings)
+		files := claudelaunch.SkillFiles{ConfigDir: request.ConfigDir, Dir: request.CWD}
+		if files.Dir == "" {
+			// Claude inherits pfm's directory and reads that project's settings.
+			files.Dir = claudelaunch.InheritedDir()
+		}
+		return claudelaunch.HeadlessSettingsArgs(args, request.Args, overlay, request.Settings, files)
 	}
 	return args, nil
 }

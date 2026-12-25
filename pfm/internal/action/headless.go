@@ -204,7 +204,7 @@ func PlanClaude(request HeadlessRequest) (HeadlessPlan, error) {
 		Cache1H: request.Cache1H, SessionID: id, Name: request.Name,
 		Model: request.Model, Effort: effort, Args: arguments, Home: request.Home,
 		Machine: machine, PromptFile: request.PromptChannel, Envs: request.Envs,
-		ClaudeSettings: request.ClaudeSettings,
+		ClaudeSettings: request.ClaudeSettings, Dir: request.CWD,
 	}
 	run, err := spawn.ShellCommand()
 	if err != nil {

@@ -40,7 +40,7 @@ func Resolve(machine pfmconfig.Config, account int) []Resolved {
 			if knob.Wire == WireUnset {
 				row.Value = unsetWord
 			} else {
-				row.Value = fmt.Sprint(knob.Default)
+				row.Value = settingText(knob.Default)
 			}
 			if value, set := layeredDefault(knob, prefs.Settings); set {
 				row.Value, row.Won = settingText(value), configWord

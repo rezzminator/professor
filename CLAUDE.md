@@ -103,7 +103,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 Tiers and effort live in the fleet prompt's § Model Selection; the cast and each agent's pinned model in `.claude/agents/` frontmatter.
 
-- A dispatch carries all five, unless the agent's description or rule says what to pass it, which it then gets instead: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the anchors — exact files, symbols or commands, never "find the relevant code"; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
+- A dispatch carries all four, unless the agent's description or rule says what to pass it, which it then gets instead: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
 - All sibling agents of a round go in one message; agents dispatched and reports received must match; a missing report is a named coverage hole.
 - An invariant enforced across layers (Go + shell + prompt) is mapped closed-world before the build dispatch; the brief carries every enumerated door, per the flights coding rule.
 - Agent reports are evidence: verify a claim yourself before relaying it.

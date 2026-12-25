@@ -73,14 +73,14 @@ def places(text, at="", under=""):
         if match and os.path.exists(os.path.join(ROOT, under, match[1])):
             found.append({"at": f"{os.path.join(under, match[1])}:{match[2]}", "what": match[3]})
         elif re.match(r"\s*(FAIL|not ok|ERROR)\b", line) and not re.search(r"# TODO|# SKIP", line):
-            more = []
+            more, here = [], at
             for after in lines[number + 1:number + 40]:
                 frame = FRAME.match(after)
                 if frame:
-                    at = f"{os.path.relpath(frame[1], ROOT) if frame[1].startswith('/') else frame[1]}:{frame[2]}"
+                    here = f"{os.path.relpath(frame[1], ROOT) if frame[1].startswith('/') else frame[1]}:{frame[2]}"
                 elif re.match(r"\s*(location|error|expected|actual|message):|\w*(Error|Exception)\b|      \S", after):
                     more.append(after.strip())
                 elif re.match(r"\s*(FAIL|PASS|ok|not ok|ERROR)\b", after):
                     break
-            found.append({"at": at, "what": " | ".join([line.strip(), *more[:5]])})
+            found.append({"at": here, "what": " | ".join([line.strip(), *more[:5]])})
     return found or tail(text, at)

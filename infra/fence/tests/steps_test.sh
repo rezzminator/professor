@@ -424,8 +424,9 @@ followed="$( REPO_ROOT="$T/followed"; PFM_FENCE_GATE_FOLLOW=tmp/f STEPPROF_GRACE
   checks_gate_view() { echo "view of $1"; seen_args "$@"; }
   stop_hang() { : > "$REPO_ROOT/tmp/f/hang"; }
   steps_reset; steps_add hang hang_step; steps_add stopper stop_hang; steps_add late true
-  steps_run "$REPO_ROOT/run" | grep '^STEP ' | sed 's/ [0-9.]*$//')"
-want="STEP RUN $T/followed/run
+  steps_run "$REPO_ROOT/run" > "$T/followed.out"; echo "rc $?"; grep '^STEP ' "$T/followed.out" | sed 's/ [0-9.]*$//')"
+want="rc 1
+STEP RUN $T/followed/run
 STEP LIST hang stopper late
 STEP START hang
 STEP START stopper
@@ -436,6 +437,21 @@ if [ "$followed" = "$want" ] && [ "$(prof_get "$T/followed/run/steps/hang.prof.t
   [ -s "$T/followed/run/steps/hang.hang/tree.txt" ] && grep -Fxq 'view of stopper' "$T/followed/run/steps/stopper.log"; then
   ok 'a followed gate names its steps, their starts and ends, runs each in its view, and stops the ones asked to stop'
 else bad 'followed gate' "want: $want" "got:  $followed"; fi
+
+# Each way a step does not run or is stopped makes the run red and lands in the table by itself.
+while read -r path step want_verdict; do
+  got="$( REPO_ROOT="$T/$path"; PFM_FENCE_GATE_FOLLOW=tmp/f
+    mkdir -p "$REPO_ROOT/tmp/f"
+    checks_gate_view() { seen_args "$@"; }
+    [ "$path" != unstarted ] || : > "$REPO_ROOT/tmp/f/$step"
+    steps_reset; steps_add "$step" "$([ "$path" = missing ] && echo no_such_command || echo true)"; steps_add clean true
+    steps_run "$REPO_ROOT/run" > "$T/$path.out" 2>&1; echo "$? $(grep "^STEP END $step " "$T/$path.out") $(grep "^$step" "$REPO_ROOT/run/gate.tsv" | cut -f2)")"
+  if [ "$got" = "1 STEP END $step $want_verdict 0.0 $want_verdict" ]; then ok "a $path step alone is $want_verdict, said and red"
+  else bad "a $path step alone" "want: 1 STEP END $step $want_verdict 0.0 $want_verdict" "got:  $got"; fi
+done <<'PATHS'
+unstarted late STOPPED
+missing gone NOT-RUN
+PATHS
 
 exit_124() { return 124; }
 steps_reset; steps_add own124 exit_124

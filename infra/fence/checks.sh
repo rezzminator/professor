@@ -1097,8 +1097,8 @@ checks_pfm_unit_proof() {
   local d="$1" run_dir="$2" flags_text="${3:-}" out="$2/unit-proof" rc=0 verdict before="$FAILURES" listed pkgs=()
   head_ "pfm — unit proof (scripts/unit-proof.sh)"
   if [[ -n "${PFM_FENCE_GATE_PROOF_KEPT:-}" ]]; then
-    if ! listed="$(go -C "$d" list ./... 2>&1)"; then
-      fail_step "pfm: unit proof NOT RUN — go list failed: $(tail -n 1 <<< "$listed")"
+    if ! listed="$(go -C "$d" list ./... 2>"$run_dir/unit-proof.list.err")"; then # its notes are no package names
+      fail_step "pfm: unit proof NOT RUN — go list failed: $(tail -n 1 "$run_dir/unit-proof.list.err")"
       checks_pfm_proof_unjudged "$run_dir" red; return
     fi
     mapfile -t pkgs < <(grep -Fxv -f <(tr ' ' '\n' <<< "$PFM_FENCE_GATE_PROOF_KEPT") <<< "$listed")

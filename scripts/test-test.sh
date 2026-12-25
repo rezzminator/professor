@@ -548,10 +548,10 @@ rec_has "no named go file vets the whole module under the jail tag" go -C pfm ve
 rec_lacks "no named go file skips fmt" golangci-lint
 rec_lacks "no named go file skips lint-new" 'make .*lint-new'
 rec_has "a named .md file goes to rumdl" rumdl check --output-format concise pfm/docs/x.md
-reset; rule go ' list ' 0 'example.test/pfm\t\nexample.test/pfm/internal/a\tfmt \nexample.test/pfm/internal/c\tfmt example.test/pfm/internal/a \nexample.test/pfm/internal/d\t example.test/pfm/internal/a\nexample.test/pfm/internal/e\tos example.test/pfm/internal/c '
+reset; rule go ' list ' 0 'example.test/pfm\t\t\nexample.test/pfm/internal/a\tfmt\t\nexample.test/pfm/internal/c\tfmt example.test/pfm/internal/a\t\nexample.test/pfm/internal/d\t\texample.test/pfm/internal/a\nexample.test/pfm/internal/e\tos example.test/pfm/internal/c\t\nexample.test/pfm/internal/f\texample.test/pfm/internal/d\t\n'
 run "$R" pfm/internal/a/a.go
-rec_has "typecheck vets the named package and its direct importers (imports and test imports)" go -C pfm vet ./internal/a ./internal/c ./internal/d
-rec_has "typecheck vets the same packages under the jail tag" go -C pfm vet -tags jail ./internal/a ./internal/c ./internal/d
+rec_has "typecheck vets the named package and every package reaching it: an importer, its importer, a test's import" go -C pfm vet ./internal/a ./internal/c ./internal/d ./internal/e
+rec_has "typecheck vets the same packages under the jail tag" go -C pfm vet -tags jail ./internal/a ./internal/c ./internal/d ./internal/e
 reset; rule go ' list ' 1 'go: pattern ./...: boom'
 run "$R" pfm/internal/a/a.go
 expect "a failed go list is CHECK FAIL typecheck" 1 "CHECK FAIL typecheck"
@@ -958,10 +958,93 @@ shtest_wait_until "the new held test began" held 3
 printf 'go\ngo\n' >"$HOLD" # the stale run's reader, orphaned by the stub, may take one
 live scripts/test-hold.sh
 is "the new check answers for the files as they are" "$RC" 0
+echo '# taken back' >>"$L/scripts/test-hold.sh"
+live --hold 1 scripts/test-hold.sh
+shtest_wait_until "the test to edit under began" held 4
+first="$(supervisor)"
+cp "$L/scripts/test-hold.sh" "$T/as-it-was"; echo '# gone again' >>"$L/scripts/test-hold.sh"; cp "$T/as-it-was" "$L/scripts/test-hold.sh"
+echo go >"$HOLD"
+shtest_wait_gone "the run that saw the edit" "$first"
+live --hold 1 scripts/test-hold.sh
+line "an edit taken back while it ran is judged again" "files changed while the check ran: it was started again"
+shtest_wait_until "the run for the files as they are began" held 5
+echo go >"$HOLD"
+live scripts/test-hold.sh
+is "and then answers" "$RC" 0
 echo '# last word' >>"$L/scripts/test-hold.sh"
 PFM_CHECK_IDLE_S=1 live --hold 1 scripts/test-hold.sh
 shtest_wait_gone "the supervisor nobody asks for" "$(supervisor)"
 shtest_wait_gone "its fence run" "$(cat "$CALLS.pid")"
 ok "a check nobody asks for ends, and its fence run with it"
+
+# The pure doors of scripts/check, each on the input that once read wrong.
+is "the doors read what the tools say" "$(cd "$HERE" && python3 -B - 2>&1 <<'PY'
+"""The pure doors of scripts/check, each on the input that once read wrong: one line a case."""
+import json, os, subprocess, sys, tempfile
+
+sys.path.insert(0, "scripts/check")
+import base, change, checks, gate, gotest, keep, plan, reds, shell
+
+said = gotest.Output("""=== RUN   TestA
+    a_test.go:3: first
+--- FAIL: TestA (0.00s)
+panic: boom
+goroutine 1 [running]:
+=== RUN   TestB
+    b_test.go:7: second
+--- FAIL: TestB (0.00s)
+""", "pfm/x")
+print("after a panic the next run's words:", [row["at"] for row in said.failures if row["at"]])
+
+body = "func TestOne(t *testing.T) {\n\tif err := f(); err != nil { t.Fatal(err) }\n\tmore()\n}\nfunc TestTwo(t *testing.T) { t.Skip() }\n"
+print("a one-line brace inside a test:", [text.count("\n") for text in plan.go_bodies(body).values()])
+
+print("a second red without a frame:", [row["at"] for row in shell.places(
+    "FAIL one\n" + "  File \"x/a.py\", line 3\n" + "FAIL two\n", "label")])
+
+print("base words:", base.same(["got 3"], ["got 4"]).split(":")[0], "|",
+      base.same(["waited 1.5s on pid 41"], ["waited 2s on pid 977"]), "|", base.same([], ["x"]).split(":")[0])
+
+
+class Listed(gotest.Packages):
+    def list(self, *flags):
+        return 0, "m/a\t\t\nm/b\tm/a\t\nm/c\tm/b\t\nm/d\t\tm/c\nm/e\tm/d\t\n", ""
+
+
+print("importers:", Listed().importers("m", ["pfm/a"])[0])
+
+real = shell.run
+shell.run = lambda *a, **k: (1, "a/x.go:1 one\nCHECK C1 FAIL first\na/y.go:2 two\nCHECK C2 FAIL second\nFIX mend\n", "")
+job = {"files": []}
+print("arch rows:", [(row["at"], row.get("fix", "")) for row in checks.arch(job)["found"]])
+shell.run = real
+
+keep.Kept.look = lambda self: setattr(self, "rules", "") or setattr(self, "everything", "")  # no repository in the fence
+with tempfile.TemporaryDirectory() as temp:
+    kept = keep.Kept(shell.ROOT, temp)
+    with open(kept.path({"label": "x"}), "w", encoding="utf-8") as out:
+        out.write("null")
+    print("a kept file of the wrong shape:", kept.find({"label": "x"}))
+    with open(os.path.join(temp, "gate.json"), "w", encoding="utf-8") as out:
+        json.dump({"format": gate.FORMAT, "green": {"s": [{}]}, "proof": {}, "names": {}, "seconds": {}}, out)
+    store = gate.Store(temp)
+    print("a kept row lacking fields:", store.row["green"], bool(store.said))
+    open(os.path.join(temp, "word"), "w").close()
+    print("a folder that is no repository shows its files:", len(change.state(temp, "p")) > 2)
+    print("a red step with no log:", reds.of(temp, ["templates.gate-tests"]))
+PY
+)" "$(cat <<'WANT'
+after a panic the next run's words: ['pfm/x/a_test.go:3', 'pfm/x/b_test.go:7']
+a one-line brace inside a test: [3, 0]
+a second red without a frame: ['x/a.py:3', 'label']
+base words: red on the base too, but there it says | red on the base too | not compared with the base
+importers: ['pfm/a', 'pfm/b', 'pfm/c', 'pfm/d']
+arch rows: [('', ''), ('pfm/a/x.go:1', ''), ('', 'mend'), ('pfm/a/y.go:2', '')]
+a kept file of the wrong shape: None
+a kept row lacking fields: {} True
+a folder that is no repository shows its files: True
+a red step with no log: ([], ['templates.gate-tests'])
+WANT
+)"
 
 shtest_end

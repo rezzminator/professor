@@ -7,8 +7,10 @@ from __future__ import annotations
 import json
 import os
 import time
+from contextlib import suppress
 
 import change
+import shell
 
 # What decides how a verdict is reached, whatever the job: this command, the fence and its image's
 # inputs, the tool pins and configs.
@@ -37,6 +39,18 @@ def rules(root):
     return change.sha(*rows)
 
 
+def write(whole, row):
+    """`row` as JSON at `whole`, replaced at once; a write that fails raises and leaves no part file."""
+    part = f"{whole}.{os.getpid()}"
+    try:
+        with open(part, "w", encoding="utf-8") as out:
+            json.dump(row, out)
+        os.replace(part, whole)
+    finally:
+        with suppress(FileNotFoundError):
+            os.unlink(part)
+
+
 class Kept:
     """The kept verdicts of one checkout, one file per job."""
 
@@ -63,25 +77,25 @@ class Kept:
         try:
             with open(self.path(job), encoding="utf-8") as source:
                 row = json.load(source)
-        except (OSError, ValueError):
+            if row["rules"] != self.rules:
+                return None
+            read = row["read"]
+            if row["everything"] != self.everything and (
+                    read is None or any(self.now(path) != was for path, was in read.items())):
+                return None
+            return {**row["event"], "id": job["id"], "kept": row["at"]}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None  # nothing kept, or a file that tells nothing: the job runs
-        if row["rules"] != self.rules:
-            return None
-        read = row["read"]
-        if row["everything"] != self.everything and (
-                read is None or any(self.now(path) != was for path, was in read.items())):
-            return None
-        return {**row["event"], "id": job["id"], "kept": row["at"]}
 
     def store(self, job, event):
         read = event.get("read")
         row = {"at": time.strftime("%H:%M"), "rules": self.rules, "everything": self.everything,
                "read": None if read is None else {path: self.now(path) for path in read},
                "event": {name: value for name, value in event.items() if name != "read"}}
-        whole = self.path(job)
-        with open(f"{whole}.{os.getpid()}", "w", encoding="utf-8") as out:
-            json.dump(row, out)
-        os.replace(f"{whole}.{os.getpid()}", whole)
+        try:
+            write(self.path(job), row)
+        except (OSError, TypeError, ValueError) as error:
+            shell.note(f"a verdict was not kept: {error}")
 
     def prune(self):
         for name in os.listdir(self.folder):

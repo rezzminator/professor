@@ -51,6 +51,8 @@ def say(job, event):
         if job["kind"] in TALLY:
             TALLY[job["kind"]][0] += 1
             TALLY[job["kind"]][1] += word != "PASS"
+        elif word == "FAIL":  # a proof or the breaks that died
+            TALLY["check"][1] += 1
         print("\n".join([*lines, "EVENT " + json.dumps({"id": job["id"], **event})]), flush=True)
 
 

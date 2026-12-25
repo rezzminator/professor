@@ -45,10 +45,10 @@ class Output:
     def __init__(self, text, folder):
         self.verdicts, self.seconds, self.crashed = {}, {}, ""
         self.broken = compile_errors(text)
-        said, now, last, crash = {}, "", None, None
+        said, now, last, crash, crashes = {}, "", None, None, []
         for line in text.splitlines():
             if BLOCK.match(line):
-                now, last = BLOCK.match(line)[1] or now, None
+                now, last, crash = BLOCK.match(line)[1] or now, None, None  # no panic says it: a next run's output
             elif CLOSE.match(line):
                 word, name, took = CLOSE.match(line).groups()
                 self.verdicts[name], self.seconds[name], last = word, float(took or 0), None
@@ -59,13 +59,14 @@ class Output:
             elif re.match(r"(panic|fatal error): ", line):
                 self.crashed = now.split("/")[0]
                 crash = {"at": "", "what": f"{now}: {line}"}
+                crashes.append(crash)
             elif SAID.match(line):
                 name, number, text_ = SAID.match(line).groups()
                 last = {"at": f"{folder}/{name}:{number}", "what": text_.strip()}
                 said.setdefault(now, []).append(last)
             elif last is not None and line.startswith("        ") and line.strip():
                 last["what"] += f" | {line.strip()}"
-        self.failures = [crash] if crash else []
+        self.failures = crashes
         failed = [name for name, word in self.verdicts.items() if word == "FAIL"]
         for name in failed:
             for row in said.get(name, ()):
@@ -78,7 +79,7 @@ class Packages:
     """The module's packages, listed once a run: who imports a package, and what each test binary is built of."""
 
     def __init__(self):
-        self.lock, self.rows = threading.Lock(), {}
+        self.lock, self.rows, self.read = threading.Lock(), {}, {}
 
     def list(self, *flags):
         with self.lock:
@@ -86,29 +87,44 @@ class Packages:
                 self.rows[flags] = shell.run(["go", "-C", "pfm", "list", *flags, "./..."], split=True)
         return self.rows[flags]
 
+    def parsed(self, *flags):
+        """The `-json` listing's rows, read once a run, or None when go cannot say."""
+        code, out, _ = self.list(*flags)
+        if code or not out.strip():
+            return None
+        with self.lock:
+            if flags not in self.read:
+                self.read[flags] = listed(out)
+        return self.read[flags]
+
     def importers(self, module, folders):
-        """(folders plus every package importing one, error)"""
-        shape = '{{.ImportPath}}{{"\\t"}}{{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}'
+        """(folders plus every package whose build or tests reach one, error)"""
+        shape = '{{.ImportPath}}{{"\\t"}}{{join .Imports " "}}{{"\\t"}}{{join .TestImports " "}} {{join .XTestImports " "}}'
         code, out, err = self.list("-tags", "jail", "-e", "-f", shape)
         if code or not module:
             return [], f"{out}{err}" if module else "pfm/go.mod names no module path"
-        named, more = {module + folder[len("pfm"):] for folder in folders}, []
-        for line in out.splitlines():
-            path, _, imports = line.partition("\t")
-            if path.startswith(module) and path not in named and named & set(imports.split()):
-                more.append("pfm" + path[len(module):])
-        return [*folders, *more], ""
+        named = {module + folder[len("pfm"):] for folder in folders}
+        rows = [(path, set(own.split()), set(" ".join(tests).split()))
+                for path, own, *tests in (line.split("\t") for line in out.splitlines() if "\t" in line)
+                if path.startswith(module)]
+        reached = set(named)
+        while True:  # an importer's importer compiles against the change too; a test's imports reach no further
+            grown = {path for path, own, _ in rows if path not in reached and own & reached}
+            if not grown:
+                break
+            reached |= grown
+        reached |= {path for path, _, tests in rows if tests & reached}
+        return [*folders, *("pfm" + path[len(module):] for path, _, _ in rows if path in reached - named)], ""
 
     def built_of(self, package):
         """Every repository path the package's test binary is built of, or None when go cannot say."""
-        code, out, _ = self.list("-e", "-test", "-deps",
-                                 "-json=ImportPath,Dir,Deps,EmbedFiles,TestEmbedFiles,XTestEmbedFiles")
-        return None if code or not out.strip() else sources(listed(out), package, shell.ROOT, shell.ROOT)
+        rows = self.parsed("-e", "-test", "-deps",
+                           "-json=ImportPath,Dir,Deps,EmbedFiles,TestEmbedFiles,XTestEmbedFiles")
+        return None if rows is None else sources(rows, package, shell.ROOT, shell.ROOT)
 
     def compiled(self, package):
         """The checkout's Go files, tests aside, in the package's test binary, or None when go cannot say."""
-        code, out, _ = self.list("-e", "-test", "-deps", "-json=ImportPath,Dir,Deps,GoFiles")
-        rows = {} if code or not out.strip() else listed(out)
+        rows = self.parsed("-e", "-test", "-deps", "-json=ImportPath,Dir,Deps,GoFiles") or {}
         if f"{package}.test" not in rows:
             return None
         found = set()
@@ -202,14 +218,14 @@ def test(job, packages, scratch):
     """One package run; the event's fields."""
     picks, times, seconds = shards(job, scratch)
     unit = not job["tags"]
-    log = os.path.join(scratch, f"testlog-{job['id']}")
-    env = {**os.environ, "PFM_CHECK_TESTLOG": log}
+    # one testlog a process: go truncates the file it is given
+    logs = [os.path.join(scratch, f"testlog-{job['id']}-{number}") for number in range(len(picks))]
     runs = []
-    for pick in picks:
+    for pick, log in zip(picks, logs):
         command = ["go", "-C", "pfm", "test", "-v", *flags()]
         command += ["-exec", f"{shell.ROOT}/scripts/check/testlog.sh"] if unit else ["-tags", job["tags"]]
         command += ["." + job["folder"][len("pfm"):] + "/", *(["-run", pick] if pick is not None else [])]
-        runs.append(shell.start(command, env))
+        runs.append(shell.start(command, {**os.environ, "PFM_CHECK_TESTLOG": log}))
     done = [shell.finish(run) for run in runs]
     text, code = "\n".join(out for _, out, _ in done), max((abs(code) for code, _, _ in done), default=1)
     said = Output(text, job["folder"])
@@ -229,8 +245,10 @@ def test(job, packages, scratch):
     if NOTHING_RAN.search(text) or "PASS" not in said.verdicts.values():
         return {**event, "word": "NO-TEST-RAN", "found": [{"at": job["label"], "what": "no test ran"}]}
     built = packages.built_of(job["package"]) if unit else None
-    paths = opened(log, job["folder"]) if built is not None and os.path.exists(log) else None
-    return {**event, "word": "PASS", "read": None if paths is None else sorted(built | paths)}
+    read = [opened(log, job["folder"]) for log in logs if os.path.exists(log)] if built is not None else []
+    if len(read) != len(logs) or None in read:
+        return {**event, "word": "PASS", "read": None}
+    return {**event, "word": "PASS", "read": sorted(built.union(*read))}
 
 
 def remember(times, seconds, took):

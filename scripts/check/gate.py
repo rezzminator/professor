@@ -16,6 +16,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 
@@ -50,21 +51,31 @@ class Store:
     def load(self):
         """(the store, why it could not be read)"""
         empty = {"format": FORMAT, "green": {}, "proof": {}, "names": {}, "seconds": {}}
+        self.unread = False  # there, and not readable now: a save must not replace it
         try:
             with open(self.path, encoding="utf-8") as source:
                 row = json.load(source)
             if row.get("format") != FORMAT or not all(isinstance(row.get(name), dict) for name in empty if name != "format"):
                 raise ValueError(f"not format {FORMAT}")
+            rows = [(wanted, old) for part, wanted in (("green", {"key", "at", "when"}), ("proof", {"read", "rules", "when"}))
+                    for kept in row[part].values() for old in kept]
+            rows += [({"all", "when"}, old) for old in row["names"].values()]
+            if not all(isinstance(old, dict) and wanted <= old.keys() for wanted, old in rows):
+                raise ValueError("a row lacks a field")
         except FileNotFoundError:
             return empty, ""
-        except (OSError, ValueError, AttributeError) as error:
+        except (OSError, ValueError, AttributeError, TypeError) as error:
+            self.unread = isinstance(error, OSError)
             return empty, f"the kept gate verdicts at {self.path} cannot be read, so none is kept: {error}"
         return row, ""
 
     def save(self, green, proofs, names, seconds):
         """Merge one run into what is on disk now: `green` {step: (key, row, or None for a red)}."""
         with run.locked(self.lock):
-            row = self.load()[0]
+            row, said = self.load()
+            if self.unread:
+                shell.note(f"nothing of this run is kept: {said}")
+                return
             for step, (key, kept) in green.items():
                 others = [old for old in row["green"].get(step, []) if old["key"] != key]
                 row["green"][step] = others + ([kept] if kept else [])
@@ -79,9 +90,11 @@ class Store:
                 fresh = {name: [old for old in rows if old["when"] > since][-KEEP:] for name, rows in row[part].items()}
                 row[part] = {name: rows for name, rows in fresh.items() if rows}
             row["names"] = dict(sorted(row["names"].items(), key=lambda item: item[1]["when"])[-KEEP:])
-            with open(f"{self.path}.{os.getpid()}", "w", encoding="utf-8") as out:
-                json.dump(row, out)
-            os.replace(out.name, self.path)
+            try:
+                keep.write(self.path, row)
+            except OSError as error:
+                shell.note(f"nothing of this run is kept: {self.path}: {error}")
+                return
             self.row = row
 
     def standing(self, now):
@@ -111,6 +124,7 @@ class Round:
         self.stops = os.path.join(FOLLOW, str(os.getpid()))
 
     def run(self):
+        self.clear()  # a killed gate of this pid left its stop files
         os.makedirs(os.path.join(self.now.root, self.stops), exist_ok=True)
         skip = [os.environ.get("PFM_GATE_SKIP", ""), *map(re.escape, sorted(self.left_out))]
         kept = proof.standing(self.store.row["proof"], self.now)
@@ -170,7 +184,7 @@ class Round:
                 self.hang()
                 if self.supervisor.asked_since() < ASKED_S:
                     seen = self.superseded(seen)
-            except change.CouldNotTell as error:  # a file moved under the look: the next look tells
+            except (change.CouldNotTell, OSError) as error:  # a file moved under the look: the next look tells
                 shell.note(f"the gate's watch: {error}")
 
     def limit(self, name):
@@ -206,10 +220,7 @@ class Round:
             pass
 
     def clear(self):
-        folder = os.path.join(self.now.root, self.stops)
-        for name in os.listdir(folder):
-            os.unlink(os.path.join(folder, name))
-        os.rmdir(folder)
+        shutil.rmtree(os.path.join(self.now.root, self.stops), ignore_errors=True)
 
     # ── its verdict ──
     def reds(self):
@@ -217,8 +228,10 @@ class Round:
 
     def trusted(self):
         """A run whose every fault is a step's own: only then does a green step of it stand."""
-        judged = "BUDGET\tERROR" not in table(self.folder)
-        return self.sealed and not self.dead and judged and bool(self.closing) and (self.closing == PASSED or
+        timing = table(self.folder)
+        judged = timing is not None and "BUDGET\tERROR" not in timing
+        exited = self.closing != PASSED or not self.code  # a passing close and a failing exit is the run's own fault
+        return self.sealed and not self.dead and judged and exited and bool(self.closing) and (self.closing == PASSED or
                                                                                     any(v != "PASS" for v in self.ended.values()))
 
     def keep(self, after):
@@ -261,7 +274,7 @@ class Round:
 def table(folder):
     with contextlib.suppress(OSError), open(os.path.join(folder, "gate.tsv"), encoding="utf-8") as source:
         return source.read()
-    return ""
+    return None
 
 
 def follow(supervisor, job):

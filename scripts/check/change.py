@@ -68,12 +68,14 @@ def gitlinks(root):
 
 def differing(repo, base, skip=()):
     """(changed or new, deleted) files of a checkout against a commit; `skip` names its submodules."""
+    # the untracked first: a file staged between the two looks is then in one of them
+    others = names(git(repo, "ls-files", "-z", "--others", "--exclude-standard"))
     fields = names(git(repo, "diff", "--name-status", "-z", "--no-renames", "--ignore-submodules=dirty", base))
     changed, gone = set(), set()
     for word, path in zip(fields[::2], fields[1::2]):
         if path not in skip:
             (gone if word == "D" else changed).add(path)
-    changed.update(names(git(repo, "ls-files", "-z", "--others", "--exclude-standard")))
+    changed.update(others)
     return sorted(changed), sorted(gone - changed)
 
 
@@ -109,7 +111,10 @@ class Change:
                 self.unknown.append(f"{path}: its pin moved and it is not checked out")
             return
         try:
-            changed, gone = differing(checkout, base_pin) if base_pin else (["(a new plugin)"], [])
+            if base_pin:
+                changed, gone = differing(checkout, base_pin)
+            else:  # a new plugin: every file of it
+                changed, gone = names(git(checkout, "ls-files", "-z", "--cached", "--others", "--exclude-standard")), []
         except CouldNotTell as error:
             self.unknown.append(f"{path}: {error}")
             return
@@ -168,10 +173,17 @@ def mounted(root, main):
 def state(repo, label):
     """One repository's commit and every byte that differs from it."""
     if not os.path.exists(os.path.join(repo, ".git")):
-        return [label, "not checked out"]
-    rows = [label, git(repo, "rev-parse", "HEAD")]
-    status = git(repo, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
-                 "--ignored=matching", "--ignore-submodules=all")
+        # not a repository, and there: its files by size and time
+        return [label, "not checked out", *(stamps(repo) if os.path.isdir(repo) else [])]
+    for _ in range(3):
+        head = git(repo, "rev-parse", "HEAD")
+        status = git(repo, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
+                     "--ignored=matching", "--ignore-submodules=all")
+        if git(repo, "rev-parse", "HEAD") == head:  # else the status is another commit's
+            break
+    else:
+        raise CouldNotTell(f"{repo}: HEAD kept moving while it was read")
+    rows = [label, head]
     for row in names(status):
         full = os.path.join(repo, row[3:])
         if row.startswith("!!") and os.path.basename(row[3:].rstrip("/")) in UNREAD:

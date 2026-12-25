@@ -25,7 +25,9 @@ for path in .git plugins/*; do
   [ -e "$now/$path" ] && [ -e "$path" ] || continue
   if [ "$path" = .git ] || [ -z "$(ls -A "$path")" ]; then mount --bind "$now/$path" "$path"; fi
 done
+echo "$LAID"
 exec "$@"'''
+LAID = "BASE-TREE-LAID"  # said once the base's tree is over the checkout: without it no verdict is the base's
 
 
 class Base:
@@ -47,7 +49,7 @@ class Base:
 
     def run(self, argv, env=None):
         return shell.run(["unshare", "--mount", "--propagation", "private", "bash", "-c", OVER, "_", self.tree, self.now,
-                          "timeout", str(TIMEOUT_S), *argv], env)
+                          "timeout", str(TIMEOUT_S), *argv], {**(os.environ if env is None else env), "LAID": LAID})
 
     def compare(self, red):
         """{test: how it stands on the base} for one red job."""
@@ -89,18 +91,27 @@ class Base:
             return {label: ABSENT}
         env = {**os.environ, **({"PYTHONPATH": red["pythonpath"]} if red.get("pythonpath") else {})}
         code, out, _ = self.run(red["argv"], env)
+        if LAID not in out.splitlines():
+            return {label: f"{UNKNOWN}: the base's tree was not laid over the checkout: {shell.tail(out)[0]['what']}"}
+        out = out.replace(f"{LAID}\n", "", 1)
         if code == 124:
             return {label: f"{UNKNOWN}: no verdict in {TIMEOUT_S} s"}
         return {label: same(red["said"], [row["what"] for row in shell.places(out)]) if code else GREEN}
 
 
+VARIES = re.compile(r"/tmp/\S+|0x[0-9a-f]+|\b(?:goroutine|pid)[ =]\d+|\d{4}-\d\d-\d\d(?:[T ][\d:.]+)?Z?"
+                    r"|\b\d\d:\d\d:\d\d(?:\.\d+)?|\b\d+(?:\.\d+)?(?:ns|µs|us|ms|s|m)\b|(?<=:)\d{4,5}\b")
+
+
 def plain(what):
     """A failure's words without what differs from run to run."""
-    return re.sub(r"/tmp/\S+|\d+", "#", what)
+    return VARIES.sub("#", what)
 
 
 def same(here, there):
+    if not here or not there:
+        return f"{UNKNOWN}: a failure left no line to compare"
     known = {plain(what) for what in there}
     if all(plain(what) in known for what in here):
         return TOO
-    return f"{OTHER}: {there[0]}" if there else TOO
+    return f"{OTHER}: {there[0]}"

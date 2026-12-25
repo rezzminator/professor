@@ -733,7 +733,8 @@ done
 mkdir -p "$T/up/bin"
 cat > "$T/up/bin/go" <<'STUB'
 #!/usr/bin/env bash
-[ "${STUB_LIST_RC:-0}" = 0 ] || { echo 'no go.mod'; exit 1; }
+echo 'go: downloading x.test/dep v1.0.0' >&2
+[ "${STUB_LIST_RC:-0}" = 0 ] || { echo 'no go.mod' >&2; exit 1; }
 case "$*" in *-json=*) echo "$*" ;; *) printf '%s\n' x.test/pfm x.test/pfm/internal/a x.test/pfm/internal/ab ;; esac
 STUB
 chmod +x "$T/up/bin/go"

@@ -138,7 +138,10 @@ def attend(run, digest, plan, hold, began, follows=False):
             if live and now not in accept and not follows:
                 run.stop()
                 live, note = False, "files changed since the running check began: it was stopped and a new one started"
-            if not live and (now not in accept or not run.ended() or os.path.exists(run.path("delivered"))):
+            ended = run.ended()  # a stale end nobody was given is no answer: a new run, never joined again and again
+            if not live and (now not in accept or not ended or ended["stale"] or os.path.exists(run.path("delivered"))):
+                if ended and ended["stale"] and not os.path.exists(run.path("delivered")):
+                    note = note or "files changed while the check ran: it was started again"
                 run.start({**plan(), "accept": [now]})
             else:
                 note = note or "joined the running check"

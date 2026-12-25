@@ -61,7 +61,8 @@ put gate.sh '#!/usr/bin/env bash' 'set -uo pipefail' 'REPO_ROOT=$PWD' \
   'if steps_run "$run"; then rc=0; else rc=1; fi' \
   '[ ! -e "$HOLDS.budget" ] || { printf "BUDGET\tERROR\t1\n" >>"$run/gate.tsv"; rc=1; }' \
   'echo "EGRESS ${EGRESS:-PASS} 0 DNS queries"' \
-  'if [ "$rc" = 0 ]; then echo "all steps passed."; else echo "1 step(s) failed or could not run."; fi' 'exit "$rc"'
+  'if [ "$rc" = 0 ]; then echo "all steps passed."; else echo "1 step(s) failed or could not run."; fi' \
+  '[ "${EGRESS:-PASS}" = PASS ] || rc=1' '[ ! -e "$HOLDS.untimed" ] || rm "$run/gate.tsv"' 'exit "${EXITS:-$rc}"'
 # shellcheck disable=SC2016 # as above
 put .claude/scripts/dev.sh '#!/usr/bin/env bash' 'echo "dev.sh $*" >>"$CALLS"; echo $$ >"$CALLS.pid"' \
   'cd "$(dirname "$0")/../.."' '[ "$2" != gate ] || [ ! -e "$HOLDS.dead" ] || { echo noise; echo "scripts/platform.sh: line 3: syntax error near unexpected token"; exit 2; }' \
@@ -201,9 +202,15 @@ verdict "beside the kept green ones" "FAIL 1 red" 2
 echo fine >"$L/src/code.txt"; full
 is "its fix runs it, and what stands on everything" "$RC $RAN" "0 code whole"
 echo finer >"$L/src/code.txt"; EGRESS=FAIL full
-is "a gate whose network was not proven keeps nothing of its run" "$RC" 0
+is "a gate whose network was not proven is red" "$RC" 1
 full
-is "so the same steps run again" "$RC $RAN" "0 code whole"
+is "and keeps nothing of its run" "$RC $RAN" "0 code whole"
+echo fineness >"$L/src/code.txt"; EXITS=7 full
+is "a failing exit after a passing close is red, with that exit" "$RC" 7
+full
+is "and none of its greens stands" "$RC $RAN" "0 code whole"
+echo finery >"$L/src/code.txt"; : >"$HOLDS.untimed"; full; rm "$HOLDS.untimed"; full
+is "a run whose timing table cannot be read keeps nothing" "$RC $RAN" "0 code whole"
 echo finest >"$L/src/code.txt"; : >"$HOLDS.budget"; full
 is "a red no step explains is red" "$RC" 1
 rm "$HOLDS.budget"; full

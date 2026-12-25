@@ -9,6 +9,7 @@ import hashlib
 import os
 import re
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 
 import gotest
@@ -58,11 +59,15 @@ def lint_new(job):
 
 def typecheck(job, packages):
     folders = sorted({os.path.dirname(path) for path in job["files"]})
+    note = {}
     if folders:
         module = ""
         with open("pfm/go.mod", encoding="utf-8") as source:
             module = (re.search(r"^module\s+(\S+)", source.read(), re.M) or ["", ""])[1]
+        named = len(folders)
         folders, error = packages.importers(module, folders)
+        if len(folders) > named:
+            note = {"note": "importers vetted; their tests run only under --full"}
         if error:
             what = "go list (the importers of the named packages) failed — no package was vetted"
             return {"word": "FAIL", "out": f"{what}:\n{error}", "found": [{"at": "", "what": what}, *shell.tail(error)]}
@@ -71,7 +76,7 @@ def typecheck(job, packages):
     done = [shell.finish(run) for run in runs]
     out = "".join(text for _, text, _ in done)
     if not any(code for code, _, _ in done):
-        return {"word": "PASS", "out": out}
+        return {"word": "PASS", "out": out, **note}
     found = gotest.every_compile_error(folders)
     found += [row for row in gotest.compile_errors(out) if not any(row["at"] == other["at"] for other in found)]
     return {"word": "FAIL", "out": out, "found": found or shell.tail(out)}
@@ -83,22 +88,23 @@ def arch(job):
     room = {"room": {path: left for path, left in room.items() if path in job["files"]}}
     if not code:
         return {"word": "PASS", "out": out, **room}
-    found, sites = [], []
+    found, sites, under = [], [], 0  # under: the site rows standing after the last red row
     for line in out.splitlines():
         row = re.match(r"CHECK (\S+)\s+(PASS|FAIL|ERROR)\s+(.*)", line)
         if row and row[2] != "PASS":
             named = re.search(r"[\w.-]+/[\w./-]+", row[3])
             found.append({"at": f"pfm/{named[0]}" if named else "", "what": f"{row[1]} {row[3].strip()}"})
             found += [{"at": f"pfm/{at}", "what": f"{row[1]}: {what}"} for at, what in sites]
-        elif line.startswith("FIX ") and found:
-            found[-1 - len(sites)]["fix"] = line[len("FIX "):]
-        if row or line.startswith("FIX "):
-            sites = sites if row and row[2] != "PASS" else []
+            under, sites = len(sites), []
+        elif line.startswith("FIX "):
+            if found:
+                found[-1 - under]["fix"] = line[len("FIX "):]
+            sites = []
+        elif row:
+            sites = []
         elif re.match(r"\S+:\d+:? ", line):
             at, _, what = line.partition(" ")
             sites.append((at.rstrip(":"), what))
-        if line.startswith("FIX "):
-            sites = []
     return {"word": "FAIL", "out": out, "found": found or shell.tail(out), **room}
 
 
@@ -167,14 +173,14 @@ def settle(argv, data, cwd):
 
 
 def each(files, argv, cwd):
-    fresh = {}
-    for path in files:
+    def one(path):
         with open(path, "rb") as source:
             was = source.read()
-        now, why = settle(argv(path), was, cwd)
-        if now is None or now != was:
-            fresh[path] = (was, now, why)
-    return fresh
+        return (path, was, *settle(argv(path), was, cwd))
+
+    with ThreadPoolExecutor(shell.slots()) as pool:
+        done = list(pool.map(one, files))
+    return {path: (was, now, why) for path, was, now, why in done if now is None or now != was}
 
 
 def formatted(jobs):

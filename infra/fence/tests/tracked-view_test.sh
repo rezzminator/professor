@@ -55,6 +55,8 @@ eq 'step: a directory it is blind to is gone with all it holds, and under nogit 
   '. ./.gitignore ./pfm ./pfm/internal ./pfm/internal/a.go ./pfm/internal/a_test.go ./pfm/internal/deep ./pfm/internal/deep/b_test.go' "$(step_view st.dirs)"
 eq 'step: a pattern hides its files at every depth, the rest of each directory stays, and the repository' \
   '. ./.gitignore ./pfm ./pfm/internal ./pfm/internal/a.go ./pfm/internal/deep ./wip git' "$(step_view st.tests)"
+eq 'step: TRACKED_VIEW_STEP names it for a step that calls the view itself' "$(step_view st.tests)" \
+  "$(TRACKED_VIEW_STEP=st.tests PFM_DEV_FENCE=1 TRACKED_VIEW_MARKER="$MARKER" bash "$SUT" "$CO" -- bash -c "$list; [ -e \"\$1/.git\" ] && echo git" _ "$CO" 2>&1 | paste -sd' ' -)"
 eq 'step: one no row names never runs unviewed' \
   "blind.py: no row of infra/fence/gate-blind.tsv names other tracked-view: what other is blind to could not be read" "$(step_view other)"
 rm -r "$CO/infra" "$CO/scripts" "$CO/pfm/internal/deep" "$CO/pfm/internal/a_test.go"

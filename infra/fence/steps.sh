@@ -171,6 +171,7 @@ steps_run() { # steps_run <run-dir>
         printf 'steps_run: log not writable: %s\n' "$log" >&2
         verdict[$i]=NOT-RUN; seconds[$i]=0.0; red=1
         completed=$((completed + 1))
+        steps_say END "$name" NOT-RUN 0.0
       else
         eval "set -- ${STEPS_COMMANDS[$i]}"
         command="$1"
@@ -178,6 +179,7 @@ steps_run() { # steps_run <run-dir>
           printf 'steps_run: command not found: %s\n' "$command" > "$log"
           verdict[$i]=NOT-RUN; seconds[$i]=0.0; red=1
           completed=$((completed + 1))
+          steps_say END "$name" NOT-RUN 0.0
         else
           bound="${STEPS_BOUND[$i]:-$default_bound}"
           steps_say START "$name"

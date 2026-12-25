@@ -56,9 +56,12 @@ def of(folder, steps):
             name, tags = STREAMS[step]
             rows = failing(os.path.join(folder, name), tags, step)
         elif suite(step):
-            with open(os.path.join(folder, "steps", f"{step}.log"), encoding="utf-8", errors="replace") as log:
-                rows = [{"label": step, "run": "shell", "argv": ["bash", suite(step)], "names": [],
-                         "said": [row["what"] for row in shell.places(log.read())]}]
+            try:
+                with open(os.path.join(folder, "steps", f"{step}.log"), encoding="utf-8", errors="replace") as log:
+                    rows = [{"label": step, "run": "shell", "argv": ["bash", suite(step)], "names": [],
+                             "said": [row["what"] for row in shell.places(log.read())]}]
+            except OSError:
+                rows = []  # it died before it wrote its words: named as not compared
         else:
             rows = []
         found += rows

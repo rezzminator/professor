@@ -83,6 +83,7 @@ $HOME/.local/state/pfm/releases/{project}/v{NEW}/
   run.md          one line per step, `{time} {step} {PASS|STOP|SKIP} @{C7} — {one line}`   written by /pfm:release
   plugins.txt     one PASS, HELD, PIN, BACK, FAIL or ERROR line per plugin, step 1's check  written by /pfm:release
   gate.log        the gate's one-screen answer, naming its log, closed `EXIT {code} @{sha}` written by /pfm:release
+  gate-full.log   the gate's whole log, copied from the path gate.log names                 written by /pfm:release
   leak.txt        the leak scan's output                                                    written by /pfm:release
   preflight.txt   release-check preflight's output                                          written by /pfm:release
   scope.txt       release-check scope's output                                              written by /pfm:release

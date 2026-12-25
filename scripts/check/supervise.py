@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -42,6 +43,7 @@ class Supervisor:
         self.guard = threading.Lock()
         self.kept = keep.Kept(self.root, os.path.join(self.run.state, "kept"))
         self.green, self.settled = {}, ""  # settled: the tree a followed gate's verdict is about
+        self.stamps, self.rewrote = {}, []  # an ungated run's files as it began: an edit taken back shows
 
     def emit(self, event):
         with self.guard, open(self.run.path("events.jsonl"), "a", encoding="utf-8") as out:
@@ -64,6 +66,20 @@ class Supervisor:
     def digest(self):
         """What a caller of this check compares: the gate's tree, else what the command line asks about."""
         return change.identity(self.root) if self.gated else asked_digest(self.root, self.row["files"])
+
+    def stamped(self, paths=None):
+        """{path: change time} of the tracked and untracked files, the ones named or all."""
+        if paths is None:
+            paths = change.names(change.git(self.root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"))
+        found = {}
+        for path in paths:
+            try:
+                row = os.lstat(os.path.join(self.root, path))
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(row.st_mode):  # a gitlink's folder moves with what a plugin's own run writes
+                found[path] = row.st_ctime_ns
+        return found
 
     def checks(self):
         """The static checks beside the full gate, on the tree as it is now."""
@@ -97,6 +113,8 @@ class Supervisor:
                 self.beside = [job for job in self.jobs.values() if job["kind"] == "check"]
                 os.makedirs(os.path.join(self.root, gate.FOLLOW), exist_ok=True)  # before the looks, which would see it made
                 self.kept.look()
+            else:
+                self.stamps = self.stamped()
             for job in [job for job in self.jobs.values() if job not in self.beside]:
                 event = self.kept.find(job) if job["kind"] not in apart else None
                 if event:
@@ -119,9 +137,11 @@ class Supervisor:
             stale = not self.settled and not self.broke
             self.accept([self.settled or change.identity(self.root)] if not stale else [])
         else:
-            stale = self.digest() not in self.run.read()["accept"]
+            stale = self.digest() not in self.run.read()["accept"] or self.stamped() != self.stamps
         if self.green and not stale and not self.drifted and change.everything(self.root) == self.kept.everything:
             for job, event in self.green.values():
+                if job["kind"] == "plugin" and any(path.startswith(job["folder"] + "/") for path in self.rewrote):
+                    continue  # it ran beside the formatters, on the bytes before them
                 self.kept.store(job, {name: value for name, value in event.items() if name != "id"})
             self.kept.prune()
         self.emit({"end": "FAIL" if self.red else "PASS", "stale": stale, "seconds": round(time.monotonic() - self.began, 1)})
@@ -209,6 +229,8 @@ class Supervisor:
                 return
             for path, new in rows.items():
                 rewrite(os.path.join(self.root, path), new)
+            self.rewrote += rows
+            self.stamps.update({path: at for path, at in self.stamped(rows).items() if path in self.stamps})
             row["accept"].append(self.digest())
             self.run.write(row)
             self.kept.look()

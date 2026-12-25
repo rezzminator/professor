@@ -63,7 +63,7 @@ def go_funcs(text):
 
 def go_bodies(text):
     """Each Test and Fuzz func with its source, up to its closing brace in column 0."""
-    found = re.finditer(r"^func ((?:Test|Fuzz)[A-Za-z0-9_]*)\(.*?(?:^}|\{[^\n]*\}$)", text, re.M | re.S)
+    found = re.finditer(r"^func ((?:Test|Fuzz)[A-Za-z0-9_]*)\((?:[^\n]*\{[^\n]*\}$|.*?^})", text, re.M | re.S)
     return {match[1]: match[0] for match in found if match[1] != "TestMain"}
 
 
@@ -135,8 +135,9 @@ class Plan:
         for job in self.jobs:
             if {**job, "of": 0} == {"kind": "test", **row, "of": 0}:
                 job["of"].append(path)
-                return
+                return job
         self.jobs.append({"kind": "test", **row, "of": [path]})
+        return self.jobs[-1]
 
     def derive(self, path, selector):
         base = os.path.basename(path)
@@ -283,9 +284,9 @@ class Plan:
     def go_job(self, label, folder, tags, pick, files):
         if not self.module:
             raise Usage("pfm/go.mod names no module")
-        self.job(files[0], label=label, run="go", folder=folder, tags=tags, pick=pick,
-                 package=self.module + folder[len("pfm"):])
-        self.jobs[-1]["of"] = files
+        job = self.job(files[0], label=label, run="go", folder=folder, tags=tags, pick=pick,
+                       package=self.module + folder[len("pfm"):])
+        job["of"] = list(dict.fromkeys([*job["of"], *files]))
 
     # ── proof ──
     def proofs(self):

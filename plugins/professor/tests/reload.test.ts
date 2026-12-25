@@ -85,7 +85,7 @@ suite('reload watch', () => {
   it('takes a reload given back again at the next look, unless a reload was counted meanwhile', () => {
     const watch = new ReloadWatch(1000);
     expect(watch.take(2000)).toBe('signal');
-    watch.giveBack();
+    expect(watch.giveBack()).toBe(true);
     expect([watch.take(2000), watch.take(2000)]).toEqual(['signal', undefined]);
     watch.askSelf();
     expect(watch.take(undefined)).toBe('self');
@@ -93,7 +93,7 @@ suite('reload watch', () => {
     expect([watch.take(undefined), watch.take(undefined)]).toEqual(['self', undefined]);
     expect(watch.take(3000)).toBe('signal');
     watch.loaded(3500);
-    watch.giveBack();
+    expect(watch.giveBack()).toBe(false);
     expect(watch.take(3000)).toBe(undefined);
   });
 });
@@ -103,8 +103,8 @@ suite('reload action', () => {
     ['signal', false, false, false, 'reload'],
     ['signal', true, true, false, 'reload'],
     ['self', false, true, false, 'reload'],
-    ['signal', false, true, false, 'box'],
-    ['signal', false, true, true, 'box'],
+    ['signal', false, true, false, 'wait'],
+    ['signal', false, true, true, 'wait'],
     ['signal', false, false, true, 'hold'],
     ['signal', true, true, true, 'hold'],
     ['self', false, false, true, 'hold'],

@@ -490,9 +490,10 @@ if [ "$GATE_RC" -ne 0 ] && [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tP
   ok 'red steps: the BUDGET row still records its own verdict'
 else bad 'red steps with a budget row' "$(cat "$RUN/gate.tsv")"; fi
 
-PFM_FENCE_CONCURRENT=3 PFM_GATE_FIXTURES=1 fx_case meta all
+PFM_FENCE_PIDS=4096 PFM_FENCE_CONCURRENT=3 PFM_GATE_FIXTURES=1 fx_case meta all
 ts='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
-if [ "$(cut -f1 "$RUN/gate.meta" | paste -sd, -)" = 'target,commit,dirty_files,started,finished,fixtures,steps_bound_s,steps_jobs,steps_heavy_jobs,profile,cpus,mem,cpuset,gomaxprocs,concurrent_runs' ] &&
+if [ "$(cut -f1 "$RUN/gate.meta" | paste -sd, -)" = 'target,commit,dirty_files,started,finished,fixtures,steps_bound_s,steps_jobs,steps_heavy_jobs,profile,cpus,mem,cpuset,gomaxprocs,pids,concurrent_runs' ] &&
+  [ "$(meta_get pids "$RUN/gate.meta")" = 4096 ] &&
   [ "$(meta_get concurrent_runs "$RUN/gate.meta")" = 3 ] &&
   [ "$(meta_get target "$RUN/gate.meta")" = all ] && [ "$(meta_get commit "$RUN/gate.meta")" = abcdef012345 ] &&
   [ "$(meta_get dirty_files "$RUN/gate.meta")" = 3 ] && [ "$(meta_get fixtures "$RUN/gate.meta")" = 1 ] &&

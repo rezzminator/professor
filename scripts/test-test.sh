@@ -813,6 +813,15 @@ line "an uncovered file and a plugin check the fence cannot run are named" \
 if grep -qxF 'plugin-ran two' <<<"$SAID"; then ok "the plugin's own check ran on its changed file"; else bad "the plugin's own check ran on its changed file" "$SAID"; fi
 is "a green answer is five lines" "$(wc -l <<<"$ANSWER" | tr -d ' ')" 5
 
+# The fence runs as root over the host user's checkout: a plugin owned by another user still checks, its copy git's to use.
+O="$T/owned"
+mkdir -p "$O/scripts/check" "$O/plugins/q"
+cp "$HERE/scripts/check/plugin.sh" "$O/scripts/check/"
+printf 'check:\n\t@git ls-files\n' >"$O/plugins/q/Makefile"
+chown -R 65534:65534 "$O/plugins/q"
+SAID="$(bash "$O/scripts/check/plugin.sh" plugins/q check 2>&1)" && RC=0 || RC=$?
+if [ "$RC $SAID" = '0 Makefile' ]; then ok "a plugin another user owns is checked over its copy"; else bad "a plugin another user owns is checked over its copy" "rc=$RC" "$SAID"; fi
+
 # Kept verdicts: each thing a verdict stands on, changed on its own.
 live
 like "typed again with nothing changed, every verdict is kept and says since when" 'kept from [0-9]{2}:[0-9]{2}: everything'

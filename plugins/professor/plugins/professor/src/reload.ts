@@ -5,10 +5,10 @@
 /** How often a chat looks at the signal file. */
 export const RELOAD_POLL_MS = 5000;
 
-/** A chat whose last activity is this old or older is not reloaded: `/reload-plugins` is typed into its empty prompt box instead. */
+/** A chat whose last activity is this old or older is not reloaded on a signal until its next message. */
 export const RELOAD_ACTIVE_MS = 5 * 60 * 60 * 1000;
-/** What an idle chat's prompt box is filled with, for its user to run. */
-export const RELOAD_FILL_TEXT = '/reload-plugins';
+/** The line drawn above the prompt box while an idle chat holds a signal. */
+export const RELOAD_WAITING_LINE = 'new plugin files are ready: this chat reloads them after its next message, or type /reload-plugins now';
 
 /** A stored activity this old or older belongs to a chat long gone, and is dropped. */
 export const RELOAD_FORGET_MS = 30 * 24 * 60 * 60 * 1000;
@@ -30,7 +30,7 @@ export type ReloadScope = (typeof RELOAD_SCOPES)[number];
 export const RELOAD_TOOL = {
   name: 'reload_plugins',
   description:
-    'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text; a chat whose Claude Code build is older than a plugin\'s stated minimum is not reloaded and says so on screen. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
+    'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more keeps its loaded plugins, says so above its prompt box, and reloads when the turn of its next message ends; a chat whose Claude Code build is older than a plugin\'s stated minimum is not reloaded and says so on screen. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -41,7 +41,7 @@ export const RELOAD_TOOL = {
 
 /** What the tool answers once the reload is on its way. */
 export const RELOAD_ANSWERS: Record<ReloadScope, string> = {
-  all: `Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about ${RELOAD_POLL_MS / 1000} seconds, a working chat when its turn ends, this chat when this turn ends; a chat scrolled back from the bottom of its transcript, or showing an agent's, reloads once it is back at the bottom; a chat inactive for 5 hours or more gets /reload-plugins typed into its prompt box when the box is empty, and nothing when it holds text.`,
+  all: `Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about ${RELOAD_POLL_MS / 1000} seconds, a working chat when its turn ends, this chat when this turn ends; a chat scrolled back from the bottom of its transcript, or showing an agent's, reloads once it is back at the bottom; a chat inactive for 5 hours or more says so above its prompt box and reloads when the turn of its next message ends.`,
   self: "This chat reloads its plugins when this turn ends, or, scrolled back from the bottom of its transcript or showing an agent's, once it is back at the bottom.",
 };
 
@@ -80,21 +80,17 @@ export function reloadScope(input: unknown): ReloadScope | { problem: string } {
 /** Why a chat reloads: the signal file, or its own ask. */
 export type ReloadCause = 'signal' | 'self';
 
-/** What a due `cause` does: look at the prompt box (`box`) because the chat is not working and its last activity is `idle`;
- * else `hold` it while the main transcript is `offFoot`, or `reload` the plugins. The chat's own ask is never idle. A held
- * reload is given back to the watch: off its foot a screen reader (Herdr) sees a reload's spinner as a turn, and rings. */
-export function reloadAction(cause: ReloadCause, busy: boolean, idle: boolean, offFoot: boolean): 'reload' | 'box' | 'hold' {
-  if (cause === 'signal' && !busy && idle) return 'box';
+/** What a due `cause` does: `wait` for the next message because the chat is not working and its last activity is `idle`;
+ * else `hold` it while the main transcript is `offFoot`, or `reload` the plugins. The chat's own ask is never idle. A
+ * waiting or held reload is given back to the watch: off its foot a screen reader (Herdr) sees a reload's spinner as a
+ * turn, and rings. */
+export function reloadAction(cause: ReloadCause, busy: boolean, idle: boolean, offFoot: boolean): 'reload' | 'wait' | 'hold' {
+  if (cause === 'signal' && !busy && idle) return 'wait';
   return offFoot ? 'hold' : 'reload';
 }
 
 /** What a band draw says of the transcript on screen, as Claude Code's `SiteView` carries it; `isScrolledBack` from 2.1.336. */
 export type ReloadView = { agentId?: string; isScrolledBack?: boolean };
-
-/** What an idle chat's prompt box allows: the text typed in, only when the box is exactly empty. */
-export function boxAction(text: string): 'fill' | 'leave' {
-  return text === '' ? 'fill' : 'leave';
-}
 
 /** One chat's side of the signal: a signal, or the chat's own ask, is due once. */
 export class ReloadWatch {
@@ -160,14 +156,16 @@ export class ReloadWatch {
     return cause;
   }
 
-  /** The reload just taken could not run (Claude Code refused it in a stopped session): the next look takes it again,
-   * unless a reload was counted meanwhile. */
-  giveBack(): void {
+  /** The reload just taken did not run (it waits, is held, or Claude Code refused it in a stopped session): the next look
+   * takes it again, unless a reload was counted meanwhile. Answers false when one was, or nothing was taken. */
+  giveBack(): boolean {
     const taken = this.taken;
     this.taken = undefined;
-    if (taken === undefined) return;
-    if (this.since === taken.after) this.since = taken.since;
+    if (taken === undefined) return false;
+    const uncounted = this.since === taken.after;
+    if (uncounted) this.since = taken.since;
     this.self ||= taken.self;
+    return uncounted;
   }
 }
 

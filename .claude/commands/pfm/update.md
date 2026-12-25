@@ -35,7 +35,7 @@ You run this host's update. `pfm update {adopt|pin|ignore|drop|accept}` is anoth
 
 | With chats open | Change | Effect |
 | --- | --- | --- |
-| harmless | plugin copy refresh | what chats run: a new chat loads it; install's reload signal reloads every open chat running the professor plugin, an idle one within seconds, a working one at turn end, one inactive 5 hours or more getting `/reload-plugins` typed into its empty prompt box; a chat without that plugin, or every chat after the signal's `warn`, loads it only on its own `/reload-plugins`; a running chat's next hook call can already run the new files |
+| harmless | plugin copy refresh | what chats run: a new chat loads it; install's reload signal reloads every open chat running the professor plugin, an idle one within seconds, a working one at turn end, one inactive 5 hours or more says so above its prompt box and reloads when the turn of its next message ends; a chat without that plugin, or every chat after the signal's `warn`, loads it only on its own `/reload-plugins`; a running chat's next hook call can already run the new files |
 | harmless | callmeter and harvester binary swap | atomic rename; a `checkout` build keeps the binary it replaces as `.prev` |
 | harmless | harvester daemon swap | calls in flight finish on the old daemon, new calls reach the new one, no chat restarts |
 | harmless | `claude plugin update`, `install`, `marketplace add` | a checkout plugin: the install record and an unread cache dir move, chats keep reading the folder; a released `{p}@professor` or a third-party plugin: the old cache dir stays, marked `.orphaned_at`, a running chat keeps executing it, a new chat gets the new version, an open chat on install's reload signal, its own `/reload-plugins` or a restart |

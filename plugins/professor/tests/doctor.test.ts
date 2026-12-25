@@ -23,9 +23,13 @@ function fixture() {
   return { root, home, dir: join(root, 'professor') };
 }
 
+// Root passes every permission test, as in the dev fence: there the doctor runs without the two capabilities that
+// let it, so a mode bit binds it as it binds a user. A missing setpriv fails each test, never skips it.
+const [SHELL = '', ...SHELL_ARGS] = process.getuid?.() === 0 ? ['setpriv', '--bounding-set', '-dac_override,-dac_read_search', '/bin/sh'] : ['/bin/sh'];
+
 function doctor(env: Record<string, string>, args: string[] = ['--since', SINCE]) {
   // pfm kills a doctor at 30 s; this bound turns a blocked doctor into a failed test.
-  const out = spawnSync('/bin/sh', [DOCTOR, ...args], { cwd: PLUGIN_ROOT, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, ...env } });
+  const out = spawnSync(SHELL, [...SHELL_ARGS, DOCTOR, ...args], { cwd: PLUGIN_ROOT, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, ...env } });
   const lines = out.stdout.split('\n').filter((line) => line !== '');
   for (const line of lines) expect(line, `${DOCTOR} printed a line outside the grammar`).toMatch(GRAMMAR);
   return { code: out.status, lines, stderr: out.stderr };

@@ -76,7 +76,7 @@ EOF
     label="$(cat "$STUB_BUILT" 2>/dev/null)"; label="${label:-${STUB_LABEL:-unkeyed}}"
     case "${*: -1}" in *:k-*) exit 1 ;; esac
     if [[ "$*" == *'{{.Id}}'* ]]; then printf 'sha256:stub %s\n' "$label"; else printf '%s\n' "$label"; fi ;;
-  "inspect -f") [ -n "${STUB_RUNNING:-}" ] || exit 1; echo 'true 6000000000 5368709120' ;;
+  "inspect -f") [ -n "${STUB_RUNNING:-}" ] || exit 1; echo 'true 6000000000 5368709120 |5368709120|4096' ;;
   "run -d") echo cid ;;
   "exec -i"|"exec -it") exit "${STUB_RUN_RC:-0}" ;;
 esac

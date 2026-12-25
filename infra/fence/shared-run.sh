@@ -117,7 +117,7 @@ cmd_run() {
   else echo "shared-run: the worktree record $STATE/worktrees/$wt could not be written — the container may be superseded under this worktree" >&2; fi
   live_count; export PFM_FENCE_CONCURRENT="$LIVE"
   mkdir -p "$run/disk" "$MNT/$wt/timing" || { rm -rf "$run" "$live"; die "the run directory $run could not be made"; }
-  printf -v caps 'profile\tcpus\tmem\tcpuset\n%s\t%s\t%s\t%s\n' "${PFM_FENCE_PROFILE:-NA}" "$PFM_FENCE_CPUS" "$PFM_FENCE_MEM" "$PFM_FENCE_CPUSET"
+  printf -v caps 'profile\tcpus\tmem\tcpuset\tpids\n%s\t%s\t%s\t%s\t%s\n' "${PFM_FENCE_PROFILE:-NA}" "$PFM_FENCE_CPUS" "$PFM_FENCE_MEM" "$PFM_FENCE_CPUSET" "$PFM_FENCE_PIDS"
   printf '%s' "$caps" > "$run/caps.tsv" || die "effective caps receipt could not be written"
   [[ ! -d "$MNT/.runs/$id" ]] || printf '%s' "$caps" > "$MNT/.runs/$id/caps.tsv" || die "host caps receipt could not be written"
   chmod 0700 "$run/disk" || { rm -rf "$run" "$live"; die "the run disk directory $run/disk could not be made private"; }

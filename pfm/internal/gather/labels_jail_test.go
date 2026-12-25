@@ -5,6 +5,7 @@ package gather
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"reflect"
 	"slices"
@@ -107,7 +108,7 @@ func comparePaneScreens(t *testing.T, jail *tmuxJail) {
 		}
 	}
 	for socket, session := range map[string]string{chat: chat, squatter: "someone-else"} {
-		run("-f", "/dev/null", "-L", socket, "new-session", "-d", "-s", session,
+		run("-f", "/dev/null", "-L", socket, "new-session", "-d", "-s", session, "-n", "chat",
 			"printf 'pfm-screen %%9\\n🔖 "+socket+" │\\n\\n'; "+testwait.Hold)
 		jail.sockets = append(jail.sockets, socket)
 	}
@@ -127,6 +128,13 @@ func comparePaneScreens(t *testing.T, jail *tmuxJail) {
 				return err == nil && strings.Contains(screen, word), screen
 			})
 		}
+		// The shell execs the hold after it paints: until then the pane's command differs between two listings.
+		testwait.Until(t, tc.socket+" panes to run the hold", func() (bool, string) {
+			panes, err := probe.ListPanes(ctx, tc.socket)
+			held := err == nil &&
+				!slices.ContainsFunc(panes, func(p ProbePane) bool { return p.CurrentCommand != "tail" })
+			return held, fmt.Sprintf("%+v, %v", panes, err)
+		})
 		screens := newPaneScreens(probe)
 		got, err := screens.ListPanes(ctx, tc.socket)
 		want, wantErr := probe.ListPanes(ctx, tc.socket)

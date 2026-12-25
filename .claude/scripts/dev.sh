@@ -522,7 +522,7 @@ cmd_iso() { # cmd_iso <action> [project | command…]
   while IFS= read -r name; do
     case "$name" in PFM_FENCE_RUN_ID|PFM_FENCE_WATCH_PIDS|PFM_FENCE_CONCURRENT) continue ;; esac
     knob_env+=(-e "$name=${!name}")
-    case "$name" in PFM_FENCE_PROFILE|PFM_FENCE_CPUS|PFM_FENCE_MEM|PFM_FENCE_CPUSET|PFM_FENCE_HEARTBEAT_S|PFM_FENCE_TEST_P) ;;
+    case "$name" in PFM_FENCE_PROFILE|PFM_FENCE_CPUS|PFM_FENCE_MEM|PFM_FENCE_PIDS|PFM_FENCE_CPUSET|PFM_FENCE_HEARTBEAT_S|PFM_FENCE_TEST_P) ;;
       *) knob_env_shared+=(-e "$name=${!name}") ;; esac
   done < <(compgen -e PFM_FENCE_ || true)
 
@@ -634,13 +634,15 @@ fence knobs: fence_config_init (infra/fence/shared.sh) owns every PFM_FENCE_* na
 its default and its validation; iso and the in-fence test, e2e, all and gate paths
 run it first, and an invalid value exits non-zero before any run. Among them:
   PFM_FENCE_PROFILE      desktop | native | auto (auto reads the Docker daemon's OS and
-                         resources, never the hostname); native overrides four desktop
+                         resources, never the hostname); native overrides five desktop
                          defaults: PFM_FENCE_CPUS 20 (desktop 6), PFM_FENCE_MEM 24g
-                         (5g), PFM_FENCE_TEST_P 6 (desktop empty, sized from the CPUs)
-                         and STEPS_HEAVY_JOBS 4 (2); every other knob is shared
+                         (5g), PFM_FENCE_PIDS 8192 (4096), PFM_FENCE_TEST_P 6 (desktop
+                         empty, sized from the CPUs) and STEPS_HEAVY_JOBS 4 (2); every
+                         other knob is shared
   PFM_FENCE_CPUS         the container's CPU cap; 0 sets no quota
   PFM_FENCE_CPUSET       the container's pinned CPUs; empty leaves it unpinned
   PFM_FENCE_MEM          the container's memory cap, memory + swap
+  PFM_FENCE_PIDS         the container's process limit, threads counted; 0 sets none
   PFM_FENCE_GOMAXPROCS   GOMAXPROCS in the fence; empty leaves it unset (Go follows the CPUs)
   PFM_FENCE_TEST_P       go test package concurrency, -p (empty: the CPU cap)
   PFM_FENCE_E2E_P, PFM_FENCE_E2E_PARALLEL, PFM_FENCE_TEST_COUNT, PFM_FENCE_E2E_TIMEOUT

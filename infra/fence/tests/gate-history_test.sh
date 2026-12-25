@@ -49,7 +49,7 @@ printf 'target\tall\ncommit\tabc1234\ndirty_files\t0\nstarted\t2026-10-01T10:00:
   printf 'templates.leak\tPASS\t2.0\tNA\tNA\tNA\tNA\tNA\tnot measured\tresources.tsv missing\n'
   printf 'GATE\tPASS\t41.1\t125.0\t3.5\t0.5\t0.1\t0.0\tCODE\ttick-deficit 1%% (> -5%%)\n'
 } > "$run/profile.tsv"
-printf 'profile\tnative\ncpus\t6\nmem\t5368709120\ncpuset\t2-9\ngomaxprocs\t8\n' >> "$run/gate.meta"
+printf 'profile\tnative\ncpus\t6\nmem\t5368709120\ncpuset\t2-9\ngomaxprocs\t8\npids\t4096\n' >> "$run/gate.meta"
 out=$(gh ingest "$T/wt1/timing" --project p 2>&1); rc=$?
 L=$LD/p/ledger.tsv
 eq 'ingest profiled run: exit 0' 0 "$rc"
@@ -59,8 +59,15 @@ want=$(printf '%s\n' "$HEADER" \
   "2026-10-01T10:00:00Z${TAB}run.PROF${TAB}wt1${TAB}abc1234${TAB}all${TAB}templates.leak${TAB}PASS${TAB}2.0${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}not measured${TAB}NA" \
   "2026-10-01T10:00:00Z${TAB}run.PROF${TAB}wt1${TAB}abc1234${TAB}all${TAB}GATE${TAB}PASS${TAB}41.1${TAB}125.0${TAB}3.5${TAB}0.5${TAB}0.1${TAB}0.0${TAB}CODE${TAB}NA")
 eq 'ingest profiled run: header, then one row per profile.tsv row (GATE included), columns per the contract' "$want" "$(cat "$L")"
-eq 'caps sidecar records effective caps without changing the measurement ledger schema' "$(printf 'worktree\trun\tprofile\tcpus\tmem\tcpuset\tgomaxprocs\nwt1\trun.PROF\tnative\t6\t5368709120\t2-9\t8')" "$(cat "$LD/p/caps.tsv")"
+eq 'caps sidecar records effective caps without changing the measurement ledger schema' "$(printf 'worktree\trun\tprofile\tcpus\tmem\tcpuset\tgomaxprocs\tpids\nwt1\trun.PROF\tnative\t6\t5368709120\t2-9\t8\t4096')" "$(cat "$LD/p/caps.tsv")"
 cp "$L" "$T/prof.ledger"
+
+# A sidecar written before the pids column takes the new header; its rows read NA there.
+LD=$T/ld-caps-old
+mkdir -p "$LD/p"
+printf 'worktree\trun\tprofile\tcpus\tmem\tcpuset\tgomaxprocs\nwt0\trun.OLD\tnative\t6\t1\t\t8\n' > "$LD/p/caps.tsv"
+gh ingest "$T/wt1/timing" --project p >/dev/null 2>&1
+eq 'an old caps sidecar gains the pids column, its rows NA' "$(printf 'worktree\trun\tprofile\tcpus\tmem\tcpuset\tgomaxprocs\tpids\nwt0\trun.OLD\tnative\t6\t1\t\t8\tNA\nwt1\trun.PROF\tnative\t6\t5368709120\t2-9\t8\t4096')" "$(cat "$LD/p/caps.tsv")"
 
 # A failed caps receipt must not mark a gate ingested and lose its effective caps forever.
 LD=$T/ld-caps-fail

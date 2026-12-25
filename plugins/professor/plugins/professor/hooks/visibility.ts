@@ -4,7 +4,7 @@ import { AgentTypes } from '../src/agent-types';
 import { createLimit, inOrder, type Limit, type Rows } from '../src/bounded-calls';
 import { VERSION } from '../src/version';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
-import { boxAction, readSignal, reloadAction, reloadActivityKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_FILL_TEXT, RELOAD_POLL_MS, RELOAD_TOOL, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText, type EngineNeed } from '../src/reload';
+import { readSignal, reloadAction, reloadActivityKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_POLL_MS, RELOAD_TOOL, RELOAD_WAITING_LINE, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText, type EngineNeed, type ReloadView } from '../src/reload';
 import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, noReloadCommand, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
 import { readDefinition, SETS, type SetName } from '../src/visibility-frontmatter';
 import { filterDeferredTools, filterEntries, filterMcpInstructions } from '../src/visibility-listings';
@@ -50,9 +50,11 @@ type Pending = { level: PluginLogLevel; event: string; msg: string; hook: string
 type LogState = { logger?: Promise<Logger>; work: Promise<void>; failing: boolean; clockFailing: boolean; pending: Pending[]; lost: number };
 /** One queue for the module's life: rows a failed final flush kept go out with the next session's first write. */
 /** `tool`: the reload tool's full name once registered; `watching`: the signal watch runs; `failing` keeps a failing watch to one row per streak. */
-/** `refusedSaid`: a host mode that takes no tools was said once, for the module's life. `failing` names the streak's kind:
+/** `waiting`: the moment of the signal an idle chat holds for its next message; while set, the line is drawn.
+ * `submitting`: how many prompts are on their way in, their turn not yet started.
+ * `refusedSaid`: a host mode that takes no tools was said once, for the module's life. `failing` names the streak's kind:
  * a stopped session's refusal does not hide a real failure after it. */
-type Reload = { watch: ReloadWatch; tool?: string; watching: boolean; failing: false | 'stopped' | 'absent' | 'failed'; refusedSaid: boolean };
+type Reload = { watch: ReloadWatch; tool?: string; watching: boolean; failing: false | 'stopped' | 'absent' | 'failed'; refusedSaid: boolean; waiting?: number; submitting: number };
 /** `doors`: the plugin's failure screen and log doors, shared with its other features. */
 export type VisibilityState = Cache;
 type Cache = { policy?: Promise<Policy>; missing: Set<string>; types: AgentTypes; spawns: SpawnCalls; log: LogState; logDrain: Promise<void>; reload: Reload; doors: DoorsState };
@@ -572,21 +574,11 @@ async function chatBusy($: EngineInterface): Promise<boolean> {
   try { return (await $.session.info()).state?.status === 'busy'; } catch { return false; }
 }
 
-// An idle chat's signal is answered once, here: the command typed into an empty box, a box with any text left alone.
-// A read or fill that fails or is refused is one debug row, never retried.
-async function fillIdleChat($: EngineInterface, cache: Cache): Promise<void> {
-  try {
-    const box = await $.prompt.read();
-    if (boxAction(box.text) === 'leave') return;
-    const filled = await $.prompt.fill({ text: RELOAD_FILL_TEXT, mode: 'replace' });
-    if (filled.isFilled) {
-      plog($, cache, 'info', 'reload-typed', `${PLUGIN}: this chat was idle, so ${RELOAD_FILL_TEXT} was typed into its prompt box`, 'fillIdleChat');
-      return;
-    }
-    plog($, cache, 'debug', 'reload-fill-refused', `${PLUGIN}: ${RELOAD_FILL_TEXT} was not typed into the prompt box: the box took no text`, 'fillIdleChat', { filled });
-  } catch (error) {
-    plog($, cache, 'debug', 'reload-fill-failed', `${PLUGIN}: ${RELOAD_FILL_TEXT} was not typed into the prompt box: ${message(error)}`, 'fillIdleChat', { error: message(error) });
-  }
+// The band is drawn again only when the line appears or goes, never at each look.
+function setWaiting($: EngineInterface, cache: Cache, signal: number | undefined): void {
+  const drawn = cache.reload.waiting !== undefined;
+  cache.reload.waiting = signal;
+  if (drawn !== (signal !== undefined)) $.ui.invalidate('ui.render');
 }
 
 // Whether a due reload would load plugin code this chat's Claude Code build cannot: the build against each enabled plugin's
@@ -678,11 +670,19 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
   const at = signal !== undefined && 'at' in signal ? signal.at : undefined;
   const cause = cache.reload.watch.take(at);
   const action = cause === undefined ? undefined : reloadAction(cause, await chatBusy($), cache.reload.watch.isIdle(Date.now()), cache.reload.watch.isOffFoot());
-  if (cause !== undefined && action !== 'hold' && (await reloadOutgrownChat($, cache))) {
+  // A signal already waiting was checked and logged when the wait began.
+  const stillWaiting = action === 'wait' && at === cache.reload.waiting;
+  if (cause !== undefined && action !== 'hold' && !stillWaiting && (await reloadOutgrownChat($, cache))) {
     // The signal counts as taken: no retry every tick.
-  } else if (action === 'box') {
-    await fillIdleChat($, cache);
-  } else if (action === 'hold') {
+    setWaiting($, cache, undefined);
+  } else if (action === 'wait') {
+    if (cache.reload.watch.giveBack() && !stillWaiting) {
+      plog($, cache, 'debug', 'reload-held', `${PLUGIN}: this chat is idle, so the reload signal waits for its next message`, 'reloadTick', { signal });
+      setWaiting($, cache, at);
+    }
+  } else if (action === 'hold' || (cause !== undefined && cache.reload.submitting > 0)) {
+    // A prompt on its way in does not read as busy yet: a reload now would run before its turn, not after it.
+    // Read here, with no await before the command runs: the reads above leave room for a submit.
     cache.reload.watch.giveBack();
   } else if (cause !== undefined) {
     let text: string | undefined;
@@ -692,6 +692,7 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
       if (sessionStopped(error)) cache.reload.watch.giveBack();
       throw error;
     }
+    setWaiting($, cache, undefined);
     plog($, cache, 'info', 'plugins-reloaded', `${PLUGIN}: reloaded this chat's plugins on ${cause === 'signal' ? 'the reload signal' : 'its own ask'}: ${text ?? 'no output'}`, 'reloadTick', cause === 'signal' ? { cause, signal } : { cause });
   }
   if (signal !== undefined && 'problem' in signal) throw new Error(`${path} is not a reload signal: ${signal.problem}`);
@@ -734,12 +735,17 @@ function hookFailed($: EngineInterface, cache: Cache, hook: string, failure: Hoo
  * state for the hooks the engine takes once per plugin (session.start, session.end, classic.SubagentStart, classic.SubagentStop), which
  * hooks/professor.ts registers and runs visibilityStart, visibilityEnd and visibilityLearn from. */
 export function registerVisibility(on: On, doors: DoorsState, started: { visibility?: VisibilityState }): void {
-  const cache: Cache = { missing: new Set(), types: new AgentTypes(), spawns: new SpawnCalls(), log: newLog(), logDrain: Promise.resolve(), reload: { watch: new ReloadWatch(Date.now()), watching: false, failing: false, refusedSaid: false }, doors };
+  const cache: Cache = { missing: new Set(), types: new AgentTypes(), spawns: new SpawnCalls(), log: newLog(), logDrain: Promise.resolve(), reload: { watch: new ReloadWatch(Date.now()), watching: false, failing: false, refusedSaid: false, submitting: 0 }, doors };
 
-  // Draws nothing: records the view on screen, which a scroll flip or a view switch asks again, for the reload watch to hold by.
+  // This plugin's own row of the band (the matcher names no `plugin`, so other plugins' rows never come here): records the
+  // view on screen, which a scroll flip or a view switch asks again, for the reload watch to hold by, and draws the
+  // waiting line on the main view.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     cache.reload.watch.seen(e.props.view);
-    return next(e);
+    const agentId = (e.props.view as ReloadView | undefined)?.agentId;
+    if (cache.reload.waiting === undefined || e.props.hasSurvey || (agentId !== undefined && agentId !== '')) return next(e);
+    const { Text } = $.ui.resolve(e) as any;
+    return Text({ children: RELOAD_WAITING_LINE });
   });
 
   // Unchanged modules get no session.start on reload. Invalidate after core finishes,
@@ -750,15 +756,22 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
     try {
       return await next(e);
     } finally {
+      setWaiting($, cache, undefined);
       cache.policy = undefined;
       cache.missing.clear();
     }
   });
 
   // The chat's activity: a prompt submitted and a turn ended, whatever answers them.
+  // `next` answers once the prompt's turn started, or it was queued behind the running one, or it was dropped.
   on('prompt.submit', async ($, e, next) => {
-    await noteActivity($, cache);
-    return next(e);
+    cache.reload.submitting += 1;
+    try {
+      await noteActivity($, cache);
+      return await next(e);
+    } finally {
+      cache.reload.submitting -= 1;
+    }
   });
   on('turn.complete', async ($, e, next) => {
     await noteActivity($, cache);

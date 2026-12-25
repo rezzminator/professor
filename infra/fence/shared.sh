@@ -28,6 +28,8 @@
 #   PFM_FENCE_CPUS (6)  PFM_FENCE_MEM (5g)  the container's CPU and memory caps (memory = memory+swap);
 #                       only an idle container takes different caps through `docker update`; another
 #                       live run keeps its caps, with a loud CAPS CONFLICT and effective-cap receipt
+#   PFM_FENCE_PIDS (4096)  the container's process limit, threads counted; 0 sets none; changed like
+#                       the caps above
 #   PFM_FENCE_TEST_P    go test -p (pfm/Makefile TESTFLAGS); unset, the container's CPU cap
 #   PFM_FENCE_IDLE_S (1800)       a container with no live run this long exits (read at creation)
 #   PFM_FENCE_HEARTBEAT_S (unset) when set, a run whose caller's heartbeat stops this long is killed
@@ -62,9 +64,14 @@ if [[ ${BASH_SOURCE[0]} == */* ]]; then FENCE_SHARED_HERE=${BASH_SOURCE[0]%/*}; 
 # Desktop retains its baseline. Auto selects native only when Docker can supply its caps.
 # name|desktop-default|type|native-default; native = inherits desktop, a literal empty
 # native field selects empty. Tune native in this column only; env overrides win.
+# PFM_FENCE_PIDS stops a runaway inside the container. Native is at least 3 times the peak of normal
+# work at these caps, rounded up to a power of two. Measured 2026-12-25, processes and threads: 623 for
+# one run of the pfm unit and e2e rows; 1596 in the whole container while a full gate ran beside another
+# run, the figure the limit is per. Desktop: the CPU ratio 6/20 of native, at least 4096.
 FENCE_CONFIG_SCHEMA='PFM_FENCE_NET|private|network|=
 PFM_FENCE_CPUS|6|cpu|20
 PFM_FENCE_MEM|5g|size|24g
+PFM_FENCE_PIDS|4096|uint|8192
 PFM_FENCE_CPUSET||cpuset|=
 PFM_FENCE_GOMAXPROCS||optional_int|=
 PFM_FENCE_TEST_P||optional_int|6
@@ -285,6 +292,7 @@ fence_shared_init() {
   fence_config_init || return 1
   FENCE_SH_CPUS="$PFM_FENCE_CPUS"
   FENCE_SH_MEM="$PFM_FENCE_MEM"
+  FENCE_SH_PIDS="$PFM_FENCE_PIDS"
   FENCE_SH_CPUSET="$PFM_FENCE_CPUSET"
   [[ -d "$FENCE_SH_HOST/.runs" && -d "$FENCE_SH_HOST/$FENCE_SH_WT/timing" ]] ||
     mkdir -p "$FENCE_SH_HOST/.runs" "$FENCE_SH_HOST/$FENCE_SH_WT/timing" || { echo "iso: $FENCE_SH_HOST could not be created" >&2; return 1; }
@@ -315,17 +323,28 @@ _fence_sh_nanocpus() { # _fence_sh_nanocpus <3.5>: whole nanocpus, what lies pas
 
 _fence_sh_name() { printf 'pfm-fence-%s-%s\n' "$FENCE_SH_ROOTS" "${PFM_DEV_INPUTS_KEY:0:12}"; }
 
-_fence_sh_caps() { # Called only with the common host admission lock held.
-  local want_cpu want_mem live out state cpu="$2" mem="$3" cpuset="${4:-}" swap="${5:-$3}"
+# What every inspect of the caps asks for; a container with no process limit answers 0 (or -1).
+FENCE_SH_CAPS_FORMAT='{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}|{{.HostConfig.MemorySwap}}|{{with .HostConfig.PidsLimit}}{{.}}{{else}}0{{end}}'
+
+_fence_sh_read_caps() { # _fence_sh_read_caps <answer of FENCE_SH_CAPS_FORMAT>: sets the caller's cpu mem cpuset swap pids
+  local rest="${1#*|}"
+  read -r cpu mem cpuset <<<"${1%%|*}"
+  [[ "$rest" != "$1" ]] || rest="$mem"
+  swap="${rest%%|*}"; pids="${rest#*|}"
+  [[ "$pids" != "$rest" && "$pids" != -1 ]] || pids=0
+}
+
+_fence_sh_caps() { # <container> <cpu> <mem> <cpuset> <swap> <pids>: called only with the common host admission lock held.
+  local want_cpu want_mem live out state cpu="$2" mem="$3" cpuset="${4:-}" swap="${5:-$3}" pids="${6:-0}"
   want_cpu="$(_fence_sh_nanocpus "$FENCE_SH_CPUS")"; want_mem="$(_fence_sh_bytes "$FENCE_SH_MEM")"
-  if [[ "$cpu" != "$want_cpu" || "$mem" != "$want_mem" || "$cpuset" != "$FENCE_SH_CPUSET" || "$swap" != "$want_mem" ]]; then
+  if [[ "$cpu" != "$want_cpu" || "$mem" != "$want_mem" || "$cpuset" != "$FENCE_SH_CPUSET" || "$swap" != "$want_mem" || "$pids" != "$FENCE_SH_PIDS" ]]; then
     # Reservations first, live records after: a run's record is written before its reservation is spent.
     live="$(_fence_sh_reserved "$1")"
     [[ "$live" != 0 ]] || live="$(docker exec "$1" bash -c 'n=0; for f in /var/fence/live/*; do [ -f "$f" ] || continue; p=$(cat "$f" 2>/dev/null) || { [ ! -e "$f" ] && continue; echo "cannot read live record $f" >&2; exit 1; }; if kill -0 "$p" 2>/dev/null; then n=$((n+1)); fi; done; echo "$n"' fence-live-count 2>&1)" || { echo "iso: fence live-run detection failed: $live" >&2; return 1; }
     [[ "$live" =~ ^[0-9]+$ ]] || { echo "iso: fence live-run detection returned invalid count: $live" >&2; return 1; }
     if (( live > 0 )); then
       out="$(awk -v n="$cpu" 'BEGIN {printf "%g", n/1000000000}')"
-      echo "fence: CAPS CONFLICT requested cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM cpuset=$FENCE_SH_CPUSET — running under live cpus=$out mem=$mem cpuset=$cpuset (another run is live)" >&2
+      echo "fence: CAPS CONFLICT requested cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM cpuset=$FENCE_SH_CPUSET pids=$FENCE_SH_PIDS — running under live cpus=$out mem=$mem cpuset=$cpuset pids=$pids (another run is live)" >&2
     elif [[ "$want_cpu" == 0 && "$cpu" != 0 || -z "$FENCE_SH_CPUSET" && -n "$cpuset" ]]; then
       # Docker update ignores zero NanoCPUs and an empty cpuset. Recreate only
       # this idle container; its persistent cache volumes and timing stay intact.
@@ -334,23 +353,26 @@ _fence_sh_caps() { # Called only with the common host admission lock held.
         return 75
       fi
       echo "WARN fence: idle recreation of $1 refused — keeping live caps: $out" >&2
-    elif out="$(docker update --cpus "$FENCE_SH_CPUS" --memory "$FENCE_SH_MEM" --memory-swap "$FENCE_SH_MEM" --cpuset-cpus "$FENCE_SH_CPUSET" "$1" 2>&1)"; then
-      state="$(docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}|{{.HostConfig.MemorySwap}}' "$1" 2>&1)" || { echo "iso: effective caps inspection failed for $1: $state" >&2; return 1; }
-      read -r cpu mem cpuset <<<"${state%%|*}"; swap="${state#*|}"; [[ "$swap" != "$state" ]] || swap="$mem"
-      [[ "$cpu" =~ ^[0-9]+$ && "$mem" =~ ^[1-9][0-9]*$ && "$swap" =~ ^-?[0-9]+$ ]] || { echo "iso: invalid effective caps inspection for $1: $state" >&2; return 1; }
-      if [[ "$cpu" == "$want_cpu" && "$mem" == "$want_mem" && "$cpuset" == "$FENCE_SH_CPUSET" && "$swap" == "$want_mem" ]]; then
-        echo "fence: $1 caps now cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM cpuset=$FENCE_SH_CPUSET" >&2
+    elif out="$(docker update --cpus "$FENCE_SH_CPUS" --memory "$FENCE_SH_MEM" --memory-swap "$FENCE_SH_MEM" --cpuset-cpus "$FENCE_SH_CPUSET" --pids-limit "$(_fence_sh_pids_update)" "$1" 2>&1)"; then
+      state="$(docker inspect -f "$FENCE_SH_CAPS_FORMAT" "$1" 2>&1)" || { echo "iso: effective caps inspection failed for $1: $state" >&2; return 1; }
+      _fence_sh_read_caps "$state"
+      [[ "$cpu" =~ ^[0-9]+$ && "$mem" =~ ^[1-9][0-9]*$ && "$swap" =~ ^-?[0-9]+$ && "$pids" =~ ^[0-9]+$ ]] || { echo "iso: invalid effective caps inspection for $1: $state" >&2; return 1; }
+      if [[ "$cpu" == "$want_cpu" && "$mem" == "$want_mem" && "$cpuset" == "$FENCE_SH_CPUSET" && "$swap" == "$want_mem" && "$pids" == "$FENCE_SH_PIDS" ]]; then
+        echo "fence: $1 caps now cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM cpuset=$FENCE_SH_CPUSET pids=$FENCE_SH_PIDS" >&2
         return 0
       fi
-      echo "WARN fence: $1 update did not apply every requested cap — using inspected live caps cpus=$cpu mem=$mem cpuset=$cpuset swap=$swap" >&2
+      echo "WARN fence: $1 update did not apply every requested cap — using inspected live caps cpus=$cpu mem=$mem cpuset=$cpuset swap=$swap pids=$pids" >&2
     else
       echo "WARN fence: docker update of $1 refused — the run goes on under the running caps: ${out//$'\n'/ }" >&2
     fi
   else return 0
   fi
   FENCE_SH_CPUS="$(awk -v n="$cpu" 'BEGIN {printf "%g", n/1000000000}')"
-  FENCE_SH_MEM="$mem"; FENCE_SH_CPUSET="$cpuset"
+  FENCE_SH_MEM="$mem"; FENCE_SH_CPUSET="$cpuset"; FENCE_SH_PIDS="$pids"
 }
+
+# docker update reads a 0 limit as "unchanged"; -1 lifts it.
+_fence_sh_pids_update() { if [[ "$FENCE_SH_PIDS" == 0 ]]; then echo -1; else echo "$FENCE_SH_PIDS"; fi; }
 
 # A reservation is the file reserved.<container> in the run's host directory, visible to the container at
 # /pfm-fence/.runs/<id>: its daemon counts it as a live run until shared-run.sh, its own live record written,
@@ -538,14 +560,14 @@ _fence_sh_gone() { # the container stopped or vanished: 0 once it is not running
 FENCE_SH_GOFLAGS="-buildvcs=false '-gcflags=github.com/rezzminator/professor/pfm/...=-dwarf=false -l'"
 
 _fence_sh_ensure_locked() {
-  local name state running cpu mem cpuset swap attempt out rc
+  local name state running cpu mem cpuset swap pids attempt out rc
   local -a mounts
   name="$(_fence_sh_name)"
   FENCE_SH_NAME="$name"
-  if state="$(_fence_sh_docker inspect -f '{{.State.Running}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}|{{.HostConfig.MemorySwap}}' "$name" 2>/dev/null)"; then
-    read -r running cpu mem cpuset <<<"${state%%|*}"; swap="${state#*|}"; [[ "$swap" != "$state" ]] || swap="$mem"
+  if state="$(_fence_sh_docker inspect -f "{{.State.Running}} $FENCE_SH_CAPS_FORMAT" "$name" 2>/dev/null)"; then
+    running="${state%% *}"; _fence_sh_read_caps "${state#* }"
     if [[ "$running" == true ]]; then
-      rc=0; _fence_sh_caps "$name" "$cpu" "$mem" "${cpuset:-}" "$swap" || rc=$?
+      rc=0; _fence_sh_caps "$name" "$cpu" "$mem" "${cpuset:-}" "$swap" "$pids" || rc=$?
       [[ "$rc" == 75 ]] || return "$rc"
     fi
   fi
@@ -559,13 +581,13 @@ _fence_sh_ensure_locked() {
     if out="$(docker run -d --rm --init --name "$name" --hostname "pfm-fence-${FENCE_SH_ROOTS:0:6}" \
       --label pfm.fence=1 --label pfm.fence.long-lived=1 --label "pfm.fence.shared=$FENCE_SH_ROOTS" \
       --label "pfm.fence.inputs=$PFM_DEV_INPUTS_KEY" \
-      --cpus "$FENCE_SH_CPUS" --memory "$FENCE_SH_MEM" --memory-swap "$FENCE_SH_MEM" --cpuset-cpus "$FENCE_SH_CPUSET" \
+      --cpus "$FENCE_SH_CPUS" --memory "$FENCE_SH_MEM" --memory-swap "$FENCE_SH_MEM" --cpuset-cpus "$FENCE_SH_CPUSET" --pids-limit "$FENCE_SH_PIDS" \
       --cap-add SYS_ADMIN --cap-add NET_ADMIN --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
       "${mounts[@]}" -w / \
       -e PFM_DEV_FENCE=1 -e "GOFLAGS=$FENCE_SH_GOFLAGS" -e GOCACHE=/cache/go-build -e GOMODCACHE=/cache/gomod \
       -e GOLANGCI_LINT_CACHE=/cache/lint -e "FENCE_CONTAINER_NAME=$name" -e "PFM_FENCE_IDLE_S=$PFM_FENCE_IDLE_S" -e "PFM_FENCE_DAEMON_POLL_S=$PFM_FENCE_DAEMON_POLL_S" \
       "$FENCE_SH_IMAGE" bash -c "$FENCE_SHARED_DAEMON" 2>&1)"; then
-      echo "fence: started $name (cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM image ${PFM_DEV_INPUTS_KEY:0:12})" >&2
+      echo "fence: started $name (cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM pids=$FENCE_SH_PIDS image ${PFM_DEV_INPUTS_KEY:0:12})" >&2
       # Housekeeping leaves the per-call path: detached, once per container start, off the caller's
       # stdin, stdout and stderr, so a caller reading this call's output (test.sh's tee) never waits on it.
       ( _fence_sh_after_start ) </dev/null >/dev/null 2>&1 &
@@ -574,9 +596,9 @@ _fence_sh_ensure_locked() {
     # The name in use: a container another starter made running (use it), or the same name still
     # exiting (`--rm` removes it a moment after exit: wait for it to go).
     case "$out" in *"is already in use"*)
-      if state="$(_fence_sh_docker inspect -f '{{.State.Running}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}|{{.HostConfig.MemorySwap}}' "$name" 2>/dev/null)"; then
-        read -r running cpu mem cpuset <<<"${state%%|*}"; swap="${state#*|}"; [[ "$swap" != "$state" ]] || swap="$mem"
-        if [[ "$running" == true ]]; then _fence_sh_caps "$name" "$cpu" "$mem" "${cpuset:-}" "$swap"; return $?; fi
+      if state="$(_fence_sh_docker inspect -f "{{.State.Running}} $FENCE_SH_CAPS_FORMAT" "$name" 2>/dev/null)"; then
+        running="${state%% *}"; _fence_sh_read_caps "${state#* }"
+        if [[ "$running" == true ]]; then _fence_sh_caps "$name" "$cpu" "$mem" "${cpuset:-}" "$swap" "$pids"; return $?; fi
       fi
       sleep "$PFM_FENCE_START_RETRY_S"; continue ;;
     esac
@@ -629,7 +651,7 @@ _fence_sh_drop_run() { # _fence_sh_drop_run <host run dir>: the run's host direc
 # caller's tree mounted at /worktree. FENCE_SH_ENV (an array the caller fills) adds -e pairs.
 fence_shared_exec() {
   local mode="$1" cmd="$2" id hdir tree es="-" hs="-" terms rc attempt fifo feeder cli
-  local requested_cpu="$FENCE_SH_CPUS" requested_mem="$FENCE_SH_MEM" requested_cpuset="$FENCE_SH_CPUSET"
+  local requested_cpu="$FENCE_SH_CPUS" requested_mem="$FENCE_SH_MEM" requested_cpuset="$FENCE_SH_CPUSET" requested_pids="$FENCE_SH_PIDS"
   local -a envs watch
   tree="$(fence_shared_map "$FENCE_SH_TREE")" || { echo "iso: $FENCE_SH_TREE is not under the mounted roots" >&2; return 1; }
   if [[ -z "${PFM_DEV_ENGINE_SYNC_MISSING:-}" ]]; then
@@ -643,7 +665,7 @@ fence_shared_exec() {
       return 1; }
   fi
   for ((attempt=1; attempt<=PFM_FENCE_EXEC_ATTEMPTS; attempt++)); do
-    FENCE_SH_CPUS="$requested_cpu"; FENCE_SH_MEM="$requested_mem"; FENCE_SH_CPUSET="$requested_cpuset"
+    FENCE_SH_CPUS="$requested_cpu"; FENCE_SH_MEM="$requested_mem"; FENCE_SH_CPUSET="$requested_cpuset"; FENCE_SH_PIDS="$requested_pids"
     id="$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM$RANDOM"
     FENCE_SH_PENDING_ID="$id"
     hdir="$FENCE_SH_HOST/.runs/$id"
@@ -680,13 +702,15 @@ fence_shared_exec() {
     fi
     local knob
     while IFS='|' read -r knob _ _ _; do
-      case "$knob" in PFM_FENCE_CPUS|PFM_FENCE_MEM|PFM_FENCE_CPUSET) continue ;; esac
+      case "$knob" in PFM_FENCE_CPUS|PFM_FENCE_MEM|PFM_FENCE_CPUSET|PFM_FENCE_PIDS) continue ;; esac
       envs+=(-e "$knob=${!knob}")
     done <<<"$FENCE_CONFIG_SCHEMA"
     envs+=(-e "PFM_FENCE_PROFILE=$PFM_FENCE_PROFILE" -e "PFM_FENCE_CPUS=$FENCE_SH_CPUS" -e "PFM_FENCE_MEM=$FENCE_SH_MEM" -e "PFM_FENCE_CPUSET=$FENCE_SH_CPUSET")
     [[ -z "$PFM_FENCE_GOMAXPROCS" ]] || envs+=(-e "GOMAXPROCS=$PFM_FENCE_GOMAXPROCS")
-    echo "fence: profile=$PFM_FENCE_PROFILE cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM cpuset=$FENCE_SH_CPUSET GOMAXPROCS=${PFM_FENCE_GOMAXPROCS:-inherited}" >&2
+    echo "fence: profile=$PFM_FENCE_PROFILE cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM cpuset=$FENCE_SH_CPUSET pids=$FENCE_SH_PIDS GOMAXPROCS=${PFM_FENCE_GOMAXPROCS:-inherited}" >&2
     envs+=(${FENCE_SH_ENV[@]+"${FENCE_SH_ENV[@]}"})
+    # After the caller's pairs: the effective limit beats an exported PFM_FENCE_PIDS among them.
+    envs+=(-e "PFM_FENCE_PIDS=$FENCE_SH_PIDS")
     local -a argv=(bash "$tree/infra/fence/shared-run.sh" run "$id" "$mode" "$tree" "$es" "$FENCE_SH_WT" -- bash -c "$cmd")
     rc=0
     if [[ "$mode" == tty ]]; then

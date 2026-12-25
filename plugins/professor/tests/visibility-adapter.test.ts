@@ -35,7 +35,7 @@ const DEFERRED = ['The following deferred tools are now available via ToolSearch
 const TOOLS = ['Bash', 'Read', 'WebFetch', 'mcp__harvester__search_web', 'mcp__harvester__read', 'mcp__chat__ls', 'mcp__chat__call', 'mcp__docs__read', 'mcp__my__srv__read'];
 const RAN = { result: 'ran', text: 'ran' };
 
-type Options = { latency?: number; failReads?: string[]; env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; store?: Map<string, unknown>; busy?: boolean; build?: string | null; box?: string; failFill?: boolean; unfilled?: boolean; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
+type Options = { latency?: number; failReads?: string[]; env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; store?: Map<string, unknown>; busy?: boolean; build?: string | null; box?: string; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
 
 function engine(files: Record<string, string>, options: Options = {}) {
   const hooks = new Map<string, Hook>();
@@ -49,7 +49,9 @@ function engine(files: Record<string, string>, options: Options = {}) {
   const reads: string[] = [];
   const registered: unknown[] = [];
   const commands: unknown[] = [];
-  const fills: unknown[] = [];
+  // Every read and fill of the prompt box, and every redraw asked.
+  const box: string[] = [];
+  const redraws: string[] = [];
   const stored = options.store ?? new Map<string, unknown>();
   const sleeps: Array<{ ms: number; resolve: () => void; reject: (error: Error) => void }> = [];
   let asleep = () => {};
@@ -71,7 +73,7 @@ function engine(files: Record<string, string>, options: Options = {}) {
     env: { get: async (name: string) => { if (options.failEnv || name === options.failEnvName) throw new Error('env unreadable'); return (options.env ?? { HOME })[name]; } },
     session: { root: async () => { if (options.holdRoot) await options.holdRoot; if (options.failRoot) throw new Error('policy root unreadable'); return options.root ?? ROOT; }, version: async () => { if (options.build === null) throw new Error('session.version is not a function'); return { base: options.build ?? '2.1.340', version: `${options.build ?? '2.1.340'}-dev` }; }, id: async () => { if (options.failSessionId) throw new Error('session id unreadable'); return '5f0c2a'; }, info: async () => ({ state: { status: options.busy ? 'busy' : 'idle' } }) },
     store: { get: async (key: string) => stored.get(key), set: async (key: string, value: unknown) => { stored.set(key, value); return { isSet: true, version: 1 }; }, keys: async () => [...stored.keys()], delete: async (key: string) => { stored.delete(key); } },
-    prompt: { read: async () => ({ text: options.box ?? '', cursor: 0 }), fill: async (input: unknown) => { fills.push(input); if (options.failFill) throw new Error('fill refused'); return { isFilled: !options.unfilled }; } },
+    prompt: { read: async () => { box.push('read'); return { text: options.box ?? '', cursor: 0 }; }, fill: async () => { box.push('fill'); return { isFilled: true }; } },
     clock: { now: async () => { if (options.failClock) throw new Error('clock unreadable'); return 1791991231123; }, after: (_ms: number, fn: () => void) => { timers.push(fn); return { cancel: () => {} }; }, sleep: (ms: number) => new Promise<void>((resolve, reject) => { sleeps.push({ ms, resolve, reject }); asleep(); }) },
     // `mv` is the operating system's step: the stand-in file system takes it.
     process: { run: async (argv: readonly string[], init?: { timeoutMs?: number }) => {
@@ -110,7 +112,11 @@ function engine(files: Record<string, string>, options: Options = {}) {
     // The menu's /chats command registers; the rows here are tool visibility's.
     command: { register: async () => {}, run: async (input: unknown) => { commands.push(input); if (options.failCommand) throw new Error(typeof options.failCommand === 'string' ? options.failCommand : 'command.run: unknown command'); return { text: 'Reloaded: 3 plugins' }; } },
     // Claude Code puts the plugin's name before each line.
-    ui: { log: (line: string, opts?: { to?: string }) => (opts?.to === 'debug' ? debugs : logs).push(`professor: ${line}`) },
+    ui: {
+      log: (line: string, opts?: { to?: string }) => (opts?.to === 'debug' ? debugs : logs).push(`professor: ${line}`),
+      invalidate: (event: string) => { redraws.push(event); },
+      resolve: () => ({ Text: (props: unknown) => ({ Text: props }) }),
+    },
   };
   // The whole plugin registers, as Claude Code loads it: an event's hooks run in registration order, each one's next the
   // one after it, a hook whose matcher the event misses passed over; an event's first catch is tool visibility's.
@@ -132,9 +138,10 @@ function engine(files: Record<string, string>, options: Options = {}) {
     reads: () => [...reads],
     registered: () => [...registered],
     commands: () => [...commands],
-    fills: () => [...fills],
+    box: () => [...box],
+    redraws: () => [...redraws],
     // The engine fires these on a typed prompt and at a turn's end.
-    activity: (event: 'prompt.submit' | 'turn.complete') => call(event, {}, async () => ({})),
+    activity: (event: 'prompt.submit' | 'turn.complete', next: Hook = async () => ({})) => call(event, {}, next),
     sleeping: () => sleeps.map((sleep) => sleep.ms),
     // One period of the reload watch: ends its wait, and returns once it waits again.
     tick: async () => {
@@ -169,9 +176,9 @@ function engine(files: Record<string, string>, options: Options = {}) {
       call('tool.call', { tool, tool_use_id: 't1', ...input, agentId }, Object.assign(async () => RAN, { signal })),
     startSession: () => call('session.start', {}, async () => ({})),
     // The band above the prompt, asked of the plugin with the view on screen; resolves to what the hook answered and what its next got.
-    band: async (view?: unknown) => {
+    band: async (view?: unknown, hasSurvey = false) => {
       let passed: unknown;
-      const e = Object.freeze({ component: 'AbovePrompt', plugin: 'professor', props: Object.freeze(view === undefined ? {} : { view }) });
+      const e = Object.freeze({ component: 'AbovePrompt', plugin: 'professor', props: Object.freeze({ hasSurvey, ...(view === undefined ? {} : { view }) }) });
       const answer = await call('ui.render', e, async (next: unknown) => { passed = next; return 'engine row'; });
       return { answer, passed: passed === e };
     },
@@ -1328,7 +1335,7 @@ suite('reload', () => {
   const T0 = 1800000000000;
   const TOOL = 'mcp__professor__reload_plugins';
   const SIGNAL = `${HOME}/.local/state/professor/reload.json`;
-  const SENT = 'Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about 5 seconds, a working chat when its turn ends, this chat when this turn ends; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more gets /reload-plugins typed into its prompt box when the box is empty, and nothing when it holds text.';
+  const SENT = 'Reload signal sent: every open chat running this plugin reloads its plugins, an idle chat within about 5 seconds, a working chat when its turn ends, this chat when this turn ends; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more says so above its prompt box and reloads when the turn of its next message ends.';
   const RELOAD = { command: 'reload-plugins' };
 
   beforeEach(() => {
@@ -1346,7 +1353,7 @@ suite('reload', () => {
     expect(run.registered()[0]).toEqual({
       name: 'reload_plugins',
       description:
-        'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more is not reloaded, `/reload-plugins` is typed into its prompt box when the box is empty, and nothing when it holds text; a chat whose Claude Code build is older than a plugin\'s stated minimum is not reloaded and says so on screen. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
+        'Reloads plugins in open chats — after a plugin\'s files changed: `all` (the default) signals every open chat on this machine that runs this plugin, this one included; `self` reloads this chat only. An idle chat reloads within seconds, a working chat when its turn ends, never mid-turn; a chat scrolled back from the bottom of its transcript, or showing an agent\'s, reloads once it is back at the bottom; a chat inactive for 5 hours or more keeps its loaded plugins, says so above its prompt box, and reloads when the turn of its next message ends; a chat whose Claude Code build is older than a plugin\'s stated minimum is not reloaded and says so on screen. Example: {"scope": "all"}. Returns one line saying who reloads; a failure starts `Nothing reloaded:` and names why. A chat that has not loaded this plugin is not reached.',
       inputSchema: { type: 'object', properties: { scope: { type: 'string', enum: ['all', 'self'], description: 'Who reloads: `all` when left out.' } } },
     });
     expect(run.registered()).toHaveLength(2);
@@ -1606,15 +1613,20 @@ suite('reload', () => {
 
   suite('a chat idle for 5 hours', () => {
     const HOUR = 3600 * 1000;
-    const FILL = [{ text: '/reload-plugins', mode: 'replace' }];
+    const LINE = 'new plugin files are ready: this chat reloads them after its next message, or type /reload-plugins now';
+    const HELD = { answer: { Text: { children: LINE } }, passed: false };
+    const BARE = { answer: 'engine row', passed: true };
+    const HELD_ROW = ['reload-held', 'professor: this chat is idle, so the reload signal waits for its next message'];
     const events = async (dir: string, level: 'debug' | 'info') => (await logRows(join(dir, 'professor'), level)).map((row) => [row.event, row.msg]);
 
     // The chat loads at T0, may submit at `submitAt`, and meets a signal sent at `now`.
     const meet = async (opts: Options & { submitAt?: number; now: number; ticks?: number; view?: unknown; seed?: Record<string, string> }) => {
       const dir = await logTemp();
-      const { submitAt, now, ticks = 2, view, seed = {}, ...engineOptions } = opts;
+      const { submitAt, now, ticks = 2, view, seed = {}, ...rest } = opts;
       const files: Record<string, string> = { ...seed };
-      const run = engine(files, { env: { HOME, PLUGIN_LOG_DIR: dir }, runProcess: realProcess, ...engineOptions });
+      // The engine reads this object at each call, so a test turns the chat busy by writing to it.
+      const options: Options = { env: { HOME, PLUGIN_LOG_DIR: dir }, runProcess: realProcess, ...rest };
+      const run = engine(files, options);
       await run.startSession();
       if (view !== undefined) await run.band(view);
       if (submitAt !== undefined) {
@@ -1624,59 +1636,130 @@ suite('reload', () => {
       vi.setSystemTime(now);
       files[SIGNAL] = `{"at":${now}}\n`;
       for (let i = 0; i < ticks; i += 1) await run.tick();
-      await run.endSession();
-      return { run, dir };
+      return { run, dir, files, options };
+    };
+    // The next message: its prompt submitted, its turn running.
+    const submit = async ({ run, options }: Awaited<ReturnType<typeof meet>>) => {
+      options.busy = true;
+      await run.activity('prompt.submit');
     };
 
     it.each([
-      ['5 h minus 1 s after a prompt', T0 + 1000, T0 + 1000 + 5 * HOUR - 1000, [RELOAD], []],
-      ['exactly 5 h after a prompt', T0 + 1000, T0 + 1000 + 5 * HOUR, [], FILL],
-      ['5 h plus 1 s after a prompt', T0 + 1000, T0 + 1000 + 5 * HOUR + 1000, [], FILL],
-      ['5 h after the load, no activity recorded', undefined, T0 + 5 * HOUR, [], FILL],
-      ['5 h minus 1 s after the load, no activity recorded', undefined, T0 + 5 * HOUR - 1000, [RELOAD], []],
-    ])('%s: reloads %j, fills %j', async (_name, submitAt, now, commands, fills) => {
+      ['5 h minus 1 s after a prompt', T0 + 1000, T0 + 1000 + 5 * HOUR - 1000, [RELOAD], BARE],
+      ['exactly 5 h after a prompt', T0 + 1000, T0 + 1000 + 5 * HOUR, [], HELD],
+      ['5 h plus 1 s after a prompt', T0 + 1000, T0 + 1000 + 5 * HOUR + 1000, [], HELD],
+      ['5 h after the load, no activity recorded', undefined, T0 + 5 * HOUR, [], HELD],
+      ['5 h minus 1 s after the load, no activity recorded', undefined, T0 + 5 * HOUR - 1000, [RELOAD], BARE],
+    ])('%s: reloads %j, draws %j', async (_name, submitAt, now, commands, band) => {
       const { run } = await meet({ submitAt, now });
-      expect([run.commands(), run.fills()]).toEqual([commands, fills]);
+      expect([run.commands(), await run.band(), run.box()]).toEqual([commands, band, []]);
     });
 
-    it('types into the empty box of a chat scrolled back, as at the foot', async () => {
-      const { run } = await meet({ now: T0 + 6 * HOUR, view: { isScrolledBack: true } });
-      expect([run.commands(), run.fills()]).toEqual([[], FILL]);
+    it.each([[''], [' '], ['draft']])('never reads or fills a prompt box holding %j, through many looks: one redraw, one debug row, nothing on screen', async (box) => {
+      const { run, dir } = await meet({ now: T0 + 6 * HOUR, ticks: 6, box });
+      await run.endSession();
+      expect([run.box(), run.commands(), run.redraws(), await events(dir, 'debug'), await events(dir, 'info'), run.logs]).toEqual([[], [], ['ui.render'], [HELD_ROW], [], []]);
+    });
+
+    it.each([
+      ['the main view', undefined, false, HELD],
+      ['the main view scrolled back', { isScrolledBack: true }, false, HELD],
+      ['an agent view', { agentId: 'a1' }, false, BARE],
+      ['a survey holding the band', undefined, true, BARE],
+    ])('the held line on %s', async (_name, view, hasSurvey, band) => {
+      const { run } = await meet({ now: T0 + 6 * HOUR });
+      expect(await run.band(view, hasSurvey)).toEqual(band);
+    });
+
+    it('reloads once, after the next message is submitted, and takes the line away', async () => {
+      const chat = await meet({ now: T0 + 6 * HOUR });
+      await submit(chat);
+      expect(await chat.run.band()).toEqual(HELD);
+      await chat.run.tick();
+      await chat.run.activity('turn.complete');
+      chat.options.busy = false;
+      await chat.run.tick();
+      await chat.run.tick();
+      expect([chat.run.commands(), await chat.run.band(), chat.run.redraws(), chat.run.box()]).toEqual([[RELOAD], BARE, ['ui.render', 'ui.render'], []]);
+    });
+
+    it.each([
+      ['starts its turn', true],
+      ['is dropped', false],
+    ])('runs no reload while the next message is still on its way in, then one once it %s', async (_name, starts) => {
+      const chat = await meet({ now: T0 + 6 * HOUR });
+      let entered = () => {};
+      let failed = (_error: Error) => {};
+      const submitted = chat.run.activity('prompt.submit', () => new Promise<object>((resolve, reject) => { entered = () => resolve({}); failed = reject; }));
+      await chat.run.tick();
+      await chat.run.tick();
+      expect([chat.run.commands(), await chat.run.band()]).toEqual([[], HELD]);
+      if (starts) {
+        chat.options.busy = true;
+        entered();
+        await submitted;
+      } else {
+        failed(new Error('the prompt was not entered'));
+        await expect(submitted).rejects.toThrow('the prompt was not entered');
+      }
+      await chat.run.tick();
+      await chat.run.tick();
+      expect([chat.run.commands(), await chat.run.band()]).toEqual([[RELOAD], BARE]);
+    });
+
+    it('takes the line away at a reload the person typed, and reloads nothing more', async () => {
+      const { run } = await meet({ now: T0 + 6 * HOUR });
+      await run.command('reload-plugins');
+      expect([await run.band(), run.redraws()]).toEqual([BARE, ['ui.render', 'ui.render']]);
+      await run.tick();
+      expect(run.commands()).toEqual([]);
+    });
+
+    it('gives one reload for two signals met while idle, one debug row each, one redraw', async () => {
+      const chat = await meet({ now: T0 + 6 * HOUR });
+      vi.setSystemTime(T0 + 7 * HOUR);
+      chat.files[SIGNAL] = `{"at":${T0 + 7 * HOUR}}\n`;
+      await chat.run.tick();
+      await chat.run.tick();
+      expect([chat.run.commands(), chat.run.redraws()]).toEqual([[], ['ui.render']]);
+      await submit(chat);
+      await chat.run.tick();
+      await chat.run.tick();
+      await chat.run.endSession();
+      expect([chat.run.commands(), await events(chat.dir, 'debug')]).toEqual([[RELOAD], [HELD_ROW, HELD_ROW]]);
+    });
+
+    it('keeps the hold of a chat scrolled back after the next message, the line with it', async () => {
+      const chat = await meet({ now: T0 + 6 * HOUR, view: { isScrolledBack: true } });
+      await submit(chat);
+      await chat.run.tick();
+      expect([chat.run.commands(), await chat.run.band({ isScrolledBack: true })]).toEqual([[], HELD]);
+      await chat.run.band({ isScrolledBack: false });
+      await chat.run.tick();
+      expect([chat.run.commands(), await chat.run.band()]).toEqual([[RELOAD], BARE]);
+    });
+
+    it('keeps the line while a stopped session refuses the reload', async () => {
+      const chat = await meet({ now: T0 + 6 * HOUR });
+      chat.options.failCommand = 'professor: $.command.run: the session was stopped and nobody has sent input since';
+      await submit(chat);
+      await chat.run.tick();
+      expect(await chat.run.band()).toEqual(HELD);
+      chat.options.failCommand = false;
+      await chat.run.tick();
+      expect([chat.run.commands(), await chat.run.band()]).toEqual([[RELOAD, RELOAD], BARE]);
     });
 
     it('counts a turn end as activity', async () => {
-      const dir = await logTemp();
       const files: Record<string, string> = {};
-      const run = engine(files, { env: { HOME, PLUGIN_LOG_DIR: dir }, runProcess: realProcess });
+      const run = engine(files);
       await run.startSession();
       vi.setSystemTime(T0 + 6 * HOUR);
       await run.activity('turn.complete');
       vi.setSystemTime(T0 + 6 * HOUR + 5 * HOUR - 1000);
       files[SIGNAL] = `{"at":${T0 + 11 * HOUR - 1000}}\n`;
       await run.tick();
-      expect([run.commands(), run.fills()]).toEqual([[RELOAD], []]);
-    });
-
-    it.each([[' '], ['draft'], ['/']])('leaves a prompt box holding %j alone: nothing typed, nothing reloaded', async (box) => {
-      const { run, dir } = await meet({ now: T0 + 6 * HOUR, box });
-      expect([run.commands(), run.fills(), await events(dir, 'debug'), await events(dir, 'info')]).toEqual([[], [], [], []]);
-    });
-
-    it('types into the empty box once, never again for the same signal, and logs it', async () => {
-      const { run, dir } = await meet({ now: T0 + 6 * HOUR, ticks: 3 });
-      expect([run.commands(), run.fills(), await events(dir, 'info')]).toEqual([
-        [],
-        FILL,
-        [['reload-typed', 'professor: this chat was idle, so /reload-plugins was typed into its prompt box']],
-      ]);
-    });
-
-    it.each([
-      [{ failFill: true }, ['reload-fill-failed', 'professor: /reload-plugins was not typed into the prompt box: fill refused']],
-      [{ unfilled: true }, ['reload-fill-refused', 'professor: /reload-plugins was not typed into the prompt box: the box took no text']],
-    ])('a fill that fails (%j) is one debug row and no retry', async (failure, row) => {
-      const { run, dir } = await meet({ now: T0 + 6 * HOUR, ticks: 3, ...failure });
-      expect([run.commands(), run.fills(), await events(dir, 'debug'), run.logs]).toEqual([[], FILL, [row], []]);
+      expect([run.commands(), await run.band()]).toEqual([[RELOAD], BARE]);
     });
 
     suite('a build older than a plugin minimum', () => {
@@ -1693,11 +1776,12 @@ suite('reload', () => {
 
       it.each([
         ['busy chat (command path)', { busy: true }, { busy: true }],
-        ['idle chat (box path)', { now: T0 + 6 * HOUR }, { now: T0 + 6 * HOUR }],
-      ])('reloads nothing and types nothing on a %s, writes one warning row and one screen line, and asks again never', async (_name, _a, extra) => {
+        ['idle chat (hold path)', { now: T0 + 6 * HOUR }, { now: T0 + 6 * HOUR }],
+      ])('reloads nothing and draws nothing on a %s, writes one warning row and one screen line, and asks again never', async (_name, _a, extra) => {
         const dir = await logTemp();
         const { run } = await meet({ now: T0 + 1000, ticks: 3, ...extra, env: env(dir), build: '2.1.334', seed: seed('>=2.1.335'), runProcess: realProcess });
-        expect([run.commands(), run.fills(), run.logs]).toEqual([[], [], [LINE]]);
+        await run.endSession();
+        expect([run.commands(), run.redraws(), run.logs]).toEqual([[], [], [LINE]]);
         expect((await logRows(join(dir, 'professor'), 'warnings')).map((row) => [row.event, row.detail])).toEqual([
           ['reload-outgrown', { build: '2.1.334', plugins: [{ plugin: 'professor', version: '0.2.2', range: '>=2.1.335' }] }],
         ]);
@@ -1706,7 +1790,8 @@ suite('reload', () => {
       it('checks nothing while the reload is held off the transcript foot', async () => {
         const dir = await logTemp();
         const { run } = await meet({ now: T0 + 1000, busy: true, view: { isScrolledBack: true }, env: env(dir), build: '2.1.334', seed: seed('>=2.1.335'), runProcess: realProcess });
-        expect([run.commands(), run.fills(), run.logs, await logRows(join(dir, 'professor'), 'warnings')]).toEqual([[], [], [], []]);
+        await run.endSession();
+        expect([run.commands(), run.logs, await logRows(join(dir, 'professor'), 'warnings')]).toEqual([[], [], []]);
       });
 
       it.each([
@@ -1718,19 +1803,21 @@ suite('reload', () => {
       ])('reloads as before on %s', async (_name, build, range) => {
         const dir = await logTemp();
         const { run } = await meet({ now: T0 + 1000, env: env(dir), build, seed: seed(range), runProcess: realProcess });
-        expect([run.commands(), run.fills(), run.logs, await logRows(join(dir, 'professor'), 'warnings')]).toEqual([[RELOAD], [], [], []]);
+        await run.endSession();
+        expect([run.commands(), run.logs, await logRows(join(dir, 'professor'), 'warnings')]).toEqual([[RELOAD], [], []]);
       });
 
       it('reloads as before, with one debug row, when the build cannot be read', async () => {
         const dir = await logTemp();
         const { run } = await meet({ now: T0 + 1000, env: env(dir), build: null, seed: seed('>=2.1.335'), runProcess: realProcess });
+        await run.endSession();
         expect([run.commands(), run.logs, (await logRows(join(dir, 'professor'), 'debug')).map((row) => row.event)]).toEqual([[RELOAD], [], ['reload-build-unread']]);
       });
     });
 
     it('reloads a chat that is working, however long since its last activity', async () => {
       const { run } = await meet({ now: T0 + 6 * HOUR, busy: true });
-      expect([run.commands(), run.fills()]).toEqual([[RELOAD], []]);
+      expect([run.commands(), run.box()]).toEqual([[RELOAD], []]);
     });
 
     it('keeps the last activity in the store, and a reloaded plugin copy restores it', async () => {
@@ -1746,14 +1833,14 @@ suite('reload', () => {
       await restored.startSession();
       vi.setSystemTime(now);
       await restored.tick();
-      expect([restored.commands(), restored.fills()]).toEqual([[], FILL]);
+      expect([restored.commands(), await restored.band()]).toEqual([[], HELD]);
       store.set('reloadActivity:5f0c2a', now - 1000);
       vi.setSystemTime(T0 + 7000);
       const recent = engine(files, { store });
       await recent.startSession();
       vi.setSystemTime(now);
       await recent.tick();
-      expect([recent.commands(), recent.fills()]).toEqual([[RELOAD], []]);
+      expect([recent.commands(), await recent.band()]).toEqual([[RELOAD], BARE]);
     });
 
     suite('the first-seen record', () => {
@@ -1775,7 +1862,7 @@ suite('reload', () => {
         expect([...store]).toEqual([[KEY, T0]]);
       });
 
-      it('types the command at a signal 5 h after the first load, however often the plugin reloaded between', async () => {
+      it('holds a signal 5 h after the first load, however often the plugin reloaded between', async () => {
         const store = new Map<string, unknown>();
         await load(store, T0);
         await load(store, T0 + HOUR);
@@ -1784,7 +1871,7 @@ suite('reload', () => {
         const late = await load(store, now - 1000, { [SIGNAL]: `{"at":${now}}\n` });
         vi.setSystemTime(now);
         await late.tick();
-        expect([late.commands(), late.fills()]).toEqual([[], FILL]);
+        expect([late.commands(), await late.band()]).toEqual([[], HELD]);
       });
 
       it('reloads at a signal 5 h after the first load once a prompt at T0 + 2 h moved the record', async () => {
@@ -1797,7 +1884,7 @@ suite('reload', () => {
         const later = await load(store, now - 1000, { [SIGNAL]: `{"at":${now}}\n` });
         vi.setSystemTime(now);
         await later.tick();
-        expect([later.commands(), later.fills()]).toEqual([[RELOAD], []]);
+        expect([later.commands(), await later.band()]).toEqual([[RELOAD], BARE]);
       });
 
       it('drops other chats\' records 30 days old or older, never one a step younger and never its own', async () => {

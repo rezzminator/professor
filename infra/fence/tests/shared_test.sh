@@ -2,7 +2,8 @@
 # infra/fence/shared.sh, the shared fence container's host side, against a docker stub: the knob
 # validation and paths fence_shared_init derives, fence_shared_map's three answers, fence_shared_ensure
 # (a running container with this call's caps is entered as it is; other caps are applied with docker
-# update, a refused update is a WARN and the run goes on; no container starts one with the caps, the
+# update, a changed or missing process limit included, a refused update is a WARN and the run goes on; no
+# container starts one with the caps, the
 # labels and the mounts; the lock is released on every path; a dead holder's lock is broken; a name
 # still in use is retried; a start that fails is a named iso line; the container runs its key's own
 # image tag, made from an image whose label was read, rebuilt when another checkout moved the plain
@@ -63,7 +64,7 @@ stub_docker() { # STUB_INSPECT: the inspect answer (empty = no container); STUB_
       if [[ "${STUB_UPDATE_NOOP:-0}" != 1 ]]; then
         local cpu mem cpuset
         cpu="$(_fence_sh_nanocpus "$3")"; mem="$(_fence_sh_bytes "$5")"; cpuset="$9"
-        printf 'true %s %s %s|%s\n' "$cpu" "$mem" "$cpuset" "$mem" > "$T/inspect.after"
+        printf 'true %s %s %s|%s|%s\n' "$cpu" "$mem" "$cpuset" "$mem" "${11}" > "$T/inspect.after"
       fi ;;
     rm) touch "$T/gone" ;;
     run) if [ -e "$T/run.inuse" ]; then rm -f "$T/run.inuse"; [ -z "${STUB_INUSE_INSPECT:-}" ] || echo "$STUB_INUSE_INSPECT" >"$T/inspect.after"; echo 'Conflict. The container name is already in use'; return 125; fi
@@ -86,7 +87,7 @@ eval "real_after_start() $(declare -f _fence_sh_after_start | tail -n +2)"
 _fence_sh_after_start() { echo after_start >>"$REC"; [ -z "${STUB_AFTER_HOLD:-}" ] || { read -r _ <"$STUB_AFTER_HOLD"; echo 'after_start done' >>"$REC"; }; }
 PFM_DEV_GIT_COMMON="$MAIN/.git"
 init() { # init [tree]: a fresh fence_shared_init from MAIN (or the given tree)
-  local PFM_FENCE_CPUS="${PFM_FENCE_CPUS-6}" PFM_FENCE_MEM="${PFM_FENCE_MEM-5g}"
+  local PFM_FENCE_CPUS="${PFM_FENCE_CPUS-6}" PFM_FENCE_MEM="${PFM_FENCE_MEM-5g}" PFM_FENCE_PIDS="${PFM_FENCE_PIDS-4096}"
   REPO_ROOT="${1:-$MAIN}"; fence_shared_init
 }
 reset() { : >"$REC"; unset STUB_INSPECT STUB_RUN_RC STUB_UPDATE_RC STUB_UPDATE_NOOP STUB_PS STUB_KTAG_LABEL STUB_IMG STUB_IMG_AFTER_BUILD STUB_BUILD_RC STUB_KTAGS STUB_INUSE_INSPECT STUB_AFTER_HOLD; FENCE_IMAGE_BUILD=(); rm -f "$T/exec.rcs" "$T/run.inuse" "$T/gone" "$T/inspect.after"; }
@@ -95,7 +96,7 @@ lacks() { if grep -qF -- "$2" "$REC"; then bad "$1" "a docker call with: $2" "$(
 PFM_DEV_INPUTS_KEY=abcdef0123456789abcdef; FENCE_IMAGE_BUILD=(); FENCE_SH_COMPOSE="$T/docker-compose.yml"
 
 # --- init: knobs and paths ---------------------------------------------------------------------------------
-for bad in 'PFM_FENCE_CPUS=two' 'PFM_FENCE_MEM=5 GB' 'PFM_FENCE_TEST_P=0'; do
+for bad in 'PFM_FENCE_CPUS=two' 'PFM_FENCE_MEM=5 GB' 'PFM_FENCE_PIDS=many' 'PFM_FENCE_TEST_P=0'; do
   out="$(env PFM_FENCE_PROFILE=desktop "$bad" bash -c '. "$1"; REPO_ROOT="$2" PFM_DEV_GIT_COMMON="$2/.git" fence_shared_init' _ "$SUT" "$MAIN" 2>&1)"; rc=$?
   if [ "$rc" != 0 ] && grep -q "^iso: ${bad%%=*} must be" <<<"$out"; then ok "$bad is refused, named"; else bad "$bad refusal" "rc=$rc" "$out"; fi
 done
@@ -106,6 +107,11 @@ else bad "init paths" "$FENCE_SH_HOST $FENCE_SH_LOCK $FENCE_SH_WT"; fi
 if [ "$FENCE_SH_CPUS $FENCE_SH_MEM" = '6 5g' ]; then ok "the caps default to 6 CPUs and 5g"; else bad "default caps" "$FENCE_SH_CPUS $FENCE_SH_MEM"; fi
 PFM_FENCE_CPUS=3.5 PFM_FENCE_MEM=6144m init
 if [ "$FENCE_SH_CPUS $FENCE_SH_MEM" = '3.5 6144m' ]; then ok "PFM_FENCE_CPUS and PFM_FENCE_MEM set the caps per call"; else bad "knob caps" "$FENCE_SH_CPUS $FENCE_SH_MEM"; fi
+out="$(unset PFM_FENCE_PIDS; PFM_FENCE_PROFILE=desktop fence_config_init && echo "$PFM_FENCE_PIDS")"
+if [ "$out" = 4096 ]; then ok "the desktop process limit defaults to 4096"; else bad "default pids" "$out"; fi
+PFM_FENCE_PIDS=5000 init
+if [ "${FENCE_SH_PIDS:-}" = 5000 ]; then ok "PFM_FENCE_PIDS sets the process limit per call"; else bad "knob pids" "${FENCE_SH_PIDS:-unset}"; fi
+unset PFM_FENCE_PIDS
 unset PFM_FENCE_CPUS PFM_FENCE_MEM
 init "$MAIN/.worktrees/wt1"
 n1="$(_fence_sh_name)"
@@ -124,23 +130,45 @@ else bad "map ext" "$(fence_shared_map "$T/ext") $(_fence_sh_name)"; fi
 
 # --- ensure ------------------------------------------------------------------------------------------------
 init; reset
-STUB_INSPECT='true 6000000000 5368709120'
+STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
 fence_shared_ensure; rc=$?
 if [ "$rc" = 0 ]; then ok "a running container with this call's caps is entered"; else bad "ensure running" "rc=$rc"; fi
 lacks "a running container with equal caps is neither updated nor started" 'docker update'
 lacks "a running container is never started again" 'docker run'
-reset; STUB_INSPECT='true 6000000000 5368709120'
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
 PFM_FENCE_CPUS=4 PFM_FENCE_MEM=8g init
 out="$(fence_shared_ensure 2>&1)"; rc=$?
-has "other caps are applied to the running container with docker update" "docker update --cpus 4 --memory 8g --memory-swap 8g --cpuset-cpus '' $FENCE_SH_NAME"
+has "other caps are applied to the running container with docker update" "docker update --cpus 4 --memory 8g --memory-swap 8g --cpuset-cpus '' --pids-limit 4096 $FENCE_SH_NAME"
 if [ "$rc" = 0 ] && grep -qF "fence: $FENCE_SH_NAME caps now cpus=4 mem=8g" <<<"$out"; then ok "a cap update is named"; else bad "cap update line" "$out"; fi
-reset; STUB_INSPECT='true 6000000000 5368709120'; STUB_UPDATE_RC=1
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; STUB_UPDATE_RC=1
 out="$(fence_shared_ensure 2>&1)"; rc=$?
 if [ "$rc" = 0 ] && grep -q '^WARN fence: docker update of .* refused — the run goes on under the running caps' <<<"$out"; then ok "a refused cap update is a WARN and the run goes on"; else bad "refused update" "rc=$rc" "$out"; fi
+unset PFM_FENCE_CPUS PFM_FENCE_MEM
+# only the process limit differs: a different one, none at all (0, or an inspect with no field) and -1
+for old in '|5368709120|134610' '|5368709120|0' '' '|5368709120|-1'; do
+  reset; STUB_INSPECT="true 6000000000 5368709120$old"
+  init
+  out="$(fence_shared_ensure 2>&1)"; rc=$?
+  if [ "$rc" = 0 ] && grep -q "^docker update .* --pids-limit 4096 $FENCE_SH_NAME\$" "$REC" && ! grep -q '^docker run' "$REC" && grep -qF "cpuset= pids=4096" <<<"$out"; then
+    ok "a running container with limit '$old' takes this call's process limit by update"
+  else bad "pids update from '$old'" "rc=$rc $out" "$(cat "$REC")"; fi
+done
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
+PFM_FENCE_PIDS=0 init
+fence_shared_ensure >/dev/null 2>&1
+has "a limit of 0 lifts an idle container's process limit" '--pids-limit -1'
+unset PFM_FENCE_PIDS
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|0'; STUB_LIVE_COUNT=1
+init
+out="$( { fence_shared_ensure && printf 'effective=%s\n' "$FENCE_SH_PIDS"; } 2>&1)"; rc=$?
+lacks "a live run keeps an unlimited container unlimited" 'docker update'
+if [[ $rc == 0 && "$out" == *'CAPS CONFLICT requested cpus=6 mem=5g cpuset= pids=4096 — running under live cpus=6 mem=5368709120 cpuset= pids=0 (another run is live)'*'effective=0'* ]]; then ok "a process limit alone conflicts with a live run, loud, the effective one forwarded"; else bad "pids conflict" "rc=$rc $out"; fi
+unset STUB_LIVE_COUNT
 reset
 PFM_FENCE_CPUS=2 PFM_FENCE_MEM=3g init
 out="$(fence_shared_ensure 2>&1)"; rc=$?
 has "no container: one is started with the call's CPU cap" '--cpus 2 --memory 3g --memory-swap 3g'
+has "no container: one is started with the call's process limit" "--cpuset-cpus '' --pids-limit 4096"
 has "the container carries the long-lived and shared labels" "--label pfm.fence.long-lived=1 --label pfm.fence.shared=$FENCE_SH_ROOTS"
 has "the main checkout is mounted read-only at /repo" "-v $MAIN:/repo:ro"
 has "the host directory is mounted at /pfm-fence" "-v /tmp/$PROJ/fence/shared:/pfm-fence"
@@ -169,7 +197,7 @@ else bad "failed start" "rc=$rc" "$out"; fi
 reset; : >"$T/run.inuse"
 fence_shared_ensure >/dev/null 2>&1; rc=$?
 if [ "$rc" = 0 ] && [ "$(grep -c '^docker run' "$REC")" = 2 ]; then ok "a name still in use is retried"; else bad "in-use retry" "rc=$rc" "$(cat "$REC")"; fi
-reset; : >"$T/run.inuse"; STUB_INUSE_INSPECT='true 6000000000 5368709120'
+reset; : >"$T/run.inuse"; STUB_INUSE_INSPECT='true 6000000000 5368709120|5368709120|4096'
 fence_shared_ensure >/dev/null 2>&1; rc=$?
 if [ "$rc" = 0 ] && [ "$(grep -c '^docker run' "$REC")" = 1 ] && [ ! -e "$FENCE_SH_LOCK" ]; then ok "a name in use by a running container is entered, never started again"
 else bad "in-use running" "rc=$rc" "$(cat "$REC")"; fi
@@ -232,7 +260,7 @@ kill "$live" 2>/dev/null; wait "$live" 2>/dev/null; rm -rf "$alive"
 # --- exec ----------------------------------------------------------------------------------------------------
 unset PFM_FENCE_CPUS PFM_FENCE_MEM
 init "$MAIN/.worktrees/wt1"; reset; rm -f "$T/held.rec"
-STUB_INSPECT='true 6000000000 5368709120'
+STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
 PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec private 'echo hi'; rc=$?
 if [ "$rc" = 0 ]; then ok "exec returns the run's code"; else bad "exec rc" "rc=$rc" "$(cat "$REC")"; fi
 has "exec runs shared-run.sh from the caller's tree in the container" "/repo/.worktrees/wt1/infra/fence/shared-run.sh run"
@@ -240,19 +268,25 @@ has "exec passes the mode, the tree, the engine-sync source and the worktree nam
 has "exec feeds the heartbeat on stdin" "docker exec -i"
 has "exec names the run's id in its env" "PFM_FENCE_RUN_ID="
 has "exec passes the CPU cap to the run" "PFM_FENCE_CPUS=6"
+has "exec passes the process limit to the run" "PFM_FENCE_PIDS=4096"
 if [ "$(sed 's/^[^/]*//' "$T/held.rec")" = "/reserved.$FENCE_SH_NAME" ]; then ok "the run's reservation for this container is held while docker exec enters it"
 else bad "reservation during exec" "$(cat "$T/held.rec")"; fi
 if [ "$(sed 's/^docker \([a-z]*\) .*/\1/' "$REC")" = $'inspect\nexec' ]; then ok "a warm call is one inspect and one exec: reserving and releasing ask docker nothing"
 else bad "docker calls of a warm run" "$(cat "$REC")"; fi
 if [ -z "$(ls -A "$FENCE_SH_HOST/.runs")" ]; then ok "exec removes the run's host directory"; else bad "exec left a host run dir" "$(ls "$FENCE_SH_HOST/.runs")"; fi
-reset; STUB_INSPECT='true 6000000000 5368709120'; echo '75 0' >"$T/exec.rcs"
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
+FENCE_SH_ENV=(-e PFM_FENCE_PIDS=77)
+PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec private 'true'
+unset FENCE_SH_ENV
+if grep -q '^docker exec -i .*PFM_FENCE_PIDS=77 .*PFM_FENCE_PIDS=4096 ' "$REC"; then ok "the effective process limit follows, so beats, a caller's own"; else bad "pids env order" "$(cat "$REC")"; fi
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; echo '75 0' >"$T/exec.rcs"
 PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec shared 'true'; rc=$?
 if [ "$rc" = 0 ] && [ "$(grep -c '^docker exec -i' "$REC")" = 2 ]; then ok "exit 75 before the run started is retried once"; else bad "75 retry" "rc=$rc" "$(cat "$REC")"; fi
-reset; STUB_INSPECT='true 6000000000 5368709120'; echo '75 75' >"$T/exec.rcs"
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; echo '75 75' >"$T/exec.rcs"
 PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec shared 'true'; rc=$?
 if [ "$rc" = 75 ] && [ "$(grep -c '^docker exec -i' "$REC")" = 2 ]; then ok "a second 75 is returned, never a third try"; else bad "75 twice" "rc=$rc" "$(cat "$REC")"; fi
 # The caller's output closes with the run, never after the feeder's beat: here a beat lasts until the test kills it.
-reset; STUB_INSPECT='true 6000000000 5368709120'; rm -f "$T/end.out"
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; rm -f "$T/end.out"
 (
   # The feeder, forked before the exec, keeps the held beat; the exec drops it for its own wait's polls.
   sleep() { (shtest_hold "beat.$$"); }
@@ -266,7 +300,7 @@ if shtest_wait_until "the call ends while its beat still sleeps" test -s "$T/end
 else bad "the end of a run waits on the beat" "$(cat "$T/end.out" 2>&1)" "$(pgrep -af "^shtest-hold beat.$$ ")"; fi
 pkill -f "^shtest-hold beat.$$ "; wait "$ended"
 # docker's own refusal of a container that stopped between ensure and exec: retried in a new one
-reset; STUB_INSPECT='true 6000000000 5368709120'; echo '1 0' >"$T/exec.rcs"
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; echo '1 0' >"$T/exec.rcs"
 docker() { # the container goes at the first exec; a docker run makes a new one
   if [ "$1" = exec ] && [ "$(cat "$T/exec.rcs" 2>/dev/null)" = '1 0' ]; then : >"$T/gone"; fi
   if [ "$1" = run ]; then rm -f "$T/gone"; fi
@@ -277,21 +311,21 @@ docker() { stub_docker "$@"; }
 if [ "$rc" = 0 ] && [ "$(grep -c '^docker exec -i' "$REC")" = 2 ] && grep -q '^docker run' "$REC" && grep -qF 'closed before the run started (exit 1)' "$T/gone.err"; then
   ok "a container gone before the run started (docker's non-75 refusal) is retried once in a new container"
 else bad "gone retry" "rc=$rc" "$(cat "$REC" "$T/gone.err")"; fi
-reset; STUB_INSPECT='true 6000000000 5368709120'; echo '1 0' >"$T/exec.rcs"
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; echo '1 0' >"$T/exec.rcs"
 PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec shared 'true' 2>/dev/null; rc=$?
 if [ "$rc" = 1 ] && [ "$(grep -c '^docker exec -i' "$REC")" = 1 ]; then ok "a refusal from a container still running is returned as it is, never retried"; else bad "running refusal" "rc=$rc" "$(cat "$REC")"; fi
 # a worktree whose key changed leaves its old container; a first call or the same key touches none
 init "$MAIN/.worktrees/wt1"; reset; rm -f "$FENCE_SH_HOST/wt1/key"
-STUB_INSPECT='true 6000000000 5368709120'
+STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
 PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec shared 'true' 2>/dev/null
 if [ "$(cat "$FENCE_SH_HOST/wt1/key" 2>/dev/null)" = "$PFM_DEV_INPUTS_KEY" ] && ! grep -q 'docker exec pfm-fence-.* sh -c' "$REC"; then ok "a worktree's first call records its key and leaves no container"
 else bad "first key" "$(cat "$FENCE_SH_HOST/wt1/key" 2>&1)" "$(cat "$REC")"; fi
-reset; STUB_INSPECT='true 6000000000 5368709120'; echo 0123456789abcdefold >"$FENCE_SH_HOST/wt1/key"
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; echo 0123456789abcdefold >"$FENCE_SH_HOST/wt1/key"
 PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec shared 'true' 2>/dev/null
 has "a worktree whose key changed leaves its old key's container, by name, as itself" "docker exec pfm-fence-$FENCE_SH_ROOTS-0123456789ab sh -c"
 if grep -q "docker exec pfm-fence-$FENCE_SH_ROOTS-0123456789ab sh -c .* _ wt1\$" "$REC" && [ "$(cat "$FENCE_SH_HOST/wt1/key")" = "$PFM_DEV_INPUTS_KEY" ]; then ok "the leave names this worktree and records the new key"
 else bad "leave argv" "$(cat "$REC")"; fi
-reset; STUB_INSPECT='true 6000000000 5368709120'
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
 PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec shared 'true' 2>/dev/null
 lacks "an unchanged key leaves no container" ' sh -c '
 # the leave's own text: the old container is superseded only once no worktree is left in it
@@ -301,13 +335,13 @@ sh -c "${LEAVE//\/var\/fence/$U}" _ wt1
 if [ ! -e "$U/worktrees/wt1" ] && [ ! -e "$U/superseded" ]; then ok "a container another worktree still uses is not superseded when one leaves"; else bad "leave with a user left" "$(ls -R "$U")"; fi
 sh -c "${LEAVE//\/var\/fence/$U}" _ wt2
 if [ -e "$U/superseded" ]; then ok "the last worktree to leave supersedes the container"; else bad "last leave" "LEAVE=$LEAVE" "$(ls -R "$U")"; fi
-reset; STUB_INSPECT='true 6000000000 5368709120'
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
 out="$(PFM_DEV_ENGINE_SYNC_SRC="$T/elsewhere" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec shared 'true' 2>&1)"; rc=$?
 if [ "$rc" = 1 ] && grep -q '^iso: the engine-sync source .* is outside the shared container' <<<"$out"; then ok "an engine-sync source outside the roots is refused, named"; else bad "engine-sync refusal" "rc=$rc" "$out"; fi
 lacks "a refused engine-sync source never reaches docker exec" 'docker exec'
 
 # Public configuration must reject malformed supplied knobs, not silently run with defaults.
-for assignment in 'PFM_FENCE_HEARTBEAT_S=bad' 'PFM_FENCE_IDLE_S=0' 'PFM_FENCE_CPUSET=2--4' 'PFM_FENCE_GOMAXPROCS=-1' 'STEPS_JOBS=0' 'PFM_FENCE_MEM=0g' 'STEPPROF_GRACE_TICKS=08' 'PFM_FENCE_NET=outside'; do
+for assignment in 'PFM_FENCE_HEARTBEAT_S=bad' 'PFM_FENCE_IDLE_S=0' 'PFM_FENCE_CPUSET=2--4' 'PFM_FENCE_GOMAXPROCS=-1' 'STEPS_JOBS=0' 'PFM_FENCE_MEM=0g' 'PFM_FENCE_PIDS=-1' 'STEPPROF_GRACE_TICKS=08' 'PFM_FENCE_NET=outside'; do
   out="$(env PFM_FENCE_PROFILE=desktop "$assignment" bash -c '. "$1"; REPO_ROOT="$2" PFM_DEV_GIT_COMMON="$2/.git" fence_shared_init' _ "$SUT" "$MAIN" 2>&1)"; rc=$?
   if [[ $rc != 0 && "$out" == *"${assignment%%=*}"* ]]; then ok "entry rejects $assignment by name"; else bad "entry rejects $assignment by name" "rc=$rc $out"; fi
 done
@@ -315,24 +349,24 @@ for profile in desktop native; do
   out="$(PFM_FENCE_PROFILE="$profile" PFM_FENCE_CPUS=2 PFM_FENCE_MEM=5g bash -c '. "$1"; REPO_ROOT="$2" PFM_DEV_GIT_COMMON="$2/.git" fence_shared_init; printf "%s|%s|%s" "${PFM_FENCE_PROFILE:-}" "$FENCE_SH_CPUS" "$FENCE_SH_MEM"' _ "$SUT" "$MAIN" 2>&1)"
   [[ "$out" == "$profile|2|5g" ]] && ok "$profile preserves explicit cap and legacy memory" || bad "$profile preserves explicit cap and legacy memory" "$out"
 done
-reset; STUB_INSPECT='true 6000000000 5368709120'; STUB_LIVE_COUNT=1
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; STUB_LIVE_COUNT=1
 PFM_FENCE_PROFILE=desktop PFM_FENCE_CPUS=4 PFM_FENCE_MEM=8g init
 out="$( { fence_shared_ensure && printf 'effective=%s|%s|%s\n' "$FENCE_SH_CPUS" "$FENCE_SH_MEM" "$FENCE_SH_CPUSET"; } 2>&1)"; rc=$?
 lacks "a live run prevents caps changing beneath it" 'docker update'
-if [[ $rc == 0 && "$out" == *'fence: CAPS CONFLICT requested cpus=4 mem=8g cpuset= — running under live cpus=6 mem=5368709120 cpuset= (another run is live)'* ]]; then ok "caps conflict is loud and names requested and effective caps"; else bad "caps conflict is loud and names requested and effective caps" "$out"; fi
+if [[ $rc == 0 && "$out" == *'fence: CAPS CONFLICT requested cpus=4 mem=8g cpuset= pids=4096 — running under live cpus=6 mem=5368709120 cpuset= pids=4096 (another run is live)'* ]]; then ok "caps conflict is loud and names requested and effective caps"; else bad "caps conflict is loud and names requested and effective caps" "$out"; fi
 [[ "$out" == *'effective=6|5368709120|'* ]] && ok "caps conflict forwards effective caps, never requested ones" || bad "caps conflict effective receipt" "$out"
 unset STUB_LIVE_COUNT
 
 # Effective bytes from Docker must survive the same validation used inside shared-run.sh.
 if PFM_FENCE_MEM=5368709120 fence_config_values; then ok "effective byte memory passes in-run validation"; else bad "effective byte memory validation"; fi
-reset; STUB_INSPECT='true 6000000000 5368709120'; STUB_UPDATE_NOOP=1
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; STUB_UPDATE_NOOP=1
 PFM_FENCE_CPUS=4 PFM_FENCE_MEM=8g init
-out="$( { fence_shared_ensure && printf 'effective=%s|%s\n' "$FENCE_SH_CPUS" "$FENCE_SH_MEM"; } 2>&1)"; rc=$?
-if [[ $rc == 0 && "$out" == *'update did not apply every requested cap'* && "$out" == *'effective=6|5368709120'* ]]; then ok "successful no-op updates report inspected caps, never requested ones"; else bad "no-op update receipt" "$out"; fi
+out="$( { fence_shared_ensure && printf 'effective=%s|%s|%s\n' "$FENCE_SH_CPUS" "$FENCE_SH_MEM" "$FENCE_SH_PIDS"; } 2>&1)"; rc=$?
+if [[ $rc == 0 && "$out" == *'update did not apply every requested cap'* && "$out" == *'effective=6|5368709120|4096'* ]]; then ok "successful no-op updates report inspected caps, never requested ones"; else bad "no-op update receipt" "$out"; fi
 for clear in quota cpuset; do
   reset
-  if [[ "$clear" == quota ]]; then STUB_INSPECT='true 6000000000 5368709120'; PFM_FENCE_CPUS=0 init
-  else STUB_INSPECT='true 6000000000 5368709120 1-8'; PFM_FENCE_CPUS=6 PFM_FENCE_CPUSET='' init; fi
+  if [[ "$clear" == quota ]]; then STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; PFM_FENCE_CPUS=0 init
+  else STUB_INSPECT='true 6000000000 5368709120 1-8|5368709120|4096'; PFM_FENCE_CPUS=6 PFM_FENCE_CPUSET='' init; fi
   out="$(fence_shared_ensure 2>&1)"; rc=$?
   if [[ $rc == 0 && "$out" == *'recreating idle'* ]] && grep -q '^docker rm -f ' "$REC" && grep -q '^docker run ' "$REC" && ! grep -q '^docker update ' "$REC"; then ok "idle $clear clear recreates instead of issuing a Docker no-op"; else bad "idle $clear clear" "$out" "$(cat "$REC")"; fi
   unset PFM_FENCE_CPUS PFM_FENCE_CPUSET
@@ -367,7 +401,7 @@ done
 # Hold the first run between reservation and supervisor registration. A competing caller
 # must see the reservation, not an empty machine whose caps it may change; once the run has its
 # live record (`started`), the container's count speaks for it.
-reset; STUB_INSPECT='true 6000000000 5368709120'
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
 mkdir -p "$FENCE_SH_HOST/.runs/admit-first" "$FENCE_SH_HOST/.runs/admit-second"
 PFM_FENCE_CPUS=4 PFM_FENCE_MEM=8g init
 FENCE_SH_PENDING_ID=admit-first fence_shared_ensure >"$T/admit-first.log" 2>&1; first_rc=$?
@@ -387,7 +421,7 @@ else bad "unwritable reservation" "rc=$rc $out"; fi
 
 # A setup error after admission leaves neither the host record nor the reservation in it.
 for setup_failure in leak-copy fifo; do
-  reset; STUB_INSPECT='true 6000000000 5368709120'
+  reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
   PFM_FENCE_CPUS=6 PFM_FENCE_MEM=5g init
   setup_host="$T/setup-$setup_failure-host"; mkdir -p "$setup_host/.runs" "$setup_host/$FENCE_SH_WT"
   echo private > "$T/setup-terms"
@@ -412,11 +446,11 @@ done
 # The measured native profile must resolve without carrying machine-specific CPU IDs.
 out="$(env PFM_FENCE_PROFILE=native bash -c '
 . "$1"
-unset PFM_FENCE_CPUS PFM_FENCE_MEM PFM_FENCE_CPUSET PFM_FENCE_GOMAXPROCS PFM_FENCE_TEST_P STEPS_JOBS STEPS_HEAVY_JOBS
+unset PFM_FENCE_CPUS PFM_FENCE_MEM PFM_FENCE_PIDS PFM_FENCE_CPUSET PFM_FENCE_GOMAXPROCS PFM_FENCE_TEST_P STEPS_JOBS STEPS_HEAVY_JOBS
 fence_config_init || exit $?
-printf "%s|%s|%s|%s|%s|%s|%s" "$PFM_FENCE_CPUS" "$PFM_FENCE_MEM" "$PFM_FENCE_CPUSET" "$PFM_FENCE_GOMAXPROCS" "$PFM_FENCE_TEST_P" "$STEPS_JOBS" "$STEPS_HEAVY_JOBS"
+printf "%s|%s|%s|%s|%s|%s|%s|%s" "$PFM_FENCE_CPUS" "$PFM_FENCE_MEM" "${PFM_FENCE_PIDS-}" "$PFM_FENCE_CPUSET" "$PFM_FENCE_GOMAXPROCS" "$PFM_FENCE_TEST_P" "$STEPS_JOBS" "$STEPS_HEAVY_JOBS"
 ' _ "$SUT" 2>&1)"; rc=$?
-[[ $rc == 0 && "$out" == '20|24g|||6||4' ]] && ok "native defaults match the measured portable bounded scheduler" || bad "measured native defaults" "rc=$rc $out"
+[[ $rc == 0 && "$out" == '20|24g|8192|||6||4' ]] && ok "native defaults match the measured portable bounded scheduler" || bad "measured native defaults" "rc=$rc $out"
 
 # Different fixture defaults exercise the real resolver without shipping a tuning or a seam.
 profile_fixture='
@@ -483,6 +517,13 @@ PFM_FENCE_MEM=1000000000000000000 bad
 PFM_FENCE_MEM=999999999m ok
 PFM_FENCE_MEM=1000000000m bad
 PFM_FENCE_MEM=g bad
+PFM_FENCE_PIDS=0 ok
+PFM_FENCE_PIDS=1 ok
+PFM_FENCE_PIDS=999999999 ok
+PFM_FENCE_PIDS=1000000000 bad
+PFM_FENCE_PIDS=-1 bad
+PFM_FENCE_PIDS=08 bad
+PFM_FENCE_PIDS= bad
 PFM_FENCE_TEST_TIMEOUT=5ms ok
 PFM_FENCE_TEST_TIMEOUT=5mss bad
 PFM_FENCE_TEST_TIMEOUT=0s bad

@@ -7,7 +7,7 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 work="$(mktemp -d)"
-tar -C "$1" --exclude=.git --exclude=node_modules -cf - . | tar -C "$work" -xf -
+tar -C "$1" --exclude=.git --exclude=node_modules -cf - . | tar -C "$work" --no-same-owner -xf -
 unset PFM_DEV_REPO_GIT_DIR PFM_DEV_REPO_WORK_TREE GIT_DIR GIT_WORK_TREE
 cd "$work"
 git init -q

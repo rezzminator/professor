@@ -1339,7 +1339,7 @@ gate_write_meta() {
     printf 'steps_jobs\t%s\nsteps_heavy_jobs\t%s\n' "$jobs" "$heavy_jobs"
     # The live runs in the shared fence container when this one started, itself included
     # (infra/fence/shared-run.sh); NA outside it.
-    printf 'profile\t%s\ncpus\t%s\nmem\t%s\ncpuset\t%s\ngomaxprocs\t%s\n' "${PFM_FENCE_PROFILE:-NA}" "${PFM_FENCE_CPUS:-NA}" "${PFM_FENCE_MEM:-NA}" "${PFM_FENCE_CPUSET:-}" "${GOMAXPROCS:-inherited}"
+    printf 'profile\t%s\ncpus\t%s\nmem\t%s\ncpuset\t%s\ngomaxprocs\t%s\npids\t%s\n' "${PFM_FENCE_PROFILE:-NA}" "${PFM_FENCE_CPUS:-NA}" "${PFM_FENCE_MEM:-NA}" "${PFM_FENCE_CPUSET:-}" "${GOMAXPROCS:-inherited}" "${PFM_FENCE_PIDS:-NA}"
     printf 'concurrent_runs\t%s\n' "${PFM_FENCE_CONCURRENT:-NA not in the shared fence}"
   } > "$run_dir/gate.meta"
 }

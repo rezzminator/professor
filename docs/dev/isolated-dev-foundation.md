@@ -93,7 +93,7 @@ Each default shown is the desktop default; native differs only where the row nam
 
 | Group | Knob (default) · type | Meaning |
 | ------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Caps | `PFM_FENCE_CPUS` (6; native 20) · cpu; `PFM_FENCE_MEM` (5g; native 24g) · size; `PFM_FENCE_CPUSET` (empty) · cpuset | shared container CPU quota, memory cap (also `--memory-swap`: no swap), pinned CPUs (empty: unpinned) |
+| Caps | `PFM_FENCE_CPUS` (6; native 20) · cpu; `PFM_FENCE_MEM` (5g; native 24g) · size; `PFM_FENCE_CPUSET` (empty) · cpuset; `PFM_FENCE_PIDS` (4096; native 8192) · uint | shared container CPU quota, memory cap (also `--memory-swap`: no swap), pinned CPUs (empty: unpinned), process limit with threads counted (0: none; native is at least 3 times the measured peak of the whole container, rounded up to a power of two) |
 | Go | `PFM_FENCE_GOMAXPROCS` (empty) · optional_int | exported as `GOMAXPROCS` into each run; empty leaves it unset, inherited |
 | Go | `PFM_FENCE_TEST_P` (empty; native 6) · optional_int; `PFM_FENCE_TEST_PARALLEL` (4) · int | unit `go test -p` (empty: the CPU cap) and `-parallel` |
 | Go | `PFM_FENCE_TEST_COUNT` (1) · int; `PFM_FENCE_TEST_TIMEOUT` (30m) · duration | `go test -count`; unit `-timeout` |
@@ -130,13 +130,13 @@ The budget rows of `infra/fence/gate-budget.yml` name these env knobs, resolved 
 
 ### Caps contract
 
-The caps are the one shared container's, shared by every live run. Admission, the caps update and the run's live reservation (`_fence_sh_reserve`) run under the same host start lock. A caller whose caps differ changes the container only when no other run is live; otherwise it changes nothing, prints `fence: CAPS CONFLICT requested cpus=… mem=… cpuset=… — running under live cpus=… mem=… cpuset=… (another run is live)` and runs under the live caps. There is no refusal option.
+The caps are the one shared container's, shared by every live run. Admission, the caps update and the run's live reservation (`_fence_sh_reserve`) run under the same host start lock. A caller whose caps differ changes the container only when no other run is live; otherwise it changes nothing, prints `fence: CAPS CONFLICT requested cpus=… mem=… cpuset=… pids=… — running under live cpus=… mem=… cpuset=… pids=… (another run is live)` and runs under the live caps. There is no refusal option.
 
 An idle container takes the new caps one of two ways. Docker update ignores a zero CPU quota (`PFM_FENCE_CPUS=0`) and an empty cpuset, so a request that clears a nonzero live quota or a nonempty live cpuset removes and recreates the idle container (`fence: recreating idle {name} to clear CPU quota or cpuset`); the cache volumes and timing data survive the recreation, and a refused removal warns and keeps the live caps. Every other difference goes through `docker update`, after which the container is inspected again: the receipt names the requested caps only when every field applied, else `WARN fence: … update did not apply every requested cap — using inspected live caps …` and the run records those effective caps.
 
 A host run record whose caller is dead is reaped (`_fence_sh_reap_runs`) by removing its directory. The run's live reservation is a file in that directory, so it is released whichever container it was made for, with no docker call. A directory that cannot be removed warns and is retried by the next call.
 
-Every record carries the effective caps, never the requested: each run writes `caps.tsv` (`profile`, `cpus`, `mem`, `cpuset`) into its run directory and copies it to the host `.runs/{id}/`; `gate.meta` records `profile`, `cpus`, `mem`, `cpuset` and `gomaxprocs`; `infra/fence/gate-history.sh` appends `worktree`, `run` and those five to the ledger sidecar `caps.tsv`, failing with `gate-history: LEDGER-NOT-WRITTEN` when it cannot.
+Every record carries the effective caps, never the requested: each run writes `caps.tsv` (`profile`, `cpus`, `mem`, `cpuset`, `pids`) into its run directory and copies it to the host `.runs/{id}/`; `gate.meta` records `profile`, `cpus`, `mem`, `cpuset`, `gomaxprocs` and `pids`; `infra/fence/gate-history.sh` appends `worktree`, `run` and those six to the ledger sidecar `caps.tsv`, failing with `gate-history: LEDGER-NOT-WRITTEN` when it cannot.
 
 ### Fixed by design
 

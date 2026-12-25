@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,10 +39,13 @@ func useLinks(t *testing.T, body string, answer func(host, command string) deps.
 	}
 	t.Setenv(paths.EnvConfig, path)
 	commands := &[]string{}
+	var recording sync.Mutex // links are asked side by side
 	fake := &deps.FakeRunner{}
 	fake.Handle([]string{"ssh"}, func(_ context.Context, call deps.RunCall) (deps.RunResult, error) {
 		host, command := call.Argv[len(call.Argv)-2], call.Argv[len(call.Argv)-1]
+		recording.Lock()
 		*commands = append(*commands, host+" "+command)
+		recording.Unlock()
 		return answer(host, command), nil
 	})
 	previous := commandRunner

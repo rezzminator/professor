@@ -72,8 +72,8 @@
 #                   `timeout`) against its budget in MB — pfm-dev-gocache
 #                   PFM_FENCE_GOCACHE_MB (8000), pfm-dev-gomod PFM_FENCE_GOMOD_MB
 #                   (4000) and pfm-dev-lintcache PFM_FENCE_LINTCACHE_MB (2000);
-#                   journey/run.sh's pfm-journey-gocache and pfm-journey-gomod share
-#                   the gocache and gomod budgets, and an in-use one is only marked;
+#                   journey/run.sh's pfm-journey-gocache shares the gocache budget,
+#                   and an in-use one is only marked;
 #                   a volume not created yet skipped; over
 #                   budget the volume is removed — `docker volume rm`, which the
 #                   daemon refuses atomically while any container mounts it — and
@@ -122,8 +122,7 @@ FENCE_CACHE_VOLUMES="pfm-dev-gocache pfm-dev-gomod pfm-dev-lintcache"
 FENCE_CACHE_BUDGETS="pfm-dev-gocache PFM_FENCE_GOCACHE_MB $PFM_FENCE_GOCACHE_MB
 pfm-dev-gomod PFM_FENCE_GOMOD_MB $PFM_FENCE_GOMOD_MB
 pfm-dev-lintcache PFM_FENCE_LINTCACHE_MB $PFM_FENCE_LINTCACHE_MB
-pfm-journey-gocache PFM_FENCE_GOCACHE_MB $PFM_FENCE_GOCACHE_MB
-pfm-journey-gomod PFM_FENCE_GOMOD_MB $PFM_FENCE_GOMOD_MB"
+pfm-journey-gocache PFM_FENCE_GOCACHE_MB $PFM_FENCE_GOCACHE_MB"
 
 _fence_hk_warn() { printf 'WARN fence housekeeping: %s failed: %s\n' "$1" "$2" >&2; }
 _fence_hk_say() { printf 'fence housekeeping: %s\n' "$1" >&2; }

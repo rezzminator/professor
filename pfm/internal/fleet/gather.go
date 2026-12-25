@@ -68,13 +68,34 @@ func openCodeProbeSessions(sessions []store.OpenCodeSession) []gather.OpenCodeSe
 
 // Gather probes every live tmux pane and engine process against the loaded
 // data. Unless readOnly, it also applies the window renames the probe asks
-// for; a rename failure is reported on stderr and never fails the pass.
+// for; a rename failure is reported on stderr and never fails the pass. A
+// readOnly pass plans no rename: PlanRenames does.
 func Gather(
 	ctx context.Context,
 	database *store.Store,
 	env Env,
 	data Data,
 	readOnly bool,
+	warn Warn,
+	stderr io.Writer,
+) (gather.Snapshot, error) {
+	return gatherLive(ctx, database, env, data, readOnly, !readOnly, warn, stderr)
+}
+
+// PlanRenames is a readOnly Gather whose snapshot also names the window
+// renames a writing one would apply.
+func PlanRenames(
+	ctx context.Context, database *store.Store, env Env, data Data, warn Warn,
+) (gather.Snapshot, error) {
+	return gatherLive(ctx, database, env, data, true, true, warn, io.Discard)
+}
+
+func gatherLive(
+	ctx context.Context,
+	database *store.Store,
+	env Env,
+	data Data,
+	readOnly, renames bool,
 	warn Warn,
 	stderr io.Writer,
 ) (gather.Snapshot, error) {
@@ -110,6 +131,7 @@ func Gather(
 		OpenCodeSessions: openCodeProbeSessions(data.OpenCodeSessions),
 		LabelEmojis:      env.Config.LabelEmojis(),
 		ReadOnly:         readOnly,
+		NoRenames:        !renames,
 	})
 	if err != nil {
 		return gather.Snapshot{}, err

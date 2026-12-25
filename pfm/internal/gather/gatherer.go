@@ -47,6 +47,9 @@ type Dependencies struct {
 	OpenCodeSessions []OpenCodeSession
 	LabelEmojis      []string
 	ReadOnly         bool
+	// NoRenames leaves Snapshot.Renames empty and captures no Claude pane: the
+	// labels those captures read (one tmux process a pane) plan renames alone.
+	NoRenames bool
 }
 
 // Gatherer creates immutable live-state snapshots.
@@ -65,6 +68,7 @@ type Gatherer struct {
 	openCodeSessions []OpenCodeSession
 	labelEmojis      []string
 	readOnly         bool
+	noRenames        bool
 }
 
 // New takes the caller's paths (else resolves them) and fills real implementations for omitted
@@ -121,5 +125,6 @@ func New(dependencies Dependencies) (*Gatherer, error) {
 			[]OpenCodeSession(nil), dependencies.OpenCodeSessions...),
 		labelEmojis: append([]string(nil), dependencies.LabelEmojis...),
 		readOnly:    dependencies.ReadOnly,
+		noRenames:   dependencies.NoRenames,
 	}, nil
 }

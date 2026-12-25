@@ -400,8 +400,8 @@ _fence_sh_unlock() { rm -rf "$FENCE_SH_LOCK"; }
 # PFM_FENCE_IDLE_S. Before exiting it creates /var/fence/closing and looks once more, so a run that
 # registered meanwhile keeps it alive; a run that finds closing set exits 75 and its caller starts a new
 # container. A pass starts no process: it waits in a read on a FIFO nobody writes.
-# It traps no signal: Bash can lose a trapped one, the kernel's default end is never lost, and docker's
-# init (--init) is the PID 1 that passes it on.
+# It traps no signal, since Bash can lose a trapped one for good. A TERM that docker's init (--init) passes
+# on ends it at once, or, landing just before Bash's timed read starts to wait, at that read's end: a tick.
 # shellcheck disable=SC2016 # the daemon's text expands inside the container
 FENCE_SHARED_DAEMON='
 mkdir -p /var/fence/live /var/fence/runs

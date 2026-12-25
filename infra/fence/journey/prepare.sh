@@ -7,8 +7,8 @@
 # clones (~/.local/share/journey/mirror) with the script that clones it (~/.local/share/journey/install.sh),
 # leaves a file of the owner's own in ~/.claude, a project at $HOME/work/demo and a second Claude account's
 # directory at ~/.cc/2, and Codex and OpenCode logged in. It installs nothing of pfm: the suite's first step does.
-# With GOCOVERDIR set, every login and service also carries it; every login builds with -tags=pfmfloor,
-# instrumented too under GOCOVERDIR (3b).
+# With GOCOVERDIR set, every login and service also carries it; every login builds with the caller's GOFLAGS
+# and -tags=pfmfloor, instrumented too under GOCOVERDIR (3b).
 # Bash 3.2 and BSD-tool safe; every OS difference goes through scripts/platform.sh.
 # BROKEN STATE: `prepare: FAIL {step}: {cause}` and exit 1; refuses outright off a disposable machine.
 set -euo pipefail
@@ -26,7 +26,8 @@ case "${SHELL:-}" in
 esac
 # The tree may belong to another user (CI's runner mounts its checkout into the machine), and git
 # refuses to read a repository someone else owns: the two fixtures built here carry no VCS stamp.
-export GOFLAGS="${GOFLAGS:+$GOFLAGS }-buildvcs=false"
+caller_goflags="${GOFLAGS:+$GOFLAGS }"
+export GOFLAGS="$caller_goflags-buildvcs=false"
 
 j="$HOME/.local/share/journey"
 rm -rf "$HOME/.local/share/journey"
@@ -78,7 +79,7 @@ if [ -n "${GOCOVERDIR:-}" ]; then
   platform_service_env GOCOVERDIR "$GOCOVERDIR" ||
     fail "coverage: cannot set GOCOVERDIR for the owner's services (rc $?)"
 fi
-printf 'export GOFLAGS="%s"\n' "$goflags" >>"$HOME/.zshenv"
+printf 'export GOFLAGS="%s"\n' "$caller_goflags$goflags" >>"$HOME/.zshenv"
 
 # 4. Herdr: its config names no shell, so pfm's install wires its own wrapper, as on any owner's machine.
 install -d -m 0700 "$HOME/.config/herdr" || fail "herdr: cannot create $HOME/.config/herdr"

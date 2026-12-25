@@ -6,9 +6,10 @@ import (
 	"strings"
 )
 
-// EnvTestBoundFloor lowers the bound floor of a test build of pfm, for one command of a suite
-// whose subject is a product time limit; internal/clock reads it, and no released pfm does.
-const EnvTestBoundFloor = "PFM_TEST_BOUND_FLOOR"
+// EnvTestBoundExact names, by its socket path, the one server a suite stopped: a test build of pfm
+// keeps the product's own bound on a call to it, for one command, while every other bound stays at the
+// floor; internal/clock reads it, and no released pfm does.
+const EnvTestBoundExact = "PFM_TEST_BOUND_EXACT"
 
 // Env abstracts a host's environment and identity reads — os.Getenv/
 // LookupEnv/UserHomeDir/user.Current/os.Hostname — the seam every PFM_*

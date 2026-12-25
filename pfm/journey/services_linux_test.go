@@ -72,13 +72,13 @@ func serviceDefinitions(c *harness.Ctx) string {
 	return read(c, "sh", "-c", `for f in "$HOME"/.config/systemd/user/pfm-*; do printf '== %s\n' "$f"; cat "$f"; done`)
 }
 
-// floorServiceBounds gives every job the service manager starts from now on the environment
-// assignment floor, and returns once no theme run started without it is left; teardown takes it back.
-func floorServiceBounds(c *harness.Ctx, floor string) {
-	name, _, _ := strings.Cut(floor, "=")
-	read(c, "systemctl", "--user", "set-environment", floor)
+// exactServiceBounds gives every job the service manager starts from now on the environment
+// assignment exact, and returns once no theme run started without it is left; teardown takes it back.
+func exactServiceBounds(c *harness.Ctx, exact string) {
+	name, _, _ := strings.Cut(exact, "=")
+	read(c, "systemctl", "--user", "set-environment", exact)
 	c.Cleanup(func() { read(c, "systemctl", "--user", "unset-environment", name) })
-	c.Poll("the theme sync run older than the floor to end", func() (bool, string) {
+	c.Poll("the theme sync run older than the assignment to end", func() (bool, string) {
 		state := strings.TrimSpace(read(c, "systemctl", "--user", "show", "--property=ActiveState", "--value",
 			"pfm-theme.service"))
 		return state == "inactive" || state == "failed", "pfm-theme.service " + state

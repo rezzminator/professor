@@ -158,7 +158,7 @@ func (tmux TmuxProbe) ListPanes(ctx context.Context, socket string) ([]ProbePane
 	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
 		return nil, fmt.Errorf("%w: %s", ErrServerGone, socket)
 	}
-	probeCtx, cancel := ProbeContext(ctx)
+	probeCtx, cancel := ProbeContext(ctx, tmux.socketPath(socket))
 	defer cancel()
 	command := tmux.probeCommand(probeCtx, socket, "list-panes", "-a", "-F", paneFormat)
 	output, err := command.Output()

@@ -20,22 +20,22 @@ var boundFloor atomic.Int64
 // so the build recompiles nothing; the journey's build sets it by tag (bound_floor.go).
 var boundFloorText string
 
-// A test build's every Bound starts at boundFloorText, or at paths.EnvTestBoundFloor's duration: a server
-// the step stopped answers nobody, so its bound has to expire, at a floor no healthy call reaches. A
-// released pfm reads neither.
+// exactSocket is the server BoundTo never raises a bound for: the one a suite stopped, empty in a
+// released pfm and wherever paths.EnvTestBoundExact is unset. Set by init alone.
+var exactSocket string
+
+// A test build's every Bound starts at boundFloorText. A server the step stopped answers nobody, so the
+// bound on a call to it has to expire: paths.EnvTestBoundExact names it. A released pfm reads neither.
 func init() {
 	if boundFloorText == "" {
 		return
 	}
-	name, text := "boundFloorText", boundFloorText
-	if override := (paths.OSEnv{}).Get(paths.EnvTestBoundFloor); override != "" {
-		name, text = paths.EnvTestBoundFloor, override
-	}
-	floor, err := time.ParseDuration(text)
+	floor, err := time.ParseDuration(boundFloorText)
 	if err != nil {
-		panic(fmt.Sprintf("%s=%q: %v", name, text, err))
+		panic(fmt.Sprintf("boundFloorText=%q: %v", boundFloorText, err))
 	}
 	SetBoundFloor(floor)
+	exactSocket = (paths.OSEnv{}).Get(paths.EnvTestBoundExact)
 }
 
 // Bound is how long production code gives something outside it (a process, a socket, a lock, a server)
@@ -47,6 +47,15 @@ func Bound(d time.Duration) time.Duration {
 		return d
 	}
 	return max(d, time.Duration(boundFloor.Load()))
+}
+
+// BoundTo is Bound for a call to the tmux server at socketPath: d itself for the server a suite stopped
+// (exactSocket), whose silence is the subject, so its bound expires when a released pfm's does.
+func BoundTo(socketPath string, d time.Duration) time.Duration {
+	if exactSocket != "" && socketPath == exactSocket {
+		return d
+	}
+	return Bound(d)
 }
 
 // busyFloor is the same floor for BusyBound, apart so a test holding a database lock can have the

@@ -898,11 +898,11 @@ checks_pfm_verify() {
   local d="$1"
   # Vet both test tiers: the unit tier untagged (a unit test calling a jail-only helper fails here),
   # the jail tier under -tags jail (the *_jail_test.go files and their helpers).
-  run "pfm: go vet" -- bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./...' _ "$d"
+  run "pfm: go vet" -- bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./... && go -C "$1" vet -tags journey ./journey/...' _ "$d"
   # The release binaries ship for macOS: vet the darwin build tags too, so a
   # darwin-only file is judged here and not first by CI.
   run "pfm: go vet (darwin/arm64)" -- env GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 \
-    bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./...' _ "$d"
+    bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./... && go -C "$1" vet -tags journey ./journey/...' _ "$d"
   # Formatting and lint through the pinned golangci-lint (infra/fence/tools.env):
   # the Makefile names TOOLCHAIN-MISSING when the tool is absent — `make
   # tools` on the host; the fence image bakes it in. lint-new judges only
@@ -1388,9 +1388,9 @@ gate_run() { # pfm, templates, or all
     steps_add_heavy pfm.lint-new run 'pfm: lint-new (golangci-lint, changed lines)' -- make -C "$d" --no-print-directory lint-new || return 1
     steps_add_heavy pfm.fmt-check run 'pfm: fmt-check (gofumpt + gci + golines)' -- make -C "$d" --no-print-directory fmt-check || return 1
     # Both test tiers, as checks_pfm_verify: untagged, then -tags jail.
-    steps_add_heavy pfm.vet run 'pfm: go vet' -- bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./...' _ "$d" || return 1
+    steps_add_heavy pfm.vet run 'pfm: go vet' -- bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./... && go -C "$1" vet -tags journey ./journey/...' _ "$d" || return 1
     steps_add_heavy pfm.vet-darwin run 'pfm: go vet (darwin/arm64)' -- env GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 \
-      bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./...' _ "$d" || return 1
+      bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./... && go -C "$1" vet -tags journey ./journey/...' _ "$d" || return 1
     steps_add pfm.arch run 'pfm: architecture ratchet' -- bash "$d/scripts/arch-check.sh" || return 1
   fi
   if [[ "$target" == templates || "$target" == all ]]; then

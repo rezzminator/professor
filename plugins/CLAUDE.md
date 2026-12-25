@@ -4,18 +4,18 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 
 # Vocabulary
 
-- thinking-harder: reasoning effort for the main chat and the sub-agents it launches — the main chat's per turn, moved by the model's `set_effort`, raised by failing tests, a cache gate per model; a tag at the start of an Agent prompt sets that sub-agent's, and its spawner's `effort_grant` sets any running sub-agent's, asked for by that agent's `effort_ask` or not; an agent whose frontmatter carries `effortControl` is also raised at each failing test run or red sub-task, brought home once the trouble resolves, and moves its own with `effort_up`, `effort_down`, `effort_auto` · `thinking-harder/`
-- god-speed: a per-chat god speed switch only the user turns on — the typed phrase, `/god-speed`, the band above the prompt — under which the model decides every fork and never stops to ask; the model's tools, offered to the main chat whatever the switch, never turn it on: `god_speed_off` ends it, `god_speed_ruling` logs only a decision that changes what the user gets, typed by kind and weighted by how far it reverses, to a per-session append-only file, its `question` pinning that ruling for the user's answer, and `god_speed_answer` unpins it once they answer in words; the pane at the chat's right (`/god-speed decisions`) lists that file, pinned questions on top, and takes the user's press on each; its law is also the standalone `SKILL.md` skill for Codex and OpenCode · `god-speed/`
-- quote-reply: reply to parts of a reply — select transcript text, press alt+r or run `/quote-reply`, type a comment, and Enter keeps quote and comment as a chip above the prompt; a final Enter sends every chip as one prompt, each quote labelled with the reply it came from when Claude Code reports it; a function-hooks mod (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`), Claude Code only, opt-in: outside `DefaultClaudePlugins` · `quote-reply/`
-- fix-your-prompt-files: when two loaded prompt files order opposite things, a notice above the prompt shows both orders, which one the chat followed and why, with a fix for each side that one press writes, or hands to Claude in that chat where the prompt has no file, and one press undoes; a badly worded prompt gets better words on one quiet line; the model reports both through the plugin's tools, into one list all chats share; a function-hooks mod (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`), Claude Code only, opt-in: outside `DefaultClaudePlugins` · `fix-your-prompt-files/`
-- flights: the flights family (`flights:*` agents, `/flights:{spec|doctor}`), the tools its agents read code and wait with in Claude Code (`{scout|review|wait-4-min}`), its coding, testing and life-cycle rules, linked at SessionStart as `~/.claude/rules/flights-{stem}.md`, plus a codebase map, ponytail's symbol map ported: one line per source folder naming its exported functions, classes and types, within 2,000 characters, cached per commit, given to the main chat at SessionStart and, in Codex, to the flights foreman and lander roles at SubagentStart; in a flight worktree it lists only the folders that flight changed · `flights/`
-- cache-live-control: `/cache` sets the prompt-cache TTL of the main chat and its sub-agents, and the plugin keeps that cache warm for the main chat and waiting sub-agents through background waits with visible pokes, capped per wait and each admitted by a budget against the rewrite it saves · `cache-live-control/`
+- thinking-harder: reasoning effort for the main chat and the sub-agents it launches, moved by the model's own tools and by failing tests, behind a cache gate per model; a tag at its spawn or its spawner's `effort_grant` sets any sub-agent's, and `effortControl` in an agent's frontmatter adds only the automatic part · `thinking-harder/`
+- god-speed: a per-chat switch under which the model decides every fork and never stops to ask; only the user turns it on: the model's tools end it, and log and pin decisions whatever the switch; its law is also the standalone `SKILL.md` skill for Codex and OpenCode · `god-speed/`
+- quote-reply: reply to selected parts of a reply, each quote with its comment, sent as one prompt; a function-hooks mod, Claude Code only, opt-in: outside `DefaultClaudePlugins` · `quote-reply/`
+- fix-your-prompt-files: shows when two loaded prompt files order opposite things, or one is badly worded, and mends either by the user's press; the model finds both, the plugin finds none; a function-hooks mod, Claude Code only, opt-in: outside `DefaultClaudePlugins` · `fix-your-prompt-files/`
+- flights: the flights family (`flights:*` agents, `/flights:{spec|doctor}`), its agents' reading tools and codebase map, and its standing rules: life-cycle in the description of its tool `open-flights`, coding and testing in the definitions of its foremen, lander and speccer · `flights/`
+- cache-live-control: `/cache` sets the prompt-cache TTL of the main chat and its sub-agents; visible pokes, capped and budgeted, keep that cache warm through background waits · `cache-live-control/`
 - callmeter: records every tool call, request, agent and turn into SQLite through a Go binary behind every hook · `callmeter/`
-- handoff-compaction: compaction where the model writes its own frontier — the main chat and every sub-agent through one tool — installed with the user's standing orders and the newest messages after the call that fit, verbatim · `handoff-compaction/`
+- handoff-compaction: compaction where the model writes its own frontier, the main chat and every sub-agent through one tool · `handoff-compaction/`
 - engine-sync: the Codex and OpenCode mirror writer pfm execs · `engine-sync/`
 - harvester: shared engine MCP daemon and one-shot web/document CLI; its own plugin registers the MCP server `harvester` (`mcp__plugin_harvester_harvester__*` in Claude Code), pfm none · `harvester/`
-- gpt-gateway: a local passthrough between Claude Code and the Anthropic API, with a middleware hook API and an opt-in ChatGPT route; a tracked submodule the marketplace does not list · `gpt-gateway/`
-- professor: the professor plugin, tracked in this repository with no submodule or repo of its own and shipped in Professor's release; a `visibility` field in agent, skill and command frontmatter, plus a scope file, decides per loop which agents, skills, MCP tools and built-in tools it sees and may invoke, and a `visible-to` key in a rule file's frontmatter names the loops that receive the rule; its gate is `make -C professor check` · `professor/`
+- gpt-gateway: a local passthrough between Claude Code and the Anthropic API, with a middleware hook API and an opt-in ChatGPT route · `gpt-gateway/`
+- professor: Professor's own plugin, with no submodule or repo and shipped in Professor's release; a `visibility` field in agent, skill and command frontmatter, plus a scope file, decides per loop which agents, skills and tools it sees and may invoke, `visible-to` in a rule file which loops receive it; its gate is `make -C professor check` · `professor/`
 - installable plugin: the directory Claude Code installs, inside each checkout · `{name}/plugins/{name}/`
 - gitlink: professor's pin of one plugin commit, registered with `branch = develop` and `ignore = dirty` · `../.gitmodules`
 
@@ -58,6 +58,16 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 ## Native first
 
 - A plugin uses the native APIs and utilities of Claude Code's plugin system and reimplements none of them: a context's token count is read from Claude Code's own report; a plugin counts none and decides on no estimate, save handoff-compaction's over-sized-frontier check, which estimates the frontier it holds from its characters since no native count exists for text held outside a request; its card's `≈` after-size is display only until measured.
+
+## Standing text
+
+- Text a plugin keeps in the context of every chat stands in one place: the opening of the description of one of its own tools that does a real job, registered at session start with `isDeferred: false`. The tool list goes out ahead of the system prompt, so the text is read from the prompt cache, reaches sub-agents and survives a custom system prompt file; a system-prompt section, a context block and a chat-start hook each fail one of these.
+- It is byte-identical in every chat; what changes goes into messages.
+- It stands alone and names no other plugin.
+- Each subject has one owning plugin: order never settles a contradiction between two.
+- It stays under 4,096 characters, where Claude Code cuts it.
+- `tool.offer` hides the tool from each loop the text is not for; one agent's own law goes into that agent's definition.
+- Guard of this section: `../scripts/check-plugin-prompts.py`, run by `make plugin-check`.
 
 ## Logging
 

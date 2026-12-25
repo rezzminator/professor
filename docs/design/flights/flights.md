@@ -8,6 +8,7 @@ The foreman exists to raise the ratio of code written to tokens read. That ratio
 - [Why the foreman builds by its own hand](#why-the-foreman-builds-by-its-own-hand)
 - [The family](#the-family)
 - [The life cycle](#the-life-cycle)
+- [How the rules reach loops](#how-the-rules-reach-loops)
 - [Choosing a tier](#choosing-a-tier)
 - [What passes between agents](#what-passes-between-agents)
 - [Reading and the trace store](#reading-and-the-trace-store)
@@ -56,6 +57,7 @@ Flight merges over the prior 60 days averaged 1.42 Go test lines per code line, 
 | `flights:lander` | agent | sonnet · medium | Reviews, fixes and gates a worktree change, then returns it for the merge |
 | `flights:speccer` | agent | opus · xhigh | On-demand specification outside the build/land lifecycle; returns a `spec.md` path and token price to its caller |
 | `review`, `scout`, `wait-4-min` | tools | Haiku or none | Read a change for the lander and reviewer, read the repository for the foremen, wait for long commands |
+| `open-flights` | tool | none | Carries the build-and-land rule in its description; a call lists the repository's open worktrees |
 | `/flights:spec` | command | the main chat | Grills the user until no decision is open, writes `requirements.md`, hands it to `flights:speccer`; the spec waits for the user's go to build |
 | `/flights:doctor` | command | the main chat | Measures a flight: the measure first, then where the reading went |
 
@@ -99,6 +101,15 @@ flight abandoned without merge -> writers stopped -> main chat -> worktree.sh re
 6. **Close without a merge.** A lander `FAIL` not retried, an abandoned foreman `PARTIAL`, a dropped flight or an abandoned dead agent's flight still closes, after its writers stop. The main chat removes the clean linked worktree with `worktree.sh remove` (gitter on a refusal), keeping and naming any unmerged branch (`-d` only, never `-D`). Dirty work is locked with the reason it waits and the user is asked what to do with its changes; the Verdict names what stayed. The main checkout is never a close target.
 
 7. **Measure.** `/flights:doctor`, run by the user, reports the measure for the tree.
+
+## How the rules reach loops
+
+Flights links no rule into `~/.claude/rules`. At each main-chat session start it removes the `flights-{stem}.md` symlinks to a `rules/{stem}.md` that earlier versions left there; a user's own file or other link stays.
+
+- The build-and-land rule (`plugins/flights/plugins/flights/rules/life-cycle.md`) is the description of the tool `open-flights`, offered to the main chat and `flights:speccer` only. A call lists the repository's open worktrees with branch and uncommitted state (package `open_flights`).
+- The coding and testing rules (`plugins/flights/plugins/flights/agent-rules/{persona,testing}.md`) stand verbatim in the definitions of `flights:foreman`, `flights:foreman-sonnet`, `flights:lander` and `flights:speccer`, rendered by the plugin's `scripts/agent-rules.py`. The main chat and other loops hold neither.
+
+Reasons, Codex and OpenCode delivery: `docs/design/rules/rules.md` § Flights-owned rules.
 
 ## Choosing a tier
 
@@ -213,6 +224,7 @@ The deepest chain is main → `flights:speccer` → `flights:tracer` → `flight
 | The foremen's kits | `plugins/flights/plugins/flights/skills/scout/`, `skills/show/`, `hooks/scout.ts` | The `scout` tool |
 | The wait kit | `plugins/flights/plugins/flights/skills/wait-4-min/`, `hooks/wait-4-min.ts` | The `wait-4-min` tool |
 | The command | `plugins/flights/plugins/flights/commands/doctor.md` | The meter |
+| The rules | `plugins/flights/plugins/flights/rules/life-cycle.md`, `agent-rules/`, `hooks/open-flights.ts`, `open_flights/`, `scripts/agent-rules.py` | [How the rules reach loops](#how-the-rules-reach-loops) |
 | The measurement | `pfm tokens --tree` in `pfm/internal/tokens/` | The measure's numbers |
 | Dispatch routing | `plugins/flights/plugins/flights/agents/foreman.md`, `plugins/flights/plugins/flights/agents/foreman-sonnet.md` — `description:` | Foreman suitability; main chat → foreman → main chat → flights:lander → gitter |
 | Landing | `plugins/flights/plugins/flights/agents/lander.md` | Main-only landing after every foreman returns: sync, review, fix, affected tests where the gate keeps no verdicts, full gate, report |

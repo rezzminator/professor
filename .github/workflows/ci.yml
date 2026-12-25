@@ -447,14 +447,18 @@ jobs:
           # request is scanned with no repository suppressions.
           trust_repository_policy: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && 'true' || 'false' }}
 
+      # The steps below read every plugin. The plugins are checked out only
+      # after the scanner ran, so the scanner scores the same tree as before; it
+      # runs after a red scan too.
+      - name: Check out the plugins
+        if: ${{ !cancelled() }}
+        run: git submodule update --init
+
       # Every plugin keeps the one-check CI shape (.claude/rules/ci-workflows.md).
-      # It checks the plugins out only after the scanner ran, so the scanner scores
-      # the same tree as before; it runs after a red scan too.
       - name: Plugin workflows keep the CI shape
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          git submodule update --init
           python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-yaml; }
           python3 scripts/check-plugin-workflows.py
 
@@ -463,14 +467,16 @@ jobs:
       # validation run here, after the scanner, so the scanner never scores the
       # node_modules its install leaves; the validation runs on the oldest Claude
       # Code the plugin's manifest accepts, read from its engines floor, so the
-      # two never drift apart.
+      # two never drift apart. The same target then starts that Claude Code with
+      # every plugin loaded, against a local stand-in for the API, and judges the
+      # plugins' standing text (scripts/check-plugin-prompts.py).
       - name: Set up Node for the professor plugin
         if: ${{ !cancelled() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
-      - name: The professor plugin passes its tests, type-check and validation
+      - name: The professor plugin passes its checks, and every plugin's standing text is stable
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail

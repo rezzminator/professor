@@ -188,7 +188,7 @@ func prepareScriptBinary() error {
 		return fmt.Errorf("create short binary root: %w", err)
 	}
 	binary := filepath.Join(root, "pfm")
-	flags := []string{"-tags", "pfmfloor", "-ldflags", "-X main.version=test"}
+	flags := []string{"-ldflags", "-X main.version=test " + testjail.BoundFloorLinkFlag}
 	// To feed make cover, run the e2e suite with GOCOVERDIR=$COVER_DIR/e2e.
 	if os.Getenv("GOCOVERDIR") != "" {
 		flags = append(flags, "-cover", "-covermode=atomic")
@@ -275,8 +275,11 @@ func TestScriptHarnessBuildSettings(t *testing.T) {
 		settings[setting.Key] = setting.Value
 	}
 	for key, want := range map[string]string{
-		"-trimpath":   "true",
+		// No -trimpath: the build reuses the test build's compiled packages.
+		"-trimpath":   "",
 		"CGO_ENABLED": "0",
+		"-ldflags": "-X main.version=test " +
+			"-X github.com/rezzminator/professor/pfm/internal/clock.boundFloorText=30m0s",
 	} {
 		if got := settings[key]; got != want {
 			t.Errorf("harness pfm build setting %s = %q, want %q", key, got, want)

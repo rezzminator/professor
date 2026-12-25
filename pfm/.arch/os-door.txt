@@ -18,6 +18,12 @@ internal/testjail/profile_darwin.go 1
 internal/testjail/profile_linux.go 1
 internal/testjail/pty_darwin.go 1
 internal/testjail/pty_linux.go 1
+internal/testjail/unitproof/calls_linux.go 1
+internal/testjail/unitproof/child_linux.go 1
+internal/testjail/unitproof/process_linux.go 1
+internal/testjail/unitproof/task_linux.go 1
+internal/testjail/unitproof/tracer_darwin.go 1
+internal/testjail/unitproof/tracer_linux.go 1
 internal/themesync/appearance.go 1
 internal/themesync/platform_darwin.go 1
 internal/themesync/platform_linux.go 1

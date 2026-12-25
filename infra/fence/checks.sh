@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-. "${BASH_SOURCE[0]%/*}/shared.sh" || return 1
+. "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}./shared.sh" || return 1
 fence_config_values || return 1
 
 # Check catalogue sourced by dev.sh. The serial blocks retain their original rows.
 
 # engine_sync_build: the fence's one way to get the engine-sync binary (infra/fence/engine-sync.sh).
 # shellcheck source=engine-sync.sh
-. "${BASH_SOURCE[0]%/*}/engine-sync.sh"
+. "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}./engine-sync.sh"
 
 checks_templates_clone() {
   # Clone ratchet over the shell / JS / Python surface (scripts/clone-check.sh,
@@ -971,6 +971,50 @@ checks_gate_fixture() {
 # holds it (infra/fence/tracked-view.sh), so no jail test passes or fails on a host-only file.
 checks_tracked_view() { bash "$REPO_ROOT/infra/fence/tracked-view.sh" "$REPO_ROOT" -- "$@"; }
 
+# checks_load_sampled <load file> <cmd...>: the command with the CPU load sampled into the file for its whole
+# span, stopped only once it has returned, so the timing check finds a load row at its stream's end.
+checks_load_sampled() {
+  local load="$1" load_pid load_rc rc=0
+  shift
+  bash "$REPO_ROOT/pfm/scripts/test-shard.sh" sample --out "$load" &
+  load_pid=$!
+  "$@" || rc=$?
+  kill -TERM "$load_pid" 2>/dev/null || true # already gone: its exit status below says why
+  if wait "$load_pid"; then load_rc=0; else load_rc=$?; fi
+  (( load_rc == 0 )) || printf '  PROFILE %s NOT RECORDED — test-shard.sh sample exit %s (its stderr above)\n' "${load##*/}" "$load_rc"
+  return "$rc"
+}
+
+# checks_pfm_unit_timing <pfm dir> <run dir> <pfm.unit|pfm.unit-proof> <FAILURES before the step>: the budget of
+# the unit suite, whose tests two steps run at once: the jail tests (pfm.unit) and the unit tests
+# (pfm.unit-proof). Each leaves timing.{step}, green or red, before it looks for the other's, so the one that
+# ends last always sees both and judges the two streams as one suite (unit.tsv). Alone (the other still runs, is
+# red, or a slice left it out) a step judges its own stream ({its own}.tsv) and names what it did not judge.
+checks_pfm_unit_timing() {
+  local d="$1" run_dir="$2" step="$3" before="$4" other without word=green out own streams partial=()
+  local unit="$run_dir/unit.json" proof="$run_dir/unit-proof/tests.json"
+  case "$step" in
+    pfm.unit) other=pfm.unit-proof; without='the unit tests'; own="$unit"; out="unit-jail.tsv"; partial=(--partial) ;;
+    pfm.unit-proof) other=pfm.unit; without='the jail tests'; own="$proof"; out="unit-proof.tsv" ;;
+  esac
+  (( FAILURES == before )) || word=red
+  if ! printf '%s\n' "$word" > "$run_dir/timing.$step"; then
+    fail_step "pfm: test timing (budget) — $run_dir/timing.$step could not be written, so $other cannot judge both"; return
+  fi
+  word="$(cat "$run_dir/timing.$other" 2>/dev/null)" || word=absent # not ended yet, or not part of this run
+  if [[ "$word" == green ]]; then
+    streams=("$unit" "$proof"); out=unit.tsv; partial=()
+  else
+    streams=("$own")
+    if [[ "$word" == red ]]; then info "TIMING GAP $without are not judged here: $other is red and says why"
+    else info "TIMING GAP $without are not judged here: $other has not ended. Ending last it judges both; left out of this run, it leaves them unrun"; fi
+  fi
+  run "pfm: test timing (budget)" -- bash "$d/scripts/test-timing.sh" --check --suite unit \
+    --resources "$run_dir/resources.tsv" "${partial[@]}" --out "$run_dir/$out" "${streams[@]}"
+}
+
+# checks_pfm_unit: the jail tests (*_jail_test.go) alone, by name; the unit tests of the same binaries are
+# checks_pfm_unit_proof's.
 checks_pfm_unit() { # pfm dir, run dir, optional already-read TESTFLAGS
   local d="$1" run_dir="$2" flags_text="${3:-}" timing_base history before="$FAILURES"
   local testflags=() shard_args=()
@@ -985,28 +1029,21 @@ checks_pfm_unit() { # pfm dir, run dir, optional already-read TESTFLAGS
   [[ -z "$history" ]] || shard_args=(--history "$history")
   # Positional arguments keep flags and output paths out of shell code.
   # The JSON is retained even on failure; timing is a separate verdict.
-  # -tags jail: the gate runs the unit tier and the jail tier (*_jail_test.go) in one tagged binary
-  # per package, which internal/testjail admits only in the fence or on a hosted runner.
-  run "pfm: go test" -- checks_tracked_view bash "$d/scripts/test-shard.sh" run --out "$run_dir/unit.json" "${shard_args[@]}" -- -tags jail "${testflags[@]}"
+  # -tags jail: the flags of the proof's own go test, so one compile serves both steps; internal/testjail
+  # admits such a binary only in the fence or on a hosted runner.
+  run "pfm: go test" -- checks_tracked_view bash "$d/scripts/test-shard.sh" run --out "$run_dir/unit.json" "${shard_args[@]}" --jail -- -tags jail "${testflags[@]}"
   go_test_report "$run_dir/unit.json"
   checks_pfm_profile_pointers "$run_dir/unit.json" "$run_dir/profile" "$before"
   skip_gate "pfm: skipped tests are all listed (unit)" "$run_dir/unit.json"
-  run "pfm: test timing (budget)" -- bash "$d/scripts/test-timing.sh" \
-    --check --suite unit --out "$run_dir/unit.tsv" "$run_dir/unit.json"
+  checks_pfm_unit_timing "$d" "$run_dir" pfm.unit "$before"
 }
 
 # checks_pfm_e2e <pfm dir> <run dir>: the tagged e2e rows (dev.sh pfm_e2e_rows), profiled into
-# <run dir>/profile, with the CPU load sampled into e2e.load for their whole span — stopped only
-# after the rows return, so the timing check inside them finds a load row at the stream's end.
+# <run dir>/profile, with the CPU load sampled into e2e.load.
 checks_pfm_e2e() {
-  local d="$1" run_dir="$2" before="$FAILURES" load_pid load_rc
+  local d="$1" run_dir="$2" before="$FAILURES"
   local -x PFM_TEST_ARTIFACT_DIR="$run_dir/profile"
-  bash "$d/scripts/test-shard.sh" sample --out "$run_dir/e2e.load" &
-  load_pid=$!
-  pfm_e2e_rows "$d" "$run_dir"
-  kill -TERM "$load_pid" 2>/dev/null || true # already gone: its exit status below says why
-  if wait "$load_pid"; then load_rc=0; else load_rc=$?; fi
-  (( load_rc == 0 )) || printf '  PROFILE e2e.load NOT RECORDED — test-shard.sh sample exit %s (its stderr above)\n' "$load_rc"
+  checks_load_sampled "$run_dir/e2e.load" pfm_e2e_rows "$d" "$run_dir"
   checks_pfm_profile_pointers "$run_dir/e2e.json" "$run_dir/profile" "$before"
 }
 
@@ -1016,24 +1053,47 @@ CHECKS_PFM_RACE_TESTS='internal/installer TestClaudeMCPLockProtectsSlowBackup
 internal/installer TestMCPWritePreservesAnEditDuringBackup
 internal/store TestClearNameReservationsAreUniqueAcrossCaches'
 
-# checks_pfm_unit_proof <pfm dir> <run dir>: the unit tier in place, as on any host, under
-# scripts/unit-proof.sh's hostile ambient and syscall trace, its out directory {run dir}/unit-proof.
+# checks_pfm_red_timing <run dir>: a proof that judged no stream still ended red, which pfm.unit must read.
+checks_pfm_red_timing() {
+  printf 'red\n' > "$1/timing.pfm.unit-proof" || printf '  TIMING %s not written\n' "$1/timing.pfm.unit-proof"
+}
+
+# checks_pfm_unit_proof <pfm dir> <run dir> [TESTFLAGS]: every unit test of the module, its one run in the gate,
+# under scripts/unit-proof.sh's hostile ambient and syscall trace, its out directory {run dir}/unit-proof.
 # Its FAIL (a failing test, a reach row, a missing-tool skip) or ERROR (it could not look) fails the
-# step with the verdict line, the first 40 reach rows and every `--- FAIL {package} {test}` block of
-# the proof's log, so the step log names the failing test where the run directory is gone.
+# step with the verdict line and the first 40 reach rows; go_test_report names each failing test in the
+# step log, there where the run directory is gone.
 checks_pfm_unit_proof() {
-  local d="$1" run_dir="$2" out="$2/unit-proof" rc=0 verdict
+  local d="$1" run_dir="$2" flags_text="${3:-}" out="$2/unit-proof" rc=0 verdict before="$FAILURES"
   head_ "pfm — unit proof (scripts/unit-proof.sh)"
-  bash "$d/scripts/unit-proof.sh" --out "$out" >"$run_dir/unit-proof.log" 2>&1 || rc=$?
-  verdict="$(tail -n 1 "$run_dir/unit-proof.log" 2>&1)"
-  if (( rc == 0 )); then
-    ok "pfm: unit proof — $verdict"
-    return
+  if [[ -z "$flags_text" ]] && ! flags_text="$(make -s -C "$d" --no-print-directory testflags)"; then
+    fail_step "pfm: TESTFLAGS could not be read from Makefile"
+    checks_pfm_red_timing "$run_dir"; return
   fi
-  info "first 40 reach rows of $out/reach.tsv (package, kind, target, count):"
-  head -n 40 "$out/reach.tsv" 2>&1 | cut -f1-4
-  awk '/^--- FAIL / { on = 1 } /^(UNIT-PROOF |… )/ { on = 0 } on' "$run_dir/unit-proof.log" 2>&1
-  fail_step "pfm: unit proof exit $rc — $verdict (log $run_dir/unit-proof.log)"
+  # The proof profiles into its out directory, where its binaries may write; the run's profile index lists it.
+  mkdir -p "$run_dir/profile" && ln -sfn ../unit-proof/profile "$run_dir/profile/unit-proof" ||
+    printf '  PROFILE unit-proof NOT INDEXED — no link %s\n' "$run_dir/profile/unit-proof"
+  UNIT_PROOF_TESTFLAGS="$flags_text${PFM_FENCE_TEST_COUNT:+ -count=$PFM_FENCE_TEST_COUNT}" \
+    checks_load_sampled "$run_dir/unit-proof.load" \
+    bash "$d/scripts/unit-proof.sh" --out "$out" >"$run_dir/unit-proof.log" 2>&1 || rc=$?
+  verdict="$(grep '^UNIT-PROOF ' "$run_dir/unit-proof.log" | tail -n 1)"
+  sed -n '/^  PROFILE /p' "$run_dir/unit-proof.log" # the sampler's own complaint, printed into the log with the rest
+  if (( rc == 0 )); then ok "pfm: unit proof — $verdict"
+  else
+    info "first 40 reach rows of $out/reach.tsv (package, kind, target, count):"
+    head -n 40 "$out/reach.tsv" 2>&1 | cut -f1-4
+    fail_step "pfm: unit proof exit $rc — ${verdict:-no verdict line} (log $run_dir/unit-proof.log)"
+  fi
+  if [[ ! -e "$out/tests.json" ]]; then
+    (( rc != 0 )) || fail_step "pfm: unit proof — it passed and left no $out/tests.json"
+    checks_pfm_red_timing "$run_dir"
+    return # no test ran: the verdict above says why
+  fi
+  go_test_report "$out/tests.json"
+  checks_pfm_profile_pointers "$out/tests.json" "$out/profile" "$before"
+  skip_gate "pfm: skipped tests are all listed (unit proof)" "$out/tests.json"
+  [[ ! -e "$run_dir/unit-proof.load" ]] || mv "$run_dir/unit-proof.load" "$out/tests.load"
+  checks_pfm_unit_timing "$d" "$run_dir" pfm.unit-proof "$before"
 }
 
 checks_pfm_race() {
@@ -1119,6 +1179,7 @@ checks_pfm_test() {
   fi
   timing_run_note "$timing_run"
   checks_pfm_unit "$d" "$timing_run" "$flags_text"
+  checks_pfm_unit_proof "$d" "$timing_run" "$flags_text"
   checks_pfm_e2e "$d" "$timing_run"
 }
 

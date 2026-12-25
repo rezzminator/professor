@@ -3,6 +3,7 @@
 package testjail
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,19 +110,49 @@ func assertGoTelemetryDirectory(t *testing.T, want, root string) {
 	}
 }
 
-func TestRunPreservesCallerSIDDir(t *testing.T) {
+// TestRunObeysTheEnvironmentItStartsIn runs this tagged binary again under one caller's environment
+// each: a caller's SID directory stays; PFM_TEST_TIER=unit arms the unit net where the binary is
+// admitted and lets no test run on a host (with no bash to reach the fence through, Run refuses); any
+// other PFM_TEST_TIER runs no test.
+func TestRunObeysTheEnvironmentItStartsIn(t *testing.T) {
 	const marker = "PFM_TEST_CALLER_SID_DIR"
+	const itself = "TestRunObeysTheEnvironmentItStartsIn"
 	if want := os.Getenv(marker); want != "" {
 		if got := os.Getenv(paths.EnvSIDDir); got != want {
 			t.Fatalf("%s=%q, want caller value %q", paths.EnvSIDDir, got, want)
 		}
 		return
 	}
-	want := filepath.Join(t.TempDir(), "caller-sid")
-	command := exec.Command(os.Args[0], "-test.run=^TestRunPreservesCallerSIDDir$")
-	command.Env = append(os.Environ(), paths.EnvSIDDir+"="+want, marker+"="+want)
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("child test with caller SID dir: %v: %s", err, output)
+	sid := filepath.Join(t.TempDir(), "caller-sid")
+	host := []string{paths.EnvDevFence + "=", "GITHUB_ACTIONS=", "PATH=" + t.TempDir()}
+	for _, tc := range []struct {
+		name, run string
+		env       []string
+		want      string
+	}{
+		{"a caller's SID directory", itself, []string{paths.EnvSIDDir + "=" + sid, marker + "=" + sid}, "PASS\n<nil>"},
+		{"the unit tier", "TestMachineHelpersFailAUnitTest", []string{"PFM_TEST_TIER=unit"}, "PASS\n<nil>"},
+		{
+			"the unit tier on a host", "TestReadTier", append([]string{"PFM_TEST_TIER=unit"}, host...),
+			"testjail: no test runs on this machine — running pfm/internal/testjail in the fence\n" +
+				"testjail: REFUSED — pfm tests run only in the fence (dev.sh iso test pfm); could not start the fence:" +
+				" start \"bash\": exec: \"bash\": executable file not found in $PATH\nexit status 1",
+		},
+		{
+			"another tier", "TestReadTier",
+			[]string{"PFM_TEST_TIER=jail"},
+			"testjail: PFM_TEST_TIER=\"jail\" REFUSED: only \"unit\" is a tier a run can ask for; unset, a binary runs" +
+				" the tier its build tags say\nexit status 1",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			command := exec.Command(os.Args[0], "-test.run=^"+tc.run+"$")
+			command.Env = append(os.Environ(), tc.env...)
+			output, err := command.CombinedOutput()
+			if got := ChildOutput(output) + fmt.Sprint(err); got != tc.want {
+				t.Fatalf("child running %s = %q, want %q", tc.run, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -281,7 +312,7 @@ func TestStageAccountLinksErrors(t *testing.T) {
 		StageAccountLinks(t, home, accountDir, []string{"entry"}, nil)
 		return
 	}
-	for failure, want := range map[string]string{"store": "--- FAIL: TestStageAccountLinksErrors {tmp}\n    testjail_jail_test.go:281: create store directory {tmp}/.claude/entry: mkdir {tmp}/.claude: not a directory\nFAIL\n", "link": "--- FAIL: TestStageAccountLinksErrors {tmp}\n    testjail_jail_test.go:281: link account entry {tmp}/entry: symlink {tmp}/.claude/entry {tmp}/entry: file exists\nFAIL\n"} {
+	for failure, want := range map[string]string{"store": "--- FAIL: TestStageAccountLinksErrors {tmp}\n    testjail_jail_test.go:312: create store directory {tmp}/.claude/entry: mkdir {tmp}/.claude: not a directory\nFAIL\n", "link": "--- FAIL: TestStageAccountLinksErrors {tmp}\n    testjail_jail_test.go:312: link account entry {tmp}/entry: symlink {tmp}/.claude/entry {tmp}/entry: file exists\nFAIL\n"} {
 		t.Run(failure, func(t *testing.T) {
 			command := exec.Command(os.Args[0], "-test.run=^TestStageAccountLinksErrors$")
 			command.Env = envWithout(marker, marker+"="+failure)

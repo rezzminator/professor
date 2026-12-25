@@ -16,7 +16,8 @@
 //     and Wall, the host's own time a kernel deadline is built from.
 //   - fake.go: Fake, the deterministic clock a test advances by hand.
 //   - bound.go: Bound, BusyBound and DialBound, how long production gives a process, socket or lock, with the floor test binaries raise.
-//   - bound_floor.go: the floor the e2e and journey builds of pfm start at (-tags=pfmfloor).
+//   - bound_floor.go: the floor the journey's build of pfm starts at (-tags=pfmfloor); a test build
+//     otherwise sets it at link time (bound.go).
 //   - timeout.go: WithTimeout, production's one way to bound work by a context on a Clock:
 //     context.WithTimeout on the real clock, ended by the given clock's timer on any other.
 package clock

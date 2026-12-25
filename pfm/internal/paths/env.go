@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// EnvTestBoundFloor lowers the bound floor of a pfm built `-tags=pfmfloor`, for one command of a suite
+// EnvTestBoundFloor lowers the bound floor of a test build of pfm, for one command of a suite
 // whose subject is a product time limit; internal/clock reads it, and no released pfm does.
 const EnvTestBoundFloor = "PFM_TEST_BOUND_FLOOR"
 
@@ -168,6 +168,10 @@ const (
 	EnvTestProfile       = "PFM_TEST_PROFILE"
 	EnvTestProfileParent = "PFM_TEST_PROFILE_PARENT"
 	EnvTestDeadlineEpoch = "PFM_TEST_DEADLINE_EPOCH"
+	// EnvTestTier=unit (TestTierUnit, the one value) runs a jail-tagged test binary's unit half: inside
+	// the unit net, and only where such a binary may run at all (internal/testjail/tier.go).
+	EnvTestTier  = "PFM_TEST_TIER"
+	TestTierUnit = "unit"
 	// EnvTmuxConf pins the config a chat's tmux server is born with. Unset —
 	// the way a real chat runs — the server loads ~/.tmux.conf like every other
 	// terminal on the machine, because a chat IS a terminal the user lives in:

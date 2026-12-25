@@ -112,7 +112,7 @@
 # retries; a failed checkout
 # listing removes no sim volume and no scratch root.
 
-FENCE_HK_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || FENCE_HK_DIR=""
+FENCE_HK_DIR="$(cd -- "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}." 2>/dev/null && pwd -P)" || FENCE_HK_DIR=""
 # Central defaults; invalid supplied configuration never falls back.
 . "$FENCE_HK_DIR/shared.sh" || return 1
 fence_config_values || return 1

@@ -75,6 +75,55 @@ chmod +x "$1"
 			t.Fatalf("go build log %q missing %q", data, part)
 		}
 	}
+	goBuildSharesTheTestBuildsFlags(t)
+}
+
+// goBuildSharesTheTestBuildsFlags: a test build repeats go test's own compile of its module: the fence's gcflags element,
+// nothing else of the ambient GOFLAGS, and no -trimpath, which keys every package apart. A copied tree
+// elsewhere keeps -trimpath, so its cache entries outlive its temporary path.
+func goBuildSharesTheTestBuildsFlags(t *testing.T) {
+	t.Helper()
+	const pfmFlags = "'-gcflags=github.com/rezzminator/professor/pfm/...=-dwarf=false -l'"
+	goDir := t.TempDir()
+	log := filepath.Join(t.TempDir(), "go.log")
+	stub := `#!/bin/sh
+printf 'GOFLAGS=%s ARGS=%s\n' "$GOFLAGS" "$*" > "$TEST_GO_BUILD_LOG"
+`
+	if err := WriteExecutable(filepath.Join(goDir, "go"), []byte(stub), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", goDir+":"+os.Getenv("PATH"))
+	t.Setenv("TEST_GO_BUILD_LOG", log)
+	here, elsewhere := filepath.Join("..", ".."), t.TempDir()
+	for _, build := range []struct{ name, ambient, dir, flags, trimpath string }{
+		{"no ambient flags", "", here, "", ""},
+		{"the fence's flags", "-buildvcs=false " + pfmFlags, here, pfmFlags, ""},
+		{"the module root by its absolute path", pfmFlags, ModuleRoot(), pfmFlags, ""},
+		{
+			"other flags are dropped",
+			"-mod=vendor '-gcflags=github.com/rezzminator/professor/pfm/...=-dwarf=false' -race",
+			here, "'-gcflags=github.com/rezzminator/professor/pfm/...=-dwarf=false'", "",
+		},
+		{"another pattern's gcflags", "'-gcflags=all=-N -l' -tags=x", here, "", ""},
+		{"an unclosed element", "'-gcflags=github.com/rezzminator/professor/pfm/...=-l", here, "", ""},
+		{"inside another element", "-tags=x" + pfmFlags, here, "", ""},
+		{"a tree elsewhere", pfmFlags, elsewhere, pfmFlags, "-trimpath "},
+	} {
+		t.Run(build.name, func(t *testing.T) {
+			t.Setenv("GOFLAGS", build.ambient)
+			if err := GoBuild(build.dir, "out", "./cmd/pfm"); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "GOFLAGS=" + build.flags + " ARGS=build " + build.trimpath + "-buildvcs=false -o out ./cmd/pfm\n"
+			if string(data) != want {
+				t.Errorf("go build from %q under GOFLAGS %q = %q, want %q", build.dir, build.ambient, data, want)
+			}
+		})
+	}
 }
 
 func TestMockEngineBinaryBuildsWhenUnset(t *testing.T) {

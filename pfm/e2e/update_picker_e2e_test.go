@@ -116,10 +116,8 @@ func TestOlderPFMDiscoversUpdateThenPickerLaunchesGuidedEngine(t *testing.T) {
 		moduleRoot,
 		oldPFM,
 		"./cmd/pfm",
-		"-tags",
-		"pfmfloor",
 		"-ldflags",
-		"-X main.version=v0.61.1",
+		"-X main.version=v0.61.1 "+testjail.BoundFloorLinkFlag,
 	); err != nil {
 		t.Fatalf("build older pfm: %v", err)
 	}

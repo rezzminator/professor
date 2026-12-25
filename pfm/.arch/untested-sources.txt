@@ -76,6 +76,9 @@ internal/store/models.go
 internal/store/ocsessions.go
 internal/testjail/pty_darwin.go
 internal/testjail/pty_linux.go
+internal/testjail/unitproof/calls_linux_amd64.go
+internal/testjail/unitproof/calls_linux_arm64.go
+internal/testjail/unitproof/tracer_darwin.go
 internal/transcript/meta.go
 internal/ui/color.go
 internal/ui/doc.go

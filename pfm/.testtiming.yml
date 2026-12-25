@@ -113,6 +113,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/testjail: 12
       github.com/rezzminator/professor/pfm/internal/testjail/fakegit: 2
       github.com/rezzminator/professor/pfm/internal/testjail/sourcesweep: 2
+      github.com/rezzminator/professor/pfm/internal/testjail/unitproof: 2
       github.com/rezzminator/professor/pfm/internal/testwait: 2
       github.com/rezzminator/professor/pfm/internal/theme: 2
       github.com/rezzminator/professor/pfm/internal/themecmd: 2
@@ -129,6 +130,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/workbench: 2
       github.com/rezzminator/professor/pfm/journey: 2
       github.com/rezzminator/professor/pfm/journey/harness: 10
+      github.com/rezzminator/professor/pfm/scripts/jailtests: 2
       github.com/rezzminator/professor/pfm/scripts/testassert: 2
       github.com/rezzminator/professor/pfm/scripts/testclock: 2
   e2e:

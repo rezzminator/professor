@@ -120,7 +120,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            tmux zsh jq python3-yaml sqlite3 rsync xz-utils libgl1 libglib2.0-0 libxcb1 strace
+            tmux zsh jq python3-yaml sqlite3 rsync xz-utils libgl1 libglib2.0-0 libxcb1
 
       - name: Install the pinned shellcheck, rumdl, Node and Herdr
         run: |
@@ -199,6 +199,10 @@ jobs:
             /tmp/professor/timing/run.*/profile/INDEX.txt
             /tmp/professor/timing/run.*/profile/**/goroutines.txt
             /tmp/professor/timing/run.*/profile/**/errors.txt
+            /tmp/professor/timing/run.*/unit-proof/tests.json
+            /tmp/professor/timing/run.*/unit-proof/reach.tsv
+            /tmp/professor/timing/run.*/unit-proof/profile/**/goroutines.txt
+            /tmp/professor/timing/run.*/unit-proof/profile/**/errors.txt
           if-no-files-found: warn
           retention-days: 7
 

@@ -1,14 +1,14 @@
 package testjail
 
 // realwait.go: the real-wait tripwire (timing-free-tests ruling 13: in the unit tier, production code
-// never waits on the real clock). It is always armed in a unit binary; the variable only names the
+// never waits on the real clock). It is always armed in the unit tier; the variable only names the
 // report dir. Run installs a realWaitClock as clock.Real: Now passes through, and every Sleep,
 // After, NewTimer and NewTicker records the test it ran under and the call site that asked, then
 // waits on the clock it replaced, so every test runs as it would without it. Once the tests end the
 // run fails when any wait was recorded, one `REAL-WAIT {package} {Test} {site}` line each on stderr,
 // and, when PFM_TEST_REAL_WAIT names a directory, writes the same rows and a closing `checked {package}`
 // line to {dir}/{package label}.txt for `arch-check.sh --real-wait`. A test on a fake (a Clock it hands over, or testwait.ProcessClock)
-// never reaches it. Jail, e2e and journey binaries are not judged: their patience waits on real
+// never reaches it. The jail, e2e and journey tiers are not judged: their patience waits on real
 // processes. The shipped binary never sees it: testjail is imported by _test.go files alone.
 
 import (
@@ -43,12 +43,12 @@ type realWaitClock struct {
 	ordered []string
 }
 
-// armRealWait installs the tripwire as clock.Real, through the wait door's swap, in every unit binary;
+// armRealWait installs the tripwire as clock.Real, through the wait door's swap, in every unit-tier run;
 // its report is {dir}/{package label}.txt when PFM_TEST_REAL_WAIT names a directory, else none. A set
-// variable is cleared so no process a test starts writes the same report. Nil outside a unit binary,
+// variable is cleared so no process a test starts writes the same report. Nil outside the unit tier,
 // whose verdict passes the code through.
-func armRealWait() *realWaitClock {
-	if !unitBinary {
+func armRealWait(armed bool) *realWaitClock {
+	if !armed {
 		return nil
 	}
 	wd, root := moduleLocation()

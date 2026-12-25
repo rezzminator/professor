@@ -621,7 +621,7 @@ cur="$PFM_TEST_TIMING_DIR/run.current"
 export STUB_FAILURES_OUT="  PROFILE github.com/rezzminator/professor/pfm/internal/pricing: $cur/profile/internal_pricing.42/exit/DIAGNOSIS.txt"
 checks_pfm_unit "$T/fx/pfm" "$cur" >"$T/unit.out"
 unset STUB_FAILURES_OUT
-if grep -Fq "test-shard.sh run --out $cur/unit.json --history $PFM_TEST_TIMING_DIR/run.new/unit.json -- -tags jail -race" "$T/unit.calls"; then
+if grep -Fq "test-shard.sh run --out $cur/unit.json --history $PFM_TEST_TIMING_DIR/run.new/unit.json --jail -- -tags jail -race" "$T/unit.calls"; then
   ok 'unit row uses sharder with newest usable history and TESTFLAGS'
 else bad 'unit row or history selection' "$(cat "$T/unit.calls")"; fi
 if grep -Fq "$cur/profile pfm: go test -- checks_tracked_view bash $T/fx/pfm/scripts/test-shard.sh run --out" "$T/unit.calls" && [ -z "${PFM_TEST_ARTIFACT_DIR+x}" ]; then
@@ -643,11 +643,39 @@ if grep -Fxq '  PROFILE failures NOT REPORTED — profile-report.sh failures exi
   ok 'a failures report that cannot be built is named and still points at the profile root'
 else bad 'failures report error' "$(cat "$T/unit-report-failed.out")"; fi
 
-# checks_pfm_unit_proof: a proof that traced one execve of /usr/bin/git fails the step with its
-# verdict and prints the reach row; a PASS is one ok line.
+# checks_pfm_unit_timing: the step that ends last judges both streams; alone, it judges its own and names the tests
+# it did not judge. A red half is its own step's to report.
+timing_case() { # timing_case <label> <step> <the other step's marker or absent> <own failures> <streams, --out and all> <gap line or empty>
+  local rd="$T/timing-run" other=pfm.unit
+  [ "$2" != pfm.unit ] || other=pfm.unit-proof
+  rm -rf "$rd"; mkdir -p "$rd"; : > "$T/unit.calls"
+  [ "$3" = absent ] || printf '%s\n' "$3" > "$rd/timing.$other"
+  (info() { printf '%s\n' "$*"; }; FAILURES="$4"; checks_pfm_unit_timing "$T/fx/pfm" "$rd" "$2" 0) > "$T/timing.out" 2>&1
+  local call="${PFM_TEST_ARTIFACT_DIR:-unset} pfm: test timing (budget) -- bash $T/fx/pfm/scripts/test-timing.sh --check --suite unit --resources $rd/resources.tsv ${5//@/$rd}"
+  if [ "$(cat "$T/unit.calls")" = "$call" ] && [ "$(cat "$T/timing.out")" = "$6" ] &&
+    [ "$(cat "$rd/timing.$2")" = "$([ "$4" = 0 ] && echo green || echo red)" ]; then ok "unit timing: $1"
+  else bad "unit timing: $1" "$(cat "$T/unit.calls")" "$(cat "$T/timing.out")" "$(cat "$rd/timing.$2")"; fi
+}
+unended='has not ended. Ending last it judges both; left out of this run, it leaves them unrun'
+timing_case 'the jail step ends last' pfm.unit green 0 '--out @/unit.tsv @/unit.json @/unit-proof/tests.json' ''
+timing_case 'the proof ends last' pfm.unit-proof green 0 '--out @/unit.tsv @/unit.json @/unit-proof/tests.json' ''
+timing_case 'the jail step alone' pfm.unit absent 0 '--partial --out @/unit-jail.tsv @/unit.json' \
+  "TIMING GAP the unit tests are not judged here: pfm.unit-proof $unended"
+timing_case 'the proof alone holds every package' pfm.unit-proof absent 0 '--out @/unit-proof.tsv @/unit-proof/tests.json' \
+  "TIMING GAP the jail tests are not judged here: pfm.unit $unended"
+timing_case 'a red other half is not reported again' pfm.unit red 0 '--partial --out @/unit-jail.tsv @/unit.json' \
+  'TIMING GAP the unit tests are not judged here: pfm.unit-proof is red and says why'
+timing_case 'its own red is left for the other to see' pfm.unit-proof absent 2 '--out @/unit-proof.tsv @/unit-proof/tests.json' \
+  "TIMING GAP the jail tests are not judged here: pfm.unit $unended"
+
+# checks_pfm_unit_proof: a proof that traced one execve of /usr/bin/git and failed a test fails the step with its
+# verdict, prints the reach row and hands the stream to the report, the pointers, the skip gate and the timing.
 mkdir -p "$T/up/pfm/scripts" "$T/up/run"
 cat > "$T/up/pfm/scripts/unit-proof.sh" <<'STUB'
 out="$2"; mkdir -p "$out"
+echo "flags $UNIT_PROOF_TESTFLAGS" > "$out/flags"
+if [ "${STUB_PROOF_BLIND:-0}" = 1 ]; then echo 'UNIT-PROOF ERROR the jail tests could not be listed: exit 1: x'; exit 2; fi
+[ "${STUB_PROOF_STREAM:-1}" = 0 ] || echo '{}' > "$out/tests.json"
 if [ "${STUB_PROOF_PASS:-0}" = 1 ]; then echo 'UNIT-PROOF PASS · tests 3 pass 0 fail 0 skip · reach 0 rows'; exit 0; fi
 printf 'internal/x\texec\tgit status\t1\texecve("/usr/bin/git", ["git", "status"], 0x0 /* 3 vars */) = 0\n' > "$out/reach.tsv"
 echo 'git status ×1 (internal/x)'
@@ -658,19 +686,40 @@ exit 1
 STUB
 up_case() { (FAILURES=0; head_() { :; }; info() { printf '%s\n' "$*"; }; ok() { printf 'OK %s\n' "$*"; }
   fail_step() { printf 'FAILSTEP %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
+  checks_load_sampled() { : > "$1"; echo '  PROFILE unit-proof.load sampled'; shift; "$@"; }
+  skip_gate() { printf 'skips %s\n' "$2"; }
+  checks_pfm_unit_timing() { printf 'timing %s\n' "$*"; }
   checks_pfm_unit_proof "$T/up/pfm" "$T/up/run"; echo "FAILURES=$FAILURES") > "$T/up.out" 2>&1; }
+up_judged() { # the stream reached its four readers, the load sample beside it, and the run's index holds the proof's profiles
+  [ "$(cat "$STUB_EVENTS")" = "$(printf 'go_test_report %s\nreport failures %s %s' "$T/up/run/unit-proof/tests.json" "$T/up/run/unit-proof/tests.json" "$T/up/run/unit-proof/profile")" ] &&
+    grep -Fxq "skips $T/up/run/unit-proof/tests.json" "$T/up.out" && grep -Fxq "timing $T/up/pfm $T/up/run pfm.unit-proof 0" "$T/up.out" &&
+    grep -Fxq '  PROFILE unit-proof.load sampled' "$T/up.out" && [ -e "$T/up/run/unit-proof/tests.load" ] &&
+    [ "$(readlink "$T/up/run/profile/unit-proof")" = ../unit-proof/profile ] &&
+    [ "$(cat "$T/up/run/unit-proof/flags")" = "flags -race -count=$PFM_FENCE_TEST_COUNT" ]
+}
+: > "$STUB_EVENTS"
 up_case
 if grep -Fxq "$(printf 'internal/x\texec\tgit status\t1')" "$T/up.out" &&
   grep -Fxq "FAILSTEP pfm: unit proof exit 1 — UNIT-PROOF FAIL · tests 3 pass 0 fail 0 skip · reach 1 rows (1 exec · 0 read · 0 write · 0 socket · 0 tripwire) (log $T/up/run/unit-proof.log)" "$T/up.out" &&
-  [[ "$(grep -c -e '^--- FAIL ' -e '^    reach_test' -e '^git status ×1' "$T/up.out")" == 2 ]] &&
-  grep -Fxq -- '--- FAIL internal/x TestReach' "$T/up.out" && grep -Fxq '    reach_test.go:7: want 1, got 2' "$T/up.out" &&
+  ! grep -q -e '^--- FAIL ' -e '^    reach_test' "$T/up.out" && up_judged &&
   grep -Fxq 'FAILURES=1' "$T/up.out"; then
-  ok 'pfm.unit-proof: a traced exec of git fails the step with the verdict and prints exec git and the failing test'
+  ok 'pfm.unit-proof: a traced exec of git fails the step with the verdict and prints exec git, the failing test left to the one report'
 else bad 'pfm.unit-proof, exec git' "$(cat "$T/up.out")"; fi
+: > "$STUB_EVENTS"
 STUB_PROOF_PASS=1 up_case
-if grep -Fxq 'OK pfm: unit proof — UNIT-PROOF PASS · tests 3 pass 0 fail 0 skip · reach 0 rows' "$T/up.out" && grep -Fxq 'FAILURES=0' "$T/up.out"; then
-  ok 'pfm.unit-proof: a PASS verdict is one ok line'
+if grep -Fxq 'OK pfm: unit proof — UNIT-PROOF PASS · tests 3 pass 0 fail 0 skip · reach 0 rows' "$T/up.out" && up_judged && grep -Fxq 'FAILURES=0' "$T/up.out"; then
+  ok 'pfm.unit-proof: a PASS verdict is one ok line, its stream judged as a red one is'
 else bad 'pfm.unit-proof, pass' "$(cat "$T/up.out")"; fi
+for blind in 'STUB_PROOF_BLIND=1|pfm: unit proof exit 2 — UNIT-PROOF ERROR the jail tests could not be listed: exit 1: x (log @/unit-proof.log)' \
+  'STUB_PROOF_PASS=1 STUB_PROOF_STREAM=0|pfm: unit proof — it passed and left no @/unit-proof/tests.json'; do
+  rm -rf "$T/up/run"; mkdir "$T/up/run"; : > "$STUB_EVENTS"
+  (export ${blind%%|*}; up_case)
+  line="FAILSTEP ${blind#*|}"
+  if grep -Fxq "${line//@/$T/up/run}" "$T/up.out" && grep -Fxq 'FAILURES=1' "$T/up.out" && [ ! -s "$STUB_EVENTS" ] && ! grep -q '^timing ' "$T/up.out" &&
+    [ "$(cat "$T/up/run/timing.pfm.unit-proof" 2>/dev/null)" = red ]; then
+    ok "pfm.unit-proof: no stream (${blind%%|*}) is one red line, never a pass"
+  else bad "pfm.unit-proof, ${blind%%|*}" "$(cat "$T/up.out")"; fi
+done
 
 # checks_gate_fixture, Go kinds: the fixture package run through a stubbed go, then the shared report
 # and the failure pointers on the stream it wrote.
@@ -777,11 +826,17 @@ else bad 'pfm.race: no gcc' "$(cat "$T/need.calls")" "$(cat "$T/unit.calls")" "$
 
 # checks_pfm_test (iso test pfm): unit and e2e profiled into the one run dir it makes.
 : > "$STUB_EVENTS"; : > "$T/unit.calls"
-PFM_TEST_TIMING_DIR="$T/serial" checks_pfm_test "$T/fx/pfm" >"$T/serial.out"
+(
+  checks_pfm_unit_proof() { printf 'proof %s\n' "$*" >> "$STUB_EVENTS"; }
+  PFM_TEST_TIMING_DIR="$T/serial" checks_pfm_test "$T/fx/pfm" >"$T/serial.out"
+  printf '%s\n' "$TIMING_RUN_LAST" > "$T/serial.last"
+)
+TIMING_RUN_LAST="$(cat "$T/serial.last")"
 serial_run="$(ls -d "$T/serial"/run.* | head -1)"
 if grep -Fq "$serial_run/profile pfm: go test -- checks_tracked_view bash $T/fx/pfm/scripts/test-shard.sh run --out $serial_run/unit.json" "$T/unit.calls" &&
-  grep -Fxq "rows $T/fx/pfm $serial_run $serial_run/profile" "$STUB_EVENTS"; then
-  ok 'iso test pfm profiles its unit and e2e rows into its run dir'
+  grep -Fxq "rows $T/fx/pfm $serial_run $serial_run/profile" "$STUB_EVENTS" &&
+  grep -Fxq "proof $T/fx/pfm $serial_run -race" "$STUB_EVENTS"; then
+  ok 'iso test pfm runs the jail, unit and e2e tests, profiled into its run dir'
 else bad 'serial test rows' "$(cat "$T/unit.calls")" "$(cat "$STUB_EVENTS")"; fi
 if [ "${TIMING_RUN_LAST:-}" = "$serial_run" ]; then
   ok 'checks_pfm_test records the run dir it made for the RUN DIR line'

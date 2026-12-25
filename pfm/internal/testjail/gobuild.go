@@ -5,16 +5,50 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 var testProcessHome = paths.OSEnv{}.Get("HOME")
 
-// GoBuild uses the same explicit build settings for standalone and shared test binaries.
+// BoundFloorLinkFlag is the linker flag that starts a built pfm's bounds at clock.TestFloor, as a test
+// binary's start: linking alone, so the build reuses every compiled package.
+var BoundFloorLinkFlag = "-X github.com/rezzminator/professor/pfm/internal/clock.boundFloorText=" +
+	clock.TestFloor.String()
+
+// pfmGCFlags opens the one GOFLAGS element a test build hands on: pfm's own compile flags, as
+// infra/fence/shared.sh sets them.
+const pfmGCFlags = "'-gcflags=github.com/rezzminator/professor/pfm/...="
+
+// testBuildGoFlags is that element of ambient, quotes included, and nothing else of it.
+func testBuildGoFlags(ambient string) string {
+	start := strings.Index(" "+ambient, " "+pfmGCFlags)
+	if start < 0 {
+		return ""
+	}
+	end := strings.IndexByte(ambient[start+1:], '\'')
+	if end < 0 {
+		return ""
+	}
+	return ambient[start : start+end+2]
+}
+
+// GoBuild uses the same explicit build settings for standalone and shared test binaries. A build of the
+// module the test was started in compiles as its go test did, so the two share compiled packages; a tree
+// anywhere else is built -trimpath, which keys its cache entries by content, not by its temporary path.
 func GoBuild(moduleDir, output, target string, flags ...string) error {
-	args := append([]string{"build", "-trimpath", "-buildvcs=false"}, flags...)
+	args := []string{"build"}
+	absolute, err := filepath.Abs(moduleDir)
+	if err != nil {
+		return fmt.Errorf("resolve test build directory %s: %w", moduleDir, err)
+	}
+	if absolute != ModuleRoot() {
+		args = append(args, "-trimpath")
+	}
+	args = append(append(args, "-buildvcs=false"), flags...)
 	args = append(args, "-o", output, target)
 	goBinary, err := deps.Resolve("go")
 	if err != nil {
@@ -24,7 +58,7 @@ func GoBuild(moduleDir, output, target string, flags ...string) error {
 		Dir: moduleDir,
 		Env: append(os.Environ(),
 			"CGO_ENABLED=0",
-			"GOFLAGS=",
+			"GOFLAGS="+testBuildGoFlags(paths.OSEnv{}.Get("GOFLAGS")),
 			"GOTOOLCHAIN=local",
 			"GOTELEMETRY=off",
 			"HOME="+testProcessHome,

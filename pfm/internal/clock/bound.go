@@ -1,8 +1,11 @@
 package clock
 
 import (
+	"fmt"
 	"sync/atomic"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // TestFloor is the floor a test build of pfm starts its bounds at: the `go test -timeout` the fence's
@@ -11,6 +14,29 @@ const TestFloor = 30 * time.Minute
 
 // boundFloor is the least a Bound may be; zero, the shipped binary's value, leaves every bound as written.
 var boundFloor atomic.Int64
+
+// boundFloorText is the floor a test build of pfm starts its bounds at, empty in a released one. The e2e
+// suite sets it at link time (-ldflags "-X .../clock.boundFloorText=30m0s", testjail.BoundFloorLinkFlag),
+// so the build recompiles nothing; the journey's build sets it by tag (bound_floor.go).
+var boundFloorText string
+
+// A test build's every Bound starts at boundFloorText, or at paths.EnvTestBoundFloor's duration: a server
+// the step stopped answers nobody, so its bound has to expire, at a floor no healthy call reaches. A
+// released pfm reads neither.
+func init() {
+	if boundFloorText == "" {
+		return
+	}
+	name, text := "boundFloorText", boundFloorText
+	if override := (paths.OSEnv{}).Get(paths.EnvTestBoundFloor); override != "" {
+		name, text = paths.EnvTestBoundFloor, override
+	}
+	floor, err := time.ParseDuration(text)
+	if err != nil {
+		panic(fmt.Sprintf("%s=%q: %v", name, text, err))
+	}
+	SetBoundFloor(floor)
+}
 
 // Bound is how long production code gives something outside it (a process, a socket, a lock, a server)
 // before giving up, wherever the host's own clock or kernel counts it: d, or longer where a test binary

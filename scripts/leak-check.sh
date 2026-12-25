@@ -387,11 +387,16 @@ is_excluded_path() {
     LICENSE|.opencode/LICENSE|scripts/placeholder-map.tsv|scripts/leak-terms.txt) return 0 ;;
   esac
   [[ -n "$terms_rel" && "$p" == "$terms_rel" ]] && return 0
-  local lower ext
-  lower="$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')"
+  # Builtins alone, this runs once per scanned file. An extension matches in any case (ASCII only, LC_ALL=C),
+  # the name judged without its trailing newlines.
+  local ext name="$p" image=0
+  while [[ "$name" == *$'\n' ]]; do name="${name%$'\n'}"; done
+  shopt -s nocasematch
   for ext in "${image_extensions[@]}"; do
-    [[ "$lower" == *."$ext" ]] && return 0
+    [[ "$name" == *."$ext" ]] && image=1
   done
+  shopt -u nocasematch
+  (( image == 0 )) || return 0
   for glob in ${ignore_paths[@]+"${ignore_paths[@]}"}; do
     # shellcheck disable=SC2053 — the configured glob is matched as a pattern on purpose
     [[ "$p" == $glob ]] && return 0
@@ -534,16 +539,65 @@ stripped_file="$coverage_file.stripped"
 normalized_file="$coverage_file.normalized"
 lower_file="$coverage_file.lower"
 real_file="$coverage_file.real"
-trap 'rm -f "$hits_file" "$coverage_file" "$commits_file" "$stripped_file" "$normalized_file" "$lower_file" "$real_file"; rm -rf "$clean_dir"' EXIT
+hidden_file="$coverage_file.hidden"
+trap 'rm -f "$hits_file" "$coverage_file" "$commits_file" "$stripped_file" "$normalized_file" "$lower_file" "$real_file" "$hidden_file"; rm -rf "$clean_dir"' EXIT
+
+# drop_ignored: strip_tokens' ignore-token stage over every line of $stripped_file at once.
+drop_ignored() {
+  local tok
+  local -a sed_args=()
+  (( ${#ignore_tokens[@]} > 0 )) || return 0
+  for tok in "${ignore_tokens[@]}"; do
+    sed_args+=(-e "s#${tok}#<IGNORED>#g")
+  done
+  tr '[:upper:]' '[:lower:]' < "$stripped_file" > "$lower_file" && sed -E "${sed_args[@]}" "$lower_file" > "$stripped_file"
+}
+
+# judge_hidden: hidden_hit for every hidden_lines entry, its answer in hidden_rcs, in a fixed number of
+# processes. A batch that fails is judged line by line, so one failure costs no other line its verdict.
+hidden_rcs=()
+judge_hidden() {
+  local rc=2 line lnum i
+  local -a found=() stripped=()
+  if printf '%s \n' "${hidden_lines[@]}" | benign_strip > "$stripped_file" && drop_ignored \
+    && utf8_clean < "$stripped_file" > "$hidden_file"; then
+    match_grep -niE "$ESCAPE_HEAD($PATTERN)" "$hidden_file" > "$real_file" && rc=0 || rc=$?
+  fi
+  hidden_rcs=()
+  if (( rc >= 2 )); then
+    for line in "${hidden_lines[@]}"; do
+      hidden_hit "$line" "$PATTERN" && rc=0 || rc=$?
+      hidden_rcs+=("$rc")
+    done
+    return 0
+  fi
+  while IFS=: read -r lnum line; do
+    found[lnum]=1
+  done < "$real_file"
+  while IFS= read -r line; do
+    stripped+=("$line")
+  done < "$stripped_file"
+  for (( i=0; i<${#hidden_lines[@]}; i++ )); do
+    line="${stripped[i]-}"
+    if [[ -n "${found[i+1]:-}" ]]; then
+      hidden_rcs+=(0)
+    elif [[ "$line" == *'<BENIGN>'* || "$line" == *'<benign>'* || "$line" == *'<IGNORED>'* ]]; then
+      hidden_rcs+=(3)
+    else
+      hidden_rcs+=(1)
+    fi
+  done
+}
 
 # hit_source <grepped path> <lnum> <grepped line>: sets hit_file and hit_content to the scanned file and its
 # hit line. A copy's line is read back raw from the file it came from, each NUL marked as mark_nul marks it;
-# grep lists a file's hits together, so each such file is read once. If that read fails, the copy's line is
-# reported — a hit is never lost to its display.
+# grep lists a file's hits together, so the last file read is kept: a file holding a NUL from the marked copy
+# the cleaning pass wrote, any other from itself. If that read fails, the copy's line is reported — a hit is
+# never lost to its display.
 raw_file=""
 raw_lines=()
 hit_source() {
-  local raw
+  local raw src
   hit_file="$1"
   hit_content="$3"
   [[ "$1" == "$clean_dir/"* ]] || return 0
@@ -552,9 +606,11 @@ hit_source() {
   if [[ "$raw_file" != "$hit_file" ]]; then
     raw_file="$hit_file"
     raw_lines=()
+    src="$clean_dir/${raw%.raw}.marked"
+    [[ -f "$src" ]] || src="$hit_file"
     while IFS= read -r raw || [[ -n "$raw" ]]; do
       raw_lines+=("$raw")
-    done < <(mark_nul < "$hit_file")
+    done < "$src" || true
   fi
   [[ -z "${raw_lines[$2-1]+set}" ]] || hit_content="${raw_lines[$2-1]}"
   return 0
@@ -768,6 +824,12 @@ case "$mode" in
           my $cleaned = '"$UTF8_CLEAN"';
           next unless $decoded || $cleaned;
           my @copies = ([$i, $_]);
+          # hit_source reads a NUL-bearing file from this copy, its NULs marked as mark_nul marks them.
+          if (index($raw, "\0") >= 0) {
+            local $_ = $raw;
+            '"$MARK_NUL"';
+            push @copies, ["$i.marked", $_];
+          }
           if ($decoded) {
             local $_ = $raw;
             '"$UTF8_CLEAN"';
@@ -783,7 +845,7 @@ case "$mode" in
         }' "$clean_dir" "${regular[@]}")"; then
         while IFS= read -r i; do
           case "$i" in
-            '') ;;
+            '' | *.marked) ;;
             *.raw) raw_paths+=("$clean_dir/$i") ;;
             *) grep_paths[i]="$clean_dir/$i" ;;
           esac
@@ -853,14 +915,7 @@ case "$mode" in
             echo "leak-check: FAILED — could NOT decode and strip the matched lines; refusing to report clean" >&2
             exit 1
           fi
-          if (( ${#ignore_tokens[@]} > 0 )); then
-            tr '[:upper:]' '[:lower:]' < "$stripped_file" > "$lower_file"
-            sed_args=()
-            for tok in "${ignore_tokens[@]}"; do
-              sed_args+=(-e "s#${tok}#<IGNORED>#g")
-            done
-            sed -E "${sed_args[@]}" "$lower_file" > "$stripped_file"
-          fi
+          drop_ignored
           utf8_clean < "$stripped_file" > "$normalized_file" \
             && match_grep -niE "$PATTERN" "$normalized_file" > "$real_file" && rc=0 || rc=$?
           if (( rc >= 2 )); then
@@ -883,10 +938,22 @@ case "$mode" in
             while IFS= read -r line; do
               normalized_lines+=("$line")
             done < "$normalized_file"
+            # A line the judge dropped is read raw, for a term starting inside an escape.
+            hidden_lines=()
             for (( i=0; i<${#matched_files[@]}; i++ )); do
+              [[ -n "${real_indices[i+1]:-}" || "${matched_contents[i]}" != *\\* ]] || hidden_lines+=("${matched_contents[i]}")
+            done
+            (( ${#hidden_lines[@]} == 0 )) || judge_hidden
+            escaped=0
+            for (( i=0; i<${#matched_files[@]}; i++ )); do
+              hrc=1
+              if [[ -z "${real_indices[i+1]:-}" && "${matched_contents[i]}" == *\\* ]]; then
+                hrc="${hidden_rcs[escaped]}"
+                escaped=$((escaped + 1))
+              fi
               if [[ -n "${real_indices[i+1]:-}" ]]; then
                 printf 'LEAK %s: %s\n' "${matched_files[i]}" "${matched_contents[i]}" >> "$hits_file"
-              elif hidden_hit "${matched_contents[i]}" "$PATTERN" && hrc=0 || hrc=$?; (( hrc == 0 )); then
+              elif (( hrc == 0 )); then
                 printf 'LEAK %s: %s\n' "${matched_files[i]}" "${matched_contents[i]}" >> "$hits_file"
               elif (( hrc == 3 )) || [[ "${normalized_lines[i]}" == *'<BENIGN>'* || "${normalized_lines[i]}" == *'<benign>'* || "${normalized_lines[i]}" == *'<IGNORED>'* ]]; then
                 suppressed=$((suppressed + 1))

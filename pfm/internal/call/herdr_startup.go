@@ -57,11 +57,17 @@ func (engine *Engine) awaitHerdrPane(ctx context.Context, target Target) (result
 	}
 }
 
+// boxedHoldPoll is the wait between two reads holding a composer row that
+// stands in Claude's input box.
+const boxedHoldPoll = 25 * time.Millisecond
+
 // awaitHerdrNative waits before any input for the native agent and composer.
 // Only positive startup observations are retried; failed reads and ownership
 // proofs return their cause, while blocked UIs and drafts remain refusals. A
-// composer counts as live on ComposerHoldReads consecutive reads, the tmux
-// door's hold (AwaitComposerRow): a splash frame can paint the glyph once.
+// composer row counts as live on ComposerHoldReads consecutive reads, the tmux
+// door's hold (AwaitComposerRow): a splash frame can paint the glyph once. A row
+// inside Claude's own input box is no splash's, so its reads follow each other
+// boxedHoldPoll apart; any other row holds Poll apart.
 func (engine *Engine) awaitHerdrNative(
 	ctx context.Context, target Target, base *Result, lock *targetLock,
 ) (Target, herdrAgentResult, string, error) {
@@ -69,6 +75,7 @@ func (engine *Engine) awaitHerdrNative(
 	deadline := engine.options.Clock.Now().Add(bound)
 	streak := 0
 	for {
+		pause := engine.options.Poll
 		proved, err := ProveHerdrTarget(ctx, target)
 		if err != nil {
 			return target, herdrAgentResult{}, "", &herdr.InputNotSentError{
@@ -98,7 +105,7 @@ func (engine *Engine) awaitHerdrNative(
 			if agent.Agent.Status == herdrWorking || agent.Agent.Status == herdrBlocked {
 				return target, agent, screen, nil
 			}
-			screen, _, err = herdrCaptureFormat(ctx, target, herdrRecentLines, "")
+			screen, _, err = herdrReadPane(ctx, target, herdrRecentLines, "visible", "")
 			if err != nil {
 				return target, agent, screen, fmt.Errorf("read native startup composer: %w", err)
 			}
@@ -113,6 +120,9 @@ func (engine *Engine) awaitHerdrNative(
 				streak++
 				if streak >= ComposerHoldReads {
 					return target, agent, screen, nil
+				}
+				if ComposerBoxed(screen) {
+					pause = min(pause, boxedHoldPoll)
 				}
 			} else {
 				streak = 0
@@ -133,7 +143,7 @@ func (engine *Engine) awaitHerdrNative(
 		}
 		if err := engine.options.Clock.Sleep(
 			ctx,
-			min(engine.options.Poll, deadline.Sub(engine.options.Clock.Now())),
+			min(pause, deadline.Sub(engine.options.Clock.Now())),
 		); err != nil {
 			return target, agent, screen, fmt.Errorf("wait for native startup: %w", err)
 		}

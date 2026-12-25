@@ -68,18 +68,25 @@ func TestStarterStartsOneDaemonAGap(t *testing.T) {
 	fake.Advance(time.Nanosecond)
 	spawnErr = errors.New("no fork")
 	step("a gap later", 2, spawnErr)
+	step("at once after a failed spawn", 2, nil)
+	fake.Advance(time.Second - time.Nanosecond)
+	step("under a second after it", 2, nil)
+	fake.Advance(time.Nanosecond)
+	spawnErr = nil
+	step("a second after a failed spawn", 3, nil)
+	fake.Advance(startGap - time.Nanosecond)
+	step("a started daemon holds the whole gap again", 3, nil)
 	fake.Advance(startGap)
 	lock, held, err := filelock.Take("start lock", socket+".start")
 	if err != nil || !held {
 		t.Fatalf("hold the start lock: %t, %v", held, err)
 	}
-	step("another process is starting one", 2, nil)
+	step("another process is starting one", 3, nil)
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(socket+".start", []byte("garbage"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	spawnErr = nil
-	step("an unreadable stamp is no start", 3, nil)
+	step("an unreadable stamp is no start", 4, nil)
 }

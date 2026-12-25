@@ -123,8 +123,8 @@ func TestDeliverThenPressesNoEnterWhenTheCodexPasteNeverShows(t *testing.T) {
 	t.Parallel()
 	tmux := &codexPasteTmux{submits: true}
 	err := runCodexThen(t, tmux, multiLineThen)
-	if !errors.Is(err, errThenNotPasted) {
-		t.Fatalf("deliverThen() error = %v, want errThenNotPasted", err)
+	if !errors.Is(err, errThenNotShown) {
+		t.Fatalf("deliverThen() error = %v, want errThenNotShown", err)
 	}
 	if tmux.enters != 0 {
 		t.Fatalf("Enter pressed %d times, want none — a blind Enter on an empty composer proves nothing", tmux.enters)

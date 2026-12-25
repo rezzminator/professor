@@ -82,16 +82,16 @@ func messageVisible(capture, message string) bool {
 }
 
 // settleTurn waits settle for a submitted message to show as a turn and
-// returns the pane as last read. A read a quarter and a half of the way in ends
+// returns the pane as read last saw it. A read a quarter and a half of the way in ends
 // the wait only when taken holds on it; anything else, a failed read included,
 // waits the whole settle out and is judged on the read at its end.
 func (engine *Engine) settleTurn(
-	ctx context.Context, target Target, settle time.Duration, taken func(string) bool,
+	ctx context.Context, settle time.Duration, read func(context.Context) (string, error), taken func(string) bool,
 ) (capture string, proven bool, err error) {
 	quarter := settle / 4
 	for _, pause := range []time.Duration{quarter, quarter, settle - 2*quarter} {
 		engine.sleepContext(ctx, pause)
-		if capture, err = engine.capturePane(ctx, target, 0); err == nil && taken(capture) {
+		if capture, err = read(ctx); err == nil && taken(capture) {
 			return capture, true, nil
 		}
 	}

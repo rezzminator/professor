@@ -22,6 +22,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -41,6 +42,10 @@ type nativeReload struct {
 	// settled ends the calling turn's lead-in: before it ready counts a quiet
 	// read and refuses or stashes nothing it sees.
 	settled time.Time
+	// idle is the screen ready last accepted: the chat at rest, its composer empty.
+	idle string
+	// trail records the reload's steps and how long each took.
+	trail *obs.Trail
 }
 
 // pane is the native seat's seatScreen: call's door, the seat's supervisor
@@ -66,6 +71,8 @@ func RunHerdr(
 	options Options,
 	stderr io.Writer,
 ) (result Result, returnErr error) {
+	trail := obs.NewTrail(ctx, "reload", "requested")
+	defer func() { trail.End(returnErr) }()
 	if request.SocketPath == "" || request.Pane == "" {
 		return Result{}, errors.New("native Herdr reload: socket and pane are required")
 	}
@@ -100,6 +107,7 @@ func RunHerdr(
 		options: options,
 		door:    door,
 		db:      db,
+		trail:   trail,
 		target: pfmcall.Target{
 			Backend:    "herdr",
 			SocketPath: request.SocketPath,
@@ -129,6 +137,7 @@ func RunHerdr(
 		return Result{}, err
 	}
 	defer func() { returnErr = errors.Join(returnErr, lock.Close()) }()
+	trail.Reach("locked", "seat and pane mutex held")
 	old, err := db.ReadSeatRun(seat.SeatID)
 	if err != nil {
 		return Result{}, err
@@ -185,6 +194,7 @@ func RunHerdr(
 			return Result{}, err
 		}
 	}
+	trail.Reach("idle", "caller turn ended")
 	current, found, err := db.Seat(ctx, seat.SeatID)
 	if err != nil {
 		return Result{}, fmt.Errorf("recheck native reload seat: %w", err)
@@ -249,7 +259,7 @@ func RunHerdr(
 	if n.request.Then != "" && n.request.Engine == pfmengine.Claude {
 		if err := storeThen(n.options.SIDDir, seat.SeatID, thenBackstop{
 			Socket: request.SocketPath, Pane: request.Pane, Session: n.request.SessionID, Message: n.request.Then,
-		}); err != nil {
+		}, stderr); err != nil {
 			return Result{}, err
 		}
 		stored = true
@@ -268,6 +278,7 @@ func RunHerdr(
 		}
 		return Result{}, err
 	}
+	trail.Reach("exit-typed", "/exit submitted")
 	err = n.wait(ctx, seat.SeatID, oldPID, run, stderr)
 	if !errors.As(err, new(exitRefusedError)) {
 		recordReloadLaunch(ctx, n.request, stderr)
@@ -275,16 +286,14 @@ func RunHerdr(
 	if err != nil {
 		return Result{}, err
 	}
+	trail.Reach("respawned", "seat-host started the chat")
 	n.claimSession(ctx, stderr)
 	if n.request.Then != "" {
-		if err := n.then(ctx); err != nil {
+		stored, err = n.then(ctx, seat.SeatID, stored, stderr)
+		if err != nil {
 			return Result{}, err
 		}
-		if stored {
-			if err := dropThen(n.options.SIDDir, seat.SeatID); err != nil {
-				fmt.Fprintf(stderr, "pfm chat reload: --then was typed, but its stored copy stays: %v\n", err)
-			}
-		}
+		trail.Reach("then-delivered", "--then delivered")
 	}
 	n.labelLeftBehind(request.LeftBehind, stderr)
 	return Result{

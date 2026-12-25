@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -35,10 +34,48 @@ func ThenBackstopPath(sidDir, seatID string) string {
 	return filepath.Join(sidDir, paths.SIDReloadHerdrPrefix+seatID+".then")
 }
 
-func storeThen(sidDir, seatID string, backstop thenBackstop) error {
+// saveUnsentThen adds message to path, the saved copies of unsent --then
+// messages: an earlier one there is never written over.
+func saveUnsentThen(path, message string) error {
+	kept, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read the saved --then messages %s: %w", path, err)
+	}
+	return atomicfile.Write(path, append(kept, message+"\n"...), 0o600)
+}
+
+// keepEarlierThen moves a stored message a new one is about to replace into the
+// seat's saved file, and says so.
+func keepEarlierThen(sidDir, seatID, next string, stderr io.Writer) error {
+	path := ThenBackstopPath(sidDir, seatID)
+	encoded, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the earlier stored --then message %s: %w", path, err)
+	}
+	var earlier thenBackstop
+	if err := json.Unmarshal(encoded, &earlier); err != nil {
+		earlier.Message = string(encoded)
+	}
+	if earlier.Message == "" || earlier.Message == next {
+		return nil
+	}
+	if err := saveUnsentThen(path+"-failed", earlier.Message); err != nil {
+		return fmt.Errorf("keep the earlier --then message: %w", err)
+	}
+	fmt.Fprintf(stderr, "pfm chat reload: an earlier unsent --then message is saved in %s-failed\n", path)
+	return nil
+}
+
+func storeThen(sidDir, seatID string, backstop thenBackstop, stderr io.Writer) error {
 	encoded, err := json.Marshal(backstop)
 	if err != nil {
 		return fmt.Errorf("encode the reload --then message: %w", err)
+	}
+	if err := keepEarlierThen(sidDir, seatID, backstop.Message, stderr); err != nil {
+		return err
 	}
 	if err := atomicfile.Write(ThenBackstopPath(sidDir, seatID), encoded, 0o600); err != nil {
 		return fmt.Errorf("store the reload --then message before /exit: %w", err)
@@ -88,25 +125,6 @@ func ClaimThen(sidDir, seatID, sessionID string) (message string, ok bool, err e
 		return "", false, fmt.Errorf("claim the stored reload --then message %s: %w", path, err)
 	}
 	return backstop.Message, true, nil
-}
-
-// then sends the --then turn to the reborn native chat once its composer is
-// ready.
-func (n *nativeReload) then(ctx context.Context) error {
-	if err := n.ready(ctx, false, true); err != nil {
-		return fmt.Errorf("native reload --then: %w", err)
-	}
-	if err := n.refreshTarget(ctx); err != nil {
-		return err
-	}
-	result, err := n.door.CallTarget(ctx, n.target, pfmcall.Request{Message: n.request.Then})
-	if err != nil {
-		return fmt.Errorf("native reload --then: %w", err)
-	}
-	if result.Code != 0 {
-		return fmt.Errorf("native reload --then unconfirmed: %s", result.Message)
-	}
-	return nil
 }
 
 // labelLeftBehind relabels the Claude conversation a native `--new` reboot

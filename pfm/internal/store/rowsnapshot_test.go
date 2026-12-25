@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,6 +70,36 @@ func withRowStore(
 	store := openFileTestStore(t, options...)
 	if err := errors.Join(do(ctx, store), store.Close()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Loaded rows own their bytes: the file they came from can change without
+// changing them, so no load leaves the file mapped behind it.
+func TestSavedRowsOwnTheirBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rows")
+	fields := func(row *string, into []any) []any { return append(into, row) }
+	want := []string{"first", "second"}
+	if err := writeSnapshot(path, snapshotHeader{ID: "a", Format: "f"}, want, fields); err != nil {
+		t.Fatal(err)
+	}
+	_, rows, err := readSnapshot(path, "a", "f", fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY, 0o600) // in place: no truncate, no rename
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = file.Write(bytes.Repeat([]byte("x"), int(info.Size())))
+	if err := errors.Join(err, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("rows loaded from %s read %q after the file changed, want %q", path, rows, want)
 	}
 }
 
@@ -143,6 +174,11 @@ func TestSavedRowsStartTheNextProcess(t *testing.T) {
 			reads:  whole, warned: true,
 		},
 		{
+			name:   "a file with bytes after its rows",
+			change: edit(func(content []byte) []byte { return append(content, 'x') }),
+			reads:  whole, warned: true,
+		},
+		{
 			name: "a flipped number",
 			change: edit(func(content []byte) []byte {
 				content[bytes.IndexByte(content, '\n')+1] ^= 2
@@ -182,7 +218,7 @@ func TestSavedRowsStartTheNextProcess(t *testing.T) {
 			}
 			warned := false
 			for _, record := range recorder.Records() {
-				warned = warned || record.Message == "store.row_snapshot.unreadable"
+				warned = warned || record.Message == "store.row_snapshot.unreadable" && record.Level == "WARN"
 			}
 			if warned != test.warned {
 				t.Fatalf("an unreadable file warned = %t, want %t: %s", warned, test.warned, recorder.Raw())
@@ -217,7 +253,9 @@ func TestRowsAreSavedPastTheLag(t *testing.T) {
 	}
 	ctx, recorder := obs.Test(t)
 	withRowStore(t, ctx, upsert("z1"), WithRowCache())
-	if !strings.Contains(recorder.Raw(), "store.row_snapshot.unsaved") {
+	if !slices.ContainsFunc(recorder.Records(), func(record obs.Record) bool {
+		return record.Message == "store.row_snapshot.unsaved" && record.Level == "WARN"
+	}) {
 		t.Fatalf("a save refused at %s left no record: %s", file, recorder.Raw())
 	}
 	if err := os.Remove(file); err != nil {

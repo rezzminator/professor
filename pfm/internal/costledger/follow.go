@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"slices"
 	"time"
@@ -17,9 +18,9 @@ import (
 
 // Follower reads one session's ledger again and again for a process that lives
 // on: a file nobody wrote to is not opened, and one that grew by appending is
-// parsed from where the last read stopped. Every answer is ForSession's own.
-// The zero value has read nothing; its rows are shared with the caller, who
-// must not change them.
+// parsed from the last whole line it read. Every answer is ForSession's own.
+// The zero value has read nothing; an answer's rows are shared with the caller,
+// who must not change them, and never change after it was returned.
 type Follower struct {
 	dir, sessionID      string
 	calls, observations followed
@@ -62,7 +63,8 @@ type followed struct {
 	seen   bool
 	stamp  filestamp.Stamp
 	from   transcript.Resume
-	rows   []Row // every line's row, before foldHalves
+	rows   []Row // every whole line's row, before foldHalves
+	handed int   // the leading rows an answer shares: rewriting one copies them first
 	faults int
 	index  map[string]int
 	names  map[string]string
@@ -90,7 +92,7 @@ func (file *followed) read(path, sessionID string) (changed bool, err error) {
 		return true, nil
 	}
 	var long error
-	torn := false
+	var torn []byte // a last line cut mid-write: answered, and read again once whole
 	next, _, err := transcript.ResumeLines(path, file.from, time.Time{}, func(start int64) {
 		if start == 0 {
 			*file = followed{index: map[string]int{}, names: map[string]string{}}
@@ -100,7 +102,10 @@ func (file *followed) read(path, sessionID string) (changed bool, err error) {
 			long = bufio.ErrTooLong
 			return
 		}
-		torn = torn || !complete
+		if !complete {
+			torn = bytes.Clone(line)
+			return
+		}
 		file.line(line, sessionID)
 	})
 	var opened *transcript.OpenError
@@ -113,16 +118,29 @@ func (file *followed) read(path, sessionID string) (changed bool, err error) {
 	case err != nil || long != nil:
 		return true, fmt.Errorf("cost ledger: read %s: %w", path, errors.Join(err, long))
 	}
-	rows := file.rows
-	if file.halves {
-		rows = foldHalves(slices.Clone(rows)) // it rewrites what it is given
-	}
 	file.seen, file.stamp, file.from = true, stamp, next
-	file.ledger = Ledger{Present: true, Rows: rows, Faults: file.faults}
-	if torn {
-		file.from = transcript.Resume{} // a row cut mid-write is folded in: the next change reads from the top
+	answered := *file
+	if torn != nil {
+		answered = file.withCut(torn, sessionID)
 	}
+	rows := slices.Clip(answered.rows)
+	if answered.halves {
+		rows = foldHalves(slices.Clone(rows)) // it rewrites what it is given
+	} else {
+		file.handed = len(file.rows)
+	}
+	file.ledger = Ledger{Present: true, Rows: rows, Faults: answered.faults}
 	return true, nil
+}
+
+// withCut is file with the cut line folded in, file itself left as it was.
+func (file *followed) withCut(line []byte, sessionID string) followed {
+	view := *file
+	view.rows = slices.Clip(file.rows) // an append copies
+	view.handed = len(view.rows)       // and so does a rewrite
+	view.index, view.names = maps.Clone(file.index), maps.Clone(file.names)
+	view.line(line, sessionID)
+	return view
 }
 
 // line folds one ledger line.
@@ -160,6 +178,9 @@ func (file *followed) line(line []byte, sessionID string) {
 		file.index[id] = len(file.rows)
 		file.rows = append(file.rows, row)
 	case joinRank(row.Join) >= joinRank(file.rows[at].Join):
+		if at < file.handed {
+			file.rows, file.handed = slices.Clone(file.rows), 0
+		}
 		file.rows[at] = row
 	}
 }

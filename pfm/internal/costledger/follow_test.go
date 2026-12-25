@@ -48,6 +48,21 @@ func TestFollowerAnswersWhatOneReadWould(t *testing.T) {
 		t.Fatal(err)
 	}
 	var follower Follower
+	// No answer changes after it was returned: each is held as it read.
+	type answer struct {
+		step string
+		rows []Row
+		read string
+	}
+	var answers []answer
+	read := func(rows []Row) string {
+		t.Helper()
+		encoded, err := json.Marshal(rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(encoded)
+	}
 	for _, step := range []struct {
 		name    string
 		change  func()
@@ -66,7 +81,20 @@ func TestFollowerAnswersWhatOneReadWould(t *testing.T) {
 		{"a row cut mid-write", func() { write(os.O_APPEND, string(line[:40])) }, "req_1:log+span a1:log+span", 1, true, 0},
 		{
 			"the cut row completed", func() { write(os.O_APPEND, string(line[40:])+"\n") },
-			"req_1:log+span req_4:log a1:log+span", 0, true, 1,
+			"req_1:log+span req_4:log a1:log+span", 0, true, 0,
+		},
+		{
+			"a better join cut before its newline",
+			func() { write(os.O_APPEND, strings.Replace(string(line), `"join":"log"`, `"join":"log+span"`, 1)) },
+			"req_1:log+span req_4:log+span a1:log+span", 0, true, 0,
+		},
+		{
+			"its newline", func() { write(os.O_APPEND, "\n") },
+			"req_1:log+span req_4:log+span a1:log+span", 0, true, 0,
+		},
+		{
+			"the first call joined again", func() { put(row("req_1", JoinLogSpan, micros(2))) },
+			"req_1:log+span req_4:log+span a1:log+span", 0, true, 0,
 		},
 		{"the file rewritten shorter", func() { write(os.O_TRUNC, string(line)+"\n") }, "req_4:log a1:log+span", 0, true, 1},
 	} {
@@ -78,6 +106,12 @@ func TestFollowerAnswersWhatOneReadWould(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
+		for _, earlier := range answers {
+			if now := read(earlier.rows); now != earlier.read {
+				t.Fatalf("%s: changed the answer of %q:\n%s\nwas\n%s", step.name, earlier.step, now, earlier.read)
+			}
+		}
+		answers = append(answers, answer{step.name, ledger.Rows, read(ledger.Rows)})
 		var rows []string
 		for _, r := range ledger.Rows {
 			name := r.RequestID

@@ -2,13 +2,14 @@
 //
 // arguments.go: the /pfm:reload flags, their cache-spelling normalization and the worker's parse.
 // owner_exit.go: the pane mutex, the exit mark and the yield to an owner's /exit.
-// after_reboot.go: once the reborn chat is up, Herdr's claim on its session, its native --then turn and the "(before
-// --new)" label; the --then message stored before /exit, which the reborn chat's first prompt claims when not typed.
+// after_reboot.go: once the reborn chat is up, Herdr's claim on its session and the "(before --new)" label; the --then message stored before /exit, which the reborn chat's first prompt claims when not typed.
 // seat_recipe.go: a native seat's recipe rendered from the current config, for a reload and every restore, and the
 // one list of what it keeps of the saved one. seat_tier.go: the model and effort the person switched to in the chat.
 // ready.go: the native chat's idle-and-empty-composer wait, before /exit and before --then.
-// command_herdr_exit.go: the native wait from /exit to the reborn engine. reload_then.go: the tmux --then message typed
-// into the reborn chat once its input box is up.
+// command_herdr_exit.go: the native wait from /exit to the reborn engine. reload_then.go: the tmux --then message's wait
+// for the reborn chat's input box. then_paste.go: its send into that box. herdr_then.go: the native one's send.
+// then_draft.go: the follow-up in the composer on either host: shown, submitted, taken back out. then_hold.go: what one
+// read of the composer proves about it.
 // space.go: a native --new reboot's new session keeps the space of the chat it leaves behind.
 package reload
 
@@ -624,7 +625,7 @@ func failThen(ctx context.Context, request Request, sidDir string, tmux Tmux, re
 	var failures []error
 	if request.Then != "" && request.SocketPath != "" {
 		path := filepath.Join(sidDir, filepath.Base(request.SocketPath)+".then-failed")
-		if err := os.WriteFile(path, []byte(request.Then+"\n"), 0o600); err != nil {
+		if err := saveUnsentThen(path, request.Then); err != nil {
 			failures = append(failures, fmt.Errorf("write reload --then sentinel %q: %w", path, err))
 		}
 		if err := tmux.Display(

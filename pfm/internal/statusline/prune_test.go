@@ -1,12 +1,15 @@
 package statusline
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 // TestScanCheckpointsOutlivingTheirAgeArePruned: a render's scans remove the
@@ -66,5 +69,58 @@ func TestScanCheckpointPruneCapsTheTotalAndWaitsItsTurn(t *testing.T) {
 	pruneStaleFiles(dir, now.Add(30*time.Minute), time.Hour, 0, &warn)
 	if _, err := os.Stat(filepath.Join(dir, "c.json")); err != nil || warn.Len() != 0 {
 		t.Fatalf("second prune within the hour: c.json %v, warnings %q; want it kept, none", err, warn.String())
+	}
+}
+
+// A running worker's files are never pruned, however old; a dead one's are.
+func TestPruneKeepsARunningWorkersFiles(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	old := now.Add(-25 * time.Hour)
+	suffixes := []string{".input", ".out.json", ".lock", ".meter"}
+	for _, key := range []string{"live", "dead"} {
+		for _, suffix := range suffixes {
+			file := filepath.Join(dir, key+suffix)
+			if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(file, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	lock, held, err := filelock.Take("paced lock", filepath.Join(dir, "live.lock"))
+	if err != nil || !held {
+		t.Fatalf("take lock held=%v err=%v", held, err)
+	}
+	var warn strings.Builder
+	present := func(step, key string, want bool) {
+		t.Helper()
+		for _, suffix := range suffixes {
+			if _, err := os.Stat(filepath.Join(dir, key+suffix)); (err == nil) != want {
+				t.Fatalf(
+					"%s: %s%s present %v; want %v (warnings %q)",
+					step,
+					key,
+					suffix,
+					err == nil,
+					want,
+					warn.String(),
+				)
+			}
+		}
+	}
+	pruneStaleFiles(dir, now, 24*time.Hour, math.MaxInt64, &warn)
+	present("the age pass", "live", true)
+	present("the age pass", "dead", false)
+	pruneStaleFiles(dir, now.Add(2*time.Hour), 1000*time.Hour, 0, &warn)
+	present("the byte cap", "live", true)
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pruneStaleFiles(dir, now.Add(4*time.Hour), 24*time.Hour, math.MaxInt64, &warn)
+	present("the worker gone", "live", false)
+	if warn.Len() != 0 {
+		t.Fatalf("warnings %q", warn.String())
 	}
 }

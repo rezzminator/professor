@@ -2,11 +2,8 @@ package statusline
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"math"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -157,29 +154,31 @@ func pulseStrip(levels []int) string {
 }
 
 // pulseReadings is a session's readings with this render's added, kept in
-// {CacheDir}/cc-sl-pulse-{session}: one reading a step, and no step older than
-// the strip needs. A render that knows no context size, or reads the size the
-// last reading holds, adds none and writes nothing: the trace draws the steps
-// between two readings as flat. A session with no usable id, or a file that
-// cannot be read, has no trace.
+// {CacheDir}/cc-sl-pulse-{session}: one reading a step, none older than the
+// strip needs. A render that knows no context size, or reads the last reading's,
+// adds none and writes nothing: the trace draws the steps between two as flat.
+// No usable session id or an unreadable file: no trace. Only adding holds the lock.
 func pulseReadings(runtime Runtime, sessionID string, now time.Time, tokens int64, known bool) []pulseReading {
 	if !pulseSession.MatchString(sessionID) {
 		return nil
 	}
 	path := filepath.Join(runtime.CacheDir, "cc-sl-pulse-"+sessionID)
-	body, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(runtime.Warn, "statusline: read pulse readings %s: %v\n", path, err)
-		return nil
-	}
-	var readings []pulseReading
-	if len(body) > 0 {
-		if err := json.Unmarshal(body, &readings); err != nil {
-			fmt.Fprintf(runtime.Warn, "statusline: parse pulse readings %s: %v\n", path, err)
-			readings = nil
+	readings, failed, err := readPulse(path)
+	adds := known && (len(readings) == 0 || readings[len(readings)-1].Tokens != tokens)
+	if adds {
+		release, held := holdPulse(runtime, sessionID, path)
+		defer release()
+		if adds = held; held {
+			readings, failed, err = readPulse(path) // the render that held it wrote
 		}
 	}
-	if !known {
+	if err != nil {
+		fmt.Fprintf(runtime.Warn, "statusline: %s pulse readings %s: %v\n", failed, path, err)
+		if failed == "read" {
+			return nil
+		}
+	}
+	if !adds {
 		return readings
 	}
 	width := pulseStep.Milliseconds()

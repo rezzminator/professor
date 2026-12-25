@@ -1,6 +1,7 @@
 package statusline
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,10 +12,13 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/cachedline"
+	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 // pruneStaleFiles removes, at most once per cachedline.PruneEvery, every file in dir not
-// written for maxAge, then the oldest of the rest until they fit in maxBytes.
+// written for maxAge, then the oldest of the rest until they fit in maxBytes. A
+// held lock and the files of a running worker stay, however old.
 // A failure is told on warn and leaves the file for the next prune.
 func pruneStaleFiles(dir string, now time.Time, maxAge time.Duration, maxBytes int64, warn io.Writer) {
 	due, err := cachedline.PruneDue(dir, now)
@@ -46,6 +50,12 @@ func pruneStaleFiles(dir string, now time.Time, maxAge time.Duration, maxBytes i
 	var kept []held
 	total := int64(0)
 	remove := func(path string) bool {
+		if running, err := workerRuns(path); err != nil {
+			fmt.Fprintf(warn, "statusline: prune %s (kept): %v\n", path, err)
+			return false
+		} else if running {
+			return false
+		}
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			fmt.Fprintf(warn, "statusline: prune %s: %v\n", path, err)
 			return false
@@ -80,4 +90,70 @@ func pruneStaleFiles(dir string, now time.Time, maxAge time.Duration, maxBytes i
 			total -= kept[index].size
 		}
 	}
+}
+
+// workerRuns reports whether a process holds the lock path is, or is filed
+// under (cachedline.LockOf).
+func workerRuns(path string) (bool, error) {
+	lock, ok := cachedline.LockOf(path)
+	if !ok {
+		return false, nil
+	}
+	// WorkerRuns creates an absent lock: a file with none has no worker.
+	if _, err := os.Stat(lock); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, fmt.Errorf("stat lock %s: %w", lock, err)
+	}
+	return cachedline.Files{Lock: lock}.WorkerRuns()
+}
+
+// sessionLockPath is the lock name stands for, in the paced files' private
+// directory: the cache directory may be shared, where another user could hold it.
+func sessionLockPath(cacheDir, name string) (string, error) {
+	dir, err := cachedline.Dir(cacheDir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, name+".lock"), nil
+}
+
+// pulseLockWait bounds the wait for another render's read and write of the
+// readings: past it this render adds none rather than stall its status line.
+const pulseLockWait = 500 * time.Millisecond
+
+// readPulse is the readings kept at path; an absent file holds none. failed
+// names the step err came from: "read" or "parse".
+func readPulse(path string) (readings []pulseReading, failed string, err error) {
+	body, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, "read", err
+	}
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &readings); err != nil {
+			return nil, "parse", err
+		}
+	}
+	return readings, "", nil
+}
+
+// holdPulse holds the session's pulse readings, kept at path, for a render that
+// adds one: two renders of one session can run at once. held is false when the
+// lock could not be taken in time.
+func holdPulse(runtime Runtime, sessionID, path string) (release func(), held bool) {
+	release = func() {}
+	lockPath, err := sessionLockPath(runtime.CacheDir, "pulse-"+sessionID)
+	if err == nil {
+		var lock *os.File
+		lock, err = filelock.Wait("session lock", lockPath, clock.Real, clock.Bound(pulseLockWait))
+		if err == nil {
+			return func() {
+				if err := lock.Close(); err != nil {
+					fmt.Fprintf(runtime.Warn, "statusline: release pulse readings %s: %v\n", path, err)
+				}
+			}, true
+		}
+	}
+	fmt.Fprintf(runtime.Warn, "statusline: pulse readings %s (adding none): %v\n", path, err)
+	return release, false
 }

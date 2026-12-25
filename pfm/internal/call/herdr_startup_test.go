@@ -18,14 +18,14 @@ import (
 // Native startup may expose an unknown agent before its composer is ready.
 // Delivery waits only before input, and a stuck startup still refuses explicitly.
 func TestHerdrCallWaitsForNativeBirthReadiness(t *testing.T) {
-	for _, stage := range []string{"agent", "composer", "flash", "stuck", "read-failed"} {
+	for _, stage := range []string{"agent", "composer", "flash", "scrollback", "stuck", "read-failed"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Setenv("TMUX_TMPDIR", t.TempDir())
 			reads := 0
 			socket := newNativeSocket(t, func(req nativeRequest) (any, string) {
 				switch req.Method {
 				case "agent.get":
-					if stage != "composer" {
+					if stage != "composer" && stage != "scrollback" {
 						reads++
 					}
 					if stage == "read-failed" {
@@ -48,9 +48,16 @@ func TestHerdrCallWaitsForNativeBirthReadiness(t *testing.T) {
 					if stage == "flash" && (reads == 1 || reads == 3) {
 						return nativePaneRead(req, "Starting the engine..."), ""
 					}
+					// An old composer row stays in the scrollback of a pane still starting.
+					if stage == "scrollback" {
+						reads++
+						if reads <= 3 && req.Params["source"] == "visible" {
+							return nativePaneRead(req, "Starting the engine..."), ""
+						}
+					}
 					return nativePaneRead(req, "❯ "), ""
 				case "agent.prompt":
-					if reads < 3 || stage == "flash" && reads < 6 {
+					if reads < 3 || (stage == "flash" || stage == "scrollback") && reads < 6 {
 						t.Errorf("input before native birth readiness: %d reads", reads)
 					}
 					return nativeAgent("agent_prompted", "working"), ""
@@ -262,6 +269,42 @@ func TestHerdrStartupGoneFailsFast(t *testing.T) {
 			}
 			if elapsed := clk.Now().Sub(start); elapsed > engine.options.Poll {
 				t.Fatalf("gone %s waited %s instead of failing on proof", stage, elapsed)
+			}
+		})
+	}
+}
+
+// TestHerdrCallHoldsAComposerRowOutsideTheBoxLonger: only a row in Claude's own
+// input box is read again at once; any other could be a splash frame's.
+func TestHerdrCallHoldsAComposerRowOutsideTheBoxLonger(t *testing.T) {
+	for _, row := range []struct {
+		name, screen string
+		want         time.Duration
+	}{
+		{name: "in the box", screen: "────────\n❯ \n────────", want: 75 * time.Millisecond},
+		{name: "outside it", screen: "Welcome\n❯ ", want: 750 * time.Millisecond},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			socket := newNativeSocket(t, func(req nativeRequest) (any, string) {
+				switch req.Method {
+				case "agent.get":
+					return nativeAgent("agent_info", "idle"), ""
+				case "pane.read":
+					return nativePaneRead(req, row.screen), ""
+				default:
+					return nativeAgent("agent_prompted", "working"), ""
+				}
+			})
+			target := Target{Backend: "herdr", SocketPath: socket.path, Pane: "w1:p2", Engine: "cc"}
+			engine := nativeEngine(t, target)
+			clk := newBirthPublishClock()
+			started := clk.Now()
+			engine.options.Clock, engine.options.Poll = clk, 250*time.Millisecond
+			if _, err := engine.CallTarget(context.Background(), target, Request{Message: "hello"}); err != nil {
+				t.Fatal(err)
+			}
+			if waited := clk.Now().Sub(started).Truncate(time.Millisecond); waited != row.want {
+				t.Fatalf("waited %v, want %v", waited, row.want)
 			}
 		})
 	}

@@ -54,6 +54,9 @@ type reloadHerdrFixture struct {
 	onExit    func()
 	onDying   func() // once, at the first read that finds the old engine dying
 	prompted  string
+	// afterPrompt is what the pane shows once agent.prompt was acknowledged in
+	// mode "prompt-idle", which never reports a turn.
+	afterPrompt string
 	// proc is the process table the run reads (PFM_PROC_ROOT).
 	proc string
 
@@ -295,8 +298,8 @@ func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage
 			f.badReads++
 			return f.processResult([]any{json.RawMessage(`{"pid":3300341,"name":"2.1.330","argv":[]}`)}), ""
 		}
-		// One startup poll reads the pane's processes three times (two target
-		// refreshes, then the engine read): the first whole poll sees it dying.
+		// One startup poll reads the pane's processes twice (the target refresh,
+		// then the engine read): the first whole poll sees it dying.
 		dying := f.submitted && (f.mode == "argv-gone" || f.mode == "argv-gone-once" && f.processes < 3)
 		if dying {
 			f.processes++
@@ -321,6 +324,17 @@ func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage
 		pid := 101
 		if f.submitted {
 			f.processes++
+			if f.mode == "failed-after-start" && f.processes == 2 {
+				before, found, err := f.db.Seat(context.Background(), f.seat.SeatID)
+				if err != nil || !found {
+					return nil, fmt.Sprintf("failed start read: %v found=%t", err, found)
+				}
+				after := before
+				after.State, after.LostNote = "failed", "the new engine exited"
+				if err := f.db.UpdateSeat(context.Background(), before, after); err != nil {
+					return nil, err.Error()
+				}
+			}
 			if f.mode == "failed-retry-delayed" && f.processes == 2 {
 				before, found, err := f.db.Seat(context.Background(), f.seat.SeatID)
 				if err != nil || !found {
@@ -431,6 +445,8 @@ func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage
 				if f.mode != "stash-refused" {
 					f.text = f.composer()
 				}
+			case "ctrl+u":
+				f.text = f.composer()
 			case "backspace":
 				if len(f.text) > len(f.composer()) {
 					f.text = f.text[:len(f.text)-1]
@@ -485,12 +501,16 @@ func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage
 		return map[string]string{"type": "ok"}, ""
 	case "agent.prompt":
 		_ = json.Unmarshal(p["text"], &f.prompted)
+		status := "working"
+		if f.mode == "prompt-idle" {
+			status, f.text = "idle", f.afterPrompt
+		}
 		return map[string]any{
 			"type": "agent_prompted",
 			"agent": map[string]any{
 				"pane_id":      f.canonical,
 				"terminal_id":  f.terminal,
-				"agent_status": "working",
+				"agent_status": status,
 			},
 		}, ""
 	case "pane.report_agent_session":

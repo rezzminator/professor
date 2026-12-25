@@ -203,13 +203,13 @@ func (tmux *entersTmux) CaptureScreen(ctx context.Context, target pfmcall.Target
 }
 
 // TestDeliverThenSkipsTheSecondEnterOnlyOnProof: the second Enter covers a
-// swallowed first one and is left out only where the turn shows.
+// swallowed first one, and goes out only where the composer still shows the text.
 func TestDeliverThenSkipsTheSecondEnterOnlyOnProof(t *testing.T) {
 	for _, row := range []struct {
 		name   string
 		mute   bool
 		enters int
-	}{{name: "the turn shows", enters: 1}, {name: "only an empty composer shows", mute: true, enters: 2}} {
+	}{{name: "the turn shows", enters: 1}, {name: "only an empty composer shows", mute: true, enters: 1}} {
 		t.Run(row.name, func(t *testing.T) {
 			tmux := &entersTmux{mute: row.mute}
 			tmux.respawn = "claude"

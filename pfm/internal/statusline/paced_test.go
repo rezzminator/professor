@@ -185,6 +185,22 @@ func TestPacedFrontWithNoCacheStartsTheWorkerFirstAndPrintsPending(t *testing.T)
 	}
 }
 
+// A chat whose first render failed has no line yet: the front says pending, never a blank.
+func TestPacedFailedFirstRenderStillReadsAsPending(t *testing.T) {
+	rig := newPacedRig(t)
+	rig.output, rig.fail = "", errors.New("boom")
+	rig.writeInput(pacedTestInput, rig.now)
+	rig.stopAfter(1)
+	if err := rig.paced.Work(); err != nil {
+		t.Fatal(err)
+	}
+	var stdout strings.Builder
+	rig.paced.Front([]byte(pacedTestInput), &stdout)
+	if stdout.String() != PacedPending || rig.warn.String() != "pfm statusline: render (fail-open): boom\n" {
+		t.Fatalf("stdout %q warnings %q; want the pending line and the error told", stdout.String(), rig.warn.String())
+	}
+}
+
 func TestPacedFrontSpawnsTheWorkerOnlyWhenTheLockIsFree(t *testing.T) {
 	rig := newPacedRig(t)
 	var stdout strings.Builder

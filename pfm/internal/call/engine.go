@@ -856,21 +856,27 @@ func (engine *Engine) callResolved(
 	turnTaken := func(frame string) bool {
 		return TurnTaken(paneEngine, preSubmitCapture, frame, message, queueing, request.FileBacked)
 	}
+	readPane := func(ctx context.Context) (string, error) { return engine.capturePane(ctx, target, 0) }
+	// unread: the last read failed, so the next round reads again and presses
+	// nothing on a composer it did not see.
+	unread := false
 	for attempt := 1; attempt <= engine.options.EnterTries; attempt++ {
 		base.SubmitRetries = attempt
 		if beatErr := lock.beat(); beatErr != nil {
 			return lockLost(base, target.Pane, beatErr), nil
 		}
-		if err := engine.tmux.SendKey(
-			ctx,
-			target.SocketPath,
-			target.Pane,
-			"Enter",
-		); err != nil {
-			return Result{}, err
+		if !unread {
+			if err := engine.tmux.SendKey(
+				ctx,
+				target.SocketPath,
+				target.Pane,
+				"Enter",
+			); err != nil {
+				return Result{}, err
+			}
 		}
-		capture, taken, err = engine.settleTurn(ctx, target, engine.options.EnterSettle, turnTaken)
-		if err != nil {
+		capture, taken, err = engine.settleTurn(ctx, engine.options.EnterSettle, readPane, turnTaken)
+		if unread = err != nil; unread {
 			continue
 		}
 		// Confirmation needs POSITIVE evidence, never a blind re-Enter: a
@@ -927,10 +933,10 @@ func (engine *Engine) callResolved(
 
 	proof, proofErr := capture, error(nil)
 	if !taken {
-		proof, _, proofErr = engine.settleTurn(ctx, target, engine.options.ProofSettle, turnTaken)
+		proof, _, proofErr = engine.settleTurn(ctx, engine.options.ProofSettle, readPane, turnTaken)
 	}
 	if proofErr != nil {
-		base.Status = statusDeliveredUnproven
+		base.Status = StatusDeliveredUnproven
 		base.Code = 0
 		base.Message = fmt.Sprintf(
 			"delivered-unproven into %q — input cleared, but the post-submit pane capture failed: %v",
@@ -1036,7 +1042,7 @@ func (engine *Engine) callResolved(
 	}
 	base.Proof = lastNonEmptyLines(proof, engine.options.ProofLines)
 	if !deliveryProven(paneEngine, preSubmitCapture, proof, message, queueing, pasteTransport) {
-		base.Status = statusDeliveredUnproven
+		base.Status = StatusDeliveredUnproven
 		base.Message = fmt.Sprintf(
 			"delivered-unproven into %q — input cleared, but the pane capture below shows neither the message past the input bar nor the expected %s",
 			target.Pane,

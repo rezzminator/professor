@@ -1,6 +1,7 @@
 package statusline
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -128,8 +129,9 @@ func (paced Paced) ensureWorker(files cachedline.Files) error {
 // each turn, waits until pacedGap after the last render finished, then renders
 // the newest input and caches the line. It returns nil when another worker
 // holds the lock, when the chat's input went quiet for pacedIdle, and when a
-// Watch file changed. A failed render keeps the previous output and records
-// the error, so the front never shows an error as an empty line.
+// Watch file changed. A failed render keeps the previous output, PacedPending
+// where there is none, and records the error, so the front never shows an error
+// as an empty line.
 func (paced Paced) Work() (returnErr error) {
 	paced = paced.normalized()
 	if digest, err := hex.DecodeString(paced.Key); err != nil || len(digest) != 16 {
@@ -197,7 +199,7 @@ func (paced Paced) Work() (returnErr error) {
 		line := paced.render(raw)
 		last = time.Unix(0, line.FinishedAt)
 		if line.Error != "" {
-			line.Output = previous.Output
+			line.Output = cmp.Or(previous.Output, PacedPending)
 		}
 		if err := files.WriteLine(line); err != nil {
 			return err

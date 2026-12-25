@@ -11,6 +11,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -37,6 +38,8 @@ func convergeChatName(ctx context.Context, runtime Runtime, data input) {
 // the chat's next turn. A converged chat reads one cache file and stops; the
 // cache holds the Herdr socket and pane beside the name, so a resumed chat in
 // another pane converges again, and is written only once the rename succeeded.
+// One render at a time names a chat's seat, so the stamp is the name the seat
+// took last; a render finding it busy leaves the name to its next tick.
 func convergeHerdrName(ctx context.Context, runtime Runtime, data input) {
 	if RenameHerdrSeat == nil || runtime.Engine != pfmengine.Claude || data.Agent.Name != "" ||
 		data.SessionID == "" || data.SessionName == "" {
@@ -48,6 +51,27 @@ func convergeHerdrName(ctx context.Context, runtime Runtime, data input) {
 	}
 	cachePath := filepath.Join(runtime.CacheDir, "cc-sl-herdr-name-"+data.SessionID)
 	stamp := identity.HerdrSocket + "\n" + identity.HerdrPane + "\n" + data.SessionName
+	if cached, err := os.ReadFile(cachePath); err == nil && string(cached) == stamp {
+		return
+	}
+	lockPath, err := sessionLockPath(runtime.CacheDir, "herdr-name-"+data.SessionID)
+	if err != nil {
+		fmt.Fprintf(runtime.Warn, "statusline: name the Herdr seat of %s: %v\n", data.SessionID, err)
+		return
+	}
+	lock, held, err := filelock.Take("Herdr name lock", lockPath)
+	if err != nil {
+		fmt.Fprintf(runtime.Warn, "statusline: name the Herdr seat of %s: %v\n", data.SessionID, err)
+	}
+	if !held {
+		return
+	}
+	defer func() {
+		if err := lock.Close(); err != nil {
+			fmt.Fprintf(runtime.Warn, "statusline: release the Herdr seat of %s: %v\n", data.SessionID, err)
+		}
+	}()
+	// The render that held it may have named the seat this very name.
 	if cached, err := os.ReadFile(cachePath); err == nil && string(cached) == stamp {
 		return
 	}

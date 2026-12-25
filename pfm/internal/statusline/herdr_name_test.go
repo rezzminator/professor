@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,5 +104,44 @@ func TestRenderNamesTheHerdrSeatOfARenamedClaudeChat(t *testing.T) {
 				t.Fatalf("seat renames %q, warnings %q; want %q, %q", calls, warned, want, testCase.warned)
 			}
 		})
+	}
+}
+
+// The name stamp is the name the seat last took: while one render names the
+// seat, another of the chat names nothing and leaves it to its next tick.
+func TestHerdrNameStampIsTheNameTheSeatTook(t *testing.T) {
+	var warn bytes.Buffer
+	runtime := Runtime{
+		Engine: pfmengine.Claude, CacheDir: filepath.Join(t.TempDir(), "cache"), Warn: &warn,
+		StateDB: filepath.Join(t.TempDir(), "state.db"),
+		Env:     map[string]string{"HERDR_SOCKET_PATH": "/run/herdr/fixture.sock", "HERDR_PANE_ID": "w6:p3"},
+	}
+	render := func(name string) {
+		convergeHerdrName(context.Background(), runtime, input{SessionID: "herdr-session", SessionName: name})
+	}
+	var seat []string
+	RenameHerdrSeat = func(_ context.Context, _ paths.Values, _, title string) error {
+		if title == "x" {
+			render("y") // the other render, mid-rename
+		}
+		seat = append(seat, title)
+		return nil
+	}
+	t.Cleanup(func() { RenameHerdrSeat = nil })
+	for _, step := range []struct {
+		render string
+		seat   []string
+		stamp  string
+	}{
+		{"x", []string{"x"}, "x"},
+		{"y", []string{"x", "y"}, "y"},
+	} {
+		render(step.render)
+		stamp, err := os.ReadFile(filepath.Join(runtime.CacheDir, "cc-sl-herdr-name-herdr-session"))
+		if want := "/run/herdr/fixture.sock\nw6:p3\n" + step.stamp; err != nil || string(stamp) != want ||
+			!slices.Equal(seat, step.seat) || warn.Len() != 0 {
+			t.Fatalf("render %s: stamp %q (%v), seat named %v, warnings %q; want %q and %v",
+				step.render, stamp, err, seat, warn.String(), want, step.seat)
+		}
 	}
 }

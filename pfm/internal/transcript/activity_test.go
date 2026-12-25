@@ -37,6 +37,7 @@ func TestLastTurnIsTheNewestTurnRow(t *testing.T) {
 		{"compacted output", claude(`{"type":"user","repeatsCompactSummary":true,` + stamped + `}`), turn, pfmengine.Claude},
 		{"compact command", claude(`{"type":"user",` + stamped + `,"message":{"content":"<command-name>/compact</command-name>"}}`), turn, pfmengine.Claude},
 		{"reload command", claude(`{"type":"user",` + stamped + `,"message":{"content":"<command-name>/reload-plugins</command-name>"}}`), turn, pfmengine.Claude},
+		{"command message", claude(`{"type":"user",` + stamped + `,"message":{"content":"<command-message>init</command-message>"}}`), turn, pfmengine.Claude},
 		{"command output", claude(`{"type":"user",` + stamped + `,"message":{"content":"<local-command-stdout>Reloaded</local-command-stdout>"}}`), turn, pfmengine.Claude},
 		{"hook row", claude(`{"type":"user","rowSource":"hook",` + stamped + `}`), turn, pfmengine.Claude},
 		{"unmarked compaction", claude(`{"type":"user",` + stamped + `,"message":{"content":"[forward-compaction: facts] x"}}`), turn, pfmengine.Claude},
@@ -74,12 +75,14 @@ func TestLastTurnIsTheNewestTurnRow(t *testing.T) {
 	}
 }
 
-// A Codex turn begins at its task_started, however many rows follow.
+// A Codex turn begins at its task_started, however many rows follow and
+// whether or not the turn before it recorded an end.
 func TestCodexTurnStartsAtItsTaskStarted(t *testing.T) {
 	row := func(at, payload string) string {
 		return `{"type":"event_msg","timestamp":"2026-01-01T` + at + `Z","payload":{"type":"` + payload + `"}}` + "\n"
 	}
 	path := writeTranscript(t, "rollout.jsonl", row("00:00:00", "task_started")+row("00:00:01", "task_complete")+
+		row("00:30:00", "task_started")+row("00:30:01", "function_call")+
 		row("01:00:00", "task_started")+row("01:00:01", "user_message")+row("02:00:00", "function_call"))
 	for name, reader := range map[string]*Reader{"whole": nil, "incremental": new(Reader), "state": StateReader()} {
 		reading, err := reader.Read(context.Background(), path, string(pfmengine.Codex), TextCap)
@@ -194,5 +197,48 @@ func TestStateReadPassesOverATurnsInnerRows(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+// A state read passes over, undecoded, a turn's inner rows alone: never a row
+// that can settle a fact still open.
+func TestStateReadDecodesNoInnerRow(t *testing.T) {
+	claude := func(kind, rest string) string { return `{"type":"` + kind + `","message":{` + rest + `}}` }
+	codex := func(payload string) string { return `{"type":"event_msg","payload":{` + payload + `}}` }
+	inTurn := Meta{LastTurnUnixNS: 1, Model: "m"}
+	call := claude("assistant", `"stop_reason":"tool_use"`)
+	result := func(text string) string {
+		return claude("user", `"content":[{"type":"tool_result"},{"type":"text","text":"`+text+`"}]`)
+	}
+	for _, test := range []struct {
+		name, line  string
+		meta        Meta
+		codex, done bool // done: the turn's times are settled
+		want        bool
+	}{
+		{name: "a call", line: call, meta: inTurn, want: true},
+		{name: "a tool result", line: result("ok"), meta: inTurn, want: true},
+		{name: "a row of neither speaker", line: `{"type":"system"}`, want: true},
+		{name: "a line stating no type", line: `{}`, meta: inTurn},
+		{name: "a prompt", line: claude("user", `"content":"go"`), meta: inTurn},
+		{name: "an ended answer", line: claude("assistant", `"stop_reason":"end_turn"`), meta: inTurn},
+		{name: "a stop sequence", line: claude("assistant", `"stop_reason":"stop_sequence"`), meta: inTurn},
+		{name: "an API error", line: `{"type":"assistant","isApiErrorMessage":true}`, meta: inTurn},
+		{name: "an interruption", line: result("[Request interrupted by user]"), meta: inTurn},
+		{name: "a call before the last turn row", line: call, meta: Meta{Model: "m"}},
+		{name: "a call while the model is unknown", line: call, meta: Meta{LastTurnUnixNS: 1}},
+		{name: "a call once the turn is settled", line: call, meta: inTurn, done: true},
+		{name: "a codex call", line: codex(`"type":"function_call"`), meta: inTurn, codex: true, want: true},
+		{name: "a codex start", line: codex(`"type":"task_started"`), meta: inTurn, codex: true},
+		{name: "a codex completion", line: codex(`"type":"task_complete"`), meta: inTurn, codex: true},
+		{name: "a codex abort", line: codex(`"type":"turn_aborted"`), meta: inTurn, codex: true},
+		{name: "a codex prompt", line: codex(`"type":"user_message"`), meta: inTurn, codex: true},
+		{name: "a codex token count", line: codex(`"type":"token_count"`), meta: inTurn, codex: true},
+		{name: "a codex model", line: codex(`"model":"gpt-a"`), meta: inTurn, codex: true},
+	} {
+		fold := metaBackward{meta: &test.meta, codex: test.codex, turnDone: test.done}
+		if got := fold.between([]byte(test.line)); got != test.want {
+			t.Errorf("%s: between(%s) = %t, want %t", test.name, test.line, got, test.want)
+		}
 	}
 }

@@ -1,12 +1,14 @@
 package reload
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The reborn Claude starts before Herdr registers it: --then waits for the
@@ -73,6 +75,9 @@ func TestRunHerdrThenReadsOnlyTheRebornFrame(t *testing.T) {
 		// frames are served one per pane read after /exit; the last one stays.
 		frames []string
 		want   string
+		// poll and reads: a refused row's Poll and the Herdr reads its bound holds; 0 is 1 s and 25.
+		poll  time.Duration
+		reads int
 	}{
 		{name: "shell-line-then-empty-box", frames: []string{rebornShell, rebornShell, "❯ "}},
 		{
@@ -82,6 +87,12 @@ func TestRunHerdrThenReadsOnlyTheRebornFrame(t *testing.T) {
 		},
 		{
 			name: "table-row-is-no-box-top", frames: []string{"│ cell │\n❯ \n──────────────────────"},
+			want: "native reload --then: native reload: chat still busy or input box not ready; " +
+				"the --then message was not sent",
+		},
+		{
+			name: "half-second-poll-keeps-the-bound", frames: []string{"~/work on develop\n❯ "},
+			poll: 500 * time.Millisecond, reads: 12,
 			want: "native reload --then: native reload: chat still busy or input box not ready; " +
 				"the --then message was not sent",
 		},
@@ -98,7 +109,7 @@ func TestRunHerdrThenReadsOnlyTheRebornFrame(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newReloadHerdrFixture(t)
-			f.request.Then = then
+			f.request.Then, f.options.Poll = then, cmp.Or(tc.poll, time.Second)
 			backstop := filepath.Join(f.options.SIDDir, "reload-herdr-"+f.seat.SeatID+".then")
 			storedAtExit, agentReadsAtExit := false, 0
 			var serve func()
@@ -123,8 +134,8 @@ func TestRunHerdrThenReadsOnlyTheRebornFrame(t *testing.T) {
 				if err == nil || err.Error() != tc.want || f.prompted != "" {
 					t.Fatalf("RunHerdr error=%v prompted=%q, want %q and nothing prompted", err, f.prompted, tc.want)
 				}
-				if polled := f.agentReads - agentReadsAtExit; polled != f.options.IdleTries {
-					t.Fatalf("reborn wait read Herdr %d times, want the whole bound of %d", polled, f.options.IdleTries)
+				if polled, want := f.agentReads-agentReadsAtExit, cmp.Or(tc.reads, 25); polled != want {
+					t.Fatalf("reborn wait read Herdr %d times, want %d: 5 polls, a read each 200ms", polled, want)
 				}
 			}
 			if !storedAtExit {

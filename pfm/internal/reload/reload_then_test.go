@@ -125,6 +125,33 @@ func TestFailedThenWritesTheRecoverableSentinel(t *testing.T) {
 	if string(content) != "continue the task\n" || len(tmux.displays) != 1 {
 		t.Fatalf("sentinel=%q displays=%q", content, tmux.displays)
 	}
+	request.Then = "and the next one"
+	if err := failThen(context.Background(), request, dir, tmux, "input box missing"); err != nil {
+		t.Fatal(err)
+	}
+	content, err = os.ReadFile(filepath.Join(dir, "probe-reload.then-failed"))
+	if want := "continue the task\nand the next one\n"; err != nil || string(content) != want {
+		t.Fatalf("sentinel=%q (%v), want %q", content, err, want)
+	}
+	var told strings.Builder
+	for _, message := range []string{"first stored", "first stored", "second stored"} {
+		if err := storeThen(dir, "seat-1", thenBackstop{Message: message}, &told); err != nil {
+			t.Fatal(err)
+		}
+	}
+	earlier := ThenBackstopPath(dir, "seat-1") + "-failed"
+	content, err = os.ReadFile(earlier)
+	if want := "pfm chat reload: an earlier unsent --then message is saved in " + earlier + "\n"; err != nil ||
+		string(content) != "first stored\n" || told.String() != want {
+		t.Fatalf(
+			"%s=%q (%v) told %q, want the replaced message once, told %q",
+			earlier,
+			content,
+			err,
+			told.String(),
+			want,
+		)
+	}
 }
 
 // A wrapped prompt's tail must prove delivery even though the marker is only

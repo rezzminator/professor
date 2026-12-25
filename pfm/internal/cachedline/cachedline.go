@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
@@ -59,6 +60,17 @@ type Line struct {
 // chat's liveness; Out the cached Line; Lock held by the worker for its whole
 // life; Meter the usage readings the worker last sent (statusline's Meter).
 type Files struct{ Input, Out, Lock, Meter string }
+
+// LockOf is the lock of the chat whose paced file, or a lock of its own, path
+// is; ok=false for any other file.
+func LockOf(path string) (lock string, ok bool) {
+	for _, suffix := range []string{".input", ".out.json", ".lock", ".meter"} {
+		if base, found := strings.CutSuffix(path, suffix); found {
+			return base + ".lock", true
+		}
+	}
+	return "", false
+}
 
 // Dir is the private directory of every chat's paced files, made when absent.
 func Dir(cacheDir string) (string, error) {

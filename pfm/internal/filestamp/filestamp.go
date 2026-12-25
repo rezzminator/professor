@@ -1,5 +1,7 @@
 // Package filestamp tells whether a file is still the one a caller read: Of is
-// its stamp, equal while nobody replaced it or wrote to it.
+// its stamp, equal while nobody replaced it or wrote to it. A rewrite in place
+// at the same size within one mtime tick keeps the stamp: stamp only files
+// whose writers append or rename a new file into place.
 package filestamp
 
 import (

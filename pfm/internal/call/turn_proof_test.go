@@ -3,7 +3,9 @@ package call
 import (
 	"cmp"
 	"context"
+	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,4 +123,111 @@ func TestBlindDeliveryProofStatesMissingComposerLine(t *testing.T) {
 		result.Message != "delivered-unproven into \"%1\" — input cleared, but the pane capture below shows neither the message past the input bar nor the expected engine processing state (proof caveat: no composer line was visible in capture or scrollback; submission was confirmed, but the screen proof is blind)" {
 		t.Fatalf("blind proof receipt = %+v", result)
 	}
+}
+
+// TestHerdrRawSettleEndsOnTheTurn: the wait after the raw path's Enter ends at
+// the first look that shows the turn; without that proof the whole settle is
+// waited out before the screen is judged.
+func TestHerdrRawSettleEndsOnTheTurn(t *testing.T) {
+	tool, _ := openCodeScreen(t, "tool_running")
+	queued, _ := openCodeScreen(t, "tool_queued")
+	const midTool = "typed while tool runs"
+	for _, row := range []struct {
+		name, message, before string
+		engine                pfmengine.ID
+		// after is what the reads past the Enter show, the last one from then on.
+		after  []string
+		status string
+		want   time.Duration
+	}{
+		{
+			name: "the message stands above an empty composer", message: "hello", engine: pfmengine.Codex, before: "› ",
+			after: []string{"hello\n› "}, status: statusDelivered, want: 100 * time.Millisecond,
+		},
+		{
+			name: "only an empty composer shows", message: "hello", engine: pfmengine.Codex, before: "› ",
+			after: []string{"other\n› "}, status: statusDelivered, want: 400 * time.Millisecond,
+		},
+		{
+			name: "a busy OpenCode draws its queue mark a look late", message: midTool, engine: pfmengine.OpenCode, before: tool,
+			after: []string{"  " + midTool + "\n" + tool, queued}, status: statusQueued, want: 200 * time.Millisecond,
+		},
+		{
+			name: "an OpenCode box still draws the message a look after the transcript", message: "hello",
+			engine: pfmengine.OpenCode, before: openCodeTestScreen(""),
+			after:  []string{"  hello\n" + openCodeTestScreen("hello"), "  hello\n" + openCodeTestScreen("")},
+			status: statusDelivered, want: 200 * time.Millisecond,
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			entered, reads := false, 0
+			socket := newNativeSocket(t, func(request nativeRequest) (any, string) {
+				switch request.Method {
+				case "pane.read":
+					if entered {
+						reads++
+						return nativePaneRead(request, row.after[min(reads, len(row.after))-1]), ""
+					}
+					return nativePaneRead(request, row.before), ""
+				case "pane.send_keys":
+					entered = true
+				}
+				return map[string]any{"type": "ok"}, ""
+			})
+			target := Target{Backend: "herdr", SocketPath: socket.path, Pane: "w1:p2", Engine: string(row.engine)}
+			engine := nativeEngine(t, target)
+			clk := newBirthPublishClock()
+			started := clk.Now()
+			engine.options.Clock, engine.options.EnterSettle = clk, 400*time.Millisecond
+			engine.options.DisableSignature = true
+			result, err := engine.CallTarget(context.Background(), target, Request{Message: row.message})
+			if err != nil || result.Status != row.status || result.SubmitRetries != 1 {
+				t.Fatalf("raw call = %+v (%v), want %s with one Enter", result, err, row.status)
+			}
+			if waited := clk.Now().Sub(started).Truncate(time.Millisecond); waited != row.want {
+				t.Fatalf("waited %v, want %v", waited, row.want)
+			}
+		})
+	}
+}
+
+// TestFailedReadsAfterAnEnterBringNoSecondOne: an Enter on a composer nobody
+// read could submit a person's draft, so the next round reads first.
+func TestFailedReadsAfterAnEnterBringNoSecondOne(t *testing.T) {
+	fake := &fakeTmux{capture: "conversation\n❯ ", submitOnEnter: true}
+	engine := newTestEngine(t, "cc-enter-unread", fake)
+	engine.tmux = &unreadAfterEnter{Tmux: engine.tmux, fake: fake, left: 3}
+	result, err := engine.Call(context.Background(), Request{Target: "chat", Message: "read me before pressing again"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enters := 0
+	for _, key := range fake.keys {
+		if key == "Enter" {
+			enters++
+		}
+	}
+	if result.Code != 0 || result.Status == "typed_unconfirmed" || enters != 1 {
+		t.Fatalf("result = %+v keys %q, want a confirmed delivery on one Enter", result, fake.keys)
+	}
+}
+
+// unreadAfterEnter fails the first left reads once an Enter went out.
+type unreadAfterEnter struct {
+	Tmux
+	fake *fakeTmux
+	left int
+}
+
+func (tmux *unreadAfterEnter) Capture(
+	ctx context.Context, socketPath, target string, styled bool, history int,
+) (string, error) {
+	tmux.fake.mu.Lock()
+	entered := slices.Contains(tmux.fake.keys, "Enter")
+	tmux.fake.mu.Unlock()
+	if entered && tmux.left > 0 {
+		tmux.left--
+		return "", errors.New("capture-pane: transient")
+	}
+	return tmux.Tmux.Capture(ctx, socketPath, target, styled, history)
 }

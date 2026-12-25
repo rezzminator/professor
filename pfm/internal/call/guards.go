@@ -259,6 +259,12 @@ func isDimPlaceholder(styledLine string) bool {
 	if !strings.Contains(styledLine, "\x1b[2m") && !strings.Contains(styledLine, ";2m") {
 		return false
 	}
+	return !hasDraft(WithoutDim(styledLine))
+}
+
+// WithoutDim is styled text without its dim characters and its styling: a
+// draft without the hint an engine paints around it.
+func WithoutDim(styledLine string) string {
 	// Walk the SGR sequences and drop every character painted while dim is
 	// on. Dim is an attribute, not a span: it starts with a parameter 2
 	// (alone or in a list such as 1;2) and ends only at a full reset (0 or
@@ -306,7 +312,7 @@ func isDimPlaceholder(styledLine string) bool {
 		}
 		rest = rest[match[1]:]
 	}
-	return !hasDraft(ansi.Strip(visible.String()))
+	return ansi.Strip(visible.String())
 }
 
 func composerLastLine(capture string) string {

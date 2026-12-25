@@ -33,9 +33,16 @@ func (n *nativeReload) wait(ctx context.Context, id string, oldPID int, run flee
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := n.refreshTarget(ctx); err != nil {
+		pid, argv, _, err := n.process(ctx)
+		// The old engine dying after /exit has no argv for a moment: read again.
+		if unprovable = nil; errors.Is(err, errEngineUnprovable) {
+			unprovable, err = err, nil
+		}
+		if err != nil {
 			return err
 		}
+		// The row is read after the process it is judged with: a start the seat
+		// host has failed since is never confirmed on the row before it.
 		seat, found, err := n.db.Seat(ctx, id)
 		if err != nil {
 			return fmt.Errorf("read native reload startup: %w", err)
@@ -49,14 +56,6 @@ func (n *nativeReload) wait(ctx context.Context, id string, oldPID int, run flee
 			(oldPID != 0 || attempt+1 == n.options.ExitTries+n.options.ExitGraceTries) {
 			return fmt.Errorf("native reload new engine failed: %s", seat.LostNote)
 		}
-		pid, argv, _, err := n.process(ctx)
-		// The old engine dying after /exit has no argv for a moment: read again.
-		if unprovable = nil; errors.Is(err, errEngineUnprovable) {
-			unprovable, err = err, nil
-		}
-		if err != nil {
-			return err
-		}
 		// The seat host reapplies Remote Control under the seat's current name
 		// at every start (RefreshRecipeRemoteControl): the new engine runs the
 		// published recipe up to that one knob.
@@ -68,6 +67,7 @@ func (n *nativeReload) wait(ctx context.Context, id string, oldPID int, run flee
 		if unprovable == nil && pid != oldPID && !starting {
 			// The old engine is gone: the seat host's next word on the row ends the wait.
 			starting = true
+			n.trail.Reach("dead", "old engine gone")
 			pace.Wake = func() bool {
 				now, found, err := n.db.Seat(ctx, id)
 				return err == nil && found && (now.State != seat.State || now.ReloadPending != seat.ReloadPending)

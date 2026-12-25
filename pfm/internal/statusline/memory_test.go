@@ -108,6 +108,8 @@ func TestMemoryRendersWhatAFirstRenderWould(t *testing.T) {
 			addAgent("c3")
 			settle(tick)
 		}, "Σ $24.01 · 3.0M in · 400 out · 4 tools", 1},
+		// Settled, so what follows is drawn with nothing read anew but its own change.
+		{"the listing settled", func() { settle(time.Now().Add(-time.Hour)) }, "Σ $24.01 · 3.0M in · 400 out · 4 tools", 0},
 		{"no price table", func() { prices = nil }, "Σ $?", 0},
 		{"the price table back", func() { prices = testPrices(t) }, "Σ $24.01 · 3.0M in · 400 out · 4 tools", 0},
 		{
@@ -138,6 +140,14 @@ func TestMemoryRendersWhatAFirstRenderWould(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "Σ $8.01+? · 1.0M in · 200 out · 2 tools", 0},
+		// A reply with no id is counted by its line, so a line folded twice shows.
+		{
+			"a reply without an id, its newline not yet written",
+			func() { appendText(t, main, strings.TrimSuffix(call(""), "\n")) },
+			"Σ $16.01+? · 2.0M in · 200 out · 2 tools", 0,
+		},
+		// The state held the cut line, so no read resumes from it.
+		{"its newline written", func() { appendText(t, main, "\n") }, "Σ $16.01+? · 2.0M in · 200 out · 2 tools", 1},
 	} {
 		step.change()
 		whole := 0
@@ -223,12 +233,37 @@ func TestMemoryServesAnEditedPriceOverride(t *testing.T) {
 	}
 }
 
-func TestMemorySegmentFollowsWhetherTheSpendCouldBeRead(t *testing.T) {
-	memory, prices := &Memory{changes: 1}, &pricing.Prices{}
-	for _, readable := range []bool{true, false, true} {
-		got := memory.spendSegment(prices, 1, readable, "", func() spendText { return spendText{toolsKnown: readable} })
-		if got.toolsKnown != readable {
-			t.Errorf("readable=%t: the segment says tools known=%t", readable, got.toolsKnown)
+// The held spend segment stands only while everything it is computed from does.
+func TestMemorySegmentFollowsWhatItIsComputedFrom(t *testing.T) {
+	memory := &Memory{changes: 1}
+	prices, other := &pricing.Prices{}, &pricing.Prices{}
+	computed := 0
+	for _, step := range []struct {
+		name     string
+		changes  uint64
+		prices   *pricing.Prices
+		total    float64
+		readable bool
+		marker   string
+		computed int
+	}{
+		{"first", 1, prices, 1, true, "", 1},
+		{"nothing changed", 1, prices, 1, true, "", 1},
+		{"something read anew", 2, prices, 1, true, "", 2},
+		{"another price table", 2, other, 1, true, "", 3},
+		{"the total moved", 2, other, 2, true, "", 4},
+		{"the spend unreadable", 2, other, 2, false, "", 5},
+		{"readable again", 2, other, 2, true, "", 6},
+		{"a marker", 2, other, 2, true, "unlogged", 7},
+	} {
+		memory.changes = step.changes
+		got := memory.spendSegment(step.prices, step.total, step.readable, step.marker, func() spendText {
+			computed++
+			return spendText{toolsKnown: step.readable}
+		})
+		if computed != step.computed || got.toolsKnown != step.readable {
+			t.Errorf("%s: computed %d times, tools known %t; want %d and %t",
+				step.name, computed, got.toolsKnown, step.computed, step.readable)
 		}
 	}
 }

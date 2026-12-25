@@ -42,6 +42,9 @@ func TestRunHerdrLifecycle(t *testing.T) {
 		{name: "stashed-draft", draft: true, then: true},
 		{name: "same-target-then", then: true},
 		{name: "failed-start", mode: "failed-start", want: "permission denied"},
+		// The seat host fails the start while its process is being read: the row
+		// read ahead of that process confirms nothing.
+		{name: "failed-while-the-engine-was-read", mode: "failed-after-start", want: "new engine failed: the new engine exited"},
 		{name: "old-process-is-not-success", mode: "old-process", want: "new engine"},
 		{name: "new-process-wrong-model", mode: "wrong-model", want: "new engine"},
 		// The seat host names Remote Control after the seat at every start; a

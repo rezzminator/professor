@@ -100,8 +100,8 @@ func TestCallsBecomeReachRows(t *testing.T) {
 		{"any other is not", []request{
 			asks("mkdirat", "", tmp+"/tmux-1000", writes), asks("mkdirat", "", tmp+"/j", writes),
 			asks("mkdirat", "", tmp+"/j4x", writes), asks("mkdirat", "", tmp+"/d/j4", writes),
-			asks("openat", "", tmp+"/tmux-1000/x", reads), asks("mkdirat", "", srv+"/j4", writes),
-		}, "read\t{systmp}/tmux-1000/x\t1\nwrite\t/srv/j4\t1\nwrite\t{systmp}/d/j4\t1\nwrite\t{systmp}/j\t1\n" +
+			asks("openat", "", tmp+"/tmux-1000/x", reads), asks("mkdirat", "", "/etc/j4", writes),
+		}, "read\t{systmp}/tmux-1000/x\t1\nwrite\t/etc/j4\t1\nwrite\t{systmp}/d/j4\t1\nwrite\t{systmp}/j\t1\n" +
 			"write\t{systmp}/j4x\t1\nwrite\t{systmp}/tmux-1000\t1\n", ""},
 		{"one that was there before is not", []request{
 			asks("mkdirat", "", tmp+"/j99", writes), asks("openat", "", tmp+"/j99/x", reads),

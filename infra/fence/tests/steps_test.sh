@@ -417,6 +417,26 @@ elif grep -q "$(printf '^hang\tTIMEOUT\t')" "$T/timeout/gate.tsv" && grep -q "$(
   ok 'a step past its bound is TIMEOUT with its log and hang tree in the table; others keep the default bound'
 else bad 'TIMEOUT verdict' "$(cat "$T/timeout.out")"; fi
 
+# A followed gate says what it does, and a file in its directory stops a running step or keeps one from starting.
+seen_args() { shift; "$@"; }
+followed="$( REPO_ROOT="$T/followed"; PFM_FENCE_GATE_FOLLOW=tmp/f STEPPROF_GRACE_TICKS=2 STEPS_JOBS=2
+  mkdir -p "$REPO_ROOT/tmp/f" && : > "$REPO_ROOT/tmp/f/late"
+  checks_gate_view() { echo "view of $1"; seen_args "$@"; }
+  stop_hang() { : > "$REPO_ROOT/tmp/f/hang"; }
+  steps_reset; steps_add hang hang_step; steps_add stopper stop_hang; steps_add late true
+  steps_run "$REPO_ROOT/run" | grep '^STEP ' | sed 's/ [0-9.]*$//')"
+want="STEP RUN $T/followed/run
+STEP LIST hang stopper late
+STEP START hang
+STEP START stopper
+STEP END stopper PASS
+STEP END late STOPPED
+STEP END hang STOPPED"
+if [ "$followed" = "$want" ] && [ "$(prof_get "$T/followed/run/steps/hang.prof.tsv" ended)" = stopped ] &&
+  [ -s "$T/followed/run/steps/hang.hang/tree.txt" ] && grep -Fxq 'view of stopper' "$T/followed/run/steps/stopper.log"; then
+  ok 'a followed gate names its steps, their starts and ends, runs each in its view, and stops the ones asked to stop'
+else bad 'followed gate' "want: $want" "got:  $followed"; fi
+
 exit_124() { return 124; }
 steps_reset; steps_add own124 exit_124
 if ! steps_run "$T/exit124" >"$T/exit124.out" 2>&1 && grep -q "$(printf '^own124\tFAIL\t')" "$T/exit124/gate.tsv" &&

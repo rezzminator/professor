@@ -53,7 +53,8 @@
 #   in the package directory, is no path; /dev/ptmx and, once the binary opened it, /dev/pts/N (its own pseudo-terminal pair), read and
 #   write; a clone the binary exited inside, unfinished at the end of its trace, names no path
 #
-# Output, in {out}: tests.json; reach.tsv `package⇥kind⇥target⇥count⇥sample`; causes.tsv, one
+# Output, in {out}: reads/{slug}.tsv, every path of the checkout a binary asked for, there or not, `?` for one
+# it could not name (scripts/check/proof.py keeps the package's verdict by them); tests.json; reach.tsv `package⇥kind⇥target⇥count⇥sample`; causes.tsv, one
 # `cause⇥package⇥test⇥evidence` row per failing or skipping top-level test (subtests rolled up) then
 # `cause⇥count` totals — cause is the first `UNIT-NET REFUSED {door}: {name}` as `{door}:{name}`, else
 # `tripwire:{name}`, else `net-dir:{NAME}` for a path under `/u{digits}/{NAME}/`, else `skip:{message}`,
@@ -274,7 +275,7 @@ class Judge:
         self.allow = load_allow(os.path.join(self.checkout, 'pfm', '.arch', 'unit-proof-allow.txt'), self.checkout, out)
         for root in self.rw_roots + self.r_roots + [self.checkout]:
             self.r_exact.update(ancestors(root))
-        self.owned = set()
+        self.owned, self.looked = set(), set()  # looked: every path of the checkout it asked for
 
     def owned_root(self, path):
         for root in self.owned:
@@ -283,6 +284,8 @@ class Judge:
         return False
 
     def allowed(self, path, mode):
+        if path == self.checkout or path.startswith(self.checkout + '/'):
+            self.looked.add(os.path.relpath(path, self.checkout))
         if self.owned_root(path) or path in self.rw_exact:
             return True
         # /proc/self/fd/N names a file this process already opened, judged at that open
@@ -515,6 +518,7 @@ def filter_mode(out, pkg, tracedir, binary, part=''):
                 continue
             if name in PATHS:
                 if unnamed_cwd(name, argl) and inside_own_cwds(judge, chdirs):
+                    judge.looked.add('?')
                     continue
                 if name == 'chdir' and argl and not (as_string(argl[0]) or '/').startswith('/'):
                     continue  # its cwd is unknown here; every later AT_FDCWD<…> record names where it went
@@ -530,6 +534,9 @@ def filter_mode(out, pkg, tracedir, binary, part=''):
                     path = resolve(base, value)
                     if not judge.allowed(path, 'r'):
                         add('read', judge.show(path), text)
+    os.makedirs(os.path.join(out, 'reads'), exist_ok=True)
+    with open(os.path.join(out, 'reads', slug + '.tsv'), 'w', encoding='utf-8', errors='surrogateescape') as fh:
+        fh.writelines('%s\n' % ('?' if '\n' in path else path) for path in sorted(judge.looked))
     os.makedirs(os.path.join(out, 'reach'), exist_ok=True)
     with open(os.path.join(out, 'reach', slug + '.tsv'), 'w', encoding='utf-8') as fh:
         for (kind, target), (count, sample) in sorted(reach.items()):

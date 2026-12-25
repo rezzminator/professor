@@ -876,7 +876,7 @@ checks_templates_steps() { # <callback>: callback <step name> <command> [args...
   checks_named_template_steps "$add" mirrors clone leak plugin-logs plugin-lab placeholders scratch-paths descriptions \
     generated-agents harness-prompts release-check refresh-scope plugin-workflows worktree-script dev-report \
     format-md theme-glyphs shtest-clock || return 1
-  for name in test unit-path; do
+  for name in test gate unit-path; do
     "$add" "templates.$name-tests" checks_templates_unit_script "$name" || return 1
   done
   checks_named_template_steps "$add" engine-sync-action-tests install-ping-tests skill-tests
@@ -969,7 +969,28 @@ checks_gate_fixture() {
 # checks_tracked_view <cmd...>: the go-test steps' door to the tree under test — in the fence the
 # command sees it without its git-ignored paths and file-less untracked directories, as a CI checkout
 # holds it (infra/fence/tracked-view.sh), so no jail test passes or fails on a host-only file.
+# In a followed gate (checks_gate_view) it hides what the running step is blind to as well.
 checks_tracked_view() { bash "$REPO_ROOT/infra/fence/tracked-view.sh" "$REPO_ROOT" -- "$@"; }
+
+# checks_gate_view <step> <command> [args...]: one step of a followed gate (infra/fence/steps.sh), run as its
+# row in infra/fence/gate-blind.tsv says: whole in a view without what it is blind to, or with that view for
+# the commands it hands checks_tracked_view; a step without a row runs on the tree as it is.
+checks_gate_view() {
+  local step="$1" steps view rest
+  shift
+  while IFS=$'\t' read -r steps view rest; do
+    [[ "$steps" != '#'* && "$step" =~ ^($steps)$ ]] || continue
+    if [[ "$view" == inside ]]; then
+      local -x TRACKED_VIEW_STEP="$step"
+      "$@"
+      return
+    fi
+    [[ "$(type -t "$1")" == file ]] || set -- bash "$REPO_ROOT/scripts/check/catalogue.sh" "$@"
+    bash "$REPO_ROOT/infra/fence/tracked-view.sh" --step "$step" "$REPO_ROOT" -- "$@"
+    return
+  done < "$REPO_ROOT/infra/fence/gate-blind.tsv"
+  "$@"
+}
 
 checks_pfm_unit() { # pfm dir, run dir, optional already-read TESTFLAGS
   local d="$1" run_dir="$2" flags_text="${3:-}" timing_base history before="$FAILURES"
@@ -1021,10 +1042,23 @@ internal/store TestClearNameReservationsAreUniqueAcrossCaches'
 # Its FAIL (a failing test, a reach row, a missing-tool skip) or ERROR (it could not look) fails the
 # step with the verdict line, the first 40 reach rows and every `--- FAIL {package} {test}` block of
 # the proof's log, so the step log names the failing test where the run directory is gone.
+# PFM_FENCE_GATE_PROOF_KEPT, import paths, are left out: scripts/check holds a verdict of theirs that still
+# stands. A followed gate also gets {out}/built.json, what every package's test binary is built of.
 checks_pfm_unit_proof() {
-  local d="$1" run_dir="$2" out="$2/unit-proof" rc=0 verdict
+  local d="$1" run_dir="$2" out="$2/unit-proof" rc=0 verdict listed pkgs=()
   head_ "pfm — unit proof (scripts/unit-proof.sh)"
-  bash "$d/scripts/unit-proof.sh" --out "$out" >"$run_dir/unit-proof.log" 2>&1 || rc=$?
+  if [[ -n "${PFM_FENCE_GATE_PROOF_KEPT:-}" ]]; then
+    if ! listed="$(go -C "$d" list ./... 2>&1)"; then
+      fail_step "pfm: unit proof NOT RUN — go list failed: $(tail -n 1 <<< "$listed")"; return
+    fi
+    mapfile -t pkgs < <(grep -Fxv -f <(tr ' ' '\n' <<< "$PFM_FENCE_GATE_PROOF_KEPT") <<< "$listed")
+    if (( ${#pkgs[@]} == 0 )); then ok "pfm: unit proof — every package kept"; return; fi
+  fi
+  bash "$d/scripts/unit-proof.sh" --out "$out" ${pkgs[@]+"${pkgs[@]}"} >"$run_dir/unit-proof.log" 2>&1 || rc=$?
+  if [[ -n "${PFM_FENCE_GATE_FOLLOW:-}" ]]; then
+    go -C "$d" list -e -test -deps -json=ImportPath,Dir,Deps,EmbedFiles,TestEmbedFiles,XTestEmbedFiles ./... > "$out/built.json" ||
+      rm -f -- "$out/built.json" # without it no package's verdict is kept
+  fi
   verdict="$(tail -n 1 "$run_dir/unit-proof.log" 2>&1)"
   if (( rc == 0 )); then
     ok "pfm: unit proof — $verdict"
@@ -1261,7 +1295,13 @@ gate_resources_stop() {
     printf 'PROFILE resources NOT RECORDED — sampler readiness timed out\n'
     kill -KILL "$pid" 2>/dev/null || true
   else
-    kill -TERM "$pid" 2>/dev/null || true # already gone: its exit status below says why
+    # Asked again each second, and bounded: a stop that is lost, or a sampler that ignores it, never holds the gate.
+    for ((attempt = 0; attempt < PFM_FENCE_SAMPLER_READY_TICKS * 12; attempt++)); do
+      ((attempt % 10)) || kill -TERM "$pid" 2>/dev/null || true
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -KILL "$pid" 2>/dev/null; then printf 'PROFILE resources: sampler.sh ignored every stop and was killed\n'; fi
   fi
   if wait "$pid"; then rc=0; else rc=$?; fi
   if (( rc != 0 )); then

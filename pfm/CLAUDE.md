@@ -33,9 +33,9 @@ It reads and writes the user's real chat state: a destructive operation on a liv
 
 ## Fence
 
-- The full gate, `.claude/scripts/test.sh --full`, runs vet, fmt-check, lint-new (lines changed since the Makefile's `LINT_BASE`, origin/main: a develop base judges nothing on a push to develop), the architecture ratchet, the gate scripts' own `scripts/*_test.sh`, and unit plus tagged e2e, each against its timing budget, with the templates rows as concurrent steps in one run, the unit suite sharded by `scripts/test-shard.sh`, and prints a per-step table.
+- The full gate, `.claude/scripts/test.sh --full`, runs vet, fmt-check, lint-new (lines changed since the Makefile's `LINT_BASE`, origin/main: a develop base judges nothing on a push to develop), the architecture ratchet, the gate scripts' own `scripts/*_test.sh`, and unit plus tagged e2e, each against its timing budget, with the templates rows as concurrent steps in one run, the unit suite sharded by `scripts/test-shard.sh`, and records a per-step table.
 - A package's tests: `.claude/scripts/test.sh internal/{pkg}/{file}.go`; a probe it does not cover: `.claude/scripts/dev.sh iso run '{command}'`, the lint burn-down view `iso run 'make -C pfm lint'`.
-- The fence mounts the worktree read-only: formatting rewrites the tree, so `make -C pfm fmt` runs on the host in the worktree, after `make -C pfm tools` installs the pinned tools.
+- `.claude/scripts/test.sh` formats the files it checks in place; the whole module's `make -C pfm fmt` runs in the fence and lands as a patch: root `.claude/commands/pfm-testing-manual.md` § Run commands.
 
 ## Environment Variables
 

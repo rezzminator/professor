@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self-test for scripts/arch-check.sh's C1, C5, C10, C12, C13, C23, C25, C26, C27, C28, C29, C30, C31, C32, C33 and C35 ratchets, the C36 clock door (its --clock mode), the C37 real-wait listing (its --real-wait mode), the C34 jail tag and
-# how it folds its concurrent checks: print order, exit status, and a check job
+# how it folds its concurrent checks: the matched places and the FIX line around a FAIL, print order, exit status, and a check job
 # that dies. It runs arch-check.sh against a throwaway git fixture (PFM=<fixture>),
 # never against this repo, and asserts on the relevant CHECK line rather than the
 # exit status — the fixture carries none of the other baselines, so every other
@@ -209,6 +209,17 @@ if fixture "$REPO_C1"; then
     bad "C1: expected FAIL naming only the file over CEIL_SRC" "want: $want" "got:  $line"
   fi
 
+  # CEIL_ROOM: what each file has left, a baselined one's count and slack its ceiling; one line further is not named.
+  { printf 'package loud\n'; for _ in {1..14}; do printf '\n'; done; } > "$REPO_C1/internal/loud/grown.go"
+  printf 'package loud\n' > "$REPO_C1/internal/loud/tiny.go"
+  printf 'package loud\n\n\n\n\n\n\n\n' > "$REPO_C1/internal/loud/hush_test.go"
+  printf 'internal/loud/grown.go 12\n' > "$REPO_C1/.arch/ceiling-src.txt"; : > "$REPO_C1/.arch/ceiling-test.txt"
+  got=$(env -u PFM_DEV_REPO_GIT_DIR -u PFM_DEV_REPO_WORK_TREE PFM="$REPO_C1" CEIL_ROOM=2 CEIL_SRC=10 CEIL_FRONT=20 CEIL_TEST=10 bash "$SUT" </dev/null 2>&1 | grep '^ROOM ' | sort | paste -sd, -)
+  want='ROOM internal/loud/grown.go 2,ROOM internal/loud/hush.go 0,ROOM internal/loud/hush_test.go 2,ROOM internal/loud/loud.go 0,ROOM internal/loud/whisper.go -1'
+  if [ "$got" = "$want" ]; then ok "CEIL_ROOM: the lines left under each file's own ceiling, below 0 over it"
+  else bad "CEIL_ROOM: the lines left" "want: $want" "got:  $got"; fi
+  rm "$REPO_C1"/internal/loud/{grown,tiny,hush_test}.go; : > "$REPO_C1/.arch/ceiling-src.txt"
+
   printf '\n' >> "$REPO_C1/internal/loud/loud.go"
   line=$(CEIL_SRC=10 CEIL_FRONT=20 check_line "$REPO_C1" C1-ceiling-src)
   want=$(c1_want FAIL "internal/loud/loud.go (new 21) internal/loud/whisper.go (new 11) ")
@@ -269,6 +280,12 @@ if fixture "$REPO2"; then
   else
     bad "C23: expected FAIL for an unlisted file" "$line"
   fi
+  # A FAILed count names its places above the CHECK line and the way out under it.
+  got=$(env -u PFM_DEV_REPO_GIT_DIR -u PFM_DEV_REPO_WORK_TREE PFM="$REPO2" bash "$SUT" </dev/null 2>&1 | grep -B1 -A1 '^CHECK C23-bare-log ')
+  want=$(printf '%s\n' 'internal/loud/loud.go:5: func Shout() { log.Printf("hello") }' \
+    "$(printf 'CHECK %-22s %-7s %s' C23-bare-log FAIL 'internal/loud/loud.go (new 1) ')" 'FIX log through internal/obs')
+  if [ "$got" = "$want" ]; then ok "C23: a FAIL names the matched line above it and the fix under it"
+  else bad "C23: a FAIL must name the matched line and the fix" "want: $want" "got:  $got"; fi
 else
   bad "C23: could not build the second git fixture"
 fi

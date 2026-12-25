@@ -187,7 +187,7 @@ graph_order() {
 }
 static_names() { { grep -Ev '^(pfm\.(unit-proof|e2e|unit|race)|pfm\.self\..*|templates\.fence\..*|fixture\..*)$' "$T/registered" || true; } | sort | paste -sd, -; }
 pfm_static='pfm.lint-new,pfm.fmt-check,pfm.vet,pfm.vet-darwin,pfm.arch'
-templates_static='templates.clone,templates.leak,templates.plugin-logs,templates.plugin-lab,templates.placeholders,templates.scratch-paths,templates.descriptions,templates.mirrors,templates.generated-agents,templates.harness-prompts,templates.release-check,templates.refresh-scope,templates.plugin-workflows,templates.worktree-script,templates.dev-report,templates.format-md,templates.theme-glyphs,templates.shtest-clock,templates.test-tests,templates.unit-path-tests,templates.engine-sync-action-tests,templates.install-ping-tests,templates.skill-tests'
+templates_static='templates.clone,templates.leak,templates.plugin-logs,templates.plugin-lab,templates.placeholders,templates.scratch-paths,templates.descriptions,templates.mirrors,templates.generated-agents,templates.harness-prompts,templates.release-check,templates.refresh-scope,templates.plugin-workflows,templates.worktree-script,templates.dev-report,templates.format-md,templates.theme-glyphs,templates.shtest-clock,templates.test-tests,templates.gate-tests,templates.unit-path-tests,templates.engine-sync-action-tests,templates.install-ping-tests,templates.skill-tests'
 heavy_names='pfm.e2e,pfm.fmt-check,pfm.lint-new,pfm.race,pfm.unit,pfm.unit-proof,pfm.vet,pfm.vet-darwin'
 if gate_run all >"$T/all.out" &&
   [ "$(grep -c '^templates\.leak$' "$T/registered")" -eq 1 ] &&
@@ -227,7 +227,7 @@ if gate_run templates >"$T/templates.out" &&
   graph_order templates; then
   ok 'templates graph registers its checks, mirrors first, then its self-test suites'
 else bad 'templates graph' "$(cat "$T/registered")"; fi
-for n in test unit-path; do
+for n in test gate unit-path; do
   if grep -Fxq "templates.$n-tests checks_templates_unit_script $n" "$T/registered.args"; then
     ok "$n suite is registered with its own name"
   else bad "$n suite registration" "$(grep 'checks_templates_unit_script' "$T/registered.args")"; fi
@@ -303,7 +303,7 @@ for refusal in only skip; do
   else bad "filter refusal $refusal" "expected '$want' (rc $rc)" "$(cat "$T/sliced-registry.out")"; fi
 done
 for rejected in pfm.unit pfm.self.arch-check templates.fence.steps \
-  fixture.go-fail fixture.bound pfm.arch templates.clone templates.test-tests templates.engine-sync-action-tests; do
+  fixture.go-fail fixture.bound pfm.arch templates.clone templates.test-tests templates.gate-tests templates.engine-sync-action-tests; do
   rm -f "$T/refused-registry"
   if ! PFM_GATE_FIXTURES=1 registry_probe all "$rejected" "$REPO_ROOT" "$T/refused-registry" >"$T/refused-registry.out" 2>&1 &&
     grep -Fq "fixture registration refused: $rejected" "$T/refused-registry.out" && [ ! -e "$T/refused-registry" ]; then
@@ -671,6 +671,36 @@ STUB_PROOF_PASS=1 up_case
 if grep -Fxq 'OK pfm: unit proof — UNIT-PROOF PASS · tests 3 pass 0 fail 0 skip · reach 0 rows' "$T/up.out" && grep -Fxq 'FAILURES=0' "$T/up.out"; then
   ok 'pfm.unit-proof: a PASS verdict is one ok line'
 else bad 'pfm.unit-proof, pass' "$(cat "$T/up.out")"; fi
+# Packages scripts/check holds a verdict of are left out by whole name; with all of them left out the proof does not start.
+mkdir -p "$T/up/bin"
+cat > "$T/up/bin/go" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' x.test/pfm x.test/pfm/internal/a x.test/pfm/internal/ab
+STUB
+chmod +x "$T/up/bin/go"
+proof_kept() { # proof_kept <kept>: the step's lines and the packages the proof was given
+  (PATH="$T/up/bin:$PATH" PFM_FENCE_GATE_PROOF_KEPT="$1"
+  head_() { :; }; info() { :; }; ok() { echo "ok $*"; }; fail_step() { echo "FAILSTEP $*"; }
+  checks_pfm_unit_proof "$T/up/pfm" "$T/up/run") 2>&1
+}
+printf '#!/usr/bin/env bash\nshift 2\necho "GIVEN $*"\n' > "$T/up/pfm/scripts/unit-proof.sh"
+got="$(proof_kept 'x.test/pfm x.test/pfm/internal/a')|$(proof_kept 'x.test/pfm x.test/pfm/internal/a x.test/pfm/internal/ab')"
+if [ "$got" = 'ok pfm: unit proof — GIVEN x.test/pfm/internal/ab|ok pfm: unit proof — every package kept' ]; then
+  ok 'pfm.unit-proof: a kept package is left out by its whole name, all of them leave nothing to run'
+else bad 'pfm.unit-proof, kept packages' "$got"; fi
+
+# A followed gate's step runs as its row in gate-blind.tsv says; the view itself is tracked-view_test.sh's.
+mkdir -p "$T/gv/infra/fence" "$T/gv/scripts/check"
+printf '%s\n' '# a	whole	git	x' 'whole\..*	whole	nogit	docs' 'inside	inside	git	docs' > "$T/gv/infra/fence/gate-blind.tsv"
+printf 'echo "view $*"\n' > "$T/gv/infra/fence/tracked-view.sh"
+got="$(REPO_ROOT="$T/gv"; a_step() { echo "function $* in ${TRACKED_VIEW_STEP:-no view}"; }
+  checks_gate_view whole.x bash f 'a b'; checks_gate_view whole.x a_step 1; checks_gate_view inside a_step 2; checks_gate_view other a_step 3)"
+want="view --step whole.x $T/gv -- bash f a b
+view --step whole.x $T/gv -- bash $T/gv/scripts/check/catalogue.sh a_step 1
+function 2 in inside
+function 3 in no view"
+if [ "$got" = "$want" ]; then ok 'gate view: a command whole in the view, a function through the catalogue, a step with its own view, one without a row'
+else bad 'gate view' "want: $want" "got:  $got"; fi
 
 # checks_gate_fixture, Go kinds: the fixture package run through a stubbed go, then the shared report
 # and the failure pointers on the stream it wrote.
@@ -1137,7 +1167,7 @@ out="$( (
   done
   checks_templates
 ) 2>&1 )"
-for n in test unit-path; do
+for n in test gate unit-path; do
   if [ "$(grep -Fxc "checks_templates_unit_script $n" <<<"$out")" -eq 1 ]; then
     ok "the serial list calls the $n suite once"
   else bad "the serial list calls the $n suite once" "$out"; fi
@@ -1262,10 +1292,11 @@ printf started > "$1/started"
 . "$3"
 gate_polls() { pgrep -P "$PPID" -x sleep > /dev/null; }
 shtest_wait_until "the gate polls the bootstrapping sampler's readiness" gate_polls
-trap 'printf stopped > "$1/stopped"; exit 0' TERM
+# The first stop is lost, as bash can lose one: the second ends it.
+trap 'if [ -f "$1/lost" ]; then printf stopped > "$1/stopped"; exit 0; fi; : > "$1/lost"' TERM
 printf 'epoch_s\n' > "$1/resources.tsv"
 exec {boot_fd}<> <(:)
-read -r -u "$boot_fd" _
+while :; do read -r -u "$boot_fd" _; done
 SH
 cat > "$T/boot/driver.sh" <<'SH'
 source "$1"
@@ -1275,15 +1306,21 @@ pid=$!
 trap 'kill -KILL "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
 shtest_wait_until "the stub sampler starts" test -f "$2/started" || exit 2
 gate_resources_stop "$pid" "$2"
-[[ -f "$2/stopped" && -s "$2/resources.tsv" ]]
+[[ -f "$2/stopped" && -s "$2/resources.tsv" ]] || exit 3
+# One that ignores every stop is killed and said so, its record judged missing.
+bash -c 'trap "" TERM; . "$1"; : > "$2/deaf"; shtest_hold deaf-sampler' _ "$3" "$2" &
+pid=$!
+shtest_wait_until "the deaf sampler ignores TERM" test -f "$2/deaf" || exit 2
+PFM_FENCE_SAMPLER_READY_TICKS=1
+[[ "$(gate_resources_stop "$pid" "$2" 2>/dev/null)" == *'PROFILE resources: sampler.sh ignored every stop and was killed'* ]]
 SH
 bash "$T/boot/driver.sh" "$SUT" "$T/boot" "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/shtest-wait.sh" > "$T/boot/out" 2>&1 &
 boot_driver=$!
 if shtest_wait_gone "the boot driver ends" "$boot_driver"; then wait "$boot_driver"; boot_rc=$?; else boot_rc=hung; kill -TERM "$boot_driver" 2>/dev/null; fi
 if [ "$boot_rc" = 0 ]; then
-  ok 'sampler stop waits for armed-trap header and finishes after bootstrap'
+  ok 'sampler stop waits for armed-trap header, asks again after a lost stop and kills a deaf sampler'
 else
-  bad 'sampler stop waits for armed-trap header and finishes after bootstrap' "rc=$boot_rc" "$(cat "$T/boot/out")"
+  bad 'sampler stop waits for armed-trap header, asks again after a lost stop and kills a deaf sampler' "rc=$boot_rc" "$(cat "$T/boot/out")"
 fi
 # A tracked templates/generated/agents file no fresh render produces (an
 # orphan, or a render the sources moved past) is a red step naming it; the

@@ -68,7 +68,7 @@ A STOP before step 5 removes the release worktree and its unpushed branch and ke
 
 | Check | Runs | Passes when |
 | --- | --- | --- |
-| Gate | `.claude/scripts/test.sh --full` in the release worktree, over the clean tree at `C` | `gate.log` ends `EXIT 0 @{C}` |
+| Gate | `.claude/scripts/test.sh --full` in the release worktree, over the clean tree at `C` | `gate.log` ends `EXIT 0 @{C}` and `git status --porcelain` then prints nothing |
 | Leak | `scripts/leak-check.sh --range origin/main {C}` | exit 0 |
 | Preflight | `release-check preflight --base origin/main --head {C}` | exit 0: no removed name still live (S1), every README command shipped (D1), every listed plugin at a published tag (T1) |
 | Notes | `changelogger`, then `release-check notes` with coverage, the title's version and `--pfm-help` | exit 0, within two `SendMessage` revision rounds |
@@ -82,7 +82,7 @@ The review's premise is the reader's first fact: an adopter reaches this release
 $HOME/.local/state/pfm/releases/{project}/v{NEW}/
   run.md          one line per step, `{time} {step} {PASS|STOP|SKIP} @{C7} — {one line}`   written by /pfm:release
   plugins.txt     one PASS, HELD, PIN, BACK, FAIL or ERROR line per plugin, step 1's check  written by /pfm:release
-  gate.log        the full gate's output, closed `EXIT {code} @{sha}`                       written by /pfm:release
+  gate.log        the gate's one-screen answer, naming its log, closed `EXIT {code} @{sha}` written by /pfm:release
   leak.txt        the leak scan's output                                                    written by /pfm:release
   preflight.txt   release-check preflight's output                                          written by /pfm:release
   scope.txt       release-check scope's output                                              written by /pfm:release

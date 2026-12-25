@@ -151,10 +151,19 @@ ratchet_counts() {
   if [ -n "$stale" ]; then say "$id" FAIL "stale: $(echo "$stale" | tr '\n' ' ')— .arch/$name.txt names a file that no longer exists; run --measure"; return; fi
   local over
   over=$(awk -v slack="$slack" 'FILENAME==ARGV[1] {base[$1]=$2; next} !($1 in base) {print $1" (new "$2")"; next} $2>base[$1]+slack {print $1" ("base[$1]"->"$2")"}' "$BASE/$name.txt" "$cur")
-  if [ -n "$over" ]; then say "$id" FAIL "$(echo "$over" | tr '\n' ' ')"; return; fi
+  if [ -n "$over" ]; then sites "$over"; say "$id" FAIL "$(echo "$over" | tr '\n' ' ')"; return; fi
   local now was; now=$(awk '{s+=$2} END {print s+0}' "$cur"); was=$(awk '{s+=$2} END {print s+0}' "$BASE/$name.txt")
   local note=""; [ "$now" -lt "$was" ] && note="; baseline $was — run --measure to lock the shrink"
   say "$id" PASS "$now in $(wc -l < "$cur" | tr -d ' ') keys, none above baseline$note"
+}
+
+# sites <over>: every line the check matched in a file over its count, `{file}:{line}: {text}`, above the
+# CHECK line, so a count names its places. A check that keeps no `grep -n` output prints none.
+sites() {
+  [ -s "$T/raw" ] || return 0
+  awk 'FILENAME == ARGV[1] { f = $1; sub(/^[a-z0-9]+:/, "", f); want[f]; next }
+    match($0, /^[^:]+:[0-9]+:/) { f = $0; sub(/:.*/, "", f); if (f in want) { t = substr($0, RLENGTH + 1); sub(/^[ \t]+/, "", t); print substr($0, 1, RLENGTH) " " t } }' \
+    <(printf '%s\n' "$1") "$T/raw"
 }
 
 # count_by_file <raw grep -n output> → "<file> <count>"
@@ -176,6 +185,19 @@ chk_C2() {
     : > "$T/c2"
   fi
   ratchet_counts C2-ceiling-test ceiling-test "$T/c2" "$CEIL_SLACK"
+}
+
+# room prints `ROOM <file> <lines left>` for each Go file within CEIL_ROOM lines of its ceiling, 0 at it and
+# below 0 over it: what C1 and C2 leave a change to a file, a baselined one's count and slack included.
+room() {
+  { wc -l $(cat "$L/src.list") | sed 's/$/ src/'; [ ! -s "$L/test.list" ] || wc -l $(cat "$L/test.list") | sed 's/$/ test/'; } |
+    awk -v src="$CEIL_SRC" -v front="$CEIL_FRONT" -v test="$CEIL_TEST" -v slack="$CEIL_SLACK" -v near="$CEIL_ROOM" '
+      FILENAME != "-" { if (FILENAME == ARGV[1]) door[$1]; else base[$1] = $2 + slack; next }
+      $2 == "total" { next }
+      { limit = $3 == "test" ? test : ($2 in door) ? front : src
+        if (($2 in base) && base[$2] > limit) limit = base[$2]
+        if (limit - $1 <= near + 0) print "ROOM " $2 " " limit - $1 }
+    ' "$L/front.files" "$BASE/ceiling-src.txt" "$BASE/ceiling-test.txt" -
 }
 
 # C3 cmd/pfm is dispatch: its non-test line total may not exceed .arch/cmd-budget.txt.
@@ -507,6 +529,8 @@ chk_C26() {
     {
       line = $0; n = length(line); i = 1; instr = 0
       if (!inraw && index(line, "syscall.ForkLock.RLock()")) locked = 1
+      # Outside a call and a raw string, a line with neither a backquote nor the call changes no state.
+      if (!inraw && !incall && !index(line, "`") && !index(line, "os.WriteFile(")) next
       while (i <= n) {
         c = substr(line, i, 1)
         if (inraw) { if (c == "`") inraw = 0; if (incall) arg = arg c; i++; continue }
@@ -934,6 +958,38 @@ for id in C1-ceiling-src C2-ceiling-test C3-cmd-budget C4-cmd-primitives C5-tmux
   job "$id"
 done
 
+# fix_for <CHECK id>: the way out of a FAIL, one `FIX` line under its CHECK line.
+fix_for() {
+  local fix
+  case ${1%%-*} in
+    C1) fix="split the file: $CEIL_SRC lines, a front door $CEIL_FRONT" ;;
+    C2) fix="split the test file: $CEIL_TEST lines" ;;
+    C3|C4) fix='move the logic out of cmd/pfm into its internal package' ;;
+    C5) fix='call internal/tmux or internal/herdr' ;;
+    C6) fix='write through internal/atomicfile' ;;
+    C7) fix='open through internal/sqlitedb' ;;
+    C8) fix='name the directory for what it holds' ;;
+    C13) fix='add {file}_test.go beside the source' ;;
+    C16) fix='read the variable in internal/paths' ;;
+    C17) fix='call the function that exists, or name this one for what differs' ;;
+    C21) fix='use testjail.ShortRoot' ;;
+    C22) fix='go through internal/clock, deps, paths or tmux' ;;
+    C23) fix='log through internal/obs' ;;
+    C25) fix='TestMain: os.Exit(testjail.Run(m))' ;;
+    C26) fix='write it with testjail.WriteExecutable' ;;
+    C27) fix='read it through internal/resolve' ;;
+    C28) fix="signal through internal/gather's door" ;;
+    C29|C32) fix='move the OS difference into its door (internal/gather, deps, servicemanager, paths, atomicfile)' ;;
+    C30) fix='go through scripts/platform.sh' ;;
+    C31) fix="name each file in the package's front-door comment ({package}.go)" ;;
+    C34) fix='open the file with //go:build jail' ;;
+    C35) fix='assert the exact value, not a substring' ;;
+    C36) fix='wait through internal/testwait, time on a clock.Fake' ;;
+    *) return 0 ;;
+  esac
+  printf 'FIX %s\n' "$fix"
+}
+
 # Print in the order the jobs were started, folding rc from the printed lines
 # (FAIL 1, ERROR 2, the maximum). A job whose output holds no CHECK line of its own
 # id is an ERROR for that check, whatever else it printed.
@@ -943,10 +999,12 @@ for i in "${!IDS[@]}"; do
   if awk -v id="$id" '$1 == "CHECK" && $2 == id && ($3 == "PASS" || $3 == "FAIL" || $3 == "ERROR" || $3 == "MEASURE") {found=1} END {exit !found}' "$out"; then
     cat "$out"
     awk '$1 == "CHECK" && $3 == "ERROR" {e=1} $1 == "CHECK" && $3 == "FAIL" {f=1} END {exit (e ? 2 : (f ? 1 : 0))}' "$out"; line_rc=$?
+    [ "$line_rc" -ne 1 ] || fix_for "$id"
     [ "$line_rc" -gt "$rc" ] && rc=$line_rc
   else
     say "$id" ERROR "check job ended (status $job_status) without leaving its CHECK line"
   fi
 done
+[ -z "${CEIL_ROOM:-}" ] || room || { say setup ERROR "the room under the line ceilings could not be read"; rc=2; }
 if [ -f "$L/jobs/C24.status" ]; then read -r c24 < "$L/jobs/C24.status"; [ "$c24" -gt "$rc" ] && rc=$c24; fi
 exit $rc

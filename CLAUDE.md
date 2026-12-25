@@ -64,12 +64,12 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 - On the host, `.claude/scripts/dev.sh {status|install|build|typecheck} {templates|pfm}` and pfm's untagged `go test`, its unit tier inside the unit net, run in place; `{verify|test|cover|all|gate}` re-run as `dev.sh iso …`; a tagged binary re-runs in the fence, or refuses without one · `pfm/internal/testjail/`
 - Scratch lives in the session scratchpad when one is given, else `/tmp/{project}/{purpose}/`: `{project}` is this repo's directory name minus any leading dot (`.professor` → `professor`), derived, never hardcoded.
-- One scratch subdirectory per purpose, owned by its protocol (`/tmp/{project}/{test|fence|journey}/`); a run never dirties the checkout outside its ignored `tmp` folder: the journey's profiles in `{checkout}/tmp/journey/`, a clone-installed pfm's logs in `{clone}/tmp/logs/pfm/`; a scratch path named to a human or a model is absolute.
+- One scratch subdirectory per purpose, owned by its protocol (`/tmp/{project}/{test|fence|journey}/`); a run never dirties the checkout outside its ignored `tmp` folder, `test.sh`'s formatting excepted: the journey's profiles in `{checkout}/tmp/journey/`, a clone-installed pfm's logs in `{clone}/tmp/logs/pfm/`; a scratch path named to a human or a model is absolute.
 
 ## Fence
 
 - `.claude/scripts/dev.sh iso {install|build|typecheck|verify|test|cover|all|status|e2e|shell} [project]`, `iso gate` or `iso {run|sim} {command…}` runs in the fence against the checkout it is invoked from (the main checkout or a `.worktrees/{flight}/` worktree), mounted read-only; it needs a reachable docker daemon.
-- Narrowest test: `.claude/scripts/test.sh <path>[::<selector>]…`, the affected tests and static checks of the paths named; full gate, what done requires: `.claude/scripts/test.sh --full`.
+- After each edit: `.claude/scripts/test.sh`, no argument: formats, tests, checks and proves all the branch changed; exit 3 = still running, type it again. Narrower: `.claude/scripts/test.sh <path>[::<selector>]…`; full gate, what done requires: `.claude/scripts/test.sh --full`.
 - `bash infra/fence/journey/run.sh --ci-linux|--ci-mac` runs that OS's journey and installer e2e jobs on CI from a temporary snapshot branch on origin; a push, so only on the owner's ask in that turn.
 
 ## CI

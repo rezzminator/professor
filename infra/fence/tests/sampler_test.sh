@@ -188,6 +188,25 @@ stop_sampler "$pid" INT
 lines last "$T/st/int.tsv"
 eq "stop: INT is a stop too: exit 0, one final row" "yes 0 3" "$GONE $RC $last"
 
+# Bash loses a trapped signal that lands while it reads files, about one in 400 at this pace: a sampler that
+# trapped its stop in the process that samples loses one of these with odds of three in four.
+stops() { # stops <worker>: 100 samplers, each stopped once at a random moment; the lost ones
+  local i pid lost=0
+  for ((i = 0; i < 100; i++)); do
+    rm -f "$T/st/w$1.tsv"
+    SAMPLER_SPIN_ITERS=1 SAMPLER_INTERVAL_S=0.001 bash "$SUT" run --out "$T/st/w$1.tsv" 2> /dev/null &
+    pid=$!
+    wait_lines "$T/st/w$1.tsv" $((RANDOM % 5 + 1))
+    stop_sampler "$pid" TERM
+    [[ "$GONE $RC" == "yes 0" ]] || lost=$((lost + 1))
+  done
+  echo "$lost"
+}
+fixtures
+for w in 1 2 3 4 5 6; do stops "$w" > "$T/st/lost.$w" & done
+wait
+eq "stop: none of 600 stops is lost" "0 0 0 0 0 0" "$(cat "$T"/st/lost.? | paste -sd' ' -)"
+
 # --- parent gone --------------------------------------------------------------
 fixtures
 mkdir -p "$T/pg"
@@ -201,11 +220,12 @@ kill -0 "$pid" 2> /dev/null && alive=yes || alive=no
 # The parent dies while the sampler is stopped, so the row count at the death is exact: from there a
 # sampler that checks the parent every interval writes at most two rows (one it was about to write, the
 # final one).
-kill -STOP "$pid"
-shtest_wait_until "the sampler $pid is stopped" proc_state "$pid" T
+read -r child < "/proc/$pid/task/$pid/children"
+kill -STOP "$child"
+shtest_wait_until "the sampler's child $child is stopped" proc_state "$child" T
 lines before "$T/pg/resources.tsv"
 kill "$parent"; wait "$parent" 2> /dev/null
-kill -CONT "$pid"
+kill -CONT "$child"
 shtest_wait_gone "the sampler exits once its parent is gone" "$pid" && gone=yes || gone=no
 [[ $gone == yes ]] || kill -KILL "$pid" 2> /dev/null
 wait "$pid"; rc=$?

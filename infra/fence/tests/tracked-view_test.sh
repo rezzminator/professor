@@ -44,6 +44,21 @@ eq 'fence: the view is read-only' "_: line 1: $CO/pfm/internal/b.go: Read-only f
 got="$(cd "$CO/pfm" && PFM_DEV_FENCE=1 TRACKED_VIEW_MARKER="$MARKER" bash "$SUT" "$CO" -- bash -c 'ls -A' 2>&1 | paste -sd " " -)"
 eq 'fence: a cwd inside the checkout is entered again under the view' 'harness-prompts internal' "$got"
 
+# --step: what infra/fence/gate-blind.tsv says a gate step is blind to is gone as well, and with nogit the repository.
+mkdir -p "$CO/infra/fence" "$CO/scripts/check" "$CO/pfm/internal/deep"
+cp "$FENCE/../../scripts/check/blind.py" "$FENCE/../../scripts/check/change.py" "$CO/scripts/check/"
+printf 'package internal\n' > "$CO/pfm/internal/a_test.go"; printf 'package deep\n' > "$CO/pfm/internal/deep/b_test.go"
+printf '%s\n' '# comment' 'st\.dirs	whole	nogit	wip infra scripts docs pfm/harness-prompts' \
+  'st\.tests	whole	git	pfm/**/*_test.go wip/n* infra scripts docs pfm/harness-prompts' > "$CO/infra/fence/gate-blind.tsv"
+step_view() { PFM_DEV_FENCE=1 TRACKED_VIEW_MARKER="$MARKER" bash "$SUT" --step "$1" "$CO" -- bash -c "$list; [ -e \"\$1/.git\" ] && echo git" _ "$CO" 2>&1 | paste -sd' ' -; }
+eq 'step: a directory it is blind to is gone with all it holds, and under nogit the repository' \
+  '. ./.gitignore ./pfm ./pfm/internal ./pfm/internal/a.go ./pfm/internal/a_test.go ./pfm/internal/deep ./pfm/internal/deep/b_test.go' "$(step_view st.dirs)"
+eq 'step: a pattern hides its files at every depth, the rest of each directory stays, and the repository' \
+  '. ./.gitignore ./pfm ./pfm/internal ./pfm/internal/a.go ./pfm/internal/deep ./wip git' "$(step_view st.tests)"
+eq 'step: one no row names never runs unviewed' \
+  "blind.py: no row of infra/fence/gate-blind.tsv names other tracked-view: what other is blind to could not be read" "$(step_view other)"
+rm -r "$CO/infra" "$CO/scripts" "$CO/pfm/internal/deep" "$CO/pfm/internal/a_test.go"
+
 got="$(PFM_DEV_FENCE=1 TRACKED_VIEW_MARKER="$T/absent" bash "$SUT" "$CO" -- bash -c "$list" _ "$CO" 2>&1)"
 eq 'off the fence: the command runs on the tree as it is' "$whole" "$got"
 
@@ -53,6 +68,6 @@ eq 'fence: a list git cannot read exits 1 naming it, the command never run' \
   "1 tracked-view: git could not list the ignored paths of $T/plain" "$rc $(tail -n 1 <<< "$got")"
 
 rc=0; got="$(bash "$SUT" "$CO" echo RAN 2>&1)" || rc=$?
-eq 'a missing -- exits 2 with the usage line' '2 usage: tracked-view.sh CHECKOUT -- COMMAND [ARG…]' "$rc $got"
+eq 'a missing -- exits 2 with the usage line' '2 usage: tracked-view.sh [--step NAME] CHECKOUT -- COMMAND [ARG…]' "$rc $got"
 
 shtest_end

@@ -219,7 +219,8 @@ run() {
     # -s: the recorder's fork creates the log, so until it has, a poll reads "not listening yet"
     # and prints no grep error into the run's output.
     if grep -qs 'listening on' "$log"; then ready=1; break; fi
-    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    # A recorder that ended may have said it listens after the grep above.
+    if ! kill -0 "$pid" 2>/dev/null; then ! grep -qs 'listening on' "$log" || ready=1; break; fi
     sleep 0.05
   done
   if [ "$ready" -eq 0 ]; then

@@ -23,8 +23,14 @@
 #   load1        /proc/loadavg field 1
 # The cgroup counters are read under SAMPLER_CGROUP_DIR (default /sys/fs/cgroup),
 # the VM's under SAMPLER_PROC_DIR (default /proc). A sample starts no process: every
-# read is a bash builtin, and the wait is `read -t` slices on a descriptor that
-# never delivers, so a stop is felt within 0.1 s.
+# read is a bash builtin, and the wait is `read -t` slices on a pipe nothing is ever
+# written to, so a stop is felt within 0.1 s.
+#
+# Two processes: the one a stopper signals only waits, and hands the stop on to its
+# child, which samples, by closing the pipe: an end of file is there at every later
+# read, where a written word can be lost to a read that times out as it arrives. Bash
+# 5.3 loses a trapped signal that lands while it reads files, about one stop in 750
+# when one process did both, and its stopper then waited for ever.
 #
 # A source that cannot be read is NA in that column's every row — never 0 — and
 # its reason is written once to the .err file beside --out (resources.tsv →
@@ -213,7 +219,8 @@ sampler_wait() { # wait SAMPLER_INTERVAL_US in 0.1 s `read -t` slices, early on 
   while ((left > 0 && !SAMPLER_STOP)); do
     slice=$((left > 100000 ? 100000 : left))
     printf -v t '0.%06d' "$slice"
-    read -r -t "$t" -u "$SAMPLER_WAIT_FD" _ || true
+    read -r -t "$t" -u "$SAMPLER_WAIT_FD" _
+    (($? > 128)) || SAMPLER_STOP=1 # not the time: the pipe is closed
     left=$((left - slice))
   done
 }
@@ -229,8 +236,19 @@ sampler_parent_alive() { # the --parent process exists and is not a zombie
   kill -0 "$SAMPLER_PARENT" 2> /dev/null
 }
 
+sampler_loop() { # the child: a row every interval until the stop or the end of --parent
+  while :; do
+    sampler_row || return 1
+    sampler_wait
+    if ((!SAMPLER_STOP)) && [[ -n $SAMPLER_PARENT ]] && ! sampler_parent_alive; then SAMPLER_STOP=1; fi
+    # The final row is taken here, after the stop is seen: a stop read once right after a row is
+    # missed when it lands between that row's write and the read, and no final row follows.
+    if ((SAMPLER_STOP)); then sampler_row || return 1; return 0; fi
+  done
+}
+
 sampler_run() {
-  local interval=${SAMPLER_INTERVAL_S-$(_fence_config_default SAMPLER_INTERVAL_S)} iters=${SAMPLER_SPIN_ITERS-$(_fence_config_default SAMPLER_SPIN_ITERS)} dir c header=
+  local interval=${SAMPLER_INTERVAL_S-$(_fence_config_default SAMPLER_INTERVAL_S)} iters=${SAMPLER_SPIN_ITERS-$(_fence_config_default SAMPLER_SPIN_ITERS)} dir c header= child rc stop_fd
   SAMPLER_OUT='' SAMPLER_PARENT=''
   while (($# > 0)); do
     case $1 in
@@ -264,19 +282,27 @@ sampler_run() {
   [[ $SAMPLER_TCK =~ ^[1-9][0-9]*$ ]] || SAMPLER_TCK=
   sampler_uptime SAMPLER_UP0_US || { echo "sampler: $SAMPLER_PROC/uptime cannot be read — no time base" >&2; return 2; }
   SAMPLER_EPOCH0_US=${EPOCHREALTIME/[.,]/}
-  exec {SAMPLER_WAIT_FD}<> <(:) # a pipe whose write end this shell holds: a read on it times out, never delivers
-  trap 'SAMPLER_STOP=1' TERM INT
+  # A pipe whose one write end this shell keeps: a read on it times out until this shell closes it, or is gone.
+  exec {stop_fd}<> <(:)
+  exec {SAMPLER_WAIT_FD}< "/proc/self/fd/$stop_fd"
+  trap 'exec {stop_fd}>&-' TERM INT
 
   for c in "${SAMPLER_COLUMNS[@]}"; do header+=${header:+$'\t'}$c; done
   sampler_emit "$header" || return 1
+  (
+    trap '' TERM INT # a stop sent to the whole process group arrives through the pipe all the same
+    exec {stop_fd}>&-
+    sampler_loop
+  ) &
+  child=$!
+  # A trapped signal ends `wait` with a status above 128 while the child still writes its last row.
   while :; do
-    sampler_row || return 1
-    sampler_wait
-    if ((!SAMPLER_STOP)) && [[ -n $SAMPLER_PARENT ]] && ! sampler_parent_alive; then SAMPLER_STOP=1; fi
-    # The final row is taken here, after the stop is seen: a stop read once right after a row is
-    # missed when the signal lands between that row's write and the read, and no final row follows.
-    if ((SAMPLER_STOP)); then sampler_row || return 1; return 0; fi
+    wait "$child"
+    rc=$?
+    ((rc > 128)) || break
+    kill -0 "$child" 2> /dev/null || { wait "$child"; rc=$?; break; }
   done
+  return "$rc"
 }
 
 case ${1:-} in

@@ -110,6 +110,13 @@ steps_bound() { # the default per-step bound in seconds
   printf '%s\n' "$bound"
 }
 
+# A gate that is followed (PFM_FENCE_GATE_FOLLOW, a directory under the checkout's tmp/ that scripts/check
+# watches and writes from outside the fence): steps_run says what it does on lines of their own, `STEP RUN {run
+# directory, as the host names it}`, `STEP LIST {name}…`, `STEP START {name}`, `STEP END {name} {verdict}
+# {seconds}`, and a file {directory}/{step} stops that step, or keeps it from starting, with the verdict STOPPED.
+steps_say() { [[ -z "${PFM_FENCE_GATE_FOLLOW:-}" ]] || printf 'STEP %s\n' "$*"; }
+steps_stop_file() { [[ -z "${PFM_FENCE_GATE_FOLLOW:-}" ]] || printf '%s/%s/%s\n' "$REPO_ROOT" "$PFM_FENCE_GATE_FOLLOW" "$1"; }
+
 steps_body() { # steps_body <meta> <command...>: the step's body, inside stepprof_run's own background job
   local _meta="$1" _rc
   shift
@@ -127,7 +134,7 @@ steps_prof_field() { # steps_prof_field <prof.tsv> <key>: the value, nothing whe
 
 steps_run() { # steps_run <run-dir>
   local run="$1" jobs heavy_jobs default_bound bound i n="${#STEPS_NAMES[@]}" active=0 heavy_active=0 completed=0 red=0 first="" last=""
-  local name log meta prof command start finish elapsed pid rc failures done_pid row pick ended records
+  local name log meta prof stop command start finish elapsed pid rc failures done_pid row pick ended records
   local -a verdict=() seconds=() pids=() starts=() started=() launched=() running=()
   local -A pid_index=()
   jobs="$(steps_jobs)" || return 1
@@ -137,6 +144,8 @@ steps_run() { # steps_run <run-dir>
     printf 'steps_run: cannot create step logs under %s\n' "$run" >&2
     return 1
   fi
+  if declare -F timing_run_host_path >/dev/null; then steps_say RUN "$(timing_run_host_path "$run")"; else steps_say RUN "$run"; fi
+  steps_say LIST "${STEPS_NAMES[@]}"
   while (( completed < n )); do
     while (( active < jobs )); do
       pick=-1
@@ -153,7 +162,12 @@ steps_run() { # steps_run <run-dir>
       name="${STEPS_NAMES[$i]}"; log="$run/steps/$name.log"; meta="$run/steps/$name.failures"
       start="$EPOCHREALTIME"
       [[ -n "$first" ]] || first="$start"
-      if ! : > "$log"; then
+      stop="$(steps_stop_file "$name")"
+      if [[ -n "$stop" && -e "$stop" ]]; then
+        verdict[$i]=STOPPED; seconds[$i]=0.0; red=1
+        completed=$((completed + 1))
+        steps_say END "$name" STOPPED 0.0
+      elif ! : > "$log"; then
         printf 'steps_run: log not writable: %s\n' "$log" >&2
         verdict[$i]=NOT-RUN; seconds[$i]=0.0; red=1
         completed=$((completed + 1))
@@ -166,7 +180,9 @@ steps_run() { # steps_run <run-dir>
           completed=$((completed + 1))
         else
           bound="${STEPS_BOUND[$i]:-$default_bound}"
-          ( stepprof_run "$run/steps" "$name" "$bound" -- steps_body "$meta" "$@" > "$log" 2>&1 ) &
+          steps_say START "$name"
+          [[ -z "$stop" ]] || set -- checks_gate_view "$name" "$@"
+          ( STEPPROF_STOP_FILE="$stop" stepprof_run "$run/steps" "$name" "$bound" -- steps_body "$meta" "$@" > "$log" 2>&1 ) &
           pid=$!
           launched[$i]=1
           pids+=("$pid"); starts[$i]="$start"; pid_index[$pid]="$i"
@@ -198,10 +214,12 @@ steps_run() { # steps_run <run-dir>
       failures="$(cat "$run/steps/${STEPS_NAMES[$row]}.failures" 2>/dev/null)" || failures=""
       ended="$(steps_prof_field "$run/steps/${STEPS_NAMES[$row]}.prof.tsv" ended)"
       if [[ "$ended" == timeout ]]; then verdict[$row]=TIMEOUT; red=1
+      elif [[ "$ended" == stopped ]]; then verdict[$row]=STOPPED; red=1
       elif (( rc > 128 )); then verdict[$row]=NOT-RUN; red=1
       elif (( rc != 0 )) || [[ ! "$failures" =~ ^[0-9]+$ ]] || (( failures > 0 )); then verdict[$row]=FAIL; red=1
       else verdict[$row]=PASS
       fi
+      steps_say END "${STEPS_NAMES[$row]}" "${verdict[$row]}" "$elapsed"
       local -a remaining=()
       for pid in "${pids[@]}"; do [[ "$pid" == "$done_pid" ]] || remaining+=("$pid"); done
       pids=("${remaining[@]}")

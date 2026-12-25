@@ -91,6 +91,11 @@ eq 'filter: each record is allowed or one reach row of its kind; a started progr
     "write	/dev/tty	1")" \
   "$(cut -f1-3 "$OUT/reach/internal%x.tsv")"
 
+eq 'filter: every path of the checkout the binary asked for is written down, there or not, and that one had no name' \
+  "$(printf '%s\n' '?' pfm.config.json pfm/harness-prompts/generated/claude.md 'pfm/internal/x/[other]' \
+    'pfm/internal/x/[vdso]' 'pfm/internal/x/[vsyscall]' pfm/internal/x/x.go pfm/tmp)" \
+  "$(cat "$OUT/reads/internal%x.tsv")"
+
 # A cwd strace cannot name is the binary's own only when every absolute chdir stayed in its own
 # tree; a pseudo-terminal slave is its own only after it opened /dev/ptmx.
 mkdir -p "$T/trace/cwd"

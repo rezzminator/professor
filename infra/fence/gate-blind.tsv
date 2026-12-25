@@ -1,0 +1,19 @@
+# What a gate step may not see. scripts/check runs the step in a view of the checkout without these paths
+# (infra/fence/tracked-view.sh --step), so its verdict cannot stand on one, and keeps that verdict while
+# every other file is unchanged (scripts/check/gate.py). A step without a row stands on the whole checkout,
+# and the first row naming a step is its row.
+#
+# {step, a regular expression matched whole}	{view}	{git}	{blind paths, space separated}
+#   view   whole: the step's command runs in the view · inside: the step puts its own commands in the view
+#          through checks_tracked_view, and blinds nothing the rest of it reads
+#   git    nogit: the view holds no repository, so a commit moves nothing · git: HEAD, the index and the refs
+#          count as read
+#   path   a file or a directory with all it holds; * is any run of characters but /, **/ any directories
+# A row is right when the step's log counts as many passed cases with it as without it.
+pfm\.self\.test-shard	whole	nogit	pfm/internal pfm/e2e pfm/journey docs plugins releases
+pfm\.self\..*|templates\.fence\..*	whole	nogit	pfm/cmd pfm/internal pfm/e2e pfm/journey docs plugins releases
+templates\.(worktree-script|dev-report|format-md|test-tests|gate-tests|unit-path-tests|plugin-logs)	whole	nogit	pfm/cmd pfm/internal pfm/e2e pfm/journey docs plugins releases
+pfm\.(vet|vet-darwin|fmt-check)	whole	nogit	docs templates plugins releases infra/fence/tests infra/plugin-lab scripts/test-*
+pfm\.lint-new	whole	git	docs templates plugins releases infra/fence/tests infra/plugin-lab scripts/test-*
+pfm\.(e2e|race)	inside	git	pfm/cmd/**/*_test.go docs/design docs/dev infra/fence/tests infra/plugin-lab pfm/scripts/*_test.sh scripts/test-*
+pfm\.unit	inside	git	docs/design infra/plugin-lab

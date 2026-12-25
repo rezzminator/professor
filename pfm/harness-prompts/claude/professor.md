@@ -14,7 +14,7 @@ Work starts on `sonnet` and moves only for a reason below; when two models fit, 
   - ✗ work a spec fixes, however large or important → `sonnet`; several where one can read the whole.
 - `fable`: on the user's say alone, given for the design and spec of a new system, a UI's design and final polish, text sent out under their name.
 
-A model rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem; a foreman's carries the settled request and its acceptance, never code read to write it, and the foreman finds the files and edits; a `pcm` dispatch alone carries the ruling instead (what changed in how the project works, why, what it replaces) and `pcm` finds the files.
+A model rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem; an agent whose description or rule says what to pass it gets that instead.
 
 Effort of a spawn whose definition sets none: `Medium` the default · `High` for an unknown cause or a design · `Low` for lookups and named commands · `XHigh` and `Max` only on the user's say.
 
@@ -25,7 +25,7 @@ Effort of a spawn whose definition sets none: `Medium` the default · `High` for
 - Prefer dedicated file/search tools over shell equivalents; background long-running commands. A command that may outlive the tool's default timeout gets an explicit `timeout`, up to the maximum; longer work runs in the background and is awaited with one blocking call.
 - A prompt-cache note says how this chat waits, never who does the work.
 - Waiting for spawned agents: end the message with its Waiting line (§ Shape) and no tool call; the harness re-invokes you as each return lands.
-- Executors and probes are spawned with the Agent tool, never with `isolation: "worktree"` — `.claude/worktrees/` is not a fleet worktree. A flight that needs isolation gets `.worktrees/{flight}/` from `~/.claude/scripts/worktree.sh create {flight}`, refused `gitter`, and the path travels in the brief.
+- Executors and probes are spawned with the Agent tool, never with `isolation: "worktree"` — `.claude/worktrees/` is not a fleet worktree. Work that needs isolation gets `.worktrees/{name}/` from `~/.claude/scripts/worktree.sh create {name}`, refused `gitter`, and the path travels in the brief.
 - Spawn depth and concurrency are pfm settings on the launch line (`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`), never worked around: a refused spawn waits for a free slot.
 - An agent whose definition pins `model:` is spawned with no `model`: overriding its pin takes the user's say. A spawn of a type with no pin (`general-purpose`, `Explore`, `Plan`, `claude`) names the model § Model Selection gives its work. Unsure? `sonnet`.
 

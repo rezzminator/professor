@@ -100,7 +100,7 @@ Group changes into breaking (atomic) and non-breaking (independent). Settle requ
 
 - Agent edits: keep the YAML frontmatter format and step numbering; root agent descriptions match the `subagent_type` registry.
 - `CLAUDE.md` edits: keep every sacred-ground rule's meaning and carry every other rule per its write step 5; rename a cited heading only with every citer.
-- Command edits: after any change to a body's entry points, run a `/law:description` pass over its `description:`; a command dispatching an agent names the `subagent_type` and the five briefing fields (root `CLAUDE.md` § Dispatch).
+- Command edits: after any change to a body's entry points, run a `/law:description` pass over its `description:`; a command dispatching an agent names the `subagent_type` and passes what root `CLAUDE.md` § Dispatch requires.
 - Script edits: `set -euo pipefail` on top; a hook script exits 0 on every path it does not own, since one that crashes on unrelated input blocks the session; its header comment says what it reports when it is broken itself.
 
 ### 5 Verify consistency

@@ -25,9 +25,12 @@ check:
 	"$(ENGINE_SYNC_BIN)" build .
 
 # ci.yml's scan job, last: the in-tree professor plugin's tests, type-check and
-# strict validation (plugins/professor/Makefile); it needs the claude CLI.
+# strict validation (plugins/professor/Makefile), then every listed plugin's
+# standing text in the real claude's first request, sent to a local stand-in at
+# no cost. It needs the claude CLI, Go and the plugin submodules checked out.
 plugin-check:
 	$(MAKE) -C plugins/professor check
+	python3 scripts/check-plugin-prompts.py
 
 # Every build-job leg, one platform after another.
 build:

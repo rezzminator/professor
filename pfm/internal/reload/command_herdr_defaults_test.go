@@ -68,7 +68,7 @@ func TestRunHerdrPreservesBirthDefaults(t *testing.T) {
 				}
 				if tc.name == "invalid-cache" || tc.name == "missing-cache" {
 					key := ""
-					for _, knob := range claudelaunch.Knobs {
+					for _, knob := range claudelaunch.Knobs() {
 						if knob.Name == "cache1h" {
 							key = knob.Target
 						}

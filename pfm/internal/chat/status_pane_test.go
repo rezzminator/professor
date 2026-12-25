@@ -487,6 +487,7 @@ func TestHerdrStatusRequiresDurableOwnership(t *testing.T) {
 	})
 	_, err := statusFromHerdr(
 		context.Background(),
+		nil,
 		headless.Chat{Backend: "herdr", Socket: socket, Pane: "w6:p3", Engine: pfmengine.Claude},
 		headless.Status{},
 	)

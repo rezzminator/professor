@@ -64,7 +64,7 @@ func convergeHerdrName(ctx context.Context, runtime Runtime, data input) {
 		)
 		return
 	}
-	if err := atomicfile.Write(cachePath, []byte(stamp), 0o600); err != nil {
+	if err := atomicfile.WriteDisposable(cachePath, []byte(stamp), 0o600); err != nil {
 		fmt.Fprintf(runtime.Warn, "statusline: record the Herdr seat name of %s: %v\n", data.SessionID, err)
 	}
 }

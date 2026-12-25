@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // redactedValue replaces a value the rule refuses; the reason is spelled into
@@ -32,13 +33,13 @@ var secretMarkers = []string{
 // boundary (?key= or &key=, the Google Books API's shape) — anchored on the
 // separator so it never fires on an ordinary word that merely ends in "key="
 // (monkey=1, turkey=roast).
-var apiKeyQuery = regexp.MustCompile(`(?i)[?&]key=`)
+var apiKeyQuery = lazyregexp.MustCompile(`(?i)[?&]key=`)
 
 // jwtSegment matches a JSON Web Token's compact serialization: three
 // base64url segments separated by dots, the header segment starting "eyJ"
 // (base64 of `{"`). Matched against the untruncated, original-case text —
 // a JWT is case-sensitive.
-var jwtSegment = regexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
+var jwtSegment = lazyregexp.MustCompile(`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
 
 // secretKeyNames are map-key / field names that mark whatever they hold as a
 // credential regardless of the VALUE's own shape: a nested field spelled

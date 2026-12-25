@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // syntaxFamilies sorts a profile's tokenColors rules into the files of its
@@ -14,20 +15,22 @@ import (
 // its row names (syntaxFamily); syntaxOtherFamily holds every rule no
 // family claims. The table is the whole rule, one "{family}: {roots}" row
 // per family: a root scope joins a family here.
-var syntaxFamilies = parseSyntaxFamilies(
-	"comment: comment",
-	"constant: constant",
-	"diagnostic: invalid log token",
-	"entity: entity",
-	"keyword: keyword storage",
-	"markup: fenced_code heading markup text",
-	"meta: meta",
-	"punctuation: punctuation",
-	"source: source",
-	"string: string",
-	"support: support",
-	"variable: variable",
-)
+var syntaxFamilies = sync.OnceValue(func() []syntaxFamilyRow {
+	return parseSyntaxFamilies(
+		"comment: comment",
+		"constant: constant",
+		"diagnostic: invalid log token",
+		"entity: entity",
+		"keyword: keyword storage",
+		"markup: fenced_code heading markup text",
+		"meta: meta",
+		"punctuation: punctuation",
+		"source: source",
+		"string: string",
+		"support: support",
+		"variable: variable",
+	)
+})
 
 // syntaxFamilyRow is one syntaxFamilies row: the family and the TextMate
 // root scopes it claims.
@@ -59,7 +62,7 @@ const syntaxOrdinalDigits = 4
 // and syntaxOtherFamily, sorted.
 func syntaxFamilyNames() []string {
 	names := []string{syntaxOtherFamily}
-	for _, family := range syntaxFamilies {
+	for _, family := range syntaxFamilies() {
 		names = append(names, family.name)
 	}
 	slices.Sort(names)
@@ -82,7 +85,7 @@ func syntaxFamily(rule VSCodeTokenColor) string {
 		return syntaxOtherFamily
 	}
 	root, _, _ := strings.Cut(words[0], ".")
-	for _, family := range syntaxFamilies {
+	for _, family := range syntaxFamilies() {
 		if slices.Contains(family.roots, root) {
 			return family.name
 		}

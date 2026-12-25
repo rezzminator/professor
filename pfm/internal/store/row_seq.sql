@@ -2,7 +2,7 @@
 -- carries the count it was written at (seq), so a held Store that read the
 -- tables before rereads only the rows written since (rowcache.go). A delete
 -- moves the count too, so an unchanged count means both tables are as last
--- read. Ensured on every open rather than migrated (store.go migrate): it is
+-- read. Ensured rather than migrated (store.go ensureSchema): it is
 -- additive, the seq columns come from ensureColumn before this runs, and the
 -- triggers live in the file, so a binary at schema 9 that never heard of them
 -- still opens the cache and its writes still move the count.

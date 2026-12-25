@@ -379,58 +379,6 @@ func lastNonEmptyLines(capture string, limit int) string {
 	return strings.Join(filtered, "\n")
 }
 
-// deliveryProven distinguishes a cleared composer from evidence that the turn
-// moved into the transcript/engine. A busy delivery needs queue-specific
-// evidence; the spinner was already present before we typed and proves only
-// the older turn.
-func deliveryProven(engine pfmengine.ID, before, after, message string, queued, fileBacked bool) bool {
-	pastComposer := withoutLastComposerLine(after)
-	if messageVisible(pastComposer, message) ||
-		(fileBacked && HasPastePlaceholder(pastComposer)) {
-		return true
-	}
-	if queued {
-		return queueProofPattern.MatchString(after) &&
-			!queueProofPattern.MatchString(before)
-	}
-	return !IsBusyFor(engine, before) && IsBusyFor(engine, after)
-}
-
-func proofExpectation(queued bool) string {
-	if queued {
-		return "queue indicator"
-	}
-	return "engine processing state"
-}
-
-func withoutLastComposerLine(capture string) string {
-	composer := composerLastLine(capture)
-	if composer == "" {
-		return capture
-	}
-	lines := strings.Split(capture, "\n")
-	for index := len(lines) - 1; index >= 0; index-- {
-		if lines[index] == composer {
-			lines = append(lines[:index], lines[index+1:]...)
-			break
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-func messageVisible(capture, message string) bool {
-	capture = normalizeSpace(capture)
-	message = normalizeSpace(message)
-	if capture == "" || message == "" {
-		return false
-	}
-	if len([]rune(message)) <= 80 {
-		return strings.Contains(capture, message)
-	}
-	return strings.Contains(capture, headRunes(message, 40)) ||
-		strings.Contains(capture, tailRunes(message, 40))
-}
-
 // CompactionReceipt reports whether the pane is showing the receipt a finished
 // compaction leaves behind. Presence alone proves only that SOME compaction
 // ran; waitForSettledTurn is what establishes that it was this turn's.

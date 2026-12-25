@@ -54,7 +54,7 @@ func TestEveryRegistryColourHasOneGroupAndEveryGroupAColour(t *testing.T) {
 		}
 	}
 	used := map[string]int{}
-	for id := range vscodeColorIDs {
+	for id := range vscodeColorIDs() {
 		group, err := workbenchGroup(id)
 		if err != nil {
 			t.Error(err)

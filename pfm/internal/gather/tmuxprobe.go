@@ -400,6 +400,9 @@ func (tmux TmuxProbe) ShowGlobalOption(
 	ctx context.Context,
 	socket, name string,
 ) (string, error) {
+	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
+		return "", fmt.Errorf("read tmux option %s %s: %w", socket, name, ErrServerGone)
+	}
 	command := tmux.probeCommand(ctx, socket, "show", "-gv", name)
 	output, err := command.Output()
 	if err != nil && command.TimedOut() {

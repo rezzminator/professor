@@ -1,6 +1,7 @@
 package gather
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -71,6 +72,13 @@ func TestReadCrumbsAndSweepStalePane(t *testing.T) {
 			t.Fatalf("write crumb %q: %v", name, err)
 		}
 	}
+	// A crumb is a file: a directory or a link under a crumb's name is none.
+	if err := errors.Join(
+		os.Mkdir(filepath.Join(sidDir, "cc-7-8-9"), 0o700),
+		os.Symlink("cc-1-2-3", filepath.Join(sidDir, "cc-7-8-10")),
+	); err != nil {
+		t.Fatal(err)
+	}
 
 	probe, err := ReadCrumbs(sidDir, []ProbePane{{
 		Socket: "cc-1-2-3",
@@ -97,6 +105,14 @@ func TestReadCrumbsAndSweepStalePane(t *testing.T) {
 	}
 	if !reflect.DeepEqual(probe.StaleSwept, []string{"cc-1-2-3.%99"}) {
 		t.Fatalf("ReadCrumbs().StaleSwept = %q", probe.StaleSwept)
+	}
+	if probe.FilesSeen != 8 || probe.Accepted != 2 || probe.Ignored != 5 {
+		t.Fatalf(
+			"ReadCrumbs() saw %d, accepted %d, ignored %d; want 8, 2, 5",
+			probe.FilesSeen,
+			probe.Accepted,
+			probe.Ignored,
+		)
 	}
 	if _, err := os.Stat(filepath.Join(sidDir, "cc-1-2-3.%99")); !os.IsNotExist(err) {
 		t.Fatalf("stale pane crumb still exists: %v", err)

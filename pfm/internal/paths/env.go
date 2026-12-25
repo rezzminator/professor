@@ -215,3 +215,17 @@ func ApplyEnv(environ, unset, assignments []string) []string {
 	}
 	return append(result, assignments...)
 }
+
+// Pane is the terminal a process runs in, as its environment names it: the tmux
+// server and pane, the Herdr socket and pane; each "" outside one.
+type Pane struct{ TMUX, TMUXPane, HerdrSocket, HerdrPane string }
+
+// PaneOf reads a Pane through get, of this process or another.
+func PaneOf(get func(string) string) Pane {
+	return Pane{
+		TMUX:        get("TMUX"),
+		TMUXPane:    get("TMUX_PANE"),
+		HerdrSocket: get("HERDR_SOCKET_PATH"),
+		HerdrPane:   get("HERDR_PANE_ID"),
+	}
+}

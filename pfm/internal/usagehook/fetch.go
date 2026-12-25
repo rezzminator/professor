@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -598,7 +598,7 @@ type claudeVersion struct {
 	version string
 }
 
-var semanticVersion = regexp.MustCompile(`\b\d+\.\d+\.\d+\b`)
+var semanticVersion = lazyregexp.MustCompile(`\b\d+\.\d+\.\d+\b`)
 
 // claudeCodeVersion is the semantic version the Claude Code binary reports
 // (binary empty means `claude` on PATH). It execs the binary only when a

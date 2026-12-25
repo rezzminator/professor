@@ -186,6 +186,7 @@ type Input struct {
 	HerdrSeats       []gather.HerdrSeat
 	Transcripts      []store.Transcript
 	Rollouts         []store.Rollout
+	Conversations    *store.CodexConversations // ResolveCodexLineages' answer for Rollouts, or nil
 	OpenCodeSessions []store.OpenCodeSession
 	CxNames          map[string]string
 	Killed           []store.Killed

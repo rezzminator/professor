@@ -31,8 +31,8 @@ func Resolve(machine pfmconfig.Config, account int) []Resolved {
 			}
 		}
 	}
-	rows := make([]Resolved, 0, len(Knobs))
-	for _, knob := range Knobs {
+	rows := make([]Resolved, 0, len(Knobs()))
+	for _, knob := range Knobs() {
 		row := Resolved{Knob: knob, Won: defaultWord, Value: unsetWord}
 		switch knob.Source {
 		case SourceConstant:

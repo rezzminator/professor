@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
 
@@ -68,7 +69,7 @@ func TestStarterStartsOneDaemonAGap(t *testing.T) {
 	spawnErr = errors.New("no fork")
 	step("a gap later", 2, spawnErr)
 	fake.Advance(startGap)
-	lock, held, err := TakeLock("start lock", socket+".start")
+	lock, held, err := filelock.Take("start lock", socket+".start")
 	if err != nil || !held {
 		t.Fatalf("hold the start lock: %t, %v", held, err)
 	}

@@ -11,12 +11,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filestamp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
@@ -47,10 +47,6 @@ const (
 	// scanCheckpointMaxBytes caps the checkpoints together (the cache dir is
 	// often tmpfs, so they cost memory); past it the oldest go first.
 	scanCheckpointMaxBytes = 256 << 20
-	// pruneEvery spaces the prunes of a directory (pruneStaleFiles): its stamp
-	// file's mtime is the last.
-	pruneEvery = time.Hour
-	pruneStamp = ".pruned"
 )
 
 // transcriptScans resumes the render's whole-transcript folds from their
@@ -61,6 +57,8 @@ type transcriptScans struct {
 	dir      string
 	deadline time.Time
 	warn     io.Writer
+	// memory holds what the last render folded; nil folds from the checkpoints.
+	memory *Memory
 }
 
 // newTranscriptScans keeps its checkpoints under cacheDir, pruning them, and
@@ -85,76 +83,6 @@ func newTranscriptScans(cacheDir string, warn io.Writer) transcriptScans {
 	scans.dir = dir
 	pruneStaleFiles(dir, now, scanCheckpointMaxAge, scanCheckpointMaxBytes, warn)
 	return scans
-}
-
-// pruneStaleFiles removes, at most once per pruneEvery, every file in dir not
-// written for maxAge, then the oldest of the rest until they fit in maxBytes.
-// A failure is told on warn and leaves the file for the next prune.
-func pruneStaleFiles(dir string, now time.Time, maxAge time.Duration, maxBytes int64, warn io.Writer) {
-	stamp := filepath.Join(dir, pruneStamp)
-	info, err := os.Stat(stamp)
-	switch {
-	case err == nil && now.Sub(info.ModTime()) < pruneEvery:
-		return
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		fmt.Fprintf(warn, "statusline: stat prune stamp %s: %v\n", stamp, err)
-		return
-	}
-	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
-		fmt.Fprintf(warn, "statusline: write prune stamp %s: %v\n", stamp, err)
-		return
-	}
-	if err := os.Chtimes(stamp, now, now); err != nil {
-		fmt.Fprintf(warn, "statusline: stamp prune %s: %v\n", stamp, err)
-		return
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		fmt.Fprintf(warn, "statusline: list %s for pruning: %v\n", dir, err)
-		return
-	}
-	type held struct {
-		path     string
-		size     int64
-		modified time.Time
-	}
-	var kept []held
-	total := int64(0)
-	remove := func(path string) bool {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			fmt.Fprintf(warn, "statusline: prune %s: %v\n", path, err)
-			return false
-		}
-		return true
-	}
-	for _, entry := range entries {
-		if entry.Name() == pruneStamp {
-			continue
-		}
-		path := filepath.Join(dir, entry.Name())
-		info, err := entry.Info()
-		if err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
-				fmt.Fprintf(warn, "statusline: stat %s for pruning: %v\n", path, err)
-			}
-			continue
-		}
-		if !info.Mode().IsRegular() {
-			continue
-		}
-		if now.Sub(info.ModTime()) > maxAge {
-			remove(path)
-			continue
-		}
-		kept = append(kept, held{path: path, size: info.Size(), modified: info.ModTime()})
-		total += info.Size()
-	}
-	sort.Slice(kept, func(a, b int) bool { return kept[a].modified.Before(kept[b].modified) })
-	for index := 0; total > maxBytes && index < len(kept); index++ {
-		if remove(kept[index].path) {
-			total -= kept[index].size
-		}
-	}
 }
 
 // foldState is a fold over a transcript's lines whose exported fields are its
@@ -190,11 +118,26 @@ type scanCheckpoint struct {
 // only a read from the top, never a wrong fold.
 func (scans transcriptScans) fold(path, kind string, state foldState) (done bool, err error) {
 	var from transcript.Resume
+	held := scans.memory.held(kind, path, state)
+	var stamp filestamp.Stamp
+	if held != nil {
+		stamp = stampOrNone(path, scans.warn)
+		if !stamp.Absent() && stamp == held.stamp {
+			return true, nil
+		}
+		from = held.from
+		if held.torn {
+			from = transcript.Resume{}
+		}
+	}
+	scans.memory.changed()
 	checkpointPath := ""
 	if scans.dir != "" {
 		digest := sha256.Sum256([]byte(path))
 		checkpointPath = filepath.Join(scans.dir, kind+"-"+hex.EncodeToString(digest[:16])+".json")
-		from = scans.load(checkpointPath, path, kind, state)
+		if from.Offset == 0 {
+			from = scans.load(checkpointPath, path, kind, state)
+		}
 	}
 	var torn []byte
 	next, done, err := transcript.ResumeLines(path, from, scans.deadline, func(start int64) {
@@ -213,14 +156,27 @@ func (scans transcriptScans) fold(path, kind string, state foldState) (done bool
 		if errors.As(err, &opened) {
 			state.reset() // nothing of the file was read: the checkpoint's fold is not its fold
 		}
+		if held != nil {
+			*held = heldFold{state: state}
+		}
 		return false, err
 	}
 	// A fold that kept nothing (offset 0) has nothing to resume from: writing
 	// it would cost a cold render a write per transcript it never reached.
 	moved := next.Offset != from.Offset || next.Device != from.Device || next.Inode != from.Inode ||
 		!bytes.Equal(next.Anchor, from.Anchor)
-	if checkpointPath != "" && next.Offset > 0 && moved {
+	due := held == nil || clock.Real.Now().Sub(held.saved) >= checkpointEvery
+	if checkpointPath != "" && next.Offset > 0 && moved && due {
 		scans.keep(checkpointPath, path, kind, next, state)
+		if held != nil {
+			held.saved = clock.Real.Now()
+		}
+	}
+	if held != nil {
+		held.from, held.torn, held.stamp = next, torn != nil, filestamp.Stamp{}
+		if done {
+			held.stamp = stamp
+		}
 	}
 	if torn != nil {
 		state.line(torn)
@@ -284,7 +240,7 @@ func (scans transcriptScans) keep(
 		fmt.Fprintf(scans.warn, "statusline: encode scan checkpoint %s: %v\n", checkpointPath, err)
 		return
 	}
-	if err := atomicfile.Write(checkpointPath, raw, 0o600); err != nil {
+	if err := atomicfile.WriteDisposable(checkpointPath, raw, 0o600); err != nil {
 		fmt.Fprintf(scans.warn, "statusline: write scan checkpoint %s: %v\n", checkpointPath, err)
 	}
 }

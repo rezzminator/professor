@@ -26,11 +26,18 @@ func (n *nativeReload) ready(ctx context.Context, stash, reborn bool) error {
 	var draftLeft error
 	for attempt := 0; attempt < n.options.IdleTries; attempt++ {
 		draftLeft = nil
+		early := n.options.Clock.Now().Before(n.settled)
 		screen, err := pane.capture(ctx)
 		if err != nil {
 			return err
 		}
-		if err := refuseSelector(ctx, pane, screen); err != nil {
+		if err := refuseSelector(ctx, pane, screen); err != nil && early {
+			stable = 0
+			if err := n.options.Clock.Sleep(ctx, n.options.Poll); err != nil {
+				return err
+			}
+			continue
+		} else if err != nil {
 			return fmt.Errorf("native reload: %w", err)
 		}
 		if n.request.Engine == pfmengine.Claude {
@@ -75,6 +82,9 @@ func (n *nativeReload) ready(ctx context.Context, stash, reborn bool) error {
 			if agentUnread == nil {
 				switch status := state.Agent.Status; status {
 				case "blocked":
+					if early {
+						break // Herdr may still show the prompt the calling turn just answered
+					}
 					return fmt.Errorf("native reload target is %s", status)
 				case "unknown":
 					// Herdr holds a Claude it has just found in "unknown" through its
@@ -107,6 +117,7 @@ func (n *nativeReload) ready(ctx context.Context, stash, reborn bool) error {
 			}
 			if !empty {
 				switch {
+				case early: // the prompt that called the reload may still sit there
 				case reborn:
 					draftLeft = composerDraftError(draft)
 				case !stash:

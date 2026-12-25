@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 var namedKeys = map[string]bool{
@@ -22,8 +22,8 @@ var namedKeys = map[string]bool{
 }
 
 var (
-	functionKey = regexp.MustCompile(`^F([1-9]|1[012])$`)
-	modifier    = regexp.MustCompile(`^([CMS]-)+`)
+	functionKey = lazyregexp.MustCompile(`^F([1-9]|1[012])$`)
+	modifier    = lazyregexp.MustCompile(`^([CMS]-)+`)
 )
 
 // KeysDefaultDelay spaces consecutive keystrokes. A TUI still painting a

@@ -826,7 +826,7 @@ func (engine *Engine) callResolved(
 	normalized := normalizeSpace(message)
 	needle := tailRunes(normalized, 40)
 	composerPane := ComposerRowShown(preSubmitCapture)
-	for attempt := 0; attempt < engine.options.SettleTries; attempt++ {
+	for attempt := 0; attempt <= engine.options.SettleTries; attempt++ {
 		if beatErr := lock.beat(); beatErr != nil {
 			return lockLost(base, target.Pane, beatErr), nil
 		}
@@ -835,7 +835,15 @@ func (engine *Engine) callResolved(
 			(pasteTransport && HasPastePlaceholder(echo))) {
 			break
 		}
-		engine.sleepContext(ctx, engine.options.Poll)
+		// The echo mostly shows within a frame or two: the first poll is split.
+		switch pause := engine.options.Poll; attempt {
+		case 0:
+			engine.sleepContext(ctx, pause/4)
+		case 1:
+			engine.sleepContext(ctx, pause-pause/4)
+		default:
+			engine.sleepContext(ctx, pause)
+		}
 	}
 	// Render-settle is advisory only. Echo detection flakes on wrapping,
 	// bracketed-paste placeholders, and footer glyphs; once literal bytes have
@@ -844,7 +852,10 @@ func (engine *Engine) callResolved(
 	// message into the same composer.
 
 	prefix := headRunes(normalizeSpace(message), 24)
-	submitted := false
+	submitted, taken := false, false
+	turnTaken := func(frame string) bool {
+		return TurnTaken(paneEngine, preSubmitCapture, frame, message, queueing, request.FileBacked)
+	}
 	for attempt := 1; attempt <= engine.options.EnterTries; attempt++ {
 		base.SubmitRetries = attempt
 		if beatErr := lock.beat(); beatErr != nil {
@@ -858,8 +869,7 @@ func (engine *Engine) callResolved(
 		); err != nil {
 			return Result{}, err
 		}
-		engine.sleepContext(ctx, engine.options.EnterSettle)
-		capture, err = engine.capturePane(ctx, target, 0)
+		capture, taken, err = engine.settleTurn(ctx, target, engine.options.EnterSettle, turnTaken)
 		if err != nil {
 			continue
 		}
@@ -915,8 +925,10 @@ func (engine *Engine) callResolved(
 		}
 	}
 
-	engine.sleepContext(ctx, engine.options.ProofSettle)
-	proof, proofErr := engine.capturePane(ctx, target, 0)
+	proof, proofErr := capture, error(nil)
+	if !taken {
+		proof, _, proofErr = engine.settleTurn(ctx, target, engine.options.ProofSettle, turnTaken)
+	}
 	if proofErr != nil {
 		base.Status = statusDeliveredUnproven
 		base.Code = 0

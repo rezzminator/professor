@@ -24,6 +24,13 @@ func decodeHerdrPanes(body json.RawMessage) ([]herdr.Pane, error) {
 	return panes, provenHerdrPanes(panes)
 }
 
+// herdrListing is one pane.list answer, decoded once for every seat judged by
+// it; unproven is why its identities prove nothing (provenHerdrPanes).
+type herdrListing struct {
+	panes    []herdr.Pane
+	unproven error
+}
+
 func provenHerdrPanes(panes []herdr.Pane) error {
 	seen := map[string]bool{}
 	for index := range panes {
@@ -112,10 +119,12 @@ func (row HerdrSeat) pane() (herdr.Pane, bool) {
 	if row.Err != nil {
 		return herdr.Pane{}, false
 	}
-	panes, err := herdr.ParsePanes(row.snapshot)
-	for index := 0; err == nil && index < len(panes); index++ {
-		if panes[index].PaneID == row.Seat.HerdrPane {
-			return panes[index], true
+	if row.snapshot == nil {
+		return herdr.Pane{}, false
+	}
+	for index := range row.snapshot.panes {
+		if row.snapshot.panes[index].PaneID == row.Seat.HerdrPane {
+			return row.snapshot.panes[index], true
 		}
 	}
 	return herdr.Pane{}, false
@@ -125,17 +134,13 @@ func (row HerdrSeat) pane() (herdr.Pane, bool) {
 // whose agent Herdr reads as waiting on its owner, the read Blocked makes from
 // a pass's snapshot: a parked picker re-reads it without a full pass.
 func HerdrBlockedPanes(ctx context.Context, socket string) (map[string]bool, error) {
-	_, body, err := probeHerdrPanes(ctx, socket)
+	_, listing, err := probeHerdrPanes(ctx, socket)
 	if err != nil {
 		return nil, err
 	}
-	panes, err := herdr.ParsePanes(body)
-	if err != nil {
-		return nil, err
-	}
-	blocked := make(map[string]bool, len(panes))
-	for index := range panes {
-		blocked[panes[index].PaneID] = paneBlocked(panes[index])
+	blocked := make(map[string]bool, len(listing.panes))
+	for index := range listing.panes {
+		blocked[listing.panes[index].PaneID] = paneBlocked(listing.panes[index])
 	}
 	return blocked, nil
 }

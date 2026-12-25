@@ -180,28 +180,28 @@ func (s *Store) Transcript(
 	return s.clearName(ctx, transcript), true, nil
 }
 
+// transcriptFields appends pointers to transcript's fields in the order of
+// transcriptColumns.
+func transcriptFields(transcript *Transcript, fields []any) []any {
+	return append(fields,
+		&transcript.UUID, &transcript.Path, &transcript.Size, &transcript.MTimeNS, &transcript.ActivityNS,
+		&transcript.ParsedOffset, &transcript.CWD, &transcript.CustomTitle, &transcript.AITitle,
+		&transcript.FirstPrompt, &transcript.LastPrompt, &transcript.PromptCount, &transcript.IsBG,
+		&transcript.ContinuedIn, &transcript.Superseded,
+	)
+}
+
+func newTranscriptCache(database string) *rowCache[Transcript] {
+	return &rowCache[Transcript]{
+		table: transcriptsTable, key: "uuid", columns: transcriptColumns,
+		id: func(row *Transcript) string { return row.UUID }, fields: transcriptFields,
+		snapshot: rowSnapshotPath(database, transcriptsTable),
+	}
+}
+
 func scanTranscript(row rowScanner) (Transcript, error) {
 	var transcript Transcript
-	var isBG, superseded int
-	err := row.Scan(
-		&transcript.UUID,
-		&transcript.Path,
-		&transcript.Size,
-		&transcript.MTimeNS,
-		&transcript.ActivityNS,
-		&transcript.ParsedOffset,
-		&transcript.CWD,
-		&transcript.CustomTitle,
-		&transcript.AITitle,
-		&transcript.FirstPrompt,
-		&transcript.LastPrompt,
-		&transcript.PromptCount,
-		&isBG,
-		&transcript.ContinuedIn,
-		&superseded,
-	)
-	transcript.IsBG = isBG != 0
-	transcript.Superseded = superseded != 0
+	err := row.Scan(transcriptFields(&transcript, nil)...)
 	return transcript, err
 }
 
@@ -303,26 +303,27 @@ func queryRows[T any](
 	return items, nil
 }
 
+// rolloutFields appends pointers to rollout's fields in the order of
+// rolloutColumns.
+func rolloutFields(rollout *Rollout, fields []any) []any {
+	return append(fields,
+		&rollout.ID, &rollout.Path, &rollout.Size, &rollout.MTimeNS, &rollout.ParsedOffset, &rollout.CWD,
+		&rollout.UserThread, &rollout.SessionID, &rollout.ParentThread, &rollout.LineageRoot,
+		&rollout.FirstPrompt, &rollout.PromptCount, &rollout.IsBG,
+	)
+}
+
+func newRolloutCache(database string) *rowCache[Rollout] {
+	return &rowCache[Rollout]{
+		table: "rollouts", key: "id", columns: rolloutColumns,
+		id: func(row *Rollout) string { return row.ID }, fields: rolloutFields,
+		snapshot: rowSnapshotPath(database, "rollouts"),
+	}
+}
+
 func scanRollout(row rowScanner) (Rollout, error) {
 	var rollout Rollout
-	var userThread, isBG int
-	err := row.Scan(
-		&rollout.ID,
-		&rollout.Path,
-		&rollout.Size,
-		&rollout.MTimeNS,
-		&rollout.ParsedOffset,
-		&rollout.CWD,
-		&userThread,
-		&rollout.SessionID,
-		&rollout.ParentThread,
-		&rollout.LineageRoot,
-		&rollout.FirstPrompt,
-		&rollout.PromptCount,
-		&isBG,
-	)
-	rollout.UserThread = userThread != 0
-	rollout.IsBG = isBG != 0
+	err := row.Scan(rolloutFields(&rollout, nil)...)
 	return rollout, err
 }
 

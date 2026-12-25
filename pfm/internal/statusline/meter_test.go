@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
-	"github.com/rezzminator/professor/pfm/internal/statusline/source"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -60,8 +61,11 @@ func newMeterRig(t *testing.T, cacheDir, configDir, script string) *meterRig {
 	rig.meter = MeterFor(Runtime{Engine: pfmengine.Claude, ConfigDir: configDir, Warn: &rig.warn}, rig.runner)
 	rig.paced = Paced{
 		CacheDir: cacheDir,
-		Key:      PacedKey([]byte(meterReading), "", configDir, resolve.WhoamiEnvironment{}),
-		Render:   func([]byte) (string, error) { return "line\n", nil },
+		Key: cachedline.Key(
+			[]byte(meterReading),
+			&paths.MapEnv{Values: map[string]string{"CLAUDE_CONFIG_DIR": configDir}},
+		),
+		Render: func([]byte) (string, error) { return "line\n", nil },
 	}.Metered(rig.meter)
 	return rig
 }
@@ -220,7 +224,7 @@ func TestPacedWorkerMetersItsChatAndWaitsForTheRun(t *testing.T) {
 	runner.Handle([]string{script, "meter"}, func(context.Context, deps.RunCall) (deps.RunResult, error) {
 		// The run outlasts the worker's last render: it ends once Work gave its lock up.
 		err := testwait.UntilErr("the worker gives its lock up", func() (bool, string) {
-			lock, held, err := source.TakeLock("paced lock", rig.base()+".lock")
+			lock, held, err := filelock.Take("paced lock", rig.base()+".lock")
 			if err != nil || !held {
 				return false, fmt.Sprintf("held %t, %v", held, err)
 			}

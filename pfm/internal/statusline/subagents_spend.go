@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 
@@ -70,6 +71,10 @@ type spendScan struct {
 	Unkeyed   []response          `json:"unkeyed,omitempty"`
 	Tools     map[string]struct{} `json:"tools"`
 	Anchors   costledger.Anchors  `json:"anchors"`
+	// models is what prices says of each model met; sum is total, nil once a
+	// line was folded or the prices changed.
+	models map[string]modelPrice
+	sum    *agentSpend
 }
 
 type response struct {
@@ -103,6 +108,7 @@ func (scan *spendScan) record(messageID, requestID, model string, usage *transcr
 	if usage == nil {
 		return
 	}
+	scan.sum = nil
 	billed, _ := usage.Billed()
 	seen := response{
 		Model: model, Billed: billed, Requests: usage.Requests(), Advisors: usage.Advisors(),
@@ -132,6 +138,9 @@ func (scan *spendScan) record(messageID, requestID, model string, usage *transcr
 // total is every response the scan saw, each priced once, and its distinct
 // tool calls.
 func (scan *spendScan) total() agentSpend {
+	if scan.sum != nil {
+		return *scan.sum
+	}
 	var spend agentSpend
 	for index := range scan.Unkeyed {
 		spend.add(scan.priceResponse(scan.Unkeyed[index]))
@@ -141,6 +150,8 @@ func (scan *spendScan) total() agentSpend {
 	for key := range scan.Responses {
 		spend.add(scan.priceResponse(scan.Responses[key]))
 	}
+	spend.gateway.calls = slices.Clip(spend.gateway.calls) // a caller adds to its copy
+	scan.sum = &spend
 	return spend
 }
 
@@ -176,7 +187,7 @@ func (scan *spendScan) price(
 	requests []pricing.ClaudeUsage,
 ) (spend agentSpend) {
 	defer func() {
-		if gatewayModel(model) {
+		if scan.model(model).gateway {
 			spend.gateway = gatewaySpend{
 				present: true,
 				usd:     spend.usd,
@@ -190,10 +201,8 @@ func (scan *spendScan) price(
 	if billed == (pricing.ClaudeUsage{}) {
 		return spend
 	}
-	row, ok := pricing.Row{}, false
-	if scan.prices != nil && model != "" {
-		row, ok = scan.prices.Resolve(model)
-	}
+	known := scan.model(model)
+	row, ok := known.row, known.priced
 	if ok {
 		var parts pricing.ClaudeParts
 		parts, ok = row.ResponseRequestsCostParts(requests)
@@ -230,6 +239,7 @@ func (scan *spendScan) line(line []byte) {
 	if json.Unmarshal(line, &entry) != nil {
 		return
 	}
+	scan.sum = nil
 	if entry.Timestamp != "" {
 		scan.Anchors.Stamp(entry.Timestamp)
 	}
@@ -272,16 +282,17 @@ func sessionSpend(
 			fmt.Fprintf(scans.warn, "statusline: %v (spend kept as a floor)\n", err)
 		}
 	}
-	tree := scanAgentTree(sessionTranscript, prices, scans)
-	if tree.err != nil {
-		if !errors.Is(tree.err, fs.ErrNotExist) {
+	dir := transcript.SubagentsDir(sessionTranscript)
+	ids, err := scans.memory.agents(dir, scans.warn)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
 			total.partial = true
 		}
 		return total, nil
 	}
-	// Spend needs no parent map: an agent whose meta file did not read is still in ids.
-	for _, id := range tree.ids {
-		spend, err := readTranscriptSpend(transcript.SubagentTranscript(tree.dir, id), prices, scans)
+	// Spend needs no parent map: no agent's meta file is read.
+	for _, id := range ids {
+		spend, err := scans.memory.agentSpend(dir, id, prices, scans)
 		spend.partial = spend.partial || err != nil
 		total.add(spend)
 	}

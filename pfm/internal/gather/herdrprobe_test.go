@@ -642,7 +642,7 @@ func TestProveHerdrSeatClosure(t *testing.T) {
 					db,
 					proc,
 					seat,
-					json.RawMessage(list),
+					herdrListingFixture(t, list),
 					false,
 				)
 			} else {
@@ -773,4 +773,14 @@ func TestHerdrChatSeat(t *testing.T) {
 	if err != nil || found || pane != "w6:p3" {
 		t.Fatalf("no state: pane=%q found=%v err=%v, want the inherited pane", pane, found, err)
 	}
+}
+
+// herdrListingFixture is a pane.list answer as a listing decodes it.
+func herdrListingFixture(t *testing.T, body string) *herdrListing {
+	t.Helper()
+	panes, err := herdr.ParsePanes(json.RawMessage(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &herdrListing{panes: panes, unproven: provenHerdrPanes(panes)}
 }

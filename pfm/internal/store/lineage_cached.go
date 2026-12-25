@@ -23,6 +23,15 @@ func (s *Store) codexLineages(ctx context.Context) ([]CodexLineage, map[string]s
 	return lineages, roots, err
 }
 
+// CodexRollouts is Rollouts with the conversations they form.
+func (s *Store) CodexRollouts(ctx context.Context) ([]Rollout, *CodexConversations, error) {
+	rollouts, lineages, roots, err := s.codexLineageRows(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return rollouts, &CodexConversations{Lineages: lineages, Roots: roots}, nil
+}
+
 // codexLineageRows is codexLineages with the rollouts of the same read, which
 // are the caller's own.
 func (s *Store) codexLineageRows(

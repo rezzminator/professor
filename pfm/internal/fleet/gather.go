@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
@@ -99,10 +100,10 @@ func gatherLive(
 	warn Warn,
 	stderr io.Writer,
 ) (gather.Snapshot, error) {
-	codexNamesByPath, codexNamesByID := naming.CodexNameIndex(
-		store.CodexThreads(data.Rollouts),
-		data.CxNames,
-	)
+	// Built for the first Codex pane that needs a name: many a pass has none.
+	codexNames := sync.OnceValues(func() (byPath, byID map[string]naming.CodexName) {
+		return naming.CodexNameIndex(store.CodexThreads(data.Rollouts), data.CxNames)
+	})
 	tmuxClient := gather.TmuxProbe{TmuxDir: env.Paths.TmuxDir}
 	// The pane-binding manager lets the rollout-less live-process resolver
 	// (store.NewCodexThreadResolverRoots) rank a pane's fleet-recorded thread
@@ -116,10 +117,12 @@ func gatherLive(
 		Paths: &env.Paths,
 		Tmux:  tmuxClient,
 		CodexName: func(rolloutPath string) naming.CodexName {
-			return codexNamesByPath[filepath.Clean(rolloutPath)]
+			byPath, _ := codexNames()
+			return byPath[filepath.Clean(rolloutPath)]
 		},
 		CodexIDName: func(threadID string) naming.CodexName {
-			return codexNamesByID[threadID]
+			_, byID := codexNames()
+			return byID[threadID]
 		},
 		CodexThread: store.NewCodexThreadResolverRoots(
 			ctx, env.Config.CodexHomes(), bindingManager.CodexPaneBound(ctx),

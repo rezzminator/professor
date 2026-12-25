@@ -16,6 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/filestamp"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
@@ -50,7 +51,7 @@ func daemonInputs(machine pfmconfig.Config) any {
 type configWatch struct {
 	runtime pfmconfig.Runtime
 	log     io.Writer
-	seen    []fileStamp
+	seen    []filestamp.Stamp
 	told    string // the last fault told
 }
 

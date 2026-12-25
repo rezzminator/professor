@@ -17,6 +17,9 @@ const optionEnd = "==pfm-option-end=="
 func (tmux TmuxProbe) ShowGlobalOptions(
 	ctx context.Context, socket string, names []string,
 ) (map[string]string, error) {
+	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
+		return nil, fmt.Errorf("read tmux options of %s: %w", socket, ErrServerGone)
+	}
 	commands := make([][]string, 0, 2*len(names))
 	for _, name := range names {
 		// -q prints nothing for an unset option, and an empty line for an empty one.

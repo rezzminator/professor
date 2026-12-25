@@ -2,10 +2,10 @@ package gather
 
 import (
 	"context"
-	"regexp"
 	"sync"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
@@ -23,7 +23,7 @@ type paneScreens struct {
 
 // screenLine separates the pane listing from the screen and names its pane. A
 // listing line never reads alike: its fields are separated.
-var screenLine = regexp.MustCompile(`(?m)^pfm-screen (%\d+)\n`)
+var screenLine = lazyregexp.MustCompile(`(?m)^pfm-screen (%\d+)\n`)
 
 func newPaneScreens(probe TmuxProbe) *paneScreens {
 	return &paneScreens{TmuxProbe: probe, screens: map[string]string{}}

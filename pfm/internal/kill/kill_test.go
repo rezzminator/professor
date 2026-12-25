@@ -75,6 +75,8 @@ type fakeTmux struct {
 	// those terminals is. Both empty means nothing is watching it.
 	clientTTYs []string
 	panesByTTY map[string]string
+	// panePID is the pane's process; 0 names none, so nothing wakes the polls.
+	panePID int
 }
 
 func (tmux *fakeTmux) ClientTTYs(
@@ -107,6 +109,10 @@ func (tmux *fakeTmux) PaneExists(_ context.Context, _, _ string) (bool, error) {
 		return false, errors.New("tmux probe failed")
 	}
 	return tmux.existsCalls-tmux.existsErrFor <= tmux.existsFor, nil
+}
+
+func (tmux *fakeTmux) PaneProcess(context.Context, string, string) (int, error) {
+	return tmux.panePID, nil
 }
 
 func (tmux *fakeTmux) KillPane(

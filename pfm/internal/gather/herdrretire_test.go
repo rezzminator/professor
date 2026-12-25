@@ -554,7 +554,7 @@ func TestProvedListingReadsAgainWhenItsSnapshotIsStale(t *testing.T) {
 				},
 			}}
 			probed := probeHerdrSeatRows(ctx, []fleetdb.Seat{seat})
-			probed[0].snapshot = json.RawMessage(test.snapshot)
+			probed[0].snapshot = herdrListingFixture(t, test.snapshot)
 			rows := proveHerdrSeats(ctx, db, proc, probed, false)
 			if len(rows) != 1 {
 				t.Fatalf("listed %d rows, want the one seat: %+v", len(rows), rows)

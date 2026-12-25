@@ -1,56 +1,94 @@
 package filestat
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
-// TestEntriesAnswersInTheEntriesOrder: past one worker's share each entry still
-// gets its own answer at its own position, a file gone since the listing its
-// error, and an empty listing none.
-func TestEntriesAnswersInTheEntriesOrder(t *testing.T) {
-	if infos := Entries(nil); len(infos) != 0 {
-		t.Fatalf("Entries(nil) = %v, want no answer", infos)
+// TestWalkListsWhatStandsOnDisk: every wanted file under a linked root, at any
+// depth or the asked one, with the size and time os.Lstat gives it; no link,
+// no unwanted name; past one worker's share of directories none is lost.
+func TestWalkListsWhatStandsOnDisk(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "link")
+	if err := os.Symlink(filepath.Join(base, "real"), root); err != nil {
+		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	const count = 3*chunk + 1
-	for size := range count {
-		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%04d", size)), make([]byte, size), 0o600); err != nil {
+	write := func(name string, size int) {
+		t.Helper()
+		path := filepath.Join(base, "real", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, time.Time{}, time.Unix(1_700_000_000+int64(size), 123)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+	var one, two, all []string
+	want := func(name string, size int) string {
+		write(name, size)
+		return fmt.Sprintf("%s %d %d", filepath.Join(root, name), size, (1_700_000_000+int64(size))*1e9+123)
+	}
+	one = append(one, want("top.jsonl", 1))
+	two = append(two, one...)
+	for index := range 3 * workers {
+		two = append(two, want(fmt.Sprintf("dir%02d/file.jsonl", index), 10+index))
+	}
+	all = append(append(all, two...), want("dir00/deep/er/file.jsonl", 50))
+	write("dir00/notes.txt", 3)
+	if err := os.Symlink("file.jsonl", filepath.Join(root, "dir00", "second-name.jsonl")); err != nil {
 		t.Fatal(err)
 	}
-	const gone = chunk + 7
-	if err := os.Remove(filepath.Join(dir, entries[gone].Name())); err != nil {
+	if err := os.Symlink("dir00", filepath.Join(root, "second-dir")); err != nil {
 		t.Fatal(err)
 	}
-	infos := Entries(entries)
-	if len(infos) != count {
-		t.Fatalf("Entries() gave %d answers for %d entries", len(infos), count)
+	for levels, listed := range map[int][]string{1: one, 2: two, 0: all} {
+		files, unread, err := Walk(t.Context(), root, levels, func(name string) bool {
+			return strings.HasSuffix(name, ".jsonl")
+		})
+		got := make([]string, 0, len(files))
+		for _, file := range files {
+			got = append(got, fmt.Sprintf("%s %d %d", file.Path, file.Size, file.MTimeNS))
+		}
+		slices.Sort(got)
+		slices.Sort(listed)
+		if err != nil || len(unread) != 0 || !slices.Equal(got, listed) {
+			t.Errorf("Walk(levels %d) = %q, unread %v, err %v; want %q", levels, got, unread, err, listed)
+		}
 	}
-	for position, info := range infos {
-		if position == gone {
-			if !errors.Is(info.Err, fs.ErrNotExist) {
-				t.Fatalf("answer %d error = %v, want the removed file's not-exist", position, info.Err)
-			}
-			continue
-		}
-		if info.Err != nil || info.Name() != fmt.Sprintf("%04d", position) || info.Size() != int64(position) {
-			t.Fatalf(
-				"answer %d = %v err=%v, want file %04d of %d bytes",
-				position,
-				info.FileInfo,
-				info.Err,
-				position,
-				position,
-			)
-		}
+}
+
+// A place that cannot be read is named, never taken for an empty one, and a
+// cancelled walk ends with its context's error.
+func TestWalkNamesWhatItCouldNotRead(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+	files, unread, err := Walk(t.Context(), gone, 0, func(string) bool { return true })
+	if err != nil || len(files) != 0 || len(unread) != 1 || !unread[0].Dir || unread[0].Path != gone ||
+		!errors.Is(unread[0].Err, fs.ErrNotExist) {
+		t.Fatalf("Walk(gone) = %v, unread %+v, err %v; want %s unread as a missing directory", files, unread, err, gone)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := Walk(
+		cancelled,
+		t.TempDir(),
+		0,
+		func(string) bool { return true },
+	); !errors.Is(
+		err,
+		context.Canceled,
+	) {
+		t.Fatalf("cancelled Walk() error = %v, want %v", err, context.Canceled)
 	}
 }

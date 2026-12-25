@@ -1,13 +1,14 @@
 package fleet
 
 import (
-	"regexp"
 	"sort"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // ChatIDPattern matches one chat id: a Claude session UUID or a Codex thread
 // UUID, in the canonical 8-4-4-4-12 form.
-var ChatIDPattern = regexp.MustCompile(
+var ChatIDPattern = lazyregexp.MustCompile(
 	`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`,
 )
 

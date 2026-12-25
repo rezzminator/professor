@@ -2,12 +2,12 @@ package gather
 
 import (
 	"context"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // CodexIdentity is one live codex pane's own observed thread identity, read
@@ -80,7 +80,7 @@ func CaptureCodexIdentity(
 	return identities
 }
 
-var codexContextField = regexp.MustCompile(`^Context ?\d+% (left|used)$`)
+var codexContextField = lazyregexp.MustCompile(`^Context ?\d+% (left|used)$`)
 
 // codexFooters are the native toolbar rows Codex draws below its status row.
 var codexFooters = []string{"? for shortcuts", "← for agents", "→ for agents"}

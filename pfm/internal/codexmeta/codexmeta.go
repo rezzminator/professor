@@ -9,14 +9,15 @@
 package codexmeta
 
 import (
-	"regexp"
 	"strings"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // rolloutName is Codex's rollout file name, rollout-<local date>T<HH-MM-SS>-<thread id>.jsonl
 // with .zst once compressed. The id class excludes JavaScript's line terminators, the Node engine's `.`.
-var rolloutName = regexp.MustCompile(
+var rolloutName = lazyregexp.MustCompile(
 	`^rollout-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-([^\n\r\x{2028}\x{2029}]+)\.jsonl(?:\.zst)?$`,
 )
 

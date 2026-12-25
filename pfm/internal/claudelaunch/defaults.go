@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -40,13 +41,14 @@ type launchDefaults struct {
 	settings, env, registry, userSettings []defaultValue
 }
 
-var defaults = func() launchDefaults {
+// defaults is the embedded file, parsed at its first use: most pfm processes launch nothing.
+var defaults = sync.OnceValue(func() launchDefaults {
 	parsed, err := parseDefaults(defaultsJSON)
 	if err != nil {
 		panic(fmt.Sprintf("claudelaunch: embedded defaults.json: %v", err))
 	}
 	return parsed
-}()
+})
 
 // parseDefaults decodes a defaults file, refusing an unknown key, a settings env that is not an
 // object of strings, a user setting naming no top-level settings value, a value without a reason and a
@@ -137,12 +139,12 @@ func (value defaultValue) decode() any {
 // defaultSettings is a fresh copy of the default settings, the env block apart, for a launch to
 // build its own on.
 func defaultSettings() (settings map[string]any, env map[string]string) {
-	settings = make(map[string]any, len(defaults.settings))
-	for _, value := range defaults.settings {
+	settings = make(map[string]any, len(defaults().settings))
+	for _, value := range defaults().settings {
 		settings[value.key] = value.decode()
 	}
-	env = make(map[string]string, len(defaults.env))
-	for _, value := range defaults.env {
+	env = make(map[string]string, len(defaults().env))
+	for _, value := range defaults().env {
 		env[value.key] = value.decode().(string)
 	}
 	return settings, env
@@ -150,11 +152,11 @@ func defaultSettings() (settings map[string]any, env map[string]string) {
 
 // defaultKnobs are the registry rows of the default settings.
 func defaultKnobs() []Knob {
-	rows := make([]Knob, 0, len(defaults.settings)+len(defaults.env))
-	for _, value := range defaults.settings {
+	rows := make([]Knob, 0, len(defaults().settings)+len(defaults().env))
+	for _, value := range defaults().settings {
 		rows = append(rows, Knob{value.key, WireSettings, value.key, SourceConstant, value.decode(), value.reason})
 	}
-	for _, value := range defaults.env {
+	for _, value := range defaults().env {
 		target := settingsEnvKey + "." + value.key
 		rows = append(rows, Knob{target, WireSettings, target, SourceConstant, value.decode(), value.reason})
 	}
@@ -164,8 +166,8 @@ func defaultKnobs() []Knob {
 // DefaultSettingKeys are the top-level --settings keys every launch carries from the defaults, env
 // apart: a project's or caller's settings can change their values but never drop them.
 func DefaultSettingKeys() []string {
-	keys := make([]string, 0, len(defaults.settings))
-	for _, value := range defaults.settings {
+	keys := make([]string, 0, len(defaults().settings))
+	for _, value := range defaults().settings {
 		keys = append(keys, value.key)
 	}
 	return keys
@@ -181,8 +183,8 @@ type RegistryDefault struct {
 
 // RegistryDefaults are the defaults file's registry values, sorted by key.
 func RegistryDefaults() []RegistryDefault {
-	list := make([]RegistryDefault, 0, len(defaults.registry))
-	for _, value := range defaults.registry {
+	list := make([]RegistryDefault, 0, len(defaults().registry))
+	for _, value := range defaults().registry {
 		list = append(list, RegistryDefault{value.key, slices.Clone(value.value), value.reason})
 	}
 	return list

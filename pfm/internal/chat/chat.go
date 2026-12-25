@@ -12,7 +12,7 @@
 //   - verbs.go is the Verbs bundle the surfaces call.
 //   - doors.go decides each outcome the CLI and the MCP door of a chat function both answer.
 //   - liststate.go names the state word a listed chat shows at both ls doors.
-//   - status.go and status_pane.go inspect a seat, or every row of a listing, reading its pane when its transcript cannot say.
+//   - status.go and status_pane.go inspect a seat, list_inspected.go every row of a listing, reading its pane when its transcript cannot say.
 //   - seat_inspector.go is the watch's inspector, carrying each transcript read from one poll to the next.
 //   - list.go selects and presents the rows of `chat ls`.
 //   - last.go reads a chat's last answer; read.go its transcript entries; find.go searches transcripts.

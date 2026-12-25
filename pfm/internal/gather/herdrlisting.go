@@ -2,7 +2,6 @@ package gather
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -19,9 +18,9 @@ const herdrProbeLimit = 8
 // One pane listing per socket serves all its seats for this invocation.
 func probeHerdrSeatRows(ctx context.Context, seats []fleetdb.Seat) []HerdrSeat {
 	type snapshot struct {
-		cwd  map[string]string
-		body json.RawMessage
-		err  error
+		cwd     map[string]string
+		listing *herdrListing
+		err     error
 	}
 	out := make([]HerdrSeat, 0)
 	sockets := make(map[string]*snapshot)
@@ -36,7 +35,7 @@ func probeHerdrSeatRows(ctx context.Context, seats []fleetdb.Seat) []HerdrSeat {
 	eachConcurrently(len(addresses), herdrProbeLimit, func(index int) {
 		address := addresses[index]
 		current := sockets[address]
-		current.cwd, current.body, current.err = probeHerdrPanes(ctx, address)
+		current.cwd, current.listing, current.err = probeHerdrPanes(ctx, address)
 		if current.err != nil {
 			label := "HERDR ERROR"
 			var transport *net.OpError
@@ -52,7 +51,7 @@ func probeHerdrSeatRows(ctx context.Context, seats []fleetdb.Seat) []HerdrSeat {
 			continue
 		}
 		current := sockets[seat.HerdrSocket]
-		row := HerdrSeat{Seat: seat, Err: current.err, snapshot: current.body, directories: current.cwd}
+		row := HerdrSeat{Seat: seat, Err: current.err, snapshot: current.listing, directories: current.cwd}
 		if row.Err == nil {
 			if cwd, present := current.cwd[seat.HerdrPane]; present {
 				row.CWD = cwd
@@ -71,7 +70,7 @@ func probeHerdrSeatRows(ctx context.Context, seats []fleetdb.Seat) []HerdrSeat {
 
 // probeHerdrPanes consumes canonical pane identities and their optional CWDs
 // from the same producer snapshot; it never adds per-seat round trips.
-func probeHerdrPanes(ctx context.Context, socket string) (map[string]string, json.RawMessage, error) {
+func probeHerdrPanes(ctx context.Context, socket string) (map[string]string, *herdrListing, error) {
 	body, err := herdr.SeatRequest(ctx, socket, "pane.list", struct{}{})
 	if err != nil {
 		return nil, nil, err
@@ -91,7 +90,7 @@ func probeHerdrPanes(ctx context.Context, socket string) (map[string]string, jso
 		}
 		cwd[pane.PaneID] = pane.Directory()
 	}
-	return cwd, body, nil
+	return cwd, &herdrListing{panes: panes, unproven: provenHerdrPanes(panes)}, nil
 }
 
 // ProbeHerdrSeats returns only proved pane data; unknown and dead seats remain

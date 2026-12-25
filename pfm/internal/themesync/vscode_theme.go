@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
@@ -21,11 +22,11 @@ import (
 //go:embed vscode_color_ids.txt
 var vscodeColorIDSource string
 
-var vscodeColorIDs = parseVSCodeColorIDs(vscodeColorIDSource)
+var vscodeColorIDs = sync.OnceValue(func() map[string]bool { return parseVSCodeColorIDs(vscodeColorIDSource) })
 
 // parseVSCodeColorIDs reads the embedded registry. The source is data
 // compiled into the binary, so a malformed line is a build defect and panics
-// at start-up, where vscode_theme_test.go catches it.
+// at its first use, where vscode_theme_test.go catches it.
 func parseVSCodeColorIDs(source string) map[string]bool {
 	ids := map[string]bool{}
 	for _, line := range strings.Split(source, "\n") {
@@ -132,7 +133,7 @@ func (style *VSCodeSemanticStyle) UnmarshalJSON(content []byte) error {
 // The first failure in key order is the error, naming where it sits.
 func validateVSCodeTheme(theme *VSCodeTheme) error {
 	for _, key := range slices.Sorted(maps.Keys(theme.Colors)) {
-		if !vscodeColorIDs[key] {
+		if !vscodeColorIDs()[key] {
 			return errors.New(unknownColourNote(key))
 		}
 		if !vscodeHexColour.MatchString(theme.Colors[key]) {

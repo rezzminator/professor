@@ -168,7 +168,7 @@ func TestEveryShippedProfileRendersAReadableDistinctTheme(t *testing.T) {
 // still renders a whole, valid, readable theme on every one of Claude's
 // built-in bases, dark ones as vs-dark and light ones as vs.
 func TestADerivedThemeCoversEveryBuiltinBase(t *testing.T) {
-	for base := range builtinThemes {
+	for base := range builtinThemes() {
 		t.Run(base, func(t *testing.T) {
 			file, err := RenderVSCodeTheme("plain", []byte(`{"name":"Plain","base":"`+base+`","overrides":{}}`))
 			if err != nil {

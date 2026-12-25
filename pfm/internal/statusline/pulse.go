@@ -203,6 +203,7 @@ func pulseReadings(runtime Runtime, sessionID string, now time.Time, tokens int6
 		fmt.Fprintf(runtime.Warn, "statusline: encode pulse readings %s: %v\n", path, err)
 		return readings
 	}
+	// Synced: the readings are history the next run cannot make again.
 	if err := atomicfile.Write(path, next, 0o600); err != nil {
 		fmt.Fprintf(runtime.Warn, "statusline: write pulse readings %s: %v\n", path, err)
 	}

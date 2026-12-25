@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -18,6 +19,13 @@ type CodexLineage struct {
 	Newest      Rollout
 	PromptCount int64
 	MemberIDs   []string
+}
+
+// CodexConversations is ResolveCodexLineages' answer for one set of rollouts.
+// It is shared: read, never written.
+type CodexConversations struct {
+	Lineages []CodexLineage
+	Roots    map[string]string
 }
 
 // ResolveCodexLineages returns stable conversation groups and a root lookup
@@ -35,10 +43,16 @@ func ResolveCodexLineages(
 		byID[rollout.ID] = rollout
 		ids = append(ids, rollout.ID)
 	}
-	sort.Strings(ids)
+	if !slices.IsSorted(ids) {
+		slices.Sort(ids)
+	}
 
 	roots := make(map[string]string, len(byID))
 	for _, id := range ids {
+		if lineageParent(byID[id]) == "" {
+			roots[id] = id
+			continue
+		}
 		resolveCodexRoot(id, byID, roots)
 	}
 
@@ -160,11 +174,10 @@ func initialLineageRoot(rollout Rollout) string {
 
 // ReconcileCodexLineageRoots refreshes denormalized roots after an index pass.
 func (s *Store) ReconcileCodexLineageRoots(ctx context.Context) error {
-	rollouts, err := s.Rollouts(ctx)
+	rollouts, _, roots, err := s.codexLineageRows(ctx)
 	if err != nil {
 		return err
 	}
-	_, roots := ResolveCodexLineages(rollouts)
 	updates := make([]Rollout, 0)
 	for index := range rollouts {
 		rollout := &rollouts[index]

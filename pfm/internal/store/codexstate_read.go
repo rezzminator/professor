@@ -27,14 +27,20 @@ type codexStateRead struct {
 // changed (sqlitedb.ChangeStamp); a store with no stamp is read every time. The
 // stamp is taken before the read, so a commit racing it costs the next caller a
 // read, never a miss. The threads are shared: never written.
-func cachedCodexState(ctx context.Context, file string) ([]CodexThread, error) {
+func cachedCodexState(ctx context.Context, database *Store, file string) ([]CodexThread, error) {
 	stamp := sqlitedb.ChangeStamp(file)
 	if held, found := codexStateReads.Load(file); found && stamp != "" {
 		if read, ok := held.(codexStateRead); ok && read.stamp == stamp {
 			return read.threads, nil
 		}
 	}
-	threads, err := readCodexState(ctx, file)
+	threads, saved := database.savedCodexState(ctx, file, stamp)
+	var err error
+	if !saved {
+		if threads, err = readCodexState(ctx, file); err == nil {
+			database.saveCodexState(ctx, file, stamp, threads)
+		}
+	}
 	if err == nil && stamp != "" {
 		codexStateReads.Store(file, codexStateRead{stamp: stamp, threads: threads})
 	}

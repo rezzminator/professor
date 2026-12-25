@@ -63,7 +63,7 @@ func setEnvironment(
 			dropped[name] = struct{}{}
 		}
 		if id == pfmengine.Claude {
-			for _, knob := range claudelaunch.Knobs {
+			for _, knob := range claudelaunch.Knobs() {
 				if knob.Wire != claudelaunch.WireSettings {
 					continue
 				}

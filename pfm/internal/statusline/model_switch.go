@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/sessiontier"
 )
@@ -132,7 +133,7 @@ func parseModelSwitch(path string, legacy bool, read func(string) ([]byte, error
 // session id names no file: no switch. Every failure goes to warn, one line
 // naming the path and the cause, and the line shows Claude Code's model.
 func sessionModelSwitch(runtime Runtime, data input) modelSwitch {
-	sessionID := sessionIDOf(data.SessionID, data.TranscriptPath)
+	sessionID := cachedline.SessionID(data.SessionID, data.TranscriptPath)
 	if sessionID == "" {
 		return modelSwitch{}
 	}

@@ -13,12 +13,12 @@ import (
 	"io"
 	"math"
 	"reflect"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 var (
@@ -278,9 +278,9 @@ type CodexUsage struct {
 }
 
 var (
-	bedrockPrefix  = regexp.MustCompile(`^(?:[a-z0-9-]+\.)?anthropic\.`)
-	bedrockVersion = regexp.MustCompile(`-v\d+(?::\d+)?$`)
-	snapshotDate   = regexp.MustCompile(`-(?:\d{8}|\d{4}-\d{2}-\d{2})$`)
+	bedrockPrefix  = lazyregexp.MustCompile(`^(?:[a-z0-9-]+\.)?anthropic\.`)
+	bedrockVersion = lazyregexp.MustCompile(`-v\d+(?::\d+)?$`)
+	snapshotDate   = lazyregexp.MustCompile(`-(?:\d{8}|\d{4}-\d{2}-\d{2})$`)
 )
 
 // strictUnmarshal decodes one JSON value, refusing unknown fields and any

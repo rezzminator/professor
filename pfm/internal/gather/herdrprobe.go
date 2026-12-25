@@ -2,7 +2,6 @@ package gather
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,7 +27,7 @@ type HerdrSeat struct {
 	// absent, so a dead seat keeps its resume row. False otherwise.
 	TranscriptUnread bool
 	Err              error
-	snapshot         json.RawMessage
+	snapshot         *herdrListing
 	directories      map[string]string
 }
 
@@ -53,7 +52,7 @@ func proveHerdrSeatSnapshot(
 	db *fleetdb.Store,
 	proc ProcFS,
 	seat fleetdb.Seat,
-	snapshot json.RawMessage,
+	snapshot *herdrListing,
 	observe bool,
 ) (fleetdb.Seat, bool, error) {
 	current, readErr := currentHerdrSeat(ctx, db, seat)
@@ -76,18 +75,20 @@ func proveHerdrSeatSnapshot(
 			return seat, false, nil
 		}
 	}
-	body := snapshot
-	if body == nil {
-		var err error
-		body, err = herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.list", struct{}{})
-		if err != nil {
-			if err = unlistedHerdrSeat(ctx, proc, seat, err); err == nil {
+	var panes []herdr.Pane
+	var err error
+	if snapshot != nil {
+		panes, err = snapshot.panes, snapshot.unproven
+	} else {
+		body, listErr := herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.list", struct{}{})
+		if listErr != nil {
+			if err = unlistedHerdrSeat(ctx, proc, seat, listErr); err == nil {
 				return seat, false, nil
 			}
 			return seat, false, fmt.Errorf("prove seat %s pane.list: %w", seat.SeatID, err)
 		}
+		panes, err = decodeHerdrPanes(body)
 	}
-	panes, err := decodeHerdrPanes(body)
 	if err != nil {
 		return seat, false, fmt.Errorf("prove seat %s ownership: %w", seat.SeatID, err)
 	}
@@ -110,7 +111,7 @@ func proveHerdrSeatSnapshot(
 		}
 		return seat, false, fmt.Errorf("seat %s ownership unproved: %w", seat.SeatID, ErrHerdrPaneAbsent)
 	}
-	body, err = herdr.SeatRequest(
+	body, err := herdr.SeatRequest(
 		ctx,
 		seat.HerdrSocket,
 		"pane.process_info",

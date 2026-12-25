@@ -12,6 +12,7 @@
 //   - input_validation.go: out-of-range payload values degraded to unknown, one note each.
 //   - herdr_name.go: a Claude /rename carried to the chat's native Herdr seat; the render's fleet database.
 //   - paced.go: Paced, the per-chat front and its detached render worker.
+//   - memory.go: Memory, what one worker's renders hand on: prices, ledger, folds and spends, each while its file stands.
 //   - meter.go: Meter, the paced worker's hand-off of changed rate limits to the callmeter plugin.
 //   - process.go: SpawnDetached and the Codex App Server rate-limit read.
 //   - codex_source.go: the source daemon's Codex rate-limit fetch, and a render's ask of it.
@@ -27,10 +28,12 @@
 //   - context.go: the main line's spend and the context gauge's facts.
 //   - context_capacity.go: context windows from the gateway's catalog, read once per render.
 //   - ledger_spend.go: a session's price from the cost ledger.
+//   - ledger_view.go: the cost ledger by agent, for Agents, kept while its files stand unchanged.
 //   - scan_checkpoint.go: checkpoints that resume the whole-transcript folds.
+//   - prune.go: a cache directory's old files removed, at most hourly.
 //   - model_segment.go: the model and effort block.
 //   - model_switch.go: the handoff-compaction plugin's session state.json (model-switch.json before v2.14.0) read, and the model the main line shows when a switch took or is asked.
-//   - model_label.go: a model's names from its id: modelLabel (the agent row's), modelFamily, modelVersion.
+//   - model_label.go: a model's names from its id: modelLabel (the agent row's), modelFamily, modelVersion; its price row, looked up once per scan.
 //   - session_effort.go: RecordSession and ReadSession, the effort the main line last showed.
 //   - palette.go: the 256-colour palette the main line draws in, handed to the agent row through agents_look.go.
 //   - agents.go: Agents, every running sub-agent's facts in one read, the door of `pfm statusline --agents`.

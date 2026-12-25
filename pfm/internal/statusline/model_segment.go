@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/modelglyph"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -105,7 +106,7 @@ type thinkingHarderState struct {
 // No session id names no file: the absent state. Every failure goes to warn,
 // one line naming the path and the cause.
 func sessionThinkingHarder(runtime Runtime, data input) thinkingHarderState {
-	sessionID := sessionIDOf(data.SessionID, data.TranscriptPath)
+	sessionID := cachedline.SessionID(data.SessionID, data.TranscriptPath)
 	if sessionID == "" {
 		return thinkingHarderState{}
 	}

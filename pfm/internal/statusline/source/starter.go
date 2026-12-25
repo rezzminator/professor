@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
@@ -57,7 +58,7 @@ func (starter Starter) Start() (returnErr error) {
 	if err := os.MkdirAll(filepath.Dir(starter.Socket), 0o700); err != nil {
 		return fmt.Errorf("create state directory: %w", err)
 	}
-	stamp, held, err := TakeLock("start lock", starter.Socket+".start")
+	stamp, held, err := filelock.Take("start lock", starter.Socket+".start")
 	if err != nil || !held {
 		return err
 	}

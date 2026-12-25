@@ -59,8 +59,9 @@ func TestShowGlobalOptionTellsAnUnsetOptionFromAFailedRead(t *testing.T) {
 			if err := testjail.WriteExecutable(binary, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			client := TmuxProbe{Binary: binary, TmuxTmpDir: t.TempDir()}
-			_, err := client.ShowGlobalOption(context.Background(), "cc-opt-1", "@host_accent")
+			live := listeningSocket(t)
+			client := TmuxProbe{Binary: binary, TmuxDir: filepath.Dir(live)}
+			_, err := client.ShowGlobalOption(context.Background(), filepath.Base(live), "@host_accent")
 			if err == nil {
 				t.Fatal("ShowGlobalOption = nil error, want the failure")
 			}
@@ -108,7 +109,9 @@ func TestNudgeTitlesStringRoundTripsExplicitIdentity(t *testing.T) {
 
 func TestNudgeTitlesIdentityReadsAndRestoresSocketValue(t *testing.T) {
 	client, state, commands := newTitlesProbeFixture(t)
-	const socket = "cc-socket-identity"
+	live := listeningSocket(t)
+	socket := filepath.Base(live)
+	client.TmuxDir = filepath.Dir(live)
 
 	if err := client.NudgeTitlesIdentity(context.Background(), socket); err != nil {
 		t.Fatal(err)

@@ -74,6 +74,9 @@ func TestRunHerdrLifecycle(t *testing.T) {
 		// After /exit the old engine dies: a dying process has no argv for a
 		// moment, so the wait reads again; one that never clears is the refusal.
 		{name: "dying-old-engine-read-again", mode: "argv-gone-once"},
+		// The unreadable read is no proof the old engine is gone: its process
+		// still ends the wait's first interval.
+		{name: "old-engine-ends-after-an-unreadable-read", mode: "argv-gone-once"},
 		{
 			name: "engine-argv-never-returns", mode: "argv-gone",
 			want: "native reload engine process lacks a valid pid/argv; startup cannot be proved",
@@ -129,6 +132,17 @@ func TestRunHerdrLifecycle(t *testing.T) {
 				// startup give-up then sleeps its poll at each of its 5+3 tries.
 				exitClock = clock.NewFake(time.Unix(0, 0))
 				f.options.Clock, f.options.Poll = exitClock, time.Second
+				f.runProcess(101)
+			}
+			if tc.name == "old-engine-ends-after-an-unreadable-read" {
+				exitClock = clock.NewFake(time.Unix(0, 0))
+				f.options.Clock, f.options.Poll = exitClock, time.Second
+				dir := f.runProcess(101)
+				f.onDying = func() {
+					if err := os.RemoveAll(dir); err != nil {
+						t.Error(err)
+					}
+				}
 			}
 			var stderr strings.Builder
 			result, err := runHerdrOnFake(t, context.Background(), f.request, f.options, &stderr)
@@ -189,6 +203,11 @@ func TestRunHerdrLifecycle(t *testing.T) {
 				t.Fatalf("result=%+v", result)
 			}
 			f.assertLaunchRecorded(true)
+			if tc.name == "old-engine-ends-after-an-unreadable-read" {
+				if got := exitClock.Now().Sub(time.Unix(0, 0)); got != 1025*time.Millisecond {
+					t.Fatalf("fake clock %v past its start, want 1.025s (1s idle check, one 25ms look)", got)
+				}
+			}
 			// Herdr ignores its own hook's "startup" report on a pane it tracks
 			// Claude in; the reload hands it the reborn session as a resume.
 			wantReport := "source=herdr:claude agent=claude session=" + f.request.SessionID +

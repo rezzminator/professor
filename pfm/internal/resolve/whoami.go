@@ -175,14 +175,15 @@ func ProcessEnvironment(environ map[string]string) WhoamiEnvironment {
 	return EnvironmentOf(func(name string) string { return environ[name] })
 }
 
-// EnvironmentOf is the one place pfm spells the identity variable names: every
-// snapshot, of this process or another, reads them through get.
+// EnvironmentOf is the one place pfm reads who a process is: every snapshot, of
+// this process or another, reads its pane (paths.PaneOf) and session through get.
 func EnvironmentOf(get func(string) string) WhoamiEnvironment {
+	pane := paths.PaneOf(get)
 	return WhoamiEnvironment{
-		TMUX:            get("TMUX"),
-		HerdrSocket:     get("HERDR_SOCKET_PATH"),
-		HerdrPane:       get("HERDR_PANE_ID"),
-		TMUXPane:        get("TMUX_PANE"),
+		TMUX:            pane.TMUX,
+		HerdrSocket:     pane.HerdrSocket,
+		HerdrPane:       pane.HerdrPane,
+		TMUXPane:        pane.TMUXPane,
 		ClaudeSessionID: get(ClaudeSessionEnv),
 		CodexThreadID:   get(CodexThreadEnv),
 	}

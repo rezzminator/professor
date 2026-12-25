@@ -2,7 +2,6 @@ package tokens
 
 import (
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -213,12 +212,13 @@ func isoTime(ms float64) string {
 // jsSpaceClass is JavaScript's \s: Go's lacks \v and the Unicode spaces.
 const jsSpaceClass = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
-// jsRegexp compiles a JavaScript pattern whose \s and \S stand outside a
+// jsSpacing writes a JavaScript pattern's \s and \S as JavaScript's whitespace.
+var jsSpacing = strings.NewReplacer(`\s`, `[`+jsSpaceClass+`]`, `\S`, `[^`+jsSpaceClass+`]`)
+
+// jsRegexp declares a JavaScript pattern whose \s and \S stand outside a
 // character class, with JavaScript's whitespace.
-func jsRegexp(pattern string) *regexp.Regexp {
-	pattern = strings.ReplaceAll(pattern, `\s`, `[`+jsSpaceClass+`]`)
-	pattern = strings.ReplaceAll(pattern, `\S`, `[^`+jsSpaceClass+`]`)
-	return regexp.MustCompile(pattern)
+func jsRegexp(pattern string) *lazyregexp.Regexp {
+	return lazyregexp.MustCompileFunc(func() string { return jsSpacing.Replace(pattern) })
 }
 
 var jsSpaces = jsRegexp(`\s+`)

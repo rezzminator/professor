@@ -3,6 +3,7 @@ package claudelaunch
 import (
 	"slices"
 	"strings"
+	"sync"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -199,8 +200,9 @@ func WithoutCodexToolShell(environ []string) []string {
 	})
 }
 
-// Knobs is the ordered inventory of values carried into a Claude launch.
-var Knobs = func() []Knob {
+// Knobs is the ordered inventory of values carried into a Claude launch, one slice every
+// caller reads and none writes.
+var Knobs = sync.OnceValue(func() []Knob {
 	rows := []Knob{
 		{
 			knobConfigDir,
@@ -311,7 +313,7 @@ var Knobs = func() []Knob {
 		Knob{knobFork, WireFlag, flagForkSession, SourceDoor, false, "Fork the resumed session."},
 		Knob{knobName, WireFlag, flagName, SourceDoor, nil, "Name the session."},
 	)
-}()
+})
 
 func Hygiene() []string { return append([]string(nil), hygiene...) }
 
@@ -350,7 +352,7 @@ func EnvPrefixes() []string { return []string{"CLAUDE_", "ANTHROPIC_"} }
 // whichever process spawned it.
 func LaunchEnvNames() []string {
 	var names []string
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		switch {
 		case knob.Wire == WireEnv, knob.Wire == WireWrapperEnv:
 			names = append(names, knob.Target)

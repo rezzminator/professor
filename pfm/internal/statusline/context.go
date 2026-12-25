@@ -67,6 +67,14 @@ func sessionSpendSegment(
 			readable = false
 		}
 	}
+	return scans.memory.spendSegment(prices, total, readable, books.marker, func() spendText {
+		return spendSegment(total, spend, readable, books)
+	})
+}
+
+// spendSegment is sessionSpendSegment once the session's spend is read:
+// readable is false when it could not be.
+func spendSegment(total float64, spend agentSpend, readable bool, books ledgerBooks) spendText {
 	text := spendText{countsKnown: true, tools: spend.tools, toolsKnown: readable}
 	if books.ledger.Present {
 		native := ledgerSpend(books.ledger.Rows)
@@ -120,8 +128,16 @@ func transcriptGauge(runtime Runtime, data input, project string, scan *spendSca
 	if data.TranscriptPath == "" {
 		return fallback
 	}
-	fold := newGaugeFold(string(runtime.Engine), scan)
-	done, err := runtime.scans.fold(data.TranscriptPath, "gauge-"+fold.engine, fold)
+	kind := "gauge-" + string(runtime.Engine)
+	fold, isHeld := runtime.Memory.heldState(kind, data.TranscriptPath).(*gaugeFold)
+	if !isHeld {
+		fold = newGaugeFold(string(runtime.Engine), scan)
+		runtime.Memory.holdFold(kind, data.TranscriptPath, fold)
+	} else if fold.Spend != nil && scan != nil {
+		fold.Spend.reprice(scan.prices)
+	}
+	scan = fold.Spend
+	done, err := runtime.scans.fold(data.TranscriptPath, kind, fold)
 	if err != nil {
 		fallback.transcriptErr = true
 		return fallback

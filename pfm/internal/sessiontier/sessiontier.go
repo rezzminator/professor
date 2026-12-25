@@ -9,31 +9,27 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // Record is the model id and effort level Claude Code reported for a session;
 // either is "" when it reported none.
-type Record struct {
-	Level string `json:"level"`
-	Model string `json:"model"`
-}
+type Record = cachedline.SessionRecord
 
 // RecordPath is the file sessionID's record is kept in.
 func RecordPath(sidDir, sessionID string) string {
-	return filepath.Join(sidDir, paths.SIDEffortPrefix+sessionID)
+	return cachedline.SessionRecordPath(sidDir, sessionID)
 }
 
 // WriteRecord replaces the session's record whole, so a reader of it mid-write sees
 // the old record or the new one; an empty level is recorded too, so a session
 // that dropped its effort never keeps a stale one.
 func WriteRecord(sidDir, sessionID string, record Record) error {
-	encoded, err := json.Marshal(record)
+	encoded, err := record.Encoded()
 	if err != nil {
 		return fmt.Errorf("encode session effort: %w", err)
 	}
@@ -41,7 +37,7 @@ func WriteRecord(sidDir, sessionID string, record Record) error {
 		return fmt.Errorf("create session effort directory %s: %w", sidDir, err)
 	}
 	path := RecordPath(sidDir, sessionID)
-	if err := atomicfile.Write(path, append(encoded, '\n'), 0o600); err != nil {
+	if err := atomicfile.Write(path, encoded, 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

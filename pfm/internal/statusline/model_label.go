@@ -80,3 +80,32 @@ func modelLabel(model string) string {
 func digitsOnly(text string) bool {
 	return text != "" && strings.Trim(text, "0123456789") == ""
 }
+
+// modelPrice is one model at the scan's prices.
+type modelPrice struct {
+	row     pricing.Row
+	priced  bool
+	gateway bool
+}
+
+func (scan *spendScan) model(id string) modelPrice {
+	known, ok := scan.models[id]
+	if !ok {
+		known.gateway = gatewayModel(id)
+		if scan.prices != nil && id != "" {
+			known.row, known.priced = scan.prices.Resolve(id)
+		}
+		if scan.models == nil {
+			scan.models = map[string]modelPrice{}
+		}
+		scan.models[id] = known
+	}
+	return known
+}
+
+// reprice prices the scan at prices from now on.
+func (scan *spendScan) reprice(prices *pricing.Prices) {
+	if scan.prices != prices {
+		scan.prices, scan.models, scan.sum = prices, nil, nil
+	}
+}

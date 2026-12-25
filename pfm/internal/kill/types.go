@@ -79,6 +79,9 @@ type TmuxClient interface {
 	// failure returns a non-nil error and an unspecified bool, never a bare
 	// false a caller could mistake for a confirmed exit.
 	PaneExists(ctx context.Context, socketPath, paneID string) (bool, error)
+	// PaneProcess is the pid whose exit closes the pane, 0 when it has none: when
+	// to ask PaneExists again, never an answer to it.
+	PaneProcess(ctx context.Context, socketPath, paneID string) (int, error)
 	KillPane(ctx context.Context, socketPath, paneID string) error
 	KillServer(ctx context.Context, socketPath string) error
 	// KillServerIfSolePane checks exclusivity and kills in one server-side operation.
@@ -175,6 +178,7 @@ type Finisher struct {
 	pollAttempts int
 	idleAttempts int
 	clock        clock.Clock // nil is clock.Real, read at each wait
+	proc         gather.ProcFS
 	log          io.Writer
 	paths        resolvedPaths
 }

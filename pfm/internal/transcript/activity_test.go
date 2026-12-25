@@ -2,6 +2,8 @@ package transcript
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,5 +86,113 @@ func TestCodexTurnStartsAtItsTaskStarted(t *testing.T) {
 		if got := reading.Meta.OpenTurnStart(); err != nil || got != "2026-01-01T01:00:00Z" {
 			t.Fatalf("%s read of %s: turn started %q (error %v), want 2026-01-01T01:00:00Z", name, path, got, err)
 		}
+	}
+}
+
+// TestStateReadPassesOverATurnsInnerRows: a state read decodes few of a long
+// turn's rows, and answers what the whole read does, whatever a passed-over row
+// quotes and wherever the turn began.
+func TestStateReadPassesOverATurnsInnerRows(t *testing.T) {
+	at := func(second int) string {
+		return time.Date(2026, 1, 1, 0, 0, second, 0, time.UTC).Format(time.RFC3339)
+	}
+	claude := func(second int, kind, message string) string {
+		return fmt.Sprintf(`{"type":%q,"timestamp":%q,"message":{%s}}`, kind, at(second), message)
+	}
+	codex := func(second int, payload string) string {
+		return fmt.Sprintf(`{"type":"event_msg","timestamp":%q,"payload":{%s}}`, at(second), payload)
+	}
+	call := `"id":"m","model":"claude-a","stop_reason":"tool_use","content":[{"type":"tool_use"}]`
+	quoted := `"content":[{"type":"tool_result","content":"{\"type\":\"user\"} [Request interrupted end_turn"}]`
+	hook := `{"type":"user","rowSource":"hook","isMeta":true,"message":{"content":"Stop hook feedback: go on"}}`
+	for _, test := range []struct {
+		name   string
+		engine pfmengine.ID
+		rows   []string
+		start  int // the second the open turn began at
+	}{
+		{"a prompt far back", pfmengine.Claude, []string{
+			claude(1, "assistant", `"id":"e","model":"claude-a","stop_reason":"end_turn"`), claude(2, "user", `"content":"go"`),
+			claude(3, "assistant", call), claude(4, "user", quoted), `{"type":"system","subtype":"note"}`,
+			claude(5, "assistant", call), claude(6, "user", quoted), claude(7, "assistant", call),
+		}, 2},
+		{"no prompt before the first row", pfmengine.Claude, []string{
+			claude(3, "assistant", call), claude(4, "user", quoted), claude(5, "assistant", call), claude(6, "assistant", call),
+		}, 3},
+		{"an interruption between calls", pfmengine.Claude, []string{
+			claude(1, "user", `"content":"go"`), claude(2, "assistant", call),
+			claude(3, "user", `"content":[{"type":"tool_result"},{"type":"text","text":"[Request interrupted by user]"}]`),
+			claude(4, "assistant", call), claude(5, "assistant", call),
+		}, 4},
+		{"an error that ended the turn before", pfmengine.Claude, []string{
+			claude(1, "user", `"content":"go"`),
+			`{"type":"assistant","isApiErrorMessage":true,"timestamp":"` + at(2) + `","message":{"model":"claude-a"}}`,
+			claude(4, "assistant", call), claude(5, "assistant", call),
+		}, 4},
+		{"a stop sequence ended the turn before", pfmengine.Claude, []string{
+			claude(1, "user", `"content":"go"`), claude(2, "assistant", `"model":"claude-a","stop_reason":"stop_sequence"`),
+			claude(4, "assistant", call), claude(5, "assistant", call),
+		}, 4},
+		{"an answer ended the turn before", pfmengine.Claude, []string{
+			claude(1, "user", `"content":"go"`), claude(2, "assistant", `"id":"e","model":"claude-a","stop_reason":"end_turn"`),
+			claude(4, "assistant", call), claude(5, "assistant", call),
+		}, 4},
+		{"a hook kept the turn going", pfmengine.Claude, []string{
+			claude(1, "user", `"content":"go"`), claude(2, "assistant", `"id":"e","model":"claude-a","stop_reason":"end_turn"`),
+			hook, claude(4, "assistant", call), claude(5, "assistant", call),
+		}, 1},
+		{"spaced JSON", pfmengine.Claude, []string{
+			`{"type": "user", "timestamp": "` + at(1) + `", "message": {"content": "go"}}`,
+			claude(4, "assistant", call), claude(5, "assistant", call),
+		}, 1},
+		{"codex calls", pfmengine.Codex, []string{
+			codex(1, `"type":"task_started","model":"gpt-a"`), codex(2, `"type":"function_call"`),
+			codex(3, `"type":"token_count","info":{"last_token_usage":{"total_tokens":9},"model_context_window":100}`),
+			codex(4, `"type":"function_call_output"`), codex(5, `"type":"function_call"`), codex(6, `"type":"function_call_output"`),
+		}, 1},
+		{"codex without a started record", pfmengine.Codex, []string{
+			codex(2, `"type":"function_call"`), codex(4, `"type":"function_call_output"`), codex(5, `"type":"function_call"`),
+		}, 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := writeTranscript(t, "turn.jsonl", strings.Join(test.rows, "\n")+"\n")
+			whole, err := (*Reader)(nil).Read(t.Context(), path, string(test.engine), TextCap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := StateReader().Read(t.Context(), path, string(test.engine), TextCap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			facts := func(meta Meta) string {
+				return fmt.Sprintf(
+					"start %s last %d closed %t model %s turn %v context %d/%d",
+					meta.OpenTurnStart(),
+					meta.LastTurnUnixNS,
+					meta.TurnClosed,
+					meta.Model,
+					meta.CodexTurn,
+					meta.ContextTokens,
+					meta.ContextWindow,
+				)
+			}
+			if test.engine == pfmengine.Claude { // the state read leaves a Claude chat's context to the whole one
+				whole.Meta.ContextTokens, whole.Meta.ContextWindow = state.Meta.ContextTokens, state.Meta.ContextWindow
+			}
+			if got, want := facts(
+				state.Meta,
+			), facts(
+				whole.Meta,
+			); got != want ||
+				state.Meta.OpenTurnStart() != at(test.start) {
+				t.Fatalf(
+					"state read of %s:\n  %s\nwhole read\n  %s\nwant the turn started at %s",
+					path,
+					got,
+					want,
+					at(test.start),
+				)
+			}
+		})
 	}
 }

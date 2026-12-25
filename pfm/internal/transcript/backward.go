@@ -1,8 +1,10 @@
 package transcript
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -18,6 +20,9 @@ type metaBackward struct {
 	closedBy string
 	// turnFound settles CodexTurn; prompted is a user_message met before it.
 	turnFound, prompted bool
+	// passed is a row of the turn passed over undecoded (between); opened says
+	// the row that opened the turn was met.
+	passed, opened bool
 }
 
 // readMetaBackward sets meta's Model, turn times and, for a Codex rollout,
@@ -29,31 +34,87 @@ type metaBackward struct {
 // shortcut: it takes the last turn row in file order where the fold takes the
 // newest stamp; take the newest of a few rows if an engine writes them out of order.
 func readMetaBackward(ctx context.Context, path, engine string, meta *Meta) error {
+	before := *meta
 	fold := metaBackward{meta: meta, codex: engine == string(pfmengine.Codex)}
 	err := eachLineBackward(ctx, path, func(line []byte) bool {
-		var parsed metaRecord
-		// A line past metaMaxLine is one ReadMeta skips unread.
-		if len(line) > metaMaxLine || DecodeTolerant(scannedLine(line), &parsed) != nil {
-			return true
-		}
-		if !fold.turnDone {
-			fold.turn(&parsed, engine)
-		}
-		if fold.codex {
-			fold.codexRow(&parsed)
-			return !fold.turnDone || !fold.turnFound || meta.Model == "" || !meta.ContextKnown ||
-				meta.ContextWindow == 0
-		}
-		if meta.Model == "" && parsed.Type == RoleAssistant && !parsed.IsSidechain &&
-			parsed.Message.Model != syntheticModel {
-			meta.Model = parsed.Message.Model
-		}
-		return !fold.turnDone || meta.Model == ""
+		return fold.between(line) || fold.line(line, engine)
 	})
+	if err == nil && fold.passed && !fold.opened {
+		// The turn's first row opened it, and may be one passed over.
+		*meta = before
+		fold = metaBackward{meta: meta, codex: fold.codex}
+		err = eachLineBackward(ctx, path, func(line []byte) bool { return fold.line(line, engine) })
+	}
 	if err != nil {
 		return fmt.Errorf("read the end of transcript %s: %w", path, err)
 	}
 	return nil
+}
+
+// line folds one line and reports whether a fact is still open.
+func (fold *metaBackward) line(line []byte, engine string) bool {
+	meta := fold.meta
+	var parsed metaRecord
+	// A line past metaMaxLine is one ReadMeta skips unread.
+	if len(line) > metaMaxLine || DecodeTolerant(scannedLine(line), &parsed) != nil {
+		return true
+	}
+	if !fold.turnDone {
+		fold.turn(&parsed, engine)
+	}
+	if fold.codex {
+		fold.codexRow(&parsed)
+		return !fold.turnDone || !fold.turnFound || meta.Model == "" || !meta.ContextKnown ||
+			meta.ContextWindow == 0
+	}
+	if meta.Model == "" && parsed.Type == RoleAssistant && !parsed.IsSidechain &&
+		parsed.Message.Model != syntheticModel {
+		meta.Model = parsed.Message.Model
+	}
+	return !fold.turnDone || meta.Model == ""
+}
+
+// Texts that tell, undecoded, what a line can settle. Neither engine escapes a
+// letter in the JSON it writes, and a quote inside a string is escaped, so a
+// quoted key or value here is a real one.
+var (
+	typed        = []byte(`"type":"`)
+	userRow      = []byte(`"type":"user"`)
+	assistantRow = []byte(`"type":"assistant"`)
+	toolRow      = []byte(`"type":"tool_result"`)
+	// claudeTurnEdges are in every row that ends a turn or resumes one.
+	claudeTurnEdges = [][]byte{
+		[]byte("end_turn"), []byte(`:"stop_sequence"`), []byte("isApiErrorMessage"),
+		[]byte("[Request interrupted"), []byte("Stop hook feedback"),
+	}
+	codexFacts = [][]byte{
+		[]byte(codexTaskStartedType), []byte(codexTaskCompleteType), []byte(codexTurnAbortedType),
+		[]byte(codexUserMessageType), []byte("token_count"), []byte("model"),
+	}
+)
+
+// between reports that line settles no fact still open, so it is passed over
+// undecoded: a Claude row of neither speaker, or a row inside the newest turn
+// once its last row and the model are known. A long turn is mostly such rows.
+func (fold *metaBackward) between(line []byte) bool {
+	inTurn := fold.meta.LastTurnUnixNS != 0 && !fold.turnDone
+	if fold.codex {
+		inner := inTurn && !containsAny(line, codexFacts)
+		fold.passed = fold.passed || inner
+		return inner
+	}
+	ai := bytes.Contains(line, assistantRow)
+	if !ai && !bytes.Contains(line, userRow) {
+		return bytes.Contains(line, typed)
+	}
+	inner := inTurn && fold.meta.Model != "" && (ai || bytes.Contains(line, toolRow)) &&
+		!containsAny(line, claudeTurnEdges)
+	fold.passed = fold.passed || inner
+	return inner
+}
+
+func containsAny(line []byte, texts [][]byte) bool {
+	return slices.ContainsFunc(texts, func(text []byte) bool { return bytes.Contains(line, text) })
 }
 
 // turn is foldTurn read backward.
@@ -82,6 +143,7 @@ func (fold *metaBackward) turn(parsed *metaRecord, engine string) {
 	}
 	fold.meta.TurnStartUnixNS = at
 	fold.turnDone = mark == turnPrompt
+	fold.opened = fold.turnDone
 }
 
 // codexRow is applyMeta's Codex half read backward: the newest turn record

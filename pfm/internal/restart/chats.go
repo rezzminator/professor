@@ -108,6 +108,8 @@ func (finder *discoverer) chatUnit(ctx context.Context, chat headless.Chat, wait
 			return "ended", nil
 		},
 		Chat: report,
+		// The chat that typed the restart ends last, once the others have.
+		StopsAlone: finder.deps.LaunchedFrom.holds(chat),
 	}
 	if finder.deps.NoRestore {
 		return unit

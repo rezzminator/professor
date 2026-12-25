@@ -95,6 +95,9 @@ type Store struct {
 	// commsWrites counts this Store's own committed comms rows: SQLite's
 	// data_version does not move for the asking connection's own commits.
 	commsWrites atomic.Uint64
+	// seatColumnsWhole is set once the seat table was seen to hold every column
+	// this binary reads (seatReadColumns); no pfm drops one, so it stays so.
+	seatColumnsWhole atomic.Bool
 }
 
 // SetBusyTimeout changes how long a statement waits for a concurrent writer

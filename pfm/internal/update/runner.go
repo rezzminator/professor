@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -93,9 +93,9 @@ func lastLine(text string) string {
 }
 
 var (
-	doctorTallyPattern = regexp.MustCompile(`(?m)^doctor: (warnings|failures)=(\d+)$`)
-	doctorHexPattern   = regexp.MustCompile(`(?i)\b[0-9a-f]{8,}\b`)
-	doctorDigitPattern = regexp.MustCompile(`\d+`)
+	doctorTallyPattern = lazyregexp.MustCompile(`(?m)^doctor: (warnings|failures)=(\d+)$`)
+	doctorHexPattern   = lazyregexp.MustCompile(`(?i)\b[0-9a-f]{8,}\b`)
+	doctorDigitPattern = lazyregexp.MustCompile(`\d+`)
 )
 
 // parseDoctorTally reads doctor summary rows; an omitted tier is zero.

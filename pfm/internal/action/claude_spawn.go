@@ -44,6 +44,7 @@ type ClaudeSpawn struct {
 	Envs              map[string]string
 	ClaudeSettings    map[string]any // the adopter settings' claude.settings (workbench.Persona.ClaudeSettings)
 	Args              []string
+	Dir               string // the chat's directory (claudelaunch.Request.Dir)
 	Home              string
 	Machine           pfmconfig.Config
 	Runner            deps.Runner
@@ -59,7 +60,7 @@ func (spawn ClaudeSpawn) request() claudelaunch.Request {
 		SessionID: spawn.SessionID, Resume: spawn.Resume, Fork: spawn.Fork,
 		Name: spawn.Name, RemoteControlName: spawn.RemoteControlName, Model: spawn.Model, Effort: spawn.Effort,
 		PromptFile: spawn.PromptFile, Envs: spawn.Envs, Settings: spawn.ClaudeSettings, Args: spawn.Args,
-		Home: spawn.Home, Binary: spawn.binary, ConfigDir: spawn.ConfigDir, Runner: spawn.launchRunner,
+		Home: spawn.Home, Binary: spawn.binary, Dir: spawn.Dir, ConfigDir: spawn.ConfigDir, Runner: spawn.launchRunner,
 	}
 }
 

@@ -1,6 +1,7 @@
 package claudelaunch
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
 const (
@@ -73,4 +76,24 @@ func noFlickerValue(configDir string, claude map[string]any) string {
 		return err.Error()
 	}
 	return strconv.FormatBool(wants)
+}
+
+// noFlicker reports whether a seat's launch carries envNoFlicker: an
+// interactive seat that runs fullscreen (WantsFullscreen) under claude, its
+// layered claude.settings. A
+// settings file that cannot be judged never blocks the launch: the failure is
+// logged with its path and the seat launches without the knob.
+func noFlicker(request Request, settingsDir string, claude map[string]any) bool {
+	if request.Purpose == PurposeQuery {
+		return false
+	}
+	wants, err := WantsFullscreen(settingsDir, claude)
+	if err != nil {
+		obs.Logger(context.Background()).Warn(
+			"claudelaunch: fullscreen settings unreadable; launching without "+envNoFlicker,
+			obs.FieldErr, err.Error(),
+		)
+		return false
+	}
+	return wants
 }

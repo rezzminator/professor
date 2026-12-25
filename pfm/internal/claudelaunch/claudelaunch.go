@@ -21,6 +21,8 @@
 //     merges in the login shell's PATH entries a launch lacks; login_path_cache.go holds each shell's answer;
 //     login_environment.go builds the clean login environment and home folder the probe runs with.
 //   - session_env.go is a session's plugin values and shell; probe.go isolates the doctor's capture.
+//   - skill_choices.go leaves a skill the user set in Claude Code's settings files out of the shipped
+//     skillOverrides.
 //   - plugin_log_env.go reads each account's PLUGIN_LOG_DIR (ReadPluginLogEnv) and the assignment a Codex or
 //     OpenCode launch adds so its plugins log where the Claude chats do (PluginLogEnv).
 package claudelaunch

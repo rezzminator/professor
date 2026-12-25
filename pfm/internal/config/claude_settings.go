@@ -10,6 +10,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
+// KeyClaudeSkillOverrides is the settings key listing how Claude Code shows each skill, merged per skill.
+const KeyClaudeSkillOverrides = "skillOverrides"
+
 // LayerClaudeSettings is layers laid over one another in order (MergeClaudeSettings), into a copy: the
 // machine's claude.settings, then an account's or a project's. Nil when no layer sets a key.
 func LayerClaudeSettings(layers ...map[string]any) (map[string]any, error) {
@@ -31,9 +34,9 @@ func LayerClaudeSettings(layers ...map[string]any) (map[string]any, error) {
 	return result, nil
 }
 
-// MergeClaudeSettings lays owner over settings in place: owner's keys win whole, except env, merged
-// variable by variable (the later value winning), and hooks, where each event runs settings' hooks,
-// then owner's.
+// MergeClaudeSettings lays owner over settings in place: owner's keys win whole, except env and
+// skillOverrides, merged variable by variable and skill by skill (the later value winning), and hooks, where
+// each event runs settings' hooks, then owner's.
 func MergeClaudeSettings(settings, owner map[string]any) {
 	for key, value := range owner {
 		mine, ours := value.(map[string]any)
@@ -45,15 +48,15 @@ func MergeClaudeSettings(settings, owner map[string]any) {
 				ownerEntries, _ := entries.([]any)
 				theirs[event] = append(append([]any(nil), pfmEntries...), ownerEntries...)
 			}
-		case key == keyClaudeEnv && ours && held:
-			mergeClaudeEnv(theirs, mine)
+		case (key == keyClaudeEnv || key == KeyClaudeSkillOverrides) && ours && held:
+			mergeClaudeEntries(theirs, mine)
 		case key == keyClaudeEnv && ours:
 			if pfmEnv, typed := settings[key].(map[string]string); typed {
 				merged := make(map[string]any, len(pfmEnv)+len(mine))
 				for name, variable := range pfmEnv {
 					merged[name] = variable
 				}
-				mergeClaudeEnv(merged, mine)
+				mergeClaudeEntries(merged, mine)
 				settings[key] = merged
 				continue
 			}
@@ -64,31 +67,41 @@ func MergeClaudeSettings(settings, owner map[string]any) {
 	}
 }
 
-// mergeClaudeEnv lays layer's variables over env, a null included: it outranks an earlier layer's value
-// until DropNullClaudeSettings removes it on the wire, the one way a layer turns off a variable an earlier one set
-// (Claude Code reads any value of a flag variable as on).
-func mergeClaudeEnv(env, layer map[string]any) {
-	for name, variable := range layer {
-		env[name] = variable
+// mergeClaudeEntries lays layer's env variables or skills over entries, a null included: it outranks an
+// earlier layer's value until DropNullClaudeSettings removes it on the wire, the one way a layer turns off
+// what an earlier one set (Claude Code reads any value of a flag variable as on).
+func mergeClaudeEntries(entries, layer map[string]any) {
+	maps.Copy(entries, layer)
+}
+
+// DropNullClaudeSettings removes the top-level keys, the env variables and the skillOverrides entries
+// settings sets to null, once every layer is merged: a null turns off what an earlier layer or the shipped
+// defaults set, so the launch carries no value of its own there and Claude reads the account's settings.json.
+func DropNullClaudeSettings(settings map[string]any) {
+	maps.DeleteFunc(settings, func(_ string, value any) bool { return value == nil })
+	for _, key := range []string{keyClaudeEnv, KeyClaudeSkillOverrides} {
+		if entries, ok := settings[key].(map[string]any); ok {
+			maps.DeleteFunc(entries, func(_ string, value any) bool { return value == nil })
+		}
 	}
 }
 
-// DropNullClaudeSettings removes the top-level keys and the env variables settings sets to null, once every
-// layer is merged: a null turns off what an earlier layer or the shipped defaults set, so the launch
-// carries no value of its own there and Claude reads the account's settings.json.
-func DropNullClaudeSettings(settings map[string]any) {
-	for key, value := range settings {
-		if value == nil {
-			delete(settings, key)
+// checkClaudeSkillOverrides refuses a skillOverrides that is neither null nor an object of strings and nulls.
+func checkClaudeSkillOverrides(settings map[string]any, source string) error {
+	value := settings[KeyClaudeSkillOverrides]
+	if value == nil {
+		return nil
+	}
+	skills, object := value.(map[string]any)
+	if !object {
+		return fmt.Errorf("%s: %q is not a JSON object", source, KeyClaudeSkillOverrides)
+	}
+	for _, name := range slices.Sorted(maps.Keys(skills)) {
+		if _, text := skills[name].(string); !text && skills[name] != nil {
+			return fmt.Errorf("%s: %s.%s is not a string or null", source, KeyClaudeSkillOverrides, name)
 		}
 	}
-	if env, ok := settings[keyClaudeEnv].(map[string]any); ok {
-		for name, variable := range env {
-			if variable == nil {
-				delete(env, name)
-			}
-		}
-	}
+	return nil
 }
 
 // cloneClaudeSettings is a deep copy of settings, so a launch merging into it never writes into the

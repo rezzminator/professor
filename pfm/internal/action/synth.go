@@ -111,6 +111,7 @@ func LauncherLaunchAs(
 	}
 	spawn := ClaudeSpawn{
 		Purpose:        PurposeLauncher,
+		Dir:            claudelaunch.InheritedDir(), // the launcher execs Claude where it stands
 		Home:           home,
 		Args:           args,
 		SessionID:      id,
@@ -279,6 +280,7 @@ func Synthesize(request Request) (Plan, error) {
 			SessionID: id, Args: arguments, Machine: machine,
 			PromptFile: request.Persona.Prompt, Effort: request.Persona.Effort, Envs: request.Persona.Envs,
 			ClaudeSettings: request.Persona.ClaudeSettings, Model: request.Persona.Model, Name: request.LaunchName,
+			Dir: request.Row.CWD,
 		}
 		run, err := spawn.ShellCommand()
 		if err != nil {
@@ -415,7 +417,7 @@ func Synthesize(request Request) (Plan, error) {
 			claudeResumeFlag,
 			request.Row.ID,
 		)
-		resumeSpawn.RemoteControlName = request.Row.Name
+		resumeSpawn.RemoteControlName, resumeSpawn.Dir = request.Row.Name, request.Row.CWD
 		resume, err := resumeSpawn.ShellCommand()
 		if err != nil {
 			return Plan{}, err
@@ -454,7 +456,7 @@ func Synthesize(request Request) (Plan, error) {
 			"", // a resume restores its own name (claudelaunch.Render)
 			claudelaunch.SessionArgs(fresh, resumed, false)...,
 		)
-		resumeSpawn.RemoteControlName = request.Row.Name
+		resumeSpawn.RemoteControlName, resumeSpawn.Dir = request.Row.Name, request.Row.CWD
 		resume, err := resumeSpawn.ShellCommand()
 		if err != nil {
 			return Plan{}, err

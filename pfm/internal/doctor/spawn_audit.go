@@ -106,8 +106,12 @@ func classifySpawn(
 			missing = "lean prompt missing from the --settings payload"
 		}
 	}
-	// A project's or caller's own settings may change a default's value, never drop it.
+	// A project's or caller's own settings may change a default's value; a key claude.settings nulls is
+	// dropped by its launches.
 	for _, key := range claudelaunch.DefaultSettingKeys() {
+		if set, configured := prefs.Settings[key]; configured && set == nil {
+			continue
+		}
 		if _, present := parsed.Settings[key]; missing == "" && !present {
 			missing = "missing --settings " + key + " from the launch defaults"
 		}

@@ -19,8 +19,8 @@ const settingsEnvKey = "env"
 // inline JSON), into pfm's own settings and returns the caller's other words with the one --settings
 // value Claude reads. Claude takes a single --settings, the last one winning: appended behind
 // `claude --settings ~/mine.json`, pfm's own would silently discard the caller's file. So the project's
-// keys win over pfm's and the caller's over both, except env, merged variable by variable (the later
-// value winning), and hooks, where each event runs pfm's hooks, then the project's, then the caller's.
+// keys win over pfm's and the caller's over both, except env and skillOverrides, merged variable by variable
+// and skill by skill (the later value winning), and hooks, where each event runs pfm's hooks, then the project's, then the caller's.
 // A caller's settings that cannot be read, are not a JSON object or hold a hooks or env that is not one
 // refuse the launch, naming them.
 func settingsArgv(args []string, project, settings map[string]any) (rest []string, payload string, err error) {
@@ -92,14 +92,17 @@ func layerLaunchSettings(
 }
 
 // HeadlessSettingsArgs is args with a headless run's --settings: the one typed in callerArgs with the account's
-// claude.settings overlay under it, else the shipped defaults, the overlay and the run's preferences.
-func HeadlessSettingsArgs(args, callerArgs []string, overlay, settings map[string]any) ([]string, error) {
+// claude.settings overlay under it, else the shipped defaults, the overlay and the run's preferences; files
+// are where the run's user keeps skill choices of their own.
+func HeadlessSettingsArgs(
+	args, callerArgs []string, overlay, settings map[string]any, files SkillFiles,
+) ([]string, error) {
 	for _, word := range callerArgs {
 		if word == flagSettings || strings.HasPrefix(word, flagSettings+"=") {
 			return LayerSettingsArgs(args, overlay)
 		}
 	}
-	payload, err := RenderHeadlessOver(overlay, settings)
+	payload, err := RenderHeadlessOver(overlay, settings, files)
 	if err != nil {
 		return nil, err
 	}

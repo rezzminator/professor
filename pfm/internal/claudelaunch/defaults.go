@@ -164,7 +164,7 @@ func defaultKnobs() []Knob {
 }
 
 // DefaultSettingKeys are the top-level --settings keys every launch carries from the defaults, env
-// apart: a project's or caller's settings can change their values but never drop them.
+// apart: a project's or caller's settings change their values, and only a null drops one.
 func DefaultSettingKeys() []string {
 	keys := make([]string, 0, len(defaults().settings))
 	for _, value := range defaults().settings {

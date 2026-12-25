@@ -2,7 +2,6 @@ package claudelaunch
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +13,6 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/naming"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -33,11 +31,14 @@ type Request struct {
 	Account                              int
 	ConfigDir, Binary, SessionID, Resume string
 	Fork                                 bool
-	Name                                 string
-	RemoteControlName                    string
-	Cache1H                              *bool
-	Model, Effort, PromptFile            string
-	Args                                 []string
+	// Dir is the directory the chat starts in, whose .claude settings files hold the user's own skill
+	// choices; "" reads none.
+	Dir                       string
+	Name                      string
+	RemoteControlName         string
+	Cache1H                   *bool
+	Model, Effort, PromptFile string
+	Args                      []string
 	// Envs are the layered envs, machine then project (workbench.Persona.Envs).
 	Envs     map[string]string
 	Settings map[string]any // the layered claude.settings, machine then project (workbench.Persona.ClaudeSettings)
@@ -157,6 +158,11 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 		return Launch{}, err
 	}
 	settings := settingsFor(request, prefs, noFlicker(request, settingsDir, withCallerTUI(request.Args, layered)))
+	configDir := settingsDir
+	if configDir == "" {
+		configDir = ClaudeStore(request.Home)
+	}
+	keepUserSkillChoices(settings, SkillFiles{ConfigDir: configDir, Dir: request.Dir})
 	args, payload, err := settingsArgv(request.Args, layered, settings)
 	if err != nil {
 		return Launch{}, err
@@ -205,26 +211,6 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 	)
 	result.Env = WithEnvs(request.Envs, result.Env)
 	return result, nil
-}
-
-// noFlicker reports whether a seat's launch carries envNoFlicker: an
-// interactive seat that runs fullscreen (WantsFullscreen) under claude, its
-// layered claude.settings. A
-// settings file that cannot be judged never blocks the launch: the failure is
-// logged with its path and the seat launches without the knob.
-func noFlicker(request Request, settingsDir string, claude map[string]any) bool {
-	if request.Purpose == PurposeQuery {
-		return false
-	}
-	wants, err := WantsFullscreen(settingsDir, claude)
-	if err != nil {
-		obs.Logger(context.Background()).Warn(
-			"claudelaunch: fullscreen settings unreadable; launching without "+envNoFlicker,
-			obs.FieldErr, err.Error(),
-		)
-		return false
-	}
-	return wants
 }
 
 const (

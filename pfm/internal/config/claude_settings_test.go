@@ -104,3 +104,21 @@ func TestEffectiveClaudeLaysTheAccountsSettingsOverTheMachines(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeClaudeSettingsChecksSkillOverrides(t *testing.T) {
+	for _, row := range []struct{ body, err string }{
+		{`{"skillOverrides":null}`, ""},
+		{`{"skillOverrides":{"a":"off","b":null}}`, ""},
+		{`{"skillOverrides":"off"}`, `claude.settings: "skillOverrides" is not a JSON object`},
+		{`{"skillOverrides":{"a":1}}`, `claude.settings: skillOverrides.a is not a string or null`},
+	} {
+		_, err := DecodeClaudeSettings([]byte(row.body), "claude.settings")
+		got := ""
+		if err != nil {
+			got = err.Error()
+		}
+		if got != row.err {
+			t.Errorf("DecodeClaudeSettings(%s) error = %q, want %q", row.body, got, row.err)
+		}
+	}
+}

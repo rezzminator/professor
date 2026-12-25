@@ -55,6 +55,7 @@ func restoredRecipe(
 			Effort:         persona.Effort,
 			Envs:           persona.Envs,
 			ClaudeSettings: persona.ClaudeSettings,
+			Dir:            row.CWD,
 		}
 		run, err := spawnPlan.SeatRun(row.CWD)
 		if err != nil {

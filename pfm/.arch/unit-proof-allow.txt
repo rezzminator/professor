@@ -21,6 +21,7 @@
 /tmp/go.mod	absent	the same upward go.mod walk, at the system temp directory
 {checkout}/*.git	r	project-root and git-dir discovery stats .git in every ancestor of the package directory or a checkout-relative cwd; no seam bounds the walk
 {checkout}/*.professor/baseline.json	r	the same upward walk for .professor/baseline.json (professor project root, workbench persona) from the package directory
+{checkout}/.claude/settings.local.json	absent	a launch with no chat directory reads the skill choices where pfm stands (claudelaunch InheritedDir), from a package directory the repository root's local settings file; a developer's own file there is a reach
 */.git/worktrees/*/commondir	r	git-dir resolution of a flight worktree reads the commondir pointer beside its gitfile
 {checkout}/pfm/*example.pfm.config.json	absent	config discovery probes the example config relative to the package directory and its ancestors
 /work	absent	invented fixture cwd /work/**: the project-root walk, cwd existence checks and transcript lookups stat a host path that exists on no host; the assertions read the literal

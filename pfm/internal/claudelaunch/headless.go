@@ -117,12 +117,12 @@ func integer(value any) (int64, bool) {
 
 // RenderHeadless turns supported per-run Claude preferences into --settings JSON.
 func RenderHeadless(settings map[string]any) (string, error) {
-	return RenderHeadlessOver(nil, settings)
+	return RenderHeadlessOver(nil, settings, SkillFiles{})
 }
 
 // RenderHeadlessOver is RenderHeadless with an account's claude.settings overlay laid over the shipped
-// defaults and under the run's own preferences.
-func RenderHeadlessOver(overlay, settings map[string]any) (string, error) {
+// defaults and under the run's own preferences, and no shipped skill entry for a skill files already set.
+func RenderHeadlessOver(overlay, settings map[string]any, files SkillFiles) (string, error) {
 	// result and env hold the run's own preferences alone, a nil variable one the run turns off.
 	result, env := map[string]any{}, map[string]any{}
 	for key, value := range settings {
@@ -170,6 +170,7 @@ func RenderHeadlessOver(overlay, settings map[string]any) (string, error) {
 	}
 	layered, defaults := defaultSettings()
 	layered[settingsEnvKey] = defaults
+	keepUserSkillChoices(layered, files)
 	account, err := pfmconfig.LayerClaudeSettings(overlay)
 	if err != nil {
 		return "", fmt.Errorf("render headless settings: %w", err)

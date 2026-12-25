@@ -26,8 +26,10 @@
 # state, wchan, schedstat, fds and the holders of every pipe or fifo it
 # touches — then TERMed, KILLed after STEPPROF_GRACE_TICKS 0.1 s ticks (default
 # 20), and the step ends 124 with ended=timeout.
+# A file at STEPPROF_STOP_FILE, looked for each second, ends the step the same way before its bound, with
+# ended=stopped.
 # A pressure source that cannot be read is written as UNAVAILABLE, never 0.
-# Exit status: the command's; 124 bound reached; 64 usage; 71 a file cannot be
+# Exit status: the command's; 124 bound reached or stopped; 64 usage; 71 a file cannot be
 # written. STEPPROF_PSI_DIR (default /proc/pressure) is the pressure test seam.
 
 # The three number helpers return through the caller's variable name, so their
@@ -185,7 +187,7 @@ trap '"'"'__sp_rc=$?; if [[ ${FUNCNAME[0]-} != stepprof_* ]]; then { printf "ERR
     printf '%s\n' "$trace_body"
   } > "$env_file" || { echo "stepprof: cannot write $env_file" >&2; exit 71; }
 
-  local psi0 psi1 start finish deadline_us deadline bound_us pid watchdog rc ended=exit tree tick p
+  local psi0 psi1 start finish deadline_us deadline bound_us pid watchdog rc ended=exit tree tick p why rest left
   psi0=$(stepprof_psi_snapshot)
   start=${EPOCHREALTIME/,/.}
   stepprof_us bound_us "$bound"
@@ -208,13 +210,24 @@ trap '"'"'__sp_rc=$?; if [[ ${FUNCNAME[0]-} != stepprof_* ]]; then { printf "ERR
   # miss a step Bash reaps while the call starts, and then waits out the whole bound.
   ( # a read nothing answers, never a `sleep` of its own to clean up
     exec {clock_fd}<> <(:)
-    read -r -t "$bound" -u "$clock_fd"
+    why=timeout rest=$bound
+    if [[ -n ${STEPPROF_STOP_FILE:-} ]]; then
+      left=$bound_us
+      while ((left > 1000000)); do
+        if [[ -e $STEPPROF_STOP_FILE ]]; then why=stopped left=1; break; fi
+        read -r -t 1 -u "$clock_fd"
+        (($? > 128)) || break
+        left=$((left - 1000000))
+      done
+      stepprof_fmt rest "$left" 6
+    fi
+    read -r -t "$rest" -u "$clock_fd"
     (($? > 128)) || { echo "stepprof: the bound of $name could not be timed: it runs unbounded" >&2; exit 71; }
     trap '' TERM # past the bound the watchdog ends on its own
     kill -0 "$pid" 2>/dev/null || exit 0
     stepprof_snapshot_tree "$hang" "$bound" "$pid"
     tree=$(stepprof_descendants "$pid")
-    : > "$hang/timeout"
+    printf '%s\n' "$why" > "$hang/ended"
     kill -TERM $tree 2>/dev/null
     for ((tick = 0; tick < grace; tick++)); do # 0.1 s ticks
       stepprof_alive $tree || break
@@ -235,9 +248,10 @@ trap '"'"'__sp_rc=$?; if [[ ${FUNCNAME[0]-} != stepprof_* ]]; then { printf "ERR
   rc=$?
   kill -TERM "$watchdog" 2>/dev/null
   wait "$watchdog" 2>/dev/null
-  if [[ -e $hang/timeout ]]; then
-    ended=timeout rc=124
-    rm -f "$hang/timeout"
+  if [[ -s $hang/ended ]]; then
+    read -r ended < "$hang/ended"
+    rc=124
+    rm -f "$hang/ended"
   fi
   finish=${EPOCHREALTIME/,/.}
   psi1=$(stepprof_psi_snapshot)

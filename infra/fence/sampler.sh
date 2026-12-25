@@ -23,8 +23,14 @@
 #   load1        /proc/loadavg field 1
 # The cgroup counters are read under SAMPLER_CGROUP_DIR (default /sys/fs/cgroup),
 # the VM's under SAMPLER_PROC_DIR (default /proc). A sample starts no process: every
-# read is a bash builtin, and the wait is `read -t` slices on a descriptor that
-# never delivers, so a stop is felt within 0.1 s.
+# read is a bash builtin, and the wait is `read -t` slices on a pipe nothing is ever
+# written to, so a stop is felt within 0.1 s.
+#
+# Two processes: the one a stopper signals is Python, which only waits, and hands the stop
+# on to its child, the bash that samples, by closing the pipe: an end of file is there at
+# every later read. Bash loses a trapped signal now and then (5.2 one stop in 150 to 750),
+# and its stopper then waited for ever; Python keeps the stops blocked, so the kernel holds
+# each one until sigwait takes it.
 #
 # A source that cannot be read is NA in that column's every row — never 0 — and
 # its reason is written once to the .err file beside --out (resources.tsv →
@@ -43,6 +49,22 @@ SAMPLER_COLUMNS=(epoch_s uptime_s cg_cpu_s vm_busy_s cpus cg_io_read_mb cg_io_wr
   vm_psi_cpu_some_s vm_psi_io_some_s vm_psi_io_full_s vm_psi_mem_some_s vm_psi_mem_full_s spin_us load1)
 declare -A SAMPLER_COL=() SAMPLER_SEEN=()
 SAMPLER_STOP=0
+
+# The process a stopper signals: this file again under it, SAMPLER_WAIT_FD the pipe that ends at the first stop.
+SAMPLER_FRONT='
+import os, signal, subprocess, sys
+watched = {signal.SIGTERM, signal.SIGINT, signal.SIGCHLD}
+signal.pthread_sigmask(signal.SIG_BLOCK, watched)
+wait_fd, stop_fd = os.pipe()
+child = subprocess.Popen(["bash", *sys.argv[1:]], env={**os.environ, "SAMPLER_WAIT_FD": str(wait_fd)}, pass_fds=[wait_fd],
+                         preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, watched))
+os.close(wait_fd)
+while child.poll() is None:
+    if signal.sigwait(watched) != signal.SIGCHLD and stop_fd is not None:
+        os.close(stop_fd)
+        stop_fd = None
+sys.exit(child.returncode if child.returncode >= 0 else 128 - child.returncode)
+'
 
 sampler_usage() { echo "usage: sampler.sh run --out <resources.tsv> [--parent <pid>]" >&2; }
 
@@ -213,7 +235,8 @@ sampler_wait() { # wait SAMPLER_INTERVAL_US in 0.1 s `read -t` slices, early on 
   while ((left > 0 && !SAMPLER_STOP)); do
     slice=$((left > 100000 ? 100000 : left))
     printf -v t '0.%06d' "$slice"
-    read -r -t "$t" -u "$SAMPLER_WAIT_FD" _ || true
+    read -r -t "$t" -u "$SAMPLER_WAIT_FD" _
+    (($? > 128)) || SAMPLER_STOP=1 # not the time: the pipe is closed
     left=$((left - slice))
   done
 }
@@ -227,6 +250,17 @@ sampler_parent_alive() { # the --parent process exists and is not a zombie
     return
   fi
   kill -0 "$SAMPLER_PARENT" 2> /dev/null
+}
+
+sampler_loop() { # a row every interval until the stop or the end of --parent
+  while :; do
+    sampler_row || return 1
+    sampler_wait
+    if ((!SAMPLER_STOP)) && [[ -n $SAMPLER_PARENT ]] && ! sampler_parent_alive; then SAMPLER_STOP=1; fi
+    # The final row is taken here, after the stop is seen: a stop read once right after a row is
+    # missed when it lands between that row's write and the read, and no final row follows.
+    if ((SAMPLER_STOP)); then sampler_row || return 1; return 0; fi
+  done
 }
 
 sampler_run() {
@@ -264,22 +298,16 @@ sampler_run() {
   [[ $SAMPLER_TCK =~ ^[1-9][0-9]*$ ]] || SAMPLER_TCK=
   sampler_uptime SAMPLER_UP0_US || { echo "sampler: $SAMPLER_PROC/uptime cannot be read — no time base" >&2; return 2; }
   SAMPLER_EPOCH0_US=${EPOCHREALTIME/[.,]/}
-  exec {SAMPLER_WAIT_FD}<> <(:) # a pipe whose write end this shell holds: a read on it times out, never delivers
-  trap 'SAMPLER_STOP=1' TERM INT
+  trap '' TERM INT # a stop sent to the whole process group arrives through the pipe all the same
 
   for c in "${SAMPLER_COLUMNS[@]}"; do header+=${header:+$'\t'}$c; done
   sampler_emit "$header" || return 1
-  while :; do
-    sampler_row || return 1
-    sampler_wait
-    if ((!SAMPLER_STOP)) && [[ -n $SAMPLER_PARENT ]] && ! sampler_parent_alive; then SAMPLER_STOP=1; fi
-    # The final row is taken here, after the stop is seen: a stop read once right after a row is
-    # missed when the signal lands between that row's write and the read, and no final row follows.
-    if ((SAMPLER_STOP)); then sampler_row || return 1; return 0; fi
-  done
+  sampler_loop
 }
 
 case ${1:-} in
-  run) shift; sampler_run "$@"; exit $? ;;
+  run)
+    [[ -n ${SAMPLER_WAIT_FD:-} ]] || exec python3 -I -S -c "$SAMPLER_FRONT" "${BASH_SOURCE[0]}" "$@"
+    shift; sampler_run "$@"; exit $? ;;
   *) sampler_usage; exit 64 ;;
 esac

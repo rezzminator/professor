@@ -417,6 +417,42 @@ elif grep -q "$(printf '^hang\tTIMEOUT\t')" "$T/timeout/gate.tsv" && grep -q "$(
   ok 'a step past its bound is TIMEOUT with its log and hang tree in the table; others keep the default bound'
 else bad 'TIMEOUT verdict' "$(cat "$T/timeout.out")"; fi
 
+# A followed gate says what it does, and a file in its directory stops a running step or keeps one from starting.
+seen_args() { shift; "$@"; }
+followed="$( REPO_ROOT="$T/followed"; PFM_FENCE_GATE_FOLLOW=tmp/f STEPPROF_GRACE_TICKS=2 STEPS_JOBS=2
+  mkdir -p "$REPO_ROOT/tmp/f" && : > "$REPO_ROOT/tmp/f/late"
+  checks_gate_view() { echo "view of $1"; seen_args "$@"; }
+  stop_hang() { : > "$REPO_ROOT/tmp/f/hang"; }
+  steps_reset; steps_add hang hang_step; steps_add stopper stop_hang; steps_add late true
+  steps_run "$REPO_ROOT/run" > "$T/followed.out"; echo "rc $?"; grep '^STEP ' "$T/followed.out" | sed 's/ [0-9.]*$//')"
+want="rc 1
+STEP RUN $T/followed/run
+STEP LIST hang stopper late
+STEP START hang
+STEP START stopper
+STEP END stopper PASS
+STEP END late STOPPED
+STEP END hang STOPPED"
+if [ "$followed" = "$want" ] && [ "$(prof_get "$T/followed/run/steps/hang.prof.tsv" ended)" = stopped ] &&
+  [ -s "$T/followed/run/steps/hang.hang/tree.txt" ] && grep -Fxq 'view of stopper' "$T/followed/run/steps/stopper.log"; then
+  ok 'a followed gate names its steps, their starts and ends, runs each in its view, and stops the ones asked to stop'
+else bad 'followed gate' "want: $want" "got:  $followed"; fi
+
+# Each way a step does not run or is stopped makes the run red and lands in the table by itself.
+while read -r path step want_verdict; do
+  got="$( REPO_ROOT="$T/$path"; PFM_FENCE_GATE_FOLLOW=tmp/f
+    mkdir -p "$REPO_ROOT/tmp/f"
+    checks_gate_view() { seen_args "$@"; }
+    [ "$path" != unstarted ] || : > "$REPO_ROOT/tmp/f/$step"
+    steps_reset; steps_add "$step" "$([ "$path" = missing ] && echo no_such_command || echo true)"; steps_add clean true
+    steps_run "$REPO_ROOT/run" > "$T/$path.out" 2>&1; echo "$? $(grep "^STEP END $step " "$T/$path.out") $(grep "^$step" "$REPO_ROOT/run/gate.tsv" | cut -f2)")"
+  if [ "$got" = "1 STEP END $step $want_verdict 0.0 $want_verdict" ]; then ok "a $path step alone is $want_verdict, said and red"
+  else bad "a $path step alone" "want: 1 STEP END $step $want_verdict 0.0 $want_verdict" "got:  $got"; fi
+done <<'PATHS'
+unstarted late STOPPED
+missing gone NOT-RUN
+PATHS
+
 exit_124() { return 124; }
 steps_reset; steps_add own124 exit_124
 if ! steps_run "$T/exit124" >"$T/exit124.out" 2>&1 && grep -q "$(printf '^own124\tFAIL\t')" "$T/exit124/gate.tsv" &&

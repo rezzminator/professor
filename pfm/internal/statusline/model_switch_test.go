@@ -78,27 +78,6 @@ func TestParseModelSwitch(t *testing.T) {
 	}
 }
 
-// Two ids name one model once a bracketed marker and a -YYYYMMDD date are dropped.
-func TestSameModelID(t *testing.T) {
-	for _, test := range []struct {
-		a, b string
-		want bool
-	}{
-		{"claude-opus-5-5", "claude-opus-5-5", true},
-		{"claude-opus-5-5[1m]", "claude-opus-5-5", true},
-		{"claude-haiku-4-5-20251001", "claude-haiku-4-5", true},
-		{"claude-haiku-4-5-20251001[1m]", "claude-haiku-4-5-20251001", true},
-		{"claude-opus-5-5[200k]", "claude-opus-5-5", true},
-		{"claude-opus-5-5", "claude-sonnet-5-5", false},
-		{"claude-opus-5", "claude-opus-5-5", false},
-		{"claude-haiku-4-5-2025100", "claude-haiku-4-5", false},
-	} {
-		if got := sameModelID(test.a, test.b); got != test.want {
-			t.Errorf("sameModelID(%q, %q) = %v, want %v", test.a, test.b, got, test.want)
-		}
-	}
-}
-
 // The status line's model block under every state of the switch file, read
 // from a real file at the plugin's path: the effective model, the pending
 // arrow, a void switch, and a broken file's one warn line.

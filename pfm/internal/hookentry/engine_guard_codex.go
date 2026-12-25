@@ -14,8 +14,9 @@ import (
 )
 
 // engineGuardCodexScriptHint closes a Codex deny naming the worktree script.
-const engineGuardCodexScriptHint = "the worktree script (" + gitGuardWorktreeSh + ")" +
-	" is the Codex main chat's alone, run while git tracks it (and its worktree/ helpers) unchanged from HEAD; a sub-agent returns the change" +
+const engineGuardCodexScriptHint = "the worktree script (~/" + gitGuardWorktreeSh +
+	", or a project's own " + gitGuardWorktreeSh + ") is the Codex main chat's alone, run while git tracks it" +
+	" and what it runs unchanged from HEAD; a sub-agent returns the change" +
 	" to its main chat."
 
 // engineGuardGit is the engine guard's git verdict on a shell command: gitGuardCheck in engine mode,
@@ -24,9 +25,9 @@ const engineGuardCodexScriptHint = "the worktree script (" + gitGuardWorktreeSh 
 // naming the script.
 func engineGuardGit(id pfmengine.ID, raw []byte, command, cwd string, stderr io.Writer, git deps.Runner) string {
 	codex := id == pfmengine.Codex
-	mainChat := codex && strings.Contains(command, gitGuardWorktreeSh) && engineGuardCodexMainChat(raw, stderr)
+	mainChat := codex && strings.Contains(command, gitGuardScriptName) && engineGuardCodexMainChat(raw, stderr)
 	reason := gitGuardCheck(command, cwd, true, mainChat, stderr, git)
-	if codex && strings.Contains(reason, gitGuardWorktreeSh) {
+	if codex && strings.Contains(reason, gitGuardScriptName) {
 		reason += "\n" + engineGuardCodexScriptHint
 	}
 	return reason

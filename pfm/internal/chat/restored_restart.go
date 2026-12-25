@@ -4,18 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"strings"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
+	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
 // SeatStartWindow is how long an engine start has to prove itself: a resumed
@@ -202,4 +205,36 @@ func restoreRefused(
 func failedSinceServerStart(seat fleetdb.Seat, socket string) bool {
 	start, err := herdr.ServerStart(socket)
 	return err != nil || seat.UpdatedAt >= time.Unix(0, start).Unix()
+}
+
+func restoredLossNote(
+	ctx context.Context,
+	id string,
+	engine pfmengine.ID,
+	runtime config.Runtime,
+	stderr io.Writer,
+) (note string, returnErr error) {
+	if engine == pfmengine.OpenCode {
+		return lossOpenCode(ctx, runtime.Paths.FirstRoot(engine), id)
+	}
+	index, err := store.Open(store.WithWarningWriter(stderr))
+	if err != nil {
+		return "", fmt.Errorf("open transcript index: %w", err)
+	}
+	defer func() { returnErr = errors.Join(returnErr, index.Close()) }()
+	if engine == pfmengine.Claude {
+		record, found, err := index.Transcript(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		if !found {
+			return "", errors.New("transcript is not indexed")
+		}
+		return lossNote(ctx, record.Path, engine)
+	}
+	target, err := Target(ctx, id, &runtime)
+	if err != nil {
+		return "", err
+	}
+	return lossNote(ctx, target.Path, engine)
 }

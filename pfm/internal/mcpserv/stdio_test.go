@@ -336,9 +336,7 @@ func TestRunStdioFallsBackWhenDaemonAddressIsMissing(t *testing.T) {
 
 func TestRunStdioNamesAbsentDaemonFallback(t *testing.T) {
 	probeClock(t)
-	probe := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	port := stdioTestPort(t, probe)
-	probe.Close()
+	port := testjail.DeadPort
 	stdioTestConfigurePort(t, port)
 
 	var warnings bytes.Buffer
@@ -785,9 +783,7 @@ func TestRunStdioAttachesCallerIdentityInProcess(t *testing.T) {
 		Namer: stdioTestNamer("cc-seat"), SelfPID: 4100, Processes: stdioTestProcessTree{},
 	}
 	t.Cleanup(func() { proxyWhoami = previous })
-	probe := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	address := proxyTestAddress(probe)
-	probe.Close()
+	address := testjail.DeadAddr
 
 	var warnings proxyTestBuffer
 	local := stdioTestService("local", &warnings)

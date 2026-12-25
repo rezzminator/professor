@@ -148,7 +148,7 @@ func failedSeatStart(
 	}
 	seat = current
 	before := seat
-	seat.State = "failed"
+	seat.State = seatStateFailed
 	seat.LostNote = failedSeatNote(cause, current)
 	seat.UpdatedAt = clock.Real.Now().Unix()
 	if err := db.UpdateSeat(ctx, before, seat); err != nil {
@@ -166,7 +166,7 @@ const failedSeatNoteKept = " — before the failed start: "
 // seat held before its first failed start, kept across repeated failures.
 func failedSeatNote(cause error, seat fleetdb.Seat) string {
 	kept := seat.LostNote
-	if seat.State == "failed" {
+	if seat.State == seatStateFailed {
 		kept = startedSeatNote(seat.LostNote)
 	}
 	if kept == "" {

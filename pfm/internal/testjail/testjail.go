@@ -6,8 +6,8 @@
 // executable.go: WriteExecutable, the one writer of a file a test runs; WriteExecutableNeverRun, of one
 // the code under test only resolves or reads; the fake logged-out engines.
 // enginesync.go, enginesync_runner.go: the engine-sync fakes, run and in process.
-// fence.go: runsHere, the guard Run asks first; ChildOutput, a re-exec's output; tier_unit.go and
-// tier_machine.go, the build-tag pair telling a unit binary from a jail (or e2e, journey) one.
+// fence.go: guardRun, which Run asks first; ChildOutput, a re-exec's output; tier.go: the run's
+// tier, unit or machine, read once from the build tags and PFM_TEST_TIER.
 // unitnet.go: the unit net an armed unit binary runs inside; realwait.go: its real-wait tripwire.
 // source_repo.go: the run's empty source repository and StageSourceRepoMarker, the installed clone.
 // jail_dir.go: RunInJail, Run starting a package's tests in the jail directory.
@@ -39,15 +39,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
-// KeepAmbientIdentity, set by a TestMain before Run, leaves the ambient
-// identity Run otherwise scrubs in place. cmd/pfm's re-exec'd attach-helper
-// process sets it: that process stands in for the real pfm binary running
-// inside a LIVE tmux pane on purpose — a real tmux server sets its
-// TMUX/TMUX_PANE for it exactly as it would for the shipped binary, which is
-// never jailed at all. Scrubbing them would defeat the one fixture built to
-// prove that real-tmux behavior.
-var KeepAmbientIdentity bool
-
 // jailMarkerEnv marks every process a jailed test process starts, so a helper
 // re-exec of a test binary knows its store paths came from a jailed test.
 const jailMarkerEnv = "PFM_TESTJAIL"
@@ -56,8 +47,8 @@ const jailMarkerEnv = "PFM_TESTJAIL"
 // include t.TempDir's test name, so macOS's long TMPDIR can exceed its 104-byte
 // limit. Resolving /tmp once also collapses macOS's /private alias.
 func Run(m *testing.M) int {
-	if !runsHere(unitBinary, paths.OSEnv{}, fenceMarker) {
-		return runInFence() // fence.go: no machine-tier test ever runs on the machine that started it
+	if code, here := guardRun(processTier()); !here {
+		return code // fence.go: no machine-tier test ever runs on the machine that started it
 	}
 	liftTimeLimits() // bounds.go: no product bound a slow machine reaches
 	armed := UnitNetArmed()
@@ -71,7 +62,7 @@ func Run(m *testing.M) int {
 	// A test binary a jailed test re-execs as its own helper inherits jailMarkerEnv
 	// and keeps the store paths and the jail mark that test handed it. GOTMPDIR is the
 	// fence's disk for go's build scratch, and t.TempDir honours it since Go 1.25:
-	// test scratch stays on TMPDIR's tmpfs, where the timing budgets were set.
+	// test scratch stays on TMPDIR's tmpfs.
 	if _, child := (paths.OSEnv{}).Lookup(jailMarkerEnv); !child {
 		for _, name := range []string{"PFM_STATE_DB", "PFM_CACHE_DB", paths.EnvInstallMark, "GOTMPDIR"} {
 			if err := os.Unsetenv(name); err != nil {
@@ -178,7 +169,7 @@ func Run(m *testing.M) int {
 		warnSetup("set TMPDIR to %s: %v", base, err)
 		return 1
 	}
-	base, dropNet, err := unitNet(base) // unitnet.go: an armed unit binary's net, before any jail
+	base, dropNet, err := unitNet(base, armed) // unitnet.go: the unit tier's net, before any jail
 	defer dropNet()
 	if err != nil {
 		warnSetup("%v", err)
@@ -193,7 +184,7 @@ func Run(m *testing.M) int {
 	if !enterJailDir() {
 		return 1
 	}
-	tripwire := armRealWait() // realwait.go: always armed in a unit binary; the variable only names the report dir
+	tripwire := armRealWait(armed) // realwait.go: always armed in the unit tier; the variable only names the report dir
 	return tripwire.verdict(runProfiled(m))
 }
 

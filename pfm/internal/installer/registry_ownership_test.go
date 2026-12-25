@@ -578,6 +578,25 @@ func TestRulesDoctorRows(t *testing.T) {
 		t.Fatalf("rows=%q warnings=%d failures=%d, want one conflict row for %s", rows, warnings, failures, conflict)
 	}
 
+	// The scripts registry has its own rows.
+	script := filepath.Join(h.clone, "templates", "global", "scripts", "worktree.sh")
+	writeFixture(t, script, "#!/bin/sh\n")
+	linked := filepath.Join(h.store, "scripts", "worktree.sh")
+	scriptRows := func() string {
+		var output bytes.Buffer
+		for _, files := range globalFileRegistries[1:] {
+			files.report(&output, h.home)
+		}
+		return output.String()
+	}
+	if got, want := scriptRows(), "doctor: scripts "+linked+" state=missing"; !strings.HasPrefix(got, want) {
+		t.Fatalf("rows=%q, want them to start %q", got, want)
+	}
+	symlinkFixture(t, script, linked)
+	if got := scriptRows(); got != "doctor: scripts ok (1 linked)\n" {
+		t.Fatalf("rows=%q, want the healthy scripts row", got)
+	}
+
 	// A file where the rules directory belongs: a read failure that is not "absent"
 	// (the registry plan fails on it too, so failures counts both rows).
 	if err := os.RemoveAll(source); err != nil {

@@ -17,6 +17,7 @@ import (
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -80,6 +81,7 @@ func RunHerdr(
 	if options.SIDDir == "" {
 		options.SIDDir = values.SIDDir
 	}
+	values.SIDDir = options.SIDDir
 	door, err := pfmcall.New(
 		pfmcall.Dependencies{
 			WarningWriter: stderr,
@@ -137,7 +139,7 @@ func RunHerdr(
 			return Result{}, err
 		}
 	}
-	updated, run, err := nativeReloadRecipe(request, resumed, old, options.EngineSyncRunner, stderr)
+	updated, run, err := nativeReloadRecipe(ctx, values, request, resumed, old, options.EngineSyncRunner, stderr)
 	if err != nil {
 		return Result{}, err
 	}
@@ -325,17 +327,14 @@ func lockNativeReload(ctx context.Context, request Request, options Options) (*o
 }
 
 func nativeReloadRecipe(
+	ctx context.Context,
+	values paths.Values,
 	request Request,
 	seat fleetdb.Seat,
 	old fleetdb.SeatRun,
 	engineSync deps.Runner,
 	stderr io.Writer,
 ) (Request, fleetdb.SeatRun, error) {
-	for _, word := range append(append([]string{old.Binary, old.CWD}, old.Args...), old.Env...) {
-		if strings.ContainsRune(word, '\x00') {
-			return request, fleetdb.SeatRun{}, errors.New("native reload current recipe contains NUL")
-		}
-	}
 	if request.Engine != pfmengine.Claude && request.Engine != pfmengine.Codex {
 		return request, fleetdb.SeatRun{}, fmt.Errorf(
 			"engine %q does not support native in-place reload without a canonical structured recipe",
@@ -371,37 +370,32 @@ func nativeReloadRecipe(
 	if err != nil {
 		return request, fleetdb.SeatRun{}, err
 	}
-	run, err := nativeReloadRun(request, seat.SeatID)
-	if err != nil {
-		return request, run, fmt.Errorf("render native reload recipe: %w", err)
-	}
-	run.Binary, err = nativeReloadBinary(request, old, run.Binary)
-	if err != nil {
-		return request, run, err
-	}
-	if !filepath.IsAbs(run.Binary) || !filepath.IsAbs(run.CWD) {
-		return request, run, errors.New("native reload recipe binary and cwd must be absolute")
-	}
-	for _, word := range append(append([]string{run.Binary, run.CWD}, run.Args...), run.Env...) {
-		if strings.ContainsRune(word, '\x00') {
-			return request, run, errors.New("native reload recipe contains NUL")
-		}
-	}
-	return request, run, nil
+	runtime := pfmconfig.Runtime{Paths: values, Config: request.Machine}
+	return renderSeatRun(ctx, runtime, request, seat, old, stderr)
 }
 
-// nativeReloadBinary turns a recipe's bare engine name into an executable,
+// nativeReloadBinary turns a recipe's command word into an executable,
 // never the managed launcher, which would recurse into pfm. Claude takes the
 // build the launcher picks now, so a reload moves the chat onto the newest
-// installed Claude Code; Codex keeps the seat's executable.
+// installed Claude Code; Codex and OpenCode, their config naming no
+// executable, keep the seat's.
 func nativeReloadBinary(request Request, old fleetdb.SeatRun, binary string) (string, error) {
-	if binary != pfmengine.MustLookup(request.Engine).Binary {
+	if filepath.IsAbs(binary) {
 		return binary, nil
 	}
 	if request.Engine != pfmengine.Claude {
-		return old.Binary, nil
+		if binary == pfmengine.MustLookup(request.Engine).Binary {
+			return old.Binary, nil
+		}
+		return binary, nil
 	}
-	resolved, err := gather.ResolveClaudeBinary(request.Home, binary, paths.OSEnv{}.Get("PATH"))
+	// A timer or a bare server has a shorter PATH than the shell that opened the
+	// chat: the directory the chat last ran claude from is searched last.
+	search := paths.OSEnv{}.Get("PATH")
+	if filepath.IsAbs(old.Binary) {
+		search += string(filepath.ListSeparator) + filepath.Dir(old.Binary)
+	}
+	resolved, err := gather.ResolveClaudeBinary(request.Home, binary, search)
 	if err != nil {
 		return "", fmt.Errorf("resolve native reload Claude binary: %w", err)
 	}
@@ -421,22 +415,10 @@ func nativeReloadDefaults(request Request, old fleetdb.SeatRun, stderr io.Writer
 		request.Account = account
 	}
 	if !request.CacheGiven && request.Engine == pfmengine.Claude {
-		key := ""
-		for _, knob := range claudelaunch.Knobs {
-			if knob.Name == "cache1h" && knob.Wire == claudelaunch.WireEnv {
-				key = knob.Target
-				break
-			}
-		}
-		if key == "" {
-			return request, errors.New("native reload cache registry metadata is unavailable")
-		}
-		switch recorded := nativeReloadEnv(old.Env, key); recorded {
-		case "1h":
-			request.Cache1H = true
-		case "5m":
-			request.Cache1H = false
-		default:
+		recorded, word, valid := recipeCache(old.Env)
+		if valid {
+			request.Cache1H = recorded
+		} else {
 			kept := "5m"
 			if request.Cache1H {
 				kept = "1h"
@@ -444,13 +426,30 @@ func nativeReloadDefaults(request Request, old fleetdb.SeatRun, stderr io.Writer
 			fmt.Fprintf(
 				stderr,
 				"pfm chat reload: the pane's recipe holds no valid cache (%s=%q) — reloading with %s; pass --cache to choose\n",
-				key,
-				recorded,
+				cacheEnvName(),
+				word,
 				kept,
 			)
 		}
 	}
 	return request, nil
+}
+
+// cacheEnvName is the variable a Claude recipe carries its cache choice in.
+func cacheEnvName() string {
+	for _, knob := range claudelaunch.Knobs {
+		if knob.Name == "cache1h" && knob.Wire == claudelaunch.WireEnv {
+			return knob.Target
+		}
+	}
+	return ""
+}
+
+// recipeCache is the cache choice a Claude recipe's environment records, and
+// the recorded word; valid is false when that word is neither choice.
+func recipeCache(env []string) (cache1H bool, word string, valid bool) {
+	word = nativeReloadEnv(env, cacheEnvName())
+	return word == "1h", word, word == "1h" || word == "5m"
 }
 
 func nativeReloadEnv(env []string, key string) string {
@@ -462,7 +461,7 @@ func nativeReloadEnv(env []string, key string) string {
 	return ""
 }
 
-func nativeReloadRun(request Request, name string) (fleetdb.SeatRun, error) {
+func nativeReloadRun(request Request, name string, stderr io.Writer) (fleetdb.SeatRun, error) {
 	if request.Engine == pfmengine.Claude {
 		spawn, err := claudeSpawn(request)
 		if err != nil {
@@ -470,7 +469,7 @@ func nativeReloadRun(request Request, name string) (fleetdb.SeatRun, error) {
 		}
 		return spawn.SeatRun(request.CWD)
 	}
-	plan, err := action.PlanCodex(action.HeadlessRequest{
+	plan, err := action.PlanSeat(action.HeadlessRequest{
 		Engine: request.Engine, Name: name, CWD: request.CWD, Home: request.Home,
 		PrimaryAccount: request.Account, Config: request.Machine, Model: request.Model, Effort: request.Effort,
 		PromptChannel: request.PromptChannel, ResumeSessionID: request.SessionID, Envs: request.Envs,
@@ -481,6 +480,7 @@ func nativeReloadRun(request Request, name string) (fleetdb.SeatRun, error) {
 	if plan.SeatRun == nil {
 		return fleetdb.SeatRun{}, errors.New("canonical planner returned no native recipe")
 	}
+	plan.Report(stderr, "pfm chat open")
 	return *plan.SeatRun, nil
 }
 

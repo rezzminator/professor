@@ -16,21 +16,17 @@ import (
 // for. The one matcher of native reload's default account and the open door's
 // account-change offer.
 func RecipeAccount(machine pfmconfig.Config, engine pfmengine.ID, env []string) (int, bool) {
-	var directory string
+	directory := recipeDirectory(engine, env)
 	homes := make(map[int]string)
 	switch engine {
 	case pfmengine.Claude:
-		directory = claudelaunch.ConfigDirFromEnv(env)
 		for _, account := range machine.Accounts {
 			homes[account.ID] = account.ConfigDir
 		}
 	case pfmengine.Codex:
-		directory = nativeReloadEnv(env, "CODEX_HOME")
 		for _, account := range machine.CodexAccounts {
 			homes[account.ID] = account.Home
 		}
-	default:
-		return 0, false
 	}
 	if !filepath.IsAbs(directory) {
 		return 0, false
@@ -46,4 +42,16 @@ func RecipeAccount(machine pfmconfig.Config, engine pfmengine.ID, env []string) 
 		return 0, false
 	}
 	return account, true
+}
+
+// recipeDirectory is the account directory a recipe environment names, "" for
+// none or an engine without a roster.
+func recipeDirectory(engine pfmengine.ID, env []string) string {
+	switch engine {
+	case pfmengine.Claude:
+		return claudelaunch.ConfigDirFromEnv(env)
+	case pfmengine.Codex:
+		return nativeReloadEnv(env, "CODEX_HOME")
+	}
+	return ""
 }

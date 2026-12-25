@@ -459,7 +459,7 @@ func TestRunHerdrCodex(t *testing.T) {
 				before := f.request
 				before.Account = 1
 				var err error
-				f.old, err = nativeReloadRun(before, f.seat.SeatID)
+				f.old, err = nativeReloadRun(before, f.seat.SeatID, io.Discard)
 				if err != nil {
 					t.Fatal(err)
 				}

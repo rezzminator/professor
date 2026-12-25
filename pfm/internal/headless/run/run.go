@@ -1,6 +1,7 @@
 // Package run owns the one-shot process boundary of every headless engine: a
 // caller takes the normalized contract or the native client's own output, and
 // process lifetime and account identity always cross this package.
+// run_env.go: the environment a run hands its engine, inherited and under --env.
 // opencode_marker.go: the assistant marker the OpenCode plugin writes, and its read.
 package run
 
@@ -23,7 +24,6 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -505,8 +505,8 @@ func Run(parent context.Context, request Request) (result Result, runErr error) 
 	if request.Env != nil {
 		environment = append([]string(nil), request.Env...)
 	}
-	if request.Engine == pfmengine.Claude && request.Env == nil {
-		environment = paths.ApplyEnv(environment, request.Config.ForeignAccountEnv(request.Account), nil)
+	if request.Env == nil {
+		environment = inherited(environment, request.Config, request.Engine, request.Account)
 	}
 	setEnvironment(environment, request.Engine, request.ConfigDir, request.Env != nil, &environment)
 	var openCode openCodeRun
@@ -695,63 +695,6 @@ func arguments(request Request) ([]string, error) {
 		return claudelaunch.HeadlessSettingsArgs(args, request.Args, overlay, request.Settings)
 	}
 	return args, nil
-}
-
-func setEnvironment(
-	environment []string,
-	id pfmengine.ID,
-	configDir string,
-	explicit bool,
-	target *[]string,
-) {
-	dropped := map[string]struct{}{"TMUX": {}, "TMUX_PANE": {}}
-	names := append(herdr.Env(), claudelaunch.Hygiene()...) // only the interactive chat reports to its pane
-	if explicit {
-		names = append(herdr.Env(), claudelaunch.IdentityHygiene()...)
-	}
-	for _, name := range names {
-		// Preserve the non-Claude doors' existing environment contract.
-		if id != pfmengine.Claude && name == "CLAUDE_PROJECT_DIR" {
-			continue
-		}
-		dropped[name] = struct{}{}
-	}
-	if !explicit {
-		for _, name := range []string{"OPENAI_API_KEY", "OPENAI_BASE_URL"} {
-			dropped[name] = struct{}{}
-		}
-		if id == pfmengine.Claude {
-			for _, knob := range claudelaunch.Knobs {
-				if knob.Wire != claudelaunch.WireSettings {
-					continue
-				}
-				for _, target := range strings.Split(knob.Target, "|") {
-					if name, ok := strings.CutPrefix(target, "env."); ok {
-						dropped[name] = struct{}{}
-					}
-				}
-			}
-		}
-	}
-	name := pfmengine.MustLookup(id).HomeEnv
-	if name != "" {
-		dropped[name] = struct{}{}
-	}
-	filtered := make([]string, 0, len(environment)+1)
-	for _, value := range environment {
-		key, _, _ := strings.Cut(value, "=")
-		if _, remove := dropped[key]; remove {
-			continue
-		}
-		filtered = append(filtered, value)
-	}
-	if id == pfmengine.Claude {
-		filtered = withLaunchShell(filtered)
-	}
-	if configDir != "" && name != "" {
-		filtered = append(filtered, name+"="+configDir)
-	}
-	*target = filtered
 }
 
 func writerFor(stream, capture io.Writer) io.Writer {

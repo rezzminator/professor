@@ -1,71 +1,18 @@
 package claudelaunch
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 const themeSyncOwnsIt = "theme sync owns it"
-
-// RefreshThemePin reapplies sync ownership to a saved Render recipe: the
-// theme pin is dropped, or set to the Herdr session's own theme. Render
-// appends its own --settings last; preceding caller settings stay untouched.
-// A settings filename is caller-owned and is never edited.
-func RefreshThemePin(args []string) ([]string, error) {
-	theme, note := themeForLaunch("")
-	if note != themeSyncOwnsIt && theme == "" {
-		return args, nil
-	}
-	for index := len(args) - 1; index >= 0; index-- {
-		flag, payload, inline := splitValueFlag(args[index])
-		if flag != flagSettings {
-			continue
-		}
-		if !inline {
-			if index+1 >= len(args) {
-				return nil, fmt.Errorf("refresh theme pin: %s requires a value", flagSettings)
-			}
-			payload = args[index+1]
-		}
-		if !strings.HasPrefix(strings.TrimSpace(payload), "{") {
-			return args, nil
-		}
-		var settings map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(payload), &settings); err != nil {
-			return nil, fmt.Errorf("refresh theme pin: parse settings: %w", err)
-		}
-		current, pinned := settings[knobTheme]
-		switch want, _ := json.Marshal(theme); {
-		case theme == "" && !pinned, theme != "" && bytes.Equal(current, want):
-			return args, nil
-		case theme == "":
-			delete(settings, knobTheme)
-		default:
-			settings[knobTheme] = want
-		}
-		encoded, err := json.Marshal(settings)
-		if err != nil {
-			return nil, fmt.Errorf("refresh theme pin: encode settings: %w", err)
-		}
-		refreshed := append([]string(nil), args...)
-		if inline {
-			refreshed[index] = flagSettings + "=" + string(encoded)
-		} else {
-			refreshed[index+1] = string(encoded)
-		}
-		return refreshed, nil
-	}
-	return args, nil
-}
 
 // themeForLaunch leaves the account settings.json in charge while theme sync
 // is enabled, except in a named Herdr session (HERDR_SESSION, the launching

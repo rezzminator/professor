@@ -13,6 +13,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
 func opencodeMachine(binary, home string) pfmconfig.Config {
@@ -175,9 +176,7 @@ func equalStrings(left, right []string) bool {
 }
 
 func TestOpenCodeReadinessOfflineRecordsWarn(t *testing.T) {
-	server := httptest.NewServer(http.NotFoundHandler())
-	address := server.URL
-	server.Close()
+	address := "http://" + testjail.DeadAddr
 	for _, tc := range []struct {
 		name string
 		call func(context.Context) (bool, error)

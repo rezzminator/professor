@@ -131,11 +131,11 @@ func nativeChatSeat(t *testing.T, socket, state string) (config.Runtime, *fleetd
 	}
 	if err := db.WriteSeatRun(
 		seat.SeatID,
-		fleetdb.SeatRun{Binary: "/fixture/claude", Args: []string{"--resume", seat.SessionID}, CWD: values.Home},
+		staleClaudeRun(values.Home, "--resume", seat.SessionID),
 	); err != nil {
 		t.Fatal(err)
 	}
-	return config.Runtime{Paths: values}, db, seat
+	return config.Runtime{Paths: values, Config: currentMachine(t, values.Home)}, db, seat
 }
 
 // nativeChatHost seeds the actual ProcFS producer shape, not an engine-name hint.

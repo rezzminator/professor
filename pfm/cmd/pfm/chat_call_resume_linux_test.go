@@ -21,20 +21,25 @@ func withoutDirectoryOverride(t *testing.T, fn func()) {
 		if err := syscall.Setfsuid(65534); err != nil {
 			t.Fatalf("drop the filesystem uid: %v", err)
 		}
+		keepDumpable(t)
 		defer func() {
 			if err := syscall.Setfsuid(0); err != nil {
 				t.Errorf("restore the filesystem uid: %v", err)
 			}
-			// Changing the filesystem uid made the process non-dumpable, which hides its
-			// memory from the unit proof's strace for the rest of the run (every later
-			// path and socket address reads as a bare pointer): restore it.
-			const prSetDumpable = 4
-			if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, prSetDumpable, 1, 0); errno != 0 {
-				t.Errorf("restore the dumpable flag: %v", errno)
-			}
+			keepDumpable(t)
 		}()
 	}
 	fn()
+}
+
+// keepDumpable undoes what each change of the filesystem uid does to the whole process: a non-dumpable one
+// hides its memory from the unit proof, which then cannot read the paths its calls name and ends in ERROR.
+func keepDumpable(t *testing.T) {
+	t.Helper()
+	const prSetDumpable = 4
+	if _, _, errno := syscall.RawSyscall(syscall.SYS_PRCTL, prSetDumpable, 1, 0); errno != 0 {
+		t.Errorf("restore the dumpable flag: %v", errno)
+	}
 }
 
 // A session id prefix resolves only when no project directory went unread:

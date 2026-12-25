@@ -1,5 +1,3 @@
-//go:build !jail && !e2e && !journey
-
 package testjail
 
 import (
@@ -29,7 +27,7 @@ func realWaitStart(f func()) { go f() }
 func TestRealWaitTripwireNamesTheTestAndTheSiteOfEachRealWait(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(realWaitEnv, dir)
-	wire := armRealWait()
+	wire := armRealWait(true)
 	if wire == nil {
 		t.Fatalf("armRealWait with %s=%s = nil, want the tripwire armed", realWaitEnv, dir)
 	}
@@ -74,8 +72,8 @@ func TestRealWaitTripwireNamesTheTestAndTheSiteOfEachRealWait(t *testing.T) {
 	const test = "internal/testjail TestRealWaitTripwireNamesTheTestAndTheSiteOfEachRealWait "
 	const file = "internal/testjail/realwait_test.go:"
 	want := []string{
-		test + file + "50", test + file + "51", test + file + "52", test + file + "53", test + file + "54",
-		test + file + "59", test + file + "65",
+		test + file + "48", test + file + "49", test + file + "50", test + file + "51", test + file + "52",
+		test + file + "57", test + file + "63",
 	}
 	wire.mu.Lock()
 	got := append([]string(nil), wire.ordered...)
@@ -136,7 +134,7 @@ func TestRealWaitVerdictPassesACleanRunAndKeepsAFailedOne(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			quiet := armRealWait()
+			quiet := armRealWait(true)
 			if quiet == nil {
 				t.Fatalf("armRealWait with %s %s = nil, want the tripwire armed", realWaitEnv, state)
 			}

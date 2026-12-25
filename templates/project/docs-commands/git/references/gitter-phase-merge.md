@@ -17,7 +17,7 @@ If another pipeline is actively merging, wait and retry.
 ## 1. Validate preconditions
 
 - The REPORT_PATH the brief names must exist ON DISK with every `F{n}` finding above its `# RULED OUT` `status: resolved` or `status: waived — {why}` — file absent (the merge-gating review never ran) or any `open` finding → refuse and name which. The dispatch brief's own verdict text never substitutes for the file — a merge validated against an in-brief claim is ungated.
-- Confirm worktree exists: `./.claude/scripts/worktree.sh list $PIPELINE`
+- Confirm worktree exists: `~/.claude/scripts/worktree.sh list $PIPELINE`
 
 ## 2. Commit all worktree changes
 
@@ -59,7 +59,7 @@ bash .claude/scripts/checkpoint.sh archive "$WORKTREE" "$RESIDUE/audit-trail.jso
 Apply `gitter.md` § Worktree close's KEEP-lock rule first. Otherwise remove the clean worktree and merged branch:
 
 ```bash
-./.claude/scripts/worktree.sh remove "$PIPELINE" --delete-branch
+~/.claude/scripts/worktree.sh remove "$PIPELINE" --delete-branch
 git worktree list --porcelain  # source registration must be absent
 git branch --list "pipeline/$PIPELINE"  # must print nothing
 ```

@@ -188,8 +188,8 @@ stop_sampler "$pid" INT
 lines last "$T/st/int.tsv"
 eq "stop: INT is a stop too: exit 0, one final row" "yes 0 3" "$GONE $RC $last"
 
-# Bash loses a trapped signal that lands while it reads files, about one in 400 at this pace: a sampler that
-# trapped its stop in the process that samples loses one of these with odds of three in four.
+# Bash loses a trapped signal now and then, about one in 400 at this pace: a sampler that trapped its stop
+# loses one of these with odds of three in four.
 stops() { # stops <worker>: 100 samplers, each stopped once at a random moment; the lost ones
   local i pid lost=0
   for ((i = 0; i < 100; i++)); do
@@ -372,15 +372,15 @@ bash "$SUT" run --out "$T/u.tsv" 2> "$T/u.stderr"; rc=$?
 eq "no time base: /proc/uptime unreadable at start is exit 2 naming it" "2 yes" "$rc $([[ $(< "$T/u.stderr") == *"$T/proc/uptime"* ]] && echo yes || echo no)"
 
 # --- no process per sample --------------------------------------------------------
-# PATH holds getconf and rm only (the sampler's two start-up commands): any other
+# PATH holds bash, getconf, python3 and rm only (the sampler's start-up commands): any other
 # command a sample starts is "command not found" on stderr and a missing column.
 fixtures
 mkdir -p "$T/bin"
-for tool in getconf rm; do ln -sf "$(command -v "$tool")" "$T/bin/$tool"; done
+for tool in bash getconf python3 rm; do ln -sf "$(command -v "$tool")" "$T/bin/$tool"; done
 PATH=$T/bin "$BASH" "$SUT" run --out "$T/np.tsv" 2> "$T/np.stderr" &
 pid=$!
 wait_lines "$T/np.tsv" 6
 stop_sampler "$pid" TERM
-eq "no process per sample: with PATH holding only getconf and rm, exit 0, stderr empty, no column NA" "0 [] 0" "$RC [$(cat "$T/np.stderr")] $(grep -c 'NA' "$T/np.tsv")"
+eq "no process per sample: with PATH holding only its start-up commands, exit 0, stderr empty, no column NA" "0 [] 0" "$RC [$(cat "$T/np.stderr")] $(grep -c 'NA' "$T/np.tsv")"
 
 shtest_end

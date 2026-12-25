@@ -54,7 +54,7 @@ if ! . "$(dirname -- "${BASH_SOURCE[0]}")/mkdir-lock.sh"; then
   exit 1
 fi
 
-. "${BASH_SOURCE[0]%/*}/shared.sh" || exit 1
+. "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}./shared.sh" || exit 1
 fence_config_values || exit 1
 
 TAB=$'\t'

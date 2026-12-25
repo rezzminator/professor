@@ -4,6 +4,8 @@
 // owner_exit.go: the pane mutex, the exit mark and the yield to an owner's /exit.
 // after_reboot.go: once the reborn chat is up, Herdr's claim on its session, its native --then turn and the "(before
 // --new)" label; the --then message stored before /exit, which the reborn chat's first prompt claims when not typed.
+// seat_recipe.go: a native seat's recipe rendered from the current config, for a reload and every restore, and the
+// one list of what it keeps of the saved one. seat_tier.go: the model and effort the person switched to in the chat.
 // ready.go: the native chat's idle-and-empty-composer wait, before /exit and before --then.
 // space.go: a native --new reboot's new session keeps the space of the chat it leaves behind.
 package reload
@@ -122,6 +124,7 @@ type Request struct {
 	Home    string
 	Machine pfmconfig.Config
 	fresh   bool
+	seatChoices
 	// cwdNotice says why CWD fell back to the fleet home; the handoff prints it.
 	cwdNotice string
 }
@@ -544,7 +547,7 @@ func codexRun(request Request) (string, error) {
 		return "", fmt.Errorf("resolve codex respawn effort: %w", err)
 	}
 	parts := []string{"env"}
-	for _, name := range claudelaunch.Hygiene() {
+	for _, name := range claudelaunch.HygieneFor(request.Machine, 0) {
 		parts = append(parts, "-u", name)
 	}
 	for _, assignment := range claudelaunch.WithEnvs(request.Envs, codexOwnEnv(request)) {

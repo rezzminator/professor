@@ -252,6 +252,9 @@ internal/testjail/pty_jail_test.go 2
 internal/testjail/recorder_jail_test.go 5
 internal/testjail/testjail_jail_test.go 9
 internal/testjail/tmuxserver_jail_test.go 1
+internal/testjail/unitproof/process_linux_jail_test.go 2
+internal/testjail/unitproof/tracer_linux_jail_test.go 1
+internal/testjail/unitproof/wrapper_jail_test.go 1
 internal/testjail/xdg_jail_test.go 1
 internal/testwait/hold_jail_test.go 1
 internal/themesync/herdr_client_jail_test.go 1

@@ -256,7 +256,7 @@ func TestAccountEntryReal(t *testing.T) {
 	fixes := map[string]string{}
 	for _, name := range strings.Fields(
 		"projects file-history tasks session-env paste-cache shell-snapshots plans uploads downloads teams " +
-			"agents commands skills rules themes",
+			"agents commands skills rules scripts themes",
 	) {
 		fixes[name] = "mkdir -p {store}/{entry} && { cp -an {path}/. {store}/{entry}/ || :; } && " +
 			"! diff -rq {path} {store}/{entry} 2>&1 | grep -v '^Only in {store}/{entry}' && " +
@@ -483,7 +483,29 @@ func TestUnclassifiedExcludesKnownAndBackupNames(t *testing.T) {
 	for _, name := range []string{"ide", ".cc-new-children", ".cc-pane-children", "settings.local.json", "settings.json", ".claude.json", "settings.bak-fixture", "settings.before-fixture", "settings.pre-professor-fixture", "debug", "daemon.lock", "daemon.status.json", ".claude.json.lock", "tmp", ".oauth_refresh.lock", ".oauth_refresh.lock.owner", "workflows"} {
 		writeFile(t, filepath.Join(env.Store, name), "{}")
 	}
+	dirs := []string{env.Store, env.Accounts[0].ConfigDir}
+	for _, dir := range dirs {
+		for _, name := range []string{
+			"policy-limits.json", "policy-limits.signature.json", "policy-limits.stamp.json",
+			"remote-settings.json", "remote-settings.signature.json", "remote-settings.synced-at",
+			"example-mcp.log",
+		} {
+			writeFile(t, filepath.Join(dir, name), "{}")
+		}
+	}
 	assertRows(t, detect(t, "unclassified", env))
+	var unknown []Row
+	for _, dir := range dirs {
+		for _, name := range []string{"-mcp.log", "example-mcp.log.1", "example.log"} {
+			path := filepath.Join(dir, name)
+			writeFile(t, path, "data")
+			unknown = append(unknown, Row{
+				Warn, "unclassified", path, "UNCLASSIFIED — on neither the shared nor the per-account list",
+				"keep it; pfm doctor names it until a pfm release classifies it",
+			})
+		}
+	}
+	assertRows(t, detect(t, "unclassified", env), unknown...)
 	var want []Row
 	for _, name := range []string{"settings.bak-fixture", "settings.before-fixture", "settings.pre-professor-fixture"} {
 		path := filepath.Join(env.Store, name)

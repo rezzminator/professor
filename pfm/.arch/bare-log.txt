@@ -4,4 +4,5 @@ internal/mcpserv/daemon_status.go 1
 internal/statusline/cache_window.go 2
 internal/statusline/context.go 6
 internal/testjail/testjail.go 1
+internal/testjail/unitproof/main.go 1
 internal/theme/theme.go 1

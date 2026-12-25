@@ -10,15 +10,14 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 // ErrAwaitTimeout ends a wait that ran out of patience. It is not a failure of
-// the chat: the message was delivered and the chat may still be working, which
-// is why the partial Turn is returned with it.
+// the chat, which may still be working, so the partial Turn is returned with
+// it; Turn.Delivered says whether the message was seen to arrive.
 var ErrAwaitTimeout = errors.New("the chat did not answer in time")
 
 // ErrTrustDialog ends a wait on a live chat needing the user's folder-trust
@@ -75,8 +74,11 @@ func waitForNextPoll(ctx context.Context, timerClock clock.Clock, duration time.
 
 // AwaitOptions bounds one wait.
 type AwaitOptions struct {
-	// Offset is the transcript frontier recorded before the message was sent.
+	// Offset is the frontier recorded before the message was sent (Frontier):
+	// transcript bytes, or the count of an OpenCode session's messages.
 	Offset int64
+	// OffsetMessages are the ids of the OpenCode messages already there.
+	OffsetMessages []string
 	// Timeout is the whole wait. Zero waits until the chat answers or dies.
 	Timeout time.Duration
 	// Poll is the sampling cadence.
@@ -102,6 +104,13 @@ type AwaitOptions struct {
 	// land". Zero refuses an unknown chat immediately, which is right for a
 	// chat the caller already resolved.
 	Grace time.Duration
+	// OpenCodeRoots are the OpenCode stores an OpenCode chat's session is read
+	// from; without them its answer is never seen.
+	OpenCodeRoots []string
+	// Look reads the live chat's state and screen: while its prompt has not
+	// arrived, to end the wait on a start held by a dialog (ErrStartHeld), and
+	// once at the timeout, whose error then says what it showed. Nil never looks.
+	Look func(context.Context, Chat) (StartLook, error)
 	// Progress receives one condensed line per new entry as it is written.
 	Progress io.Writer
 	// ResolveEvery is how often the chat is looked up again, which is how a
@@ -154,7 +163,13 @@ func Await(
 	newestRole := ""
 	replied := false
 	quietSince := start
-	codexTurn := codexTurnRead{at: -1}
+	record := awaitRecord{
+		openCodeRoots: options.OpenCodeRoots, codex: codexTurnRead{at: -1}, openCodeSeen: map[string]bool{},
+	}
+	for _, id := range options.OffsetMessages {
+		record.openCodeSeen[id] = true
+	}
+	var starting startWatch
 	var chat Chat
 	found := false
 	resolvedAt := time.Time{}
@@ -204,7 +219,7 @@ func Await(
 			}
 			if options.Timeout > 0 && options.Now().Sub(start) >= options.Timeout {
 				turn.State = StateMissing
-				return finish(turn, answers, start, options.Now()), ErrAwaitTimeout
+				return finish(turn, answers, start, options.Now()), timedOut(ctx, options, chat, false)
 			}
 			if err := waitForNextPoll(ctx, options.Clock, options.Poll); err != nil {
 				return finish(turn, answers, start, options.Now()), err
@@ -213,7 +228,7 @@ func Await(
 		}
 		turn.Name = chat.Name
 		turn.Engine = string(chat.Engine)
-		if chat.Path != path {
+		if name := record.name(chat); name != path {
 			// The chat's record moved — a transcript that did not exist when
 			// the message was sent, or a resumed thread writing a new file.
 			// The frontier belonged to the old file, so the new one is read
@@ -223,12 +238,12 @@ func Await(
 			// a symlink spells the one file two ways, and a compressed rollout
 			// Codex decompressed to resume it holds its lines at the same
 			// offsets. Reading it whole again would count the question twice.
-			if path != "" && !sameTranscriptFile(ctx, path, chat.Path) && codexmeta.PlainTwin(path) != chat.Path {
+			if record.moved(ctx, chat, path, name) {
 				offset = 0
 			}
-			path = chat.Path
+			path = name
 		}
-		entries, next, err := transcript.From(ctx, path, string(chat.Engine), offset)
+		entries, next, err := record.read(ctx, chat, path, offset)
 		if err != nil {
 			return finish(turn, answers, start, options.Now()), err
 		}
@@ -254,10 +269,16 @@ func Await(
 				turn.Error = ""
 				replied = false
 			case transcript.RoleAssistant:
+				if chat.Engine == pfmengine.OpenCode && !turn.Delivered {
+					break // a turn still running when asked: it answers something else
+				}
 				answers = append(answers, entry.Text)
 				turn.Error = entry.Error
 				replied = true
 			case transcript.RoleTool:
+				if chat.Engine == pfmengine.OpenCode && !turn.Delivered {
+					break
+				}
 				turn.Tools++
 				replied = true
 			}
@@ -280,11 +301,7 @@ func Await(
 		answered := len(answers) > 0 &&
 			assistantAnswered(newestRole) &&
 			options.Now().Sub(quietSince) >= options.Settle
-		if answered && chat.Engine == pfmengine.Codex {
-			open, _ := codexTurn.open(ctx, path, offset)
-			answered = !open
-		}
-		if answered {
+		if answered && !record.turnOpen(ctx, chat, path, offset) {
 			turn.State = StateIdle
 			return finish(turn, answers, start, options.Now()), nil
 		}
@@ -295,50 +312,24 @@ func Await(
 			turn.State = StateDead
 			return finish(turn, answers, start, options.Now()), ErrChatGone
 		}
-		if options.Timeout > 0 && options.Now().Sub(start) >= options.Timeout {
+		var stopped error
+		if !turn.Delivered {
+			stopped = starting.held(ctx, options, chat, resolvedAt)
+		}
+		if stopped == nil && options.Timeout > 0 && options.Now().Sub(start) >= options.Timeout {
+			stopped = timedOut(ctx, options, chat, turn.Delivered)
+		}
+		if stopped != nil {
 			turn.State = StateWorking
-			return finish(turn, answers, start, options.Now()), ErrAwaitTimeout
+			if errors.Is(stopped, ErrStartHeld) {
+				turn.State = StateBlocked
+			}
+			return finish(turn, answers, start, options.Now()), stopped
 		}
 		if err := waitForNextPoll(ctx, options.Clock, options.Poll); err != nil {
 			return finish(turn, answers, start, options.Now()), err
 		}
 	}
-}
-
-// codexTurnRead holds a Codex rollout's turn record as last read, keyed by the
-// transcript offset it was read at, so a quiet file is scanned once, not once
-// per poll.
-type codexTurnRead struct {
-	at    int64
-	state transcript.CodexTurnState
-}
-
-// open says whether the rollout's newest turn record leaves a turn running —
-// the end-record rule Inspect applies (applyCodexTurnRecord). Codex writes
-// assistant commentary between the tool calls of one turn, so a quiet gap
-// after it is not an answer until a task_complete or a turn_aborted lands. A
-// rollout holding no turn record keeps the newest-entry rule, and so does one
-// whose turn records cannot be read (logged, read false): the answer is
-// already in hand, though no turn record proved it whole.
-func (read *codexTurnRead) open(ctx context.Context, path string, offset int64) (open, readOK bool) {
-	if read.at != offset {
-		meta, err := transcript.ReadMeta(path, string(pfmengine.Codex))
-		if err != nil {
-			obs.Logger(ctx).Warn(
-				"await: Codex turn records could not be read; the newest entry decides",
-				"path", path,
-				obs.FieldErr, err.Error(),
-			)
-			return false, false
-		}
-		read.at, read.state = offset, meta.CodexTurn
-	}
-	return read.state == transcript.CodexTurnOpen, true
-}
-
-// Frontier is the transcript offset to record before speaking.
-func Frontier(chat Chat) (int64, error) {
-	return transcript.Size(chat.Path)
 }
 
 func finish(turn Turn, answers []string, start, now time.Time) Turn {

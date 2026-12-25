@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 // trustDialogCapture is Claude Code's folder-trust dialog; its default row is
@@ -50,8 +52,14 @@ func TestCallRefusesByNameAtTheClaudeFolderTrustDialog(t *testing.T) {
 func TestRescueLaunchPromptPressesNothingAtTheClaudeFolderTrustDialog(t *testing.T) {
 	for _, capture := range trustDialogCaptures(t) {
 		fake := &fakeTmux{capture: capture}
-		outcome, err := RescueLaunchPrompt(
-			context.Background(), fake, "/tmp/jail/cc-trust", "%1", newSteppingClock(), time.Millisecond,
+		outcome, _, err := RescueLaunchPrompt(
+			context.Background(),
+			fake,
+			pfmengine.Claude,
+			"/tmp/jail/cc-trust",
+			"%1",
+			newSteppingClock(),
+			time.Millisecond,
 		)
 		if err != nil || outcome != RescueTrustHeld {
 			t.Fatalf("outcome=%v err=%v, want RescueTrustHeld", outcome, err)
@@ -63,22 +71,65 @@ func TestRescueLaunchPromptPressesNothingAtTheClaudeFolderTrustDialog(t *testing
 }
 
 func TestRescueLaunchPromptDismissesThenSubmitsOnAnOrdinaryPane(t *testing.T) {
-	fake := &fakeTmux{capture: "claude\n❯ the unsent prompt"}
-	outcome, err := RescueLaunchPrompt(
-		context.Background(), fake, "/tmp/jail/cc-rescue", "%1", newSteppingClock(), time.Millisecond,
-	)
-	if err != nil || outcome != RescueKeysPressed {
-		t.Fatalf("outcome=%v err=%v, want RescueKeysPressed", outcome, err)
+	for _, tc := range []struct {
+		engine  pfmengine.ID
+		capture string
+	}{
+		{pfmengine.Claude, "claude\n❯ the unsent prompt"},
+		{pfmengine.Codex, "codex\n› the unsent prompt\n  gpt · ~/work\n"},
+		{pfmengine.OpenCode, "the unsent prompt"},
+	} {
+		fake := &fakeTmux{capture: tc.capture}
+		outcome, _, err := RescueLaunchPrompt(
+			context.Background(), fake, tc.engine, "/tmp/jail/cc-rescue", "%1", newSteppingClock(), time.Millisecond,
+		)
+		if err != nil || outcome != RescueKeysPressed {
+			t.Fatalf("%s: outcome=%v err=%v, want RescueKeysPressed", tc.engine, outcome, err)
+		}
+		if got := strings.Join(fake.keys, ","); got != "Escape,Enter" {
+			t.Fatalf("%s: keys = %q, want Escape,Enter", tc.engine, got)
+		}
 	}
-	if got := strings.Join(fake.keys, ","); got != "Escape,Enter" {
-		t.Fatalf("keys = %q, want Escape,Enter", got)
+}
+
+func TestRescueLaunchPromptPressesNothingOnAHeldStart(t *testing.T) {
+	for _, tc := range []struct {
+		engine pfmengine.ID
+		screen string
+		dialog string
+	}{
+		{pfmengine.Codex, "Hooks need review\n› 1. Review hooks\n  2. Skip\n", "Codex's hooks review"},
+		{pfmengine.Codex, "Trust this folder?\n› 1. Trust\n  2. Back\n", "Codex's folder-trust dialog"},
+		{
+			pfmengine.Codex, "Do you trust the contents of this directory?\n› 1. Yes\n  2. No\n",
+			"Codex's folder-trust dialog",
+		},
+		{pfmengine.Codex, "  Update now\n› 1. Update now\n  2. Skip\n", "Codex's update prompt"},
+		{pfmengine.Codex, codexSignIn + "\n> 1. Sign in\n", "Codex's sign-in screen"},
+		{
+			pfmengine.Codex, "› 1. Red\n  2. Blue\n  enter continue · esc back\n",
+			`an unnamed Codex dialog ("› 1. Red")`,
+		},
+		{pfmengine.OpenCode, "Connect a provider\n" + openCodeMenuRow, "OpenCode's provider sign-in"},
+		{pfmengine.OpenCode, "  Pick\n" + openCodeMenuRow, "an unnamed OpenCode dialog"},
+	} {
+		fake := &fakeTmux{capture: tc.screen}
+		outcome, hold, err := RescueLaunchPrompt(
+			context.Background(), fake, tc.engine, "/tmp/jail/cx-held", "%1", newSteppingClock(), time.Millisecond,
+		)
+		if err != nil || outcome != RescueStartHeld || hold.Dialog != tc.dialog {
+			t.Errorf("%s: outcome=%v hold=%+v err=%v, want RescueStartHeld", tc.dialog, outcome, hold, err)
+		}
+		if len(fake.keys) != 0 || len(fake.literals) != 0 {
+			t.Errorf("%s was sent keys=%q literals=%q", tc.dialog, fake.keys, fake.literals)
+		}
 	}
 }
 
 func TestRescueLaunchPromptPressesNothingOnAPaneItCannotRead(t *testing.T) {
 	fake := &fakeTmux{dead: true}
-	outcome, err := RescueLaunchPrompt(
-		context.Background(), fake, "/tmp/jail/cc-dead", "%1", newSteppingClock(), time.Millisecond,
+	outcome, _, err := RescueLaunchPrompt(
+		context.Background(), fake, pfmengine.Claude, "/tmp/jail/cc-dead", "%1", newSteppingClock(), time.Millisecond,
 	)
 	if err == nil || outcome != RescueNotSent {
 		t.Fatalf("outcome=%v err=%v, want RescueNotSent and the read error", outcome, err)

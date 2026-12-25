@@ -46,20 +46,26 @@ func TestBoundFloorOfABuild(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	const link = "-X github.com/rezzminator/professor/pfm/internal/clock.boundFloorText=1h"
 	for _, build := range []struct {
-		tags string
-		runs []struct{ env, stdout, stderr string }
+		name, tags, ldflags string
+		runs                []struct{ env, stdout, stderr string }
 	}{
-		{"", []struct{ env, stdout, stderr string }{{"1m", "1ms\n", ""}}},
-		{"pfmfloor", []struct{ env, stdout, stderr string }{
-			{"", "30m0s\n", ""},
+		{"released", "", "", []struct{ env, stdout, stderr string }{{"", "1ms\n", ""}, {"1m", "1ms\n", ""}}},
+		{"linked", "", link, []struct{ env, stdout, stderr string }{
+			{"", "1h0m0s\n", ""},
 			{"1m", "1m0s\n", ""},
 			{"5", "", `PFM_TEST_BOUND_FLOOR="5": time: missing unit`},
 		}},
+		{"linked, not a duration", "", link + "x", []struct{ env, stdout, stderr string }{
+			{"", "", `boundFloorText="1hx": time: unknown unit`},
+		}},
+		{"journey", "pfmfloor", "", []struct{ env, stdout, stderr string }{{"", "30m0s\n", ""}, {"1m", "1m0s\n", ""}}},
 	} {
-		binary := filepath.Join(dir, "floor"+build.tags)
+		binary := filepath.Join(dir, strings.ReplaceAll(build.name, " ", "-"))
 		if err := testjail.GoBuild(
-			"../..", binary, "./internal/clock/floorprobe", "-overlay", overlay, "-tags", build.tags,
+			"../..", binary, "./internal/clock/floorprobe",
+			"-overlay", overlay, "-tags", build.tags, "-ldflags", build.ldflags,
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -71,10 +77,10 @@ func TestBoundFloorOfABuild(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got := string(result.Stdout); got != run.stdout {
-				t.Errorf("tags %q, floor %q: stdout = %q, want %q", build.tags, run.env, got, run.stdout)
+				t.Errorf("%s, floor %q: stdout = %q, want %q", build.name, run.env, got, run.stdout)
 			}
 			if got := string(result.Stderr); (run.stderr == "") != (got == "") || !strings.Contains(got, run.stderr) {
-				t.Errorf("tags %q, floor %q: stderr = %q, want %q", build.tags, run.env, got, run.stderr)
+				t.Errorf("%s, floor %q: stderr = %q, want %q", build.name, run.env, got, run.stderr)
 			}
 		}
 	}

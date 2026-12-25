@@ -23,6 +23,7 @@ import (
 
 const (
 	nativeSeatLive  = "live"
+	seatStateFailed = "failed"
 	internalCommand = "internal"
 )
 
@@ -110,12 +111,9 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 	for {
 		// Every engine start (the first, a retry, a reload) runs the installed pfm.
 		refreshSeatHostImage(image, imageErr, syscall.Exec, os.Environ(), stderr)
-		run, runErr := db.ReadSeatRun(seat.SeatID)
+		run, runErr := seatStartRun(ctx, db, seat, runtime, stderr)
 		var argv []string
 		var options deps.StartOptions
-		if runErr == nil {
-			run, runErr = refreshSeatRun(run, seat, runtime, stderr)
-		}
 		if runErr == nil {
 			argv, options, runErr = seatCommand(run, descriptor.Binary, terminal, stdout, stderr)
 		}
@@ -155,7 +153,7 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 					return fmt.Errorf("prove started seat: %w", err)
 				}
 				before := current
-				if current.State == "failed" {
+				if current.State == seatStateFailed {
 					current.LostNote = startedSeatNote(current.LostNote)
 				}
 				current.State = nativeSeatLive

@@ -17,7 +17,7 @@ Every `iso gate` run records what each Go test process, each gate step and the c
 
 ### Per Go package process
 
-`testjail.Run` starts a profiler in every test binary. With `PFM_TEST_ARTIFACT_DIR` set (`checks_pfm_unit` and `checks_pfm_e2e` set it to `$run/profile`, each Go fixture step to `$run/profile/fixture-<kind>` and `checks_pfm_race` to `$run/profile/race`, so a fixture's or the race step's failure pointers name only its own bundles), the process writes there; unset, it writes into the default run of its `go test` ([Plain go test](#plain-go-test)). Each process writes `profile/<label>.<pid>/summary.json`: written at start with `event` `started-no-exit-recorded` and `exit_code` -1, rewritten at exit. A process that execs itself away or is killed keeps the start record.
+`testjail.Run` starts a profiler in every test binary. With `PFM_TEST_ARTIFACT_DIR` set (`checks_pfm_unit` and `checks_pfm_e2e` set it to `$run/profile`, the unit proof to `$run/unit-proof/profile`, linked as `$run/profile/unit-proof`, each Go fixture step to `$run/profile/fixture-<kind>` and `checks_pfm_race` to `$run/profile/race`, so a fixture's or the race step's failure pointers name only its own bundles), the process writes there; unset, it writes into the default run of its `go test` ([Plain go test](#plain-go-test)). Each process writes `profile/<label>.<pid>/summary.json`: written at start with `event` `started-no-exit-recorded` and `exit_code` -1, rewritten at exit. A process that execs itself away or is killed keeps the start record.
 
 | Key | Meaning |
 | --- | --- |
@@ -72,7 +72,7 @@ With the default `STEPPROF_TRACE=err`, every bash the step starts writes one ERR
 | `cg_psi_*_s`, `vm_psi_*_s` | cgroup and VM pressure `total=` in seconds (cpu some, io some/full, memory some/full) |
 | `spin_us`, `load1` | wall µs of a fixed `SAMPLER_SPIN_ITERS` bash loop; `/proc/loadavg` field 1 |
 
-On a stop signal (`TERM` or `INT`) the sampler writes one final row and exits 0, whenever the signal lands: each loop is row, wait, parent check, then the stop check that writes the final row. Counters are cumulative; take differences over a window. An unreadable source is `NA` in every row of its column, never `0`, and its reason is written once to `resources.err`. The unit and e2e runners also sample VM busy and own CPU into `unit.load` and `e2e.load` for the timing checks' load correction.
+On a stop signal (`TERM` or `INT`) the sampler writes one final row and exits 0, whenever the signal lands: each loop is row, wait, parent check, then the stop check that writes the final row. Counters are cumulative; take differences over a window. An unreadable source is `NA` in every row of its column, never `0`, and its reason is written once to `resources.err`. The unit, unit-proof and e2e steps also sample VM busy and own CPU into `unit.load`, `unit-proof/tests.load` and `e2e.load` for the timing checks' load correction.
 
 ### `gate.meta`
 
@@ -102,7 +102,7 @@ The step's `steps/<name>.xtrace` (see [Per step](#per-step)). For a red shell st
 
 ## Where
 
-`$run` is `/pfm-timing/run.XXXXXX` in the fence and `/tmp/{project}/fence/shared/<worktree>/timing/run.XXXXXX` on the host. Besides `steps/<name>.log`, `steps/<name>.failures`, `unit.json`, `unit.tsv`, `unit.load`, `unit-shards/`, `e2e.json` and `e2e.tsv`:
+`$run` is `/pfm-timing/run.XXXXXX` in the fence and `/tmp/{project}/fence/shared/<worktree>/timing/run.XXXXXX` on the host. Besides `steps/<name>.log`, `steps/<name>.failures`, `e2e.json` and `e2e.tsv`:
 
 | Path under `$run` | Writer | Content |
 | --- | --- | --- |
@@ -112,6 +112,10 @@ The step's `steps/<name>.xtrace` (see [Per step](#per-step)). For a red shell st
 | `steps/<name>.xtrace` | `stepprof_run` | ERR records (`err`) or full xtrace (`x`); removed when empty |
 | `steps/<name>.hang/tree.txt` | `stepprof_run` | process tree, only when the bound ended the step |
 | `resources.tsv`, `resources.err` | `infra/fence/sampler.sh` | [Gate-wide resources](#gate-wide-resources) |
+| `unit.json`, `unit.load`, `unit-shards/` | `checks_pfm_unit` | the jail tests alone: event stream, load record, each process's raw stream |
+| `unit-proof/tests.json`, `unit-proof/tests.load`, `unit-proof.log` | `checks_pfm_unit_proof` | every other unit test: event stream, load record, the proof's output |
+| `unit-proof/reach.tsv`, `unit-proof/causes.tsv`, `unit-proof/reads/` | `pfm/internal/testjail/unitproof` | reach rows, failing and skipping tests by cause, the checkout paths each binary asked for |
+| `unit.tsv`, `unit-jail.tsv`, `unit-proof.tsv` | `checks_pfm_unit_timing` | `unit.tsv`: the joint timing verdict, written once the other step ended green; otherwise each step's own ([timing.md](timing.md#checks-and-measurement)) |
 | `e2e.load` | `pfm/scripts/test-shard.sh sample` | same header and rows as `unit.load` |
 | `profile/<label>.<pid>/summary.json` | `internal/testjail` | [Per Go package process](#per-go-package-process) |
 | `profile/<label>.<pid>/<reason>/` | `internal/testjail` | [Go bundles](#go-bundles) |
@@ -123,10 +127,10 @@ The step's `steps/<name>.xtrace` (see [Per step](#per-step)). For a red shell st
 
 ## Reading a red gate
 
-1. **The step table.** Each non-PASS row carries its pointers: the step log (a failing `pfm.unit-proof` step's log holds the first 40 reach rows and every `--- FAIL {package} {test}` block of the proof's log, so it names its tests there), `steps/<name>.hang/tree.txt` for `TIMEOUT`, and `steps/<name>.xtrace` when it holds ERR records. The fence prints `/pfm-timing/…`; read the same path under `/tmp/{project}/fence/shared/<worktree>/timing/` on the host.
+1. **The step table.** Each non-PASS row carries its pointers: the step log (a failing `pfm.unit-proof` step's log holds the first 40 reach rows and one `FAIL  {package} {test}` line per failing test, so it names its tests there), `steps/<name>.hang/tree.txt` for `TIMEOUT`, and `steps/<name>.xtrace` when it holds ERR records. The fence prints `/pfm-timing/…`; read the same path under `/tmp/{project}/fence/shared/<worktree>/timing/` on the host.
 2. **`PROFILE` lines under a red Go step's report.** `profile-report.sh failures` prints, per failing package, `PROFILE <import path>: <dir>/<reason>/DIAGNOSIS.txt` per bundle, `no bundle — <dir>/summary.json (event <e>, exit <c>)`, or `NOT RECORDED — no <label>.* under <profile-dir>`.
 3. **The `PROFILE` block after the table.** `PROFILE gate` gives the run's verdict, wall, CPU, I/O, memory peak, swap and attribution; one `PROFILE step` line per non-PASS step, then the five slowest PASS steps, each with its attribution and its `· xtrace`, `· hang` or `· profiles` pointer (`MISSING` when the artifact is not there); `PROFILE index` names `profile/INDEX.txt`.
-4. **`profile/INDEX.txt`.** Three sections: `## Go test processes` (each process directory with event, exit, wall and run delay), `## Steps` (verdict, how it ended, rc, wall, CPU, and the first ERR record), `## Resources` (the sample count, or why there is none). `profile.tsv` holds the same per-step numbers, plus a `GATE` row: `step verdict wall_s cpu_s io_mb psi_cpu_s psi_io_s psi_mem_s attribution evidence`.
+4. **`profile/INDEX.txt`.** Three sections: `## Go test processes` (each process directory with event, exit, wall and run delay), `## Steps` (verdict, how it ended, rc, wall, CPU, and the first ERR record), `## Resources` (the sample count, or why there is none). `profile.tsv` holds the same per-step numbers, plus a `GATE` row: `step verdict wall_s cpu_s io_mb psi_cpu_s psi_io_s psi_mem_s attribution evidence`. `io_mb` is what the whole shared container read and wrote while the step ran, its neighbours and other runs included, never the step's own.
 5. **`DIAGNOSIS.txt`.** Start at "Tests running at capture": the test, its goroutine state and the line it sits on. "Other goroutines of this module" shows what it waits for.
 6. **`go tool trace trace.out`** opens the last 10 s of scheduling, syscalls and allocation of the red process. `go tool trace -d=parsed trace.out` prints the events as text, enough to count which goroutines allocated inside a test's window.
 7. **`go tool pprof heap.pprof`** for live heap at capture: `top`, `list <func>`.
@@ -184,7 +188,7 @@ Exit 0 done; 1 a named failure (`LEDGER-NOT-WRITTEN`, `NO LEDGER`, an unreadable
 | `PFM_GATE_FIXTURES` | `1` registers the fixture steps |
 | `PFM_GATE_HISTORY_DIR` | ledger root override |
 
-`dev.sh iso` forwards `STEPS_JOBS STEPS_HEAVY_JOBS STEPS_BOUND_S STEPPROF_TRACE STEPPROF_GRACE_TICKS PFM_TEST_PROFILE PFM_GATE_FIXTURES` into the fence when set, beside `TESTFLAGS`.
+`dev.sh iso` forwards `STEPS_JOBS STEPS_HEAVY_JOBS STEPS_BOUND_S STEPPROF_TRACE STEPPROF_GRACE_TICKS PFM_TEST_PROFILE PFM_GATE_FIXTURES PFM_GATE_ONLY PFM_GATE_SKIP` into the fence when set, beside `TESTFLAGS`.
 
 Hazards:
 

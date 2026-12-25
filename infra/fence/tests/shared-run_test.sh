@@ -38,7 +38,7 @@ TREE="$T/tree"
 # A fixed cgroup fixture makes admission independent of other runs in the shared container.
 export PFM_FENCE_CGROUP_ROOT=/mnt/cgroup
 mkdir -p "$PFM_FENCE_CGROUP_ROOT"
-printf '%s\n' 5368709120 > "$PFM_FENCE_CGROUP_ROOT/memory.max"
+printf '%s\n' 6442450944 > "$PFM_FENCE_CGROUP_ROOT/memory.max"
 printf '%s\n' 1073741824 > "$PFM_FENCE_CGROUP_ROOT/memory.current"
 
 # A run's command waits through the wait door, copied into its tree (/worktree/shtest-wait.sh); runs
@@ -94,7 +94,7 @@ else bad "RAM admission when room exists" "rc=$rc" "$out"; fi
 
 # --- capped, non-swappable scratch and explicit disk semantics ---------------------------------------------
 out="$(srun r-memory shared '
-for spec in /root:268435456:700 /tmp:1610612736:1777 /var/tmp:16777216:1777 /dev/shm:67108864:1777 /mnt/state:1048576:700 /mnt/host:1048576:700; do
+for spec in /root:268435456:700 /tmp:3221225472:1777 /var/tmp:16777216:1777 /dev/shm:67108864:1777 /mnt/state:1048576:700 /mnt/host:1048576:700; do
   path=${spec%%:*}; rest=${spec#*:}; bytes=${rest%%:*}; mode=${rest##*:}
   [ "$(findmnt -bn -o FSTYPE -T "$path" | tail -n 1)" = tmpfs ] || { echo "$path is not tmpfs"; exit 1; }
   [ "$(findmnt -bn -o SIZE -T "$path" | tail -n 1)" = "$bytes" ] || { echo "$path has the wrong cap"; exit 1; }
@@ -106,7 +106,7 @@ if cap_error=$(dd if=/dev/zero of=/var/tmp/over-cap bs=1M count=17 status=none 2
 fi
 grep -q "No space left on device" <<<"$cap_error" || { echo "/var/tmp cap did not report ENOSPC: $cap_error"; exit 1; }
 rm -f /var/tmp/over-cap
-[ "$PFM_FENCE_DISK_DIR" = /pfm-disk ] && [ "$GOTMPDIR" = /pfm-disk ] && [ "$(findmnt -n -o TARGET -T /pfm-disk | tail -n 1)" = /pfm-disk ] && echo disk > /pfm-disk/probe
+[ "$GOTMPDIR" = /pfm-disk ] && [ "$(findmnt -n -o TARGET -T /pfm-disk | tail -n 1)" = /pfm-disk ] && echo disk > /pfm-disk/probe
 ')"; rc=$?
 # This suite's STATE is on tmpfs itself; the explicit disk escape must bind the run's directory,
 # not silently claim that its backing device is always disk in nested harnesses.
@@ -117,15 +117,15 @@ else bad "scratch mount type, cap, noswap, mode or disk escape" "rc=$rc" "$out";
 out="$(PFM_FENCE_VARTMP_MIB=8 srun r-override shared '[ "$(findmnt -bn -o SIZE -T /var/tmp | tail -n 1)" = 8388608 ]')"; rc=$?
 if [[ $rc == 0 ]]; then ok "scratch override changes the real private tmpfs cap"; else bad "scratch override changes the real private tmpfs cap" "$out"; fi
 out="$(PFM_FENCE_HEADROOM_MIB=4096 bash -c 'source "$1" kill r-admission; scratch_uses_ram' _ "$SUT" 2>&1)"; rc=$?
-if [[ $rc != 0 && "$out" == 'shared-run: disk scratch: free 4096 MiB, needed 5970 MiB' ]]; then
+if [[ $rc != 0 && "$out" == 'shared-run: disk scratch: free 5120 MiB, needed 7506 MiB' ]]; then
   ok "RAM admission sums configured caps and headroom, not the old constant"
 else bad "RAM admission sums configured caps and headroom" "rc=$rc $out"; fi
 # Page cache the kernel can drop (inactive_file) is free for admission, not used.
-printf '%s\n' 4294967296 > "$PFM_FENCE_CGROUP_ROOT/memory.current"
+printf '%s\n' 5368709120 > "$PFM_FENCE_CGROUP_ROOT/memory.current"
 out="$(bash -c 'source "$1" kill r-cache; scratch_uses_ram' _ "$SUT" 2>&1)"; rc=$?
-printf 'anon 1073741824\ninactive_file 3221225472\n' > "$PFM_FENCE_CGROUP_ROOT/memory.stat"
+printf 'anon 1073741824\ninactive_file 4294967296\n' > "$PFM_FENCE_CGROUP_ROOT/memory.stat"
 out2="$(bash -c 'source "$1" kill r-cache; scratch_uses_ram' _ "$SUT" 2>&1)"; rc2=$?
-if [[ $rc != 0 && "$out" == 'shared-run: disk scratch: free 1024 MiB, needed 2898 MiB' && $rc2 == 0 && -z "$out2" ]]; then
+if [[ $rc != 0 && "$out" == 'shared-run: disk scratch: free 1024 MiB, needed 4434 MiB' && $rc2 == 0 && -z "$out2" ]]; then
   ok "RAM admission counts reclaimable page cache as free"
 else bad "RAM admission counts reclaimable page cache as free" "without stat rc=$rc $out" "with stat rc=$rc2 $out2"; fi
 rm "$PFM_FENCE_CGROUP_ROOT/memory.stat"
@@ -138,19 +138,19 @@ disk_probe='for spec in /root:home:700 /tmp:tmp:1777 /var/tmp:vartmp:1777; do
   [ "$(stat -c %a "$path")" = "$mode" ] || { echo "$path has the wrong disk mode"; exit 1; }
   echo private > "$path/probe"
 done
-[ "$PFM_FENCE_DISK_DIR" = /pfm-disk ]'
+[ "$GOTMPDIR" = /pfm-disk ]'
 printf '%s\n' 2147483648 > "$PFM_FENCE_CGROUP_ROOT/memory.max"
 printf '%s\n' 536870912 > "$PFM_FENCE_CGROUP_ROOT/memory.current"
 out="$(srun r-low shared "ID=r-low; $disk_probe")"; rc=$?
-if [ "$rc" = 0 ] && [ "$out" = 'shared-run: disk scratch: free 1536 MiB, needed 2898 MiB' ]; then
+if [ "$rc" = 0 ] && [ "$out" = 'shared-run: disk scratch: free 1536 MiB, needed 4434 MiB' ]; then
   ok "low cgroup memory selects private disk binds and one free/needed fallback line"
 else bad "disk admission when memory is low" "rc=$rc" "$out"; fi
 rm "$PFM_FENCE_CGROUP_ROOT/memory.current"
 out="$(srun r-unreadable shared "ID=r-unreadable; $disk_probe")"; rc=$?
-if [ "$rc" = 0 ] && [ "$out" = "shared-run: disk scratch: cgroup read failed ($PFM_FENCE_CGROUP_ROOT/memory.max, $PFM_FENCE_CGROUP_ROOT/memory.current); free unknown MiB, needed 2898 MiB" ]; then
+if [ "$rc" = 0 ] && [ "$out" = "shared-run: disk scratch: cgroup read failed ($PFM_FENCE_CGROUP_ROOT/memory.max, $PFM_FENCE_CGROUP_ROOT/memory.current); free unknown MiB, needed 4434 MiB" ]; then
   ok "a failed cgroup read selects disk and one explicit read-failed fallback line"
 else bad "disk admission when the cgroup read fails" "rc=$rc" "$out"; fi
-printf '%s\n' 5368709120 > "$PFM_FENCE_CGROUP_ROOT/memory.max"
+printf '%s\n' 6442450944 > "$PFM_FENCE_CGROUP_ROOT/memory.max"
 printf '%s\n' 1073741824 > "$PFM_FENCE_CGROUP_ROOT/memory.current"
 
 # --- per-run fixed paths ----------------------------------------------------------------------------------
@@ -183,6 +183,12 @@ out="$(srun r-lb shared 'echo "$PFM_FENCE_CONCURRENT" > /pfm-timing/conc-b; n=$(
 if [ "$rc" = 0 ]; then ok "a run sees only its own processes (another run's hold is invisible)"; else bad "a run sees other runs' processes" "$out"; fi
 if [ "$(cat "$FENCE_HOST_DIR/wt/timing/conc-b")" = 2 ]; then ok "PFM_FENCE_CONCURRENT counts the live runs, this one included"
 else bad "PFM_FENCE_CONCURRENT" "conc-a=$(cat "$FENCE_HOST_DIR/wt/timing/conc-a") conc-b=$(cat "$FENCE_HOST_DIR/wt/timing/conc-b")"; fi
+# An admitted run without a live record counts once, a run holding both once, a reservation in another container never.
+mkdir -p "$FENCE_HOST_DIR/.runs/r-la" "$FENCE_HOST_DIR/.runs/r-soon" "$FENCE_HOST_DIR/.runs/r-other"
+: >"$FENCE_HOST_DIR/.runs/r-la/reserved.fx"; : >"$FENCE_HOST_DIR/.runs/r-soon/reserved.fx"; : >"$FENCE_HOST_DIR/.runs/r-other/reserved.fx2"
+out="$(FENCE_CONTAINER_NAME=fx srun r-lc shared 'echo "$PFM_FENCE_CONCURRENT"')"; rc=$?
+if [ "$rc" = 0 ] && [ "$out" = 3 ]; then ok "PFM_FENCE_CONCURRENT counts a run admitted to this container before it starts, no run twice"; else bad "PFM_FENCE_CONCURRENT with reservations" "rc=$rc" "$out"; fi
+rm -rf "$FENCE_HOST_DIR/.runs/r-la" "$FENCE_HOST_DIR/.runs/r-soon" "$FENCE_HOST_DIR/.runs/r-other"
 pkill -f "^shtest-hold r-la.$$ "
 shtest_wait_gone "run r-la ends" "$la"
 wait
@@ -294,7 +300,8 @@ else bad "a state directory under /tmp" "rc=$rc" "$out"; fi
 # --- the container's main process (infra/fence/shared.sh FENCE_SHARED_DAEMON) ---------------------------
 # It reads the fixed /var/fence; this suite's private mount namespace gives it a tmpfs there.
 DAEMON="$(bash -c '. "$1" && printf "%s" "$FENCE_SHARED_DAEMON"' _ "$FENCE/shared.sh")"
-if [ -n "$DAEMON" ] && mkdir -p /var/fence && mount -t tmpfs tmpfs /var/fence; then
+export FENCE_CONTAINER_NAME=fx
+if [ -n "$DAEMON" ] && mkdir -p /var/fence /pfm-fence && mount -t tmpfs tmpfs /var/fence && mount -t tmpfs tmpfs /pfm-fence; then
   none_left() { local p; for p; do [ ! -e "$p" ] || return 1; done; } # none_left <path>…
   daemon_pass() { # daemon_pass <record>: a dead supervisor's record the daemon removes on a pass of its loop
     echo 999999 > "/var/fence/live/$1"
@@ -317,6 +324,29 @@ if [ -n "$DAEMON" ] && mkdir -p /var/fence && mount -t tmpfs tmpfs /var/fence; t
     else bad "the idle exit" "rc=$rc closing=$(ls -d /var/fence/closing 2>&1)"; fi
   else bad "no idle exit after the last run's end"; kill -KILL "$dmn" 2>/dev/null; fi
   rm -rf /var/fence/*
+  # A reservation holds the container as a live run does until the run starts or its host directory goes;
+  # one made in another container holds nothing here. No pass of the loop forks date, cat or sleep.
+  mkdir -p /var/fence/live /var/fence/runs /pfm-fence/.runs/h-first /pfm-fence/.runs/h-second /pfm-fence/.runs/h-other /pfm-fence/.runs/h-stale "$T/loop-bin"
+  touch -t 202001010000 /pfm-fence/.runs/h-stale/reserved.fx # its caller died before the run started
+  : >/pfm-fence/.runs/h-first/reserved.fx; : >/pfm-fence/.runs/h-second/reserved.fx; : >/pfm-fence/.runs/h-other/reserved.fx2
+  : >/var/fence/live/h-second # its supervisor is between creating the record and writing it
+  for c in date cat sleep; do printf '#!/bin/sh\necho "%s" >>"%s/loop.forks"\n' "$c" "$T" >"$T/loop-bin/$c"; chmod +x "$T/loop-bin/$c"; done
+  PATH="$T/loop-bin:$PATH" PFM_FENCE_IDLE_S=0 PFM_FENCE_DAEMON_POLL_S=0 bash -c "$DAEMON" & dmn=$!
+  daemon_pass d-res1 && daemon_pass d-res2
+  if kill -0 "$dmn" 2>/dev/null && [ -e /var/fence/live/h-second ]; then ok "a reserved run holds the container past its idle time, its half-written record kept"
+  else bad "a reservation did not hold the container" "$(ls -R /var/fence)"; fi
+  rm -rf /pfm-fence/.runs/h-second
+  : >/pfm-fence/.runs/h-first/started
+  if shtest_wait_gone "the daemon exits once no reservation is unstarted" "$dmn"; then ok "a started or removed reservation, and another container's, hold it no longer"
+  else bad "a spent reservation still holds the container" "$(ls -R /pfm-fence)"; kill -KILL "$dmn" 2>/dev/null; fi
+  wait "$dmn" 2>/dev/null
+  if [ ! -e "$T/loop.forks" ]; then ok "the daemon's passes run no date, cat or sleep"; else bad "the daemon's passes fork" "$(sort "$T/loop.forks" | uniq -c)"; fi
+  PFM_FENCE_IDLE_S=600 PFM_FENCE_DAEMON_POLL_S=600 bash -c "$DAEMON" & dmn=$!
+  shtest_wait_until "the daemon waits in its tick" test -p /var/fence/tick
+  kill -TERM "$dmn"
+  if shtest_wait_gone "a TERM ends the waiting daemon" "$dmn"; then ok "a TERM ends the daemon while it waits"; else bad "TERM during the wait"; kill -KILL "$dmn" 2>/dev/null; fi
+  wait "$dmn" 2>/dev/null
+  rm -rf /var/fence/* /pfm-fence/.runs
   # reap: a dead supervisor's run is killed and its records removed; superseded drains, then exits
   mkdir -p /var/fence/live /var/fence/runs/d-dead
   shtest_hold d-orphan & orphan=$!
@@ -338,7 +368,7 @@ if [ -n "$DAEMON" ] && mkdir -p /var/fence && mount -t tmpfs tmpfs /var/fence; t
   if shtest_wait_gone "the superseded daemon exits" "$dmn"; then ok "a superseded container exits once its last live run ends"
   else bad "the superseded container did not exit after its last run"; kill -KILL "$dmn" 2>/dev/null; fi
   wait "$dmn" 2>/dev/null
-  umount /var/fence
+  umount /var/fence /pfm-fence
 else bad "the container daemon's text could not be read from $FENCE/shared.sh, or no tmpfs on /var/fence"; fi
 
 shtest_end

@@ -17,7 +17,8 @@ source "$HERE/scripts/platform.sh"
 platform_in_fence || { echo 'test-gate: runs in the fence only: .claude/scripts/test.sh scripts/test-gate.sh' >&2; exit 2; }
 
 L="$T/tgate$$"; CALLS="$T/calls"; HOLD="$T/hold.fifo"
-shtest_clean_also "/tmp/tgate$$"
+S="/tmp/${L##*/}" # the fixture repository's scratch folder
+shtest_clean_also "$S"
 mkfifo "$HOLD"
 : >"$CALLS"
 put() { mkdir -p "$(dirname "$L/$1")"; printf '%s\n' "${@:2}" >"$L/$1"; } # put <path> <line>...
@@ -83,7 +84,7 @@ like() { if grep -qxE -- "$2" <<<"$ANSWER"; then ok "$1"; else bad "$1" "no answ
 # A hold ends on what the run has reached, never on the clock: the held step, and the step named, ended.
 reach() { # reach [<step that has ended>]
   shtest_wait_until "the held step" test -e "$HOLDS.held"
-  [ -z "${1:-}" ] || shtest_wait_until "$1 ended" grep -qs "\"step\": \"$1\", \"ended\"" "/tmp/tgate$$/test/tgate$$"-*/full/events.jsonl
+  [ -z "${1:-}" ] || shtest_wait_until "$1 ended" grep -qs "\"step\": \"$1\", \"ended\"" "$S/test/tgate$$"-*/full/events.jsonl
   : >"$T/reached"
 }
 full_held() { rm -f "$HOLDS.held" "$T/reached"; reach "$@" & PFM_CHECK_HOLD_UNTIL="$T/reached" full --hold 1; wait "$!"; }
@@ -179,6 +180,17 @@ done
 PFM_FENCE_CPUS=5 full
 is "a fence knob keeps no verdict" "$RC $RAN" "0 code git whole"
 
+# The scripts that choose the files a step judges are in that step's key, by this repository's own table.
+is "the steps that check changed files see the scripts that choose them" "$(cd "$HERE" && python3 -B - 2>&1 <<'PY'
+import os, sys
+sys.path.insert(0, "scripts/check")
+import blind
+for step, *paths in (("pfm.fmt-check", "pfm/scripts/fmt-check.sh", "scripts/platform.sh"), ("pfm.lint-new", "pfm/scripts/lint-pkgs.sh")):
+    row = blind.row_of(blind.table("."), step)
+    print(step, row.git, *("hidden" if row.hides(path) else "seen" if os.path.exists(path) else "gone" for path in paths))
+PY
+)" "$(printf '%s\n' 'pfm.fmt-check nogit seen seen' 'pfm.lint-new git seen')"
+
 # A red, and a run nobody can trust.
 echo broken >"$L/src/code.txt"; full
 is "a red step is red with the gate's code, the step blind to it kept" "$RC $RAN" "1 code whole"
@@ -244,7 +256,8 @@ like "the step that cannot run alone is named" 'not covered: .*not run again on 
 rm "$HOLDS.suite"
 
 # pfm.unit-proof's Go packages, each on what it read: a passes and reads docs/read.txt, f passes and is built
-# of g, d is red in one of its two runs, b skips a test, c read a path without a name, e reached outside.
+# of g, d is red in one of its two runs, b skips a test, c read a path without a name, e reached outside, g was
+# killed before its verdict. The proof's own programs are listed as the gate lists them.
 M=github.com/rezzminator/professor/pfm; P="$HOLDS.proof"; mkdir -p "$P/reads" "$P/reach"
 for p in a b c d e f g; do
   put "pfm/$p/$p.go" "package $p"
@@ -254,6 +267,10 @@ for p in a b c d e f g; do
   [ $p != d ] || echo "{\"Action\":\"fail\",\"Package\":\"$M/d\"}" >>"$P/tests.json"
   [ $p = g ] || echo "{\"Action\":\"pass\",\"Package\":\"$M/$p\"}" >>"$P/tests.json"
   echo "pfm/$p/$p.go" >"$P/reads/$p.tsv"; : >"$P/reach/$p.tsv"
+done
+for p in internal/testjail/unitproof scripts/jailtests; do
+  put "pfm/$p/main.go" 'package main'
+  printf '{"ImportPath": "%s", "Dir": "/seen/pfm/%s"}\n{"ImportPath": "%s.test", "Deps": ["%s"]}\n' "$M/$p" "$p" "$M/$p" "$M/$p" >>"$P/built.json"
 done
 printf '%s\n' docs/read.txt docs/none.txt >>"$P/reads/a.tsv"; echo '?' >>"$P/reads/c.tsv"; echo exec >"$P/reach/e.tsv"
 put docs/read.txt read
@@ -267,6 +284,9 @@ echo more >>"$L/docs/read.txt"
 echo here >"$L/docs/none.txt"; proofs "one it looked for in vain as well" 'proof [f]'
 echo '// more' >>"$L/pfm/a/a.go"; proofs "its own source as well" 'proof [f]'
 echo '// more' >>"$L/pfm/g/g.go"; proofs "the source of a package it is built of as well" 'proof [a]'
+for p in internal/testjail/unitproof scripts/jailtests; do
+  echo '// more' >>"$L/pfm/$p/main.go"; proofs "the source of $p, which judges them, runs them all" 'proof []'
+done
 echo '# more' >>"$L/.gitignore"; proofs "what judges them runs them all" 'proof []'
 echo '// again' >>"$L/pfm/a/a.go"; : >"$HOLDS.edit"
 proofs "one whose file changed while it ran is not kept for the run after" 'proof [f] proof [f]'
@@ -281,7 +301,7 @@ rm "$HOLDS.dead"; full
 
 # A store that cannot be read keeps nothing, and says so.
 for said in '{' '{"green": {}}'; do
-  for f in "/tmp/tgate$$/test/tgate$$"-*/kept/gate.json; do printf '%s' "$said" >"$f"; done
+  for f in "$S/test/tgate$$"-*/kept/gate.json; do printf '%s' "$said" >"$f"; done
   full
   is "a store holding $said runs everything" "$RC $RAN" "0 code git whole"
   like "and says it in one line" '.*kept gate verdicts at .*gate\.json cannot be read, so none is kept.*'

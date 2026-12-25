@@ -16,11 +16,18 @@ import (
 func stageOpenCodePlugins(t *testing.T, home string) {
 	t.Helper()
 	for _, plugin := range openCodePlugins {
-		path, binary := plugin.staging(home, OpenCodeConfigPath(home))
+		carried, err := plugin.carried(home, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if carried == "" {
+			continue
+		}
+		path := plugin.staging(OpenCodeConfigPath(home))
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := plugin.stage(path, binary); err != nil {
+		if err := plugin.stage(path, carried); err != nil {
 			t.Fatal(err)
 		}
 	}

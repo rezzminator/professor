@@ -139,7 +139,6 @@ func HeadlessFork(request HeadlessForkRequest) (HeadlessPlan, error) {
 				machine, request.PrimaryAccount, request.Persona.Envs, request.CWD, arguments...,
 			),
 			Run: codexCommandWithAccount(
-				headlessHygiene,
 				machine,
 				request.PrimaryAccount,
 				request.Persona.Envs,

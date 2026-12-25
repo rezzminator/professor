@@ -38,7 +38,7 @@ prefix_rule(
 # ─── OPTIONAL: a second git lock beside the engine guard ─────────────────────
 #
 # Shipped COMMENTED OUT: git is not gated here. On Codex no role writes git,
-# gitter included, and the main chat only through .claude/scripts/worktree.sh:
+# gitter included, and the main chat only through ~/.claude/scripts/worktree.sh:
 # pfm's engine guard (a PreToolUse hook in each Codex home's hooks.json) denies
 # every other git write, and only Claude's gitter commits, merges, pushes or
 # changes a branch outside that script. Uncomment these to keep a lock where pfm's

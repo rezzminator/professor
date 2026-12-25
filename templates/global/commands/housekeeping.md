@@ -40,7 +40,7 @@ A worktree holding initialised submodules is removable only when, per submodule 
 
 One `gitter` dispatch carries every local removal. Per item: the path, the branch, the tip to re-verify (a moved tip stops that item), the evidence line, and the command:
 
-- the removal: `.claude/scripts/worktree.sh remove {name}` only when the script exists and the physical path is exactly `{repo}/.worktrees/{name}` (one direct child; it frees ports, tears the stack down and judges submodules), with `--discard` named only for dirty files classified same or older; every other path uses `git worktree remove {path}` without port or stack teardown, with `--force` named only for those files or submodules § 3 cleared
+- the removal: `cd {repo} && ~/.claude/scripts/worktree.sh remove {name}` only when `{repo}` has `.claude/scripts/worktree.conf` without `worktrees = off` and the physical path is exactly `{repo}/.worktrees/{name}` (one direct child; it frees ports, tears the stack down and judges submodules), with `--discard`, which the settings must allow (`discard = on`), named only for dirty files classified same or older; a repository tracking its own `.claude/scripts/worktree.sh` instead runs that one; every other path uses `git worktree remove {path}` without port or stack teardown, with `--force` named only for those files or submodules § 3 cleared
 - `git branch -d` for MERGED or LANDED; `git branch -D` for TRANSPLANTED, its landing commit named; a KEPT item enters this dispatch only after the user's done ruling, with `git worktree unlock {path}` before removal
 - `git worktree prune` last
 

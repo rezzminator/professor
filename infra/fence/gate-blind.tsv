@@ -10,7 +10,7 @@
 #          count as read
 #   path   a file or a directory with all it holds; * is any run of characters but /, **/ any directories
 # A row is right when the step's log counts as many passed cases with it as without it.
-pfm\.self\.test-shard	whole	nogit	pfm/internal pfm/e2e pfm/journey docs plugins releases
+pfm\.self\.test-shard	whole	nogit	pfm/e2e pfm/journey docs plugins releases
 pfm\.self\..*|templates\.fence\..*	whole	nogit	pfm/cmd pfm/internal pfm/e2e pfm/journey docs plugins releases
 templates\.(worktree-script|dev-report|format-md|test-tests|gate-tests|unit-path-tests|plugin-logs)	whole	nogit	pfm/cmd pfm/internal pfm/e2e pfm/journey docs plugins releases
 pfm\.(vet|vet-darwin|fmt-check)	whole	nogit	docs templates plugins releases infra/fence/tests infra/plugin-lab scripts/test-*

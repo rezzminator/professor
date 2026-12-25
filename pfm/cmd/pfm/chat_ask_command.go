@@ -12,6 +12,7 @@ import (
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 )
 
@@ -70,16 +71,17 @@ func runHeadlessAsk(
 		fmt.Fprintf(stderr, "pfm chat ask: %q is not running\n", chat.Name)
 		return codeDeadChat
 	}
-	if err := pfmchat.CheckAwait(ctx, chat, firstRuntime(runtimes)); err != nil {
-		return reportTurn(headless.Turn{}, err, askAction, chat.Name,
-			time.Duration(*timeout)*time.Second, *asJSON, stdout, stderr)
-	}
 	// The frontier is taken BEFORE the message is delivered: an answer is only
 	// an answer if it was written after the question.
-	frontier, err := headless.Frontier(chat)
+	runtime, err := pfmconfig.OptionalRuntime(runtimes)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat ask: %v\n", err)
 		return 1
+	}
+	options, err := pfmchat.AskStart(ctx, &runtime, chat)
+	if err != nil {
+		return reportTurn(headless.Turn{}, err, askAction, chat.Name,
+			time.Duration(*timeout)*time.Second, *asJSON, stdout, stderr)
 	}
 	engine, err := pfmchat.NewCallEngine(false, firstRuntime(runtimes))
 	if err != nil {
@@ -138,12 +140,8 @@ func runHeadlessAsk(
 	if *progress {
 		progressOut = stderr
 	}
-	options := headless.AwaitOptions{
-		Offset:   frontier,
-		Timeout:  remaining,
-		Settle:   time.Duration(*settle) * time.Second,
-		Progress: progressOut,
-	}
+	options.Timeout, options.Progress = remaining, progressOut
+	options.Settle = time.Duration(*settle) * time.Second
 	if askAwaitTimings.Poll != 0 {
 		options.Poll = askAwaitTimings.Poll
 	}
@@ -195,7 +193,8 @@ func reportTurn(
 	asJSON bool,
 	stdout, stderr io.Writer,
 ) int {
-	if errors.Is(err, headless.ErrTrustDialog) {
+	held := errors.Is(err, headless.ErrTrustDialog) || errors.Is(err, headless.ErrStartHeld)
+	if held {
 		turn.State = headless.StateBlocked
 	}
 	if turn.Name == "" {
@@ -223,18 +222,11 @@ func reportTurn(
 		return codeAwaitSuperseded
 	case err == nil:
 		return 0
-	case errors.Is(err, headless.ErrTrustDialog):
+	case held:
 		fmt.Fprintf(stderr, "pfm chat %s: %v\n", verb, err)
 		return codeUndelivered
 	case errors.Is(err, headless.ErrAwaitTimeout):
-		fmt.Fprintf(
-			stderr,
-			"pfm chat %s: %s is still working after %ds — the message "+
-				"was delivered, the answer is not in yet\n",
-			verb,
-			name,
-			int(timeout.Seconds()),
-		)
+		fmt.Fprintf(stderr, "pfm chat %s: %s\n", verb, headless.TimeoutLine(name, turn, err, timeout))
 		return codeAwaitTimeout
 	case errors.Is(err, headless.ErrChatGone):
 		if turn.Answer != "" {

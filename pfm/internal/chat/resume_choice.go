@@ -16,8 +16,8 @@ import (
 type resumeChoiceKey struct{}
 
 // WithResumeChoice marks ctx's open, when chosen, as the resume a picker walk chose: a native seat that
-// is gone then opens under the walk's account and cache (resumeNativeUnder) instead of replaying its
-// recorded recipe. Unchosen, ctx is returned as it is.
+// is gone then opens under the walk's account and cache (resumeNativeUnder) instead of the ones its
+// recorded recipe names. Unchosen, ctx is returned as it is.
 func WithResumeChoice(ctx context.Context, chosen bool) context.Context {
 	if !chosen {
 		return ctx

@@ -70,11 +70,12 @@ need_tool() { # need_tool <bin> <project>
 
 # iso_preflight: the host iso entry's docker, git and daemon checks, run before
 # fence_config_init so auto profile detection never meets a missing Docker; each
-# failure is TOOLCHAIN-MISSING, exit 1.
+# failure is TOOLCHAIN-MISSING, exit 1. The daemon check is the call's one
+# `docker info` (infra/fence/shared.sh fence_daemon_probe), whose facts the profile reads.
 iso_preflight() {
   need_tool docker iso || exit 1
   need_tool git iso || exit 1
-  if ! docker info >/dev/null 2>&1; then
+  if ! fence_daemon_probe; then
     fail_step "iso: TOOLCHAIN-MISSING — the docker daemon is not reachable ('docker info' failed); start Docker and retry"
     exit 1
   fi
@@ -97,9 +98,9 @@ source "$REPO_ROOT/pfm/scripts/repo-git.sh" || { echo "dev.sh: cannot source pfm
 case "${1:-status}" in
   iso|test|e2e|all|gate)
     if [[ "${1:-status}" == iso || -n "${PFM_DEV_FENCE:-}" ]]; then
-      [[ "${1:-status}" != iso ]] || iso_preflight
       # shellcheck source=../../infra/fence/shared.sh
       source "$REPO_ROOT/infra/fence/shared.sh" || { echo "dev.sh: cannot source infra/fence/shared.sh" >&2; exit 2; }
+      [[ "${1:-status}" != iso ]] || iso_preflight
       fence_config_init || { echo "dev.sh: the fence config is invalid — see the line above" >&2; exit 2; }
     fi ;;
 esac
@@ -404,7 +405,8 @@ act_pfm() {
       rm -rf "$build_dir" ;;
     typecheck) run "pfm: go vet" -- bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./...' _ "$d" ;;
     verify) checks_pfm_verify "$d" ;;
-    # The rows (unit sharded by pfm/scripts/test-shard.sh, then the e2e rows):
+    # The rows (the jail tests sharded by pfm/scripts/test-shard.sh, the unit tests by
+    # pfm/scripts/unit-proof.sh, then the e2e rows):
     # checks_pfm_test in infra/fence/checks.sh.
     test) checks_pfm_test "$d" ;;
     # The tagged e2e suite alone, in its own timing run dir — the same rows
@@ -477,10 +479,7 @@ cmd_iso() { # cmd_iso <action> [project | command…]
   if [[ "$action" == gate && $# -gt 1 ]]; then
     echo "usage: dev.sh iso gate — the full gate runs pfm and templates together, once, right before the merge (.claude/scripts/test.sh --full)" >&2; exit 2
   fi
-  # The fence config, before any image, compose or run: every PFM_FENCE_* knob
-  # defaulted, validated and exported by fence_config_init (infra/fence/shared.sh).
-  . "$REPO_ROOT/infra/fence/shared.sh"
-  fence_config_load iso
+  # The fence config stands: the entry above ran iso_preflight and fence_config_init (infra/fence/shared.sh).
   # infra/fence/housekeeping.sh: fence_volumes_ensure (the cache volumes) and
   # fence_sim_volume; housekeeping itself runs detached when a shared container
   # starts (infra/fence/shared.sh), never on the per-call path.
@@ -500,6 +499,8 @@ cmd_iso() { # cmd_iso <action> [project | command…]
   local service=pfm-dev
   [[ "$action" != sim ]] || service=pfm-sim
   if [[ "$action" != sim-reset ]]; then
+    fence_shared_init || { fail_step "iso: the shared fence could not be resolved — see the line above"; exit 1; }
+    FENCE_IMAGE_MEMO_DIR="$FENCE_SH_HOST/$FENCE_SH_WT"
     # infra/fence/image-key.sh: a service image is built only when the key of its
     # build inputs differs from the pfm.fence.inputs label the image carries.
     . "$REPO_ROOT/infra/fence/image-key.sh"
@@ -519,7 +520,7 @@ cmd_iso() { # cmd_iso <action> [project | command…]
   local name
   local -a knob_env=() knob_env_shared=()
   while IFS= read -r name; do
-    case "$name" in PFM_FENCE_RUN_ID|PFM_FENCE_WATCH_PIDS|PFM_FENCE_DISK_DIR|PFM_FENCE_CONCURRENT) continue ;; esac
+    case "$name" in PFM_FENCE_RUN_ID|PFM_FENCE_WATCH_PIDS|PFM_FENCE_CONCURRENT) continue ;; esac
     knob_env+=(-e "$name=${!name}")
     case "$name" in PFM_FENCE_PROFILE|PFM_FENCE_CPUS|PFM_FENCE_MEM|PFM_FENCE_CPUSET|PFM_FENCE_HEARTBEAT_S|PFM_FENCE_TEST_P) ;;
       *) knob_env_shared+=(-e "$name=${!name}") ;; esac
@@ -558,7 +559,6 @@ cmd_iso() { # cmd_iso <action> [project | command…]
 
   # Every other action: the shared container (infra/fence/shared.sh, sourced above).
   FENCE_SH_COMPOSE="$compose"
-  fence_shared_init || { fail_step "iso: the shared fence could not be resolved — see the line above"; exit 1; }
   FENCE_SH_TERMS="$terms"
   # The worktree mount is read-only; coverage profiles land in the run's own HOME.
   FENCE_SH_ENV=(-e COVER_DIR=/root/cover ${extra[@]+"${extra[@]}"} ${knob_env_shared[@]+"${knob_env_shared[@]}"})

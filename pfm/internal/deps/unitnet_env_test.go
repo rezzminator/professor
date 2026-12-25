@@ -1,21 +1,28 @@
-//go:build !jail && !e2e && !journey
-
 package deps_test
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-// TestUnitNetEnvironmentIsTheGoldenList: in an armed unit binary, after testjail.Run's setup, the
+// TestUnitNetEnvironmentIsTheGoldenList: in the unit tier, after testjail.Run's setup, the
 // umask is 022, TZ is UTC, and the environment holds exactly the names the unit net and the jail
 // set, plus whichever of the seven allowlisted names the caller passed and the profiler's own
 // parent marker, set only while the profiler runs (PFM_TEST_PROFILE=0 turns it off); nothing else
-// of the caller's environment reaches a test.
+// of the caller's environment reaches a test. The machine tier lays no net: its PATH is the caller's.
 func TestUnitNetEnvironmentIsTheGoldenList(t *testing.T) {
+	if !testjail.UnitNetArmed() {
+		if path := os.Getenv("PATH"); path == "" || filepath.Base(path) == "PATH" {
+			t.Errorf("PATH = %q in the machine tier, want the caller's, not the unit net's empty directory", path)
+		}
+		return
+	}
 	optional := []string{
 		"PFM_PROFILE_FIXTURE", "PFM_PROFILE_FIXTURE_RELEASE", "PFM_STRESS",
 		"PFM_TEST_ARTIFACT_DIR", "PFM_TEST_DEADLINE_EPOCH", "PFM_TEST_PROFILE", "PFM_TEST_PROFILE_PARENT",

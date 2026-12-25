@@ -48,9 +48,9 @@ type ClaudeSpawn struct {
 	Machine           pfmconfig.Config
 	Runner            deps.Runner
 
-	binary            string
-	explicitConfigDir string
-	launchRunner      deps.Runner // Render's runner, never Runner: non-nil bypasses the login PATH cache
+	binary       string
+	ConfigDir    string
+	launchRunner deps.Runner // Render's runner, never Runner: non-nil bypasses the login PATH cache
 }
 
 func (spawn ClaudeSpawn) request() claudelaunch.Request {
@@ -59,7 +59,7 @@ func (spawn ClaudeSpawn) request() claudelaunch.Request {
 		SessionID: spawn.SessionID, Resume: spawn.Resume, Fork: spawn.Fork,
 		Name: spawn.Name, RemoteControlName: spawn.RemoteControlName, Model: spawn.Model, Effort: spawn.Effort,
 		PromptFile: spawn.PromptFile, Envs: spawn.Envs, Settings: spawn.ClaudeSettings, Args: spawn.Args,
-		Home: spawn.Home, Binary: spawn.binary, ConfigDir: spawn.explicitConfigDir, Runner: spawn.launchRunner,
+		Home: spawn.Home, Binary: spawn.binary, ConfigDir: spawn.ConfigDir, Runner: spawn.launchRunner,
 	}
 }
 
@@ -86,7 +86,7 @@ func (spawn ClaudeSpawn) render() (claudelaunch.Launch, error) {
 	// (naming.LaunchName), so a label read from a transcript never fails a resume.
 	values := []string{
 		spawn.Home, spawn.Model, spawn.Effort, spawn.binary,
-		spawn.explicitConfigDir, spawn.SessionID, spawn.Resume, spawn.PromptFile,
+		spawn.ConfigDir, spawn.SessionID, spawn.Resume, spawn.PromptFile,
 	}
 	values = append(values, spawn.Args...)
 	if hasNUL(values...) {

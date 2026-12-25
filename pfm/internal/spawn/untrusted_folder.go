@@ -2,6 +2,7 @@ package spawn
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -89,6 +90,81 @@ func startupOverlayKey(capture string) string {
 		return "Enter"
 	}
 	return "Escape"
+}
+
+// errStartHeld is startKeyGuard's refusal to press a key.
+var errStartHeld = errors.New("the chat's start is held by a dialog only the person may answer")
+
+// startKeyGuard is the screen door of a Codex or OpenCode start and rename:
+// before any key but BSpace it reads the screen, and presses nothing on a held
+// start (pfmcall.StartHoldShown) or on a screen it cannot read. The one key
+// that passes it is pressStartupOverlay's, on a door that dismissesOverlays.
+type startKeyGuard struct {
+	pfmcall.Screen
+	engine            pfmengine.ID
+	dismissesOverlays bool
+}
+
+// A door already guarded keeps its guard: Run's Codex rename goes through
+// RenameCodex, which guards its door again.
+func guardStartKeys(door pfmcall.Screen, engine pfmengine.ID) pfmcall.Screen {
+	if _, guarded := door.(startKeyGuard); guarded {
+		return door
+	}
+	if engine != pfmengine.Codex && engine != pfmengine.OpenCode {
+		return door
+	}
+	return startKeyGuard{Screen: door, engine: engine}
+}
+
+// guardSpawnKeys is the guard Run puts on its pane: a Codex start also
+// dismisses its startup overlays.
+func guardSpawnKeys(door pfmcall.Screen, engine pfmengine.ID) pfmcall.Screen {
+	if engine == pfmengine.Codex {
+		return startKeyGuard{Screen: door, engine: engine, dismissesOverlays: true}
+	}
+	return guardStartKeys(door, engine)
+}
+
+// pressStartupOverlay presses the one key that clears a startup overlay that
+// has stopped changing, and reports whether the wait goes on. The sign-in
+// screen gets no key.
+func pressStartupOverlay(
+	ctx context.Context,
+	door pfmcall.Screen,
+	target pfmcall.Target,
+	capture string,
+	dismissal int,
+	trace tracer,
+) bool {
+	if pfmcall.CodexSignInShown(capture) {
+		trace.step("held at the sign-in screen: nothing pressed | %s", screen(capture))
+		return false
+	}
+	if guard, ok := door.(startKeyGuard); ok && guard.dismissesOverlays {
+		door = guard.Screen
+	}
+	key := startupOverlayKey(capture)
+	trace.step("overlay %d dismissed with %s | %s", dismissal, key, screen(capture))
+	if err := door.SendKey(ctx, target, key); err != nil {
+		trace.step("overlay key %s: %v | %s", key, err, screen(capture))
+		return !errors.Is(err, errStartHeld)
+	}
+	return true
+}
+
+func (guard startKeyGuard) SendKey(ctx context.Context, target pfmcall.Target, key string) error {
+	// BSpace only erases pfm's own text, in bursts too long to read before each.
+	if key != "BSpace" {
+		capture, err := guard.CaptureScreen(ctx, target)
+		if err != nil {
+			return fmt.Errorf("read the screen before pressing %s: %w", key, err)
+		}
+		if hold, held := pfmcall.StartHoldShown(guard.engine, capture); held {
+			return fmt.Errorf("%w: %s; %s not pressed", errStartHeld, hold.Dialog, key)
+		}
+	}
+	return guard.Screen.SendKey(ctx, target, key)
 }
 
 // awaitRenameModal waits for Codex's rename dialog and reports whether it

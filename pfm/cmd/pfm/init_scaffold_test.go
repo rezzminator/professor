@@ -31,7 +31,7 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load deployed baseline: %v", err)
 	}
-	if got, want := len(baseline.Files), 11; got != want {
+	if got, want := len(baseline.Files), 12; got != want {
 		t.Fatalf("pin count=%d, want %d: %#v", got, want, baseline.Files)
 	}
 	if _, ok := baseline.Files[".claude/commands/per-project/testing-manual.md"]; ok {
@@ -46,7 +46,8 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 		"pfm.config.json",
 		".claude/commands/dev.md",
 		".claude/agents/gitter.md",
-		".claude/scripts/worktree.sh",
+		".claude/scripts/format-md.sh",
+		".claude/scripts/worktree.conf",
 		".claude/skills/legal/SKILL.md",
 		"docs/epics/TEMPLATE.md",
 		".codex/config.toml",
@@ -80,12 +81,12 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 		!strings.Contains(string(commandRaw), "{TOKEN}") {
 		t.Fatalf("frontmatter marker/token placement=%q", commandRaw)
 	}
-	scriptPath := filepath.Join(target, ".claude", "scripts", "worktree.sh")
+	scriptPath := filepath.Join(target, ".claude", "scripts", "format-md.sh")
 	scriptRaw, err := os.ReadFile(scriptPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(string(scriptRaw), "#!/usr/bin/env bash\n# pfm-scaffold: project/scripts/worktree.sh@") {
+	if !strings.HasPrefix(string(scriptRaw), "#!/usr/bin/env bash\n# pfm-scaffold: project/scripts/format-md.sh@") {
 		t.Fatalf("script marker placement=%q", scriptRaw)
 	}
 	if info, err := os.Stat(scriptPath); err != nil || info.Mode().Perm()&0o111 == 0 {
@@ -98,7 +99,7 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 	) + " § Install interview — it records your answers in .professor/manifest.json, " +
 		"runs pfm init --render and deploys the per-project files"
 	next := "\nnext: write CLAUDE.md with /law:claude-md write CLAUDE.md\n"
-	if !strings.Contains(stdout.String(), "deployed 11 project files") || !strings.Contains(stdout.String(), handoff) ||
+	if !strings.Contains(stdout.String(), "deployed 12 project files") || !strings.Contains(stdout.String(), handoff) ||
 		!strings.HasSuffix(stdout.String(), next) {
 		t.Fatalf("init output=%q", stdout.String())
 	}
@@ -357,10 +358,11 @@ func newScaffoldStoreFixture(t *testing.T) string {
 			content: "---\nname: testing-manual\n---\nbody\n",
 			mode:    0o600,
 		},
-		"templates/project/scripts/worktree.sh": {
+		"templates/project/scripts/format-md.sh": {
 			content: "#!/usr/bin/env bash\nset -euo pipefail\n",
 			mode:    0o755,
 		},
+		"templates/project/scripts/worktree.conf": {content: "main-branch = main\n", mode: 0o600},
 		"templates/project/skills/legal/SKILL.md": {
 			content: "---\nname: legal\n---\nbody\n",
 			mode:    0o600,

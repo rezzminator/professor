@@ -26,7 +26,7 @@ import (
 )
 
 func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
-	for _, mode := range []string{"tab", "same-pane", "refused", "malformed", "occupied-pane", "occupied-bind"} {
+	for _, mode := range []string{"tab", "same-pane", "refused", "malformed", "occupied-pane", "occupied-bind", "occupied-live-host", "dead-host-pane"} {
 		t.Run(mode, func(t *testing.T) {
 			testjail.Fleet(t)
 			fakeNow := time.Unix(1700000000, 0)
@@ -110,8 +110,31 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 					t.Fatalf("seed owner: %v %v", err, closeErr)
 				}
 			}
+			// A pane whose owner has a saved supervisor, alive in ProcRoot or gone from it.
+			if mode == "occupied-live-host" || mode == "dead-host-pane" {
+				state := fleetdb.OpenSharedState(context.Background(), values)
+				err := state.PutSeat(context.Background(), fleetdb.Seat{
+					SeatID: "owner", Backend: "herdr", State: "live", HerdrSocket: socket, HerdrPane: "w6:p3",
+					SeatHostPID: 42, SeatHostStart: 100,
+				})
+				if err := errors.Join(err, state.Close()); err != nil {
+					t.Fatalf("seed owner: %v", err)
+				}
+			}
+			if mode == "occupied-live-host" {
+				dir := filepath.Join(values.ProcRoot, "42")
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				stat := "42 (pfm) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 100"
+				if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var got HerdrResult
-			if mode == "same-pane" || mode == "occupied-pane" {
+			inPlace := mode == "same-pane" || mode == "occupied-pane" || mode == "occupied-live-host" ||
+				mode == "dead-host-pane"
+			if inPlace {
 				got, err = PrepareHerdr(context.Background(), request)
 			} else {
 				got, err = SpawnHerdr(context.Background(), request)
@@ -162,8 +185,14 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 				return
 			}
 			wantPane := "w6:p9"
-			if mode == "same-pane" {
+			if inPlace {
 				wantPane = "w6:p3"
+			}
+			if mode == "dead-host-pane" {
+				owner, ok, ownerErr := state.Seat(context.Background(), "owner")
+				if ownerErr != nil || !ok || owner.State != "lost" {
+					t.Fatalf("dead owner: %+v %v %v, want state lost", owner, ok, ownerErr)
+				}
 			}
 			if err != nil || !found || seat.UpdatedAt != fakeNow.Unix() || seat.Backend != "herdr" ||
 				seat.HerdrPane != wantPane ||

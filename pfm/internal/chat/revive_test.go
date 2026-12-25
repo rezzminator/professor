@@ -94,6 +94,7 @@ func TestOpenNativeDeadDetachedRevivesOnItsOwnHerdrHost(t *testing.T) {
 				t.Fatal(err)
 			}
 			runtime.Config = loaded.Config
+			runtime.Config.Accounts = currentMachine(t, runtime.Paths.Home).Accounts
 			seedClaudeChat(t, root, seat.SessionID)
 			// The replaced seat's reload schedule record goes with its row: the
 			// new seat has a new id, so nothing else would remove it. Its
@@ -103,9 +104,10 @@ func TestOpenNativeDeadDetachedRevivesOnItsOwnHerdrHost(t *testing.T) {
 			if err := testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
+			runtime.Config.Claude.Binary = binary
 			if err := db.WriteSeatRun(
 				seat.SeatID,
-				fleetdb.SeatRun{Binary: binary, CWD: runtime.Paths.Home, Args: []string{"--resume", seat.SessionID}},
+				staleClaudeRun(runtime.Paths.Home, "--resume", seat.SessionID),
 			); err != nil {
 				t.Fatal(err)
 			}

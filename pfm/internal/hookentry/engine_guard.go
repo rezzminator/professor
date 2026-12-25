@@ -286,7 +286,7 @@ func (judge *pcmGuardJudge) enginePart(part *cmdparse.Part, base, dir string, de
 		if len(operands) == 0 && slices.Contains(engineGuardEditors, base) {
 			judge.blindTo(written)
 		}
-	case base == "git":
+	case base == gitProgram:
 		repoDir, sub, rest := gitGuardSplit(part.Args, dir)
 		switch sub {
 		case "checkout", "restore":
@@ -512,13 +512,13 @@ func engineGuardCommitted(abs string, git deps.Runner) bool {
 	dir, base := filepath.Dir(abs), filepath.Base(abs)
 	head, err := run.Run(
 		ctx,
-		[]string{"git", "-C", dir, "rev-parse", "--verify", "-q", "HEAD:./" + base},
+		[]string{gitProgram, "-C", dir, "rev-parse", "--verify", "-q", "HEAD:./" + base},
 		deps.RunOptions{},
 	)
 	if err != nil || head.ExitCode != 0 {
 		return false
 	}
-	disk, err := run.Run(ctx, []string{"git", "-C", dir, "hash-object", "--", base}, deps.RunOptions{})
+	disk, err := run.Run(ctx, []string{gitProgram, "-C", dir, "hash-object", "--", base}, deps.RunOptions{})
 	if err != nil || disk.ExitCode != 0 {
 		return false
 	}

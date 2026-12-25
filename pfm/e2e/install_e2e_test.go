@@ -67,6 +67,9 @@ type e2eHarness struct {
 	previous   *previousBuild
 	// extraEnv shapes the host every pfm command of this harness runs on.
 	extraEnv map[string]string
+	// ownManagedSettings keeps the managed settings drop-in in each home, not in
+	// the machine's directory.
+	ownManagedSettings bool
 }
 
 type commandResult struct {
@@ -364,7 +367,10 @@ func buildPFM(source, output string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(output), 0o700); err != nil {
 		return "", err
 	}
-	if err := testjail.GoBuild(filepath.Join(source, "pfm"), output, "./cmd/pfm"); err != nil {
+	// -w: no test reads this build's debug data.
+	if err := testjail.GoBuild(
+		filepath.Join(source, "pfm"), output, "./cmd/pfm", "-ldflags", "-w "+testjail.BoundFloorLinkFlag,
+	); err != nil {
 		return "", fmt.Errorf("build %s: %w", output, err)
 	}
 	return output, nil
@@ -425,6 +431,9 @@ func (h *e2eHarness) environment(home string) []string {
 		// Keep the whole-home refusal snapshot free of diagnostic log writes.
 		"PFM_LOG_LEVEL":             "off",
 		"PFM_SKILL_SOURCES_OFFLINE": "1", "PFM_THEMES_OFFLINE": "1", "PFM_PRICES_OFFLINE": "1",
+	}
+	if h.ownManagedSettings {
+		values["PFM_MANAGED_SETTINGS_DIR"] = filepath.Join(home, "managed-settings.d")
 	}
 	for name, value := range h.extraEnv {
 		values[name] = value

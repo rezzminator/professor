@@ -22,13 +22,14 @@
 //   - restored_resume.go rebinds a dead native seat to the Herdr pane whose `claude --resume` resumes it,
 //     and resumes a restored pane's own seat when Herdr's saved line names an older conversation.
 //   - restored_recipe.go builds the resume recipe of a chat no seat holds.
-//   - native_launch.go builds the run a dead native seat relaunches with: its resume, or a fresh start
-//     for a chat never prompted.
+//   - native_launch.go renders the run a dead native seat relaunches with from the current config: its
+//     resume, or a fresh start for a chat never prompted.
 //   - native_never_prompted.go answers whether a native chat has a conversation its engine can resume.
 //   - restored_restart.go judges for pfm restart whether a Herdr chat's seat can resume and whether it is live again.
 //   - resume_choice.go opens a gone native seat's chat under the account and cache a picker walk chose.
 //   - end_tmux.go ends a tmux chat's server, only while its pane is the server's sole pane, and clears its handles.
 //   - killoutcome.go words a kill's outcome; keys.go types the keys-send failures.
+//   - birth_await.go resolves a new Herdr chat for its --await and looks at what holds its start.
 //   - birth.go and birth_caller.go carry the caller's identity; state.go records a verb's outcome.
 //   - branch_herdr.go births `pfm chat branch`'s fork as a native Herdr seat.
 //   - call_engine.go and call_types.go build the call engine.

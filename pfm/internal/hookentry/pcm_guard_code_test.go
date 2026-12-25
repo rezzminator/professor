@@ -103,6 +103,7 @@ func TestPcmGuardDeniesInterpreterWritesItCanOrCannotAttribute(t *testing.T) {
 		`python3 - <<'EOF'` + "\nfor p in ['CLAUDE.md']: open(p,'w').write('x')\nEOF",
 		`python3 -W ignore <<'EOF'` + "\nopen('CLAUDE.md','w').write('x')\nEOF",
 		`python3 -c "import shutil; shutil.copy('/tmp/x', 'CLAUDE.md')"`,
+		`bash -c 'echo x > ~/.claude/scripts/worktree.sh'`,
 		`python3 -c "import os; os.rename('/tmp/x', '.claude/agents/a.md')"`,
 		`python3 -c "p='/tmp/x'; p='CLAUDE.md'; open(p, 'w')"`,
 		`python3 -c "p: str = 'CLAUDE.md'; open(p, mode='a')"`,

@@ -11,7 +11,7 @@
 // here. Missing generated directories/files are failures named by runtime and path.
 
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -45,9 +45,77 @@ const probe = (path, link = false) => {
     return null;
   }
 };
+// One python process answers every question of a run: the inventory script's own CLI (same argv, output and
+// exit status), its frontmatter reader (--headers) and Python's full case folding (--fold). A request is a
+// line `[argv, input]`, an answer the `{status, stdout, stderr}` that one process per question would return;
+// a server that died answers every question with its own status and stderr.
+const inventoryScript = join(ROOT, "scripts/agent-source-inventory.py");
+const PYTHON_SERVER = `
+import contextlib, io, json, pathlib, runpy, sys, traceback, unicodedata
+script = sys.argv[1]
+inventory = runpy.run_path(script)
+def answer(argv, value):
+    if argv == ["--headers"]:
+        print(json.dumps([inventory["frontmatter"](pathlib.Path(path))[0] for path in value]))
+    elif argv == ["--fold"]:
+        print(json.dumps([unicodedata.normalize("NFC", name).casefold() for name in value]))
+    else:
+        sys.argv = [script, *argv]
+        return inventory["main"]()
+    return 0
+for line in sys.stdin.buffer:
+    argv, value = json.loads(line)
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            status = answer(argv, value)
+        except SystemExit as stop:
+            status = stop.code
+        except BaseException:
+            traceback.print_exc()
+            status = 1
+    sys.__stdout__.write(json.dumps({"status": status, "stdout": out.getvalue(), "stderr": err.getvalue()}) + "\\n")
+    sys.__stdout__.flush()
+`;
+let server;
+function startPython() {
+  const child = spawn("python3", ["-I", "-c", PYTHON_SERVER, inventoryScript]);
+  let buffered = "";
+  let stderr = "";
+  let pending;
+  let ended;
+  const settle = (answer) => {
+    const resolve = pending;
+    pending = undefined;
+    resolve?.(answer);
+  };
+  child.stdout.setEncoding("utf8").on("data", (chunk) => {
+    buffered += chunk;
+    const at = buffered.indexOf("\n");
+    if (at < 0) return;
+    const line = buffered.slice(0, at);
+    buffered = buffered.slice(at + 1);
+    settle(JSON.parse(line));
+  });
+  child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+  // A write to a server that died fails here (EPIPE); nothing to add, its exit below answers with why.
+  child.stdin.on("error", () => {});
+  child.on("error", (error) => settle((ended = { error, status: null, stdout: "", stderr })));
+  child.on("close", (status, signal) => settle((ended ??= { status, signal, stdout: "", stderr })));
+  return {
+    ask: (argv, value) => new Promise((resolve) => {
+      if (ended) return resolve(ended);
+      pending = resolve;
+      child.stdin.write(`${JSON.stringify([argv, value ?? null])}\n`);
+    }),
+    close: () => child.stdin.end(),
+  };
+}
+const python = (argv, value) => (server ??= startPython()).ask(argv, value);
+
 // Agent sources as the compilers read them: README.md and SKILL.md are never an agent; Codex walks
 // nested directories and names a role by its file's basename, OpenCode reads the top level only.
-const markdownSources = (dir, nested = false, ancestors = new Set()) => {
+const markdownSources = async (dir, nested = false, ancestors = new Set()) => {
   if (!probe(dir)) return [];
   let physical;
   try { physical = realpathSync(dir); }
@@ -67,19 +135,21 @@ const markdownSources = (dir, nested = false, ancestors = new Set()) => {
     failures.push(`cannot read agent source directory ${dir}: ${error.code || error.message}`);
     return [];
   }
-  const headers = new Map(sourceInventory(dir).map((row) => [row.name, row]));
-  return entries
-    .flatMap((entry) => {
-      const path = join(dir, entry.name);
-      const info = entry.isSymbolicLink() ? probe(path) : entry;
-      if (nested && info?.isDirectory()) return markdownSources(path, true, next);
-      if (!info?.isFile() || !entry.name.endsWith(".md") || ["README.md", "SKILL.md"].includes(entry.name)) return [];
-      const name = entry.name.slice(0, -3);
-      const header = headers.get(name);
-      if (!header) throw new Error(`agent source inventory omitted ${path}`);
-      return [header];
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const headers = new Map((await sourceInventory(dir)).map((row) => [row.name, row]));
+  const sources = [];
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    const info = entry.isSymbolicLink() ? probe(path) : entry;
+    if (nested && info?.isDirectory()) {
+      sources.push(...await markdownSources(path, true, next));
+      continue;
+    }
+    if (!info?.isFile() || !entry.name.endsWith(".md") || ["README.md", "SKILL.md"].includes(entry.name)) continue;
+    const header = headers.get(entry.name.slice(0, -3));
+    if (!header) throw new Error(`agent source inventory omitted ${path}`);
+    sources.push(header);
+  }
+  return sources.sort((a, b) => a.name.localeCompare(b.name));
 };
 const generatedNames = (dir, extension) => existsSync(dir)
   ? readdirSync(dir).filter((name) => name.endsWith(extension))
@@ -95,11 +165,11 @@ const agentSourceDirs = [
   "templates/project/agents",
 ];
 const inventoryCache = new Map();
-function sourceInventory(directory) {
+async function sourceInventory(directory) {
   if (inventoryCache.has(directory)) return inventoryCache.get(directory);
-  const args = ["-I", join(ROOT, "scripts/agent-source-inventory.py"), directory];
+  const args = ["-I", inventoryScript, directory];
   if (directory !== join(ROOT, "templates/global/agents")) args.push("--project");
-  const scan = spawnSync("python3", args, { encoding: "utf8" });
+  const scan = await python(args.slice(2));
   // The inventory's exit 3 is a toolchain gap; roster exit 3 is only absent mirrors.
   if (scan.status === 3) {
     console.error(`agent-roster: ${scan.stderr.trim()}`);
@@ -115,13 +185,7 @@ function sourceInventory(directory) {
   const rows = JSON.parse(scan.stdout);
   // Reuse the inventory's structured frontmatter reader for registration names
   // and the tools-derived sandbox default, rather than parsing YAML as prose.
-  const metadata = spawnSync("python3", ["-I", "-c", [
-    "import json,pathlib,runpy,sys",
-    "read = runpy.run_path(sys.argv[1])['frontmatter']",
-    "print(json.dumps([read(pathlib.Path(path))[0] for path in json.load(sys.stdin)]))",
-  ].join("\n"), join(ROOT, "scripts/agent-source-inventory.py")], {
-    input: JSON.stringify(rows.map((row) => row.path)), encoding: "utf8",
-  });
+  const metadata = await python(["--headers"], rows.map((row) => row.path));
   if (metadata.error || metadata.status !== 0)
     throw new Error(`cannot read source protocols in ${directory}: ${metadata.error || metadata.stderr.trim() || `exit ${metadata.status}`}`);
   const headers = JSON.parse(metadata.stdout);
@@ -137,7 +201,7 @@ let modelLinesRead = 0;
 for (const dir of agentSourceDirs) {
   const directory = join(ROOT, dir);
   if (!probe(directory)) continue;
-  for (const {name, kind, model} of sourceInventory(directory)) {
+  for (const {name, kind, model} of await sourceInventory(directory)) {
     const text = readFileSync(join(directory, `${name}.md`), "utf8");
     const front = text.startsWith("---\n") ? text.slice(4, text.indexOf("\n---", 4)) : "";
     const line = front.split("\n").find((l) => /^model:/.test(l));
@@ -261,7 +325,7 @@ function eligible(source, runtime) {
 // Match source.RoleName/DeclaredName: a declared name (else basename), child suffix,
 // then neverRegister by base or final name. Never discard a collision with a Set/map overwrite.
 const sourceCounts = new Map();
-function expectedAgents(runtime, nested) {
+async function expectedAgents(runtime, nested) {
   const registered = (base, name) => !POLICY.neverRegister.includes(base) && !POLICY.neverRegister.includes(name);
   const registrations = [];
   let defined = 0;
@@ -270,7 +334,7 @@ function expectedAgents(runtime, nested) {
     if (POLICY.suffixMode === "none") suffix = "";
     if (project !== "." && POLICY.suffixMode === "strip-prefix")
       suffix = project.startsWith(POLICY.suffixPrefix) ? project.slice(POLICY.suffixPrefix.length) : project;
-    const sources = markdownSources(join(ROOT, project, ".claude/agents"), nested);
+    const sources = await markdownSources(join(ROOT, project, ".claude/agents"), nested);
     defined += sources.length;
     for (const source of sources) {
       if (project !== "." && !suffix && POLICY.suffixMode !== "none") {
@@ -283,10 +347,7 @@ function expectedAgents(runtime, nested) {
   }
   // Both compilers reserve names BEFORE eligibility, using paths.FoldName
   // (Unicode NFC + case fold). Python supplies full case folding, not JS lowercasing.
-  const folded = spawnSync("python3", ["-I", "-c",
-    "import json,sys,unicodedata; print(json.dumps([unicodedata.normalize('NFC', name).casefold() for name in json.load(sys.stdin)]))"], {
-    input: JSON.stringify(registrations.map(({ name }) => name)), encoding: "utf8",
-  });
+  const folded = await python(["--fold"], registrations.map(({ name }) => name));
   if (folded.error || folded.status !== 0)
     throw new Error(`cannot compare ${runtime} registration names: ${folded.error || folded.stderr.trim() || `exit ${folded.status}`}`);
   const keys = JSON.parse(folded.stdout);
@@ -311,8 +372,8 @@ function compare(runtime, expected, actual, extension) {
   for (const name of actual.filter((n) => !expected.includes(n)))
     failures.push(`${runtime}: generated agent has no source: ${name}${extension}`);
 }
-const codexRegistrations = expectedAgents("codex", true);
-const openCodeRegistrations = expectedAgents("opencode", false);
+const codexRegistrations = await expectedAgents("codex", true);
+const openCodeRegistrations = await expectedAgents("opencode", false);
 const codexExpected = codexRegistrations.map(({ name }) => name).sort();
 const openCodeExpected = openCodeRegistrations.map(({ name }) => name).sort();
 compare("codex", codexExpected, generatedNames(codexDir, ".toml"), ".toml");
@@ -323,9 +384,8 @@ for (const [runtime, expected] of [["codex", codexExpected], ["opencode", openCo
     failures.push(`${runtime}: the sources under .claude/agents (root and child projects) define no registered agent — the comparison had nothing to compare`);
 }
 
-function artifactPermissions(path, runtime) {
-  const args = ["-I", join(ROOT, "scripts/agent-source-inventory.py"), path, "--artifact", runtime];
-  const parsed = spawnSync("python3", args, { encoding: "utf8" });
+async function artifactPermissions(path, runtime) {
+  const parsed = await python([path, "--artifact", runtime]);
   if (parsed.error || parsed.status !== 0)
     throw new Error(`cannot read structured ${runtime} permissions in ${path}: ${parsed.error || parsed.stderr.trim() || `exit ${parsed.status}`}`);
   return JSON.parse(parsed.stdout);
@@ -342,7 +402,7 @@ for (const [runtime, registrations] of [["codex", codexRegistrations], ["opencod
       const readOnly = tools && !tools.split(",").some((tool) =>
         ["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(tool.trim()));
       const expected = configured === "inherit" ? null : configured || (readOnly ? "read-only" : null);
-      if (existsSync(path) && artifactPermissions(path, runtime).sandbox !== expected)
+      if (existsSync(path) && (await artifactPermissions(path, runtime)).sandbox !== expected)
         failures.push(`codex: ${name}.toml sandbox override differs from its source protocol (expected ${expected ?? "inherit"}) — ${source.path}`);
     } else {
       const path = join(openCodeDir, `${name}.md`);
@@ -359,11 +419,13 @@ for (const [runtime, registrations] of [["codex", codexRegistrations], ["opencod
       // Serialize parsed data, never instruction text. Keep all remaining mapping order:
       // OpenCode uses the LAST matching permission rule, so deep equality that
       // ignores object-key order would accept a Git-denying rule permutation.
-      if (existsSync(path) && JSON.stringify(artifactPermissions(path, runtime).permission) !== JSON.stringify(expected))
+      if (existsSync(path) && JSON.stringify((await artifactPermissions(path, runtime)).permission) !== JSON.stringify(expected))
         failures.push(`opencode: ${name}.md lacks its source per-agent git write permission — ${source.path}`);
     }
   }
 }
+
+server?.close();
 
 if (failures.length) {
   reportFailures();

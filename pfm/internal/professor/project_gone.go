@@ -12,23 +12,25 @@ import (
 	"syscall"
 )
 
-// projectDeprecated is a project copy of a rule that now ships machine-global:
-// pinned or not, it loads the rule a second time.
+// projectDeprecated is a project copy of a rule or script that now ships
+// machine-global (deprecatedProjectTemplates).
 const projectDeprecated projectStatus = "DEPRECATED"
 
 // projectMove is where a template the store no longer holds went: a renamed
 // template's successor template and the local path that successor deploys to,
-// or what loads a DEPRECATED file's rule in its place. The zero value is no move.
+// or what serves in a DEPRECATED file's place. The zero value is no move.
 type projectMove struct {
 	MovedTo    string `json:"movedTo,omitempty"`
 	MovedLocal string `json:"movedLocal,omitempty"`
 	ReplacedBy string `json:"replacedBy,omitempty"`
-	// localPresent is whether a DEPRECATED row's file is still on disk.
+	// first is what the project does before it deletes a DEPRECATED file, and
+	// localPresent whether that file is still on disk.
+	first        string
 	localPresent bool
 }
 
 // goneOrMoved classifies a pinned template the store no longer holds:
-// DEPRECATED when its rule moved machine-global (local, the pinned file in
+// DEPRECATED when what it held moved machine-global (local, the pinned file in
 // root, is inspected for the verbs that close the row), MOVED when this
 // release renamed it and the store holds the successor (which is then marked
 // in pinned, so the successor is no separate NEW row for an adopter who holds
@@ -38,7 +40,7 @@ type projectMove struct {
 func goneOrMoved(templates, root, local, template string, pinned map[string]bool) (projectStatus, projectMove, error) {
 	for _, deprecated := range deprecatedProjectTemplates {
 		if deprecated.template == template {
-			move, err := deprecatedMove(root, local, deprecated.successor)
+			move, err := deprecatedMove(root, local, deprecated)
 			return projectDeprecated, move, err
 		}
 	}
@@ -61,27 +63,28 @@ func goneOrMoved(templates, root, local, template string, pinned map[string]bool
 // deprecatedMove is a DEPRECATED row's successor and whether its file is on
 // disk, a symlink counting, a dangling one too; an error is a path that could
 // not be inspected for any cause but absence.
-func deprecatedMove(root, local, successor string) (projectMove, error) {
+func deprecatedMove(root, local string, deprecated deprecatedTemplate) (projectMove, error) {
 	path := filepath.Join(root, filepath.FromSlash(local))
 	_, err := os.Lstat(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 		return projectMove{}, fmt.Errorf("UNREADABLE %s: %w", path, err)
 	}
-	return projectMove{ReplacedBy: successor, localPresent: err == nil}, nil
+	return projectMove{ReplacedBy: deprecated.successor, first: deprecated.first, localPresent: err == nil}, nil
 }
 
-// addDeprecatedCopies adds a DEPRECATED row for each deprecated rule copy on
-// disk in root at a path files does not pin (a pinned one is its pin's row),
+// addDeprecatedCopies adds a DEPRECATED row for each deprecated copy on disk
+// in root at a path files does not pin (a pinned one is its pin's row, and a
+// pinnedOnly one has no other),
 // and marks every deprecated template pinned, so a store still holding one
 // never offers it as NEW.
 func (r *projectReport) addDeprecatedCopies(root string, files map[string]FilePin, pinned map[string]bool) {
 	for _, deprecated := range deprecatedProjectTemplates {
 		pinned[deprecated.template] = true
-		if _, isPinned := files[deprecated.local]; isPinned {
+		if _, isPinned := files[deprecated.local]; isPinned || deprecated.pinnedOnly {
 			continue
 		}
 		item := projectReportItem{Status: projectDeprecated, Local: deprecated.local, Template: deprecated.template}
-		move, err := deprecatedMove(root, deprecated.local, deprecated.successor)
+		move, err := deprecatedMove(root, deprecated.local, deprecated)
 		if err != nil {
 			r.addUnreadable(item, err)
 			continue
@@ -99,15 +102,14 @@ func (r *projectReport) addDeprecatedCopies(root string, files map[string]FilePi
 // it in the state it is in: a pinned copy, a pin whose file is gone, or a copy
 // no pin records.
 func deprecatedAction(item projectReportItem) string {
-	twice := "replaced by " + item.ReplacedBy + ", so the project loads the rule twice — " +
-		"move any project-only lines into their own rule, "
+	first := "replaced by " + item.ReplacedBy + ", " + item.first + ", "
 	switch {
 	case item.Pin.Template != "" && !item.localPresent:
 		return fmt.Sprintf("replaced by %s; the file is gone — pfm update drop %s", item.ReplacedBy, item.Local)
 	case item.Pin.Template != "":
-		return fmt.Sprintf("%sdelete %s, then pfm update drop %s", twice, item.Local, item.Local)
+		return fmt.Sprintf("%sdelete %s, then pfm update drop %s", first, item.Local, item.Local)
 	}
-	return fmt.Sprintf("%sthen delete %s (it has no pin)", twice, item.Local)
+	return fmt.Sprintf("%sthen delete %s (it has no pin)", first, item.Local)
 }
 
 func writeProjectDeprecatedRow(stdout io.Writer, item projectReportItem) {
@@ -147,7 +149,10 @@ func deprecatedRoot(start, home string) (root string, found bool, err error) {
 		return "", false, nil
 	}
 	for _, deprecated := range deprecatedProjectTemplates {
-		move, err := deprecatedMove(dir, deprecated.local, deprecated.successor)
+		if deprecated.pinnedOnly {
+			continue
+		}
+		move, err := deprecatedMove(dir, deprecated.local, deprecated)
 		if err != nil || move.localPresent {
 			return dir, err == nil, err
 		}

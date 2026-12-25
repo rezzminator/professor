@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 // untrustedCodex is fakeCodex in a folder it does not trust, as a live 0.159.0
@@ -246,5 +247,137 @@ func TestCodexThreadCheckThatCannotReadTheScreenWarnsAndKeepsTheChat(t *testing.
 		"pane capture failed; the chat is running, unverified"
 	if len(result.Warnings) == 0 || result.Warnings[0] != want || !result.Named {
 		t.Fatalf("result = %#v, want Named with first warning %q", result, want)
+	}
+}
+
+func TestCodexTrustDialogUsesAffirmativeEnter(t *testing.T) {
+	fake := newFakeCodex()
+	fake.trustModal = true
+	result, err := Run(context.Background(), fake, codexRequest())
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if !result.Named || !result.Prompted || fake.dead {
+		t.Fatalf("trust launch result=%#v dead=%v keys=%v", result, fake.dead, fake.keys)
+	}
+	if len(fake.keys) == 0 || fake.keys[0] != "key:Enter" {
+		t.Fatalf("trust dialog keys=%v, want affirmative Enter first", fake.keys)
+	}
+}
+
+// codexHeldStarts are dialogs holding a fresh chat, one screen each, with the
+// one key the startup wait clears each with: none for sign-in.
+var codexHeldStarts = []struct{ name, screen, key string }{
+	{
+		"hooks review",
+		"  Hooks need review\n\n› 1. Review hooks\n  2. Trust all and continue\n\n  enter confirm · esc skip\n",
+		"Escape",
+	},
+	{"folder trust", untrustedDialog, "1"},
+	{
+		"older folder trust",
+		"Do you trust the contents of this directory?\n› 1. Yes, continue\n  2. No, quit\n\n  Press enter to continue\n",
+		"Enter",
+	},
+	{"update prompt", "  Update now (runs `npm install`)\n› 1. Update now\n  2. Skip\n", "Escape"},
+	{"sign-in", "Choose how you want to use Codex.\n> 1. Sign in with an account\n  2. Use an API key\n", ""},
+	{"unnamed dialog", "  Pick\n› 1. Red\n  2. Blue\n  enter continue · esc back\n", "Escape"},
+}
+
+// TestRunPressesNoKeyIntoAHeldStart: the sign-in screen gets no key and the
+// chat stays running for its person; every other startup dialog gets its one
+// key, and the chat starts.
+func TestRunPressesNoKeyIntoAHeldStart(t *testing.T) {
+	for _, held := range codexHeldStarts {
+		t.Run(held.name, func(t *testing.T) {
+			fake := newFakeCodex()
+			fake.held, fake.clearsOn = held.screen, held.key
+			result, err := Run(context.Background(), fake, codexRequest())
+			if err != nil {
+				t.Fatalf("result = %#v, err = %v", result, err)
+			}
+			if held.key == "" {
+				if result.Named || result.Prompted || len(fake.keys) != 0 {
+					t.Fatalf("result = %#v, keys = %v, want a running chat sent nothing", result, fake.keys)
+				}
+				return
+			}
+			if len(fake.keys) == 0 || fake.keys[0] != "key:"+held.key || !result.Named || !result.Prompted {
+				t.Fatalf("result = %#v, keys = %v, want key:%s first and a started chat", result, fake.keys, held.key)
+			}
+		})
+	}
+}
+
+// TestRenameCodexPressesNoKeyIntoAHeldDialog: a rename of a running chat
+// dismisses nothing.
+func TestRenameCodexPressesNoKeyIntoAHeldDialog(t *testing.T) {
+	for _, held := range codexHeldStarts {
+		fake := newFakeCodex()
+		fake.held, fake.clearsOn = held.screen, held.key
+		warning, err := RenameCodex(
+			context.Background(), fake, fakeTarget("cx-1-2-3", "%1"), "worker", testTimings(), Trace{},
+		)
+		if err != nil || warning == "" || len(fake.keys) != 0 {
+			t.Errorf(
+				"%s: warning = %q, err = %v, keys = %v, want a warning and no key",
+				held.name,
+				warning,
+				err,
+				fake.keys,
+			)
+		}
+	}
+}
+
+// The spawn's screen door reads before every key but BSpace: a dialog that
+// arrives mid-rename or mid-submit gets neither Enter nor Escape.
+func TestStartKeyGuardPressesNothingOnAHeldStart(t *testing.T) {
+	ctx := context.Background()
+	for _, key := range []string{"Enter", "Escape", "1"} {
+		for _, held := range codexHeldStarts {
+			fake := newFakeCodex()
+			fake.held = held.screen
+			err := guardStartKeys(fake, pfmengine.Codex).SendKey(ctx, fakeTarget("cx-1-2-3", "%1"), key)
+			if !errors.Is(err, errStartHeld) || len(fake.keys) != 0 {
+				t.Errorf("%s on %s: err=%v keys=%v, want refused", key, held.name, err, fake.keys)
+			}
+		}
+		fake := newFakeCodex()
+		if err := guardStartKeys(fake, pfmengine.Codex).SendKey(ctx, fakeTarget("cx-1-2-3", "%1"), key); err != nil {
+			t.Errorf("%s on a composer: %v", key, err)
+		}
+		if len(fake.keys) != 1 || fake.keys[0] != "key:"+key {
+			t.Errorf("%s on a composer: keys=%v", key, fake.keys)
+		}
+		fake.dead = true
+		if err := guardStartKeys(fake, pfmengine.Codex).SendKey(ctx, fakeTarget("cx-1-2-3", "%1"), key); err == nil ||
+			len(fake.keys) != 1 {
+			t.Errorf("%s on an unreadable screen: err=%v keys=%v, want refused", key, err, fake.keys)
+		}
+	}
+}
+
+// Run's door passes a Codex startup overlay's one key; the rename's door and an
+// OpenCode start pass none.
+func TestPressStartupOverlayPassesOnlyRunsCodexDoor(t *testing.T) {
+	const update = "  Update now (runs `npm install`)\n› 1. Update now\n  2. Skip\n"
+	for _, row := range []struct {
+		name, screen string
+		engine       pfmengine.ID
+		guard        func(pfmcall.Screen, pfmengine.ID) pfmcall.Screen
+		keys         string
+	}{
+		{"a Codex start", update, pfmengine.Codex, guardSpawnKeys, "key:Escape"},
+		{"a Codex rename", update, pfmengine.Codex, guardStartKeys, ""},
+		{"an OpenCode start", "Connect a provider\n(OpenCode: menu open)", pfmengine.OpenCode, guardSpawnKeys, ""},
+	} {
+		fake := newFakeCodex()
+		fake.held = row.screen
+		goesOn := pressStartupOverlay(context.Background(), row.guard(fake, row.engine),
+			fakeTarget("cx-1-2-3", "%1"), row.screen, 1, Trace{})
+		if got := strings.Join(fake.keys, " "); got != row.keys || goesOn != (row.keys != "") {
+			t.Errorf("%s: keys = %q, goes on = %t, want %q", row.name, got, goesOn, row.keys)
+		}
 	}
 }

@@ -316,7 +316,8 @@ var Knobs = func() []Knob {
 func Hygiene() []string { return append([]string(nil), hygiene...) }
 
 // HygieneFor is Hygiene and every variable another account's overlay sets (config.ForeignAccountEnv):
-// what a Claude launch of account drops from its inherited environment.
+// what a launch of account drops from its inherited environment. A Codex or OpenCode launch passes
+// account 0: every overlay is another's.
 func HygieneFor(machine pfmconfig.Config, account int) []string {
 	return append(Hygiene(), machine.ForeignAccountEnv(account)...)
 }

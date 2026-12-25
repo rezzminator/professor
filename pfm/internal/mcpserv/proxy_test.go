@@ -935,9 +935,7 @@ func TestStdioProxyCancelsOutstandingCallAtEOF(t *testing.T) {
 
 func TestOptionalProxyRequestsRecordWarn(t *testing.T) {
 	// Its subtests replace the process logger through obs.Test.
-	server := httptest.NewServer(http.NotFoundHandler())
-	address := strings.TrimPrefix(server.URL, "http://")
-	server.Close()
+	address := testjail.DeadAddr
 	assertOwnWarn := func(t *testing.T, recorder *obs.Recorder) {
 		t.Helper()
 		var own []obs.Record
@@ -954,7 +952,7 @@ func TestOptionalProxyRequestsRecordWarn(t *testing.T) {
 		_, recorder := obs.Test(t)
 		var warnings bytes.Buffer
 		proxy := &stdioProxy{
-			endpoint: server.URL, client: obs.WrapClient(&http.Client{}),
+			endpoint: "http://" + address, client: obs.WrapClient(&http.Client{}),
 			warnings: &warnings, sessionID: "session", clock: clock.NewFake(time.Unix(0, 0)),
 		}
 		proxy.closeSession()

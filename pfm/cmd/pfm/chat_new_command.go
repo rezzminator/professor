@@ -294,6 +294,8 @@ func runRun(
 		Timeout:  time.Duration(*timeout) * time.Second,
 		Progress: progressOut,
 		Clock:    clk,
+
+		OpenCodeRoots: runtime.Paths.Roots[pfmengine.OpenCode],
 	}
 	if birth.Backend == spawn.BackendHerdr {
 		if launch.Seat, code = pfmchat.BirthHerdr(
@@ -549,6 +551,7 @@ func awaitLaunch(
 ) int {
 	handle := (headless.Chat{Socket: result.Socket, Name: name}).Handle()
 	if await {
+		options.Look = pfmchat.LookAtStart(firstRuntime(runtimes))
 		turn, err := headless.Await(ctx, chatResolver(handle, runtimes...), options)
 		if turn.Refused(err) {
 			fmt.Fprintf(stderr, "pfm chat new: %s\n", turnErrorMessage(name, turn, result))
@@ -567,7 +570,13 @@ func awaitLaunch(
 	if turn.Delivered {
 		return watchFirstReply(ctx, name, handle, options, result, stderr, runtimes...)
 	}
-	outcome := retryLaunchPrompt(ctx, handle, stderr, clk, runtimes...)
+	outcome, retryErr := pfmchat.RetryLaunchPrompt(ctx, handle, firstRuntime(runtimes), clk, launchRescueSettle)
+	if errors.Is(retryErr, headless.ErrStartHeld) {
+		return reportTurn(headless.Turn{}, retryErr, "new", name, options.Timeout, false, stdout, stderr)
+	}
+	if retryErr != nil {
+		fmt.Fprintf(stderr, "pfm chat new: %s: dismiss-and-Enter retry: %v\n", handle, retryErr)
+	}
 	if outcome == pfmcall.RescueTrustHeld {
 		fmt.Fprintf(stderr, "pfm chat new: %s\n", result.TrustRefusal(name, ""))
 		return codeUndelivered
@@ -684,32 +693,6 @@ func deliveryProofOptions(options headless.AwaitOptions, timeout time.Duration) 
 	proof.StopOnDelivery = true
 	proof.Timeout = timeout
 	return proof
-}
-
-// retryLaunchPrompt retries a launch prompt sitting typed-but-unsent
-// (pfmcall.RescueLaunchPrompt) and reports what it did, not whether the model
-// answered — the caller re-proves that against the engine's own transcript.
-func retryLaunchPrompt(
-	ctx context.Context,
-	handle string,
-	stderr io.Writer,
-	clk clock.Clock,
-	runtimes ...commandRuntime,
-) pfmcall.RescueOutcome {
-	chat, found, err := pfmchat.Resolve(ctx, handle, io.Discard, firstRuntime(runtimes))
-	if err != nil || !found || !chat.Live {
-		return pfmcall.RescueNotSent
-	}
-	socketPath, err := chatSocketPath(chat.Socket)
-	if err != nil {
-		return pfmcall.RescueNotSent
-	}
-	pane := chatPaneTarget(chat.Pane, chat.Session, chat.Socket)
-	outcome, err := pfmcall.RescueLaunchPrompt(ctx, pfmcall.TmuxCaller{}, socketPath, pane, clk, launchRescueSettle)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat new: %s: dismiss-and-Enter retry: %v\n", handle, err)
-	}
-	return outcome
 }
 
 // runPrompt takes the launch prompt from a file or from the command line,

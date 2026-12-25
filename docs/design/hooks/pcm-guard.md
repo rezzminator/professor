@@ -1,6 +1,6 @@
 # pcm-guard
 
-`pcm-guard` is the machine-global `PreToolUse` hook on the edit tools and `Bash` that holds one rule at the call instead of in the prompt: only `pcm` and `pcm-line` write a prompt file, and only `themer` writes a theme. It is [git-guard](git-guard.md)'s twin for prompt files. Body: `pfm/internal/hookentry/pcm_guard.go`; the programs a part runs in `pcm_guard_code.go`, the reading of code text in `pcm_guard_scan.go`. The fleet's other hooks, the ownership rule and the `pfm doctor` check that proves each hook is installed live in [hooks.md](hooks.md); there `pcm-guard` is one row of the inventory.
+`pcm-guard` is the machine-global `PreToolUse` hook on the edit tools and `Bash` that holds one rule at the call instead of in the prompt: only `pcm` writes a prompt file, and only `themer` writes a theme. It is [git-guard](git-guard.md)'s twin for prompt files. Body: `pfm/internal/hookentry/pcm_guard.go`; the programs a part runs in `pcm_guard_code.go`, the reading of code text in `pcm_guard_scan.go`. The fleet's other hooks, the ownership rule and the `pfm doctor` check that proves each hook is installed live in [hooks.md](hooks.md); there `pcm-guard` is one row of the inventory.
 
 Decisions live in this file. A change lands here first, then in the code, then in every surface under [Surfaces that stay in sync](#surfaces-that-stay-in-sync).
 
@@ -38,14 +38,14 @@ The payload's `agent_type`, compared exactly, decides; the guard keeps no file, 
 
 | Caller | Writes |
 | --- | --- |
-| `pcm`, `pcm-line` | every protected path except `templates/themes/**` |
+| `pcm` | every protected path except `templates/themes/**` |
 | `themer` | `templates/themes/**` only |
 | an agent a project grant names | the directories under that project's `.claude/` the grant lists |
 | anyone else: the main chat (no `agent_type`), `general-purpose` told to act as pcm, `PCM`, `pcm2`, every other agent | none |
 
-A project grant is `{project}/.claude/pcm-guard.json`, `{"writers": {"{agent_type}": [".claude/{dir}", …]}}`, each directory relative to the project and strictly under its `.claude/` (`pcmGuardJudge.granted`, `pfm/internal/hookentry/pcm_guard_grant.go`). The file lies under `.claude/`, so only `pcm` and `pcm-line` write it. A write is granted when each form of its target (as written, physical) is either unprotected or under a granted directory of the project at its last `.claude` element, matched letter case exact. A grant never covers a `CLAUDE.md`, the clone's `templates/`, a Claude config dir (whose own files anyone may write), the grant file itself, the main chat, or an engine caller.
+A project grant is `{project}/.claude/pcm-guard.json`, `{"writers": {"{agent_type}": [".claude/{dir}", …]}}`, each directory relative to the project and strictly under its `.claude/` (`pcmGuardJudge.granted`, `pfm/internal/hookentry/pcm_guard_grant.go`). The file lies under `.claude/`, so only pcm writes it. A write is granted when each form of its target (as written, physical) is either unprotected or under a granted directory of the project at its last `.claude` element, matched letter case exact. A grant never covers a `CLAUDE.md`, the clone's `templates/`, a Claude config dir (whose own files anyone may write), the grant file itself, the main chat, or an engine caller.
 
-Any agent registered as `pcm` or `pcm-line` qualifies; a refusal routes to `pcm`. pcm is machine-global: `templates/global/agents/pcm.md`, linked into `~/.claude/agents/` by `pfm install`; a project's own `.claude/agents/pcm.md` overrides it (Claude Code: a project agent wins over a user agent). The guard never reads either file, only the payload's `agent_type`.
+Any agent registered as `pcm` qualifies. pcm is machine-global: `templates/global/agents/pcm.md`, linked into `~/.claude/agents/` by `pfm install`; a project's own `.claude/agents/pcm.md` overrides it (Claude Code: a project agent wins over a user agent). The guard never reads either file, only the payload's `agent_type`.
 
 ## What it protects
 
@@ -53,7 +53,7 @@ Each target is made absolute (a relative path joins the payload's `cwd`, `~` is 
 
 1. **Any file named `CLAUDE.md`**, letter case folded.
 2. **The Professor source clone's `templates/**`**, and the same tree in each flight worktree under the clone's `.worktrees/{flight}/`. The clone is the one `pfm install` links global templates from, found the way pfm finds it: `paths.GlobalSourceRepo` (the recorded source-repo marker, else `$HOME/.professor`). `templates/themes/**` is themer's.
-3. **Inside a Claude config dir** — `~/.claude` and the chat's `CLAUDE_CONFIG_DIR`, each as written and physical — only `agents/`, `commands/`, `rules/` and `skills/`; `settings.json`, `user-info.md`, `projects/*/memory/**`, `plans/` and the rest stay writable. Another seat's config dir links its prompt directories into `~/.claude`, so its writes resolve into rule 3 or 2.
+3. **Inside a Claude config dir** — `~/.claude` and the chat's `CLAUDE_CONFIG_DIR`, each as written and physical — only `agents/`, `commands/`, `rules/`, `scripts/` and `skills/`; `settings.json`, `user-info.md`, `projects/*/memory/**`, `plans/` and the rest stay writable. Another seat's config dir links its prompt directories into `~/.claude`, so its writes resolve into rule 3 or 2.
 4. **Anywhere else, any path with a `.claude` element**: a project's `.claude/` and everything under it.
 
 A symlink such as `~/.claude/rules/x.md` resolves into the clone's `templates/global/rules/`, so it is protected by rule 3 as written and by rule 2 resolved.

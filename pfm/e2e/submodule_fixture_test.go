@@ -31,6 +31,9 @@ func stageGitlinks(t *testing.T, fixture, tag string) {
 		origin := submoduleOrigin(fixture, submodule[1])
 		if _, err := os.Stat(origin); os.IsNotExist(err) {
 			runGitFixture(t, filepath.Dir(fixture), "init", "-q", origin)
+			if err := cheapGitObjects(origin); err != nil {
+				t.Fatal(err)
+			}
 			runGitFixture(t, origin, "config", "user.email", "fixture.invalid")
 			runGitFixture(t, origin, "config", "user.name", "fixture-identity")
 		}

@@ -134,8 +134,13 @@ func buildOpenProjectRows(roots []string, home string) []string {
 			}
 			go func() {
 				defer func() { <-slots }()
+				if ctx.Err() != nil {
+					return
+				}
+				row := openProjectRow(ctx, root, home)
+				// A row whose build the deadline cut reports the cancelled git, not the project.
 				if ctx.Err() == nil {
-					done <- built{index: index, row: openProjectRow(ctx, root, home)}
+					done <- built{index: index, row: row}
 				}
 			}()
 		}
@@ -146,6 +151,10 @@ func buildOpenProjectRows(roots []string, home string) []string {
 			results[result.index] = result.row
 			finished[result.index] = true
 		case <-ctx.Done():
+			for len(done) > 0 {
+				result := <-done
+				results[result.index], finished[result.index] = result.row, true
+			}
 			for index, root := range roots {
 				if !finished[index] {
 					results[index] = fmt.Sprintf(

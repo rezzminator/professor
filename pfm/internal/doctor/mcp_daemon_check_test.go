@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"bytes"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +13,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/mcpserv"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -56,14 +56,7 @@ func runtimeForDisabledMCPPort(port int) pfmconfig.Runtime {
 // is down" case: nothing answers the configured port at all.
 func TestMCPDaemonDoctorNamesUnreachableWhenNothingListens(t *testing.T) {
 	useRealDaemonReachability(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	port := testjail.DeadPort
 	var output bytes.Buffer
 	warnings := printMCPDaemonDoctor(&output, runtimeForPort(port))
 	if warnings != 1 {
@@ -143,14 +136,7 @@ func TestMCPDaemonDoctorReportsRunningWithNoWarnings(t *testing.T) {
 
 func TestMCPDaemonDoctorReportsDisabledConfigWhenNothingListens(t *testing.T) {
 	useRealDaemonReachability(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	port := testjail.DeadPort
 
 	var output bytes.Buffer
 	warnings := printMCPDaemonDoctor(&output, runtimeForDisabledMCPPort(port))
@@ -192,14 +178,7 @@ func TestMCPDaemonDoctorReportsRunningWhenConfigIsDisabled(t *testing.T) {
 
 func TestDoctorPrintsDaemonAndServeRowsWhenMCPConfigIsDisabled(t *testing.T) {
 	useRealDaemonReachability(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	port := testjail.DeadPort
 	runtime := buildCleanDoctorHome(t)
 	runtime.Config.MCP.HTTP.Port = port
 	runtime.Config.MCPServers = runtimeForDisabledMCPPort(port).Config.MCPServers
@@ -207,11 +186,7 @@ func TestDoctorPrintsDaemonAndServeRowsWhenMCPConfigIsDisabled(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	runDoctor(nil, &stdout, &stderr, runtime)
 	got := doctorRows(stdout.String(), "doctor: mcp daemon") + doctorRows(stdout.String(), "doctor: mcp-serve")
-	if got, want := strings.ReplaceAll(
-		got,
-		fmt.Sprint(port),
-		"{port}",
-	), "doctor: mcp daemon=unreachable disabled-in-config error=no service answered at 127.0.0.1:{port}: Get \"http://127.0.0.1:{port}/status\": dial tcp 127.0.0.1:{port}: connect: connection refused\ndoctor: mcp-serve clean checked=0\n"; got != want {
+	if want := "doctor: mcp daemon=unreachable disabled-in-config error=no service answered at 127.0.0.1:1: Get \"http://127.0.0.1:1/status\": dial tcp 127.0.0.1:1: connect: connection refused\ndoctor: mcp-serve clean checked=0\n"; got != want {
 		t.Errorf("daemon and serve rows = %q, want %q", got, want)
 	}
 }

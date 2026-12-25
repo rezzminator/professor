@@ -352,6 +352,19 @@ ran_has "infra/fence/x.sh brings infra/fence/tests/x_test.sh" infra/fence/tests/
 run "$R" .claude/scripts/dev.sh
 ran_has "dev.sh brings scripts/test-dev-report.sh run against the tree's dev.sh" "scripts/test-dev-report.sh .claude/scripts/dev.sh"
 ran_has "dev.sh brings the suite of its iso doors" infra/fence/tests/iso-housekeeping_test.sh
+mkdir -p "$R/templates/global/scripts" "$R/templates/project/scripts"
+for f in scripts/test-worktree.sh scripts/test-worktree-local.sh; do
+  # shellcheck disable=SC2059 # the format is the fixture body
+  printf "$REC_BODY" >"$R/$f"
+done
+for f in '.claude/scripts/worktree.conf scripts/test-worktree-local.sh' 'templates/project/scripts/worktree.conf scripts/test-worktree.sh' \
+  'templates/global/scripts/worktree.sh scripts/test-worktree-local.sh scripts/test-worktree.sh'; do
+  : >"$R/${f%% *}"; run "$R" "${f%% *}"
+  got="$(sed -n 's/^ran //p' "$REC" | sort | paste -sd' ' -)"
+  if [ "$got" = "${f#* }" ]; then ok "${f%% *} brings ${f#* }"; else bad "${f%% *} brings ${f#* }" "got: $got" "$ANSWER"; fi
+  rm "$R/${f%% *}"
+done
+rm "$R/scripts/test-worktree.sh" "$R/scripts/test-worktree-local.sh"
 run "$R" scripts/shtest.sh
 ran_has "scripts/shtest.sh brings a fence test that names it" infra/fence/tests/f_test.sh
 ran_has "scripts/shtest.sh brings a scripts test that names it" scripts/test-w.sh

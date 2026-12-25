@@ -20,13 +20,36 @@ func TestFenceArgsDropHostPathFlags(t *testing.T) {
 	}
 }
 
+// TestFenceCommandBuildsTheSameTier: built without the binary's own tags, the package holds none of the tests
+// -test.run names and the run is green having run nothing.
+func TestFenceCommandBuildsTheSameTier(t *testing.T) {
+	for _, tc := range []struct {
+		tags string
+		args []string
+		want string
+	}{
+		{
+			"jail",
+			[]string{"-test.run=^TestX$", "-test.testlogfile=/tmp/log"},
+			"cd 'pfm/internal/x' && go test -count=1 -tags 'jail' . -args '-test.run=^TestX$'",
+		},
+		{"pfmfloor,jail", nil, "cd 'pfm/internal/x' && go test -count=1 -tags 'pfmfloor,jail' . -args"},
+		{"", nil, "cd 'pfm/internal/x' && go test -count=1 . -args"},
+	} {
+		if got := fenceCommand("pfm/internal/x", tc.tags, tc.args); got != tc.want {
+			t.Errorf("tags %q: %s, want %s", tc.tags, got, tc.want)
+		}
+	}
+}
+
 // TestGateAdmitsOnlyTheFence: a suite runs only where PFM_DEV_FENCE=1 meets the container marker,
 // or on a GitHub-hosted runner. A host shell exporting PFM_DEV_FENCE (and PFM_STATE_DB) once ran a
 // suite against the live pfm.db: the variable alone is refused, so Run re-runs the package in the
 // fence and the exported store is never opened here.
 func TestGateAdmitsOnlyTheFence(t *testing.T) {
-	// This binary only runs where the guard let it in.
-	if !runsHere(unitBinary, paths.OSEnv{}, fenceMarker) {
+	// This binary only runs where the guard let it in. The unit net has emptied the environment the guard
+	// read, so a tagged binary's unit half (tier.go) cannot ask it again.
+	if tier := processTier(); tier.unitBinary == tier.unit && !runsHere(tier.unitBinary, paths.OSEnv{}, fenceMarker) {
 		t.Fatal("a test ran where its guard refuses it: the guard failed")
 	}
 	present := filepath.Join(t.TempDir(), "dockerenv")
@@ -116,5 +139,12 @@ func TestChildOutputDropsOnlyTheCoverageSummary(t *testing.T) {
 		if got := ChildOutput([]byte(tc.output)); got != tc.want {
 			t.Errorf("%s: ChildOutput(%q) = %q, want %q", tc.name, tc.output, got, tc.want)
 		}
+	}
+}
+
+func TestRunInFenceRefusesABinaryWithNoBuildRecord(t *testing.T) {
+	t.Parallel()
+	if code := runInFence(binaryTier{}); code != 1 {
+		t.Errorf("code = %d, want 1", code)
 	}
 }

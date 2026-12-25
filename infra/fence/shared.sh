@@ -1,6 +1,7 @@
 # shellcheck shell=bash
-# infra/fence/shared.sh — the shared fence container, host side; sourced by .claude/scripts/dev.sh
-# (cmd_iso) after infra/fence/fence-env.sh, image-key.sh and housekeeping.sh.
+# infra/fence/shared.sh — the shared fence container, host side; .claude/scripts/dev.sh sources it
+# at its entry, for the daemon probe and the fence config; cmd_iso sources housekeeping.sh, fence-env.sh
+# and image-key.sh before it calls fence_shared_exec.
 #
 # ONE long-lived pfm-dev container per (main checkout, image key) serves every fenced call of every
 # worktree: `fence_shared_ensure` starts it on demand, `fence_shared_exec` enters it with `docker
@@ -9,10 +10,12 @@
 # test writes is per run by construction. Design: docs/dev/isolated-dev-foundation.md.
 #
 #   fence_shared_init              # FENCE_SH_* from REPO_ROOT and the fence-env.sh exports
+#   fence_daemon_probe             # the call's one `docker info`; 1 = the daemon does not answer
 #   fence_shared_ensure            # admit and reserve under effective caps; 1 = could not
 #   fence_shared_exec <mode> <cmd> # mode private | shared | tty; the command's own exit code
 #
 # Container: image professor-pfm-dev:k-<key12> (_fence_sh_image), name pfm-fence-<roots12>-<key12>,
+# <roots12> a hash of the mounted roots, the daemon's text and the compile flags,
 # labels pfm.fence=1, pfm.fence.long-lived=1 (fence housekeeping never age-reaps it),
 # pfm.fence.shared=<roots12>, pfm.fence.inputs=<image key>.
 # Mounts, all fixed at creation: the main checkout read-only at /repo (every worktree under it,
@@ -31,7 +34,7 @@
 #   PFM_FENCE_NET (private)       iso run's network: shared opts into the container's network
 # Creation and admission are serialized: /tmp/{project}/fence/shared.lock.d
 # (infra/fence/mkdir-lock.sh) covers inspect, image build, container start, live-run detection, caps
-# update and the live reservation. Executions overlap freely after admission. A new image key starts a new container. Each run records its worktree in the container
+# update and the live reservation (a file in the run's host directory, _fence_sh_reserve). Executions overlap freely after admission. A new image key starts a new container. Each run records its worktree in the container
 # (/var/fence/worktrees/<worktree>); a worktree whose key changed (its last key, <worktree>/key under the
 # host directory) leaves its old key's container, and an old container no worktree uses any more is
 # superseded: it drains its live runs, then exits. Two worktrees on different keys each keep their
@@ -59,10 +62,7 @@ if [[ ${BASH_SOURCE[0]} == */* ]]; then FENCE_SHARED_HERE=${BASH_SOURCE[0]%/*}; 
 # Desktop retains its baseline. Auto selects native only when Docker can supply its caps.
 # name|desktop-default|type|native-default; native = inherits desktop, a literal empty
 # native field selects empty. Tune native in this column only; env overrides win.
-fence_config_schema() {
-  local row
-  while IFS= read -r row; do printf '%s\n' "$row"; done <<'CONFIG'
-PFM_FENCE_NET|private|network|=
+FENCE_CONFIG_SCHEMA='PFM_FENCE_NET|private|network|=
 PFM_FENCE_CPUS|6|cpu|20
 PFM_FENCE_MEM|5g|size|24g
 PFM_FENCE_CPUSET||cpuset|=
@@ -96,7 +96,7 @@ PFM_FENCE_FEED_GRACE_TICKS|30|int|=
 PFM_FENCE_HISTORY_LOCK_TICKS|1200|int|=
 PFM_FENCE_SAMPLER_READY_TICKS|50|int|=
 PFM_FENCE_HOME_MIB|256|int|=
-PFM_FENCE_TMP_MIB|1536|int|=
+PFM_FENCE_TMP_MIB|3072|int|=
 PFM_FENCE_VARTMP_MIB|16|int|=
 PFM_FENCE_SHM_MIB|64|int|=
 PFM_FENCE_HIDE_MIB|1|int|=
@@ -128,9 +128,8 @@ PFM_FENCE_SCRATCH_DAYS|7|int|=
 PFM_FENCE_GOCACHE_MB|8000|int|=
 PFM_FENCE_GOMOD_MB|4000|int|=
 PFM_FENCE_LINTCACHE_MB|2000|int|=
-PFM_FENCE_DF_TIMEOUT_S|120|int|=
-CONFIG
-}
+PFM_FENCE_DF_TIMEOUT_S|120|int|='
+fence_config_schema() { printf '%s\n' "$FENCE_CONFIG_SCHEMA"; }
 
 _fence_config_default() {
   local key value kind native
@@ -139,7 +138,7 @@ _fence_config_default() {
       [[ "${PFM_FENCE_PROFILE:-desktop}" != native || "$native" == = ]] || value="$native"
       printf '%s\n' "$value"; return 0
     fi
-  done < <(fence_config_schema)
+  done <<<"$FENCE_CONFIG_SCHEMA"
   echo "iso: no declared fence default for $1" >&2; return 1
 }
 
@@ -147,30 +146,66 @@ fence_config_resolve() {
   case "$1" in PFM_FENCE_*) [[ -n "${!1+x}" ]] || { echo "iso: undeclared budget variable $1" >&2; return 1; }; printf '%s\n' "${!1}" ;; *) printf '%s\n' "$1" ;; esac
 }
 
+# The checks below run in this shell alone, no subprocess per knob: every fenced call passes here several times.
+_fence_config_int() { # _fence_config_int <value> <max digits>: a positive integer without a leading zero
+  case "$1" in '' | 0* | *[!0-9]*) return 1 ;; esac
+  (( ${#1} <= $2 ))
+}
+
+_fence_config_decimal() { # _fence_config_decimal <value> <max>: digits, or digits.digits, from 0 to max
+  local whole="${1%%.*}" part=0
+  [[ "$1" != *.* ]] || part="${1#*.}"
+  case "$whole" in '' | *[!0-9]*) return 1 ;; esac
+  case "$part" in '' | *[!0-9]*) return 1 ;; esac
+  while [[ "$whole" == 0?* ]]; do whole="${whole#0}"; done
+  (( ${#whole} <= ${#2} )) || return 1
+  (( whole < $2 )) || { (( whole == $2 )) && [[ "$part" != *[1-9]* ]]; }
+}
+
+_fence_config_cpuset() { # _fence_config_cpuset <value>: a list of CPUs and rising ranges, none past 1000000
+  local part first last
+  [[ "$1" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] || return 1
+  for part in ${1//,/ }; do
+    first="${part%-*}"; last="${part#*-}"
+    _fence_config_decimal "$first" 1000000 && _fence_config_decimal "$last" 1000000 && (( 10#$last >= 10#$first )) || return 1
+  done
+}
+
 fence_config_values() { # defaults/validation only: safe inside a run and for standalone consumers
+  # FENCE_CONFIG_SEEN is what this process last found valid: the table, the profile and every value. The same
+  # again needs no second pass; one value set, changed or unset since then does.
   local name default kind native value valid
+  _fence_config_seen
+  [[ "$FENCE_CONFIG_NOW" != "${FENCE_CONFIG_SEEN:-}" ]] || return 0
   while IFS='|' read -r name default kind native; do
     [[ "${PFM_FENCE_PROFILE:-desktop}" != native || "$native" == = ]] || default="$native"
     if [[ -z "${!name+x}" ]]; then printf -v "$name" '%s' "$default"; fi
     value="${!name}"; valid=0
     case "$kind" in
-      uint) [[ "$value" == 0 || "$value" =~ ^[1-9][0-9]{0,8}$ ]] && valid=1 ;;
-      int) [[ "$value" =~ ^[1-9][0-9]{0,8}$ ]] && valid=1 ;;
-      optional_int) [[ -z "$value" || "$value" =~ ^[1-9][0-9]{0,8}$ ]] && valid=1 ;;
-      number) [[ "$value" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v n="$value" 'BEGIN {exit !(n>0 && n<=1000000000)}' && valid=1 ;;
-      cpu) [[ "$value" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v n="$value" 'BEGIN {exit !(n>=0 && n<=1000000)}' && valid=1 ;;
-      size) [[ "$value" =~ ^([1-9][0-9]{0,17}|[1-9][0-9]{0,8}[kKmMgG])$ ]] && valid=1 ;;
-      cpuset) [[ -z "$value" || "$value" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] && valid=1
-        if [[ $valid == 1 && -n "$value" ]]; then
-          awk -v v="$value" 'BEGIN {n=split(v,a,",");for(i=1;i<=n;i++){m=split(a[i],b,"-");if(b[1]>1000000 || (m==2 && (b[2]<b[1] || b[2]>1000000)))exit 1}}' || valid=0
-        fi ;;
-      duration) [[ "$value" =~ ^[1-9][0-9]{0,8}(ms|s|m|h)$ ]] && valid=1 ;;
-      network) [[ "$value" == private || "$value" == shared ]] && valid=1 ;;
-      trace) [[ "$value" == err || "$value" == x || "$value" == off ]] && valid=1 ;;
+      uint) if [[ "$value" == 0 ]] || _fence_config_int "$value" 9; then valid=1; fi ;;
+      int) if _fence_config_int "$value" 9; then valid=1; fi ;;
+      optional_int) if [[ -z "$value" ]] || _fence_config_int "$value" 9; then valid=1; fi ;;
+      number) if [[ "$value" == *[1-9]* ]] && _fence_config_decimal "$value" 1000000000; then valid=1; fi ;;
+      cpu) if _fence_config_decimal "$value" 1000000; then valid=1; fi ;;
+      size) if _fence_config_int "$value" 18 || { [[ "$value" == *[kKmMgG] ]] && _fence_config_int "${value%?}" 9; }; then valid=1; fi ;;
+      cpuset) if [[ -z "$value" ]] || _fence_config_cpuset "$value"; then valid=1; fi ;;
+      duration) case "$value" in *ms) value="${value%ms}" ;; *[smh]) value="${value%?}" ;; *) value='' ;; esac
+        if _fence_config_int "$value" 9; then valid=1; fi ;;
+      network) [[ "$value" != private && "$value" != shared ]] || valid=1 ;;
+      trace) [[ "$value" != err && "$value" != x && "$value" != off ]] || valid=1 ;;
     esac
-    if [[ $valid != 1 ]]; then echo "iso: $name must be $kind (got '$value')" >&2; return 1; fi
+    if [[ $valid != 1 ]]; then echo "iso: $name must be $kind (got '${!name}')" >&2; return 1; fi
     export "$name"
-  done < <(fence_config_schema)
+  done <<<"$FENCE_CONFIG_SCHEMA"
+  _fence_config_seen; FENCE_CONFIG_SEEN="$FENCE_CONFIG_NOW"
+}
+
+_fence_config_seen() { # sets FENCE_CONFIG_NOW, the table, the profile and each knob's value as they stand
+  local row IFS=$'\n'
+  FENCE_CONFIG_NOW="$FENCE_CONFIG_SCHEMA"$'\n'"${PFM_FENCE_PROFILE:-desktop}"
+  for row in $FENCE_CONFIG_SCHEMA; do
+    row="${row%%|*}"; FENCE_CONFIG_NOW+=$'\n'"${!row-unset }"
+  done
 }
 
 fence_config_test_p() {
@@ -188,12 +223,24 @@ fence_config_test_p() {
   printf '%s\n' "$p"
 }
 
+# _fence_sh_docker <args>: a docker call that prints a few lines and ends. The CLI is a Go program: one thread and no
+# garbage collection cost it a third less CPU. The run's own `docker exec` streams for hours, so it keeps its collector.
+_fence_sh_docker() { GOGC=off GOMAXPROCS=1 docker "$@"; }
+
+# fence_daemon_probe: the one `docker info` of a call, both whether the daemon answers and what it can supply:
+# FENCE_DAEMON_FACTS, `OSType|OperatingSystem|NCPU|MemTotal`, or docker's error and 1. An older CLI reports a
+# daemon it cannot reach as empty facts and exit 0. dev.sh iso probes first; fence_config_init reads its answer.
+fence_daemon_probe() {
+  FENCE_DAEMON_FACTS="$(_fence_sh_docker info --format '{{.OSType}}|{{.OperatingSystem}}|{{.NCPU}}|{{.MemTotal}}' 2>&1)" && [[ "$FENCE_DAEMON_FACTS" != *'||0|0'* ]]
+}
+
 fence_config_init() {
   local profile="${PFM_FENCE_PROFILE-auto}" facts ostype os cpus memory native_cpu native_mem
   case "$profile" in
     desktop|native) ;;
     auto)
-      facts="$(docker info --format '{{.OSType}}|{{.OperatingSystem}}|{{.NCPU}}|{{.MemTotal}}' 2>&1)" || { echo "iso: PFM_FENCE_PROFILE detection failed: $facts" >&2; return 1; }
+      [[ "${FENCE_DAEMON_FACTS:-}" == *'|'*'|'*'|'* ]] || fence_daemon_probe || { echo "iso: PFM_FENCE_PROFILE detection failed: $FENCE_DAEMON_FACTS" >&2; return 1; }
+      facts="$FENCE_DAEMON_FACTS"
       IFS='|' read -r ostype os cpus memory <<<"$facts"
       [[ "$cpus" =~ ^[1-9][0-9]*$ && "$memory" =~ ^[1-9][0-9]*$ ]] || { echo "iso: PFM_FENCE_PROFILE detection returned invalid Docker resources: $facts" >&2; return 1; }
       # The fence needs a Linux daemon: Docker Desktop is the desktop baseline, any other Linux daemon
@@ -203,7 +250,7 @@ fence_config_init() {
       if [[ "$profile" == native ]]; then
         native_cpu="$(PFM_FENCE_PROFILE=native _fence_config_default PFM_FENCE_CPUS)" || return 1
         native_mem="$(_fence_sh_bytes "$(PFM_FENCE_PROFILE=native _fence_config_default PFM_FENCE_MEM)")" || return 1
-        if ! awk -v have_cpu="$cpus" -v have_mem="$memory" -v need_cpu="$native_cpu" -v need_mem="$native_mem" 'BEGIN {exit !(have_cpu>=need_cpu && have_mem>=need_mem)}'; then
+        if (( cpus * 1000000000 < $(_fence_sh_nanocpus "$native_cpu") || memory < native_mem )); then
           profile=desktop # A smaller native daemon keeps the conservative baseline.
         fi
       fi ;;
@@ -223,21 +270,24 @@ _fence_sh_sha12() { # _fence_sh_sha12 <text>
 fence_shared_init() {
   local common tree
   common="$(cd "$PFM_DEV_GIT_COMMON" && pwd -P)" || { echo "iso: the common Git directory $PFM_DEV_GIT_COMMON cannot be entered" >&2; return 1; }
-  FENCE_SH_MAIN="$(cd "$(dirname "$common")" && pwd -P)" || return 1
+  FENCE_SH_MAIN="${common%/*}"; FENCE_SH_MAIN="${FENCE_SH_MAIN:-/}"
   tree="$(cd "$REPO_ROOT" && pwd -P)" || return 1
   FENCE_SH_TREE="$tree"
   FENCE_SH_EXT=""
   case "$tree/" in "$FENCE_SH_MAIN/"*) ;; *) FENCE_SH_EXT="$tree" ;; esac
-  FENCE_SH_PROJECT="$(basename "$FENCE_SH_MAIN")"; FENCE_SH_PROJECT="${FENCE_SH_PROJECT#.}"
+  FENCE_SH_PROJECT="${FENCE_SH_MAIN##*/}"; FENCE_SH_PROJECT="${FENCE_SH_PROJECT#.}"
   FENCE_SH_HOST="/tmp/$FENCE_SH_PROJECT/fence/shared"
   FENCE_SH_LOCK="/tmp/$FENCE_SH_PROJECT/fence/shared.lock.d"
-  FENCE_SH_ROOTS="$(_fence_sh_sha12 "$FENCE_SH_MAIN|$FENCE_SH_EXT")"
-  FENCE_SH_WT="$(basename "$tree")"; FENCE_SH_WT="${FENCE_SH_WT#.}"
+  # The daemon's text and the compile flags are part of the name: a container whose daemon counts live runs another
+  # way, or whose builds take other flags, is another container.
+  FENCE_SH_ROOTS="$(_fence_sh_sha12 "$FENCE_SH_MAIN|$FENCE_SH_EXT|$FENCE_SHARED_DAEMON|$FENCE_SH_GOFLAGS")"
+  FENCE_SH_WT="${tree##*/}"; FENCE_SH_WT="${FENCE_SH_WT#.}"
   fence_config_init || return 1
   FENCE_SH_CPUS="$PFM_FENCE_CPUS"
   FENCE_SH_MEM="$PFM_FENCE_MEM"
   FENCE_SH_CPUSET="$PFM_FENCE_CPUSET"
-  mkdir -p "$FENCE_SH_HOST/.runs" "$FENCE_SH_HOST/$FENCE_SH_WT/timing" || { echo "iso: $FENCE_SH_HOST could not be created" >&2; return 1; }
+  [[ -d "$FENCE_SH_HOST/.runs" && -d "$FENCE_SH_HOST/$FENCE_SH_WT/timing" ]] ||
+    mkdir -p "$FENCE_SH_HOST/.runs" "$FENCE_SH_HOST/$FENCE_SH_WT/timing" || { echo "iso: $FENCE_SH_HOST could not be created" >&2; return 1; }
 }
 
 fence_shared_map() { # fence_shared_map <host path>: its path inside the container, or return 1
@@ -257,7 +307,11 @@ _fence_sh_bytes() { # _fence_sh_bytes <5g|6144m|…>: bytes
   esac
 }
 
-_fence_sh_nanocpus() { awk -v c="$1" 'BEGIN { printf "%.0f\n", c * 1000000000 }'; }
+_fence_sh_nanocpus() { # _fence_sh_nanocpus <3.5>: whole nanocpus, what lies past the ninth decimal cut
+  local whole="${1%%.*}" part=000000000
+  [[ "$1" != *.* ]] || part="${1#*.}000000000"
+  echo $((10#$whole * 1000000000 + 10#${part:0:9}))
+}
 
 _fence_sh_name() { printf 'pfm-fence-%s-%s\n' "$FENCE_SH_ROOTS" "${PFM_DEV_INPUTS_KEY:0:12}"; }
 
@@ -265,7 +319,9 @@ _fence_sh_caps() { # Called only with the common host admission lock held.
   local want_cpu want_mem live out state cpu="$2" mem="$3" cpuset="${4:-}" swap="${5:-$3}"
   want_cpu="$(_fence_sh_nanocpus "$FENCE_SH_CPUS")"; want_mem="$(_fence_sh_bytes "$FENCE_SH_MEM")"
   if [[ "$cpu" != "$want_cpu" || "$mem" != "$want_mem" || "$cpuset" != "$FENCE_SH_CPUSET" || "$swap" != "$want_mem" ]]; then
-    live="$(docker exec "$1" bash -c 'n=0; for f in /var/fence/live/*; do [ -f "$f" ] || continue; p=$(cat "$f" 2>/dev/null) || { [ ! -e "$f" ] && continue; echo "cannot read live record $f" >&2; exit 1; }; if kill -0 "$p" 2>/dev/null; then n=$((n+1)); fi; done; echo "$n"' fence-live-count 2>&1)" || { echo "iso: fence live-run detection failed: $live" >&2; return 1; }
+    # Reservations first, live records after: a run's record is written before its reservation is spent.
+    live="$(_fence_sh_reserved "$1")"
+    [[ "$live" != 0 ]] || live="$(docker exec "$1" bash -c 'n=0; for f in /var/fence/live/*; do [ -f "$f" ] || continue; p=$(cat "$f" 2>/dev/null) || { [ ! -e "$f" ] && continue; echo "cannot read live record $f" >&2; exit 1; }; if kill -0 "$p" 2>/dev/null; then n=$((n+1)); fi; done; echo "$n"' fence-live-count 2>&1)" || { echo "iso: fence live-run detection failed: $live" >&2; return 1; }
     [[ "$live" =~ ^[0-9]+$ ]] || { echo "iso: fence live-run detection returned invalid count: $live" >&2; return 1; }
     if (( live > 0 )); then
       out="$(awk -v n="$cpu" 'BEGIN {printf "%g", n/1000000000}')"
@@ -296,13 +352,22 @@ _fence_sh_caps() { # Called only with the common host admission lock held.
   FENCE_SH_MEM="$mem"; FENCE_SH_CPUSET="$cpuset"
 }
 
+# A reservation is the file reserved.<container> in the run's host directory, visible to the container at
+# /pfm-fence/.runs/<id>: its daemon counts it as a live run until shared-run.sh, its own live record written,
+# puts `started` beside it. It goes with the directory: at the end of the run, on a failed setup, or when
+# _fence_sh_reap_runs finds the caller dead.
 _fence_sh_reserve() {
   [[ -n "${FENCE_SH_PENDING_ID:-}" ]] || return 0
-  # PID 1 holds the reservation until the supervisor replaces it with its PID. The host
-  # releases it on every exec exit (including failures before the supervisor starts).
-  FENCE_SH_RESERVATION_ATTEMPTED=1
-  docker exec "$FENCE_SH_NAME" bash -c 'mkdir -p /var/fence/live; echo 1 > "/var/fence/live/$1"' fence-reserve "$FENCE_SH_PENDING_ID" \
+  { : >"$FENCE_SH_HOST/.runs/$FENCE_SH_PENDING_ID/reserved.$FENCE_SH_NAME"; } 2>/dev/null \
     || { echo "iso: fence live-run reservation failed for $FENCE_SH_PENDING_ID" >&2; return 1; }
+}
+
+_fence_sh_reserved() { # _fence_sh_reserved <container>: how many admitted runs it does not hold a live record for yet
+  local f n=0
+  for f in "$FENCE_SH_HOST"/.runs/*/"reserved.$1"; do
+    if [[ -e "$f" && ! -e "${f%/*}/started" ]]; then n=$((n + 1)); fi
+  done
+  echo "$n"
 }
 
 fence_shared_ensure() {
@@ -317,7 +382,7 @@ fence_shared_ensure() {
 
 _fence_sh_lock() { # _fence_sh_lock [owner pid, default $$]: the start lock; a stale one is broken
   local i me="${1:-$$}"
-  mkdir -p "${FENCE_SH_LOCK%/*}" || return 1
+  [[ -d "${FENCE_SH_LOCK%/*}" ]] || mkdir -p "${FENCE_SH_LOCK%/*}" || return 1
   for ((i = 0; i < PFM_FENCE_LOCK_TICKS; i++)); do
     if mkdir_lock_try "$FENCE_SH_LOCK" "$me"; then return 0; fi
     (( i % 50 != 0 )) || [[ $i == 0 ]] || echo "fence: waiting for the container start held by pid ${MKDIR_LOCK_HOLDER:-?} ($FENCE_SH_LOCK)" >&2
@@ -329,37 +394,48 @@ _fence_sh_lock() { # _fence_sh_lock [owner pid, default $$]: the start lock; a s
 
 _fence_sh_unlock() { rm -rf "$FENCE_SH_LOCK"; }
 
-# The container's main process: it reaps the live-run records whose supervisor died (killing the
-# run's namespaces first), and exits — `run --rm` removes the container — once no run is live and the
-# container is superseded or idle PFM_FENCE_IDLE_S. Before exiting it creates /var/fence/closing and
-# looks once more, so a run that registered meanwhile keeps it alive; a run that finds closing set
-# exits 75 and its caller starts a new container.
+# The container's main process: it counts the live runs (a reservation not yet started, a record whose
+# supervisor lives), reaps the records whose supervisor died (killing the run's namespaces first), and
+# exits — `run --rm` removes the container — once no run is live and the container is superseded or idle
+# PFM_FENCE_IDLE_S. Before exiting it creates /var/fence/closing and looks once more, so a run that
+# registered meanwhile keeps it alive; a run that finds closing set exits 75 and its caller starts a new
+# container. A pass starts no process: it waits in a read on a FIFO nobody writes.
+# It traps no signal: Bash can lose a trapped one, the kernel's default end is never lost, and docker's
+# init (--init) is the PID 1 that passes it on.
 # shellcheck disable=SC2016 # the daemon's text expands inside the container
 FENCE_SHARED_DAEMON='
 mkdir -p /var/fence/live /var/fence/runs
-idle="$PFM_FENCE_IDLE_S"; last=$(date +%s)
-trap "exit 0" TERM INT
-count() {
-  local n=0 f pid id ns
+[ -p /var/fence/tick ] || mkfifo /var/fence/tick || exit 1
+exec 9<>/var/fence/tick || exit 1
+last=$SECONDS
+reserved() { [ -e "$1/reserved.$FENCE_CONTAINER_NAME" ] && [ ! -e "$1/started" ]; }
+count() { # sets n; reservations first: a run writes its live record before it spends its reservation
+  local f pid id ns
+  n=0
+  for f in /pfm-fence/.runs/*; do
+    # one older than 10 min belongs to a caller killed before its run started
+    if reserved "$f" && [ -n "$(find "$f/reserved.$FENCE_CONTAINER_NAME" -mmin -10 2>/dev/null)" ]; then n=$((n + 1)); fi
+  done
   for f in /var/fence/live/*; do
     [ -e "$f" ] || continue
-    id=${f##*/}; pid=$(cat "$f" 2>/dev/null)
+    id=${f##*/}; pid=; { read -r pid <"$f"; } 2>/dev/null
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then n=$((n + 1)); continue; fi
-    ns=$(cat "/var/fence/runs/$id/ns.pid" 2>/dev/null)
+    if [ -z "$pid" ] && reserved "/pfm-fence/.runs/$id"; then continue; fi # its supervisor is writing it
+    ns=; { read -r ns <"/var/fence/runs/$id/ns.pid"; } 2>/dev/null
     [ -z "$ns" ] || kill -KILL "$ns" 2>/dev/null
     rm -rf "/var/fence/runs/$id" "$f"
   done
-  echo "$n"
 }
 while :; do
-  n=$(count); now=$(date +%s)
-  if [ "$n" -gt 0 ]; then last=$now
-  elif [ -e /var/fence/superseded ] || [ $((now - last)) -ge "$idle" ]; then
+  count
+  if [ "$n" -gt 0 ]; then last=$SECONDS
+  elif [ -e /var/fence/superseded ] || [ $((SECONDS - last)) -ge "$PFM_FENCE_IDLE_S" ]; then
     mkdir /var/fence/closing 2>/dev/null
-    [ "$(count)" -gt 0 ] || exit 0
-    rmdir /var/fence/closing; last=$now
+    count
+    [ "$n" -gt 0 ] || exit 0
+    rmdir /var/fence/closing; last=$SECONDS
   fi
-  sleep "$PFM_FENCE_DAEMON_POLL_S"
+  read -r -t "$PFM_FENCE_DAEMON_POLL_S" -u 9 _
 done'
 
 # _fence_sh_image: FENCE_SH_IMAGE, the image this key's container runs — the tag <image>:k-<key12>,
@@ -403,29 +479,14 @@ _fence_sh_untag_stale() {
 
 # _fence_sh_reap_runs: every host run directory whose caller is gone (the pid in its id
 # <stamp>-<pid>-<rand>) is removed — a SIGKILLed caller never reaches its own rm, and the directory
-# may hold a copy of the private leak terms.
+# holds its reservation, whichever key's container that was in, and may hold a copy of the private leak terms.
 _fence_sh_reap_runs() {
-  local d id pid containers container out cleared
+  local d id pid
   for d in "$FENCE_SH_HOST"/.runs/*; do
     [[ -d "$d" ]] || continue
     id="${d##*/}"; pid="${id#*-}"; pid="${pid%%-*}"
     [[ "$pid" =~ ^[1-9][0-9]*$ ]] || continue
     kill -0 "$pid" 2>/dev/null && continue
-    # Host run records span image keys. Clear the dead caller's reservation in
-    # every running container for these roots, not just this caller's image key.
-    if ! containers="$(docker ps --filter "label=pfm.fence.shared=$FENCE_SH_ROOTS" --format '{{.Names}}' 2>&1)"; then
-      echo "WARN fence: cannot enumerate stale reservation owners for $id: $containers; retained $d for retry" >&2
-      continue
-    fi
-    cleared=1
-    while IFS= read -r container; do
-      [[ -n "$container" ]] || continue
-      if ! out="$(docker exec "$container" bash -c '[ "$(cat "/var/fence/live/$1" 2>/dev/null)" != 1 ] || rm -f "/var/fence/live/$1"' fence-stale-reservation "$id" 2>&1)"; then
-        echo "WARN fence: reservation cleanup in $container failed for $id: $out; retained $d for retry" >&2
-        cleared=0
-      fi
-    done <<<"$containers"
-    [[ "$cleared" == 1 ]] || continue
     if rm -rf "$d"; then echo "fence: reaped the run directory $d (its caller $pid is gone)"; else echo "fence: the run directory $d could not be reaped"; fi
   done
 }
@@ -448,8 +509,8 @@ _fence_sh_after_start() {
 # _fence_sh_leave_old_key: when this worktree's last key (<worktree>/key) is another, this worktree
 # leaves that key's container; one no worktree uses any more is superseded (it drains, then exits).
 _fence_sh_leave_old_key() {
-  local f="$FENCE_SH_HOST/$FENCE_SH_WT/key" old oname
-  old="$(cat "$f" 2>/dev/null || true)"
+  local f="$FENCE_SH_HOST/$FENCE_SH_WT/key" old="" oname
+  { read -r old <"$f"; } 2>/dev/null || true
   [[ "$old" != "$PFM_DEV_INPUTS_KEY" ]] || return 0
   printf '%s\n' "$PFM_DEV_INPUTS_KEY" >"$f" || echo "WARN fence: $f could not be written — the next call looks for an old container again" >&2
   [[ -n "$old" ]] || return 0
@@ -471,12 +532,17 @@ _fence_sh_gone() { # the container stopped or vanished: 0 once it is not running
   return 1
 }
 
+# pfm's own packages compile without debug data or inlining, which no test reads: less CPU and disk after
+# an edit. The pattern leaves the standard library, dependencies and the plugins' modules as they are.
+# pfm/internal/testjail/gobuild.go hands the gcflags element on to the binaries tests build.
+FENCE_SH_GOFLAGS="-buildvcs=false '-gcflags=github.com/rezzminator/professor/pfm/...=-dwarf=false -l'"
+
 _fence_sh_ensure_locked() {
   local name state running cpu mem cpuset swap attempt out rc
   local -a mounts
   name="$(_fence_sh_name)"
   FENCE_SH_NAME="$name"
-  if state="$(docker inspect -f '{{.State.Running}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}|{{.HostConfig.MemorySwap}}' "$name" 2>/dev/null)"; then
+  if state="$(_fence_sh_docker inspect -f '{{.State.Running}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}|{{.HostConfig.MemorySwap}}' "$name" 2>/dev/null)"; then
     read -r running cpu mem cpuset <<<"${state%%|*}"; swap="${state#*|}"; [[ "$swap" != "$state" ]] || swap="$mem"
     if [[ "$running" == true ]]; then
       rc=0; _fence_sh_caps "$name" "$cpu" "$mem" "${cpuset:-}" "$swap" || rc=$?
@@ -496,8 +562,8 @@ _fence_sh_ensure_locked() {
       --cpus "$FENCE_SH_CPUS" --memory "$FENCE_SH_MEM" --memory-swap "$FENCE_SH_MEM" --cpuset-cpus "$FENCE_SH_CPUSET" \
       --cap-add SYS_ADMIN --cap-add NET_ADMIN --security-opt apparmor=unconfined --security-opt systempaths=unconfined \
       "${mounts[@]}" -w / \
-      -e PFM_DEV_FENCE=1 -e GOFLAGS=-buildvcs=false -e GOCACHE=/cache/go-build -e GOMODCACHE=/cache/gomod \
-      -e GOLANGCI_LINT_CACHE=/cache/lint -e "PFM_FENCE_IDLE_S=$PFM_FENCE_IDLE_S" -e "PFM_FENCE_DAEMON_POLL_S=$PFM_FENCE_DAEMON_POLL_S" \
+      -e PFM_DEV_FENCE=1 -e "GOFLAGS=$FENCE_SH_GOFLAGS" -e GOCACHE=/cache/go-build -e GOMODCACHE=/cache/gomod \
+      -e GOLANGCI_LINT_CACHE=/cache/lint -e "FENCE_CONTAINER_NAME=$name" -e "PFM_FENCE_IDLE_S=$PFM_FENCE_IDLE_S" -e "PFM_FENCE_DAEMON_POLL_S=$PFM_FENCE_DAEMON_POLL_S" \
       "$FENCE_SH_IMAGE" bash -c "$FENCE_SHARED_DAEMON" 2>&1)"; then
       echo "fence: started $name (cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM image ${PFM_DEV_INPUTS_KEY:0:12})" >&2
       # Housekeeping leaves the per-call path: detached, once per container start, off the caller's
@@ -508,7 +574,7 @@ _fence_sh_ensure_locked() {
     # The name in use: a container another starter made running (use it), or the same name still
     # exiting (`--rm` removes it a moment after exit: wait for it to go).
     case "$out" in *"is already in use"*)
-      if state="$(docker inspect -f '{{.State.Running}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}|{{.HostConfig.MemorySwap}}' "$name" 2>/dev/null)"; then
+      if state="$(_fence_sh_docker inspect -f '{{.State.Running}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.CpusetCpus}}|{{.HostConfig.MemorySwap}}' "$name" 2>/dev/null)"; then
         read -r running cpu mem cpuset <<<"${state%%|*}"; swap="${state#*|}"; [[ "$swap" != "$state" ]] || swap="$mem"
         if [[ "$running" == true ]]; then _fence_sh_caps "$name" "$cpu" "$mem" "${cpuset:-}" "$swap"; return $?; fi
       fi
@@ -533,7 +599,9 @@ _fence_sh_feed() {
     for p in "$@"; do kill -0 "$p" 2>/dev/null || { alive=0; break; }; done
     [[ $alive == 1 ]] || break
     printf '.\n' >&3 2>/dev/null || exit 0
-    sleep "$PFM_FENCE_BEAT_S"
+    # Off the caller's output and the stream: a run's end kills this shell, never the sleep it started,
+    # and a reader of the call's output would wait that sleep out.
+    sleep "$PFM_FENCE_BEAT_S" >/dev/null 2>&1 3>&-
   done
   exec 3>&-
   cli="$(cat "$pidfile" 2>/dev/null || true)"
@@ -550,22 +618,11 @@ _fence_sh_stop() { # _fence_sh_stop <feeder> <cli> <id> <tree> <host run dir>: a
   kill -KILL "$1" 2>/dev/null || true
   docker exec "$FENCE_SH_NAME" bash "$4/infra/fence/shared-run.sh" kill "$3" >/dev/null 2>&1 || true
   wait "$2" 2>/dev/null || true
-  docker exec "$FENCE_SH_NAME" rm -f "/var/fence/live/$3" >/dev/null 2>&1 || true
-  rm -rf "$5" || true
+  _fence_sh_drop_run "$5"
 }
 
-# A failed setup has no supervisor to clear its PID-1 reservation. Release it before
-# deleting the host record; if Docker refuses, retain that record for the dead-caller reaper.
-_fence_sh_abort_setup() { # <id> <host run dir>
-  if [[ "${FENCE_SH_RESERVATION_ATTEMPTED:-0}" != 1 ]]; then
-    rm -rf "$2" || echo "WARN fence: failed setup directory $2 could not be removed" >&2
-    return
-  fi
-  if docker exec "${FENCE_SH_NAME:-$(_fence_sh_name)}" rm -f "/var/fence/live/$1" >/dev/null 2>&1; then
-    rm -rf "$2" || echo "WARN fence: failed setup directory $2 could not be removed" >&2
-  else
-    echo "WARN fence: reservation cleanup failed for $1; retained $2 for the dead-caller reaper" >&2
-  fi
+_fence_sh_drop_run() { # _fence_sh_drop_run <host run dir>: the run's host directory and the reservation in it
+  rm -rf "$1" || echo "WARN fence: the run directory $1 could not be removed — it is reaped once this caller is gone" >&2
 }
 
 # fence_shared_exec <private|shared|tty> <command string>: one run in the shared container, from the
@@ -589,11 +646,10 @@ fence_shared_exec() {
     FENCE_SH_CPUS="$requested_cpu"; FENCE_SH_MEM="$requested_mem"; FENCE_SH_CPUSET="$requested_cpuset"
     id="$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM$RANDOM"
     FENCE_SH_PENDING_ID="$id"
-    FENCE_SH_RESERVATION_ATTEMPTED=0
     hdir="$FENCE_SH_HOST/.runs/$id"
     mkdir -p "$hdir" || { echo "iso: the run directory $hdir could not be created" >&2; unset FENCE_SH_PENDING_ID; return 1; }
     if ! fence_shared_ensure; then
-      _fence_sh_abort_setup "$id" "$hdir"
+      _fence_sh_drop_run "$hdir"
       unset FENCE_SH_PENDING_ID
       if [[ $attempt -lt $PFM_FENCE_EXEC_ATTEMPTS ]] && _fence_sh_gone; then
         echo "fence: $FENCE_SH_NAME closed during admission — starting a new container" >&2
@@ -619,14 +675,14 @@ fence_shared_exec() {
     # end of the gate knobs
     terms="${FENCE_SH_TERMS:-}"
     if [[ -n "$terms" && -f "$terms" ]]; then
-      cp "$terms" "$hdir/leak-terms.txt" || { echo "iso: the leak terms $terms could not be staged" >&2; _fence_sh_abort_setup "$id" "$hdir"; return 1; }
+      cp "$terms" "$hdir/leak-terms.txt" || { echo "iso: the leak terms $terms could not be staged" >&2; _fence_sh_drop_run "$hdir"; return 1; }
       envs+=(-e LEAK_TERMS=/pfm-run/leak-terms.txt)
     fi
     local knob
     while IFS='|' read -r knob _ _ _; do
       case "$knob" in PFM_FENCE_CPUS|PFM_FENCE_MEM|PFM_FENCE_CPUSET) continue ;; esac
       envs+=(-e "$knob=${!knob}")
-    done < <(fence_config_schema)
+    done <<<"$FENCE_CONFIG_SCHEMA"
     envs+=(-e "PFM_FENCE_PROFILE=$PFM_FENCE_PROFILE" -e "PFM_FENCE_CPUS=$FENCE_SH_CPUS" -e "PFM_FENCE_MEM=$FENCE_SH_MEM" -e "PFM_FENCE_CPUSET=$FENCE_SH_CPUSET")
     [[ -z "$PFM_FENCE_GOMAXPROCS" ]] || envs+=(-e "GOMAXPROCS=$PFM_FENCE_GOMAXPROCS")
     echo "fence: profile=$PFM_FENCE_PROFILE cpus=$FENCE_SH_CPUS mem=$FENCE_SH_MEM cpuset=$FENCE_SH_CPUSET GOMAXPROCS=${PFM_FENCE_GOMAXPROCS:-inherited}" >&2
@@ -637,7 +693,7 @@ fence_shared_exec() {
       docker exec -it "${envs[@]}" "$FENCE_SH_NAME" "${argv[@]}" || rc=$?
     else
       fifo="$hdir/beat"
-      mkfifo "$fifo" || { echo "iso: the heartbeat fifo $fifo could not be created" >&2; _fence_sh_abort_setup "$id" "$hdir"; return 1; }
+      mkfifo "$fifo" || { echo "iso: the heartbeat fifo $fifo could not be created" >&2; _fence_sh_drop_run "$hdir"; return 1; }
       watch=("$$")
       local w
       for w in ${PFM_FENCE_WATCH_PIDS:-}; do
@@ -645,7 +701,7 @@ fence_shared_exec() {
       done
       _fence_sh_feed "$fifo" "$hdir/cli.pid" "$id" "$tree" "${watch[@]}" &
       feeder=$!
-      docker exec -i "${envs[@]}" "$FENCE_SH_NAME" "${argv[@]}" <"$fifo" &
+      GOMAXPROCS=1 docker exec -i "${envs[@]}" "$FENCE_SH_NAME" "${argv[@]}" <"$fifo" &
       cli=$!
       echo "$cli" > "$hdir/cli.pid"
       # A TERM or INT to the caller stops the run before the caller goes: the beat stops (EOF in the
@@ -657,14 +713,13 @@ fence_shared_exec() {
       kill -KILL "$feeder" 2>/dev/null || true
       wait "$feeder" 2>/dev/null || true
     fi
-    docker exec "$FENCE_SH_NAME" rm -f "/var/fence/live/$id" >/dev/null 2>&1 || echo "WARN fence: reservation cleanup failed for $id" >&2
     # Before the run started, the container was closing (exit 75) or stopped or vanished between
     # ensure and exec (docker's own refusal): start a new one, once.
     if [[ $rc != 0 && ! -e "$hdir/started" &&  $attempt -lt $PFM_FENCE_EXEC_ATTEMPTS ]] && { [[ $rc == 75 ]] || _fence_sh_gone; }; then
       echo "fence: $FENCE_SH_NAME closed before the run started (exit $rc) — starting a new container" >&2
-      rm -rf "$hdir"; sleep "$PFM_FENCE_RETRY_S"; continue
+      _fence_sh_drop_run "$hdir"; sleep "$PFM_FENCE_RETRY_S"; continue
     fi
-    rm -rf "$hdir"
+    _fence_sh_drop_run "$hdir"
     return "$rc"
   done
   return "$rc"

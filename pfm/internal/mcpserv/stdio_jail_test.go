@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -33,9 +32,7 @@ import (
 // _meta.threadId, exactly as the daemon does.
 func TestRunStdioResolvesCodexCallerInProcess(t *testing.T) {
 	service := metadataIdentityService(t)
-	probe := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	address := proxyTestAddress(probe)
-	probe.Close()
+	address := testjail.DeadAddr
 
 	var warnings proxyTestBuffer
 	session := stdioTestSession(t, stdioTestProfessor(t, service), StdioOptions{

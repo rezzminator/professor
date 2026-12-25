@@ -54,7 +54,8 @@ func (h *e2eHarness) previousBinary() string {
 // fetchPreviousBinary clones repo, checks out tag (the newest semantic release
 // tag when empty) and builds that pfm to output.
 func fetchPreviousBinary(repo, clone, output, tag string) (string, error) {
-	if result := runGit(repo, "clone", "--no-local", repo, clone); result.err != nil {
+	// --shared: the clone is read only while repo lives, so it copies no object.
+	if result := runGit(repo, "clone", "--shared", repo, clone); result.err != nil {
 		return "", fmt.Errorf("previous release setup failed; differing paths: local clone; status: %w", result.err)
 	}
 	if tag == "" {

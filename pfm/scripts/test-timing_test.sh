@@ -754,6 +754,40 @@ d="$T/at/within"; mkdir -p "$d"; pkg_events "$QUICK_PKG" 0 3 > "$d/unit.json"; p
 attr_run "$d" "$attr_yml"
 if [ "$rc" -eq 0 ] && [ ! -s "$d/err" ] && grep -qx 'TIMING: SUITE(u) within budget (3.000s <= 100.000s x1.25)' "$d/out" && ! grep -q 'attribution' "$d/out"; then ok attribution-within-budget-unasked; else bad "attribution-within-budget-unasked: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
 
+# One suite in two streams: quick's walls (3 s, 5 s) and tests add up; slow runs in the second alone. Load comes
+# from both records: neither alone brackets the suite.
+d="$T/at/streams"; mkdir -p "$d/second"
+pkg_events "$QUICK_PKG" 0 3 > "$d/unit.json"; { pkg_events "$QUICK_PKG" 4 9; pkg_events "$SLOW_PKG" 9 10; } > "$d/second/tests.json"
+printf 'epoch_s\tvm_busy_s\town_s\tcpus\n1704067199\t0\t0\t2\n1704067204\t0\t0\t2\n' > "$d/unit.load"
+printf 'epoch_s\tvm_busy_s\town_s\tcpus\n1704067203.5\t0\t0\t2\n1704067211\t0\t0\t2\n' > "$d/second/tests.load"
+streams_yml="$T/streams.yml"
+cat > "$streams_yml" <<YML
+tolerance: 1
+fail_factor: 2
+suites:
+  u:
+    wall_s: 10
+    packages:
+      $QUICK_PKG: 7
+      $SLOW_PKG: 4
+YML
+streams_run() { rc=0; run_sut --check --yml "$streams_yml" --suite u --out "$d/both.tsv" "$@" >"$d/out" 2>"$d/err" || rc=$?; }
+streams_run "$d/unit.json" "$d/second/tests.json"
+if [ "$rc" -eq 0 ] && [ "$(cut -f1,2,3,7 "$d/both.tsv" | tail -n +2)" = "$(printf '%s\t8\t2\tpass\n%s\t1\t1\tpass\nSUITE\t10.000\t2\tPASS' "$QUICK_PKG" "$SLOW_PKG")" ] &&
+  grep -q "^TIMING WARN $QUICK_PKG budget=7s measured=8s over=14% other-load=0% " "$d/out" && grep -Fxq 'TIMING: SUITE(u) within budget (10.000s <= 10.000s x1)' "$d/out"; then
+  ok streams-add-up
+else bad "streams-add-up: rc=$rc" "$(cat "$d/both.tsv")" "$(cat "$d/out")" "$(cat "$d/err")"; fi
+sed 's/"Action":"pass"/"Action":"fail"/' "$d/second/tests.json" > "$d/second/red.json"
+streams_run "$d/unit.json" "$d/second/red.json"
+if [ "$rc" -eq 1 ] && grep -Fxq "  $QUICK_PKG (fail)" "$d/err"; then ok streams-a-failure-in-one-is-a-failure; else bad "streams-a-failure-in-one: rc=$rc" "$(cat "$d/err")"; fi
+streams_run "$d/unit.json" "$d/second/absent.json"
+if [ "$rc" -eq 2 ] && grep -Fxq "test-timing: the stream above is $d/second/absent.json" "$d/err"; then ok streams-an-unreadable-one-is-named; else bad "streams-an-unreadable-one: rc=$rc" "$(cat "$d/err")"; fi
+streams_run "$d/unit.json"
+if [ "$rc" -eq 1 ] && grep -q '^TIMING-INCOMPLETE: suite u is partial (1/2 ' "$d/err"; then ok streams-a-missing-package-is-red; else bad "streams-a-missing-package: rc=$rc" "$(cat "$d/err")"; fi
+streams_run --partial "$d/unit.json"
+if [ "$rc" -eq 0 ] && [ ! -s "$d/err" ] && grep -Fxq 'TIMING GAP suite u judged in part: 1 of 2 budgeted packages have no test in this stream, no suite verdict' "$d/out"; then
+  ok streams-partial-names-the-gap; else bad "streams-partial: rc=$rc" "$(cat "$d/out")" "$(cat "$d/err")"; fi
+
 # e2e judged: e2e.load beside e2e.json corrects the e2e limits as unit.load does the unit's.
 e2e_yml="$T/attr-e2e.yml"
 cat > "$e2e_yml" <<YML

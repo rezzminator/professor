@@ -235,22 +235,12 @@ func runHeadlessExec(args []string, stdin io.Reader, stdout, stderr io.Writer, r
 		request.SettingsSources = settings
 	}
 	if len(environment) != 0 {
-		request.Env = os.Environ()
-		for _, entry := range environment {
-			name, _, ok := strings.Cut(entry, "=")
-			if !ok || name == "" || strings.ContainsRune(entry, '\x00') {
-				fmt.Fprintln(stderr, "pfm headless: --env requires KEY=VALUE")
-				return 2
-			}
-			kept := request.Env[:0]
-			for _, old := range request.Env {
-				if !strings.HasPrefix(old, name+"=") {
-					kept = append(kept, old)
-				}
-			}
-			kept = append(kept, entry)
-			request.Env = kept
+		env, err := headlessrun.EnvWith(os.Environ(), request, environment)
+		if err != nil {
+			fmt.Fprintf(stderr, "pfm headless: %v\n", err)
+			return 2
 		}
+		request.Env = env
 	}
 	if request.Native {
 		request.Stdout, request.Stderr = stdout, stderr

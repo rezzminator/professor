@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -370,19 +371,6 @@ func TestUpdateOfACheckoutHostE2E(t *testing.T) {
 	}
 }
 
-// upgradeSlot keeps one release-upgrade e2e in flight: each holds a source
-// fixture, a home and the update's three pfm builds, and the fence's /tmp is a
-// capped tmpfs the rest of the suite shares.
-var upgradeSlot = make(chan struct{}, 1)
-
-// holdUpgradeSlot waits for the slot and frees it after the test's own
-// temporary directories are gone (the cleanup registered first runs last).
-func holdUpgradeSlot(t *testing.T) {
-	t.Helper()
-	upgradeSlot <- struct{}{}
-	t.Cleanup(func() { <-upgradeSlot })
-}
-
 // releasedHerdrClaudeFail starts the row a release before Herdr's own Claude
 // integration became required prints for it: on a Herdr host the candidate
 // installs that hook, state a released doctor fails and its updater cannot know.
@@ -485,25 +473,19 @@ func installShapedBase(
 ) (*e2eHarness, string) {
 	t.Helper()
 	fixture := stageUpgradeRepo(t, base, baseTag, candidate, inject)
-	binary := filepath.Join(t.TempDir(), "pfm-"+baseTag)
-	if err := testjail.GoBuild(
-		filepath.Join(fixture, "pfm"), binary, "./cmd/pfm", "-tags", "pfmfloor", "-ldflags", "-X main.version="+baseTag,
-	); err != nil {
-		t.Fatalf("build %s: %v", baseTag, err)
-	}
+	binary := baseBinary(t, fixture, base, baseTag)
 	h := &e2eHarness{
 		t:          t,
 		repo:       fixture,
 		goCache:    requiredGoEnv(t, "GOCACHE"),
 		goModCache: requiredGoEnv(t, "GOMODCACHE"),
+		// Releases differ in the drop-in they write, so hosts side by side must
+		// not share the machine's; the default directory is the install e2e's.
+		ownManagedSettings: true,
 	}
 	home := h.newHome(binary)
 	if shape != nil {
 		shape(h, home)
-	}
-	// The fence's /tmp is a capped tmpfs: drop each copy once its use is over.
-	if err := os.Remove(binary); err != nil {
-		t.Fatalf("remove the staged %s build: %v", baseTag, err)
 	}
 	install := []string{"install", "--yes"}
 	// Releases before v0.83.0 provision the harvest sidecar at install unless skipped.
@@ -544,24 +526,32 @@ func stageUpgradeRepo(t *testing.T, base, baseTag, candidate string, inject map[
 		git("tag", tag)
 	}
 	git("init", "-q")
+	if err := cheapGitObjects(fixture); err != nil {
+		t.Fatal(err)
+	}
+	if err := borrowGitObjects(fixture, sharedSourceRepo(t)); err != nil {
+		t.Fatal(err)
+	}
 	git("config", "user.email", "fixture.invalid")
 	git("config", "user.name", "fixture-identity")
 	git("config", "core.hooksPath", ".githooks")
 	commit("fixture base "+baseTag, baseTag)
 
-	entries, err := os.ReadDir(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		if entry.Name() != ".git" {
-			if err := os.RemoveAll(filepath.Join(fixture, entry.Name())); err != nil {
-				t.Fatal(err)
+	if base != "" {
+		entries, err := os.ReadDir(fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if entry.Name() != ".git" {
+				if err := os.RemoveAll(filepath.Join(fixture, entry.Name())); err != nil {
+					t.Fatal(err)
+				}
 			}
 		}
-	}
-	if err := copySourceTreeWithGit(root, fixture, workTree, gitDir); err != nil {
-		t.Fatalf("stage the tree under test over %s: %v", baseTag, err)
+		if err := copySourceTreeWithGit(root, fixture, workTree, gitDir); err != nil {
+			t.Fatalf("stage the tree under test over %s: %v", baseTag, err)
+		}
 	}
 	for relative, body := range inject {
 		target := filepath.Join(fixture, filepath.FromSlash(relative))
@@ -582,16 +572,33 @@ func stageReleaseTree(t *testing.T, root, gitDir, release, fixture string) {
 	if err := os.MkdirAll(fixture, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	archive := filepath.Join(t.TempDir(), release+".tar")
-	result := runGit(root, append(sourceGitArgs(gitDir), "archive", "--output="+archive, release)...)
-	if result.err != nil {
-		t.Fatalf("archive release %s from %s: %v: %s", release, root, result.err, strings.TrimSpace(result.stderr))
+	// The archive is piped into tar: a file between them writes the tree twice.
+	args := append(sourceGitArgs(gitDir), "archive", release)
+	archive := exec.Command("git", append(args, leftOutOfFixtures...)...)
+	archive.Dir = root
+	archive.Env = appendCleanEnv(os.Environ(), map[string]string{"GIT_CONFIG_NOSYSTEM": "1"})
+	extract := exec.Command("tar", "-xf", "-", "-C", fixture)
+	var archiveStderr, extractStderr bytes.Buffer
+	archive.Stderr, extract.Stderr = &archiveStderr, &extractStderr
+	stream, err := archive.StdoutPipe()
+	if err != nil {
+		t.Fatalf("pipe the %s archive: %v", release, err)
 	}
-	if result := runTool(t.TempDir(), "tar", "-xf", archive, "-C", fixture); result.err != nil {
-		t.Fatalf("extract release %s: %v: %s", release, result.err, strings.TrimSpace(result.stderr))
+	extract.Stdin = stream
+	if err := archive.Start(); err != nil {
+		t.Fatalf("archive release %s from %s: %v", release, root, err)
 	}
-	if err := os.Remove(archive); err != nil {
-		t.Fatalf("remove the %s archive: %v", release, err)
+	extractErr := extract.Run()
+	// Closed before the wait: a tar that died early must not leave git blocked.
+	closeErr := stream.Close()
+	if err := archive.Wait(); err != nil {
+		t.Fatalf("archive release %s from %s: %v: %s", release, root, err, strings.TrimSpace(archiveStderr.String()))
+	}
+	if extractErr != nil {
+		t.Fatalf("extract release %s: %v: %s", release, extractErr, strings.TrimSpace(extractStderr.String()))
+	}
+	if closeErr != nil {
+		t.Fatalf("close the %s archive pipe: %v", release, closeErr)
 	}
 }
 

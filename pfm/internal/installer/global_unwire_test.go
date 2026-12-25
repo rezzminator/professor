@@ -18,6 +18,7 @@ func stageGlobalSource(t *testing.T, repo string) {
 	writeFixture(t, filepath.Join(repo, "templates", "global", "commands", "tools", "go.md"), "# go command\n")
 	writeFixture(t, filepath.Join(repo, "templates", "global", "skills", "pcm", "SKILL.md"), "# pcm skill\n")
 	writeFixture(t, filepath.Join(repo, "templates", "global", "rules", "careful.md"), "# careful rule\n")
+	writeFixture(t, filepath.Join(repo, "templates", "global", "scripts", "worktree.sh"), "#!/bin/sh\n")
 }
 
 // TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink checks store teardown, including a dead retired skill.
@@ -45,6 +46,9 @@ func TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink(t *testing.T) {
 			filepath.Join(config, "rules", "careful.md"),
 			filepath.Join(repo, "templates", "global", "rules", "careful.md"))
 		assertLink(t,
+			filepath.Join(config, "scripts", "worktree.sh"),
+			filepath.Join(repo, "templates", "global", "scripts", "worktree.sh"))
+		assertLink(t,
 			filepath.Join(config, "skills", "pcm"),
 			filepath.Join(repo, "templates", "global", "skills", "pcm"))
 	}
@@ -60,6 +64,7 @@ func TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink(t *testing.T) {
 			filepath.Join("commands", "tokens.md"),
 			filepath.Join("commands", "tools"),
 			filepath.Join("rules", "careful.md"),
+			filepath.Join("scripts", "worktree.sh"),
 			filepath.Join("skills", "pcm"),
 		} {
 			path := filepath.Join(config, relative)

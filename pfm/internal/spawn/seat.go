@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -75,4 +77,20 @@ func DeleteTmuxSeat(ctx context.Context, shared *fleetdb.Store, socket string) e
 		return nil
 	}
 	return shared.DeleteSeat(ctx, socket)
+}
+
+// freeHerdrPane retires the seat a killed supervisor left on the pane, which would otherwise refuse
+// the birth that takes it (gather.HerdrPaneHolder).
+func freeHerdrPane(ctx context.Context, values paths.Values, socket, pane string) error {
+	state := fleetdb.OpenSharedState(ctx, values)
+	_, _, err := gather.HerdrPaneHolder(ctx, state, gather.NewProcFS(values.ProcRoot), socket, pane)
+	if err = errors.Join(err, state.Close()); err != nil {
+		return fmt.Errorf("read the chat Herdr pane %s hosts: %w", pane, err)
+	}
+	return nil
+}
+
+// HerdrLocation is the one sentence that says where a native chat lives.
+func HerdrLocation(seat fleetdb.Seat) string {
+	return strings.TrimSpace(fmt.Sprintf("%s lives in Herdr pane %s (%s)", seat.Name, seat.HerdrPane, seat.HerdrSocket))
 }

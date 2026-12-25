@@ -27,6 +27,12 @@ var sharedStage = struct {
 
 var e2eStageRoot string
 
+// leftOutOfFixtures are git pathspecs for what no install, update, rollback,
+// doctor or build of ./cmd/pfm reads: left out of every fixture to keep it small.
+var leftOutOfFixtures = []string{
+	".", ":(exclude,glob)docs/img/**", ":(exclude,glob)**/*_test.go", ":(exclude,glob)**/testdata/**",
+}
+
 func TestPrepareSourceRepoStagesEvenAReadyRepository(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "ready-source")
@@ -160,6 +166,27 @@ func TestCopySourceTreeSkipsTrackedDeletedPaths(t *testing.T) {
 	}
 	runGitFixture(t, source, "init", "-q")
 	runGitFixture(t, source, "add", "kept", "deleted")
+	// Both doors a fixture takes files through, the copy and the release archive,
+	// leave out what no installed pfm reads and keep the names beside it.
+	leftOut := []string{
+		"docs/img/a.png", "docs/img/deep/b.png", "root_test.go", "pfm/x/x_test.go",
+		"testdata/f", "pfm/x/testdata/deep/f",
+	}
+	kept := []string{
+		"docs/img.md", "docs/imgs/a.png", "pfm/x/x.go", "pfm/x/testdata.go", "pfm/x/testdata_old/f", "test.go",
+	}
+	for _, name := range append(append([]string{}, leftOut...), kept...) {
+		path := filepath.Join(source, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(name+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGitFixture(t, source, "add", "-A")
+	runGitFixture(t, source, "-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-qm", "fixture")
+	runGitFixture(t, source, "tag", "v0.0.1")
 	if err := os.Remove(filepath.Join(source, "deleted")); err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +199,21 @@ func TestCopySourceTreeSkipsTrackedDeletedPaths(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(target, "deleted")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("deleted tracked file was copied or inspect failed: %v", err)
+	}
+	released := filepath.Join(t.TempDir(), "released")
+	stageReleaseTree(t, source, "", "v0.0.1", released)
+	for door, staged := range map[string]string{"copy": target, "release archive": released} {
+		for _, name := range leftOut {
+			if _, err := os.Lstat(filepath.Join(staged, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s: %s is in %s, want it left out: %v", door, name, staged, err)
+			}
+		}
+		for _, name := range kept {
+			got, err := os.ReadFile(filepath.Join(staged, filepath.FromSlash(name)))
+			if err != nil || string(got) != name+"\n" {
+				t.Errorf("%s: kept %s in %s = %q, %v", door, name, staged, got, err)
+			}
+		}
 	}
 }
 
@@ -274,7 +316,7 @@ func sharedSourceRepo(t *testing.T) string {
 	currentTag := currentE2ETag(t)
 	sharedStage.once.Do(func() {
 		sharedStage.path = filepath.Join(e2eStageRoot, "source")
-		sharedStage.err = stageSourceRepo(sharedStage.path, root, workTree, gitDir, currentTag)
+		sharedStage.err = stageSourceRepo(sharedStage.path, "", root, workTree, gitDir, currentTag)
 	})
 	if sharedStage.err != nil {
 		t.Fatalf("stage shared e2e source repository: %v", sharedStage.err)
@@ -296,13 +338,16 @@ func prepareSourceRepo(t *testing.T, root string) string {
 func prepareSourceRepoWithGit(t *testing.T, root, workTree, gitDir string) string {
 	t.Helper()
 	fixture := filepath.Join(t.TempDir(), "source")
-	if err := stageSourceRepo(fixture, root, workTree, gitDir, currentE2ETag(t)); err != nil {
+	lender := sharedSourceRepo(t)
+	if err := stageSourceRepo(fixture, lender, root, workTree, gitDir, currentE2ETag(t)); err != nil {
 		t.Fatalf("stage e2e source repository: %v", err)
 	}
 	return fixture
 }
 
-func stageSourceRepo(fixture, root, workTree, gitDir, currentTag string) error {
+// stageSourceRepo stages the tree under test into fixture, borrowing lender's
+// git objects ("" none).
+func stageSourceRepo(fixture, lender, root, workTree, gitDir, currentTag string) error {
 	if err := copySourceTreeWithGit(root, fixture, workTree, gitDir); err != nil {
 		return err
 	}
@@ -337,8 +382,18 @@ func stageSourceRepo(fixture, root, workTree, gitDir, currentTag string) error {
 		}
 		return nil
 	}
+	if err := git("init", "-q"); err != nil {
+		return err
+	}
+	if err := cheapGitObjects(fixture); err != nil {
+		return err
+	}
+	if lender != "" {
+		if err := borrowGitObjects(fixture, lender); err != nil {
+			return err
+		}
+	}
 	for _, args := range [][]string{
-		{"init", "-q"},
 		{"config", "user.email", "fixture.invalid"},
 		{"config", "user.name", "fixture-identity"},
 		{"config", "core.hooksPath", ".githooks"},
@@ -419,7 +474,9 @@ func copySourceTreeWithGit(source, target, workTree, gitDir string) error {
 		"--others",
 		"--exclude-standard",
 		"-z",
+		"--",
 	}
+	gitArgs = append(gitArgs, leftOutOfFixtures...)
 	gitContext := "repository discovery"
 	if workTree != "" && gitDir != "" {
 		gitArgs = append([]string{"--git-dir=" + gitDir, "--work-tree=" + workTree}, gitArgs...)

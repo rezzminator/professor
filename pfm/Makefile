@@ -109,15 +109,7 @@ fmt: ## Rewrite formatting in place (gofumpt + gci + golines via golangci-lint f
 
 fmt-check: ## Fail if anything is unformatted, naming the files
 	$(call need-tool,LINT)
-	@diff="$$($(LINT) fmt --diff ./... 2>&1)" || true; \
-	files="$$(echo "$$diff" | grep '^diff ' | awk '{print $$NF}' | sed 's|^b/||' | sort -u || true)"; \
-	if [ -n "$$files" ]; then \
-	  echo "UNFORMATTED — $$(echo "$$files" | wc -l | tr -d ' ') file(s), run 'make fmt' (first 20):"; \
-	  echo "$$files" | head -20; echo "--- first hunks:"; echo "$$diff" | grep -E '^(diff|[-+][^-+])' | head -30; exit 1; \
-	elif [ -n "$$diff" ]; then \
-	  echo "fmt-check: golangci-lint fmt did not run cleanly — NO file was checked:"; echo "$$diff" | tail -5; exit 2; \
-	fi; \
-	echo "fmt: clean"
+	@bash scripts/fmt-check.sh "$(LINT)"
 
 lint: ## Every finding in the module — the burn-down view
 	$(call need-tool,LINT)
@@ -128,14 +120,18 @@ lint: ## Every finding in the module — the burn-down view
 # `git diff` gets it through GIT_DIR — scoped to THIS command only: exported
 # fence-wide it hijacks every `git init` the test suite runs.
 FENCE_GIT := $(if $(PFM_DEV_REPO_GIT_DIR),GIT_DIR=$(PFM_DEV_REPO_GIT_DIR) GIT_WORK_TREE=$(PFM_DEV_REPO_WORK_TREE) GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=*,)
-# LINT_PKGS: the packages lint-new analyzes; .claude/scripts/test.sh passes only its named files' packages.
-LINT_PKGS ?= ./...
+# LINT_PKGS: the packages lint-new analyzes; empty, scripts/lint-pkgs.sh picks the changed ones.
+# .claude/scripts/test.sh passes only its named files' packages.
+LINT_PKGS ?=
 # GOMEMLIMIT: a change to a widely imported package (testjail, deps) leaves the
 # lint cache cold for its importers; golangci-lint then peaked at 1752 MiB and
 # was OOM-killed in the 2 GiB fence. Capped at 1000MiB it peaked at 1289 MiB.
 lint-new: ## Findings on lines changed since LINT_BASE (origin/main) — the gate view
 	$(call need-tool,LINT)
-	$(FENCE_GIT) GOMEMLIMIT=1000MiB $(LINT) run --new-from-merge-base=$(LINT_BASE) $(LINT_PKGS)
+	@pkgs='$(LINT_PKGS)'; \
+	if [ -z "$$pkgs" ]; then pkgs="$$($(FENCE_GIT) bash scripts/lint-pkgs.sh '$(LINT_BASE)')" || exit 1; fi; \
+	if [ -z "$$pkgs" ]; then echo "lint-new: no Go file changed since $(LINT_BASE) — nothing to lint"; exit 0; fi; \
+	set -x; $(FENCE_GIT) GOMEMLIMIT=1000MiB $(LINT) run --new-from-merge-base=$(LINT_BASE) $$pkgs
 
 vet: ## go vet the whole module, the unit tier untagged and the jail tier under -tags jail
 	go vet ./...
@@ -164,7 +160,8 @@ arch: ## Architecture ratchet: size ceilings, one façade per mechanism, no new 
 
 # ----------------------------------------------------------------- gate ----
 # Both delegate. dev.sh is the single definition of this project's gate: it
-# runs `go test $(TESTFLAGS) -json ./...`, pipes the stream through
+# runs the unit tests (scripts/unit-proof.sh) and the jail tests (scripts/test-shard.sh)
+# with $(TESTFLAGS), hands both streams to
 # `scripts/test-timing.sh --check` (its own "pfm: test timing (budget)" row —
 # a run over pfm/.testtiming.yml's budgets is red, offender named), and the
 # e2e row the same way. TESTFLAGS travels through the environment so this

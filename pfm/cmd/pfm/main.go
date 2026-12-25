@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -287,6 +288,9 @@ func diagnosticCommand(args []string) bool {
 	switch args[0] {
 	case doctorCommand, statuslineCommand, internalCommand, usageHookCommand:
 		return true // the statusline renders a broken config on its cache segment; hooks and launchers warn
+	}
+	if args[0] == "chat" && len(args) > 2 && args[1] == "open" && slices.Contains(args[2:], "--restored") {
+		return true // refuses the chat by name and records why on its seat, for pfm restart
 	}
 	return args[0] == configCommand && len(args) > 1 && (args[1] == "show" || args[1] == "validate")
 }

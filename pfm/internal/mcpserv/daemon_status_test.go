@@ -15,6 +15,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -178,9 +179,7 @@ func TestProbeDaemonUnreachableIsAbsentAndAWarnRecord(t *testing.T) {
 	probeClock(t)
 	// obs.Test replaces the process logger, which other tests also use.
 	_, recorder := obs.Test(t)
-	server := httptest.NewServer(http.NotFoundHandler())
-	address := strings.TrimPrefix(server.URL, "http://")
-	server.Close()
+	address := testjail.DeadAddr
 	_, err := ProbeDaemon(address)
 	if err == nil {
 		t.Fatal("a closed server probed as healthy")

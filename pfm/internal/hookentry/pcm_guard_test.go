@@ -45,7 +45,7 @@ func pcmGuardHome(t *testing.T) pcmGuardFixture {
 		".professor/templates/themes/dusk/theme.json", ".professor/templates/project/agents/a.md",
 		".professor/.worktrees/f/templates/global/rules/y.md", ".professor/docs/design/x.md",
 		".claude/settings.json", ".claude/user-info.md", ".claude/projects/p/memory/m.md", ".claude/agents/g.md",
-		"proj/CLAUDE.md", "proj/.claude/agents/a.md", "proj/src/main.go", "proj/notes.md",
+		".claude/scripts/worktree.sh", "proj/CLAUDE.md", "proj/.claude/agents/a.md", "proj/src/main.go", "proj/notes.md",
 	} {
 		path := filepath.Join(home, file)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -157,6 +157,7 @@ func (f pcmGuardFixture) editTargets() []string {
 		filepath.Join(f.home, ".claude", "agents", "g.md"),
 		filepath.Join(f.home, ".claude", "skills", "s", "SKILL.md"),
 		filepath.Join(f.home, ".claude", "commands", "c.md"),
+		filepath.Join(f.home, ".claude", "scripts", "worktree.sh"),
 		filepath.Join(f.seat, "rules", "x.md"),
 		filepath.Join(f.seat, "agents", "new.md"),
 	}
@@ -181,7 +182,7 @@ func (f pcmGuardFixture) bashWrites(t *testing.T) []string {
 
 func TestPcmGuardDeniesEveryEditToolToTheMainChatAndOtherAgents(t *testing.T) {
 	f := pcmGuardHome(t)
-	for _, agent := range []string{"", "general-purpose", "flights:foreman", "PCM", "pcm2", "pcm-lines", "themer"} {
+	for _, agent := range []string{"", "general-purpose", "flights:foreman", "PCM", "pcm2", "themer"} {
 		for _, tool := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit"} {
 			for _, target := range f.editTargets() {
 				t.Run(agent+"/"+tool+"/"+target, func(t *testing.T) {
@@ -205,15 +206,13 @@ func TestPcmGuardDeniesEveryBashWriteFormToTheMainChatAndOtherAgents(t *testing.
 
 func TestPcmGuardAllowsPcmEveryPromptFile(t *testing.T) {
 	f := pcmGuardHome(t)
-	for _, agent := range []string{pcmGuardWriter, "pcm-line"} {
-		for _, tool := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit"} {
-			for _, target := range f.editTargets() {
-				pcmGuardRequireAllow(t, pcmGuardEdit(t, tool, target, agent))
-			}
+	for _, tool := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit"} {
+		for _, target := range f.editTargets() {
+			pcmGuardRequireAllow(t, pcmGuardEdit(t, tool, target, pcmGuardWriter))
 		}
-		for _, command := range f.bashWrites(t) {
-			pcmGuardRequireAllow(t, pcmGuardBash(t, command, f.project, agent))
-		}
+	}
+	for _, command := range f.bashWrites(t) {
+		pcmGuardRequireAllow(t, pcmGuardBash(t, command, f.project, pcmGuardWriter))
 	}
 }
 
@@ -233,7 +232,7 @@ func TestPcmGuardKeepsThemesForThemerAlone(t *testing.T) {
 	f := pcmGuardHome(t)
 	theme := filepath.Join(f.clone, "templates", "themes", "dusk", "theme.json")
 	worktreeTheme := filepath.Join(f.clone, ".worktrees", "f", "templates", "themes", "new", "theme.json")
-	for _, agent := range []string{pcmGuardWriter, "pcm-line", "", "general-purpose"} {
+	for _, agent := range []string{pcmGuardWriter, "", "general-purpose"} {
 		for _, target := range []string{theme, worktreeTheme} {
 			pcmGuardRequireDeny(t, pcmGuardEdit(t, "Write", target, agent), pcmGuardOnlyThemer)
 		}
@@ -311,6 +310,9 @@ func TestPcmGuardAllowsReadsGitAndEveryOtherPath(t *testing.T) {
 		`echo x > ` + filepath.Join(f.clone, "docs", "design", "x.md"),
 		`rm -rf /tmp/scratch`,
 		`echo x > "$OUT"`,
+		`cat ~/.claude/scripts/worktree.sh`,
+		`bash ~/.claude/scripts/worktree.sh add feature`,
+		`~/.claude/scripts/worktree.sh add feature > notes.md`,
 	} {
 		pcmGuardRequireAllow(t, pcmGuardBash(t, command, f.project, ""))
 	}
@@ -353,13 +355,9 @@ func TestPcmGuardDeniesWhatItCannotReadWhenItNamesAPromptFile(t *testing.T) {
 	for _, command := range []string{`echo "unterminated > notes.md`, `echo x > "$F"`, `bash -c "rm notes.md $X"`} {
 		pcmGuardRequireAllow(t, pcmGuardBash(t, command, f.project, ""))
 	}
-	// pcm and pcm-line are refused only an unreadable command naming a theme.
-	for _, agent := range []string{pcmGuardWriter, "pcm-line"} {
-		pcmGuardRequireAllow(t, pcmGuardBash(t, `echo "unterminated > CLAUDE.md`, f.project, agent))
-		pcmGuardRequireDeny(t, pcmGuardBash(t, `echo "unterminated > templates/themes/x`, f.clone, agent),
-			pcmGuardCannotRead)
-	}
-	pcmGuardRequireDeny(t, pcmGuardBash(t, `echo "unterminated > CLAUDE.md`, f.project, "pcm-lines"),
+	// pcm is refused only an unreadable command naming a theme.
+	pcmGuardRequireAllow(t, pcmGuardBash(t, `echo "unterminated > CLAUDE.md`, f.project, pcmGuardWriter))
+	pcmGuardRequireDeny(t, pcmGuardBash(t, `echo "unterminated > templates/themes/x`, f.clone, pcmGuardWriter),
 		pcmGuardCannotRead)
 }
 

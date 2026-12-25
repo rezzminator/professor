@@ -32,6 +32,7 @@ fi
 EOF
 cat > "$T/bin/grep" <<'EOF'
 #!/usr/bin/env bash
+[[ -z "${CALLS:-}" ]] || echo grep >> "$CALLS"
 if [[ -n "${GREP_FAIL_STDIN:-}${GREP_MISS_STDIN:-}" && "$*" == *syntheticsecret* ]]; then
   input=$(cat)
   if [[ -n "$input" && -n "${GREP_FAIL_STDIN:-}" && " $* " == *" $GREP_FAIL_STDIN "* ]]; then exit 2; fi
@@ -80,6 +81,7 @@ cat > "$T/bin/perl" <<EOF
 real=$(printf '%q' "$(command -v perl)")
 EOF
 cat >> "$T/bin/perl" <<'EOF'
+[[ -z "${CALLS:-}" ]] || echo perl >> "$CALLS"
 if [[ "$*" == *utf8::encode* ]]; then
   [[ -z "${PERL_FAIL_DECODER:-}" ]] || exit 5
   [[ -z "${PERL_FAIL_BATCH:-}" || "$*" != *'$dir/$name'* ]] || exit 5
@@ -163,6 +165,52 @@ else
   bad 'raster images are excluded by design in files mode, any extension case' "rc=$rc; out=$out; err=$err"
 fi
 
+# An image's extension matches in any case, under any name, trailing newlines aside; the configured path
+# ignore stays case-sensitive, and an extension inside a name excludes nothing.
+mkdir -p "$T/repo/Fixtures/Ignore"
+spaced=$'docs/img/a b \303\251\nc.JpEg'
+trailing=$'docs/img/t.AVIF\n\n'
+printf 'syntheticsecret\n' > "$T/repo/$spaced"
+printf 'syntheticsecret\n' > "$T/repo/$trailing"
+printf 'syntheticsecret\n' > "$T/repo/docs/img/png.txt"
+printf 'syntheticsecret\n' > "$T/repo/Fixtures/Ignore/kept.txt"
+run_check "$spaced" "$trailing" docs/img/png.txt Fixtures/Ignore/kept.txt
+if [[ "$rc" -eq 1 && "$out" == $'LEAK docs/img/png.txt: syntheticsecret\nLEAK Fixtures/Ignore/kept.txt: syntheticsecret' && "$err" == *'scanned 2 file(s) (2 excluded by design, 0 not a regular file)'* ]]; then
+  ok 'exclusion by extension ignores case and trailing newlines, a path ignore does not ignore case'
+else
+  bad 'exclusion by extension ignores case and trailing newlines, a path ignore does not ignore case' "rc=$rc; out=$out; err=$err"
+fi
+
+# ---- one --files run starts a fixed number of processes -----------------------
+mkdir -p "$T/count"
+for tool in tr sed; do
+  # shellcheck disable=SC2016 # the stub's own variables
+  printf '#!/usr/bin/env bash\n[[ -z "${CALLS:-}" ]] || echo %s >> "$CALLS"\nexec %q "$@"\n' "$tool" "$(command -v "$tool")" > "$T/count/$tool"
+  chmod +x "$T/count/$tool"
+done
+# counted_run <copies>: each copy adds a plain hit, an escaped hit, a NUL hit, a benign line with an escape
+# and an image; prints how many tr, sed, grep and perl processes the scan started.
+counted_run() {
+  local i names=()
+  for (( i = 0; i < $1; i++ )); do
+    printf 'syntheticsecret\n' > "$T/repo/n-$i.txt"
+    printf '\\u0073yntheticsecret\n/%s/test \\x41\n' home > "$T/repo/n-$i.esc"
+    printf 'a\0syntheticsecret\n' > "$T/repo/n-$i.nul"
+    names+=("n-$i.txt" "n-$i.esc" "n-$i.nul" "n-$i.png")
+  done
+  : > "$T/calls"
+  CALLS="$T/calls" PATH="$T/count:$PATH" run_check "${names[@]}"
+  wc -l < "$T/calls" | tr -d ' '
+}
+one="$(counted_run 1)"
+many="$(counted_run 9)"
+counted_run 9 > /dev/null
+if [[ "$one" -gt 0 && "$one" == "$many" && "$(grep -c '^LEAK ' "$T/out")" == 27 && "$(cat "$T/err")" == *'9 benign-token line(s) suppressed'* ]]; then
+  ok 'the process count of a --files scan does not grow with its files or hits'
+else
+  bad 'the process count of a --files scan does not grow with its files or hits' "1 copy: $one; 9 copies: $many; out=$(cat "$T/out"); err=$(cat "$T/err")"
+fi
+
 run_check missing.txt hit.txt
 if [[ "$rc" -eq 1 && "$out" == 'LEAK hit.txt: syntheticsecret' && "$err" == *'NOT-SCANNED missing.txt: not a regular file (deleted or misnamed) — examined by nothing, counted as clean by nothing'* ]]; then
   ok 'missing path is named while a regular file is scanned'
@@ -214,7 +262,7 @@ printf 'head\0syntheticsecret\n' > "$T/repo/nul.bin"
 run_check nul.bin hit.txt
 first="${out%%$'\n'*}"
 second="${out#*$'\n'}"
-if [[ "$rc" -eq 1 && "$first" == 'LEAK nul.bin: '* && "$second" == 'LEAK hit.txt: syntheticsecret' ]]; then
+if [[ "$rc" -eq 1 && "$first" == $'LEAK nul.bin: head\357\277\275syntheticsecret' && "$second" == 'LEAK hit.txt: syntheticsecret' ]]; then
   ok 'a binary file beside a text hit keeps both hit lines paired with their files'
 else
   bad 'a binary file beside a text hit keeps both hit lines paired with their files' "rc=$rc; out=$out; err=$err"
@@ -1037,6 +1085,18 @@ if [[ "$rc" -eq 1 && "$out" == "LEAK commit $esc_sha: says \\xbeef here" ]]; the
 else
   bad 'a commit message term starting inside an escape is caught' "rc=$rc; out=$out; err=$err"
 fi
+
+# Lines holding a term inside an escape are judged together; a judge of that batch that fails is redone line
+# by line, with the same verdict.
+printf 'a\\xbeef ok\na\\xbeef b\na\\ubeef\n' > "$T/repo/esc.txt"
+for suffix in '' .hidden; do
+  GREP_FAIL_SUFFIX="$suffix" TERMS="$T/terms-hidden" run_check esc.txt
+  if [[ "$rc" -eq 1 && "$out" == $'LEAK esc.txt: a\\xbeef b\nLEAK esc.txt: a\\ubeef' && "$err" == *'; 1 benign-token line(s) suppressed'* ]]; then
+    ok "escaped lines are judged together, each on its own verdict (failing judge: ${suffix:-none})"
+  else
+    bad "escaped lines are judged together, each on its own verdict (failing judge: ${suffix:-none})" "rc=$rc; out=$out; err=$err"
+  fi
+done
 
 # The --files fallback reads the written line too.
 printf 'a\\xbeef b\n' > "$T/repo/esc.txt"

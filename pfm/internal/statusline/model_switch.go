@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/sessiontier"
 )
 
 // modelSwitchKind is which part of the plugin's file holds a switch.
@@ -154,23 +154,6 @@ func sessionModelSwitch(runtime Runtime, data input) modelSwitch {
 	return state
 }
 
-var (
-	modelBracketMarker = lazyregexp.MustCompile(`\[[^\]]*\]$`)
-	modelSnapshotDate  = lazyregexp.MustCompile(`-\d{8}$`)
-)
-
-// sameModelID is the plugin's sameModel (src/model-switch.ts): two ids name one
-// model when they are equal once a trailing bracketed marker such as [1m] and a
-// -YYYYMMDD snapshot date are dropped. It stays apart from
-// canonicalContextModel, the context catalog's key, which keeps the date and
-// drops -fast.
-func sameModelID(a, b string) bool {
-	bare := func(id string) string {
-		return modelSnapshotDate.ReplaceAllString(modelBracketMarker.ReplaceAllString(strings.TrimSpace(id), ""), "")
-	}
-	return bare(a) == bare(b)
-}
-
 // applyModelSwitch is the one door for the model the line shows. A switch
 // counts only while Claude Code's id still names the switch's from (the user
 // picking another model voids it). An active switch that took shows the
@@ -188,7 +171,7 @@ func applyModelSwitch(data *input, state modelSwitch) {
 	code := data.Model.ID
 	switch state.kind {
 	case modelSwitchActive:
-		if !sameModelID(code, state.from) {
+		if !sessiontier.SameModel(code, state.from) {
 			return
 		}
 		if !state.took {
@@ -204,11 +187,11 @@ func applyModelSwitch(data *input, state modelSwitch) {
 		} else {
 			data.Model.DisplayName = modelLabel(state.model)
 		}
-		if state.pendingModel != "" && (state.pendingFrom == "" || sameModelID(code, state.pendingFrom)) {
+		if state.pendingModel != "" && (state.pendingFrom == "" || sessiontier.SameModel(code, state.pendingFrom)) {
 			data.switchTo = modelLabel(state.pendingModel)
 		}
 	case modelSwitchPending:
-		if state.from == "" || sameModelID(code, state.from) {
+		if state.from == "" || sessiontier.SameModel(code, state.from) {
 			data.switchTo = modelLabel(state.model)
 		}
 	}

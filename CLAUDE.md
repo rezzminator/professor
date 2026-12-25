@@ -6,7 +6,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 # Vocabulary
 
-- machine-global tier: the files symlinked into `~/.claude/{agents,commands,rules,skills}` by `pfm install`, except `templates/global/codex/config.toml` (Codex defaults merged into each Codex home, existing keys winning), `templates/global/engine-sync.json` (engine-sync's policy, rendered with this host's targets into `~/.claude/engine-sync.json`), `templates/global/pcm/` (the global `pcm` agent's references, read via its link), `templates/global/plugin-ci/` (the workflows each plugin copies) and `templates/global/retired.json` (the retired lists every retirement step and the `RETIRED-NAME` scan read from the clone); a `from:` declaration renders into `templates/generated/agents/`, the fence gate holding it equal to a fresh render · `templates/global/`, `templates/generated/README.md`
+- machine-global tier: the files symlinked into `~/.claude/{agents,commands,rules,scripts,skills}` by `pfm install`, except `templates/global/codex/config.toml` (Codex defaults merged into each Codex home, existing keys winning), `templates/global/engine-sync.json` (engine-sync's policy, rendered with this host's targets into `~/.claude/engine-sync.json`), `templates/global/pcm/` (the global `pcm` agent's references, read via its link), `templates/global/plugin-ci/` (the workflows each plugin copies) and `templates/global/retired.json` (the retired lists every retirement step and the `RETIRED-NAME` scan read from the clone); a `from:` declaration renders into `templates/generated/agents/`, the fence gate holding it equal to a fresh render · `templates/global/`, `templates/generated/README.md`
 - project tier: templates `pfm init` scaffolds into an adopter once and pins in `{adopter}/.professor/baseline.json`; the adopter's local file is the truth, and pfm never rewrites it after init · `templates/project/`
 - project-tier update: the adopter's session ports what `pfm doctor --project-updates` reports, keeping its own edits, and closes every row with a `pfm update` verb until the report ends `clean` · `pfm/internal/professor/`, `pfm/internal/update/`, rows and verbs `templates/global/commands/pfm.md`
 - host update: this host's pfm build, `pfm install` and plugin repoint, never the project-tier update · `.claude/commands/pfm/update.md`
@@ -21,7 +21,6 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - host assets: the files `pfm install` stages onto the host, owned here alone · `pfm/internal/installer/assets/`
 - harvester: the standalone web and document harvester, over a pinned Python conversion sidecar · `plugins/harvester/`
 - flights: the foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, the tracer, its tracetree kit and manual, the reviewer, the meter `/flights:doctor`, coding, testing and life-cycle rules linked as `~/.claude/rules/flights-{x}.md` · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules,rule_links}/` · design `docs/design/flights/`
-- lanes: the repeated jobs `/flights:tailor` proved a cheaper way for on past runs, each with its check and scores · `.professor/flights/lanes/`
 - laws: the `/law:{x}` command family, the rule set every prompt and orientation-file edit but a line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
 - fence: the shared `pfm-dev` container, own namespaces, HOME and `/tmp` per call, and the `pfm-sim` browser target · `infra/fence/` · design `docs/dev/isolated-dev-foundation.md`
 - install record: this repo's own pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`
@@ -103,14 +102,14 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 Tiers and effort live in the fleet prompt's § Model Selection; the cast and each agent's pinned model in `.claude/agents/` frontmatter.
 
-- Every dispatch but `pcm`'s and `pcm-line`'s carries all five: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the anchors — exact files, symbols or commands, never "find the relevant code"; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
+- Every dispatch but `pcm`'s carries all five: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the anchors — exact files, symbols or commands, never "find the relevant code"; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
 - All sibling agents of a round go in one message; agents dispatched and reports received must match; a missing report is a named coverage hole.
 - An invariant enforced across layers (Go + shell + prompt) is mapped closed-world before the build dispatch; the brief carries every enumerated door, per the flights coding rule.
 - Agent reports are evidence: verify a claim yourself before relaying it.
 
 ## Prompt & template code
 
-- Prompt files, `templates/**` too: one or two decided lines (exact text or fact) in one file → `pcm-line`; all else, its `NOT THIS LANE` too → `pcm`; `templates/themes/` → `themer`.
+- Only `pcm` writes `templates/**`; `templates/themes/` goes to `themer`.
 - A template is the live source file, verbatim — same structure, mechanics, character and logic; only project-specific values swap for placeholder tokens; the prose is never abstracted or genericized.
 - One canonical token per concept — never a synonym for a registered placeholder.
 - No dangling pointers: grep before you cite; a pointer to a file, agent or command the install does not produce is deleted, or its target ships.

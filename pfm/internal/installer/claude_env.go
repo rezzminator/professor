@@ -332,29 +332,6 @@ func (installer *engine) ensureClaudeEnv(uninstall bool) (result error) {
 	return errors.Join(failures...)
 }
 
-// ensurePluginLogDir checks the plugin log directory is absolute and makes it
-// when absent; a failure is a FAIL row of the claude.env step.
-func (installer *engine) ensurePluginLogDir(logDir string) error {
-	if !filepath.IsAbs(logDir) {
-		return installer.fail(fmt.Errorf("%s must be absolute: %q", claudelaunch.PluginLogDirEnv, logDir))
-	}
-	info, err := os.Stat(logDir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if err := installer.change(
-			"ensure plugin log directory "+logDir,
-			func() error { return os.MkdirAll(logDir, 0o700) },
-		); err != nil {
-			return installer.fail(fmt.Errorf("create plugin log directory %s: %w", logDir, err))
-		}
-	case err != nil:
-		return installer.fail(fmt.Errorf("inspect plugin log directory %s: %w", logDir, err))
-	case !info.IsDir():
-		return installer.fail(fmt.Errorf("plugin log directory %s is not a directory", logDir))
-	}
-	return nil
-}
-
 // ensureClaudeEnvFile plans and applies one file and returns the keys pfm
 // owns there afterwards; on a dry run it returns the keys it would own.
 func (installer *engine) ensureClaudeEnvFile(path, display string, owned, want map[string]string) (
@@ -375,6 +352,9 @@ func (installer *engine) ensureClaudeEnvFile(path, display string, owned, want m
 			installer.say("  warn    claude.env: %s changed while pfm wrote it; written instead: %s",
 				display, plan.actions())
 		}
+	}
+	if !installer.apply && slices.Contains(plan.set, claudelaunch.PluginLogDirEnv) {
+		installer.plannedPluginLogDir = want[claudelaunch.PluginLogDirEnv]
 	}
 	for _, key := range plan.handChanged {
 		installer.say(

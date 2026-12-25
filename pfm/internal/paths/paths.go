@@ -7,6 +7,7 @@
 // handoff_compaction.go: HandoffCompactionStateFile, the handoff-compaction plugin's per-session state.json (model-switch.json before v2.14.0).
 // prices.go: PricesStatePath and PricesStampPath, the refreshed price table and its check stamp.
 // home_dir.go: HomeRelative, HomeRelativeCWD and ExpandHomeDir, a directory as a `~/` path under this home and back.
+// global_templates.go: GlobalTemplatesDir and GlobalScriptsDir, the machine-global tier of a clone.
 package paths
 
 import (

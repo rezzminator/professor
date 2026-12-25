@@ -14,6 +14,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/sessiontier"
 )
 
 func TestRunHerdrPreservesBirthDefaults(t *testing.T) {
@@ -33,6 +34,10 @@ func TestRunHerdrPreservesBirthDefaults(t *testing.T) {
 		{name: "invalid-cache", wantAccount: 1},
 		{name: "missing-cache", wantAccount: 1},
 		{name: "stale-launch-record", wantAccount: 1, wantCache: true},
+		// A reload naming no tier keeps the one the chat was launched with, as a restore does.
+		{name: "retain-model-and-effort", wantAccount: 1, wantCache: true},
+		// A tier switched to inside the chat outlives a reload too.
+		{name: "switched-in-chat", wantAccount: 1, wantCache: true},
 		// Only the new recipe must be absolute; the old one's cwd is a fallback.
 		{name: "relative-old-cwd", wantAccount: 1, wantCache: true},
 		// A full-copy recipe and the reloading chat both hold a variable the config
@@ -107,10 +112,22 @@ func TestRunHerdrPreservesBirthDefaults(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if tc.name == "switched-in-chat" {
+				f.request.Model, f.request.Effort = "claude-opus-5-5", "xhigh"
+				if err := sessiontier.WriteRecord(f.options.SIDDir, f.seat.SessionID,
+					sessiontier.Record{Model: f.request.Model, Level: f.request.Effort}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			expected := f.request
 			f.request.AccountGiven = tc.accountGiven
 			f.request.CacheGiven = tc.cacheGiven
+			request := f.request
+			if tc.name == "retain-model-and-effort" || tc.name == "switched-in-chat" {
+				request.Model, request.Effort = "", ""
+			}
 			var stderr strings.Builder
-			result, err := runHerdrOnFake(t, context.Background(), f.request, f.options, &stderr)
+			result, err := runHerdrOnFake(t, context.Background(), request, f.options, &stderr)
 			if tc.want != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("error=%v want %q metadata diagnostic", err, tc.want)
@@ -125,7 +142,6 @@ func TestRunHerdrPreservesBirthDefaults(t *testing.T) {
 				t.Fatalf("result=%+v want account=%d cache=%t\nstderr=%q\nwant line %q",
 					result, tc.wantAccount, tc.wantCache, stderr.String(), wantStderr)
 			}
-			expected := f.request
 			expected.Account = tc.wantAccount
 			expected.Cache1H = tc.wantCache
 			if dropped {

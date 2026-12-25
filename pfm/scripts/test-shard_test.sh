@@ -101,8 +101,12 @@ case "$1" in
     [ "${STUB_LIST_FAIL:-0}" = 0 ] || exit 9
     if [ -n "${STUB_LIST_PACKAGES:-}" ]; then printf '%s\n' $STUB_LIST_PACKAGES
     else printf '%s\n' github.com/rezzminator/professor/pfm/cmd/pfm github.com/rezzminator/professor/pfm/internal/quick; fi ;;
+  run)
+    [ "${STUB_JAIL_FAIL:-0}" = 0 ] || { echo 'jailtests: a_jail_test.go:1:1: broken fixture' >&2; exit 1; }
+    for row in ${STUB_JAIL_TESTS:-}; do printf '%s/%s\t%s\n' "$PFM_SHARD_MODULE" "${row%:*}" "${row#*:}"; done ;;
   build)
     target="${*: -1}"
+    printf 'build-goflags %s\n' "$GOFLAGS" >>"$STUB_LOG"
     if [ -n "${STUB_BUILD_RENDEZVOUS:-}" ]; then
       # A directory: each build leaves its mark and waits, through the wait door, for the other's; one that
       # waits alone to the door's hung-only limit says so.
@@ -156,6 +160,18 @@ BIN
       printf 'TestHeavyA\nTestHeavyB\nTestLost\nExampleOptional\nBenchmarkDrop\nok  \t%s\t0.001s\n' "${*: -1}"
       exit 0
     fi
+    if [[ "$args" == *" -exec "* ]]; then
+      # As go test does: each package's binary through the wrapper, in the package's directory.
+      while [ "$1" != -exec ]; do shift; done
+      wrapper="$2"
+      while [ "$1" != -json ]; do shift; done
+      shift
+      for pkg in "$@"; do
+        cd "$PFM_SHARD_MODULE/${pkg#github.com/rezzminator/professor/pfm/}"
+        STUB_JAIL_PACKAGE="$pkg" "$wrapper" "$STUB_JAIL_BINARY" -test.v=test2json
+      done
+      exit 0
+    fi
     pkg="${*: -1}"
     if [[ "$args" == *" -run "* ]]; then
       for name in TestHeavyA TestHeavyB ${STUB_UNSHARDED_KILLED:+TestLost}; do
@@ -198,14 +214,18 @@ plain_rc=$rc
 rc=0; bash "$SUT" plan --out "$T/plan.json" --history "$T/thrashed.json" >"$T/thrashed.tsv" 2>"$T/plan.err" || rc=$?
 if [ "$plain_rc" -eq 0 ] && [ "$rc" -eq 0 ] && cmp -s <(cut -f1,2 "$T/plain.tsv") <(cut -f1,2 "$T/thrashed.tsv"); then ok thrashed-history-same-shards; else bad "thrashed-history-same-shards: rc=$rc" "$(cat "$T/plan.err")"; fi
 : >"$STUB_LOG"
-rc=0; mkdir "$T/rendezvous"; STUB_BUILD_RENDEZVOUS="$T/rendezvous" STUB_WAIT_DOOR="$ROOT/../scripts/shtest-wait.sh" bash "$SUT" run --out "$T/run.json" -- -p 4 >"$T/run.log" 2>&1 || rc=$?
+GCFLAGS="'-gcflags=github.com/rezzminator/professor/pfm/...=-dwarf=false -l'"
+rc=0; mkdir "$T/rendezvous"; GOFLAGS="-buildvcs=false $GCFLAGS -mod=mod" STUB_BUILD_RENDEZVOUS="$T/rendezvous" STUB_WAIT_DOOR="$ROOT/../scripts/shtest-wait.sh" bash "$SUT" run --out "$T/run.json" -- -p 4 >"$T/run.log" 2>&1 || rc=$?
 if [ "$rc" -eq 1 ] && python3 - "$STUB_LOG" <<'PY'
 import os, sys
 lines = open(sys.argv[1]).read().splitlines()
 builds = {line.split()[-1]: line.split() for line in lines if line.startswith('build ')}
 assert sorted(builds) == ['./cmd/mock-engine', './cmd/pfm'], lines
 for parts in builds.values():
-    assert parts[:3] == ['build', '-trimpath', '-buildvcs=false'], lines
+    assert parts[:3] == ['build', '-buildvcs=false', '-o'], lines
+# The test binaries' own compile flags, and no other flag of the ambient GOFLAGS.
+assert [line for line in lines if line.startswith('build-goflags ')] == \
+    ["build-goflags '-gcflags=github.com/rezzminator/professor/pfm/...=-dwarf=false -l'"] * 2, lines
 binary = builds['./cmd/pfm'][builds['./cmd/pfm'].index('-o') + 1]
 mock_binary = builds['./cmd/mock-engine'][builds['./cmd/mock-engine'].index('-o') + 1]
 # The two builds ran at once: each met the other at the rendezvous, neither waited alone.
@@ -268,6 +288,43 @@ for kind in absent unreadable eventless; do
   if [ "$(unsharded_args)" = 'mid quick tiea fresh slow tieb' ]; then ok "no-history-$kind-go-list-order"; else bad "no-history-$kind-go-list-order: rc=$rc" "$(cat "$STUB_LOG")" "$(cat "$T/run.log")"; fi
 done
 unset STUB_LIST_PACKAGES
+
+# --jail: the jail tests alone, by the lister's names, in the packages that have one; semver, naming and place
+# stand for any package directories of the module.
+cat >"$T/jail-binary" <<'SH'
+#!/usr/bin/env bash
+printf 'jail-binary %s %s\n' "${STUB_JAIL_PACKAGE##*/}" "$*" >>"$STUB_LOG"
+printf '{"Time":"2024-01-01T00:00:00Z","Action":"run","Package":"%s","Test":"TestS"}\n' "$STUB_JAIL_PACKAGE"
+printf '{"Time":"2024-01-01T00:00:01Z","Action":"pass","Package":"%s","Test":"TestS","Elapsed":1}\n' "$STUB_JAIL_PACKAGE"
+printf '{"Time":"2024-01-01T00:00:01Z","Action":"%s","Package":"%s","Elapsed":1}\n' "${STUB_JAIL_ENDS:-pass}" "$STUB_JAIL_PACKAGE"
+SH
+chmod +x "$T/jail-binary"
+export STUB_LIST_PACKAGES="$PKG $P/semver $P/naming $P/place" STUB_JAIL_BINARY="$T/jail-binary"
+jail_case() { # jail_case <label> <exit> <calls of the test binaries, one a line> <SHARD-LOST names>
+  : >"$STUB_LOG"; rm -f "$T/jail.json"; rc=0
+  bash "$SUT" run --out "$T/jail.json" --jail -- -tags jail -p 4 >"$T/run.log" 2>&1 || rc=$?
+  local calls lost
+  calls="$(sed -n 's/^jail-binary //p; s/^binary .*-test\.run \(.*\)$/pfm \1/p; s/^binary .*-test\.list.*/pfm listed/p' "$STUB_LOG" | sort)"
+  lost="$(grep -o 'SHARD-LOST [A-Za-z]*' "$T/jail.json" 2>/dev/null | sort | paste -sd, -)"
+  if [ "$rc" = "$2" ] && [ "$calls" = "$3" ] && [ "$lost" = "$4" ]; then ok "jail-$1"
+  else bad "jail-$1: rc=$rc" "calls: $calls" "lost: $lost" "$(cat "$T/run.log")"; fi
+}
+all_shards=$'pfm ^$\npfm ^$\npfm ^(TestHeavyA)$\npfm ^(TestHeavyB)$'
+STUB_JAIL_TESTS='cmd/pfm:TestHeavyA cmd/pfm:TestHeavyB internal/semver:TestS internal/semver:ExampleQuiet internal/place:TestS' \
+  jail_case only-the-listed-tests-of-their-packages 0 "$all_shards
+place -test.run=^(TestS)$ -test.v=test2json
+semver -test.run=^(TestS|ExampleQuiet)$ -test.v=test2json" ''
+STUB_JAIL_TESTS='cmd/pfm:TestHeavyA cmd/pfm:TestLost internal/semver:TestS internal/semver:TestGone' \
+  jail_case a-listed-test-that-never-started-is-red 1 $'pfm ^$\npfm ^$\npfm ^(TestHeavyA)$\npfm ^(TestLost)$\nsemver -test.run=^(TestS|TestGone)$ -test.v=test2json' \
+  'SHARD-LOST TestGone,SHARD-LOST TestLost'
+if [ "$(grep -c '"Action":"fail","Package":"'"$P/semver"'"' "$T/jail.json")" = 1 ] && ! grep -q '"Action":"pass","Package":"'"$P/semver"'","Elapsed"' "$T/jail.json"; then
+  ok jail-lost-test-fails-its-package; else bad jail-lost-test-fails-its-package "$(cat "$T/jail.json")"; fi
+STUB_JAIL_ENDS=fail STUB_JAIL_TESTS='internal/semver:TestS internal/semver:TestGone' \
+  jail_case a-failed-package-says-why-itself 1 'semver -test.run=^(TestS|TestGone)$ -test.v=test2json' ''
+STUB_JAIL_FAIL=1 jail_case a-listing-that-fails-runs-nothing 2 '' ''
+if grep -Fxq 'test-shard: scripts/jailtests could not list the jail tests: jailtests: a_jail_test.go:1:1: broken fixture' "$T/run.log"; then ok jail-listing-names-its-failure; else bad jail-listing-names-its-failure "$(cat "$T/run.log")"; fi
+jail_case an-empty-listing-runs-nothing 2 '' ''
+unset STUB_LIST_PACKAGES STUB_JAIL_BINARY
 
 cat >"$T/proc.stat" <<'STAT'
 cpu  100 0 100 100 0 0 0 0 0 0

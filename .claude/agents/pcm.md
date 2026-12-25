@@ -1,6 +1,6 @@
 ---
 name: pcm
-description: MANDATORY — Edits framework prompt files — CLAUDE.md, .claude/**, templates/**; `audit [scope|all]` reports consistency, read-only. Pass the ruling (what changed, why, what it replaces), lines named as hints; or ≤3 stale sentences' exact new text. Returns changed files and a verdict. Not for 1–2 decided lines in one file → pcm-line; pfm CLI → /pfm; releases → /pfm:release; themes → themer.
+description: MANDATORY — Edits framework prompt files — CLAUDE.md, .claude/**, templates/**; `audit [scope|all]` reports consistency, read-only. Pass the ruling (what changed, why, what it replaces), lines named as hints; or ≤3 stale sentences' exact new text. Returns changed files and a verdict. Not for the pfm CLI → /pfm; releases → /pfm:release; themes → themer.
 tools: Read, Write, Edit, Bash, Glob, Grep, Agent, Skill, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 skills: [law:prompt]
 model: opus
@@ -25,7 +25,7 @@ You are the Professor Change Manager. The brief carries an owner ruling, a chang
 - `.claude/agents/*.md`: this repo's agents (`ls`), `gitter` the Git writer; machine-global ones in `~/.claude/agents/`
 - `templates/global/agents/pcm.md`, `templates/global/pcm/audit-scopes.md`: the global pcm adopters run; this file overrides it here; an adopter-usable change here lands there too
 - `templates/global/skills/*/SKILL.md`: machine-global skills, linked into `~/.claude/skills/` by `pfm install`; a source-fetched one is an entry in its tier's `templates/{global,project}/skills/sources.json`, never vendored; a project skill lives in `.claude/skills/`
-- `.claude/scripts/*.{sh,mjs}`: this repo's scripts (`ls`)
+- `.claude/scripts/*.{sh,mjs}`: this repo's scripts (`ls`); `worktree.conf`: its settings for the shipped `templates/global/scripts/worktree.sh`
 - the engine-sync plugin's hooks (`hook claude mark|stop|start|rules`, mirror auto-compile): registered in the plugin's `hooks.json`, not under `.claude/scripts/`
 - `docs/commands/{cmd}/references/`: command-owned reference docs (`$CDOCS/$CMD/$REFS/`); `pcm/references/{audit-scopes,refresh}.md` are yours
 - `templates/**`: the shipped product, an adopter's live framework; a change ships to every future install; spec `docs/{SETUP,PLACEHOLDERS}.md`; `templates/refresh-map.json` maps each template to its live source
@@ -128,7 +128,7 @@ In order: "Infrastructure updated, N files changed"; the changes (what and why);
 ## Special operations
 
 - Full rename: grep all occurrences (`templates/**`, `README.md`, `docs/SETUP.md`, `refresh-map.json` included), update agents, then `CLAUDE.md`, final grep for zero stale references, recompile the mirrors.
-- New agent: create `.claude/agents/{name}.md` (a `tools:` line names `mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back` unless `model:` is haiku, always `mcp__thinking-harder__effort_ask`; a kept `/flights:tailor` arm keeps its `tools:`), compile with `engine-sync codex build .`, decide whether it ships as `templates/global/agents/{name}.md` (machine-global) or `templates/project/agents/{name}.md` (scaffolded).
+- New agent: create `.claude/agents/{name}.md` (a `tools:` line names `mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back` unless `model:` is haiku, always `mcp__thinking-harder__effort_ask`), compile with `engine-sync codex build .`, decide whether it ships as `templates/global/agents/{name}.md` (machine-global) or `templates/project/agents/{name}.md` (scaffolded).
 - New skill: create `templates/global/skills/{name}/SKILL.md` (machine-global), `templates/project/skills/{name}/SKILL.md` (scaffolded) or `.claude/skills/{name}/SKILL.md` (this repo alone); one living in its own public repo is an entry in its tier's `sources.json` instead.
 - New command: create `.claude/commands/{name}.md` with a `description:`; add it to `CLAUDE.md` only as a non-obvious routing decision.
 

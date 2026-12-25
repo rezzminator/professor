@@ -36,38 +36,47 @@ const (
 	RescueNotSent RescueOutcome = iota
 	// RescueKeysPressed: the dismiss and the Enter were both delivered.
 	RescueKeysPressed
-	// RescueTrustHeld: the pane is Claude Code's folder-trust dialog; nothing
-	// was pressed, because its default row is "No, exit".
+	// RescueTrustHeld: the pane is Claude Code's folder-trust dialog; no key
+	// goes to it, because its default row is "No, exit".
 	RescueTrustHeld
+	// RescueStartHeld: a Codex or OpenCode start is held at a dialog only the
+	// person may answer (StartHoldShown); no key is pressed on it.
+	RescueStartHeld
 )
 
 // RescueLaunchPrompt presses the keys a human presses when a launch prompt is
 // sitting typed-but-unsent: Escape to clear the startup overlay that swallowed
-// the submit, settle, then Enter. The pane is read first, because Claude Code's
-// folder-trust dialog takes both keys as "No, exit"; it is reported and left
-// alone, and a pane that cannot be read gets no key either.
+// the submit, settle, then Enter. The pane is read before each key: Claude
+// Code's folder-trust dialog takes both as "No, exit", and a held Codex or
+// OpenCode start (returned with RescueStartHeld) is a question for the person.
+// Either is reported and left alone, and a pane that cannot be read gets no key.
 func RescueLaunchPrompt(
 	ctx context.Context,
 	tmux Tmux,
+	engine pfmengine.ID,
 	socketPath, pane string,
 	clk clock.Clock,
 	settle time.Duration,
-) (RescueOutcome, error) {
-	capture, err := tmux.Capture(ctx, socketPath, pane, false, 0)
-	if err != nil {
-		return RescueNotSent, fmt.Errorf("read %s before the retry: %w", pane, err)
+) (RescueOutcome, StartHold, error) {
+	for press, key := range []string{"Escape", "Enter"} {
+		if press > 0 {
+			if err := clk.Sleep(ctx, settle); err != nil {
+				return RescueNotSent, StartHold{}, err
+			}
+		}
+		capture, err := tmux.Capture(ctx, socketPath, pane, false, 0)
+		if err != nil {
+			return RescueNotSent, StartHold{}, fmt.Errorf("read %s before the retry: %w", pane, err)
+		}
+		if pfmengine.ClaudeTrustDialog(capture) {
+			return RescueTrustHeld, StartHold{}, nil
+		}
+		if hold, held := StartHoldShown(engine, capture); held {
+			return RescueStartHeld, hold, nil
+		}
+		if err := tmux.SendKey(ctx, socketPath, pane, key); err != nil {
+			return RescueNotSent, StartHold{}, fmt.Errorf("press %s on %s: %w", key, pane, err)
+		}
 	}
-	if pfmengine.ClaudeTrustDialog(capture) {
-		return RescueTrustHeld, nil
-	}
-	if err := tmux.SendKey(ctx, socketPath, pane, "Escape"); err != nil {
-		return RescueNotSent, fmt.Errorf("press Escape on %s: %w", pane, err)
-	}
-	if err := clk.Sleep(ctx, settle); err != nil {
-		return RescueNotSent, err
-	}
-	if err := tmux.SendKey(ctx, socketPath, pane, "Enter"); err != nil {
-		return RescueNotSent, fmt.Errorf("press Enter on %s: %w", pane, err)
-	}
-	return RescueKeysPressed, nil
+	return RescueKeysPressed, StartHold{}, nil
 }

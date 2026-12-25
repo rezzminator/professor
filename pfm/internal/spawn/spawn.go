@@ -157,6 +157,7 @@ func Run(
 	if err != nil {
 		return Result{}, err
 	}
+	door = guardSpawnKeys(door, request.Engine)
 	if err := tmux.NewSession(ctx, spec); err != nil {
 		return Result{}, err
 	}
@@ -374,9 +375,9 @@ func waitForComposer(
 			}
 			trimmed := strings.TrimSpace(capture)
 			if trimmed != "" && trimmed == previous && dismissals < startupEscapes {
-				key := startupOverlayKey(capture)
-				trace.step("overlay %d dismissed with %s | %s", dismissals+1, key, screen(capture))
-				_ = door.SendKey(ctx, target, key)
+				if !pressStartupOverlay(ctx, door, target, capture, dismissals+1, trace) {
+					return false
+				}
 				dismissals++
 				previous = ""
 			} else {

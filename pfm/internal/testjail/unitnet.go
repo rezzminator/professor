@@ -16,17 +16,17 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// UnitNetArmed reports whether this binary runs inside the armed unit net: a unit binary
-// (tier_unit.go), which runs on any host inside the net Run lays before its first test: umask 022,
-// the allowlisted environment, TZ=UTC, the net directories, and deps' refusal of every process start
-// and host-tool lookup. A TestMain that would start a process before Run (a shared binary build)
-// asks it first: an armed unit binary starts none.
-func UnitNetArmed() bool { return unitBinary }
+// UnitNetArmed reports whether this process runs the unit tier (tier.go) inside the armed unit net: a
+// unit binary on any host, or a tagged one asked with PFM_TEST_TIER=unit where such a binary may run.
+// Run lays the net before its first test: umask 022, the allowlisted environment, TZ=UTC, the net
+// directories, and deps' refusal of every process start and host-tool lookup. A TestMain that would
+// start a process before Run (a shared binary build) asks it first: the unit tier starts none.
+func UnitNetArmed() bool { return processTier().unit }
 
 // NotOnPath is the error text a lookup of the bare name prints when it walks a PATH that holds no
-// such program: the unit net's refusal in an armed unit binary (deps refuseUnitNetLookup), exec's
-// own not-found anywhere else, where the jail binary walks the PATH the test set. A unit file runs
-// in both binaries, so its expected text names the lookup through here.
+// such program: the unit net's refusal in the unit tier (deps refuseUnitNetLookup), exec's
+// own not-found anywhere else, where the machine tier walks the PATH the test set. A unit file runs
+// in both tiers, so its expected text names the lookup through here.
 func NotOnPath(name string) string {
 	if UnitNetArmed() {
 		return "UNIT-NET REFUSED lookup: " + name + " (executable file not found in $PATH) — a unit test starts no" +
@@ -34,6 +34,14 @@ func NotOnPath(name string) string {
 	}
 	return fmt.Sprintf("exec: %q: executable file not found in $PATH", name)
 }
+
+// DeadAddr and DeadPort are loopback's "nobody answers here": a reserved low port outside every
+// Linux and macOS ephemeral range, so no listener opened on port 0 is handed it, as it can be handed
+// the port of a server a test has just closed.
+const (
+	DeadPort = 1
+	DeadAddr = "127.0.0.1:1"
+)
 
 // unitNetDirs point, each, at an empty directory of its own name inside the net: a test that still
 // reads a home file, resolves a tool through PATH or dials a tmux socket fails on a path that names
@@ -134,6 +142,15 @@ var ambientIdentity = []string{
 	"TMUX", "TMUX_PANE", "CHAT_CALL_SOCKET", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "INVOCATION_ID",
 }
 
+// KeepAmbientIdentity, set by a TestMain before Run, leaves the ambient
+// identity Run otherwise scrubs in place. cmd/pfm's re-exec'd attach-helper
+// process sets it: that process stands in for the real pfm binary running
+// inside a LIVE tmux pane on purpose — a real tmux server sets its
+// TMUX/TMUX_PANE for it exactly as it would for the shipped binary, which is
+// never jailed at all. Scrubbing them would defeat the one fixture built to
+// prove that real-tmux behavior.
+var KeepAmbientIdentity bool
+
 // clearAmbientIdentity empties every ambientIdentity variable through setenv.
 func clearAmbientIdentity(setenv func(name, value string) error) error {
 	for _, name := range ambientIdentity {
@@ -174,12 +191,12 @@ func unitNetTMPDIR(root, dir string, socketPathBytes int) string {
 	return root
 }
 
-// unitNet lays the net under root for an armed unit binary: pointUnitNetDirs's directories live in a
+// unitNet lays the net under root for an armed, unit-tier run: pointUnitNetDirs's directories live in a
 // directory of the binary's own (a one-letter prefix), which TMPDIR becomes where unitNetTMPDIR says.
 // It returns the root the rest of Run builds under and the net's removal; any other binary keeps root
 // and removes nothing.
-func unitNet(root string) (string, func(), error) {
-	if !unitBinary {
+func unitNet(root string, armed bool) (string, func(), error) {
+	if !armed {
 		return root, func() {}, nil
 	}
 	dir, err := os.MkdirTemp(root, "u")

@@ -9,7 +9,8 @@
 #
 # run: registers /var/fence/live/<id> (this supervisor's pid; the container's daemon kills and
 # removes the run of a dead supervisor), refuses with exit 75 when the container is closing, writes
-# the host-visible start marker /pfm-fence/.runs/<id>/started, records its worktree as a user of the
+# the host-visible start marker /pfm-fence/.runs/<id>/started (which spends the caller's reservation
+# beside it, infra/fence/shared.sh _fence_sh_reserve), records its worktree as a user of the
 # container (/var/fence/worktrees/<worktree>, which also lifts a superseded mark: a worktree still on this
 # key keeps it), counts the live runs into
 # PFM_FENCE_CONCURRENT, makes /var/fence/runs/<id>/disk, and starts the command under
@@ -20,7 +21,7 @@
 # covers all tmpfs caps plus 1024 MiB headroom, otherwise private disk binds with one stderr line
 # naming free/needed MiB (a failed read is explicit); /dev/shm stays capped, noswap tmpfs;
 # the worktree's timing base on /pfm-timing and the run's
-# host directory on /pfm-run; its disk-backed escape on /pfm-disk (PFM_FENCE_DISK_DIR, also GOTMPDIR), then
+# host directory on /pfm-run; its disk directory on /pfm-disk (GOTMPDIR), then
 # /var/fence and /pfm-fence hidden behind capped, noswap tmpfs — so no
 # fixed path under HOME or /tmp is shared with another run; and for private its own network
 # namespace with lo up (a dummy0 default route makes an outside connect leave a packet the egress
@@ -47,22 +48,32 @@ fence_config_values || exit 1
 die() { echo "shared-run: $*" >&2; exit "${2:-1}"; }
 valid_id() { [[ "$1" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad run id: $1" 2; }
 
-live_count() {
-  local n=0 f pid
+live_count() { # sets LIVE: the runs live or admitted, one with both a record and a reservation once
+  local f pid
+  LIVE=0
+  for f in "$MNT"/.runs/*/"reserved.${FENCE_CONTAINER_NAME:-}"; do
+    [[ -e "$f" ]] || continue
+    f="${f%/*}"
+    [[ -e "$f/started" || -e "$STATE/live/${f##*/}" ]] || LIVE=$((LIVE + 1))
+  done
   for f in "$STATE"/live/*; do
     [[ -e "$f" ]] || continue
-    pid="$(cat "$f" 2>/dev/null)"
-    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && n=$((n + 1))
+    pid=""; { read -r pid <"$f"; } 2>/dev/null
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then LIVE=$((LIVE + 1)); fi
   done
-  echo "$n"
 }
 
 modules_ready() { # modules_ready <module dir>...: go mod download once per go.sum content
-  local d sum stamp out tmp
-  mkdir -p /cache/gomod/.pfm-fence-ready || return 1
+  local d sums="" stamp out tmp
+  local -a dirs=() files=()
+  [[ -d /cache/gomod/.pfm-fence-ready ]] || mkdir -p /cache/gomod/.pfm-fence-ready || return 1
   for d in "$@"; do
-    [[ -f "$d/go.sum" ]] || continue
-    sum="$(sha256sum "$d/go.sum")"; stamp="/cache/gomod/.pfm-fence-ready/${sum%% *}"
+    if [[ -f "$d/go.sum" ]]; then dirs+=("$d"); files+=("$d/go.sum"); fi
+  done
+  [[ ${#dirs[@]} -gt 0 ]] || return 0
+  sums="$(sha256sum "${files[@]}")" || return 1
+  for d in "${dirs[@]}"; do
+    stamp="/cache/gomod/.pfm-fence-ready/${sums%% *}"; sums="${sums#*$'\n'}"
     [[ -e "$stamp" ]] && continue
     if ! out="$(cd "$d" && go mod download 2>&1)"; then
       echo "shared-run: go mod download in $d failed — a private run has no network to fetch modules: ${out//$'\n'/ }" >&2
@@ -77,7 +88,7 @@ modules_ready() { # modules_ready <module dir>...: go mod download once per go.s
 
 kill_run() { # kill_run <id>
   local ns
-  ns="$(cat "$STATE/runs/$1/ns.pid" 2>/dev/null)" || return 0
+  { read -r ns <"$STATE/runs/$1/ns.pid"; } 2>/dev/null || return 0
   [[ -n "$ns" ]] || return 0
   pkill -KILL -P "$ns" 2>/dev/null
   kill -KILL "$ns" 2>/dev/null
@@ -85,7 +96,7 @@ kill_run() { # kill_run <id>
 }
 
 cmd_run() {
-  local id="$1" mode="$2" tree="$3" es="$4" wt="$5" live run ns mon rc=0
+  local id="$1" mode="$2" tree="$3" es="$4" wt="$5" live run ns mon caps rc=0
   shift 5
   [[ "${1:-}" == -- ]] && shift
   valid_id "$id"
@@ -97,17 +108,18 @@ cmd_run() {
   [[ -d "$tree" ]] || die "the tree $tree is not visible in the container" 2
   [[ "$es" == - || -d "$es" ]] || die "the engine-sync source $es is not visible in the container" 2
   [[ $# -gt 0 ]] || die "no command" 2
-  mkdir -p "$STATE/live" "$STATE/runs" || die "$STATE could not be created"
+  [[ -d "$STATE/live" && -d "$STATE/runs" && -d "$STATE/worktrees" ]] || mkdir -p "$STATE/live" "$STATE/runs" "$STATE/worktrees" || die "$STATE could not be created"
   live="$STATE/live/$id"; run="$STATE/runs/$id"
   echo "$$" > "$live"
   if [[ -e "$STATE/closing" ]]; then rm -f "$live"; echo "shared-run: the container is closing — start a new one" >&2; exit 75; fi
   [[ ! -d "$MNT/.runs/$id" ]] || : > "$MNT/.runs/$id/started"
-  if mkdir -p "$STATE/worktrees" && : > "$STATE/worktrees/$wt"; then rm -f "$STATE/superseded"
+  if : > "$STATE/worktrees/$wt"; then [[ ! -e "$STATE/superseded" ]] || rm -f "$STATE/superseded"
   else echo "shared-run: the worktree record $STATE/worktrees/$wt could not be written — the container may be superseded under this worktree" >&2; fi
-  PFM_FENCE_CONCURRENT="$(live_count)"; export PFM_FENCE_CONCURRENT
+  live_count; export PFM_FENCE_CONCURRENT="$LIVE"
   mkdir -p "$run/disk" "$MNT/$wt/timing" || { rm -rf "$run" "$live"; die "the run directory $run could not be made"; }
-  printf 'profile\tcpus\tmem\tcpuset\n%s\t%s\t%s\t%s\n' "${PFM_FENCE_PROFILE:-NA}" "$PFM_FENCE_CPUS" "$PFM_FENCE_MEM" "$PFM_FENCE_CPUSET" > "$run/caps.tsv" || die "effective caps receipt could not be written"
-  [[ ! -d "$MNT/.runs/$id" ]] || cp "$run/caps.tsv" "$MNT/.runs/$id/caps.tsv" || die "host caps receipt could not be written"
+  printf -v caps 'profile\tcpus\tmem\tcpuset\n%s\t%s\t%s\t%s\n' "${PFM_FENCE_PROFILE:-NA}" "$PFM_FENCE_CPUS" "$PFM_FENCE_MEM" "$PFM_FENCE_CPUSET"
+  printf '%s' "$caps" > "$run/caps.tsv" || die "effective caps receipt could not be written"
+  [[ ! -d "$MNT/.runs/$id" ]] || printf '%s' "$caps" > "$MNT/.runs/$id/caps.tsv" || die "host caps receipt could not be written"
   chmod 0700 "$run/disk" || { rm -rf "$run" "$live"; die "the run disk directory $run/disk could not be made private"; }
   if [[ "$mode" == private ]]; then
     local mods=("$tree/pfm")
@@ -171,7 +183,7 @@ cmd_inner() {
   [[ "${1:-}" == -- ]] && shift
   run="$STATE/runs/$id"
   mount --make-rprivate / 2>/dev/null
-  bind_ro() { mount --bind "$1" "$2" && { mount -o remount,bind,ro "$2" 2>/dev/null || true; }; }
+  bind_ro() { mount -o bind,ro "$1" "$2" 2>/dev/null || mount --bind "$1" "$2"; }
   mkdir -p /worktree /engine-sync /harvester /pfm-timing /pfm-run /pfm-disk 2>/dev/null
   bind_ro "$tree" /worktree || die "the tree $tree could not be bound on /worktree"
   if [[ "$es" != - ]]; then bind_ro "$es" /engine-sync || die "the engine-sync source $es could not be bound"; fi
@@ -194,9 +206,8 @@ cmd_inner() {
   fi
   scratch_mount /dev/shm "${PFM_FENCE_SHM_MIB}m" 1777
   mount --bind "$run/disk" /pfm-disk || die "the run disk directory could not be bound on /pfm-disk"
-  export PFM_FENCE_DISK_DIR=/pfm-disk
-  # Go's build work dir ($WORK) is disk scratch, not test scratch (testjail.Run clears GOTMPDIR in test
-  # binaries): a cold-cache build of pfm's test binaries alone overran the 1536 MiB /tmp cap.
+  # Go's build work dir ($WORK) goes to disk; test scratch stays in /tmp (testjail.Run clears GOTMPDIR in test
+  # binaries): a cold-cache build of pfm's test binaries alone overran a 1536 MiB /tmp cap.
   export GOTMPDIR=/pfm-disk
   mount --bind "$MNT/$wt/timing" /pfm-timing || die "the timing base could not be bound on /pfm-timing"
   if [[ -d "$MNT/.runs/$id" ]]; then mount --bind "$MNT/.runs/$id" /pfm-run || die "the run's host directory could not be bound"; fi
@@ -205,7 +216,7 @@ cmd_inner() {
   if [[ "$mode" == private ]]; then
     ip link set lo up || die "lo could not be brought up in the private network namespace"
     if ip link add dummy0 type dummy 2>/dev/null; then
-      ip link set dummy0 up && ip addr add 192.0.2.1/32 dev dummy0 && ip route add default dev dummy0 \
+      ip -batch - <<<$'link set dummy0 up\naddr add 192.0.2.1/32 dev dummy0\nroute add default dev dummy0' \
         || echo "shared-run: the dummy0 default route failed — an outside connect fails with no packet" >&2
     fi
   fi

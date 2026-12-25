@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,7 +36,23 @@ func TestChatNewRefusesAtTheClaudeFolderTrustDialogWithoutAKey(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed")
 	}
-	for _, arrival := range []string{"now", "late", "repository"} {
+	const signIn = "  Choose how you want to use Codex.\n\n> 1. Sign in with an account\n  2. Use an API key\n"
+	// The codex rows are a start held at the sign-in screen: it gets no key, and
+	// the launch names the hold in the words the --await path uses.
+	for _, row := range []struct {
+		arrival, screen, verb, dialog, cure string
+		flags                               []string
+	}{
+		{arrival: "now"},
+		{arrival: "late"},
+		{arrival: "repository"},
+		{arrival: "codex sign-in", screen: signIn, verb: "new", dialog: "Codex's sign-in screen", cure: "sign in there"},
+		{
+			arrival: "codex sign-in awaited", screen: signIn, verb: "run",
+			dialog: "Codex's sign-in screen", cure: "sign in there", flags: []string{"--await"},
+		},
+	} {
+		arrival := row.arrival
 		t.Run(arrival, func(t *testing.T) {
 			jail := newRunJail(t)
 			defer jail.killSockets(t)
@@ -47,6 +64,16 @@ func TestChatNewRefusesAtTheClaudeFolderTrustDialogWithoutAKey(t *testing.T) {
 			t.Setenv("CC_STUB_TRUST", arrival)
 			t.Setenv("CC_STUB_KEYS", keys)
 			t.Setenv("CC_STUB_TRUST_RELEASE", release)
+			args := []string{"--name", "untrusted worker", "--cwd", jail.root + "/work"}
+			if row.screen != "" {
+				dialog := filepath.Join(jail.root, "dialog")
+				if err := os.WriteFile(dialog, []byte(row.screen), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("CX_STUB_HOLD", dialog)
+				t.Setenv("CX_STUB_KEYS", keys)
+				args = append(append(args, "--engine", "codex"), row.flags...)
+			}
 			// Shorter than the proof's fleet-lookup cadence (3 s), so its one
 			// lookup is the one at its start; it runs on the fake clock alone.
 			restoreWindow := launchProofWindow
@@ -61,17 +88,14 @@ func TestChatNewRefusesAtTheClaudeFolderTrustDialogWithoutAKey(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			done := make(chan int, 1)
 			go func() {
-				done <- runRun(testwait.Context(t), []string{
-					"--name", "untrusted worker",
-					"--cwd", jail.root + "/work",
-					"a prompt for an untrusted folder",
-				}, &stdout, &stderr, runtime, paths.OSEnv{}, fake)
+				done <- runRun(testwait.Context(t), append(args, "a prompt for an untrusted folder"),
+					&stdout, &stderr, runtime, paths.OSEnv{}, fake)
 			}()
 			code := -1
+			proofWaiting := func() (bool, string) {
+				return testwait.Blocked("headless.waitForNextPoll", "headless.Await")
+			}
 			if arrival == "late" {
-				proofWaiting := func() (bool, string) {
-					return testwait.Blocked("headless.waitForNextPoll", "headless.Await")
-				}
 				testwait.Until(t, "the delivery proof to arm its wait", proofWaiting)
 				writer, err := os.OpenFile(release, os.O_WRONLY, 0)
 				if err != nil {
@@ -87,6 +111,8 @@ func TestChatNewRefusesAtTheClaudeFolderTrustDialogWithoutAKey(t *testing.T) {
 					_, statErr := os.Stat(keys + ".drawn")
 					return statErr == nil, "dialog not drawn yet"
 				})
+			}
+			if arrival == "late" || row.screen != "" {
 				// Step the fake one armed wait at a time until chat new returns.
 				testwait.Until(t, "chat new to return after the proof window", func() (bool, string) {
 					select {
@@ -108,18 +134,30 @@ func TestChatNewRefusesAtTheClaudeFolderTrustDialogWithoutAKey(t *testing.T) {
 				t.Fatalf("run exit=%d, want %d (stdout=%q stderr=%q)",
 					code, codeUndelivered, stdout.String(), stderr.String())
 			}
-			if !strings.Contains(stderr.String(), "folder-trust dialog") ||
-				!strings.Contains(stderr.String(), `choose the "Yes, I trust …" option`) {
-				t.Fatalf("refusal = %q, want it to name the dialog and how to answer it", stderr.String())
-			}
-			if strings.Contains(stderr.String(), "never recorded the prompt") {
-				t.Fatalf("refusal = %q, want the dialog named, not an unrecorded prompt", stderr.String())
+			if row.screen == "" {
+				if !strings.Contains(stderr.String(), "folder-trust dialog") ||
+					!strings.Contains(stderr.String(), `choose the "Yes, I trust …" option`) {
+					t.Fatalf("refusal = %q, want it to name the dialog and how to answer it", stderr.String())
+				}
+				if strings.Contains(stderr.String(), "never recorded the prompt") {
+					t.Fatalf("refusal = %q, want the dialog named, not an unrecorded prompt", stderr.String())
+				}
 			}
 			// The tty delivers keys in order: once the stub reads a sentinel typed after
 			// the refusal, every key pfm sent before it has reached the stub's log.
 			sockets, err := os.ReadDir(jail.tmuxDir)
 			if err != nil || len(sockets) != 1 {
 				t.Fatalf("jailed socket count=%d err=%v", len(sockets), err)
+			}
+			if row.screen != "" {
+				socket := sockets[0].Name()
+				want := fmt.Sprintf("pfm chat %s: the chat cannot start: Codex chat is alive in pane %%0 (%s), "+
+					"held at %s; open it with `pfm chat open '%s'` and %s; pfm left it unanswered",
+					row.verb, filepath.Join(jail.tmuxDir, socket), row.dialog, socket, row.cure)
+				lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+				if got := lines[len(lines)-1]; got != want {
+					t.Fatalf("refusal = %q, want %q", got, want)
+				}
 			}
 			sentinel := exec.Command("tmux", "-S", filepath.Join(jail.tmuxDir, sockets[0].Name()),
 				"send-keys", "-t", sockets[0].Name(), "-l", "Z")

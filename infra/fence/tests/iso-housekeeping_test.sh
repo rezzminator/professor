@@ -108,6 +108,14 @@ for a in status "run true"; do
     ok "iso $a: a running shared container is entered with docker exec — no start, no housekeeping"
   else bad "iso $a" "rc=$RC" "$OUT" "$(cat "$STUB_DOCKER_LOG")"; fi
 done
+# A warm call asks docker four things: the one probe, the image's label, the container's state, the run. The
+# compose file is read again only when an input of the image key changed.
+calls() { sed -n 's/^\(info\|image inspect\|inspect\|compose\|exec\) .*/\1/p' "$STUB_DOCKER_LOG" | tr '\n' ' '; }
+PFM_FENCE_PROFILE=auto iso run true
+if [ "$RC" -eq 0 ] && [ "$(calls)" = 'info image inspect inspect exec ' ] && [ "$(wc -l <"$STUB_DOCKER_LOG" | tr -d ' ')" = 4 ]; then ok "a warm call under the auto profile makes four docker calls, one of them docker info"
+else bad "docker calls of a warm iso run" "rc=$RC $(calls)" "$OUT" "$(cat "$STUB_DOCKER_LOG")"; fi
+PFM_NPM_REGISTRY=https://npm.example.invalid iso run true
+if [ "$(calls)" = 'info compose image inspect inspect exec ' ]; then ok "a changed build variable asks compose again"; else bad "compose after a changed build variable" "$(calls)"; fi
 # install alone fetches from outside, so it alone shares the container's network; every other action, and
 # `iso run` unless PFM_FENCE_NET=shared opts in, gets its own namespace: a fixed loopback port never collides.
 iso install
@@ -202,7 +210,15 @@ else bad "caches created" "rc=$RC" "$(cat "$STUB_DOCKER_LOG")"; fi
 
 # --- sim keeps its own compose run -----------------------------------------------------------------------
 sim_key="$(fence_image_key "$R/infra/fence/docker-compose.yml" pfm-sim)"
+sim_host="/tmp/$FXNAME/fence/shared/$FXNAME"
+rm -rf "$sim_host"; : >"$sim_host"
 iso sim true
+if [ "$RC" -eq 1 ] && [[ "$OUT" == *"iso: /tmp/$FXNAME/fence/shared could not be created"*"iso: the shared fence could not be resolved"* ]] && ! grep -q '^compose' "$STUB_DOCKER_LOG"; then
+  ok "iso sim: a host directory that cannot be created stops the call before any compose run"
+else bad "iso sim without its host directory" "rc=$RC" "$OUT" "$(cat "$STUB_DOCKER_LOG")"; fi
+rm -f "$sim_host"
+iso sim true
+if [ -d "$sim_host/timing" ]; then ok "iso sim creates the shared timing directory"; else bad "iso sim timing directory" "$(ls -la "$sim_host" 2>&1)"; fi
 if [ "$RC" -eq 0 ] && grep -qx "KEY $sim_key" "$STUB_DOCKER_LOG" && ensured_before '^compose .* run ' && ! grep -q '^exec' "$STUB_DOCKER_LOG"; then
   ok "iso sim: its own compose run with the sim-stage key, the caches ensured first"
 else bad "iso sim" "rc=$RC" "$OUT" "$(cat "$STUB_DOCKER_LOG")"; fi

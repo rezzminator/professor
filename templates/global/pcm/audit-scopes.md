@@ -41,7 +41,7 @@ Files: the enabled flights plugin's `agents/*.md` and `commands/doctor.md` (root
 - **Agent spawn validity:** every `subagent_type` referenced → matches a registered agent name/description in `.claude/agents/`, child agents, `~/.claude/agents/`, or for a `{plugin}:{name}` id that enabled plugin's `agents/`
 - **Path variables:** `$WORKTREE` used — no hardcoded `.worktrees/` paths; no flight residue (ports, reviews, audit trail) tracked under `docs/`
 - **Return tokens ↔ their writers:** every token a `flights:*` agent's `description:` returns (`DONE`, `PARTIAL`, `PASS`, `FIXED`, `FAIL`) is one its body's § Return writes
-- **Script references:** every script a `flights:*` agent or the project's gitter names (`worktree.sh`, `alloc-ports.sh` where the project has them) → file exists and is executable
+- **Script references:** every script a `flights:*` agent or the project's gitter names (`~/.claude/scripts/worktree.sh`, `alloc-ports.sh` where the project has it), and every script `.claude/scripts/worktree.conf` names → file exists and is executable, the project's own tracked by git
 - **Flow integrity:** main chat → a `flights:foreman` tier → main chat → `flights:lander` → gitter; no step references an agent from a later phase
 
 ## `scripts` — Walk each script

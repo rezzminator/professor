@@ -14,6 +14,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/installping"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/updatecheck"
 )
 
@@ -58,9 +59,7 @@ func TestUpdateCheckOfflineMakesNoLookup(t *testing.T) {
 
 func TestUpdateCheckFailureOutcomes(t *testing.T) {
 	t.Setenv(paths.EnvUpdateCheckOffline, "")
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closedURL := closed.URL
-	closed.Close()
+	closedURL := "http://" + testjail.DeadAddr
 	answered := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))

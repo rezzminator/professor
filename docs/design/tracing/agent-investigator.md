@@ -7,6 +7,7 @@
 - [Identity](#identity)
 - [The brief](#the-brief)
 - [The flow](#the-flow)
+- [The survey](#the-survey)
 - [The reader](#the-reader)
 - [The kit](#the-kit)
 - [Why its spawning is capped](#why-its-spawning-is-capped)
@@ -21,7 +22,7 @@
 | Class | none: any caller, the user included | visible to `agent-investigator` only |
 | Model, effort | `opus`, `high`: the work is judgment | `haiku`, `medium`: the work is reading and labelling, never judging |
 | Tools | `Read, Grep, Glob, Bash, Write, Agent`, the chat MCP's `ls`, `status`, `last` | `Read, Bash` |
-| Budget | 40 tool calls, two rounds of readers (at most 8, then at most 4) | the windows `prep` prints |
+| Budget | 40 tool calls, two rounds of readers (at most 8, then at most 4); a survey 30, its readers apart | the windows `prep` prints |
 | Writes | an AUDIT report under `$HOME/.local/state/pfm/agent-investigator/`; the answer is its final message | its kit directory under the investigator's run directory |
 
 ## The brief
@@ -44,6 +45,23 @@
 - AUDIT walks the run against the prompt in force (the run's own prompt snapshot when it carries one), classes each finding `friction`, `repetition`, `hang`, `mistake` or `waste` with its cost and cause, and writes the report once. It identifies, never prescribes.
 - The final message: the answer first, then `TARGETS`, `FINDINGS` or `EVIDENCE` by transcript line, `KIT FAULT`, `NOT READ`. The investigator never ends its turn while a reader is out: its caller receives only the last message.
 
+## The survey
+
+A mission about many runs at once (where the money and time of an agent type or a project go, what keeps happening) takes the SURVEY route instead of LOCATE, READ and AUDIT:
+
+`toil survey -> one flights:toil-reader per batch, all in one message -> toil price (one fresh reader for the runs without rows) -> every priced row read -> JUDGE: groups and causes across runs`
+
+- Why a second route: on the same three runs, `haiku` readers cost $0.17 and stayed shallow, one `sonnet` reader over a priced digest cost $0.76 with every request accounted for, and the investigator's own route cost $2.74 for 62 to 88% of the dollars, yet it alone found the causes that show only across runs. So code picks, digests and prices, `sonnet` turns runs into rows, and the investigator spends its context on judging all of them.
+- The pipeline is the flights plugin's `toil` package and its `flights:toil-reader`, used and never copied; `/flights:tailor` drives the same two. The investigator calls `survey` and `price` alone: the chores, the cases and the tools built from them belong to `/flights:tailor`.
+- `flights:toil-reader` is visible to the main chat and to `agent-investigator`, by name in its `visible-to`.
+- Its limits are the package's: Claude sub-agent runs of one project, no list of runs, at least 5 of them, and one run in five held back without rows. The held runs and every run left out stand in `NOT READ`.
+- `price` pages leave out rows of judgment `all`, 46% of the dollars in the 32-run study measured and 201 of its 313 such rows with trouble, so the route prints them from `priced.json` itself.
+- The study lies in the investigator's own run directory, never in the project's study folder, so a survey and a tailor run never meet.
+- Without the flights plugin, or with one whose `toil-reader` refuses the spawn, the agent says `SURVEY UNAVAILABLE`, reads the dearest runs by its normal route and names the rest in `NOT READ`.
+- Its 30 calls: about 12 are the route at 40 runs (the survey, the retry list, two totals, 5 pages, the `all` rows, the sums, the held runs), the rest open the evidence of its causes. `--runs 20` keeps the readers near $5: 20 foreman runs of 14 days gave 15 batches, estimated at $4.87.
+
+Open: no survey has run end to end, so the 30 calls, the 20 runs and the causes it finds against the normal route's are unbenched.
+
 ## The reader
 
 The reader runs `prep`, reads every window in order, and adds only the rows that need reading — `CORRECTION`, `CLAIM`, `BEARS`, `WRITE`, `O{n}` — through `note`, which refuses a row whose line, label, ref or anchor does not hold. It ends with `report` and returns one line: `READ {report path} · {rows} rows · MISS {orders without a row}`. No row carries a verdict, a cause, a severity or advice.
@@ -56,7 +74,7 @@ The kit is read-only to every agent that uses it, the investigator included: it 
 
 ## Why its spawning is capped
 
-An uncapped investigation once fanned out to 17 agents three levels deep in 13 minutes for $29.47. The tree is two levels by construction: `transcript-reader` holds no `Agent` tool, and the investigator spawns at most 8 readers and then 4. A mission larger than that returns what was read and the targets left.
+An uncapped investigation once fanned out to 17 agents three levels deep in 13 minutes for $29.47. The tree is two levels by construction: `transcript-reader` holds no `Agent` tool, and the investigator spawns at most 8 readers and then 4, or in a survey one per batch file and one more; `flights:toil-reader` holds no `Agent` tool either. A mission past both returns what was read and the targets left.
 
 ## Bench
 
@@ -68,4 +86,5 @@ Run on real transcripts on this host: a `flights:tracer` audit, a 56 MB main cha
 | --- | --- |
 | The agents | `templates/global/agents/agent-investigator.md`, `templates/global/agents/transcript-reader.md` |
 | The kit | `templates/global/skills/chatlog/chatlog.py`, `templates/global/skills/chatlog/chatlogkit/`, `templates/global/skills/chatlog/chatlog_test.py`, `templates/global/skills/chatlog/census_test.py`, `templates/global/skills/chatlog/waits_test.py`, `templates/global/skills/chatlog/SKILL.md` |
+| The survey | `plugins/flights/plugins/flights/toil/`, `plugins/flights/plugins/flights/agents/toil-reader.md` |
 | The report timestamp metavariable | `docs/PLACEHOLDERS.md` (`{HHMMSS}`) |

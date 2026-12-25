@@ -35,7 +35,7 @@ const DEFERRED = ['The following deferred tools are now available via ToolSearch
 const TOOLS = ['Bash', 'Read', 'WebFetch', 'mcp__harvester__search_web', 'mcp__harvester__read', 'mcp__chat__ls', 'mcp__chat__call', 'mcp__docs__read', 'mcp__my__srv__read'];
 const RAN = { result: 'ran', text: 'ran' };
 
-type Options = { latency?: number; failReads?: string[]; env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; store?: Map<string, unknown>; busy?: boolean; build?: string | null; box?: string; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
+type Options = { latency?: number; failReads?: string[]; env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; onCommand?: () => Promise<void>; store?: Map<string, unknown>; busy?: boolean; build?: string | null; box?: string; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
 
 function engine(files: Record<string, string>, options: Options = {}) {
   const hooks = new Map<string, Hook>();
@@ -109,8 +109,9 @@ function engine(files: Record<string, string>, options: Options = {}) {
       list: async () => TOOLS.map((name) => ({ name, description: '' })),
       register: async (spec: { name: string }) => { if (options.failRegister) throw new Error(typeof options.failRegister === 'string' ? options.failRegister : 'session not bound'); registered.push(spec); return { tool: `mcp__professor__${spec.name}` }; },
     },
-    // The menu's /chats command registers; the rows here are tool visibility's.
-    command: { register: async () => {}, run: async (input: unknown) => { commands.push(input); if (options.failCommand) throw new Error(typeof options.failCommand === 'string' ? options.failCommand : 'command.run: unknown command'); return { text: 'Reloaded: 3 plugins' }; } },
+    // The menu's /chats command registers; the rows here are tool visibility's. As in Claude Code, the plugin's own
+    // `run` reaches no `command.run` hook of the plugin.
+    command: { register: async () => {}, run: async (input: unknown) => { commands.push(input); await options.onCommand?.(); if (options.failCommand) throw new Error(typeof options.failCommand === 'string' ? options.failCommand : 'command.run: unknown command'); return { text: 'Reloaded: 3 plugins' }; } },
     // Claude Code puts the plugin's name before each line.
     ui: {
       log: (line: string, opts?: { to?: string }) => (opts?.to === 'debug' ? debugs : logs).push(`professor: ${line}`),
@@ -361,21 +362,62 @@ suite('policy reload', () => {
     expect(run.reads()).toEqual([path, path]);
   });
 
-  it.each([false, true])('re-arms missing-definition diagnostics after reload (failed: %s) and reads restored definitions', async (failed) => {
+  // A signal newer than this chat's plugin load, so the watch's next look runs the reload itself.
+  const signalWatch = (files: Record<string, string>) => { files[`${HOME}/.local/state/professor/reload.json`] = `{"at":${Date.now() + 1000}}\n`; };
+
+  it.each([
+    { failed: false, logs: [] },
+    { failed: true, logs: ['professor: the reload watch failed: command.run: unknown command; this chat keeps the plugins it has loaded'] },
+  ])("admits a spawn the new definition allows after the reload the watch runs itself (failed: $failed)", async ({ failed, logs }) => {
+    const files: Record<string, string> = { [path]: restricted };
+    const opts: Options = { failCommand: failed };
+    const run = engine(files, opts);
+    await run.startSession();
+    run.sub('par1', 'scope-parent');
+    expect((await run.spawn('scope-child', 'par1')).deny).toContain('admits only main');
+    let during: unknown;
+    opts.onCommand = async () => {
+      // The old snapshot remains in use until the command settles.
+      during = await run.attach('agent_listing_delta', AGENTS, 'par1');
+      files[path] = expanded;
+    };
+    signalWatch(files);
+    await run.tick();
+    expect(run.commands()).toEqual([{ command: 'reload-plugins' }]);
+    expect(during).toEqual({ text: WITHOUT_CHILD });
+    expect(await run.spawn('scope-child', 'par1')).toEqual({ model: 'm', agentId: 'new' });
+    expect(run.logs).toEqual(logs);
+  });
+
+  it.each([
+    { by: 'hook', failed: false },
+    { by: 'hook', failed: true },
+    { by: 'watch', failed: false },
+    { by: 'watch', failed: true },
+  ])('re-arms missing-definition diagnostics after a $by reload (failed: $failed) and reads restored definitions', async ({ by, failed }) => {
     const dir = await logTemp();
     const opts: Options = { missingRead: path, env: { HOME, PLUGIN_LOG_DIR: dir }, runProcess: realProcess };
-    const run = engine({ [path]: restricted }, opts);
+    const files: Record<string, string> = { [path]: restricted };
+    const run = engine(files, opts);
+    if (by === 'watch') await run.startSession();
     run.sub('par1', 'scope-parent');
     expect(await run.spawn('scope-child', 'par1')).toEqual({ model: 'm', agentId: 'new' });
-    const reload = run.command('reload-plugins', async () => { if (failed) throw new Error('reload failed'); return {}; });
-    if (failed) await expect(reload).rejects.toThrow('reload failed');
-    else await reload;
+    if (by === 'watch') {
+      opts.failCommand = failed;
+      signalWatch(files);
+      await run.tick();
+    } else {
+      const reload = run.command('reload-plugins', async () => { if (failed) throw new Error('reload failed'); return {}; });
+      if (failed) await expect(reload).rejects.toThrow('reload failed');
+      else await reload;
+    }
     expect(await run.spawn('scope-child', 'par1')).toEqual({ model: 'm', agentId: 'new' });
     opts.missingRead = undefined;
     await run.command('reload-plugins');
     expect(await run.attach('agent_listing_delta', AGENTS, 'par1')).toEqual({ text: WITHOUT_CHILD });
     expect((await run.spawn('scope-child', 'par1')).deny).toContain('admits only main');
-    expect(run.reads()).toEqual([path, path, path]);
+    // The watch also reads its signal file.
+    expect(run.reads().filter((read) => read === path)).toEqual([path, path, path]);
     await run.endSession();
     expect((await logRows(join(dir, 'professor'), 'debug')).filter((row) => row.event === 'agent-def-missing').map((row) => row.detail.path)).toEqual([path, path]);
     expect(run.logs.filter((line) => line.includes(path))).toEqual([]);

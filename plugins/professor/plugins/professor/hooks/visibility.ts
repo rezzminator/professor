@@ -402,6 +402,12 @@ async function loadPolicy($: EngineInterface, cache: Cache): Promise<Policy> {
   return buildPolicy(owned, mergeScopes(scopes));
 }
 
+// What a reload or a new session may have changed is read again at the next use.
+function forgetPolicy(cache: Cache): void {
+  cache.policy = undefined;
+  cache.missing.clear();
+}
+
 // Read once until session.start or /reload-plugins; a failed load is retried at the next use. The load is shared:
 // a hook waits on it raced against its own signal, so it settles at its abort while the load runs on.
 // A hook whose signal already aborted starts no load.
@@ -687,10 +693,13 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
   } else if (cause !== undefined) {
     let text: string | undefined;
     try {
+      // Claude Code hands a plugin no `command.run` hook for its own command, so the hook below never sees this reload.
       ({ text } = await $.command.run({ command: 'reload-plugins' }));
     } catch (error) {
       if (sessionStopped(error)) cache.reload.watch.giveBack();
       throw error;
+    } finally {
+      forgetPolicy(cache);
     }
     setWaiting($, cache, undefined);
     plog($, cache, 'info', 'plugins-reloaded', `${PLUGIN}: reloaded this chat's plugins on ${cause === 'signal' ? 'the reload signal' : 'its own ask'}: ${text ?? 'no output'}`, 'reloadTick', cause === 'signal' ? { cause, signal } : { cause });
@@ -757,8 +766,7 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
       return await next(e);
     } finally {
       setWaiting($, cache, undefined);
-      cache.policy = undefined;
-      cache.missing.clear();
+      forgetPolicy(cache);
     }
   });
 
@@ -822,8 +830,7 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
 
 /** session.start: the policy and the missing-path suppression read again at the next use, the reload tool and watch started once. */
 export async function visibilityStart($: EngineInterface, cache: VisibilityState): Promise<void> {
-  cache.policy = undefined;
-  cache.missing.clear();
+  forgetPolicy(cache);
   cache.logDrain = Promise.all([cache.logDrain, finishLog($, cache, cache.log)]).then(() => {});
   cache.log = newLog();
   await registerReloadTool($, cache);

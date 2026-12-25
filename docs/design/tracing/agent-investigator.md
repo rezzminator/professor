@@ -60,7 +60,7 @@ A mission about many runs at once (where the money and time of an agent type or 
 - Without the flights plugin, or with one whose `toil-reader` refuses the spawn, the agent says `SURVEY UNAVAILABLE`, reads the dearest runs by its normal route and names the rest in `NOT READ`.
 - Its 30 calls: about 12 are the route at 40 runs (the survey, the retry list, two totals, 5 pages, the `all` rows, the sums, the held runs), the rest open the evidence of its causes. `--runs 20` keeps the readers near $5: 20 foreman runs of 14 days gave 15 batches, estimated at $4.87.
 
-Open: no survey has run end to end, so the 30 calls, the 20 runs and the causes it finds against the normal route's are unbenched.
+The first full survey (2026-12-25, 4 runs) took 26 calls and 11 minutes, its readers $3.17 against $1.14 estimated: two of the four read every run and overwrote the others' rows, so the row check now takes the batch and refuses any other run. Open: a survey of 20 runs, and its causes against the normal route's, are unbenched.
 
 ## The reader
 

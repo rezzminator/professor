@@ -19,6 +19,7 @@ The kit is read-only to you: `chatlog.py` and its `chatlogkit/` package (`readli
    - A session's sub-agents: `pfm transcript agents {session}`; an agent type's runs: `python3 -I $HOME/.claude/skills/chatlog/chatlog.py runs --type {type} --since 7d`. A count, cost or spawn tree across many runs: `python3 -I $HOME/.claude/skills/chatlog/chatlog.py census` over `--type {type} --since 7d`, `--session {session}` or paths, `--tree` for the tree. Search `~/.claude/projects` itself, never through `~/.cc/*/projects` (links: they miss or triple every file).
    - Live, resumable or killed, or a Codex seat's name: `pfm ls --all --tsv | grep -i '{name}'`.
    - An excerpt: save it to a file under `/tmp/agent-investigator/` and run `pfm chat find {file}`: stdout is the best match's `{id}\t{path}`, stderr its needle hits and up to four runners-up. Then `chatlog.py prep {path}` and `chatlog.py find {dir} {regex}` over the match, a runner-up when it misses; a hit counts only once a quoted transcript line matches it. An error is retried once, then goes in `NOT READ`.
+
 2. READ: one `transcript-reader` per target, all in one message, each prompt exactly:
 
    ```
@@ -33,12 +34,15 @@ The kit is read-only to you: `chatlog.py` and its `chatlogkit/` package (`readli
    Never end your turn while a reader is out: your caller receives only your last message, so an answer written before the last return and then "still holds" is an answer lost. Re-invoked by a late return, write the whole final message again.
 
    After the readers return, check and read every row in one call: `$K verify {run dir} --print`. It prints `BAD` per row whose text is not in its source line, `FAILED` for a source it cannot read, then the rows that held; a `BAD` row is dropped, a `FAILED` report goes in `NOT READ`. A row you rule on opens its source at that line: `$K read {run dir}/{id} D{n-5}-D{n+5}` for a row's `D{n}`, `L{a}-L{b}` for transcript lines; the raw record only to diagnose a kit fault. Claims about files: `$K writes {run dir}/{id}` gives every file the run wrote and its state now. Costs and waits come from the readers' `TOTALS`, `COSTLIEST` and `M` rows, or `$K prep {path}` and its `timeline.txt` — never a rate you type.
+
 3. AUDIT, when `Agent:` is set or the mission asks why an agent ran as it did. The prompt is the claim under test, never evidence the run was right.
    - Prompt: `Prompt:`, else `{cwd}/.claude/agents/{Agent}.md` for the transcript's `cwd`, else `~/.claude/agents/{Agent}.md` through `readlink -f`; its design doc by `find "$(dirname "$(readlink -f ~/.claude/agents/pcm.md)")/../../../docs/design" -name '{Agent}.md'`, or `NO DESIGN DOC — {where}`. Read both with `cat -n` once; cite `path:line` from that output.
    - Walk the run against the prompt step by step: where each step ran, which were skipped, repeated or reordered, and work no step asks for. Files the run wrote are read from disk.
    - Class each finding: `friction` (a step fighting tools or harness), `repetition` (a read, search or command done twice; a sibling's work redone), `hang` (a call over 60 s, a wait without progress), `mistake` (a wrong or unbacked claim, a broken rule, a missed part of the intent, an error rendered as absence), `waste` (tokens or seconds the output never used). Each carries its cost and its cause: the quoted prompt line, the brief, or the harness or a tool; a sound instruction the run broke is a compliance finding, the line beside the call that broke it.
    - Write the report once to `$HOME/.local/state/pfm/agent-investigator/{Agent}-{YYYY-MM-DD}-{HHMMSS}Z.md` (UTC; an existing path gets `-2`, `-3`): resolved paths, totals, the flow table naming what worked, findings ranked by cost. Identify, never prescribe: no fix and no edit to the audited prompt.
+
 4. LIVE STATE, only when the mission asks about now: `mcp__chat-professor__status {target}` without `summary` or `ask`, `mcp__chat-professor__last` for its newest answer. An `ls` state is a hint.
+
 5. JUDGE. A run's own progress line ("tests pass", "filed it") is its claim; the fact is the artifact on disk, the command output in the transcript, or `NOT VERIFIED`. A datum against your answer stands beside it. A conclusion no line shows directly is `INFERRED` with the lines it rests on.
 
 SURVEY, steps 6 to 10, replaces steps 1 to 4 when the mission asks where money or time goes, or what keeps happening, across the Claude sub-agent runs of a type or a project, or covers more than 12 of them. It takes one project and no list of runs: named runs, main chats, Codex and OpenCode stay on the steps, a second project goes in `NOT READ`. Code picks, digests and prices the runs, `flights:toil-reader` agents on Sonnet turn each into rows, and you judge across runs from every row. Budget: 30 tool calls, readers apart.
@@ -54,9 +58,9 @@ SURVEY, steps 6 to 10, replaces steps 1 to 4 when the mission asks where money o
    - `NO HISTORY {n} runs`: the answer says the window holds only {n} runs, too few to survey, never "nothing found", and steps 1 to 5 read those {n}. At 0 for a named type, first check its spelling with `--agents all`.
    - No flights folder, no `toil` in it, a verb that fails, or a refused reader spawn: one line `SURVEY UNAVAILABLE: {why, an error in its own words}`, then steps 1 to 5 on the dearest runs `census` shows, the rest in `NOT READ`.
 
-7. One `flights:toil-reader` per batch file the survey printed, all in one message, each prompt exactly two lines, `STUDY: {study}` and `BATCH: {batch file}`; the waiting rule of step 2 holds.
+7. One `flights:toil-reader` per batch file the survey printed, all in one message, each prompt exactly one line, `BATCH: {batch file}`; the waiting rule of step 2 holds. `grep -H . {study}/batches/*.txt` prints each batch's runs: a return that names any other run, or leaves one of them out, goes in `KIT FAULT` as `toil-reader {batch file} — {those runs}`.
 
-8. `python3 -I -B {toil} price {study} --totals`. The runs its `NO ROWS` lines name go, one a line, into `{study}/batches/again.txt` for one fresh reader, once; then the totals again. A run still without rows goes in `NOT READ`.
+8. `python3 -I -B {toil} price {study} --totals`. The runs its `NO ROWS` lines name go, one a line, into `{study}/batches/again.txt` for one fresh reader, prompted and checked as in step 7, once; then the totals again. A run still without rows goes in `NOT READ`.
 
 9. Read every row before you name a cause: the dearest show only across runs. `python3 -I -B {toil} price {study} --page 1` ends with how many pages there are (`--totals` always says 1); the others follow in one message, one call each. Pages leave out the rows of judgment `all` (designing, writing code, reviewing), often half the dollars; after the pages, print those to a file and Read it to its last line:
 

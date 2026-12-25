@@ -11,6 +11,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/compose"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
@@ -51,7 +52,7 @@ func TestGoldenCommandLines(t *testing.T) {
 			line,
 		)
 	}
-	path := filepath.Join("..", "..", "testdata", "golden", "cmdlines.txt")
+	path := filepath.Join(testjail.ModuleRoot(), "testdata", "golden", "cmdlines.txt")
 	if os.Getenv("PFM_UPDATE_GOLDENS") == "1" {
 		if err := os.WriteFile(path, actual.Bytes(), 0o644); err != nil {
 			t.Fatalf("regenerate command golden: %v", err)
@@ -154,7 +155,7 @@ func personaGoldenRequests(t *testing.T, home string) ([]Request, string) {
 func actionGolden(t *testing.T, file, got string) {
 	t.Helper()
 	got = uuidPattern.ReplaceAllString(got, "{uuid}")
-	want, err := os.ReadFile(filepath.Join("..", "..", "testdata", "golden", file))
+	want, err := os.ReadFile(filepath.Join(testjail.ModuleRoot(), "testdata", "golden", file))
 	if err != nil || string(want) != got {
 		t.Errorf("testdata/golden/%s: %v\nGOLDEN testdata/golden/%s = %q", file, err, file, got)
 	}

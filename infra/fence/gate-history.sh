@@ -400,7 +400,7 @@ ingest_run() { # ingest_run <run dir> <worktree> <load>: append the run's rows, 
   # Receipt first: a failed write must leave the run retryable; the ledger lock also
   # serializes this dedupe if the later ledger append needs a retry.
   local caps="${concs%/*}/caps.tsv" key value
-  if [[ ! -e "$caps" ]]; then
+  if [[ ! -s "$caps" ]]; then
     if ! printf 'worktree\trun\tprofile\tcpus\tmem\tcpuset\tgomaxprocs\tpids\n' > "$caps"; then
       printf 'gate-history: LEDGER-NOT-WRITTEN %s: caps header could not be written\n' "$caps" >&2; return 1
     fi

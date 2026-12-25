@@ -21,6 +21,7 @@ import (
 func headlessCLIJail(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
+	t.Chdir(root) // a launch reads its own directory's settings, never the checkout's
 	t.Setenv("TMUX_TMPDIR", filepath.Join(root, "tmux"))
 	t.Setenv("PFM_SID_DIR", filepath.Join(root, "sid"))
 	t.Setenv("PFM_HOME", filepath.Join(root, "home"))

@@ -82,6 +82,13 @@ if [[ $rc == 0 && "$(rowcount "$LD/p/caps.tsv")" == 2 && "$(rowcount "$LD/p/ledg
   ok 'retry after caps write refusal records the run and its caps exactly once'
 else bad 'retry after caps write refusal' "rc=$rc $out"; fi
 
+# A header write that failed after creating the file leaves it empty: the next ingest writes the header.
+LD=$T/ld-caps-empty
+mkdir -p "$LD/p"
+: > "$LD/p/caps.tsv"
+gh ingest "$T/wt1/timing" --project p >/dev/null 2>&1
+eq 'an empty caps sidecar gets its header before the receipt' "$(printf 'worktree\trun\tprofile\tcpus\tmem\tcpuset\tgomaxprocs\tpids\nwt1\trun.PROF\tnative\t6\t5368709120\t2-9\t8\t4096')" "$(cat "$LD/p/caps.tsv")"
+
 # --- ingest: old runs ---------------------------------------------------------------
 LD=$T/ld-old
 b="$T/wt 2/timing"

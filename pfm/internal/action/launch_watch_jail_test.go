@@ -71,7 +71,7 @@ func launchWatchServer(t *testing.T, socket, run string) (*Executor, ChatServer,
 func mockClaudeRun(t *testing.T, scenario string) string {
 	t.Helper()
 	directory := t.TempDir()
-	binary, err := testjail.MockEngineBinary("../..", directory)
+	binary, err := testjail.MockEngineBinary(testjail.ModuleRoot(), directory)
 	if err != nil {
 		t.Fatalf("build the mock engine: %v", err)
 	}

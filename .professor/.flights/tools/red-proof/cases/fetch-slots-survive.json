@@ -1,0 +1,27 @@
+{
+ "from": "a0a28446 #32",
+ "at": "3e270d33a",
+ "paths": [
+  "pfm/go.mod",
+  "pfm/go.sum",
+  "pfm/internal",
+  "pfm/harness-prompts"
+ ],
+ "made": {
+  "breaks.json": "{\n \"cwd\": \"pfm\",\n \"test\": [\n  \"go\",\n  \"test\",\n  \"-timeout\",\n  \"60s\",\n  \"-run\",\n  \"TestFetchSchedule\",\n  \"./internal/statusline/source\"\n ],\n \"breaks\": [\n  {\n   \"name\": \"lease\",\n   \"file\": \"pfm/internal/statusline/source/daemon.go\",\n   \"old\": \"leaseFor = 30 *\",\n   \"new\": \"leaseFor = 31 *\"\n  },\n  {\n   \"name\": \"lease boundary\",\n   \"file\": \"pfm/internal/statusline/source/daemon.go\",\n   \"old\": \"if now.Before(held.leaseUntil) {\",\n   \"new\": \"if !now.After(held.leaseUntil) {\"\n  },\n  {\n   \"name\": \"backoff cap\",\n   \"file\": \"pfm/internal/statusline/source/daemon.go\",\n   \"old\": \"return min(delay, backoffMost)\",\n   \"new\": \"return delay\"\n  },\n  {\n   \"name\": \"fetch slots\",\n   \"file\": \"pfm/internal/statusline/source/daemon.go\",\n   \"old\": \"fetchCap = 4\",\n   \"new\": \"fetchCap = 5\"\n  }\n ]\n}\n"
+ },
+ "break": [],
+ "args": [
+  "breaks.json"
+ ],
+ "exit": 1,
+ "says": [
+  "KILLED lease by TestFetchScheduleByLeaseTTLAndBackoff",
+  "KILLED lease boundary by TestFetchScheduleByLeaseTTLAndBackoff",
+  "KILLED backoff cap by TestFetchScheduleByLeaseTTLAndBackoff",
+  "SURVIVED fetch slots"
+ ],
+ "never": [
+  "KILLED fetch slots"
+ ]
+}

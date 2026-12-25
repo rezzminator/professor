@@ -1,0 +1,21 @@
+{
+ "from": "aa2e23e6 #84",
+ "at": "3e270d33a",
+ "paths": [
+  "infra/install-ping",
+  ".claude-plugin/marketplace.json",
+  "templates/global/retired.json"
+ ],
+ "made": {
+  "breaks.json": "{\n \"test\": [\n  \"node\",\n  \"--test\",\n  \"infra/install-ping/src/ping.test.mjs\"\n ],\n \"breaks\": [\n  {\n   \"name\": \"plugins keep an old name\",\n   \"file\": \"infra/install-ping/src/ping.mjs\",\n   \"old\": \"  plugins = plugins.map(renamed);\",\n   \"new\": \"\"\n  }\n ]\n}\n"
+ },
+ "break": [
+  {
+   "remove": "templates/global/retired.json"
+  }
+ ],
+ "args": [
+  "breaks.json"
+ ],
+ "exit": 3
+}

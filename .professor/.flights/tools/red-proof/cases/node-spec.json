@@ -1,0 +1,24 @@
+{
+ "from": "made here, node --test's shapes",
+ "made": {
+  "sum.mjs": "export const add = (a, b) => a + b;\nexport const spare = 1;\n",
+  "sum.test.mjs": "import test from \"node:test\";\nimport assert from \"node:assert\";\nimport { add } from \"./sum.mjs\";\ntest(\"adds two\", () => assert.equal(add(1, 1), 2));\n",
+  "breaks.json": "{\n \"cwd\": \".\",\n \"test\": [\n  \"node\",\n  \"--test\",\n  \"--test-reporter=spec\",\n  \"sum.test.mjs\"\n ],\n \"breaks\": [\n  {\n   \"name\": \"minus\",\n   \"file\": \"sum.mjs\",\n   \"old\": \"a + b\",\n   \"new\": \"a - b\"\n  },\n  {\n   \"name\": \"half a line\",\n   \"file\": \"sum.mjs\",\n   \"old\": \"a + b\",\n   \"new\": \"a +\"\n  },\n  {\n   \"name\": \"no such export\",\n   \"file\": \"sum.mjs\",\n   \"old\": \"const add\",\n   \"new\": \"const sum\"\n  },\n  {\n   \"name\": \"spare\",\n   \"file\": \"sum.mjs\",\n   \"old\": \"spare = 1\",\n   \"new\": \"spare = 2\"\n  },\n  {\n   \"name\": \"gone file\",\n   \"file\": \"sun.mjs\",\n   \"old\": \"a\",\n   \"new\": \"b\"\n  },\n  {\n   \"name\": \"twice\",\n   \"file\": \"sum.mjs\",\n   \"old\": \"export\",\n   \"new\": \"import\"\n  }\n ]\n}"
+ },
+ "args": [
+  "breaks.json"
+ ],
+ "exit": 1,
+ "says": [
+  "KILLED minus by adds two",
+  "NO BUILD half a line",
+  "NO BUILD no such export",
+  "SURVIVED spare",
+  "NOT APPLIED gone file: there is no file sun.mjs",
+  "NOT APPLIED twice: its text stands 2 times in sum.mjs"
+ ],
+ "never": [
+  "KILLED half",
+  "KILLED no such"
+ ]
+}

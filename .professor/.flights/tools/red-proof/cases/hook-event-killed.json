@@ -1,0 +1,25 @@
+{
+ "from": "a9d340f3 #75",
+ "at": "3e270d33a",
+ "paths": [
+  "pfm/go.mod",
+  "pfm/go.sum",
+  "pfm/internal",
+  "pfm/harness-prompts"
+ ],
+ "made": {
+  "breaks.json": "{\n \"cwd\": \"pfm\",\n \"test\": [\n  \"go\",\n  \"test\",\n  \"-timeout\",\n  \"100s\",\n  \"-run\",\n  \"TestHookEvent\",\n  \"./internal/hookentry\"\n ],\n \"breaks\": [\n  {\n   \"name\": \"exit code of a panicking member\",\n   \"file\": \"pfm/internal/hookentry/hook_event.go\",\n   \"old\": \"code := hookBlockCode\\n\",\n   \"new\": \"code := hookBlockCode - 2\\n\"\n  },\n  {\n   \"name\": \"the matcher chooses\",\n   \"file\": \"pfm/internal/hookentry/hook_event.go\",\n   \"old\": \"!job.Selects(value)\",\n   \"new\": \"!job.Selects(value) && false\"\n  }\n ]\n}\n"
+ },
+ "break": [],
+ "args": [
+  "breaks.json"
+ ],
+ "exit": 0,
+ "says": [
+  "KILLED exit code of a panicking member by TestHookEventBlocksOnAPanickingMember",
+  "KILLED the matcher chooses by TestHookEventAnswersWhatItsMembersAnswer"
+ ],
+ "never": [
+  "SURVIVED"
+ ]
+}

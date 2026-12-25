@@ -1,0 +1,24 @@
+{
+ "from": "made here, recorded from vitest 5.1.2",
+ "made": {
+  "state": "green\n",
+  "replay.mjs": "import { readFileSync } from \"node:fs\";\nconst state = readFileSync(\"state\", \"utf8\").trim();\nprocess.stdout.write(readFileSync(`${state}.out`, \"utf8\"));\nprocess.exit(state === \"green\" ? 0 : 1);\n",
+  "green.out": "\n RUN  v5.1.2 /tmp/v\n\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n   Start at  17:04:10\n   Duration  209ms (import 43%, transform 24%, worker 18%, tests 15%, environment 1%)\n\n",
+  "wrong.out": "\n RUN  v5.1.2 /tmp/v\n\n ❯ b.test.ts (0 test)\n ❯ a.test.ts (4 tests | 3 failed) 15ms\n   × adds two 10ms\n   × parses 1ms\n   ❯ group (1)\n     × inner 1ms\n\n⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  b.test.ts [ b.test.ts ]\nTypeError: load\n ❯ b.test.ts:1:79\n      1| import {test} from \"vitest\"; import {add} from \"./m\"; if (add(1,1)!==2…\n       |                                                                               ^\n      2| test(\"b\", ()=>{});\n      3|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯\n\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  a.test.ts > adds two\nAssertionError: expected +0 to be 2 // Object.is equality\n\n- Expected\n+ Received\n\n- 2\n+ 0\n\n ❯ a.test.ts:2:40\n      1| import {test,describe,expect} from \"vitest\"; import {add,p} from \"./m\";\n      2| test(\"adds two\", ()=>{expect(add(1,1)).toBe(2)}); test(\"parses\", ()=>{…\n       |                                        ^\n      3|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯\n\n FAIL  a.test.ts > parses\nSyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n ❯ p m.ts:1:54\n      1| export const add=(a,b)=>a-b; export const p=()=>JSON.parse(\"{x\")\n       |                                                      ^\n      2|\n ❯ a.test.ts:2:71\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯\n\n FAIL  a.test.ts > group > inner\nAssertionError: expected +0 to be 2 // Object.is equality\n\n- Expected\n+ Received\n\n- 2\n+ 0\n\n ❯ a.test.ts:2:135\n      1| import {test,describe,expect} from \"vitest\"; import {add,p} from \"./m\";\n      2| test(\"adds two\", ()=>{expect(add(1,1)).toBe(2)}); test(\"parses\", ()=>{…\n       |                                                                                                                                       ^\n      3|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯\n\n\n Test Files  2 failed (2)\n      Tests  3 failed | 1 passed (4)\n   Start at  17:04:10\n   Duration  216ms (import 36%, tests 23%, worker 22%, transform 18%, environment 1%)\n\n",
+  "syntax.out": "\n RUN  v5.1.2 /tmp/v\n\n ❯ b.test.ts (0 test)\n ❯ a.test.ts (0 test)\n\n⎯⎯⎯⎯⎯⎯ Failed Suites 2 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  a.test.ts [ a.test.ts ]\nError: Transform failed with 1 error:\n\n[PARSE_ERROR] Unexpected token\n   ╭─[ m.ts:1:28 ]\n   │\n 1 │ export const add=(a,b)=>a-\n   │                            │ \n   │                            ╰─ \n───╯\n\n  Plugin: vite:oxc\n  File: /tmp/v/m.ts\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯\n\n FAIL  b.test.ts [ b.test.ts ]\nError: Transform failed with 1 error:\n\n[PARSE_ERROR] Unexpected token\n   ╭─[ m.ts:1:28 ]\n   │\n 1 │ export const add=(a,b)=>a-\n   │                            │ \n   │                            ╰─ \n───╯\n\n  Plugin: vite:oxc\n  File: /tmp/v/m.ts\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\n\n\n Test Files  2 failed (2)\n      Tests  no tests\n   Start at  17:04:11\n   Duration  239ms (worker 97%, environment 3%)\n\n",
+  "gone.out": "\n RUN  v5.1.2 /tmp/v\n\n ❯ b.test.ts (0 test)\n ❯ a.test.ts (0 test)\n\n⎯⎯⎯⎯⎯⎯ Failed Suites 2 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  a.test.ts [ a.test.ts ]\nError: Cannot find module './gone' imported from /tmp/v/m.ts\n ❯ m.ts:1:30\n      1| export const add=(a,b)=>a+b; export {q} from \"./gone\"\n       |                              ^\n      2|\n ❯ a.test.ts:1:46\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯\n\n FAIL  b.test.ts [ b.test.ts ]\nError: Cannot find module './gone' imported from /tmp/v/m.ts\n ❯ m.ts:1:30\n      1| export const add=(a,b)=>a+b; export {q} from \"./gone\"\n       |                              ^\n      2|\n ❯ b.test.ts:1:30\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯\n\n\n Test Files  2 failed (2)\n      Tests  no tests\n   Start at  17:04:11\n   Duration  223ms (worker 97%, environment 3%)\n\n",
+  "breaks.json": "{\n \"cwd\": \".\",\n \"test\": [\n  \"node\",\n  \"replay.mjs\"\n ],\n \"breaks\": [\n  {\n   \"name\": \"wrong\",\n   \"file\": \"state\",\n   \"old\": \"green\",\n   \"new\": \"wrong\"\n  },\n  {\n   \"name\": \"syntax\",\n   \"file\": \"state\",\n   \"old\": \"green\",\n   \"new\": \"syntax\"\n  },\n  {\n   \"name\": \"gone\",\n   \"file\": \"state\",\n   \"old\": \"green\",\n   \"new\": \"gone\"\n  }\n ]\n}"
+ },
+ "args": [
+  "breaks.json"
+ ],
+ "exit": 1,
+ "says": [
+  "KILLED wrong by b.test.ts, a.test.ts > adds two, a.test.ts > parses, a.test.ts > group > inner",
+  "NO BUILD syntax",
+  "NO BUILD gone"
+ ],
+ "never": [
+  "SURVIVED"
+ ]
+}

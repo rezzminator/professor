@@ -6,160 +6,119 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strings"
-	"time"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	"github.com/rezzminator/professor/pfm/internal/naming"
-)
-
-// A --then follow-up reaches a Codex pane the way internal/spawn delivers a
-// launch prompt (spawn.go submitPrompt): ONE bracketed paste, then Enter,
-// proven by the composer releasing it. Typed keystrokes do not work there:
-// Codex turns every newline of a typed burst into a key of its own, so a
-// multi-line follow-up sat in the composer as a draft and was never
-// submitted as one message.
-const (
-	// thenPasteReads bounds the wait for the paste to show in the composer.
-	thenPasteReads = 40
-	// thenSubmitPresses is how many times Enter is pressed before the
-	// follow-up counts as unsubmitted — spawn's promptSubmitTries.
-	thenSubmitPresses = 4
-	// thenReleaseReads bounds the wait after each Enter for the release.
-	thenReleaseReads = 10
-	thenPastePoll    = 200 * time.Millisecond
-	// thenSubmitPause keeps the Enter from reaching the TUI before it has
-	// processed the paste.
-	thenSubmitPause = 150 * time.Millisecond
-	// thenNeedleMax clips the composer fingerprint — spawn's composerNeedleMax.
-	thenNeedleMax = 48
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 var (
-	// errThenNotPasted: the composer never showed the pasted follow-up, so
-	// no Enter was pressed — a blind Enter would report a send that never
-	// landed.
-	errThenNotPasted = errors.New("the pasted follow-up never showed in the Codex composer")
+	// errThenNotShown: the composer never showed the follow-up alone, so no
+	// Enter was pressed: a blind Enter would report a send that never landed,
+	// or submit somebody else's draft.
+	errThenNotShown = errors.New("the follow-up never rendered in the composer; refusing blind Enter")
+	// errThenBesideDraft: the composer holds the follow-up beside text this
+	// worker did not put there; an Enter would submit both.
+	errThenBesideDraft = errors.New("the composer holds other text beside the follow-up; no Enter was pressed on it")
 	// errThenNotSubmitted: the follow-up was seen in the composer, but no
-	// Enter released it, so submission is unproven.
-	errThenNotSubmitted = errors.New("the Codex composer never released the follow-up")
+	// Enter provably took it out.
+	errThenNotSubmitted = errors.New("the composer never cleared after Enter; submission is unproven")
 )
 
-// deliverCodexThen pastes request.Then into a Codex composer and proves it
-// left as one submitted message. The paste is call's Screen door's one
-// bracketed paste (SendPaste) into the pane.
-func deliverCodexThen(
-	ctx context.Context,
-	request Request,
-	options Options,
-	tmux Tmux,
-	stderr io.Writer,
+// sendThen puts the follow-up into the reborn chat's composer, proven empty in
+// baseline, and proves it left as one submitted message.
+//
+// Claude takes it as typed keys. Codex takes ONE bracketed paste, as
+// internal/spawn delivers a launch prompt: it turns every newline of a typed
+// burst into a key of its own, so a multi-line follow-up sat in its composer
+// as a draft and was never submitted as one message.
+func sendThen(
+	ctx context.Context, request Request, options Options, tmux Tmux, baseline string, stderr io.Writer,
 ) error {
-	if err := tmux.SendPaste(ctx, request.target(), request.Then); err != nil {
-		return fmt.Errorf("reload --then: paste prompt into %q: %w", request.Pane, err)
+	draft := thenDraft{
+		text: request.Then, engine: request.Engine, pane: tmuxPane(request, tmux), clock: options.Clock, stderr: stderr,
 	}
-	needle := thenPasteNeedle(request.Then)
-	held, err := pollThenComposer(ctx, request, options, tmux, stderr, thenPasteReads, "confirm pasted text",
-		func(capture string) bool { return thenPasteHeld(capture, needle) })
+	put, press := tmux.SendLiteral, typedPresses
+	if request.Engine == pfmengine.Codex {
+		put, press = tmux.SendPaste, pastedPresses
+	}
+	if err := put(ctx, request.target(), request.Then); err != nil {
+		return fmt.Errorf("reload --then: put the prompt into %q: %w", request.Pane, err)
+	}
+	hold, err := draft.awaitShown(ctx)
 	if err != nil {
 		return err
 	}
-	if !held {
-		return fmt.Errorf(
-			"reload --then: %w — looked for its first line and a paste placeholder on the composer row; refusing blind Enter, the prompt is being saved to %s.then-failed",
-			errThenNotPasted,
-			filepath.Base(request.SocketPath),
-		)
-	}
-	for press := 1; press <= thenSubmitPresses; press++ {
-		if err := options.Clock.Sleep(ctx, thenSubmitPause); err != nil {
+	cause := errThenNotShown
+	switch hold {
+	case holdOurs:
+		var submitted bool
+		if submitted, hold, err = draft.submit(ctx, baseline, press); err != nil {
 			return err
 		}
-		if err := tmux.SendKey(ctx, request.target(), "Enter"); err != nil {
-			return fmt.Errorf("reload --then: submit prompt (press %d): %w", press, err)
-		}
-		released, err := pollThenComposer(ctx, request, options, tmux, stderr, thenReleaseReads, "verify prompt submit",
-			func(capture string) bool { return thenPasteReleased(capture, needle) })
-		if err != nil {
-			return err
-		}
-		if released {
+		if submitted {
 			fmt.Fprintln(stderr, "then: follow-up delivered and submitted")
 			return nil
 		}
+		cause = errThenNotSubmitted
+	case holdMixed:
+		cause = errThenBesideDraft
 	}
+	fate := draft.takeBack(ctx, hold)
 	if err := tmux.Display(
-		ctx,
-		request.SocketPath,
-		request.Pane,
-		"reload --then pasted but submit unconfirmed — press Enter",
+		ctx, request.SocketPath, request.Pane, "reload --then NOT submitted: "+fate.String(),
 	); err != nil {
 		return fmt.Errorf("reload --then: display unconfirmed submit: %w", err)
 	}
-	return fmt.Errorf(
-		"reload --then: %w — pasted into %q and Enter was pressed %d times; submission is unproven, the prompt is being saved to %s.then-failed",
-		errThenNotSubmitted,
-		request.Pane,
-		thenSubmitPresses,
-		filepath.Base(request.SocketPath),
-	)
+	// An error routes this through Run's failThen, which saves request.Then to
+	// {sidDir}/{socket base}.then-failed.
+	return fmt.Errorf("reload --then: %w in %q; %s; the prompt is being saved to %s.then-failed so it is not lost",
+		cause, request.Pane, fate, filepath.Base(request.SocketPath))
 }
 
-// pollThenComposer reads the pane up to reads times until want holds. A
-// failed read is reported on stderr and retried, never taken as the answer;
-// only a cancelled wait returns an error.
-func pollThenComposer(
-	ctx context.Context,
-	request Request,
-	options Options,
-	tmux Tmux,
-	stderr io.Writer,
-	reads int,
-	stage string,
-	want func(string) bool,
-) (bool, error) {
-	for read := 1; read <= reads; read++ {
-		capture, err := tmux.CaptureScreen(ctx, request.target())
+// thenFate is where a follow-up that was not submitted is now.
+type thenFate int
+
+const (
+	// fateUnseen: no read shows it in the composer.
+	fateUnseen thenFate = iota
+	// fateCleared: this worker took it back out and saw the composer without it.
+	fateCleared
+	// fateLeft: it still stands in the composer.
+	fateLeft
+)
+
+func (fate thenFate) String() string {
+	switch fate {
+	case fateCleared:
+		return "it was taken back out of the composer"
+	case fateLeft:
+		return "it is still in the composer: send that copy or the saved one, never both"
+	default:
+		return "the composer does not show it: should it appear, delete it or the saved copy"
+	}
+}
+
+// takeBack clears a follow-up that stands alone in the composer, so the saved
+// copy is the only one. Text beside it is somebody's draft and is never touched.
+func (draft thenDraft) takeBack(ctx context.Context, hold composerHold) thenFate {
+	switch hold {
+	case holdOurs, holdPart:
+		cleared, err := draft.clear(ctx)
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm chat reload --then: %s (read %d): %v\n", stage, read, err)
-		} else if want(capture) {
-			return true, nil
+			fmt.Fprintf(draft.stderr, "pfm chat reload --then: take the prompt back out of the composer: %v\n", err)
 		}
-		if err := options.Clock.Sleep(ctx, thenPastePoll); err != nil {
-			return false, fmt.Errorf("reload --then: %s: %w", stage, err)
+		if cleared {
+			return fateCleared
 		}
+		return fateLeft
+	case holdMixed:
+		return fateLeft
+	default:
+		return fateUnseen
 	}
-	return false, nil
 }
 
-// thenPasteNeedle is the follow-up's fingerprint as the composer row draws
-// it: its first line, whitespace-collapsed and clipped. Every later line of
-// a multi-line draft sits below the composer row, out of this test's sight.
-func thenPasteNeedle(text string) string {
-	first := text
-	if index := strings.IndexAny(first, "\r\n"); index >= 0 {
-		first = first[:index]
-	}
-	return naming.ClipRunes(strings.Join(strings.Fields(first), " "), thenNeedleMax)
-}
-
-// thenPasteHeld reports whether the composer row — the last line carrying
-// the composer glyph, below every turn a resumed session redraws — holds the
-// follow-up: its fingerprint, or the placeholder a long paste collapses into.
-func thenPasteHeld(capture, needle string) bool {
-	line := pfmcall.LastComposerLine(capture)
-	if line == "" {
-		return false
-	}
-	if pfmcall.HasPastePlaceholder(line) {
-		return true
-	}
-	return needle != "" && strings.Contains(strings.Join(strings.Fields(line), " "), needle)
-}
-
-// thenPasteReleased is the submit proof: a composer row is on screen and no
-// longer holds the follow-up. A screen with no composer row proves nothing —
-// a draft taller than the pane pushes the row off the top.
-func thenPasteReleased(capture, needle string) bool {
-	return pfmcall.ComposerRowShown(capture) && !thenPasteHeld(capture, needle)
+// taken reports that screen shows the follow-up submitted as a turn.
+func (draft thenDraft) taken(baseline, screen string) bool {
+	return pfmcall.TurnTaken(draft.engine, baseline, screen, draft.text, false, false)
 }

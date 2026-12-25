@@ -151,7 +151,7 @@ func agentFacts(
 ) []AgentFacts {
 	tree := scanAgentTree(sessionTranscript, runtime.Prices, runtime.scans)
 	tree.judgeLiveness(live)
-	ledger := loadLedgerView(sessionID, runtime.Home, runtime.pathsEnv(), runtime.Warn)
+	ledger := loadLedgerView(runtime, sessionID)
 	facts := make([]AgentFacts, 0, len(tasks))
 	for _, task := range tasks {
 		if !agentIDPattern.MatchString(task.ID) {

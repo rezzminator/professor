@@ -1,6 +1,7 @@
 package reload
 
 import (
+	"io"
 	"strings"
 	"testing"
 
@@ -66,5 +67,30 @@ func TestRunRecordsEveryStateTransition(t *testing.T) {
 	}
 	if prior, _ := last.Field("prior"); prior != "requested" {
 		t.Fatalf("failure attributed to %v, want requested (refused before any state was reached)", prior)
+	}
+}
+
+// TestRunHerdrRecordsEveryStateTransition: a native reload walks the same
+// states through the same door, so a slow one names its slow step.
+func TestRunHerdrRecordsEveryStateTransition(t *testing.T) {
+	ctx, recorder := obs.Test(t)
+	f := newReloadHerdrFixture(t)
+	f.request.Then = "resume the port"
+	if _, err := runHerdrOnFake(t, ctx, f.request, f.options, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var path []string
+	for _, record := range recorder.Records() {
+		if kind, _ := record.Field("kind"); record.Message == "state.transition" && kind == "reload" {
+			next, _ := record.Field("next")
+			path = append(path, next.(string))
+		}
+	}
+	want := "locked,idle,exit-typed,respawned,then-delivered,done"
+	if got := strings.Join(path, ","); got != want {
+		t.Fatalf("state path = %s, want %s: %s", got, want, recorder.Raw())
+	}
+	if strings.Contains(recorder.Raw(), f.request.Then) {
+		t.Fatalf("the follow-up reached the file: %s", recorder.Raw())
 	}
 }

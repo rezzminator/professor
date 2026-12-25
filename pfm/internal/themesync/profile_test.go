@@ -398,8 +398,8 @@ func TestParseProfileIsStrictAndChecksItsPins(t *testing.T) {
 }
 
 func TestClaudeTokenRegistryParsesAndCoversEveryShippedProfile(t *testing.T) {
-	if len(claudeTokens) < 70 || !claudeTokens["claude"] || !claudeTokens["rainbow_violet_shimmer"] {
-		t.Fatalf("claudeTokens holds %d ids, want Claude Code's whole token set", len(claudeTokens))
+	if len(claudeTokens()) < 70 || !claudeTokens()["claude"] || !claudeTokens()["rainbow_violet_shimmer"] {
+		t.Fatalf("claudeTokens holds %d ids, want Claude Code's whole token set", len(claudeTokens()))
 	}
 	for _, bad := range []string{"claude\nclaude\n", "not a token\n"} {
 		func() {
@@ -411,8 +411,8 @@ func TestClaudeTokenRegistryParsesAndCoversEveryShippedProfile(t *testing.T) {
 			parseClaudeTokens(bad)
 		}()
 	}
-	for token := range builtinThemes[builtinDefault] {
-		if !claudeTokens[token] {
+	for token := range builtinThemes()[builtinDefault] {
+		if !claudeTokens()[token] {
 			t.Errorf("built-in token %q is missing from claude_token_ids.txt", token)
 		}
 	}

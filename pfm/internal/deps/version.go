@@ -2,11 +2,12 @@ package deps
 
 import (
 	"fmt"
-	"regexp"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // embeddedVersionPattern is a dotted number: digits, then one or more ".digits".
-var embeddedVersionPattern = regexp.MustCompile(`\d+(\.\d+)+`)
+var embeddedVersionPattern = lazyregexp.MustCompile(`\d+(\.\d+)+`)
 
 // EmbeddedVersion is the first dotted number anywhere in output, for a command whose
 // version output has no fixed shape: `jq-1.7.1`, ShellCheck's `version: 0.9.0` on its

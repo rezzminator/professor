@@ -48,31 +48,16 @@ func WalkRollouts(ctx context.Context, codexHome string, subtrees ...string) (ro
 			errs = append(errs, fmt.Errorf("resolve Codex rollout root %q: %w", root, err))
 			continue
 		}
-		var paths []string
-		var entries []fs.DirEntry
-		err = filepath.WalkDir(resolved, func(path string, entry fs.DirEntry, walkErr error) error {
-			if err := ctx.Err(); err != nil {
-				return err
+		files, unread, err := filestat.Walk(ctx, resolved, 0, IsRolloutName)
+		for _, missed := range unread {
+			if !missed.Dir {
+				missed.Err = fmt.Errorf("stat %q: %w", missed.Path, missed.Err)
 			}
-			if walkErr != nil {
-				errs = append(errs, walkErr)
-				return nil
-			}
-			name := entry.Name()
-			if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 || !IsRolloutName(name) {
-				return nil
-			}
-			paths = append(paths, path)
-			entries = append(entries, entry)
-			return nil
-		})
-		found := make([]Rollout, 0, len(entries))
-		for position, info := range filestat.Entries(entries) {
-			if info.Err != nil {
-				errs = append(errs, fmt.Errorf("stat %q: %w", paths[position], info.Err))
-				continue
-			}
-			found = append(found, Rollout{Path: paths[position], Size: info.Size(), ModTime: info.ModTime()})
+			errs = append(errs, missed.Err)
+		}
+		found := make([]Rollout, 0, len(files))
+		for _, file := range files {
+			found = append(found, Rollout{Path: file.Path, Size: file.Size, ModTime: time.Unix(0, file.MTimeNS)})
 		}
 		sort.Slice(found, func(left, right int) bool { return found[left].Path < found[right].Path })
 		listed := make(map[string]bool, len(found))

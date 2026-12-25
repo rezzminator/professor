@@ -6,9 +6,10 @@ import (
 	"strings"
 )
 
-// EnvTestBoundFloor lowers the bound floor of a test build of pfm, for one command of a suite
-// whose subject is a product time limit; internal/clock reads it, and no released pfm does.
-const EnvTestBoundFloor = "PFM_TEST_BOUND_FLOOR"
+// EnvTestBoundExact names, by its socket path, the one server a suite stopped: a test build of pfm
+// keeps the product's own bound on a call to it, for one command, while every other bound stays at the
+// floor; internal/clock reads it, and no released pfm does.
+const EnvTestBoundExact = "PFM_TEST_BOUND_EXACT"
 
 // Env abstracts a host's environment and identity reads — os.Getenv/
 // LookupEnv/UserHomeDir/user.Current/os.Hostname — the seam every PFM_*
@@ -213,4 +214,18 @@ func ApplyEnv(environ, unset, assignments []string) []string {
 		}
 	}
 	return append(result, assignments...)
+}
+
+// Pane is the terminal a process runs in, as its environment names it: the tmux
+// server and pane, the Herdr socket and pane; each "" outside one.
+type Pane struct{ TMUX, TMUXPane, HerdrSocket, HerdrPane string }
+
+// PaneOf reads a Pane through get, of this process or another.
+func PaneOf(get func(string) string) Pane {
+	return Pane{
+		TMUX:        get("TMUX"),
+		TMUXPane:    get("TMUX_PANE"),
+		HerdrSocket: get("HERDR_SOCKET_PATH"),
+		HerdrPane:   get("HERDR_PANE_ID"),
+	}
 }

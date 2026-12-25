@@ -143,13 +143,20 @@ func TestRunServesUntilTheWatchedProcessIsGoneThenDrainsAndExits(t *testing.T) {
 	}
 	proc.set(0, fs.ErrNotExist)
 	postHTTP(t, url+"/v1/logs", logBody(apiRequest(testSession, "req_2", "repl_main_thread", 200)))
+	// A line flushed after the sink saw the process gone still lands.
+	seen := proc.statCalls()
+	meterPoll(t, cfg)
+	testwait.Until(t, "the sink to see the watched process gone", func() (bool, string) {
+		return proc.statCalls() > seen, fmt.Sprintf("%d polls", proc.statCalls())
+	})
+	postHTTP(t, url+"/v1/logs", logBody(apiRequest(testSession, "req_3", "repl_main_thread", 300)))
 	if err := meterReturned(t, "Run to exit after the watched process went away", cfg, done); err != nil {
 		t.Fatalf("Run = %v", err)
 	}
 	ledger, err := costledger.ForSession(dir, testSession)
-	if err != nil || len(ledger.Rows) != 2 {
+	if err != nil || len(ledger.Rows) != 3 {
 		t.Fatalf(
-			"ledger = %d rows, %v; want both the pending log-only rows written by the final drain",
+			"ledger = %d rows, %v; want all three pending log-only rows written by the final drain",
 			len(ledger.Rows),
 			err,
 		)

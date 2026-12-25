@@ -4,11 +4,25 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
+
+// recording holds the order of steps that run side by side.
+var recording sync.Mutex
+
+func record(order *[]string, step string) {
+	recording.Lock()
+	defer recording.Unlock()
+	*order = append(*order, step)
+}
 
 // recordedUnit is a unit whose stop and start write to order; a non-nil
 // stopErr or startErr is that step's failure.
@@ -16,14 +30,14 @@ func recordedUnit(order *[]string, family, name string, starts bool, stopErr, st
 	unit := Unit{
 		Family: family, Name: name, FoundBy: "test " + name, StopHow: "stop " + name,
 		Stop: func(context.Context) (string, error) {
-			*order = append(*order, "stop "+name)
+			record(order, "stop "+name)
 			return "stopped", stopErr
 		},
 	}
 	if starts {
 		unit.StartHow = "start " + name
 		unit.Start = func(context.Context) (string, error) {
-			*order = append(*order, "start "+name)
+			record(order, "start "+name)
 			return "verified up", startErr
 		}
 	}
@@ -77,6 +91,89 @@ func TestExecuteNamesAFailedStepCarriesOnAndExitsNonZero(t *testing.T) {
 		if !strings.Contains(text, line) {
 			t.Fatalf("output lacks %q:\n%s", line, text)
 		}
+	}
+}
+
+// TestExecuteStopsAFamilySideBySide: the chats stop at once, eight at a time,
+// each reported in plan order; one that will not stop costs only itself, and
+// the chat that typed the restart ends after every other one has.
+func TestExecuteStopsAFamilySideBySide(t *testing.T) {
+	const others = 9
+	var mutex sync.Mutex
+	started, running, most, stopped, atLaunch := 0, 0, 0, 0, 0
+	eight := make(chan struct{})
+	var units []Unit
+	want := ""
+	for index := range others {
+		name := fmt.Sprintf("chat-%d", index)
+		var stopErr error
+		line := "stop   chats          " + name + "  ok  stopped\n"
+		if index == 1 {
+			stopErr = errors.New("socket still answers")
+			line = "stop   chats          " + name + "  FAILED  socket still answers\n"
+		}
+		want += line
+		units = append(units, Unit{Family: FamilyChats, Name: name, Stop: func(context.Context) (string, error) {
+			mutex.Lock()
+			started++
+			running++
+			most = max(most, running)
+			if started == stopsAtOnce {
+				close(eight)
+			}
+			mutex.Unlock()
+			testwait.Receive(t, "eight chats to be stopping at once", eight)
+			mutex.Lock()
+			defer mutex.Unlock()
+			running--
+			stopped++
+			return "stopped", stopErr
+		}})
+	}
+	units = append(units, Unit{
+		Family: FamilyChats, Name: "launcher", StopsAlone: true,
+		Stop: func(context.Context) (string, error) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			atLaunch = stopped
+			return "stopped", nil
+		},
+	})
+	want += "stop   chats          launcher  ok  stopped\n"
+	var out bytes.Buffer
+	code := (Plan{Units: units}).Execute(context.Background(), &out)
+	if got := out.String(); code != 1 || !strings.HasPrefix(got, want) {
+		t.Fatalf("Execute = %d:\n%s\nwant 1 and its first lines:\n%s", code, got, want)
+	}
+	if most != 8 || atLaunch != others {
+		t.Fatalf("%d stops at once and %d done when the launcher's began, want 8 and %d", most, atLaunch, others)
+	}
+}
+
+// TestOnlyIndependentUnitsShareAStopBatch: Herdr and the services stop one at a
+// time, their order being what each stands on.
+func TestOnlyIndependentUnitsShareAStopBatch(t *testing.T) {
+	plan := Plan{Units: []Unit{
+		{Family: FamilyChats},
+		{Family: FamilyChats},
+		{Family: FamilyChats, StopsAlone: true},
+		{Family: FamilyHelpers},
+		{Family: FamilyHelpers},
+		{Family: FamilyHerdr},
+		{Family: FamilyHerdr},
+		{Family: FamilyServices},
+		{Family: FamilyServices},
+		{Family: FamilyMCPDaemon},
+		{Family: FamilyMCPDaemon},
+		{Family: FamilyPFM},
+		{Family: FamilyPFM},
+	}}
+	var sizes []int
+	for first := 0; first < len(plan.Units); first += sizes[len(sizes)-1] {
+		sizes = append(sizes, len(plan.stopBatch(first)))
+	}
+	if want := []int{2, 1, 2, 1, 1, 1, 1, 1, 1, 2}; !slices.Equal(sizes, want) {
+		t.Fatalf("batches of %v units, want %v", sizes, want)
 	}
 }
 

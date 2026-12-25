@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
@@ -18,6 +19,11 @@ import (
 // startGap spaces the detached starts of one machine user: a daemon that dies
 // at birth is started this often, however many chats ask.
 const startGap = 10 * time.Second
+
+// retryGap spaces the retries of a spawn that failed, which started no daemon:
+// the next caller tries again without waiting startGap, and the asks of one
+// render spawn once.
+const retryGap = time.Second
 
 // Managed reports whether kind's service manager runs the daemon for home: its
 // agent or unit is installed and, for systemd, runtimeDir (XDG_RUNTIME_DIR)
@@ -49,7 +55,8 @@ type Starter struct {
 }
 
 // Start spawns one daemon, unless a service manages it, another process is
-// starting one now, or one was started under startGap ago. It never waits.
+// starting one now, one was started under startGap ago, or a spawn failed under
+// retryGap ago. It never waits.
 func (starter Starter) Start() (returnErr error) {
 	if starter.Managed() {
 		return nil
@@ -57,7 +64,7 @@ func (starter Starter) Start() (returnErr error) {
 	if err := os.MkdirAll(filepath.Dir(starter.Socket), 0o700); err != nil {
 		return fmt.Errorf("create state directory: %w", err)
 	}
-	stamp, held, err := TakeLock("start lock", starter.Socket+".start")
+	stamp, held, err := filelock.Take("start lock", starter.Socket+".start")
 	if err != nil || !held {
 		return err
 	}
@@ -73,11 +80,23 @@ func (starter Starter) Start() (returnErr error) {
 			return nil
 		}
 	}
+	if err := writeStartStamp(stamp, now); err != nil {
+		return err
+	}
+	if err := starter.Spawn(); err != nil {
+		// Dated back, so the stamp holds only retryGap from now.
+		return errors.Join(err, writeStartStamp(stamp, now.Add(retryGap-startGap)))
+	}
+	return nil
+}
+
+// writeStartStamp records started in the held start stamp.
+func writeStartStamp(stamp *os.File, started time.Time) error {
 	if err := stamp.Truncate(0); err != nil {
 		return fmt.Errorf("clear start stamp %s: %w", stamp.Name(), err)
 	}
-	if _, err := stamp.WriteAt([]byte(strconv.FormatInt(now.UnixNano(), 10)), 0); err != nil {
+	if _, err := stamp.WriteAt([]byte(strconv.FormatInt(started.UnixNano(), 10)), 0); err != nil {
 		return fmt.Errorf("write start stamp %s: %w", stamp.Name(), err)
 	}
-	return starter.Spawn()
+	return nil
 }

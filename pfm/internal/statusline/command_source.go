@@ -3,7 +3,6 @@ package statusline
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -12,6 +11,7 @@ import (
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 )
 
@@ -40,7 +40,7 @@ func commandSource(runner deps.Runner, dir string, spec pfmconfig.StatuslineSour
 	}
 }
 
-var sgrSequence = regexp.MustCompile("\x1b\\[[0-9;:]*m")
+var sgrSequence = lazyregexp.MustCompile("\x1b\\[[0-9;:]*m")
 
 // printable keeps a line's text and colours and drops every other escape
 // sequence and control character, so a command never moves the cursor.

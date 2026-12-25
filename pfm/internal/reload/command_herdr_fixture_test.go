@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -51,7 +52,11 @@ type reloadHerdrFixture struct {
 	values    paths.Values
 	onRead    func()
 	onExit    func()
+	onDying   func() // once, at the first read that finds the old engine dying
 	prompted  string
+	// afterPrompt is what the pane shows once agent.prompt was acknowledged in
+	// mode "prompt-idle", which never reports a turn.
+	afterPrompt string
 	// proc is the process table the run reads (PFM_PROC_ROOT).
 	proc string
 
@@ -121,17 +126,7 @@ func newReloadHerdrFixture(t *testing.T) *reloadHerdrFixture {
 	if err := os.WriteFile(filepath.Join(proc, "stat"), []byte("btime 1000000000\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(proc, "90")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(dir, "stat"),
-		[]byte("90 (pfm) S 1 "+strings.Repeat("0 ", 17)+"9 0\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	dir := f.runProcess(90)
 	if err := os.WriteFile(
 		filepath.Join(dir, "cmdline"),
 		[]byte("pfm\x00internal\x00seat-host\x00reload-seat\x00"),
@@ -236,6 +231,20 @@ func newReloadHerdrFixture(t *testing.T) *reloadHerdrFixture {
 	return f
 }
 
+// runProcess lists pid as running in the process table and returns its directory.
+func (f *reloadHerdrFixture) runProcess(pid int) string {
+	f.t.Helper()
+	dir := filepath.Join(f.proc, strconv.Itoa(pid))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	stat := fmt.Sprintf("%d (pfm) S 1 %s9 0\n", pid, strings.Repeat("0 ", 17))
+	if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+	return dir
+}
+
 func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage) (any, string) {
 	if method == "pane.list" {
 		info := testjail.HerdrPaneInfo(f.canonical)["pane"].(map[string]any)
@@ -289,11 +298,15 @@ func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage
 			f.badReads++
 			return f.processResult([]any{json.RawMessage(`{"pid":3300341,"name":"2.1.330","argv":[]}`)}), ""
 		}
-		// One startup poll reads the pane's processes three times (two target
-		// refreshes, then the engine read): the first whole poll sees it dying.
+		// One startup poll reads the pane's processes twice (the target refresh,
+		// then the engine read): the first whole poll sees it dying.
 		dying := f.submitted && (f.mode == "argv-gone" || f.mode == "argv-gone-once" && f.processes < 3)
 		if dying {
 			f.processes++
+			if f.onDying != nil {
+				f.onDying()
+				f.onDying = nil
+			}
 		}
 		if f.mode == "null-argv" || dying {
 			return f.processResult(
@@ -311,6 +324,17 @@ func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage
 		pid := 101
 		if f.submitted {
 			f.processes++
+			if f.mode == "failed-after-start" && f.processes == 2 {
+				before, found, err := f.db.Seat(context.Background(), f.seat.SeatID)
+				if err != nil || !found {
+					return nil, fmt.Sprintf("failed start read: %v found=%t", err, found)
+				}
+				after := before
+				after.State, after.LostNote = "failed", "the new engine exited"
+				if err := f.db.UpdateSeat(context.Background(), before, after); err != nil {
+					return nil, err.Error()
+				}
+			}
 			if f.mode == "failed-retry-delayed" && f.processes == 2 {
 				before, found, err := f.db.Seat(context.Background(), f.seat.SeatID)
 				if err != nil || !found {
@@ -421,6 +445,8 @@ func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage
 				if f.mode != "stash-refused" {
 					f.text = f.composer()
 				}
+			case "ctrl+u":
+				f.text = f.composer()
 			case "backspace":
 				if len(f.text) > len(f.composer()) {
 					f.text = f.text[:len(f.text)-1]
@@ -475,12 +501,16 @@ func (f *reloadHerdrFixture) respond(method string, p map[string]json.RawMessage
 		return map[string]string{"type": "ok"}, ""
 	case "agent.prompt":
 		_ = json.Unmarshal(p["text"], &f.prompted)
+		status := "working"
+		if f.mode == "prompt-idle" {
+			status, f.text = "idle", f.afterPrompt
+		}
 		return map[string]any{
 			"type": "agent_prompted",
 			"agent": map[string]any{
 				"pane_id":      f.canonical,
 				"terminal_id":  f.terminal,
-				"agent_status": "working",
+				"agent_status": status,
 			},
 		}, ""
 	case "pane.report_agent_session":

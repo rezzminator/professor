@@ -107,7 +107,7 @@ func openMigrated(
 		clock: settings.clock,
 	}
 	if settings.rowCache {
-		store.transcripts, store.rollouts = newTranscriptCache(), newRolloutCache()
+		store.transcripts, store.rollouts = newTranscriptCache(path), newRolloutCache(path)
 	}
 	if err := store.migrate(ctx, existed); err != nil {
 		return nil, errors.Join(err, store.Close())

@@ -2,7 +2,10 @@ package gather
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
+	"sync"
+	"sync/atomic"
 )
 
 // processCmdlines reads proc.PIDs() and every pid's cmdline exactly once.
@@ -23,13 +26,35 @@ func processCmdlines(proc ProcFS) (map[int][]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list processes: %w", err)
 	}
+	read := make([][]string, len(pids))
+	seen := make([]bool, len(pids))
+	eachConcurrently(len(pids), runtime.GOMAXPROCS(0), func(index int) {
+		if cmdline, err := proc.Cmdline(pids[index]); err == nil {
+			read[index], seen[index] = cmdline, true
+		}
+	})
 	cmdlines := make(map[int][]string, len(pids))
-	for _, pid := range pids {
-		if cmdline, err := proc.Cmdline(pid); err == nil {
-			cmdlines[pid] = cmdline
+	for index, pid := range pids {
+		if seen[index] {
+			cmdlines[pid] = read[index]
 		}
 	}
 	return cmdlines, nil
+}
+
+// eachConcurrently calls visit once for every index below count, at most limit
+// calls at a time, and returns when all have.
+func eachConcurrently(count, limit int, visit func(index int)) {
+	var next atomic.Int64
+	var running sync.WaitGroup
+	for range min(count, limit) {
+		running.Go(func() {
+			for index := int(next.Add(1)) - 1; index < count; index = int(next.Add(1)) - 1 {
+				visit(index)
+			}
+		})
+	}
+	running.Wait()
 }
 
 // sortedPIDs returns a cmdline snapshot's keys in ascending order, matching

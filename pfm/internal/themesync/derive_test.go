@@ -77,7 +77,7 @@ func TestDeriveVariantOfTheTwoDefaultBuiltins(t *testing.T) {
 
 func TestDeriveVariantNamesAMissingOrBadToken(t *testing.T) {
 	tokens := map[string]string{}
-	for token, colour := range builtinThemes["dark"] {
+	for token, colour := range builtinThemes()["dark"] {
 		tokens[token] = colour
 	}
 	delete(tokens, "success")
@@ -127,7 +127,7 @@ func contrast(t *testing.T, a, b string) float64 {
 // (overlay0/surface0 >= 2.5) and each state hue on the panel (>= 3).
 func TestHerdrMappingContrastGuard(t *testing.T) {
 	variants := map[string]Variant{"custom:tokyo-night": tokyoNightApplied(t).Primary}
-	for name := range builtinThemes {
+	for name := range builtinThemes() {
 		variant, _, err := builtinVariant(name)
 		if err != nil {
 			t.Fatal(err)
@@ -245,7 +245,7 @@ func stateThemes(t *testing.T) map[string]map[string]string {
 		"custom:tokyo-night":  customTokens(t, shippedClaudeTheme(t, tokyoNightName)),
 		"custom:fixture-funk": customTokens(t, fixtureFunk),
 	}
-	for name, tokens := range builtinThemes {
+	for name, tokens := range builtinThemes() {
 		themes[name] = tokens
 	}
 	if len(themes) != 8 {

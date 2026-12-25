@@ -341,11 +341,15 @@ if [ -n "$DAEMON" ] && mkdir -p /var/fence /pfm-fence && mount -t tmpfs tmpfs /v
   else bad "a spent reservation still holds the container" "$(ls -R /pfm-fence)"; kill -KILL "$dmn" 2>/dev/null; fi
   wait "$dmn" 2>/dev/null
   if [ ! -e "$T/loop.forks" ]; then ok "the daemon's passes run no date, cat or sleep"; else bad "the daemon's passes fork" "$(sort "$T/loop.forks" | uniq -c)"; fi
-  PFM_FENCE_IDLE_S=600 PFM_FENCE_DAEMON_POLL_S=600 bash -c "$DAEMON" & dmn=$!
+  # A TERM landing just before the read waits is honoured at the tick's end, so the tick is the container's own 2 s.
+  PFM_FENCE_IDLE_S=600 PFM_FENCE_DAEMON_POLL_S=2 bash -c "$DAEMON" & dmn=$!
   shtest_wait_until "the daemon waits in its tick" test -p /var/fence/tick
   kill -TERM "$dmn"
-  if shtest_wait_gone "a TERM ends the waiting daemon" "$dmn"; then ok "a TERM ends the daemon while it waits"; else bad "TERM during the wait"; kill -KILL "$dmn" 2>/dev/null; fi
-  wait "$dmn" 2>/dev/null
+  if shtest_wait_gone "a TERM ends the waiting daemon" "$dmn"; then
+    wait "$dmn" 2>/dev/null; rc=$?
+    # 143, the TERM's own end: a lost TERM ends at the idle time instead, with 0.
+    if [ "$rc" = 143 ]; then ok "a TERM ends the daemon while it waits"; else bad "TERM during the wait" "rc=$rc, want 143"; fi
+  else bad "TERM during the wait"; kill -KILL "$dmn" 2>/dev/null; wait "$dmn" 2>/dev/null; fi
   rm -rf /var/fence/* /pfm-fence/.runs
   # reap: a dead supervisor's run is killed and its records removed; superseded drains, then exits
   mkdir -p /var/fence/live /var/fence/runs/d-dead

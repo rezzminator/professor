@@ -89,7 +89,16 @@ func TestATaskKilledInsideACall(t *testing.T) {
 	s, command := startTraced(t, newProofFixture(t), "reads")
 	for {
 		s.current = notification{}
-		if errno := s.ioctl(unix.SECCOMP_IOCTL_NOTIF_RECV, unsafe.Pointer(&s.current)); errno != 0 {
+		switch errno := s.ioctl(unix.SECCOMP_IOCTL_NOTIF_RECV, unsafe.Pointer(&s.current)); errno {
+		case 0:
+		case unix.EINTR:
+			continue
+		case unix.ENOENT: // a signal took the task out of its call before the call was read; it asks again
+			if over, err := s.poll(0); over || err != nil {
+				t.Fatalf("the binary ended before it read /etc/hostname: over %v, %v", over, err)
+			}
+			continue
+		default:
 			t.Fatal(errno)
 		}
 		if err := s.request(&s.current, tracedCalls[s.current.nr]); err != nil {

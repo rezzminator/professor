@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 )
@@ -17,20 +19,46 @@ import (
 // chat's frame is judged by rebornComposerDrawn, and a draft on it is polled
 // to the bound: only one still there at the last read refuses the turn.
 func (n *nativeReload) ready(ctx context.Context, stash, reborn bool) error {
-	stable := 0
+	stable, quiet, tries := 0, 2, n.options.IdleTries
 	pane := n.pane()
+	pace := clock.Pace{Clock: n.options.Clock, Every: n.options.Poll}
+	if reborn {
+		// No turn is ending here: the first ready frame is the event waited for,
+		// and the call that types the turn reads the composer again.
+		// The looks keep the wait's whole bound, IdleTries polls.
+		quiet = 1
+		if pace.Every > thenBootPoll {
+			tries = int(time.Duration(tries) * pace.Every / thenBootPoll)
+			pace.Every = thenBootPoll
+		}
+	}
+	attempt := 0
+	wait := func() error {
+		full, err := pace.Next(ctx)
+		if full {
+			attempt++
+		}
+		return err
+	}
 	// agentUnread is the last Herdr agent read that told nothing: it waits
 	// without reading the screen and names itself if the tries run out.
 	var agentUnread error
 	// draftLeft is the reborn chat's draft the last read showed.
 	var draftLeft error
-	for attempt := 0; attempt < n.options.IdleTries; attempt++ {
+	for attempt < tries {
 		draftLeft = nil
+		early := n.options.Clock.Now().Before(n.settled)
 		screen, err := pane.capture(ctx)
 		if err != nil {
 			return err
 		}
-		if err := refuseSelector(ctx, pane, screen); err != nil {
+		if err := refuseSelector(ctx, pane, screen); err != nil && early {
+			stable = 0
+			if err := wait(); err != nil {
+				return err
+			}
+			continue
+		} else if err != nil {
 			return fmt.Errorf("native reload: %w", err)
 		}
 		if n.request.Engine == pfmengine.Claude {
@@ -46,7 +74,7 @@ func (n *nativeReload) ready(ctx context.Context, stash, reborn bool) error {
 				// where a refusal before /exit means the target is gone.
 				agentUnread = fmt.Errorf("native reload read agent: %w", err)
 				stable = 0
-				if err := n.options.Clock.Sleep(ctx, n.options.Poll); err != nil {
+				if err := wait(); err != nil {
 					return err
 				}
 				continue
@@ -75,6 +103,9 @@ func (n *nativeReload) ready(ctx context.Context, stash, reborn bool) error {
 			if agentUnread == nil {
 				switch status := state.Agent.Status; status {
 				case "blocked":
+					if early {
+						break // Herdr may still show the prompt the calling turn just answered
+					}
 					return fmt.Errorf("native reload target is %s", status)
 				case "unknown":
 					// Herdr holds a Claude it has just found in "unknown" through its
@@ -88,7 +119,7 @@ func (n *nativeReload) ready(ctx context.Context, stash, reborn bool) error {
 			}
 			if !settled {
 				stable = 0
-				if err := n.options.Clock.Sleep(ctx, n.options.Poll); err != nil {
+				if err := wait(); err != nil {
 					return err
 				}
 				continue
@@ -107,6 +138,7 @@ func (n *nativeReload) ready(ctx context.Context, stash, reborn bool) error {
 			}
 			if !empty {
 				switch {
+				case early: // the prompt that called the reload may still sit there
 				case reborn:
 					draftLeft = composerDraftError(draft)
 				case !stash:
@@ -120,12 +152,13 @@ func (n *nativeReload) ready(ctx context.Context, stash, reborn bool) error {
 				stable = 0
 			} else {
 				stable++
-				if stable >= 2 {
+				if stable >= quiet {
+					n.idle = screen
 					return nil
 				}
 			}
 		}
-		if err := n.options.Clock.Sleep(ctx, n.options.Poll); err != nil {
+		if err := wait(); err != nil {
 			return err
 		}
 	}

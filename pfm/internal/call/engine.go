@@ -826,7 +826,7 @@ func (engine *Engine) callResolved(
 	normalized := normalizeSpace(message)
 	needle := tailRunes(normalized, 40)
 	composerPane := ComposerRowShown(preSubmitCapture)
-	for attempt := 0; attempt < engine.options.SettleTries; attempt++ {
+	for attempt := 0; attempt <= engine.options.SettleTries; attempt++ {
 		if beatErr := lock.beat(); beatErr != nil {
 			return lockLost(base, target.Pane, beatErr), nil
 		}
@@ -835,7 +835,15 @@ func (engine *Engine) callResolved(
 			(pasteTransport && HasPastePlaceholder(echo))) {
 			break
 		}
-		engine.sleepContext(ctx, engine.options.Poll)
+		// The echo mostly shows within a frame or two: the first poll is split.
+		switch pause := engine.options.Poll; attempt {
+		case 0:
+			engine.sleepContext(ctx, pause/4)
+		case 1:
+			engine.sleepContext(ctx, pause-pause/4)
+		default:
+			engine.sleepContext(ctx, pause)
+		}
 	}
 	// Render-settle is advisory only. Echo detection flakes on wrapping,
 	// bracketed-paste placeholders, and footer glyphs; once literal bytes have
@@ -844,23 +852,31 @@ func (engine *Engine) callResolved(
 	// message into the same composer.
 
 	prefix := headRunes(normalizeSpace(message), 24)
-	submitted := false
+	submitted, taken := false, false
+	turnTaken := func(frame string) bool {
+		return TurnTaken(paneEngine, preSubmitCapture, frame, message, queueing, request.FileBacked)
+	}
+	readPane := func(ctx context.Context) (string, error) { return engine.capturePane(ctx, target, 0) }
+	// unread: the last read failed, so the next round reads again and presses
+	// nothing on a composer it did not see.
+	unread := false
 	for attempt := 1; attempt <= engine.options.EnterTries; attempt++ {
 		base.SubmitRetries = attempt
 		if beatErr := lock.beat(); beatErr != nil {
 			return lockLost(base, target.Pane, beatErr), nil
 		}
-		if err := engine.tmux.SendKey(
-			ctx,
-			target.SocketPath,
-			target.Pane,
-			"Enter",
-		); err != nil {
-			return Result{}, err
+		if !unread {
+			if err := engine.tmux.SendKey(
+				ctx,
+				target.SocketPath,
+				target.Pane,
+				"Enter",
+			); err != nil {
+				return Result{}, err
+			}
 		}
-		engine.sleepContext(ctx, engine.options.EnterSettle)
-		capture, err = engine.capturePane(ctx, target, 0)
-		if err != nil {
+		capture, taken, err = engine.settleTurn(ctx, engine.options.EnterSettle, readPane, turnTaken)
+		if unread = err != nil; unread {
 			continue
 		}
 		// Confirmation needs POSITIVE evidence, never a blind re-Enter: a
@@ -915,10 +931,12 @@ func (engine *Engine) callResolved(
 		}
 	}
 
-	engine.sleepContext(ctx, engine.options.ProofSettle)
-	proof, proofErr := engine.capturePane(ctx, target, 0)
+	proof, proofErr := capture, error(nil)
+	if !taken {
+		proof, _, proofErr = engine.settleTurn(ctx, engine.options.ProofSettle, readPane, turnTaken)
+	}
 	if proofErr != nil {
-		base.Status = statusDeliveredUnproven
+		base.Status = StatusDeliveredUnproven
 		base.Code = 0
 		base.Message = fmt.Sprintf(
 			"delivered-unproven into %q — input cleared, but the post-submit pane capture failed: %v",
@@ -1024,7 +1042,7 @@ func (engine *Engine) callResolved(
 	}
 	base.Proof = lastNonEmptyLines(proof, engine.options.ProofLines)
 	if !deliveryProven(paneEngine, preSubmitCapture, proof, message, queueing, pasteTransport) {
-		base.Status = statusDeliveredUnproven
+		base.Status = StatusDeliveredUnproven
 		base.Message = fmt.Sprintf(
 			"delivered-unproven into %q — input cleared, but the pane capture below shows neither the message past the input bar nor the expected %s",
 			target.Pane,

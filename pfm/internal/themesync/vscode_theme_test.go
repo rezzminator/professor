@@ -7,9 +7,9 @@ import (
 )
 
 func TestVSCodeColourRegistryParses(t *testing.T) {
-	if len(vscodeColorIDs) < 900 || !vscodeColorIDs["editor.background"] ||
-		!vscodeColorIDs["terminal.ansiBrightWhite"] {
-		t.Fatalf("vscodeColorIDs holds %d ids, want VS Code's whole registry", len(vscodeColorIDs))
+	if len(vscodeColorIDs()) < 900 || !vscodeColorIDs()["editor.background"] ||
+		!vscodeColorIDs()["terminal.ansiBrightWhite"] {
+		t.Fatalf("vscodeColorIDs holds %d ids, want VS Code's whole registry", len(vscodeColorIDs()))
 	}
 	for _, bad := range []string{"editor.background\neditor.background\n", "editor..background\n"} {
 		func() {

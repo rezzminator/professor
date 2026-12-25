@@ -141,3 +141,21 @@ func TestHomeAndHomeFromOSEnvAgree(t *testing.T) {
 		t.Fatalf("Home() = %q but HomeFrom(OSEnv{}) = %q", fromHome, fromSeam)
 	}
 }
+
+func TestPaneOfNamesEachTerminalByItsOwnVariable(t *testing.T) {
+	inside := MapEnv{Values: map[string]string{
+		"TMUX": "/s/cc,1,0", "TMUX_PANE": "%3", "HERDR_SOCKET_PATH": "/h/herdr.sock", "HERDR_PANE_ID": "w1:p2",
+	}}
+	for _, tc := range []struct {
+		name string
+		env  MapEnv
+		want Pane
+	}{
+		{"in both", inside, Pane{TMUX: "/s/cc,1,0", TMUXPane: "%3", HerdrSocket: "/h/herdr.sock", HerdrPane: "w1:p2"}},
+		{"in neither", MapEnv{}, Pane{}},
+	} {
+		if got := PaneOf(tc.env.Get); got != tc.want {
+			t.Errorf("%s: PaneOf() = %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}

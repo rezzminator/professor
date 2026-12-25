@@ -55,7 +55,7 @@ func ProbeServer(ctx context.Context, binary, socketPath string) (ServerState, [
 	if pfmtmux.NothingListens(ctx, socketPath) {
 		return ServerDead, nil, nil
 	}
-	probeCtx, cancel := ProbeContext(ctx)
+	probeCtx, cancel := ProbeContext(ctx, socketPath)
 	defer cancel()
 	output, err := pfmtmux.Exec(probeCtx, binary, socketPath, "list-panes", "-a", "-F", paneFormat).Output()
 	if err != nil {
@@ -97,7 +97,7 @@ func TmuxRead(ctx context.Context, socketPath string, arguments ...string) (stri
 	if pfmtmux.NothingListens(ctx, socketPath) {
 		return "", fmt.Errorf("tmux %s: %w: %s", strings.Join(arguments, " "), ErrServerGone, socketPath)
 	}
-	probeCtx, cancel := ProbeContext(ctx)
+	probeCtx, cancel := ProbeContext(ctx, socketPath)
 	defer cancel()
 	output, err := pfmtmux.ExecWithin(probeCtx, ProbeTimeout, "", socketPath, arguments...).Output()
 	if err != nil {
@@ -139,16 +139,16 @@ func WithProbeClock(ctx context.Context, c clock.Clock) context.Context {
 	return context.WithValue(ctx, probeClockKey{}, c)
 }
 
-// ProbeContext is ctx bounded by ProbeTimeout: every probe
+// ProbeContext is ctx bounded by ProbeTimeout for a probe of the server at socketPath: every probe
 // deadline of a tmux server is made here. It is timed on the clock ctx
 // carries (WithProbeClock), else on the real clock through context.WithTimeout
 // itself — clock.WithTimeout's real path — so a bound that never fires is no
 // armed real wait in every package whose tests reach a probe.
-func ProbeContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func ProbeContext(ctx context.Context, socketPath string) (context.Context, context.CancelFunc) {
 	if c, carried := ctx.Value(probeClockKey{}).(clock.Clock); carried && c != nil {
 		return clock.WithTimeout(ctx, c, ProbeTimeout)
 	}
-	return context.WithTimeout(ctx, clock.Bound(ProbeTimeout))
+	return context.WithTimeout(ctx, clock.BoundTo(socketPath, ProbeTimeout))
 }
 
 // OnlyServerGone reports whether err is nothing but ErrServerGone, so every

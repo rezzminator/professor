@@ -3,12 +3,11 @@
 // line, `pfm tokens` and (as optional data, never imported) callmeter.
 //
 //   - before.go: BeforeLedger, what a session spent before its ledger began, from its cost-state lines.
+//   - follow.go: Follower, one session's ledger read again and again, only its new lines parsed.
 //   - fold.go: the two halves of a request-less call, a log and a span row, read as one row.
 package costledger
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -248,67 +247,16 @@ func joinRank(join string) int {
 // among equals; a request-less call's log and span halves read as one row (foldHalves). A line that is not a JSON object is a counted fault, a missing file is
 // Present == false with no error.
 func ForSession(dir, sessionID string) (Ledger, error) {
-	path, err := Path(dir, sessionID)
-	if err != nil {
-		return Ledger{}, err
-	}
-	ledger, err := readLedger(path, sessionID)
-	if err != nil {
-		return Ledger{}, err
-	}
-	observations, err := readLedger(filepath.Join(ObservationsDir(dir), sessionID+".jsonl"), sessionID)
-	if err != nil {
-		return Ledger{}, err
-	}
-	ledger.Present = ledger.Present || observations.Present
-	ledger.Faults += observations.Faults
-	ledger.Rows = append(ledger.Rows, observations.Rows...)
-	return ledger, nil
+	ledger, _, err := new(Follower).ForSession(dir, sessionID)
+	return ledger, err
 }
 
 func readLedger(path, sessionID string) (Ledger, error) {
-	file, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Ledger{}, nil
+	var file followed
+	if _, err := file.read(path, sessionID); err != nil {
+		return Ledger{}, err
 	}
-	if err != nil {
-		return Ledger{}, fmt.Errorf("cost ledger: open %s: %w", path, err)
-	}
-	defer func() { _ = file.Close() }() // read-only: a close error loses nothing
-	ledger := Ledger{Present: true}
-	index := map[string]int{}
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		var row Row
-		if err := json.Unmarshal(line, &row); err != nil || !bytes.HasPrefix(line, []byte("{")) ||
-			row.SessionID != sessionID {
-			ledger.Faults++
-			continue
-		}
-		id := row.Identity()
-		if id == "" {
-			ledger.Rows = append(ledger.Rows, row)
-			continue
-		}
-		at, seen := index[id]
-		switch {
-		case !seen:
-			index[id] = len(ledger.Rows)
-			ledger.Rows = append(ledger.Rows, row)
-		case joinRank(row.Join) >= joinRank(ledger.Rows[at].Join):
-			ledger.Rows[at] = row
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return Ledger{}, fmt.Errorf("cost ledger: read %s: %w", path, err)
-	}
-	ledger.Rows = foldHalves(ledger.Rows)
-	return ledger, nil
+	return file.ledger, nil
 }
 
 // Sum totals rows; a row with a null cost is counted in UnknownCost, never as zero.

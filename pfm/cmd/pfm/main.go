@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/accounts"
+	"github.com/rezzminator/professor/pfm/internal/cachedline" // answers a served status line tick from its init
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
@@ -461,7 +462,7 @@ func runUnkill(args []string, stdout, stderr io.Writer, runtimes ...commandRunti
 }
 
 func runInternal(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
-	return internalEntries(runtime).Run(clock.Real, args, os.Stdin, stdout, stderr)
+	return internalEntries(runtime).Run(clock.Real, args, cachedline.Stdin(), stdout, stderr)
 }
 
 func internalEntries(runtime commandRuntime) hookentry.HookEntries {

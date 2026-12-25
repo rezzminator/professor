@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // exitIncomplete names the state a refused /exit leaves behind, because
@@ -83,7 +83,7 @@ const exitDialogSubtitle = "The following will stop when you exit:"
 // (carrySchedules).
 const exitDialogCarried = "scheduled task"
 
-var exitDialogOption = regexp.MustCompile(`^(❯\s*)?\d+\.\s`)
+var exitDialogOption = lazyregexp.MustCompile(`^(❯\s*)?\d+\.\s`)
 
 // exitDialogLoss lists the items of the open exit dialog that die with the
 // chat: every one but a scheduled task. A list it cannot read whole — no

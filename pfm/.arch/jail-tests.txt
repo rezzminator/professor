@@ -57,6 +57,7 @@ cmd/pfm/reconcile_codex_panes_jail_test.go 15
 cmd/pfm/recover_jail_test.go 3
 cmd/pfm/resolve_row_target_jail_test.go 1
 cmd/pfm/same_name_resolution_jail_test.go 3
+cmd/pfm/statusline_command_jail_test.go 1
 cmd/pfm/statusline_source_jail_test.go 2
 cmd/pfm/testmain_jail_test.go 2
 cmd/pfm/two_way_jail_test.go 5

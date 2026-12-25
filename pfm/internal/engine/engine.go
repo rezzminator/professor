@@ -166,7 +166,8 @@ func MustLookup(id ID) Descriptor {
 // FromSocket resolves an engine from its tmux socket name. Unknown socket
 // prefixes are named absence, never a fallback to another engine.
 func FromSocket(name string) (ID, bool) {
-	for _, id := range All() {
+	// In any order: Register refuses a prefix that begins another.
+	for id := range registry {
 		if strings.HasPrefix(name, registry[id].SocketPrefix) {
 			return id, true
 		}

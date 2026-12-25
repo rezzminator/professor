@@ -13,8 +13,11 @@ import (
 // Data is the index DB's side of one scan: every indexed chat the view can
 // compose, plus the operator's kills.
 type Data struct {
-	Transcripts      []store.Transcript
-	Rollouts         []store.Rollout
+	Transcripts []store.Transcript
+	Rollouts    []store.Rollout
+	// Conversations are those Rollouts form; nil when a load did not resolve
+	// them, and compose does.
+	Conversations    *store.CodexConversations
 	OpenCodeSessions []store.OpenCodeSession
 	CxNames          map[string]string
 	Killed           []store.Killed
@@ -35,7 +38,7 @@ func LoadData(ctx context.Context, database *store.Store) (Data, error) {
 	if err != nil {
 		return Data{}, err
 	}
-	rollouts, err := database.Rollouts(ctx)
+	rollouts, conversations, err := database.CodexRollouts(ctx)
 	if err != nil {
 		return Data{}, err
 	}
@@ -58,6 +61,7 @@ func LoadData(ctx context.Context, database *store.Store) (Data, error) {
 	return Data{
 		Transcripts:      transcripts,
 		Rollouts:         rollouts,
+		Conversations:    conversations,
 		OpenCodeSessions: openCodeSessions,
 		CxNames:          cxNames,
 		Killed:           killed,
@@ -161,7 +165,7 @@ func EnrichLive(
 			if _, found := rolloutIDs[rollout.ID]; found {
 				continue
 			}
-			data.Rollouts = append(data.Rollouts, rollout)
+			data.Rollouts, data.Conversations = append(data.Rollouts, rollout), nil
 			rolloutIDs[id] = struct{}{}
 			rolloutIDs[rollout.ID] = struct{}{}
 		}

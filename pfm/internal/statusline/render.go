@@ -600,7 +600,7 @@ func convergeWindowName(ctx context.Context, runtime Runtime, data input) {
 	}
 	// Written only after the window provably carries the name, so a failed
 	// rename is retried on the next render instead of being cached as done.
-	_ = atomicfile.Write(cachePath, []byte(stamp), 0o600)
+	_ = atomicfile.WriteDisposable(cachePath, []byte(stamp), 0o600)
 }
 
 // identity is the render's own identity snapshot: Claude Code runs the status
@@ -645,9 +645,9 @@ func writeBreadcrumb(runtime Runtime, transcriptPath string) {
 		return
 	}
 	_ = os.Chmod(runtime.SIDDir, 0o700)
-	_ = atomicfile.Write(filepath.Join(runtime.SIDDir, socket), []byte(transcriptPath), 0o600)
+	_ = atomicfile.WriteDisposable(filepath.Join(runtime.SIDDir, socket), []byte(transcriptPath), 0o600)
 	if pane := identity.TMUXPane; pane != "" {
-		_ = atomicfile.Write(filepath.Join(runtime.SIDDir, socket+"."+pane), []byte(transcriptPath), 0o600)
+		_ = atomicfile.WriteDisposable(filepath.Join(runtime.SIDDir, socket+"."+pane), []byte(transcriptPath), 0o600)
 	}
 }
 
@@ -711,6 +711,7 @@ func recordRateLimits(
 	body, err := json.Marshal(payload)
 	if err == nil {
 		body = append(body, '\n')
+		// Synced: the reading's ts is history the next run cannot make again.
 		_ = atomicfile.Write(path, body, 0o600)
 	}
 	entries, _ := os.ReadDir(runtime.RateLimitDir)

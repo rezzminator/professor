@@ -32,7 +32,7 @@ func (inspector *SeatInspector) Inspect(
 	now time.Time,
 ) (headless.Status, error) {
 	reads, native := inspector.transcripts, nativeStatusObservation{}
-	status, err := inspectTarget(ctx, inspector.runtime, target, now, nil, reads, &native)
+	status, err := inspectTarget(ctx, inspector.runtime, nil, target, now, nil, reads, &native)
 	if target.Backend == spawn.BackendHerdr {
 		inspector.observeNativeIdle(target, now, native, &status, err)
 	}

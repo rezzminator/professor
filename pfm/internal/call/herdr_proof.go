@@ -28,9 +28,21 @@ func ProveHerdrTarget(ctx context.Context, target Target) (Target, error) {
 	if err != nil {
 		return target, fmt.Errorf("herdr ownership unproved: read durable owners: %w", err)
 	}
-	proved, err := proveHerdrOwner(values, seats, target, func(seat fleetdb.Seat) (fleetdb.Seat, bool, error) {
+	return proveHerdrTargetAmong(ctx, values, seats, target, func(seat fleetdb.Seat) (fleetdb.Seat, bool, error) {
 		return gather.ResolveHerdrSeat(ctx, values, seat)
 	})
+}
+
+// proveHerdrTargetAmong is proveHerdrOwner with ProveHerdrTarget's window
+// fallback.
+func proveHerdrTargetAmong(
+	ctx context.Context,
+	values paths.Values,
+	seats []fleetdb.Seat,
+	target Target,
+	prove func(fleetdb.Seat) (fleetdb.Seat, bool, error),
+) (Target, error) {
+	proved, err := proveHerdrOwner(values, seats, target, prove)
 	if errors.Is(err, errNoHerdrOwner) && openCodeWindowTarget(target) {
 		if windowErr := proveOpenCodeWindow(ctx, target); windowErr != nil {
 			return target, errors.Join(err, windowErr)

@@ -4,9 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // ClaudePlugin is one claude.plugins entry. ID is a bare plugin name of ours
@@ -28,7 +29,7 @@ const ProfessorMarketplace = "professor"
 
 // claudePluginIDPattern is a plugin id: a name, or name@marketplace, each part
 // starting with a letter or digit so an id is one safe path element.
-var claudePluginIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$`)
+var claudePluginIDPattern = lazyregexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$`)
 
 // DefaultClaudePlugins is the list in force when claude.plugins is unset.
 func DefaultClaudePlugins() []ClaudePlugin {

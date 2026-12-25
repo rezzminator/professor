@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -62,12 +63,12 @@ func (paced Paced) Metered(meter *Meter) Paced {
 	if meter == nil {
 		return paced
 	}
-	render, files := paced.Render, paced
+	render, cacheDir, key := paced.Render, paced.CacheDir, paced.Key
 	paced.Render = func(raw []byte) (string, error) {
-		if dir, err := files.dir(); err != nil {
+		if dir, err := cachedline.Dir(cacheDir); err != nil {
 			fmt.Fprintf(meter.warn, "statusline: meter: %v\n", err)
 		} else {
-			meter.start(filepath.Join(dir, files.Key+".meter"), raw)
+			meter.start(cachedline.FilesOf(dir, key).Meter, raw)
 		}
 		return render(raw)
 	}

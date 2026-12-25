@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ const (
 )
 
 type fakeTmux struct {
+	mu         sync.Mutex // the engine asks from concurrent goroutines
 	servers    map[string]map[string]string
 	failShow   map[string]bool
 	failApply  map[string]error
@@ -61,6 +63,8 @@ func (fake *fakeTmux) addServer(socket string) {
 }
 
 func (fake *fakeTmux) Sockets(context.Context) ([]string, error) {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
 	var sockets []string
 	for socket := range fake.servers {
 		sockets = append(sockets, socket)
@@ -70,6 +74,8 @@ func (fake *fakeTmux) Sockets(context.Context) ([]string, error) {
 }
 
 func (fake *fakeTmux) Show(_ context.Context, socket, name string) (string, error) {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
 	options, ok := fake.servers[socket]
 	if !ok || fake.failShow[socket] {
 		return "", fmt.Errorf("tmux %s: server unreachable", socket)
@@ -104,6 +110,8 @@ func showEach(
 }
 
 func (fake *fakeTmux) Apply(_ context.Context, socket string, commands [][]string) error {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
 	fake.applyCalls++
 	if err := fake.failApply[socket]; err != nil {
 		return err

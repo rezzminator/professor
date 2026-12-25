@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -420,6 +421,9 @@ func (s *Store) seatReadColumns(ctx context.Context) (string, error) {
 	if s.db == nil {
 		return "", fmt.Errorf("inspect seat columns: %w", s.degraded)
 	}
+	if s.seatColumnsWhole.Load() {
+		return seatColumns, nil
+	}
 	rows, err := s.db.QueryContext(ctx, "SELECT name FROM pragma_table_info('seat')")
 	if err != nil {
 		return "", fmt.Errorf("inspect durable seat columns: %w", err)
@@ -438,6 +442,7 @@ func (s *Store) seatReadColumns(ctx context.Context) (string, error) {
 	// Only additive ownership fields have legacy defaults. A damaged base schema
 	// still fails its SELECT rather than looking like an empty fleet.
 	columns := strings.Split(seatColumns, ",")
+	s.seatColumnsWhole.Store(!slices.ContainsFunc(columns, func(column string) bool { return !present[column] }))
 	for i, column := range columns {
 		if present[column] {
 			continue

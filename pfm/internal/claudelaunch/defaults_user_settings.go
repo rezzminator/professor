@@ -17,8 +17,8 @@ type UserSettingDefault struct {
 // EffectiveSettings(claude); a key claude.settings sets to null is left out, as its launches drop it.
 func UserSettingDefaults(claude map[string]any) []UserSettingDefault {
 	effective := EffectiveSettings(claude)
-	list := make([]UserSettingDefault, 0, len(defaults.userSettings))
-	for _, value := range defaults.userSettings {
+	list := make([]UserSettingDefault, 0, len(defaults().userSettings))
+	for _, value := range defaults().userSettings {
 		setting, present := effective[value.key]
 		if !present {
 			continue

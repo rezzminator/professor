@@ -106,7 +106,12 @@ func NewFinisher(
 	if log == nil {
 		log = os.Stderr
 	}
+	proc := dependencies.ProcFS
+	if proc == nil {
+		proc = gather.NewProcFS(resolved.ProcRoot)
+	}
 	return &Finisher{
+		proc:         proc,
 		idleAttempts: idleAttempts,
 		log:          log,
 		database:     database,
@@ -176,7 +181,9 @@ func (finisher *Finisher) Run(
 	if native {
 		ratchet.address = client.(herdrKiller).screenTarget
 	}
-	if err := waitContext(ctx, finisher.clock, finisher.delay); err != nil {
+	// The delay lets the calling turn finish. turnEnded's first quiet read may
+	// fall inside it: its second, one poll later, never lands before the delay is over.
+	if err := waitContext(ctx, finisher.clock, max(0, finisher.delay-finisher.pollEvery)); err != nil {
 		return err
 	}
 	var frame string
@@ -186,7 +193,12 @@ func (finisher *Finisher) Run(
 		exists, probeErr := client.PaneExists(ctx, args.SocketPath, args.PaneID)
 		landed = probeErr == nil && !exists
 	}
+	var wake func() bool
+	var wakeErr error
 	if !landed {
+		// The pane's process is read before the turn wait: nothing stands between
+		// the proof of an empty composer and the command typed into it.
+		wake, wakeErr = paneGoneWake(ctx, client, finisher.proc, args.SocketPath, args.PaneID)
 		frame, turn, err = ratchet.turnEnded(ctx, args)
 		if err != nil {
 			return err
@@ -209,9 +221,24 @@ func (finisher *Finisher) Run(
 	if !landed {
 		probeErr = ratchet.exitRefusal(ctx, args, command, frame, turn)
 		if probeErr == nil {
+			if wakeErr != nil {
+				fmt.Fprintf(
+					finisher.log,
+					"pfm internal kill-exit %s: %v; polling for its end alone\n",
+					args.ID,
+					wakeErr,
+				)
+			}
 			sendErr := ratchet.screenTypeLine(ctx, command)
 			landed, probeErr, err = pollPaneGone(
-				ctx, client, args.SocketPath, args.PaneID, finisher.pollAttempts, finisher.pollEvery, finisher.clock,
+				ctx,
+				client,
+				args.SocketPath,
+				args.PaneID,
+				finisher.pollAttempts,
+				finisher.pollEvery,
+				finisher.clock,
+				wake,
 				ratchet.answerExitDialog(args),
 			)
 			probeErr = errors.Join(sendErr, probeErr)
@@ -617,44 +644,4 @@ func readChildFile(path string) (values []string, returnErr error) {
 // waits is nil.
 func waitContext(ctx context.Context, waits clock.Clock, duration time.Duration) error {
 	return cmp.Or(waits, clock.Real).Sleep(ctx, duration)
-}
-
-// pollPaneGone asks tmux up to attempts times, waiting every between checks,
-// whether paneID is still on socketPath. probeErr carries the last "could not
-// ask" failure — never folded into landed, because a transient tmux error
-// must not be read as a pane that already closed (the same distinction
-// TmuxClient.PaneExists documents) — joined with any error alive returned.
-// alive, when set, runs on each poll that saw the pane still there. Both
-// Finisher.Run's graceful-close window and Manager.ConfirmExit's bounded
-// caller-side check share this one loop so "is it actually gone yet" has
-// exactly one implementation.
-func pollPaneGone(
-	ctx context.Context,
-	tmux TmuxClient,
-	socketPath, paneID string,
-	attempts int,
-	every time.Duration,
-	waits clock.Clock,
-	alive func(context.Context) error,
-) (landed bool, probeErr, waitErr error) {
-	var aliveErr error
-	for attempt := 0; attempt < attempts; attempt++ {
-		exists, err := tmux.PaneExists(ctx, socketPath, paneID)
-		switch {
-		case err != nil:
-			probeErr = err
-		case !exists:
-			return true, nil, nil
-		case alive != nil:
-			if err := alive(ctx); err != nil {
-				aliveErr = err
-			}
-		}
-		if attempt < attempts-1 {
-			if err := waitContext(ctx, waits, every); err != nil {
-				return false, probeErr, err
-			}
-		}
-	}
-	return false, errors.Join(probeErr, aliveErr), nil
 }

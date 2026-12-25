@@ -2,9 +2,10 @@ package config
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // The GOOS values an install line is keyed by.
@@ -99,7 +100,7 @@ func DefaultAgentTools() []AgentTool {
 }
 
 // agentToolVersionPattern is a minVersion doctor can compare: dotted numbers.
-var agentToolVersionPattern = regexp.MustCompile(`^\d+(\.\d+)*$`)
+var agentToolVersionPattern = lazyregexp.MustCompile(`^\d+(\.\d+)*$`)
 
 // applyAgentTools validates doctor.agentTools at load and, when the file sets
 // it, makes it the whole list: a file list replaces the default rather than

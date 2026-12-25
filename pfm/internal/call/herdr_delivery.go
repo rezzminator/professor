@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -168,7 +169,7 @@ func (engine *Engine) callHerdr(
 	base.Message = fmt.Sprintf("called LIVE into %q — Herdr agent_prompted", target.Pane)
 	if !started {
 		if proofErr := engine.confirmHerdrTurn(ctx, target, prompted, boundary, lock); proofErr != nil {
-			base.Status = statusDeliveredUnproven
+			base.Status = StatusDeliveredUnproven
 			base.Message += fmt.Sprintf(" — acknowledged input but proved no started turn: %v", proofErr)
 		} else {
 			turn.SawWorking = true
@@ -186,6 +187,10 @@ func (engine *Engine) callHerdr(
 	}
 	return base, nil
 }
+
+// turnLook is the longest wait between two looks of confirmHerdrTurn: a started
+// turn shows as soon as its hook ran.
+const turnLook = 50 * time.Millisecond
 
 // confirmHerdrTurn observes the acknowledged agent without submitting again.
 // Hook publication can lag agent.prompt's snapshot; idle sequence changes alone
@@ -236,13 +241,17 @@ func (engine *Engine) confirmHerdrTurn(
 		if err := lock.beat(); err != nil {
 			return fmt.Errorf("hold Herdr turn proof lock for %s: %w", target.Pane, err)
 		}
-		if err := engine.options.Clock.Sleep(
-			ctx,
-			min(engine.options.Poll, deadline.Sub(engine.options.Clock.Now())),
-		); err != nil {
+		pause := min(engine.options.Poll, turnLook, deadline.Sub(engine.options.Clock.Now()))
+		if err := engine.options.Clock.Sleep(ctx, pause); err != nil {
 			return fmt.Errorf("no started turn within %s: %w", engine.options.ProofSettle, err)
 		}
 	}
+}
+
+// holdsProbe reports whether held, an OpenCode box's text, still carries a
+// piece of the sent message.
+func holdsProbe(held string, probes []string) bool {
+	return slices.ContainsFunc(probes, func(probe string) bool { return strings.Contains(held, probe) })
 }
 
 func (engine *Engine) callHerdrRaw(
@@ -345,6 +354,15 @@ func (engine *Engine) callHerdrRaw(
 	base.SocketPath, base.Pane = target.SocketPath, target.Pane
 	prefix := headRunes(normalizeSpace(prepared.Message), 24)
 	probes := openCodeProbes(prepared.Message, request.Message)
+	read := func(ctx context.Context) (string, error) { return herdrRawCapture(ctx, target, "") }
+	taken := func(screen string) bool {
+		if id == pfmengine.OpenCode {
+			held := normalizeSpace(composerLastLine(screen))
+			return !HasPastePlaceholder(held) && !holdsProbe(held, probes) &&
+				openCodeLanded(before, screen, probes, !busy) && (!busy || openCodeQueued(screen, probes))
+		}
+		return TurnTaken(id, before, screen, prepared.Message, busy, request.FileBacked)
+	}
 	for attempt := 1; attempt <= engine.options.EnterTries; attempt++ {
 		if err := ctx.Err(); err != nil {
 			base.Status, base.Code, base.Message = statusTypedUnconfirmed, CodeUndelivered, fmt.Sprintf(
@@ -364,8 +382,7 @@ func (engine *Engine) callHerdrRaw(
 			)
 			return base, nil
 		}
-		engine.sleepContext(ctx, engine.options.EnterSettle)
-		after, err := herdrRawCapture(ctx, target, "")
+		after, _, err := engine.settleTurn(ctx, engine.options.EnterSettle, read, taken)
 		if err != nil {
 			base.Status, base.Code, base.Message = statusTypedUnconfirmed, CodeUndelivered, fmt.Sprintf(
 				"Herdr raw confirmation failed: %v",
@@ -378,9 +395,7 @@ func (engine *Engine) callHerdrRaw(
 			continue
 		}
 		if id == pfmengine.OpenCode {
-			if held := normalizeSpace(input); slices.ContainsFunc(probes, func(probe string) bool {
-				return strings.Contains(held, probe)
-			}) {
+			if holdsProbe(normalizeSpace(input), probes) {
 				continue
 			}
 			landed := false

@@ -3,9 +3,6 @@ package statusline
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -47,7 +44,6 @@ type agentTree struct {
 	session    string
 	prices     *pricing.Prices
 	scans      transcriptScans
-	ids        []string
 	live       map[string]bool
 }
 
@@ -73,20 +69,15 @@ func scanAgentTree(sessionTranscript string, prices *pricing.Prices, scans trans
 		return tree
 	}
 	tree.dir = transcript.SubagentsDir(sessionTranscript)
-	entries, err := os.ReadDir(tree.dir)
+	ids, err := listAgents(tree.dir)
 	if err != nil {
-		tree.err = fmt.Errorf("list %s: %w", tree.dir, err)
+		tree.err = err
 		tree.warnings = append(tree.warnings, tree.err.Error())
 		return tree
 	}
-	for _, entry := range entries {
-		name := entry.Name()
-		id, isMeta := transcript.SubagentMetaID(name)
-		if entry.IsDir() || !isMeta {
-			continue
-		}
-		tree.ids = append(tree.ids, id)
-		meta, err := transcript.ReadSubagentMeta(filepath.Join(tree.dir, name))
+	for _, id := range ids {
+		meta, err := transcript.ReadSubagentMeta(
+			transcript.SubagentMetaPath(transcript.SubagentTranscript(tree.dir, id)))
 		if err != nil {
 			tree.unreadMeta = append(tree.unreadMeta, id)
 			tree.warnings = append(tree.warnings, err.Error())

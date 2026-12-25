@@ -11,6 +11,7 @@
 //   - refusal.go words each refusal of a chat function once, as both its CLI and its MCP door answer it.
 //   - body.go prepares the exact text a pane or a dormant transcript receives, a long body spilled to a file.
 //   - guards.go holds the message guards: harness and /compact commands, the composer and the exit dialog.
+//   - turn_proof.go tells from the pane that a submitted message became a turn, and waits for it to show.
 //   - composer_wait.go waits for a booting chat's composer before anything is typed, and cuts a capture to its composer.
 //   - composer_box.go reads Claude's input box: ComposerBoxed tells it from a shell line, a named chat's labelled top
 //     rule included, and ComposerBoxText and ComposerBoxEmpty read the draft rows it bounds.
@@ -24,6 +25,7 @@
 //   - lock.go is the per-pane call lock, named as chat.sh names it.
 //   - tmux.go invokes tmux against an explicit socket path.
 //   - herdr.go, herdr_delivery.go and herdr_proof.go deliver into a Herdr pane and prove its turn and supervisor.
+//   - target_look.go proves every Herdr target of one listing from one look.
 //   - herdr_keys.go, herdr_opencode.go and herdr_startup.go hold Herdr's named keys, OpenCode's composer there
 //     and the wait for a reserved pane's address.
 //   - herdr_input.go reads a Herdr pane, checks its composer is empty and sends one text into it.

@@ -45,7 +45,7 @@ func ResolveExtraSettings(machine pfmconfig.Config, account int) []Resolved {
 		claude = machine.EffectiveClaude(account).Settings
 	}
 	named := map[string]bool{}
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		for _, target := range strings.Split(knob.Target, "|") {
 			named[target] = true
 		}

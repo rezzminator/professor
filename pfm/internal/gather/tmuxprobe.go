@@ -158,7 +158,7 @@ func (tmux TmuxProbe) ListPanes(ctx context.Context, socket string) ([]ProbePane
 	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
 		return nil, fmt.Errorf("%w: %s", ErrServerGone, socket)
 	}
-	probeCtx, cancel := ProbeContext(ctx)
+	probeCtx, cancel := ProbeContext(ctx, tmux.socketPath(socket))
 	defer cancel()
 	command := tmux.probeCommand(probeCtx, socket, "list-panes", "-a", "-F", paneFormat)
 	output, err := command.Output()
@@ -400,6 +400,9 @@ func (tmux TmuxProbe) ShowGlobalOption(
 	ctx context.Context,
 	socket, name string,
 ) (string, error) {
+	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
+		return "", fmt.Errorf("read tmux option %s %s: %w", socket, name, ErrServerGone)
+	}
 	command := tmux.probeCommand(ctx, socket, "show", "-gv", name)
 	output, err := command.Output()
 	if err != nil && command.TimedOut() {

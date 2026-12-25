@@ -68,7 +68,7 @@ var bridgeTmuxWaitDelay = time.Second // past it, Wait closes a killed client's 
 // bridgeTmux runs one tmux read within gather.ProbeTimeout, bound by gather.ProbeContext as gather.TmuxRead
 // is: a stopped or wedged pfm server is this proof's named failure, never a painter stalled on it.
 func bridgeTmux(ctx context.Context, socketPath string, args ...string) (string, error) {
-	readCtx, cancel := gather.ProbeContext(ctx)
+	readCtx, cancel := gather.ProbeContext(ctx, socketPath)
 	defer cancel()
 	var stderr strings.Builder
 	command := pfmtmux.Exec(readCtx, "", socketPath, args...)

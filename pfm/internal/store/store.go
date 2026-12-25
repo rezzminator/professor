@@ -6,7 +6,9 @@
 // clearname.go: ReserveClearName and SeedClearTranscript, a /clear successor's name across both databases.
 // codexstate.go: CodexThread, a conversation read from the Codex CLI's own SQLite state store.
 // codexstate_read.go: one read of a state store, kept until the store changes.
+// codexstate_saved.go: that read saved beside the cache, for the next process.
 // continuation.go: CarryContinuedSchedules and ContinuationTail, schedules that follow a continued chat.
+// ensured.go: ensureSchema, the additive columns and triggers an open ensures without a migration, once per cache.
 // epic.go: EpicInjected and RecordEpicInjection, one epic injection per chat session.
 // held.go: Held and NewHeld, one Store kept open across a long-lived reader's calls, reopened when a file is replaced or migrated.
 // health.go: RowCounts, QuickCheck and the orphaned-kill sweep doctor reads.
@@ -22,6 +24,7 @@
 // queries.go: transcript, rollout, Codex-name and meta queries.
 // readonly.go: OpenWithoutMigrating, both databases read-only for doctor; ChatCwds and ReadChatCwds, every indexed chat's working directory.
 // rowcache.go: Transcripts and Rollouts, the index tables a Store rereads only where written since its last read.
+// rowsnapshot.go: the index tables' rows saved beside the cache, where a new process's rowcache.go starts.
 // space.go: ChatSpaces, each indexed chat's recorded space under every id its rows carry.
 // summary.go: ChatSummary and PutChatSummary, the paid summary of a transcript frontier.
 // tx.go: ImmediateTx, a BEGIN IMMEDIATE transaction.
@@ -72,11 +75,6 @@ var schemaV8 string
 
 //go:embed migration_v9.sql
 var schemaV9 string
-
-// rowSeqSchema is ensured on every open, never migrated (row_seq.sql).
-//
-//go:embed row_seq.sql
-var rowSeqSchema string
 
 var migrations = [...]string{
 	schemaV1,
@@ -178,6 +176,16 @@ func (s *Store) migrate(ctx context.Context, existed bool) (returnErr error) {
 		}
 	}
 
+	if version == SchemaVersion {
+		ensured, _, err := s.Meta(ctx, ensuredSchemaMeta)
+		if err != nil {
+			return err
+		}
+		if ensured == ensuredSchema {
+			return nil // nothing to write: an open waits for no other writer
+		}
+	}
+
 	if err := s.WithImmediateTx(ctx, func(tx *ImmediateTx) error {
 		for next := version + 1; next <= 8; next++ {
 			if _, err := tx.ExecContext(ctx, migrations[next-1]); err != nil {
@@ -195,22 +203,7 @@ func (s *Store) migrate(ctx context.Context, existed bool) (returnErr error) {
 				return fmt.Errorf("migrate Codex lineage kills: %w", err)
 			}
 		}
-		// assistant_count is ensured here rather than given its own migration:
-		// an older binary's explicit column list ignores the additive column.
-		// The later v9 bump retires the cache's hidden table, not this column.
-		if err := ensureColumn(
-			ctx, tx, "oc_sessions", "assistant_count", "INTEGER NOT NULL DEFAULT 0",
-		); err != nil {
-			return err
-		}
-		// continued_in is ensured the same way and for the same reason: an
-		// older binary's explicit transcript column list never names it, and
-		// its upsert leaves it alone. The claude parser version bump that ships
-		// with it is what fills the rows indexed before it existed.
-		if err := ensureColumn(ctx, tx, "transcripts", "continued_in", "TEXT NOT NULL DEFAULT ''"); err != nil {
-			return err
-		}
-		return ensureRowSeq(ctx, tx)
+		return ensureSchema(ctx, tx)
 	}); err != nil {
 		return err
 	}
@@ -238,59 +231,6 @@ func (s *Store) applyMigration(ctx context.Context, next int) error {
 		}
 		return nil
 	})
-}
-
-// ensureRowSeq ensures the index tables' write count (row_seq.sql) the same
-// way as the columns above, so the schema stays at 9 and an older binary keeps
-// opening the cache.
-func ensureRowSeq(ctx context.Context, tx *ImmediateTx) error {
-	for _, table := range []string{"transcripts", "rollouts"} {
-		if err := ensureColumn(ctx, tx, table, "seq", "INTEGER NOT NULL DEFAULT 0"); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, rowSeqSchema); err != nil {
-		return fmt.Errorf("ensure the index write count: %w", err)
-	}
-	return nil
-}
-
-// ensureColumn adds one additive column when the table lacks it. table,
-// column and definition are compile-time constants, never user input.
-func ensureColumn(ctx context.Context, tx *ImmediateTx, table, column, definition string) error {
-	rows, err := tx.QueryContext(ctx, "PRAGMA table_info("+table+")")
-	if err != nil {
-		return fmt.Errorf("inspect %s columns: %w", table, err)
-	}
-	present := false
-	for rows.Next() {
-		var cid int
-		var name, colType string
-		var notNull, pk int
-		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
-			return errors.Join(fmt.Errorf("scan %s column: %w", table, err), rows.Close())
-		}
-		if name == column {
-			present = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return errors.Join(fmt.Errorf("iterate %s columns: %w", table, err), rows.Close())
-	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("close %s columns: %w", table, err)
-	}
-	if present {
-		return nil
-	}
-	if _, err := tx.ExecContext(
-		ctx,
-		"ALTER TABLE "+table+" ADD COLUMN "+column+" "+definition,
-	); err != nil {
-		return fmt.Errorf("ensure %s.%s: %w", table, column, err)
-	}
-	return nil
 }
 
 // adoptedKillsMeta marks the one-time move of kills out of this binary's

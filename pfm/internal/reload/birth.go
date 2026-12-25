@@ -15,28 +15,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// procTree adapts the gathered process table to the tree walker. It holds ONE
-// reader rather than building a fresh one per call: on macOS the reader carries
-// a snapshot cache, and a per-call instance would resample the world each hop.
-type procTree struct{ procfs gather.ProcFS }
-
-// NewProcessTable is the live process table under procRoot, shaped for Run.
-func NewProcessTable(procRoot string) Process {
-	return procTree{procfs: gather.NewProcFS(procRoot)}
-}
-
-func (proc procTree) PIDs() ([]int, error) { return proc.procfs.PIDs() }
-func (proc procTree) Cmdline(pid int) ([]string, error) {
-	return proc.procfs.Cmdline(pid)
-}
-
-func (proc procTree) Environ(pid int) (map[string]string, error) {
-	return proc.procfs.Environ(pid)
-}
-
-func (proc procTree) Stat(pid int) (gather.ProcStat, error) {
-	return proc.procfs.Stat(pid)
-}
+// NewProcessTable is the live process table under procRoot, one reader for the
+// whole run: on macOS it carries a snapshot cache.
+func NewProcessTable(procRoot string) Process { return gather.NewProcFS(procRoot) }
 
 // EngineOf names the engine a seat socket belongs to, "" when none claims it.
 func EngineOf(socketPath string) pfmengine.ID {
@@ -88,7 +69,6 @@ func BirthAccount(
 		}
 	}
 	proc := gather.NewProcFS(resolved.ProcRoot)
-	tree := procTree{procfs: proc}
 	matcher, err := gather.MatcherFor(engine)
 	if err != nil {
 		return 0, false, err
@@ -116,7 +96,7 @@ func BirthAccount(
 		if !matcher.IsCommand(argv, binary) {
 			continue
 		}
-		inPane, err := processInPane(tree, pid, pane.PID)
+		inPane, err := processInPane(proc, pid, pane.PID)
 		if err != nil {
 			fmt.Fprintf(stderr, "pfm chat reload: inspect process %d ancestry: %v\n", pid, err)
 			continue

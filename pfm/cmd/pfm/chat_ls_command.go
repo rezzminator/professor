@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -150,6 +151,9 @@ func listLocalChats(
 ) (
 	[]link.Chat, pfmchat.ListResult, error,
 ) {
+	// The process answers this one listing and ends: collecting its garbage a
+	// third as often spends a little memory it is about to give back.
+	defer debug.SetGCPercent(debug.SetGCPercent(300))
 	listed, statuses, inspectErrs, err := pfmchat.ListInspected(context.Background(), runtime, request, now, stderr)
 	if err != nil {
 		return nil, listed, err

@@ -3,7 +3,7 @@ package index
 import (
 	"context"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -66,15 +66,24 @@ func prioritizeClaudeFiles(
 		}
 		return selected
 	}
-	sort.SliceStable(files, func(left, right int) bool {
-		leftPriority := isPriority(files[left])
-		rightPriority := isPriority(files[right])
-		if leftPriority != rightPriority {
-			return leftPriority
+	slices.SortStableFunc(files, func(left, right diskFile) int { return strings.Compare(left.Path, right.Path) })
+	priority, rest := make([]diskFile, 0, len(files)), make([]diskFile, 0, len(files))
+	for _, file := range files {
+		if isPriority(file) {
+			priority = append(priority, file)
+		} else {
+			rest = append(rest, file)
 		}
-		return files[left].Path < files[right].Path
-	})
-	return files
+	}
+	return append(priority, rest...)
+}
+
+// indexedRow returns path's row, an empty one when the index has none.
+func indexedRow[T any](byPath map[string]*T, path string) (row *T, found bool) {
+	if row, found = byPath[path]; found {
+		return row, true
+	}
+	return new(T), false
 }
 
 func shouldSkip(file diskFile, found bool, oldSize, oldMTimeNS int64, full bool) bool {

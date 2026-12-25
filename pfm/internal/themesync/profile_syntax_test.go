@@ -43,7 +43,7 @@ func TestSyntaxFamiliesClaimEachRootOnceAndEveryFamilyIsUsed(t *testing.T) {
 	t.Parallel() // read-only over the shipped themes; no process state
 	owners := map[string]string{}
 	var names []string
-	for _, family := range syntaxFamilies {
+	for _, family := range syntaxFamilies() {
 		names = append(names, family.name)
 		if family.name == syntaxOtherFamily {
 			t.Errorf("%s is the fallback family, not a table row", syntaxOtherFamily)

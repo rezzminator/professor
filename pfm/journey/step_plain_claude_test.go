@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/journey/harness"
@@ -122,10 +123,12 @@ func plainExitDuringReload(c *harness.Ctx, s State) State {
 	return s
 }
 
-// reloadRun names pfm's reload run on socket, "" when none runs.
+// reloadRun names pfm's reload run on socket, "" when none runs. The run carries the socket as its
+// caller named it: a bare name after --sock, else its whole path.
 func reloadRun(c *harness.Ctx, socket string) string {
 	for _, p := range processes(c) {
-		if strings.Contains(p.Args, " internal reload-run ") && strings.Contains(p.Args, "/"+socket) {
+		if strings.Contains(p.Args, " internal reload-run ") && slices.ContainsFunc(strings.Fields(p.Args),
+			func(word string) bool { return filepath.Base(word) == socket }) {
 			return fmt.Sprintf("pid %d: %s", p.Pid, p.Args)
 		}
 	}

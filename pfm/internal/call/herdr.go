@@ -26,7 +26,7 @@ const (
 	herdrUnknown            = "unknown"
 	statusDelivered         = "delivered"
 	statusQueued            = "queued"
-	statusDeliveredUnproven = "delivered_unproven"
+	StatusDeliveredUnproven = "delivered_unproven"
 	statusTypedUnconfirmed  = "typed_unconfirmed"
 )
 

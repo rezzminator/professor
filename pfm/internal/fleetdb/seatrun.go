@@ -7,10 +7,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"syscall"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
@@ -46,7 +46,7 @@ func (run SeatRun) Environ(host []string) []string {
 	return paths.ApplyEnv(host, run.Unset, run.Env)
 }
 
-var seatIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+var seatIDPattern = lazyregexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 func (s *Store) seatRunPath(id string) (string, error) {
 	if !seatIDPattern.MatchString(id) {

@@ -340,7 +340,10 @@ func TestHerdrCallRaw(t *testing.T) {
 				if test.styled != "" {
 					wantCalls = 5
 				}
-				if test.drawnLate {
+				for test.id == pfmengine.OpenCode && len(calls) > wantCalls && calls[len(calls)-2].Method == "pane.read" {
+					calls = calls[:len(calls)-1] // the settle's reads that prove no turn yet
+				}
+				if test.drawnLate && len(calls) > wantCalls {
 					calls = calls[:len(calls)-1] // the read that found the message
 				}
 				if test.id == pfmengine.Claude {
@@ -642,20 +645,21 @@ func TestHerdrNativeDeliveryWaitsForTurnEvidence(t *testing.T) {
 		{"delayed-working", statusDelivered, "turn confirmed"},
 		{"delayed-completion", statusDelivered, "turn confirmed"},
 		{"slow-read", statusDelivered, "turn confirmed"},
-		{"unchanged", statusDeliveredUnproven, "no started turn within"},
-		{"idle-sequence-only", statusDeliveredUnproven, "no started turn within"},
-		{"stale-working", statusDeliveredUnproven, "no started turn within"},
-		{"stale-completion", statusDeliveredUnproven, "no started turn within"},
-		{"replaced-terminal", statusDeliveredUnproven, "identity changed"},
-		{"replaced-session", statusDeliveredUnproven, "identity changed"},
-		{"read-refused", statusDeliveredUnproven, "proof_read_failed"},
-		{"malformed", statusDeliveredUnproven, "unexpected result type"},
-		{"blocked", statusDeliveredUnproven, "blocked"},
-		{"unknown", statusDeliveredUnproven, "unknown"},
-		{"cancelled", statusDeliveredUnproven, "context canceled"},
+		{"unchanged", StatusDeliveredUnproven, "no started turn within"},
+		{"idle-sequence-only", StatusDeliveredUnproven, "no started turn within"},
+		{"stale-working", StatusDeliveredUnproven, "no started turn within"},
+		{"stale-completion", StatusDeliveredUnproven, "no started turn within"},
+		{"replaced-terminal", StatusDeliveredUnproven, "identity changed"},
+		{"replaced-session", StatusDeliveredUnproven, "identity changed"},
+		{"read-refused", StatusDeliveredUnproven, "proof_read_failed"},
+		{"malformed", StatusDeliveredUnproven, "unexpected result type"},
+		{"blocked", StatusDeliveredUnproven, "blocked"},
+		{"unknown", StatusDeliveredUnproven, "unknown"},
+		{"cancelled", StatusDeliveredUnproven, "context canceled"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			clk := newBirthPublishClock()
+			started := clk.Now()
 			prompted, reads := false, 0
 			socket := newNativeSocket(t, func(req nativeRequest) (any, string) {
 				if req.Method == "pane.read" {
@@ -745,6 +749,14 @@ func TestHerdrNativeDeliveryWaitsForTurnEvidence(t *testing.T) {
 					test.status,
 					test.detail,
 				)
+			}
+			// Three 25 ms looks hold the boxed composer; the proof then looks 50 ms
+			// after the prompt, and an absent turn costs the whole settle.
+			if waited, want := clk.Now().Sub(started).Truncate(time.Millisecond), map[string]time.Duration{
+				"delayed-working": 125 * time.Millisecond, "delayed-completion": 125 * time.Millisecond,
+				"unchanged": 1075 * time.Millisecond,
+			}[test.name]; want != 0 && waited != want {
+				t.Fatalf("waited %v, want %v", waited, want)
 			}
 			if test.status == statusDelivered {
 				spawned := engine.spawner.(*fakeSpawner).spawned()

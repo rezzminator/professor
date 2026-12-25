@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
@@ -18,6 +17,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -53,7 +53,7 @@ type HerdrResult struct {
 	Warnings []string
 }
 
-var nativeSeatID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var nativeSeatID = lazyregexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // PrepareHerdr is the one in-place Herdr birth: it reserves a durable seat in
 // the caller's own bare pane (the seat store refuses a pane another seat

@@ -18,7 +18,7 @@
 # and keeps each failed job's failed-step log and the run's journey artifacts in {checkout}/tmp/journey/ci/{run
 # id}/. Every pushed branch is deleted on any exit, an interrupt or a timeout first cancelling the run; a branch
 # that would not go is named with the command that deletes it.
-# A push is publication: a person runs this, or an agent on the owner's ask in that turn.
+# A push is publication: .claude/rules/journey-ci-publication.md says who runs this and when.
 # BROKEN STATE: `journey-ci: REFUSED {cause}` and exit 2 before anything is dispatched (no gh, gh not
 # authenticated, origin not on GitHub, a plugin's recorded repository unreadable, the leak gate not armed, with no terms or red on a plugin, a push refused); exit 1 when
 # a selected job did not succeed or the run outlived the bound; 130 on an interrupt.

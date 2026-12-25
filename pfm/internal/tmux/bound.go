@@ -24,13 +24,15 @@ func WithBoundClock(ctx context.Context, c clock.Clock) context.Context {
 	return context.WithValue(ctx, boundClockKey{}, c)
 }
 
-// boundedWithin is ctx bounded by timeout: on the clock ctx carries
+// boundedWithin is ctx bounded by timeout for a call to the server at socketPath: on the clock ctx carries
 // (WithBoundClock), else through context.WithTimeout itself — clock.WithTimeout's
 // real path — so a bound that never fires is no armed real wait in every
 // package whose tests reach a tmux call.
-func boundedWithin(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+func boundedWithin(
+	ctx context.Context, socketPath string, timeout time.Duration,
+) (context.Context, context.CancelFunc) {
 	if c, carried := ctx.Value(boundClockKey{}).(clock.Clock); carried && c != nil {
 		return clock.WithTimeout(ctx, c, timeout)
 	}
-	return context.WithTimeout(ctx, clock.Bound(timeout))
+	return context.WithTimeout(ctx, clock.BoundTo(socketPath, timeout))
 }

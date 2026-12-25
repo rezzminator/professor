@@ -275,6 +275,8 @@ restart: brought back 1 chat(s)
 			if code := plan.Execute(context.Background(), &out); code != 0 {
 				t.Fatalf("Execute = %d:\n%s", code, out.String())
 			}
+			// The chats before the launching one end side by side, in any order.
+			slices.Sort(fleet.ended[:len(fleet.ended)-1])
 			if !slices.Equal(fleet.ended, row.ended) {
 				t.Fatalf("ended = %v, want %v, the launching chat last", fleet.ended, row.ended)
 			}

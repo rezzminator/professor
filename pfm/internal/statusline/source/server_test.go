@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -88,7 +89,7 @@ func TestOneServerHoldsTheSocketAndAServiceWaitsForIt(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(server.Socket), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	lock, held, err := TakeLock("lock", server.Socket+".lock")
+	lock, held, err := filelock.Take("lock", server.Socket+".lock")
 	if err != nil || !held {
 		t.Fatalf("hold the lock: %t, %v", held, err)
 	}

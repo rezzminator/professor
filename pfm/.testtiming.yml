@@ -27,6 +27,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/ask: 2
       github.com/rezzminator/professor/pfm/internal/atomicfile: 2
       github.com/rezzminator/professor/pfm/internal/binwatch: 4
+      github.com/rezzminator/professor/pfm/internal/cachedline: 2
       github.com/rezzminator/professor/pfm/internal/cmdparse: 4
       github.com/rezzminator/professor/pfm/internal/chat: 18
       github.com/rezzminator/professor/pfm/internal/chatrouter: 2
@@ -51,6 +52,8 @@ suites:
       github.com/rezzminator/professor/pfm/internal/engine/opencode: 2
       github.com/rezzminator/professor/pfm/internal/enginesync: 2
       github.com/rezzminator/professor/pfm/internal/exitclose: 2
+      github.com/rezzminator/professor/pfm/internal/filelock: 4
+      github.com/rezzminator/professor/pfm/internal/filestamp: 4
       github.com/rezzminator/professor/pfm/internal/filestat: 2
       github.com/rezzminator/professor/pfm/internal/fleet: 6
       github.com/rezzminator/professor/pfm/internal/fleetdb: 4

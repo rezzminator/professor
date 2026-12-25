@@ -219,11 +219,12 @@ const herdrAgentUntracked = "transcript (Herdr agent untracked)"
 // evidence, proving the seat's pane first.
 func statusFromHerdr(
 	ctx context.Context,
+	look *nativeLook,
 	chat headless.Chat,
 	status headless.Status,
 	observations ...*nativeStatusObservation,
 ) (headless.Status, error) {
-	target, err := pfmcall.ProveHerdrTarget(ctx, windowTarget(chat, pfmcall.Target{
+	target, err := look.prove(ctx, windowTarget(chat, pfmcall.Target{
 		Backend:    chat.Backend,
 		SeatID:     chat.SeatID,
 		SocketPath: chat.Socket,

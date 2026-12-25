@@ -53,29 +53,7 @@ func InspectSeat(
 	now time.Time,
 	capture PaneCapture,
 ) (headless.Status, error) {
-	return inspectTarget(ctx, runtime, target, now, capture, transcript.StateReader())
-}
-
-// ListInspected is List followed by every listed row's inspection
-// (InspectSeat).
-// The statuses and errors run parallel to the result's Rows.
-func ListInspected(
-	ctx context.Context,
-	runtime *pfmconfig.Runtime,
-	request ListRequest,
-	now time.Time,
-	warn io.Writer,
-) (ListResult, []headless.Status, []error, error) {
-	listed, err := List(ctx, runtime, request, warn)
-	if err != nil {
-		return ListResult{}, nil, nil, err
-	}
-	statuses, errs := make([]headless.Status, len(listed.Rows)), make([]error, len(listed.Rows))
-	for index := range listed.Rows {
-		statuses[index], errs[index] = inspectTarget(
-			ctx, runtime, FromRow(listed.Rows[index]), now, nil, transcript.StateReader())
-	}
-	return listed, statuses, errs, nil
+	return inspectTarget(ctx, runtime, nil, target, now, capture, transcript.StateReader())
 }
 
 // deadStatus is status for a chat found ended: dead, idle for no time, no error.
@@ -87,6 +65,7 @@ func deadStatus(status headless.Status) headless.Status {
 func inspectTarget(
 	ctx context.Context,
 	runtime *pfmconfig.Runtime,
+	look *nativeLook,
 	target headless.Chat,
 	now time.Time,
 	capture PaneCapture,
@@ -103,7 +82,7 @@ func inspectTarget(
 	}
 	switch {
 	case target.Backend == spawn.BackendHerdr && target.Live:
-		status, err = statusFromHerdr(ctx, target, status, observations...)
+		status, err = statusFromHerdr(ctx, look, target, status, observations...)
 	case pane:
 		status, err = statusFromPane(ctx, target, status, capture, runtime)
 	case awaitsPane(target, status):
@@ -124,7 +103,7 @@ func inspectTarget(
 		if runtimeErr != nil {
 			return headless.Status{}, runtimeErr
 		}
-		seat, found, seatErr := nativeSeat(ctx, effective, target.ID, target.SeatID)
+		seat, found, seatErr := look.seat(ctx, effective, target.ID, target.SeatID)
 		switch {
 		case seatErr != nil:
 			// The note is an optional suffix: an unread one says so, never fails the status.

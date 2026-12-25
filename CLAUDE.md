@@ -6,7 +6,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 # Vocabulary
 
-- machine-global tier: the files symlinked into `~/.claude/{agents,commands,rules,scripts,skills}` by `pfm install`, except `templates/global/codex/config.toml` (Codex defaults merged into each Codex home, existing keys winning), `templates/global/engine-sync.json` (engine-sync's policy, rendered with this host's targets into `~/.claude/engine-sync.json`), `templates/global/pcm/` (the global `pcm` agent's references, read via its link), `templates/global/plugin-ci/` (the workflows each plugin copies) and `templates/global/retired.json` (the retired lists every retirement step and the `RETIRED-NAME` scan read from the clone); a `from:` declaration renders into `templates/generated/agents/`, the fence gate holding it equal to a fresh render · `templates/global/`, `templates/generated/README.md`
+- machine-global tier: files symlinked into `~/.claude/{agents,commands,rules,scripts,skills}` by `pfm install`, except `templates/global/codex/config.toml` (Codex defaults merged into each Codex home, existing keys winning), `templates/global/engine-sync.json` (policy, rendered with this host's targets into `~/.claude/engine-sync.json`), `templates/global/pcm/` (the global `pcm`'s references, read via its link), `templates/global/plugin-ci/` (workflows each plugin copies) and `templates/global/retired.json` (the lists every retirement step and the `RETIRED-NAME` scan read from the clone); a `from:` declaration renders into `templates/generated/agents/`, the fence gate holding it equal to a fresh render · `templates/global/`, `templates/generated/README.md`
 - project tier: templates `pfm init` scaffolds into an adopter once and pins in `{adopter}/.professor/baseline.json`; the adopter's local file is the truth, and pfm never rewrites it after init · `templates/project/`
 - project-tier update: the adopter's session ports what `pfm doctor --project-updates` reports, keeping its own edits, closing every row with a `pfm update` verb until the report ends `clean` · `pfm/internal/professor/`, `pfm/internal/update/`, rows and verbs `templates/global/commands/pfm.md`
 - host update: this host's pfm build, `pfm install` and plugin repoint, never the project-tier update · `.claude/commands/pfm/update.md`
@@ -31,7 +31,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - engine mirrors: `AGENTS.md`, `.codex/**`, `.opencode/**`, untracked, so a fresh clone generates before it checks · generated from `CLAUDE.md` and `.claude/` by engine-sync
 - Codex keeper: the one hand-written, tracked file under `.codex/` · `.codex/config.toml`
 - marketplace: the plugin listing · `.claude-plugin/marketplace.json`
-- plugins: each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, which ships in Professor's own release, all but gpt-gateway listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
+- plugins: each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, shipped in Professor's own release, all but gpt-gateway listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
 - professor plugin: Professor's own plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents` · `plugins/professor/plugins/professor/`
 - CI: GitHub Actions; `ci.yml`, the one check; `publish.yml` publishes the release merge; `make release-check` runs the release checks locally · `.github/workflows/`, `.claude/rules/ci-workflows.md`, `Makefile`
 
@@ -54,7 +54,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 ## Codex
 
 - Reads `AGENTS.md`, whose § Codex adapter comes from `.claude/engine-sync.json` (`codex.rootAdapter`), and `.codex/`.
-- A role is a `.toml` twin `pfm install` (through `engine-sync global`, or `engine-sync codex agents`) writes as a marker-owned regular file (Codex refuses a symlink) into each Codex home's agent directory, so a role changes at install.
+- A role is a `.toml` twin `pfm install` (through `engine-sync global`, or `engine-sync codex agents`) writes as a marker-owned regular file (Codex refuses a symlink) into each Codex home's agent directory; a role changes at install.
 
 ## OpenCode
 
@@ -63,20 +63,20 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 ## Local
 
 - On the host, `.claude/scripts/dev.sh {status|install|build|typecheck} {templates|pfm}` and pfm's untagged `go test`, its unit tier inside the unit net, run in place; `{verify|test|cover|all|gate}` re-run as `dev.sh iso …`; a tagged binary re-runs in the fence, or refuses without one · `pfm/internal/testjail/`
-- Scratch lives in the session scratchpad when one is given, else `/tmp/{project}/{purpose}/`: `{project}` is this repo's directory name minus any leading dot (`.professor` → `professor`), derived, never hardcoded.
-- One scratch subdirectory per purpose, owned by its protocol (`/tmp/{project}/{test|fence|journey}/`); a run never dirties the checkout outside its ignored `tmp` folder, `test.sh`'s formatting excepted: the journey's profiles in `{checkout}/tmp/journey/`, a clone-installed pfm's logs in `{clone}/tmp/logs/pfm/`; a scratch path named to a human or a model is absolute.
+- Scratch lives in the session scratchpad when one is given, else `/tmp/{project}/{purpose}/`: `{project}` is this repo's directory name minus any leading dot (`.professor` → `professor`), never hardcoded.
+- One scratch subdirectory per purpose, owned by its protocol (`/tmp/{project}/{test|fence|journey}/`); a run never dirties the checkout outside its ignored `tmp` folder, `test.sh`'s formatting excepted: the journey's profiles in `{checkout}/tmp/journey/`, a clone-installed pfm's logs in `{clone}/tmp/logs/pfm/`; a scratch path named to anyone is absolute.
 
 ## Fence
 
-- `.claude/scripts/dev.sh iso {install|build|typecheck|verify|test|cover|all|status|e2e|shell} [project]`, `iso gate` or `iso {run|sim} {command…}` runs in the fence against the checkout it is invoked from (the main checkout or a `.worktrees/{flight}/` worktree), mounted read-only; it needs a reachable docker daemon.
+- `.claude/scripts/dev.sh iso {install|build|typecheck|verify|test|cover|all|status|e2e|shell} [project]`, `iso gate` or `iso {run|sim} {command…}` runs in the fence against the invoking checkout (the main one or `.worktrees/{flight}/`), mounted read-only; needs a reachable docker daemon.
 - After each edit: `.claude/scripts/test.sh`, no argument: formats, tests, checks and proves all the branch changed; exit 3 = still running, type it again. Narrower: `.claude/scripts/test.sh <path>[::<selector>]…`; full gate, what done requires: `.claude/scripts/test.sh --full`.
-- `bash infra/fence/journey/run.sh --ci-linux|--ci-mac` runs that OS's journey and installer e2e jobs on CI from a temporary snapshot branch on origin; a push, so only on the owner's ask in that turn.
+- `bash infra/fence/journey/run.sh --ci-linux|--ci-mac` runs that OS's journey and installer e2e jobs on CI from a temporary branch on origin, a push (§ Publication).
 
 ## CI
 
-- `.github/workflows/ci.yml` runs on a pull request into `main`: `gate ({unit|e2e|race|mirrors|rest})`, the fence gate's step list sliced by `PFM_GATE_ONLY`/`PFM_GATE_SKIP` and run natively; `macos ({unit|e2e})`; `journey ({linux|macos})`, pfm's end-to-end suite; `fresh-install ({ubuntu-latest|macos-15})`; `build`; `scan` (the HOL scan, `scripts/check-plugin-workflows.py`, `make plugin-check`, which also runs `scripts/check-plugin-prompts.py`); `release` (`make release`).
+- `.github/workflows/ci.yml` runs on a pull request into `main`: `gate ({unit|e2e|race|mirrors|rest})`, the fence gate's steps sliced by `PFM_GATE_ONLY`/`PFM_GATE_SKIP`, run natively; `macos ({unit|e2e})`; `journey ({linux|macos})`, pfm's end-to-end suite; `fresh-install ({ubuntu-latest|macos-15})`; `build`; `scan` (the HOL scan, `scripts/check-plugin-workflows.py`, `make plugin-check` with its `scripts/check-plugin-prompts.py`); `release` (`make release`).
 - Its `ci` job fails unless every other job succeeded and is `main`'s only required status check.
-- `ci.yml` also runs on `workflow_dispatch` from any branch: `gh workflow run ci.yml --ref {branch} -f exclude='{jobs}'` skips the named jobs (macOS alone: `gate journey fresh-install build scan release`), and `-f only='{job or entry},…'` runs just the jobs and matrix entries it names (`journey (linux),gate (e2e)`); no workflow runs on a push.
+- `ci.yml` also runs on `workflow_dispatch` from any branch: `gh workflow run ci.yml --ref {branch} -f exclude='{jobs}'` skips the named jobs (macOS alone: `gate journey fresh-install build scan release`), and `-f only='{job or entry},…'` runs just the named jobs and matrix entries (`journey (linux),gate (e2e)`); no workflow runs on a push.
 - `.github/workflows/publish.yml` runs only when a pull request into `main` closes: on a merge, `publish` tags `v{VERSION}` on the merge commit and creates the GitHub release, which `verify` checks.
 
 ## Host
@@ -91,7 +91,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 ## Publication (this repo's sacred ground)
 
-- **No push, tag or release without an explicit request in the current turn.** A finished task, a green build, a "finish it" or a completed release document is NEVER permission; the authorized Git writer publishes only on the user's plain ask in that turn.
+- **No push, tag or release without an explicit request in the current turn.** A finished task, a green build, a "finish it" or a completed release document is NEVER permission; only the authorized Git writer publishes. One exception: `--ci-mac` (`.claude/rules/journey-ci-publication.md`).
 - **`main` is release-only:** all work lands on `develop`; `main` moves only when `/pfm:release` merges the release PR from `release/v{X.Y.Z}` into `main` (gitter Phase RELEASE) — GitHub's ruleset refuses every other route; the merge tags the release, and no tag is pushed by hand · guard `.githooks/pre-push`
 - **Nothing identifying ships:** no source-project brand, user PII, client domain content or machine-absolute path (`/home/…`, `/Users/…`) in any tracked file; write it clean the first time · guard `scripts/leak-check.sh`, run by `.githooks/pre-push`
 - **A private overlay file is NEVER `git add`ed to this repo;** delete one with `.private/sync.sh rm {path}`: a missing file is restored · guard `.githooks/pre-push`
@@ -103,7 +103,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 Tiers and effort live in the fleet prompt's § Model Selection; the cast and each agent's pinned model in `.claude/agents/` frontmatter.
 
-- A dispatch carries all five, unless the agent's description or rule says what to pass it, which it then gets instead: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the anchors — exact files, symbols or commands, never "find the relevant code"; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
+- A dispatch carries all four, unless the agent's description or rule names what to pass instead: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
 - All sibling agents of a round go in one message; agents dispatched and reports received must match; a missing report is a named coverage hole.
 - An invariant enforced across layers (Go + shell + prompt) is mapped closed-world before the build dispatch; the brief carries every enumerated door, per the flights coding rule.
 - Agent reports are evidence: verify a claim yourself before relaying it.
@@ -111,13 +111,13 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 ## Prompt & template code
 
 - Only `pcm` writes `templates/**`; `templates/themes/` goes to `themer`.
-- A template is the live source file, verbatim — same structure, mechanics, character and logic; only project-specific values swap for placeholder tokens; the prose is never abstracted or genericized.
+- A template is the live source file, verbatim — same structure, mechanics, character and logic; only project-specific values swap for placeholders; prose is never abstracted or genericized.
 - One canonical token per concept — never a synonym for a registered placeholder.
-- No dangling pointers: grep before you cite; a pointer to a file, agent or command the install does not produce is deleted, or its target ships.
+- No dangling pointers: grep before you cite; a pointer to a file, agent or command the install lacks is deleted, or its target ships.
 - The judge is never the thing being judged: read the artifact from disk, never a verdict asserted in a brief; an empty enumeration is clean only once the enumerator provably ran, and the parent reports which.
 - Surgical changes: every changed line traces to the task; fix broken things you hit; remove dead code, references and deps end to end, including `README.md`, `docs/SETUP.md` and `templates/refresh-map.json`.
 - No duplication: grep for the existing rule or section and reference it; code and scripts follow the flights coding rule.
-- Twins move together: a `.claude/**` change any adopter could use lands in its `templates/{project|global}/**` twin in the same pass, the commit message carrying the adopter-facing change; a customization only this repo wants stays local; unsure → ask.
+- Twins move together: a `.claude/**` change any adopter could use lands in its `templates/{project|global}/**` twin in the same pass, the commit message carrying the adopter-facing change; one only this repo wants stays local; unsure → ask.
 - Right-size and finish: the simplest thing that works, no speculative abstractions, no stubs or deferred TODOs; where correct and convenient diverge, take correct, even at re-architecting cost.
 
 ## Engine code (Go / TS / JS / Python)

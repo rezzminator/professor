@@ -71,6 +71,9 @@ type Unit struct {
 	// StaysStopped marks a unit that was not running when the plan was
 	// built: the restart neither stops nor starts it, and names it.
 	StaysStopped bool
+	// StopsAlone keeps the unit out of its family's side-by-side stops: it
+	// stops once every unit before it has.
+	StopsAlone bool
 }
 
 // staysStopped is the line that names a unit the restart leaves stopped, in
@@ -155,7 +158,8 @@ func (plan Plan) Print(w io.Writer) {
 	fmt.Fprintf(w, "last      %-14s %s\n", FamilyPFM, plan.Last)
 }
 
-// Execute runs the plan: every stop in order, then every start in reverse,
+// Execute runs the plan: every stop in order, one family's chats and processes
+// side by side (stopBatch), then every start in reverse,
 // one result line each, one line per unit that stays stopped, untouched, then
 // the chats it ended, brought back or lost, and the exit marker. It
 // returns 1 when any finding or step failed, 0 otherwise.
@@ -168,18 +172,23 @@ func (plan Plan) Execute(ctx context.Context, w io.Writer) int {
 		}
 	}
 	var ended, back, lost []ChatReport
-	for index := range plan.Units {
-		unit := &plan.Units[index]
-		if unit.StaysStopped {
-			continue
-		}
-		detail, err := unit.Stop(ctx)
-		if !plan.report(w, "stop ", unit, detail, err) {
-			failed++
-			continue
-		}
-		if unit.Chat != nil && !unit.restarts() {
-			ended = append(ended, *unit.Chat)
+	for first := 0; first < len(plan.Units); {
+		batch := plan.stopBatch(first)
+		first += len(batch)
+		stops := stopTogether(ctx, batch)
+		for index := range batch {
+			unit := &batch[index]
+			if unit.StaysStopped {
+				continue
+			}
+			stop := <-stops[index]
+			if !plan.report(w, "stop ", unit, stop.detail, stop.err) {
+				failed++
+				continue
+			}
+			if unit.Chat != nil && !unit.restarts() {
+				ended = append(ended, *unit.Chat)
+			}
 		}
 	}
 	for index := len(plan.Units) - 1; index >= 0; index-- {
@@ -216,6 +225,52 @@ func (plan Plan) Execute(ctx context.Context, w io.Writer) int {
 	}
 	fmt.Fprintf(w, "%s%d\n", ExitMarker, code)
 	return code
+}
+
+// stopsAtOnce bounds how many units of one batch stop at the same time.
+const stopsAtOnce = 8
+
+// stopBatch is the units from first that stop side by side: the chats, the
+// chat helpers or the pfm processes that follow one another, none of which
+// another of its family stands on. Every other family's order is a dependency
+// (Herdr's server, a service and its socket) and stops one unit at a time.
+func (plan Plan) stopBatch(first int) []Unit {
+	unit := &plan.Units[first]
+	end := first + 1
+	switch unit.Family {
+	case FamilyChats, FamilyHelpers, FamilyPFM:
+		for !unit.StopsAlone && end < len(plan.Units) &&
+			plan.Units[end].Family == unit.Family && !plan.Units[end].StopsAlone {
+			end++
+		}
+	}
+	return plan.Units[first:end]
+}
+
+// stopResult is what one unit's Stop returned.
+type stopResult struct {
+	detail string
+	err    error
+}
+
+// stopTogether starts every stop of batch, stopsAtOnce at a time, and answers
+// each unit's result on its own channel, so the caller reports them in plan order.
+func stopTogether(ctx context.Context, batch []Unit) []chan stopResult {
+	results := make([]chan stopResult, len(batch))
+	slots := make(chan struct{}, stopsAtOnce)
+	for index := range batch {
+		if batch[index].StaysStopped {
+			continue
+		}
+		results[index] = make(chan stopResult, 1)
+		go func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			detail, err := batch[index].Stop(ctx)
+			results[index] <- stopResult{detail, err}
+		}()
+	}
+	return results
 }
 
 // reportChats names every chat the restart ended (with why it does not come

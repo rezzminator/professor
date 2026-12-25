@@ -15,12 +15,12 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/statusline"
 	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
@@ -283,8 +283,7 @@ func TestStatuslineFrontStartsTheWorkerThenServesItsLine(t *testing.T) {
 		return nil
 	}
 	input := `{"session_id":"paced-front","model":{"display_name":"Opus 4"}}`
-	pane := resolve.WhoamiEnvironment{TMUX: "/tmp/tmux-1/cc-front,1,0", TMUXPane: "%3"}
-	key := statusline.PacedKey([]byte(input), "", filepath.Join(root, ".cc", "1"), pane)
+	key := cachedline.Key([]byte(input), paths.OSEnv{})
 	dir := filepath.Join(root, "tmp", "cc-sl-paced-"+strconv.Itoa(os.Getuid()))
 	runtime := statuslineTestRuntime(t)
 	front := func() string {
@@ -327,7 +326,7 @@ func TestStatuslineFrontStartsTheWorkerThenServesItsLine(t *testing.T) {
 	// The chat resumed on account 2: the account-1 worker still holds its lock,
 	// and the tick goes to a new worker rather than serving account 1's line.
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(root, ".cc", "2"))
-	moved := statusline.PacedKey([]byte(input), "", filepath.Join(root, ".cc", "2"), pane)
+	moved := cachedline.Key([]byte(input), paths.OSEnv{})
 	if third := front(); third != statusline.PacedPending || len(spawned) != 2 || spawned[1] != moved ||
 		moved == key {
 		t.Fatalf("tick after the account move stdout=%q spawned=%v key=%s; want the pending line and worker %s",
@@ -344,7 +343,7 @@ func TestStatuslinePacedWorkerRendersTheSourceAndMetersThePayload(t *testing.T) 
 	repo, dir := filepath.Join(root, "repo"), filepath.Join(root, "tmp", "cc-sl-paced-"+strconv.Itoa(os.Getuid()))
 	input := `{"session_id":"both-jobs","cwd":"` + repo +
 		`","rate_limits":{"five_hour":{"used_percentage":7,"resets_at":100}}}`
-	key := statusline.PacedKey([]byte(input), "", configDir, resolve.WhoamiEnvironment{})
+	key := cachedline.Key([]byte(input), &paths.MapEnv{Values: map[string]string{"CLAUDE_CONFIG_DIR": configDir}})
 	for path, body := range map[string]string{
 		filepath.Join(configDir, "settings.json"): `{"enabledPlugins":{"callmeter@market":true}}`,
 		filepath.Join(configDir, "plugins", "installed_plugins.json"): `{"version":2,"plugins":{"callmeter@market":[{"installPath":"` +

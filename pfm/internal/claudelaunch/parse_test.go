@@ -36,7 +36,7 @@ func TestParseRoundTripEveryKnob(t *testing.T) {
 	if !slices.Equal(parsed.Rest, request.Args) {
 		t.Errorf("rest=%q", parsed.Rest)
 	}
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		t.Run(knob.Name, func(t *testing.T) {
 			if knob.Wire == WireUnset {
 				if !slices.Contains(launch.Unset, knob.Target) {

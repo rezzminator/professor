@@ -79,6 +79,9 @@ type fakeTmux struct {
 	clientAttached bool
 	clientActivity time.Time
 	clientErr      error
+	// clock, when set, times every Enter in enterAt.
+	clock   clock.Clock
+	enterAt []time.Time
 }
 
 // fakeSpawner records the detached --then waiter instead of starting one.
@@ -188,6 +191,9 @@ func (fake *fakeTmux) SendKey(
 			fake.capture = "draft stashed\n❯ "
 		}
 	case "Enter":
+		if fake.clock != nil {
+			fake.enterAt = append(fake.enterAt, fake.clock.Now())
+		}
 		if fake.submitOnEnter && fake.literalBuffer != "" {
 			fake.enterCount++
 			if fake.submitOnEnterAfter > 0 && fake.enterCount < fake.submitOnEnterAfter {
@@ -808,10 +814,10 @@ func TestPasteRescuePersistsUnprovenDeliveryAndTellsTheCaller(t *testing.T) {
 	fake := &fakeTmux{
 		capture:       "conversation\n❯ ",
 		submitOnEnter: true,
-		// The post-submit proof capture shows a cleared composer that
-		// carries neither the message tail nor a paste placeholder — an
-		// unprovable delivery.
-		proofCapture: "conversation continues elsewhere\n❯ ",
+		// Every post-submit capture shows a cleared composer that carries
+		// neither the message tail nor a paste placeholder — an unprovable
+		// delivery.
+		submitCapture: "conversation continues elsewhere\n❯ ",
 	}
 	engine := newTestEngine(t, "cc-paste-rescue", fake)
 	body := strings.Repeat("unprovable paste body ", 60) // over ClaudeInlineMax (720)
@@ -845,7 +851,7 @@ func TestPasteRescueFailureIsReportedNotSwallowed(t *testing.T) {
 	fake := &fakeTmux{
 		capture:       "conversation\n❯ ",
 		submitOnEnter: true,
-		proofCapture:  "conversation continues elsewhere\n❯ ",
+		submitCapture: "conversation continues elsewhere\n❯ ",
 	}
 	engine := newTestEngine(t, "cc-paste-rescue-fail", fake)
 	blocked := filepath.Join(t.TempDir(), "rescue-root-is-a-file")
@@ -1105,27 +1111,6 @@ func TestDeliveryProofClassificationMatrix(t *testing.T) {
 				t.Fatalf("unproven receipt = %q", result.Message)
 			}
 		})
-	}
-}
-
-func TestBlindDeliveryProofStatesMissingComposerLine(t *testing.T) {
-	fake := &fakeTmux{
-		capture:       "conversation\n❯ ",
-		submitOnEnter: true,
-		submitCapture: "response started\n❯ ",
-		proofCapture:  "terminal redraw without a visible prompt",
-	}
-	engine := newTestEngine(t, "cc-proof-blind", fake)
-	result, err := engine.Call(context.Background(), Request{
-		Target:  "chat",
-		Message: "blind proof body",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Code != 0 || result.Status != "delivered_unproven" ||
-		result.Message != "delivered-unproven into \"%1\" — input cleared, but the pane capture below shows neither the message past the input bar nor the expected engine processing state (proof caveat: no composer line was visible in capture or scrollback; submission was confirmed, but the screen proof is blind)" {
-		t.Fatalf("blind proof receipt = %+v", result)
 	}
 }
 

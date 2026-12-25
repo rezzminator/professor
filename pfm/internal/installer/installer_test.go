@@ -367,7 +367,7 @@ func TestApplyIsSelfContainedIdempotentAndReversible(t *testing.T) {
 					t.Fatalf("managed %s mode=%v err=%v, want 0o755", name, info, err)
 				}
 				shim := readFixture(t, managedShim)
-				want := "#!/usr/bin/env bash\n" + `exec "$HOME/.local/bin/pfm" internal ` + command + ` "$@"` + "\n"
+				want := "#!/bin/sh\n" + `exec "$HOME/.local/bin/pfm" internal ` + command + ` "$@"` + "\n"
 				if shim != want {
 					t.Fatalf("managed %s=%q, want native exec shim %q", name, shim, want)
 				}

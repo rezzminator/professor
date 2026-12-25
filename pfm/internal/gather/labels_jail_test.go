@@ -4,7 +4,10 @@ package gather
 
 import (
 	"context"
+	"errors"
 	"os/exec"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,5 +90,68 @@ func TestClaudeWindowNameConvergesOnARealServer(t *testing.T) {
 	}
 	if len(snapshot.Renames) != 0 {
 		t.Fatalf("a converged window was renamed again: %#v", snapshot.Renames)
+	}
+	comparePaneScreens(t, jail)
+}
+
+// comparePaneScreens holds paneScreens to TmuxProbe's own answers on real
+// servers: a chat with a second pane, a server whose session is not the chat's,
+// and a server that died.
+func comparePaneScreens(t *testing.T, jail *tmuxJail) {
+	t.Helper()
+	const chat, squatter = "cc-1800000002-42-2", "cc-1800000003-42-3"
+	run := func(arguments ...string) {
+		t.Helper()
+		if output, err := jail.command(arguments...).CombinedOutput(); err != nil {
+			t.Fatalf("tmux %v: %v: %s", arguments, err, output)
+		}
+	}
+	for socket, session := range map[string]string{chat: chat, squatter: "someone-else"} {
+		run("-f", "/dev/null", "-L", socket, "new-session", "-d", "-s", session,
+			"printf 'pfm-screen %%9\\n🔖 "+socket+" │\\n\\n'; "+testwait.Hold)
+		jail.sockets = append(jail.sockets, socket)
+	}
+	run("-L", chat, "split-window", "-d", "-t", chat, "printf SECOND; "+testwait.Hold)
+	probe, ctx := TmuxProbe{TmuxTmpDir: jail.root}, context.Background()
+	for _, tc := range []struct {
+		socket string
+		panes  map[string]string // pane id to a word of its screen
+		held   []string          // the panes whose screen the listing brought back
+	}{
+		{chat, map[string]string{"%0": "🔖 " + chat, "%1": "SECOND"}, []string{"%0"}},
+		{squatter, map[string]string{"%0": "🔖 " + squatter}, nil},
+	} {
+		for pane, word := range tc.panes {
+			testwait.Until(t, tc.socket+" "+pane+" to paint "+word, func() (bool, string) {
+				screen, err := probe.CapturePane(ctx, tc.socket, pane)
+				return err == nil && strings.Contains(screen, word), screen
+			})
+		}
+		screens := newPaneScreens(probe)
+		got, err := screens.ListPanes(ctx, tc.socket)
+		want, wantErr := probe.ListPanes(ctx, tc.socket)
+		if err != nil || wantErr != nil || len(want) != len(tc.panes) || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: ListPanes = %+v, %v; want %+v, %v", tc.socket, got, err, want, wantErr)
+		}
+		var held []string
+		for key := range screens.screens {
+			held = append(held, strings.TrimPrefix(key, tc.socket+"\x00"))
+		}
+		if !slices.Equal(held, tc.held) {
+			t.Fatalf("%s: the listing read the screens of %q, want %q", tc.socket, held, tc.held)
+		}
+		for pane := range tc.panes {
+			got, err := screens.CapturePane(ctx, tc.socket, pane)
+			want, wantErr := probe.CapturePane(ctx, tc.socket, pane)
+			if err != nil || wantErr != nil || got != want {
+				t.Fatalf("%s %s: CapturePane = %q, %v; want %q, %v", tc.socket, pane, got, err, want, wantErr)
+			}
+		}
+	}
+	if err := jail.killServer(chat); err != nil {
+		t.Fatal(err)
+	}
+	if panes, err := newPaneScreens(probe).ListPanes(ctx, chat); !errors.Is(err, ErrServerGone) || panes != nil {
+		t.Fatalf("a dead server = %+v, %v; want %v", panes, err, ErrServerGone)
 	}
 }

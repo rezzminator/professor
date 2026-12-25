@@ -15,7 +15,7 @@ import (
 // library's own timeout, armed and not yet ended.
 func TestBoundedWithinTimesTheBoundOnTheCarriedClock(t *testing.T) {
 	fake := clock.NewFake(time.Unix(0, 0))
-	bounded, cancel := boundedWithin(WithBoundClock(context.Background(), fake), defaultTimeout)
+	bounded, cancel := boundedWithin(WithBoundClock(context.Background(), fake), "/t/cc-1", defaultTimeout)
 	defer cancel()
 	if pending := fake.Pending(); pending != 1 {
 		t.Fatalf("armed bounds on the carried clock = %d (%s), want 1", pending, fake)
@@ -33,7 +33,7 @@ func TestBoundedWithinTimesTheBoundOnTheCarriedClock(t *testing.T) {
 		"no clock":  context.Background(),
 		"nil clock": WithBoundClock(context.Background(), nil),
 	} {
-		bounded, cancelReal := boundedWithin(ctx, defaultTimeout)
+		bounded, cancelReal := boundedWithin(ctx, "/t/cc-1", defaultTimeout)
 		_, hasDeadline := bounded.Deadline()
 		err := bounded.Err()
 		cancelReal()

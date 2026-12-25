@@ -1,6 +1,6 @@
 # flights:lander
 
-The lander takes one worktree's whole change after every foreman on it has returned. It has the change read by the plugin's `review` tool, judges what comes back, fixes every real finding, proves the fixes with the affected tests and runs the full gate until every suite of every touched project is green. One worktree gets one lander: there is no separate reviewer, no second round and no second lander.
+The lander takes one worktree's whole change after every foreman on it has returned. It has the change read by the plugin's `review` tool, judges what comes back, fixes every real HIGH and MEDIUM finding and runs the full gate until every suite of every touched project is green, a red on the base apart. One worktree gets one lander: there is no separate reviewer, no second round and no second lander.
 
 ## Contents
 
@@ -18,7 +18,7 @@ The lander takes one worktree's whole change after every foreman on it has retur
 
 ## The shape
 
-`flights:lander` is Sonnet, effort medium. It spawns no reader: the reading is the `review` tool's, which asks Haiku one question per call (`$.model.complete`, no tools), so the lander's context holds what stands, and the production code itself only of a small change, never a pack or a raw answer. Its one child is `gitter`. Without the tool (Claude Code's function hooks off, or `REVIEW FAILED`) it reads the change itself, production code first, and writes the report in the same form.
+`flights:lander` is Sonnet, effort medium. It spawns no reader: the reading is the `review` tool's, which asks Haiku one question per call (`$.model.complete`, no tools), so the lander's context holds what stands, and the production code itself only of a small change, never a pack or a raw answer. Its one child is `gitter`. Without the tool (Claude Code's function hooks off, or `REVIEW FAILED`) it reads the change itself, production code first, and writes the report in the same form, with HIGH and MEDIUM findings only.
 
 - **Why a plugin tool and not agents:** a lander that spawned its readers got one wake per finished reader and paid about 150 output tokens per spawn, and each agent started on 13,000 to 21,000 tokens of context it never used.
 - **Why Sonnet:** over 225 past Opus landings ($956) the review was 41% of the price and everything after it 58%; the same rest on Sonnet costs 24%.
@@ -27,8 +27,8 @@ The lander takes one worktree's whole change after every foreman on it has retur
 
 ```text
 request + returns -> sync to TARGET's tip -> `review` (one to six minutes) -> claims judged on disk
--> `review.py mark` writes the report -> every fix in one message -> affected tests
--> full gate, awaited with `wait-4-min` -> return
+-> `review.py mark` writes the report -> every fix in one message
+-> affected tests (skipped where the gate keeps verdicts) -> full gate, awaited with `wait-4-min` -> return
 ```
 
 ## Input
@@ -50,26 +50,29 @@ request + returns -> sync to TARGET's tip -> `review` (one to six minutes) -> cl
 1. `plan` cuts the change into packs (a unit of changed code with the function around it, its callers and the unchanged twins its new lines name) and words the asks: request, wiring, order, state, claims, seams, tests (asked twice), removed names still standing, unchanged users of what changed.
 2. Every ask is one Haiku completion at high effort. Asks of one pack share its text as a cached prefix.
 3. `settle` groups the claims by place and asks, at low effort, with the deciding code shown, whether each stands; `again` does so once more for those left open, with the code their own words name.
-4. `report` prints what stands (`F{n}`, `FAIL`, `BY`, `×n` readers) and, for a small change, the production code itself, and writes REPORT_PATH with a status for each finding.
+4. `report` prints the HIGH, MEDIUM and OPEN findings that stand (`F{n}`, `FAIL`, `BY`, `×n` readers), counts the LOW ones in one line and, for a small change, prints the production code itself; it writes REPORT_PATH with a status for each finding, a LOW one `waived — LOW, not judged`.
 
 - **Limits:** 32 asks at once, 240 s an answer, 480 s a round, because Claude Code ends a plugin's tool after 20 minutes and keeps nothing of it. A question that got no answer is named in the result (`LOST`). A tool answer stays under 47,000 characters: past 50,000 Claude Code hands the agent a file instead.
 - **Price:** the result ends with `SPENT haiku …`, the tokens of its own calls, which stand in no transcript; `/flights:doctor` prices them from that line.
 
 ## Judge
 
-Each HIGH, MEDIUM and OPEN is read at its code in one or two calls; a LOW is taken as it stands. `out` needs a line that makes the failure impossible, or the request ordering exactly that: "a later step repairs it" and "the same defect, seen from its test" were the two reasons a lander dropped true findings, so the first is no reason and `mark` refuses to fold findings that stand at different places. One look that does not settle an OPEN waives it as undecided, into RESIDUALS. A defect older than the change is `waived not this change` and never blocks. `mark REPORT_PATH` writes the judgment; the report is the file gitter's MERGE gate reads.
+Each HIGH, MEDIUM and OPEN is read at its code in one or two calls; nobody opens, judges or fixes a LOW (one the readers left undecided is no finding and stands in `dropped.txt`). Why: over 2,523 past findings 58% were LOW and 77% of those were never fixed, while judging and fixing findings is 47% of a lander's money. The findings the lander adds itself (`NEW`) are HIGH or MEDIUM only. `out` needs a line that makes the failure impossible, or the request ordering exactly that: "a later step repairs it" and "the same defect, seen from its test" were the two reasons a lander dropped true findings, so the first is no reason and `mark` refuses to fold findings that stand at different places. One look that does not settle an OPEN waives it as undecided, into RESIDUALS. A defect older than the change is `waived not this change` and never blocks. `mark REPORT_PATH` writes the judgment; the report is the file gitter's MERGE gate reads.
 
 ## Fix, test, gate
 
 - Fixes come first, with the review still in context. Why: a fix needs the lines the review already read; a bench landing that shed the review before fixing spent 41 requests and $1.45 re-reading, against 6 requests and $0.23 where the fixes came first.
-- The affected tests of the change and the fixes run with the testing manual's command.
-- The full gate runs every suite of each touched project's testing manual once; a red, inside the change or outside it, is fixed at its cause, its own tests greened and that suite rerun.
+- The affected tests of the change and the fixes run first, with the testing manual's command. Where the manual says its full gate keeps the verdicts of steps whose files did not change, the lander skips that run and goes straight to the gate, which runs those tests.
+- The full gate runs every suite of each touched project's testing manual after the fixes.
+- **Early gate:** where the manual says its full gate may start while files still change, the lander starts it in the background in the same message as the review call (never under STOP_AT `review`), waits for it at the gate step, and reruns the same command if it fixed anything since that start, the gate's own reds included.
+- **A red** is the lander's, inside the change or outside it: fixed at its cause, its own tests greened (that run skipped where the gate keeps verdicts) and that suite rerun.
+- **A red on the base:** one the gate's own output names as red on the base too, by the same failure, goes to RESIDUALS as `red on the base` with its test named. The lander does not search it, and it does not make the landing `FAIL`. The commit gate of gitter stays strict: the main chat mends the base before such a landing merges.
 - A line `pcm` owns goes to RESIDUALS with its exact new text; the main chat hands it to `pcm` word for word.
 - **`rm`:** an `rm` names a literal path, never one built from a variable or a substitution (`rm -f /tmp/gate/*.rc`, not `L=/tmp/gate; rm -f $L/*.rc`). Why: `rm -f $L/*.rc` inside a multi-line command was held 52.4 minutes on Claude Code's dangerous-rm approval although permission prompts were off. Reproduced live on Claude Code 2.1.327 on 2026-11-18 with four shapes: a literal directory with a glob ran, a variable without a glob ran, a variable with a glob on one line ran, and the multi-line variable-with-glob shape was held ("Dangerous rm operation on possibly-empty variable path").
 
 ## The waits
 
-Commands that can run long go to the background as `rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc`, `{log}` a name no earlier run used (the `rm` because a log path used twice would otherwise answer with the first run's exit code; the new name because a wait can start before the `rm` has run) and are awaited with the plugin's `wait-4-min` tool: at most 4 minutes a call, then each log's exit code and last lines, or `RUNNING`. Claude Code moves a sub-agent's Bash call to the background at 180 s, a plugin's tool it lets run; 4 minutes stay inside the 5-minute prompt cache. Why it matters: over 239 past landings the requests that followed one wait of 290 s or more cost $77 against $9 in slices under 300 s, and in one landing on a loaded host 14 of 32 requests were 170-second Bash waits, 28% of its price. Without the tool the wait is the Bash loop of 170 s.
+Commands that can run long go to the background as `rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc`, `{log}` a name no earlier run used (the `rm` because a log path used twice would otherwise answer with the first run's exit code; the new name because a wait can start before the `rm` has run) and are awaited with the plugin's `wait-4-min` tool: it ends at most 4 minutes after the calling message's request was sent, so a wait after a Bash call in the same message still ends inside the cache (it waits at least 15 s, and 170 s, saying so, when that moment is unknown), then each log's exit code and last lines, or `RUNNING`; a log with no `.rc` that closes with `[exited with code N]` has ended. The lander sends one wait a message: two Bash waits in one outlast the prompt cache. Claude Code moves a sub-agent's Bash call to the background at 180 s, a plugin's tool it lets run; 4 minutes stay inside the 5-minute prompt cache. Why it matters: over 239 past landings the requests that followed one wait of 290 s or more cost $77 against $9 in slices under 300 s, and in one landing on a loaded host 14 of 32 requests were 170-second Bash waits, 28% of its price. Without the tool the wait is the Bash loop of 170 s.
 
 ## The return
 
@@ -78,12 +81,12 @@ PASS {worktree} | FIXED {worktree} | FAIL {worktree}
 SYNC {up to date | synced {old base} → {tip}, resolved {paths}}{; drift {repo} …}
 FINDINGS F{n} {fixed — file:line | open — why}, … | none
 GATE {project} · {last result line as printed}{; fixed {test} — {file:line}}, …
-RESIDUALS {what is left open or waived} | none
+RESIDUALS {what is left open or waived}{; {n} LOW not judged} | none
 DECISIONS {decision — reason}, … | none
 REPORT {path}
 ```
 
-`PASS`: nothing to fix; `FIXED`: every finding and red fixed; both with every suite green. `FAIL`: a finding of this change left open or a suite left red, whatever else is said. STOP_AT review → return `REVIEWED {WORKTREE} · {n} findings · REPORT {REPORT_PATH}`.
+`PASS`: nothing to fix; `FIXED`: no finding left open and every red fixed; both with every suite green but for a `red on the base`. `FAIL`: a finding of this change left open or any other red, whatever else is said. STOP_AT review → return `REVIEWED {WORKTREE} · {n} findings, {l} LOW not judged · REPORT {REPORT_PATH}`.
 
 ## The bench
 

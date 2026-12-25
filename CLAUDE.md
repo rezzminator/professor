@@ -8,31 +8,32 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 - machine-global tier: the files symlinked into `~/.claude/{agents,commands,rules,scripts,skills}` by `pfm install`, except `templates/global/codex/config.toml` (Codex defaults merged into each Codex home, existing keys winning), `templates/global/engine-sync.json` (engine-sync's policy, rendered with this host's targets into `~/.claude/engine-sync.json`), `templates/global/pcm/` (the global `pcm` agent's references, read via its link), `templates/global/plugin-ci/` (the workflows each plugin copies) and `templates/global/retired.json` (the retired lists every retirement step and the `RETIRED-NAME` scan read from the clone); a `from:` declaration renders into `templates/generated/agents/`, the fence gate holding it equal to a fresh render · `templates/global/`, `templates/generated/README.md`
 - project tier: templates `pfm init` scaffolds into an adopter once and pins in `{adopter}/.professor/baseline.json`; the adopter's local file is the truth, and pfm never rewrites it after init · `templates/project/`
-- project-tier update: the adopter's session ports what `pfm doctor --project-updates` reports, keeping its own edits, and closes every row with a `pfm update` verb until the report ends `clean` · `pfm/internal/professor/`, `pfm/internal/update/`, rows and verbs `templates/global/commands/pfm.md`
+- project-tier update: the adopter's session ports what `pfm doctor --project-updates` reports, keeping its own edits, closing every row with a `pfm update` verb until the report ends `clean` · `pfm/internal/professor/`, `pfm/internal/update/`, rows and verbs `templates/global/commands/pfm.md`
 - host update: this host's pfm build, `pfm install` and plugin repoint, never the project-tier update · `.claude/commands/pfm/update.md`
 - placeholder: the registered token for a project-specific value in a template · `docs/PLACEHOLDERS.md`
 - spec: the adopter install interview and generation law · `docs/SETUP.md`
 - design docs: one directory per family, indexed by its `_index.md` · `docs/design/{family}/`
-- refresh: `pcm`'s pass re-deriving `templates/project/**` from a live project, run on request and detached from the release · `$CDOCS/pcm/$REFS/refresh.md`, `templates/refresh-map.json`, `scripts/refresh-scope.sh`, `scripts/genericize.sh`
+- refresh: `pcm`'s pass re-deriving `templates/project/**` from a live project, on request, detached from the release · `$CDOCS/pcm/$REFS/refresh.md`, `templates/refresh-map.json`, `scripts/refresh-scope.sh`, `scripts/genericize.sh`
 - public face: the files a visitor or adopter reads first · `README.md`, `INSTALL.md`, `CHANGELOG.md`, `VERSION`, `releases/v{X.Y.Z}.md`
-- leak gate: the identifying-content scan, run `pre-push` · `scripts/leak-check.sh`, `.githooks/pre-push`
+- leak gate: the `pre-push` identifying-content scan · `scripts/leak-check.sh`, `.githooks/pre-push`
 - pfm: the fleet engine, Go · `pfm/cmd/pfm/`, `pfm/internal/` · child `pfm/CLAUDE.md`
-- fleet prompt: the main chat's system layer per engine, tracked at `pfm/harness-prompts/generated/{engine}.md`; sub-agents never receive it, so the dispatch law lives under § Rules here · generated from `pfm/harness-prompts/` by `pfm install`
-- host assets: the files `pfm install` stages onto the host, owned here alone · `pfm/internal/installer/assets/`
-- harvester: the standalone web and document harvester, over a pinned Python conversion sidecar · `plugins/harvester/`
-- flights: the foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, the tracer, its tracetree kit and manual, the reviewer, the meter `/flights:doctor`, coding, testing and life-cycle rules linked as `~/.claude/rules/flights-{x}.md` · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules,rule_links}/` · design `docs/design/flights/`
-- laws: the `/law:{x}` command family, the rule set every prompt and orientation-file edit but a line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
+- fleet prompt: the main chat's system layer per engine, tracked at `pfm/harness-prompts/generated/{engine}.md`; sub-agents never receive it, so the dispatch law lives under § Rules · generated from `pfm/harness-prompts/` by `pfm install`
+- host assets: files `pfm install` stages onto the host, owned here alone · `pfm/internal/installer/assets/`
+- harvester: standalone web and document harvester over a pinned Python conversion sidecar · `plugins/harvester/`
+- flights: foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, tracer, its tracetree kit and manual, reviewer, meter `/flights:doctor`, life-cycle rule (the `open-flights` tool's description) · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules}/` · design `docs/design/flights/`
+- flights coding rule, flights testing rule: held by foremen, lander, speccer; other loops open the file · `plugins/flights/plugins/flights/agent-rules/{persona,testing}.md`
+- laws: the `/law:{x}` commands, the rule set every prompt and orientation-file edit but a line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
 - fence: the shared `pfm-dev` container, own namespaces, HOME and `/tmp` per call, and the `pfm-sim` browser target · `infra/fence/` · design `docs/dev/isolated-dev-foundation.md`
-- install record: this repo's own pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`
+- install record: this repo's pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`
 - private overlay: maintainers' private files, listed in `{checkout}/.private/paths`, tracked only by a second repo over it, `{origin}-private`, which the git hooks commit and push to · `.githooks/private-overlay`
 - this repo's install: the project tier this repo runs, source of truth for its engine mirrors; machine-global originals reach it only through `~/.claude/` symlinks, never a local copy · `.claude/`
-- engine-sync: the single writer of every Codex and OpenCode artifact derived from a Claude source, a Go binary and Claude plugin; pfm execs it, and `pfm install` links it as `~/.local/bin/engine-sync` · `plugins/engine-sync/` · design `docs/design/engine-sync/`
+- engine-sync: the single writer of every Claude-derived Codex and OpenCode artifact, a Go binary and Claude plugin; pfm execs it, `pfm install` links it as `~/.local/bin/engine-sync` · `plugins/engine-sync/` · design `docs/design/engine-sync/`
 - engine mirrors: `AGENTS.md`, `.codex/**`, `.opencode/**`, untracked, so a fresh clone generates before it checks · generated from `CLAUDE.md` and `.claude/` by engine-sync
 - Codex keeper: the one hand-written, tracked file under `.codex/` · `.codex/config.toml`
 - marketplace: the plugin listing · `.claude-plugin/marketplace.json`
-- plugins: the plugins professor tracks, each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, which ships in Professor's own release, all but gpt-gateway listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
-- professor plugin: Professor's own in-tree plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents` · `plugins/professor/plugins/professor/`
-- CI: GitHub Actions — `ci.yml`, the one check; `publish.yml` publishes the release merge; `make release-check` runs the release checks locally · `.github/workflows/`, `.claude/rules/ci-workflows.md`, `Makefile`
+- plugins: each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, which ships in Professor's own release, all but gpt-gateway listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
+- professor plugin: Professor's own plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents` · `plugins/professor/plugins/professor/`
+- CI: GitHub Actions; `ci.yml`, the one check; `publish.yml` publishes the release merge; `make release-check` runs the release checks locally · `.github/workflows/`, `.claude/rules/ci-workflows.md`, `Makefile`
 
 ## Path vars
 
@@ -73,7 +74,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 ## CI
 
-- `.github/workflows/ci.yml` runs on a pull request into `main`: `gate ({unit|e2e|race|mirrors|rest})`, the fence gate's step list sliced by `PFM_GATE_ONLY`/`PFM_GATE_SKIP` and run natively; `macos ({unit|e2e})`; `journey ({linux|macos})`, pfm's end-to-end suite; `fresh-install ({ubuntu-latest|macos-15})`; `build`; `scan` (the HOL scan, `scripts/check-plugin-workflows.py`, `make plugin-check`); `release` (`make release`).
+- `.github/workflows/ci.yml` runs on a pull request into `main`: `gate ({unit|e2e|race|mirrors|rest})`, the fence gate's step list sliced by `PFM_GATE_ONLY`/`PFM_GATE_SKIP` and run natively; `macos ({unit|e2e})`; `journey ({linux|macos})`, pfm's end-to-end suite; `fresh-install ({ubuntu-latest|macos-15})`; `build`; `scan` (the HOL scan, `scripts/check-plugin-workflows.py`, `make plugin-check`, which also runs `scripts/check-plugin-prompts.py`); `release` (`make release`).
 - Its `ci` job fails unless every other job succeeded and is `main`'s only required status check.
 - `ci.yml` also runs on `workflow_dispatch` from any branch: `gh workflow run ci.yml --ref {branch} -f exclude='{jobs}'` skips the named jobs (macOS alone: `gate journey fresh-install build scan release`), and `-f only='{job or entry},…'` runs just the jobs and matrix entries it names (`journey (linux),gate (e2e)`); no workflow runs on a push.
 - `.github/workflows/publish.yml` runs only when a pull request into `main` closes: on a merge, `publish` tags `v{VERSION}` on the merge commit and creates the GitHub release, which `verify` checks.
@@ -102,7 +103,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 
 Tiers and effort live in the fleet prompt's § Model Selection; the cast and each agent's pinned model in `.claude/agents/` frontmatter.
 
-- Every dispatch but `pcm`'s carries all five: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the anchors — exact files, symbols or commands, never "find the relevant code"; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
+- A dispatch carries all five, unless the agent's description or rule says what to pass it, which it then gets instead: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the anchors — exact files, symbols or commands, never "find the relevant code"; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
 - All sibling agents of a round go in one message; agents dispatched and reports received must match; a missing report is a named coverage hole.
 - An invariant enforced across layers (Go + shell + prompt) is mapped closed-world before the build dispatch; the brief carries every enumerated door, per the flights coding rule.
 - Agent reports are evidence: verify a claim yourself before relaying it.

@@ -8,6 +8,7 @@ The foreman exists to raise the ratio of code written to tokens read. That ratio
 - [Why the foreman builds by its own hand](#why-the-foreman-builds-by-its-own-hand)
 - [The family](#the-family)
 - [The life cycle](#the-life-cycle)
+- [How the rules reach loops](#how-the-rules-reach-loops)
 - [Choosing a tier](#choosing-a-tier)
 - [What passes between agents](#what-passes-between-agents)
 - [Reading and the trace store](#reading-and-the-trace-store)
@@ -56,6 +57,7 @@ Flight merges over the prior 60 days averaged 1.42 Go test lines per code line, 
 | `flights:lander` | agent | sonnet · medium | Reviews, fixes and gates a worktree change, then returns it for the merge |
 | `flights:speccer` | agent | opus · xhigh | On-demand specification outside the build/land lifecycle; returns a `spec.md` path and token price to its caller |
 | `review`, `scout`, `wait-4-min` | tools | Haiku or none | Read a change for the lander and reviewer, read the repository for the foremen, wait for long commands |
+| `open-flights` | tool | none | Carries the build-and-land rule in its description; a call lists the repository's open worktrees |
 | `/flights:spec` | command | the main chat | Grills the user until no decision is open, writes `requirements.md`, hands it to `flights:speccer`; the spec waits for the user's go to build |
 | `/flights:doctor` | command | the main chat | Measures a flight: the measure first, then where the reading went |
 
@@ -69,7 +71,7 @@ Flight merges over the prior 60 days averaged 1.42 Go test lines per code line, 
 main chat -> worktree.sh create (gitter on a refusal; or develop) -> foreman tier, worktree path in its brief
 foreman -> reads, writes the whole change, runs the affected tests once -> one return message
 every foreman on the worktree returned -> main chat -> flights:lander -> the `review` tool, then its own judging
-lander fixes all findings -> affected tests until green -> full gate until green -> lander returns
+lander fixes HIGH and MEDIUM findings -> affected tests until green (skipped where the gate keeps verdicts) -> full gate until green -> lander returns
 main chat -> worktree.sh land (gitter commits / merges on a refusal; a red check is fixed and rerun) -> verified teardown (or KEEP lock, gitter's)
 flight abandoned without merge -> writers stopped -> main chat -> worktree.sh remove (gitter on a refusal)
 ```
@@ -87,9 +89,9 @@ flight abandoned without merge -> writers stopped -> main chat -> worktree.sh re
 4. **Land.** Once every foreman on a worktree has returned, the main chat spawns one `flights:lander`. The lander:
    1. syncs the worktree to TARGET's tip;
    2. has the whole change read by the `review` tool and judges what comes back;
-   3. fixes every finding;
-   4. runs the affected tests until green;
-   5. runs the full gate, fixing every red until every suite is green;
+   3. fixes every real HIGH and MEDIUM finding, the LOW ones left unjudged;
+   4. runs the affected tests until green, unless the project's full gate keeps the verdicts of steps whose files did not change;
+   5. runs the full gate, fixing every red until every suite is green but for a red on the base; a gate the testing manual lets start while files change is started beside the review ([flights-lander.md](flights-lander.md#fix-test-gate));
    6. returns.
 
    One worktree gets one lander: no separate reviewer, no second round, no second lander.
@@ -99,6 +101,15 @@ flight abandoned without merge -> writers stopped -> main chat -> worktree.sh re
 6. **Close without a merge.** A lander `FAIL` not retried, an abandoned foreman `PARTIAL`, a dropped flight or an abandoned dead agent's flight still closes, after its writers stop. The main chat removes the clean linked worktree with `worktree.sh remove` (gitter on a refusal), keeping and naming any unmerged branch (`-d` only, never `-D`). Dirty work is locked with the reason it waits and the user is asked what to do with its changes; the Verdict names what stayed. The main checkout is never a close target.
 
 7. **Measure.** `/flights:doctor`, run by the user, reports the measure for the tree.
+
+## How the rules reach loops
+
+Flights links no rule into `~/.claude/rules`. At each main-chat session start it removes the `flights-{stem}.md` symlinks to a `rules/{stem}.md` that earlier versions left there; a user's own file or other link stays.
+
+- The build-and-land rule (`plugins/flights/plugins/flights/rules/life-cycle.md`) is the description of the tool `open-flights`, offered to the main chat and `flights:speccer` only. A call lists the repository's open worktrees with branch and uncommitted state (package `open_flights`).
+- The coding and testing rules (`plugins/flights/plugins/flights/agent-rules/{persona,testing}.md`) stand verbatim in the definitions of `flights:foreman`, `flights:foreman-sonnet`, `flights:lander` and `flights:speccer`, rendered by the plugin's `scripts/agent-rules.py`. The main chat and other loops hold neither.
+
+Reasons, Codex and OpenCode delivery: `docs/design/rules/rules.md` § Flights-owned rules.
 
 ## Choosing a tier
 
@@ -127,10 +138,10 @@ In the build/land lifecycle:
   - the fixed block: `ACCEPTANCE`, `DECISIONS`, `FILES`, `TESTS`, `OPEN`, `OUTSIDE`; `DONE` only when no row is open ([flights-foreman.md](flights-foreman.md#the-return)).
 - **A lander's return:**
   - first line `PASS`, `FIXED` or `FAIL {worktree}`;
-  - then each finding, fixed or listed;
+  - then each judged finding, fixed or listed;
   - the sync outcome;
   - each project's last full-gate verdict line;
-  - the residuals and decisions;
+  - the residuals, with the count of LOW findings not judged, and the decisions;
   - the lander's report path.
 
 ## Reading and the trace store
@@ -156,7 +167,7 @@ In the build/land lifecycle:
 ## Waiting
 
 - **Agents** are waited on by ending the turn; the lander's one child is `gitter`.
-- **Commands** that can run long, in `flights:lander`, `flights:foreman` and `flights:foreman-sonnet`, go to the background as `rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc`, `{log}` a name no earlier run used, and are awaited with the plugin's `wait-4-min` tool: at most 4 minutes a call, then each log's exit code and last lines, or `RUNNING`. Claude Code moves a sub-agent's Bash call to the background at 180 s, a plugin's tool it lets run, and 4 minutes stay inside the 5-minute prompt cache. Why it matters: over 239 past landings the requests that followed one wait of 290 s or more cost $77, against $9 in slices under 300 s. Without the tool the wait is a Bash loop of 170 s.
+- **Commands** that can run long, in `flights:lander`, `flights:foreman` and `flights:foreman-sonnet`, go to the background as `rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc`, `{log}` a name no earlier run used, and are awaited with the plugin's `wait-4-min` tool: it ends at most 4 minutes after the calling message's request was sent, waiting at least 15 s, or, when that moment is unknown, 170 s from the call, saying so,, with each log's exit code and last lines, or `RUNNING`; a log Claude Code's own background writes has ended at its `[exited with code N]` line. Claude Code moves a sub-agent's Bash call to the background at 180 s, a plugin's tool it lets run, and 4 minutes stay inside the 5-minute prompt cache. Why it matters: over 239 past landings the requests that followed one wait of 290 s or more cost $77, against $9 in slices under 300 s. Without the tool the wait is a Bash loop of 170 s.
 - **A lander message that opens with none of `PASS`, `FIXED`, `FAIL`, `REVIEWED` or `BLOCKED` is a stall, never a return.** The main chat reads which children finished with `pfm transcript agents {session}` and resumes that lander by `SendMessage` at once. Why: in an adopter's landing on 2026-11-16 a lander ended its turn waiting for agents that had already returned and sat idle 297.5 minutes.
 - **Never end a turn while your own command runs.** An agent woken by its own finished background command can have its final notice delivered to the main chat instead of its parent.
 
@@ -164,9 +175,9 @@ In the build/land lifecycle:
 
 - **Who runs what:**
   - a foreman runs the new tests red on the unchanged code and then the affected tests and static checks, never the whole unit suite, also where the acceptance names it (that row goes under `OPEN` as `lander's gate`); a red in a file it did not touch goes under `OUTSIDE`; the full gate is the lander's;
-  - on a flight, only the lander runs the full gate, once per worktree right before its merge, after every review finding is fixed and the affected tests are green; the gate reruns only after a fixed red;
+  - on a flight, only the lander runs the full gate, for the merge of its worktree, after every HIGH and MEDIUM finding is fixed and the affected tests are green, those tests left to the gate where it keeps the verdicts of steps whose files did not change; a gate the testing manual lets start while files change starts beside the review instead (never under STOP_AT `review`). The gate reruns after a fixed red, or after any fix since an early start;
   - on small code work, the main chat runs the full gate when the change spans layers or the project's done-gate requires it, then commits through `worktree.sh commit` once the check passes, gitter on a refusal other than a red check.
-- **A red full gate:** a red anywhere, inside the change or outside it, is the lander's: it fixes the cause, gets the failing tests green with the affected-test command, then reruns that gate, until every suite is green, with no repeat cap.
+- **A red full gate:** a red anywhere, inside the change or outside it, is the lander's: it fixes the cause, gets the failing tests green with the affected-test command (skipped where the gate keeps verdicts), then reruns that gate, until every suite is green, with no repeat cap. The one exception is a red the gate's own output names as red on the base too, by the same failure: it goes to RESIDUALS as `red on the base` with its test named, unsearched, and does not make the landing `FAIL`. The commit gate of gitter stays strict: the main chat mends the base before such a landing merges.
 - **The testing manual:** a project's testing manual, where one exists (this repo's `.claude/commands/pfm-testing-manual.md`), names the affected-test command and the full gate. Without one, agents use the project's documented test commands.
 - **Where tests run:** this repo runs every test in the fence through `.claude/scripts/test.sh`.
 
@@ -213,9 +224,10 @@ The deepest chain is main → `flights:speccer` → `flights:tracer` → `flight
 | The foremen's kits | `plugins/flights/plugins/flights/skills/scout/`, `skills/show/`, `hooks/scout.ts` | The `scout` tool |
 | The wait kit | `plugins/flights/plugins/flights/skills/wait-4-min/`, `hooks/wait-4-min.ts` | The `wait-4-min` tool |
 | The command | `plugins/flights/plugins/flights/commands/doctor.md` | The meter |
+| The rules | `plugins/flights/plugins/flights/rules/life-cycle.md`, `agent-rules/`, `hooks/open-flights.ts`, `open_flights/`, `scripts/agent-rules.py` | [How the rules reach loops](#how-the-rules-reach-loops) |
 | The measurement | `pfm tokens --tree` in `pfm/internal/tokens/` | The measure's numbers |
 | Dispatch routing | `plugins/flights/plugins/flights/agents/foreman.md`, `plugins/flights/plugins/flights/agents/foreman-sonnet.md` — `description:` | Foreman suitability; main chat → foreman → main chat → flights:lander → gitter |
-| Landing | `plugins/flights/plugins/flights/agents/lander.md` | Main-only landing after every foreman returns: sync, review, fix, affected tests, full gate, report |
+| Landing | `plugins/flights/plugins/flights/agents/lander.md` | Main-only landing after every foreman returns: sync, review, fix, affected tests where the gate keeps no verdicts, full gate, report |
 | The tracer | `plugins/flights/plugins/flights/agents/tracer.md`, `plugins/flights/plugins/flights/skills/tracetree/`, `docs/design/tracing/` | The store and its reuse |
 | This directory | `docs/design/flights/` | One file per member, this file for what they share |
 

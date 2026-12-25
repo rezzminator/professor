@@ -13,7 +13,7 @@ paths:
 
 # Integration tests walk the owner's real day and prove what no unit test sees
 
-Suite design or restructuring runs `/design:test-suite`; these laws bind every test in a suite, beside the `flights-testing` rule.
+Suite design or restructuring runs `/design:test-suite`; these laws bind every test in a suite, beside the flights testing rule, which the flights foremen, lander and speccer carry in their definitions.
 
 - Above the unit tier, a test holds only what a unit call cannot see: a process boundary, real I/O, a boot path, the built artifact, the owner's path to a decision.
 - Boot the production entry point from the build output as its own process on production's config path; the live tier installs the product as the owner does.

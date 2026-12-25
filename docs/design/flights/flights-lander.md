@@ -37,7 +37,7 @@ request + returns -> sync to TARGET's tip -> `review` (one to six minutes) -> cl
 - MANUALS: each touched project with its testing manual path.
 - INTENT: the request and the foremen's returns, their decisions included, read as claims to test, as text or as the paths of the files that hold them.
 - STOP_AT `review` (optional): write the report and return after the review; no fix, test or gate.
-- REPORT_PATH (optional): default `$HOME/.local/state/pfm/flights/{project}/{flight}/review.md`, the flight directory that also holds the spec phase's `requirements.md`, `spec.md` and `research/`.
+- REPORT_PATH (optional): default `flights/{flight}/review.md` in the project's flights folder (`.professor/.flights/` where the project has `.professor/`, else `.flights/`), the flight directory that also holds the spec phase's `requirements.md`, `spec.md` and `research/`.
 
 ## Sync to the target
 

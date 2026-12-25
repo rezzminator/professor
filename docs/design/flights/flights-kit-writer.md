@@ -30,7 +30,7 @@ One engine reads every language through its kit. The languages flights knows are
 
 ## A language without a kit
 
-A language nobody shipped a kit for gets one written in the project by `flights:kit-writer`: `.professor/flights/kit/{language}.json` where the project has `.professor/`, else `.flights/kit/{language}.json`.
+A language nobody shipped a kit for gets one written in the project by `flights:kit-writer`: `.professor/.flights/kit/{language}.json` where the project has `.professor/`, else `.flights/kit/{language}.json`.
 
 - Tools look in the worktree first, then in the main checkout. Why: an uncommitted file does not reach a worktree.
 - The agent leaves the kit uncommitted; the main chat decides.

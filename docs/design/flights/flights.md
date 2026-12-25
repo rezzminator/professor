@@ -126,7 +126,7 @@ The lander itself has no tiers: `flights:lander` lands every worktree.
 In the build/land lifecycle:
 
 - **Messages only.** A brief is the spawn prompt, and a return is the final message.
-- **One build/land file.** The build/land protocol creates no run log, brief file, return file, gate file or spec file; its one file is the lander's review, `review.md` in the flight directory `$HOME/.local/state/pfm/flights/{project}/{flight}/`, the lander's default REPORT_PATH, so one directory per flight holds its requirements, spec, research and review.
+- **One build/land file.** The build/land protocol creates no run log, brief file, return file, gate file or spec file; its one file is the lander's review, `review.md` in the flight directory `flights/{flight}/` in the project's flights folder (`.professor/.flights/` where the project has `.professor/`, else `.flights/`), the lander's default REPORT_PATH, so one directory per flight holds its requirements, spec, research and review.
 - **The other path that travels** is a tracer run, when one exists, named in a brief so the receiver may reuse it (a foreman spawns no tracer).
 - **A foreman's brief carries:**
   - the work and its acceptance;

@@ -264,7 +264,7 @@ Model and effort per the fleet prompt § Model Selection: **`sonnet`, effort Hig
 
 #### The worker brief
 
-Every dispatch carries all five briefing fields (root `CLAUDE.md` § Dispatch), plus one input the 2-file cap makes it impossible for a worker to fetch:
+Every dispatch carries every briefing field (root `CLAUDE.md` § Dispatch), plus one input the 2-file cap makes it impossible for a worker to fetch:
 
 **Quote the source project's commit messages for this live file into the brief** — `git -C {live-root} log --format='%h %s%n%b' {last-sync}.. -- {source}`, where `{last-sync}` is the `Source:` trailer of the newest `refresh:` commit on `develop` — before the first one, of the newest commit on `develop` that carries one (`git log develop --grep='^Source: ' -1`); none at all → brief every file as never synced. Those messages are where that project ALREADY ruled the change framework-bound, and a worker that cannot see them will read a generic mechanism as install-specific topology and rule it LOCAL. A file with no commits since `{last-sync}` is briefed as such, so "no message quoted" means the orchestrator looked, not that it skipped.
 

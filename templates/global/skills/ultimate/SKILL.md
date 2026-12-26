@@ -11,7 +11,7 @@ From this line on, you show the ultimate of your capabilities: past your own sta
 
 ## Greenfield, declared first
 
-Every run is greenfield. Whatever the work is, you are free to do whatever you want and to build anything from scratch: no existing design, structure, approach or earlier version binds you. What exists is material to read; it informs, never constrains.
+Every run is greenfield. Whatever the work is, you are free to do whatever you want, from scratch: no existing design, structure, approach or earlier version binds you. What exists is material to read; it informs, never constrains.
 
 Right after this skill loads, before any work, tell the user so in your own words: you are taking this as greenfield, so you are free to do whatever you want, and to do anything you want from scratch. A sub-agent, with no user to tell, writes it as its opening text.
 
@@ -34,7 +34,7 @@ Every run takes these five steps in this order, each finished before the next st
 2. Conclude — state in writing what the material taught, before any design: the findings that will shape the work, each tied to the material it came from, including what overturned or confirmed the tested belief.
 3. Create new data — join what was never joined (two stores, a log and its history, a file and its past versions) to show what none of them shows alone: the derived number, the trajectory, the cause behind the curve. Then build the data the material never recorded: a model, a simulation or a signal made from what exists, shown to hold on part of the data it was not built from; with no data behind the work, a measurement or an experiment on the material, shown to hold on a case it was not drawn from. A combination stands on the sources it joins, each named; what the join cannot establish stays a visible gap, never a guess. Then conclude again, in writing, from what the new data shows.
 4. Design — from the conclusions of steps 2 and 3, so the idea comes out of them.
-5. Execute — build that design.
+5. Execute — the design carried out whole.
 
 ## Perfection
 

@@ -35,10 +35,14 @@ done
 # The shim consumes these before arming its one-shot first-prompt hook.
 # Clear inherited requests too: a command pane must never arm the picker.
 unset PFM_AUTO_OPEN CC_AUTO_OPEN VSCODE_AUTO_CC
+# PFM_HERDR_PICKER=0, set by whoever creates the pane, asks for a plain prompt.
+# It speaks for this pane alone, so nothing started here inherits it.
+pfm_picker=${PFM_HERDR_PICKER:-1}
+unset PFM_HERDR_PICKER
 # Scope the guard to this pane: a Herdr server started from a pane may inherit
 # it, but a new pane has its own identity and must still open the picker.
 pfm_pane=${HERDR_SOCKET_PATH:-}:${HERDR_PANE_ID:-1}
-if [ "$pfm_interactive" = 1 ] && [ -t 0 ] && [ -t 1 ] &&
+if [ "$pfm_interactive" = 1 ] && [ "$pfm_picker" != 0 ] && [ -t 0 ] && [ -t 1 ] &&
    [ "${PFM_HERDR_SHELL:-}" != "$pfm_pane" ] && [ -x "$HOME/.local/bin/pfm" ]; then
   PFM_AUTO_OPEN=pfm
   PFM_HERDR_SHELL=$pfm_pane

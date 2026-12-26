@@ -96,7 +96,7 @@ func TestHerdrShellWrapper(t *testing.T) {
 		t,
 		home,
 		"zsh",
-		"#!/bin/sh\nprintf 'auto=%s shell=%s args=' \"${PFM_AUTO_OPEN-unset}\" \"$SHELL\"\nprintf '<%s>' \"$@\"\nprintf '\\n'\n",
+		"#!/bin/sh\nprintf 'auto=%s picker=%s shell=%s args=' \"${PFM_AUTO_OPEN-unset}\" \"${PFM_HERDR_PICKER-unset}\" \"$SHELL\"\nprintf '<%s>' \"$@\"\nprintf '\\n'\n",
 	)
 	wrapper := filepath.Join(home, "pfm-herdr-shell")
 	rendered := strings.NewReplacer("__PFM_REAL_SHELL__", "'"+shell+"'", "__PFM_WRAPPER__", "'"+wrapper+"'").
@@ -111,7 +111,7 @@ func TestHerdrShellWrapper(t *testing.T) {
 		args                        []string
 		want                        string
 		pane, socket                string
-		otherShell                  bool
+		otherShell, noPicker        bool
 	}{
 		{name: "interactive", tty: true, want: "auto=pfm"},
 		{name: "login", tty: true, login: true, want: "args=<-l>"},
@@ -122,6 +122,7 @@ func TestHerdrShellWrapper(t *testing.T) {
 		{name: "new pane inherits old guard", tty: true, nested: true, pane: "pane-new", want: "auto=pfm"},
 		{name: "other server reuses pane", tty: true, nested: true, socket: "new.sock", want: "auto=pfm"},
 		{name: "other shell", tty: true, otherShell: true, want: "auto=unset"},
+		{name: "plain prompt asked", tty: true, noPicker: true, want: "auto=unset picker=unset"},
 		{name: "missing", tty: true, missing: true, want: "auto=unset"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,6 +157,9 @@ func TestHerdrShellWrapper(t *testing.T) {
 			)
 			if tc.nested {
 				cmd.Env = append(cmd.Env, "PFM_HERDR_SHELL=:1")
+			}
+			if tc.noPicker {
+				cmd.Env = append(cmd.Env, "PFM_HERDR_PICKER=0")
 			}
 			out, err := cmd.CombinedOutput()
 			if err != nil {

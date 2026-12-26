@@ -11,16 +11,14 @@ import (
 
 const vscodeLawFixture = "---\nname: law:prompt\ndescription: routing\n---\n\n# Prompt Quality\n\nCut every line.\n"
 
-// writeVSCodeLawFixture puts a /law:prompt source into the clone repo and
-// returns repo.
+// writeVSCodeLawFixture puts a /law:prompt source into the clone repo and returns repo.
 func writeVSCodeLawFixture(t *testing.T, repo string) string {
 	t.Helper()
 	writeFixture(t, vscodeLawSource(repo), vscodeLawFixture)
 	return repo
 }
 
-// vscodeLawHome is a home whose install resolves the clone ~/.professor (no
-// source-repo marker), holding the law.
+// vscodeLawHome is a home whose install resolves the clone ~/.professor (no source-repo marker), holding the law.
 func vscodeLawHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -28,21 +26,14 @@ func vscodeLawHome(t *testing.T) string {
 	return home
 }
 
-// TestVSCodeSystemPromptIsPromptLintThenTheLaw: wireVSCode builds
-// prompt-lint.system.md in the staged extension from the embedded
-// prompt-lint.md and the clone's law without its frontmatter; a rerun changes
-// nothing, and an edited law is rebuilt.
+// TestVSCodeSystemPromptIsPromptLintThenTheLaw.
 func TestVSCodeSystemPromptIsPromptLintThenTheLaw(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
 	first := newVSCodeExtensionEngine(t, home, []string{}, true)
-	if err := first.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, first.wireVSCode())
 	lint, err := readAsset(vscodeLintPromptAsset)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	target := filepath.Join(first.managedRoot, "vscode", "professor", "prompt-lint.system.md")
 	want := strings.TrimRight(string(lint), "\n") + "\n\n# Prompt Quality\n\nCut every line.\n"
 	if got := readFixture(t, target); got != want {
@@ -50,18 +41,14 @@ func TestVSCodeSystemPromptIsPromptLintThenTheLaw(t *testing.T) {
 	}
 
 	second := newVSCodeExtensionEngine(t, home, []string{}, true)
-	if err := second.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, second.wireVSCode())
 	if second.report.Changed != 0 {
 		t.Fatalf("rerun reported %d changes, want 0:\n%s", second.report.Changed, second.options.Stdout.(*bytes.Buffer))
 	}
 
 	third := newVSCodeExtensionEngine(t, home, []string{}, true)
 	writeFixture(t, vscodeLawSource(third.options.SourceRepo), "# Prompt Quality\n\nCut harder.\n")
-	if err := third.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, third.wireVSCode())
 	if got, want := readFixture(
 		t,
 		target,
@@ -73,16 +60,12 @@ func TestVSCodeSystemPromptIsPromptLintThenTheLaw(t *testing.T) {
 	}
 }
 
-// TestVSCodeSystemPromptMissingLawFailsByPath: a clone without the law fails
-// the VS Code step naming the law's path and writes no system prompt, while
-// the extension link still lands.
+// TestVSCodeSystemPromptMissingLawFailsByPath.
 func TestVSCodeSystemPromptMissingLawFailsByPath(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
 	root := filepath.Join(home, "product-a")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(root, 0o755))
 	installer := newVSCodeExtensionEngine(t, home, []string{root}, true)
 	installer.options.SourceRepo = filepath.Join(home, "empty-clone")
 	err := installer.wireVSCode()
@@ -98,23 +81,18 @@ func TestVSCodeSystemPromptMissingLawFailsByPath(t *testing.T) {
 	}
 }
 
-// TestVSCodeSystemPromptUninstallRemovesIt: uninstall deletes the built
-// system prompt with the rest of the extension's managed files.
+// TestVSCodeSystemPromptUninstallRemovesIt.
 func TestVSCodeSystemPromptUninstallRemovesIt(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
 	installer := newVSCodeExtensionEngine(t, home, []string{}, true)
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireVSCode())
 	target := installer.vscodeSystemPromptPath()
 	if _, err := os.Stat(target); err != nil {
 		t.Fatal(err)
 	}
 	installer.options.Mode = ModeUninstall
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireVSCode())
 	requireNoPath(t, target, "uninstall left the system prompt")
 }
 
@@ -132,10 +110,7 @@ func TestVSCodeSystemPromptFrontmatter(t *testing.T) {
 	}
 }
 
-// TestVSCodeSystemPromptMissingLawFailsOnlyItsStep: a full install with
-// --vscode and a clone without the law writes no system prompt and names the
-// law's path in a FAIL row, while the VS Code settings and every other step
-// still land.
+// TestVSCodeSystemPromptMissingLawFailsOnlyItsStep.
 func TestVSCodeSystemPromptMissingLawFailsOnlyItsStep(t *testing.T) {
 	home := t.TempDir()
 	settings := filepath.Join(home, ".config", "Code", "User", "settings.json")

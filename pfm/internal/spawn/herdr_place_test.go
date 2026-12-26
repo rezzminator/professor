@@ -3,7 +3,6 @@ package spawn
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -43,27 +42,15 @@ type placeHerdr struct {
 	panes      map[string]string
 	cwds       map[string]string
 	calls      []placeCall
-	// listEntered, when set, is closed by the first workspace.list, which then
-	// answers only once listRelease is closed.
-	listEntered, listRelease chan struct{}
-	listHeld                 bool
-	refuse                   string // the one method answered with a refusal
-	bareCreate               bool   // workspace.create answers without the tab it opened
-	focused                  string // the pane Herdr has focused; a focused move focuses the moved pane
-	focusless                bool   // pane.list answers without each pane's focused field
+	refuse     string // the one method answered with a refusal
+	bareCreate bool   // workspace.create answers without the tab it opened
+	focused    string // the pane Herdr has focused; a focused move focuses the moved pane
+	focusless  bool   // pane.list answers without each pane's focused field
 }
 
 func (fake *placeHerdr) answer(call placeCall) (any, string) {
 	fake.mu.Lock()
 	fake.calls = append(fake.calls, call)
-	hold := call.Method == "workspace.list" && fake.listEntered != nil && !fake.listHeld
-	fake.listHeld = fake.listHeld || hold
-	fake.mu.Unlock()
-	if hold {
-		close(fake.listEntered)
-		<-fake.listRelease
-	}
-	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	pane, _ := call.Params["pane_id"].(string)
 	if call.Method == fake.refuse {
@@ -102,14 +89,6 @@ func (fake *placeHerdr) answer(call placeCall) (any, string) {
 			}
 		}
 		return nil, "workspace_not_found"
-	case "layout.apply":
-		workspace := call.Params["workspace_id"]
-		if tab, replaces := call.Params["tab_id"].(string); replaces {
-			workspace, _, _ = strings.Cut(tab, ":")
-		}
-		return map[string]any{"layout": map[string]any{
-			"workspace_id": workspace, "root": map[string]any{"type": "pane", "pane_id": fmt.Sprint(workspace, ":p1")},
-		}}, ""
 	case "pane.list":
 		listed := []any{}
 		for id, terminal := range fake.panes {
@@ -249,168 +228,41 @@ func fleetDesk() place.Fleet {
 	}
 }
 
-func spawnInPlace(t *testing.T, fake *placeHerdr, cwd string) (fleetdb.Seat, error) {
-	t.Helper()
+// Two placements never both make a place's missing workspace: one on a socket lists and creates under one lock.
+func TestReconcileHerdrWaitsForAnotherPlacement(t *testing.T) {
 	testjail.Fleet(t)
 	values, err := paths.Resolve()
 	if err != nil {
 		t.Fatal(err)
 	}
-	socket := servePlaceHerdr(t, fake)
-	binary := filepath.Join(values.Home, "native-claude")
-	if err := testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	fleet := fleetDesk()
-	result, err := SpawnHerdr(context.Background(), HerdrRequest{
-		Paths: values,
-		// The caller sits in orchard's workspace.
-		Choice: BackendChoice{
-			Backend:        BackendHerdr,
-			HerdrSocket:    socket,
-			HerdrPane:      "wF:p3",
-			HerdrWorkspace: "wF",
-			Places:         scanned(fleet),
-		},
-		Seat: fleetdb.Seat{SessionID: "sid1", Engine: "cc", Name: "BORN"},
-		Run:  fleetdb.SeatRun{Binary: binary, CWD: cwd},
-	})
-	return result.Seat, err
-}
-
-// A new chat is born in its place's workspace, not the caller's; a label
-// that already names a workspace is reused, never duplicated; a repo nested
-// in another root is born in the outer root's workspace.
-func TestSpawnHerdrBornInItsPlaceWorkspace(t *testing.T) {
-	for _, test := range []struct{ name, cwd, want string }{
-		{"its own place", "/fixture/fleet-desk", "wE"},
-		{"a nested repo", "/fixture/.professor/plugins/callmeter", "wC"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			fake := &placeHerdr{workspaces: [][3]any{
-				{"wC", ".professor", 6}, {"wF", "orchard", 7}, {"wE", "fleet-desk", 6},
-			}}
-			seat, err := spawnInPlace(t, fake, test.cwd)
-			if err != nil {
-				t.Fatal(err)
-			}
-			apply, found := fake.call("layout.apply")
-			if !found || apply.Params["workspace_id"] != test.want || apply.Params["focus"] != false {
-				t.Fatalf("layout.apply = %+v (found %v), want workspace %s unfocused", apply, found, test.want)
-			}
-			if _, created := fake.call("workspace.create"); created {
-				t.Fatalf("a workspace was created though %q exists: %v", test.want, fake.methods())
-			}
-			if seat.HerdrWorkspace != test.want || seat.HerdrPane != test.want+":p1" {
-				t.Fatalf("seat = %+v, want workspace %s", seat, test.want)
-			}
-		})
-	}
-}
-
-// A place with no workspace gets one, opening in the place's root, wearing
-// its label, without focus; the chat is born there, in place of the shell tab
-// Herdr opened the workspace with, so the place holds nothing but the chat.
-func TestSpawnHerdrCreatesAMissingPlaceWorkspace(t *testing.T) {
-	fake := &placeHerdr{workspaces: [][3]any{{"wF", "orchard", 7}}}
-	seat, err := spawnInPlace(t, fake, "/fixture/fleet-desk")
-	if err != nil {
-		t.Fatal(err)
-	}
-	create, found := fake.call("workspace.create")
-	if !found || create.Params["cwd"] != "/fixture/fleet-desk" || create.Params["label"] != "fleet-desk" ||
-		create.Params["focus"] != false {
-		t.Fatalf("workspace.create = %+v (found %v)", create, found)
-	}
-	if seat.HerdrWorkspace != "w91" {
-		t.Fatalf("seat = %+v, want the created workspace w91", seat)
-	}
-	apply, found := fake.call("layout.apply")
-	if tab, replaces := apply.Params["tab_id"]; !found || tab != "w91:t1" || apply.Params["workspace_id"] != nil {
-		t.Fatalf("layout.apply = %+v (found %v, replaces %v), want the chat's tab to replace starting tab w91:t1",
-			apply.Params, found, replaces)
-	}
-}
-
-// Births racing into a place with no workspace create it once: placement on a
-// socket lists and creates under one lock.
-func TestPlaceHerdrBirthsRacingCreateOneWorkspace(t *testing.T) {
-	testjail.Fleet(t)
-	values, err := paths.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The placement lock's poll runs on the process clock: a parked poll is a
-	// birth waiting on the lock.
+	// The placement lock's poll runs on the process clock: a parked poll is a placement waiting on the lock.
 	polls := clock.NewFake(time.Now().Add(testwait.HungLimit))
 	testwait.ProcessClock(t, polls)
-	entered, release := make(chan struct{}), make(chan struct{})
-	fake := &placeHerdr{workspaces: [][3]any{{"wF", "orchard", 7}}, listEntered: entered, listRelease: release}
+	fake := &placeHerdr{workspaces: [][3]any{{"wF", "orchard", 7}}}
+	socket := servePlaceHerdr(t, fake)
+	unlock, err := lockHerdrPlaces(context.Background(), values, socket)
+	if err != nil {
+		t.Fatal(err)
+	}
 	fleet := fleetDesk()
-	request := HerdrRequest{
-		Paths: values,
-		Choice: BackendChoice{
-			Backend: BackendHerdr, HerdrSocket: servePlaceHerdr(t, fake), HerdrPane: "wF:p3", HerdrWorkspace: "wF",
-		},
-		Run: fleetdb.SeatRun{CWD: "/fixture/fleet-desk"},
-	}
-	releaseList := sync.OnceFunc(func() { close(release) })
-	t.Cleanup(releaseList) // a failed proof still lets the held list answer
-	workspaces, failures := make([]string, 4), make([]error, 4)
-	var births sync.WaitGroup
-	for birth := range workspaces {
-		births.Add(1)
-		go func() {
-			defer births.Done()
-			workspaces[birth], _, _, failures[birth] = placeHerdrBirth(context.Background(), request, fleet)
-		}()
-	}
-	ended := make(chan struct{})
-	go func() {
-		births.Wait()
-		close(ended)
-	}()
-	// The first birth lists under the placement lock and is held there until
-	// every other birth is parked on the lock, or one lists past it.
-	testwait.Receive(t, "the first birth to list the workspaces", entered)
-	lists := func() int { return strings.Count(strings.Join(fake.methods(), " "), "workspace.list") }
-	testwait.Until(t, "the other births to wait on the placement lock", func() (bool, string) {
-		if lists() > 1 {
-			return true, "a second birth listed"
-		}
-		return polls.Pending() == len(workspaces)-1, polls.String()
+	fleet.Rows[0].Backend, fleet.Rows[0].Socket, fleet.Rows[0].SeatID = BackendHerdr, socket, "ended"
+	done := make(chan error, 1)
+	go func() { done <- ReconcileHerdr(context.Background(), values, socket, fleet) }()
+	testwait.Until(t, "the placement to wait on the lock", func() (bool, string) {
+		return polls.Pending() == 1 || len(fake.methods()) > 0, polls.String()
 	})
-	if lists() > 1 {
-		t.Fatalf("a second birth listed the workspaces while the first held the placement lock: %q", fake.methods())
+	if asked := fake.methods(); len(asked) != 0 {
+		t.Fatalf("a placement asked Herdr %q while another held the lock", asked)
 	}
-	releaseList()
-	// Each turn of the lock is one poll: a parked birth retries when the clock moves.
-	for {
-		over := false
-		testwait.Until(t, "the racing births to end or park on the placement lock", func() (bool, string) {
-			select {
-			case <-ended:
-				over = true
-				return true, ""
-			default:
-			}
-			return polls.Pending() > 0, polls.String()
-		})
-		if over {
-			break
-		}
-		polls.Advance(time.Minute)
+	if err := unlock(); err != nil {
+		t.Fatal(err)
 	}
-	creates := 0
-	for _, method := range fake.methods() {
-		if method == "workspace.create" {
-			creates++
-		}
+	polls.Advance(time.Minute)
+	if err, _ := testwait.Receive(t, "the placement to end", done); err != nil {
+		t.Fatal(err)
 	}
-	distinct := slices.Compact(slices.Clone(workspaces))
-	if creates != 1 || errors.Join(failures...) != nil || len(distinct) != 1 || distinct[0] != "w91" {
-		t.Fatalf("creates=%d workspaces=%q errors=%v, want one fleet-desk workspace w91 for every birth",
-			creates, workspaces, errors.Join(failures...))
+	if asked := fake.methods(); !slices.Equal(asked, []string{"workspace.list"}) {
+		t.Fatalf("the placement asked Herdr %q, want one listing", asked)
 	}
 }
 
@@ -448,8 +300,8 @@ func writeSeatHost(t *testing.T, values paths.Values, seatID string) {
 // A running chat in another place's workspace moves into its own, unfocused,
 // and its seat takes the pane id Herdr gave it there, so every reader that
 // proves a seat (kill, reload, the hooks, the caller's identity) finds it.
-// A plain shell, a chat already home, a chat of a resumable-only place and
-// the pane running this command all stay, and nothing new is created.
+// A plain shell, a chat already home and a chat of a resumable-only place
+// all stay, and nothing new is created.
 func TestReconcileHerdrMovesAMisplacedChatAndRewritesItsSeat(t *testing.T) {
 	testjail.Fleet(t)
 	ctx := context.Background()
@@ -459,7 +311,7 @@ func TestReconcileHerdrMovesAMisplacedChatAndRewritesItsSeat(t *testing.T) {
 	}
 	fake := &placeHerdr{
 		workspaces: [][3]any{{"wC", ".professor", 6}, {"wF", "orchard", 7}, {"wE", "fleet-desk", 6}},
-		panes:      map[string]string{"wF:p3": "term-ops", "wF:p5": "plain-shell", "wF:p6": "term-caller"},
+		panes:      map[string]string{"wF:p3": "term-ops", "wF:p5": "plain-shell"},
 	}
 	socket := servePlaceHerdr(t, fake)
 	writeSeatHost(t, values, "ops-seat")
@@ -488,9 +340,8 @@ func TestReconcileHerdrMovesAMisplacedChatAndRewritesItsSeat(t *testing.T) {
 	fleet.Rows = append(fleet.Rows,
 		live("fleet-desk", "/fixture/fleet-desk", "ops-seat", "wF:p3"),
 		live("orchard", "/fixture/orchard", "home-seat", "wF:p4"),
-		live("fleet-desk", "/fixture/fleet-desk", "caller-seat", "wF:p6"),
 	)
-	if err := ReconcileHerdr(ctx, values, socket, fleet, "wF:p6"); err != nil {
+	if err := ReconcileHerdr(ctx, values, socket, fleet); err != nil {
 		t.Fatal(err)
 	}
 	moves := 0
@@ -525,13 +376,13 @@ func TestReconcileHerdrMovesAMisplacedChatAndRewritesItsSeat(t *testing.T) {
 	if err != nil || !owned || proved.HerdrPane != "wE:p8" || proved.HerdrWorkspace != "wE" {
 		t.Fatalf("proof after the move = %+v (owned %v, err %v)", proved, owned, err)
 	}
-	if fake.panes["wF:p5"] != "plain-shell" || fake.panes["wF:p6"] != "term-caller" {
+	if fake.panes["wF:p5"] != "plain-shell" {
 		t.Fatalf("a pane that is no misplaced chat moved: %v", fake.panes)
 	}
 }
 
 // A chat that is the last pane of another place's workspace moves into its
-// own, and Herdr closes the workspace the move emptied; a birth beside it then
+// own, and Herdr closes the workspace the move emptied; a second placement then
 // finds every chat placed. A fleet with no live Herdr chat asks Herdr nothing.
 func TestReconcileHerdrMovesTheLastPaneOfAWorkspace(t *testing.T) {
 	testjail.Fleet(t)
@@ -545,7 +396,7 @@ func TestReconcileHerdrMovesTheLastPaneOfAWorkspace(t *testing.T) {
 		panes:      map[string]string{"wS:p1": "term-ops"},
 	}
 	socket := servePlaceHerdr(t, fake)
-	if err := ReconcileHerdr(ctx, values, socket, fleetDesk(), ""); err != nil || len(fake.methods()) != 0 {
+	if err := ReconcileHerdr(ctx, values, socket, fleetDesk()); err != nil || len(fake.methods()) != 0 {
 		t.Fatalf("a fleet with no live Herdr chat: err %v, calls %v", err, fake.methods())
 	}
 	state := putOpsSeat(t, values, socket, "wS:p1")
@@ -554,7 +405,7 @@ func TestReconcileHerdrMovesTheLastPaneOfAWorkspace(t *testing.T) {
 		Kind: compose.LiveClaude, Backend: BackendHerdr, Project: "fleet-desk", CWD: "/fixture/fleet-desk", Name: "OPS",
 		SeatID: "ops-seat", Socket: socket, PaneID: "wS:p1", HerdrWorkspace: "wS",
 	})
-	if err := ReconcileHerdr(ctx, values, socket, fleet, ""); err != nil {
+	if err := ReconcileHerdr(ctx, values, socket, fleet); err != nil {
 		t.Fatal(err)
 	}
 	move, found := fake.call("pane.move")
@@ -574,21 +425,12 @@ func TestReconcileHerdrMovesTheLastPaneOfAWorkspace(t *testing.T) {
 		t.Fatalf("seat after the move = %+v (found %v, err %v), want wE:p8", moved, found, err)
 	}
 	fleet.Rows[len(fleet.Rows)-1].PaneID, fleet.Rows[len(fleet.Rows)-1].HerdrWorkspace = "wE:p8", "wE"
-	workspace, starting, unmoved, err := placeHerdrBirth(ctx, HerdrRequest{
-		Paths: values,
-		Choice: BackendChoice{
-			Backend: BackendHerdr, HerdrSocket: socket, HerdrPane: "wE:p1", HerdrWorkspace: "wE",
-		},
-		Run: fleetdb.SeatRun{CWD: "/fixture/fleet-desk"},
-	}, fleet)
-	if err != nil || workspace != "wE" || starting != "" || unmoved != nil {
-		t.Fatalf(
-			"birth beside a placed chat: workspace %q, starting tab %q, unmoved %v, err %v; want wE and no starting tab",
-			workspace,
-			starting,
-			unmoved,
-			err,
-		)
+	asked := len(fake.methods())
+	if err := ReconcileHerdr(ctx, values, socket, fleet); err != nil {
+		t.Fatal(err)
+	}
+	if again := fake.methods()[asked:]; !slices.Equal(again, []string{"workspace.list"}) {
+		t.Fatalf("a fleet whose chats are all placed asked Herdr %q, want one listing", again)
 	}
 }
 
@@ -682,7 +524,7 @@ func TestReconcileHerdrRenamesAWorkspaceHoldingOnlyItsPlace(t *testing.T) {
 					Name: "GROVE", SeatID: "grove-seat", Socket: socket, PaneID: "wS:p2", HerdrWorkspace: "wS",
 				})
 			}
-			if err := ReconcileHerdr(ctx, values, socket, fleet, ""); err != nil {
+			if err := ReconcileHerdr(ctx, values, socket, fleet); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(fake.listed(), test.workspaces) {
@@ -701,7 +543,7 @@ func TestReconcileHerdrRenamesAWorkspaceHoldingOnlyItsPlace(t *testing.T) {
 	}
 	faulted := fleetDesk()
 	faulted.Faults = []string{"read native seats: database is locked"}
-	err = ReconcileHerdr(context.Background(), values, servePlaceHerdr(t, &placeHerdr{}), faulted, "")
+	err = ReconcileHerdr(context.Background(), values, servePlaceHerdr(t, &placeHerdr{}), faulted)
 	if err == nil || err.Error() != "fleet scan: read native seats: database is locked" {
 		t.Fatalf("err = %v, want the scan fault named", err)
 	}
@@ -791,7 +633,7 @@ func TestReconcileHerdrPlacesAChatByItsOwnDirectory(t *testing.T) {
 					{Dir: bench, Root: repo.Repo, Project: "lantern", Key: "lantern › outreach"},
 				},
 			}
-			if err := ReconcileHerdr(ctx, values, socket, fleet, ""); err != nil {
+			if err := ReconcileHerdr(ctx, values, socket, fleet); err != nil {
 				t.Fatal(err)
 			}
 			if _, ran := fake.call("workspace.list"); !ran {
@@ -822,102 +664,6 @@ func TestReconcileHerdrPlacesAChatByItsOwnDirectory(t *testing.T) {
 			placed, found, err := state.Seat(ctx, "ops-seat")
 			if err != nil || !found || placed.HerdrPane != test.want {
 				t.Fatalf("seat = %+v (found %v, err %v), want pane %s", placed, found, err, test.want)
-			}
-		})
-	}
-}
-
-// An open happens in the caller's pane only when the caller's workspace is
-// the chat's place's, renamed to the place's label first when no workspace
-// wears it and the caller's holds nothing but the place's; otherwise it opens
-// in a new tab of the place's workspace. A chat filed under no place opens in
-// place, asking Herdr nothing.
-func TestHerdrOpensInPlaceOnlyInItsPlaceWorkspace(t *testing.T) {
-	for _, test := range []struct {
-		name       string
-		workspaces [][3]any
-		neighbour  string // the directory of the caller's neighbour pane wC:p4
-		cwd        string
-		space      string // the space the chat "sid1" is recorded in; "" for none
-		inPlace    bool
-		want       [][3]any
-	}{
-		{
-			"the caller's workspace is the place's",
-			[][3]any{{"wC", "orchard", 2}},
-			"/fixture/fleet-desk",
-			"/fixture/orchard", "", true,
-			[][3]any{{"wC", "orchard", float64(2)}},
-		},
-		{
-			"the place's workspace is another",
-			[][3]any{{"wC", "orchard", 2}, {"wE", "fleet-desk", 1}},
-			"/fixture/orchard",
-			"/fixture/fleet-desk", "", false,
-			[][3]any{{"wC", "orchard", float64(2)}, {"wE", "fleet-desk", float64(1)}},
-		},
-		{
-			"no workspace wears the label and the caller's holds only the place's",
-			[][3]any{{"wC", "scratch", 2}},
-			"/fixture/fleet-desk/docs", "/fixture/fleet-desk", "", true,
-			[][3]any{{"wC", "fleet-desk", float64(2)}},
-		},
-		{
-			"no workspace wears the label and the caller's holds another place's",
-			[][3]any{{"wC", "scratch", 2}},
-			"/fixture/orchard", "/fixture/fleet-desk", "", false,
-			[][3]any{{"wC", "scratch", float64(2)}},
-		},
-		{"a chat filed under no place", [][3]any{{"wC", "scratch", 2}}, "/fixture/orchard", "", "", true, nil},
-		{
-			"a spaced chat's space is another workspace than its folder's",
-			[][3]any{{"wC", "orchard", 2}, {"wG", "glass", 1}},
-			"/fixture/orchard",
-			"/fixture/orchard", "glass", false,
-			[][3]any{{"wC", "orchard", float64(2)}, {"wG", "glass", float64(1)}},
-		},
-		{
-			"a spaced chat opened from its space's workspace",
-			[][3]any{{"wC", "glass", 2}, {"wE", "fleet-desk", 1}},
-			"/fixture/orchard",
-			"/fixture/fleet-desk", "glass", true,
-			[][3]any{{"wC", "glass", float64(2)}, {"wE", "fleet-desk", float64(1)}},
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			testjail.Fleet(t)
-			values, err := paths.Resolve()
-			if err != nil {
-				t.Fatal(err)
-			}
-			fake := &placeHerdr{
-				workspaces: test.workspaces,
-				panes:      map[string]string{"wC:p3": "term-caller", "wC:p4": "term-neighbour"},
-				cwds:       map[string]string{"wC:p3": "/fixture/attic", "wC:p4": test.neighbour},
-			}
-			socket := servePlaceHerdr(t, fake)
-			fleet := fleetDesk()
-			if test.space != "" {
-				fleet.Spaces = map[string]string{"sid1": test.space}
-			}
-			inPlace, err := HerdrOpensInPlace(context.Background(), values, &BackendChoice{
-				Backend: BackendHerdr, HerdrSocket: socket, HerdrPane: "wC:p3", HerdrWorkspace: "wC",
-				Places: scanned(fleet),
-			}, test.cwd, "sid1")
-			if err != nil || inPlace != test.inPlace {
-				t.Fatalf("HerdrOpensInPlace = %v, %v; want %v (calls %v)", inPlace, err, test.inPlace, fake.methods())
-			}
-			if test.want == nil {
-				if calls := fake.methods(); len(calls) != 0 {
-					t.Fatalf("an unplaced chat asked Herdr %v", calls)
-				}
-				return
-			}
-			if !reflect.DeepEqual(fake.listed(), test.want) {
-				t.Fatalf("workspaces = %v, want %v (calls %v)", fake.listed(), test.want, fake.methods())
-			}
-			if _, created := fake.call("workspace.create"); created {
-				t.Fatalf("an open decision created a workspace: %v", fake.methods())
 			}
 		})
 	}

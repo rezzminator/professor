@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,11 +28,10 @@ func TestLoadRejectsExplicitAskEngineWithEmptyRoster(t *testing.T) {
 			if testCase.claude {
 				accounts = `[{"id":1,"configDir":"~/claude-one"}]`
 			}
-			path := filepath.Join(t.TempDir(), "config.json")
-			content := fmt.Sprintf(`{"version":2,"accounts":%s,"ask":{"engine":%q}}`, accounts, testCase.engine)
-			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			path := writeConfig(
+				t,
+				fmt.Sprintf(`{"version":2,"accounts":%s,"ask":{"engine":%q}}`, accounts, testCase.engine),
+			)
 			_, err := Load(path, home, nil)
 			if err == nil || !strings.Contains(err.Error(), testCase.want) ||
 				!strings.Contains(err.Error(), testCase.fix) {
@@ -55,25 +53,13 @@ func TestAskCodexDefaultHomeRecognizesLoginModes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
-			codex := filepath.Join(home, ".codex")
-			if err := os.MkdirAll(codex, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			codex := mkdir(t, filepath.Join(home, ".codex"))
 			for name, content := range map[string]string{"auth.json": tc.auth, "config.toml": tc.prefs} {
 				if content != "" {
-					if err := os.WriteFile(filepath.Join(codex, name), []byte(content), 0o600); err != nil {
-						t.Fatal(err)
-					}
+					writeFile(t, filepath.Join(codex, name), content)
 				}
 			}
-			path := filepath.Join(home, FileName)
-			if err := os.WriteFile(
-				path,
-				[]byte(`{"version":2,"accounts":[],"ask":{"engine":"codex"}}`),
-				0o600,
-			); err != nil {
-				t.Fatal(err)
-			}
+			path := writeFile(t, filepath.Join(home, FileName), `{"version":2,"accounts":[],"ask":{"engine":"codex"}}`)
 			got, err := Load(path, home, nil, codex)
 			if err != nil || len(got.CodexAccounts) != 1 || got.CodexAccounts[0].Home != codex {
 				t.Fatalf("default roster: %#v error=%v", got.CodexAccounts, err)

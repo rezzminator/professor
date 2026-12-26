@@ -49,22 +49,26 @@ func printSystemPromptDoctor(stdout io.Writer, home string, machine config.Confi
 		case mode == config.SystemPromptProfessor && err == nil:
 			fmt.Fprintf(stdout, "%s mode=professor ok\n", row)
 		case mode == config.SystemPromptProfessor && noClone:
-			warnings++
-			fmt.Fprintf(stdout, "%s WARN mode=professor: no Professor clone recorded, so no fleet prompt exists and "+
-				"every launch says so — fix: install from a Professor clone, or set claude.systemPrompt to production\n",
-				row)
+			warnings += printRow(
+				stdout,
+				"%s WARN mode=professor: no Professor clone recorded, so no fleet prompt exists and "+
+					"every launch says so — fix: install from a Professor clone, or set claude.systemPrompt to production\n",
+				row,
+			)
 		case mode == config.SystemPromptProfessor && absent:
-			warnings++
-			fmt.Fprintf(stdout, "%s WARN mode=professor: fleet prompt %s not built, so every launch says so — fix: "+
-				"run pfm install --yes from the Professor clone\n", row, prompt)
+			warnings += printRow(
+				stdout,
+				"%s WARN mode=professor: fleet prompt %s not built, so every launch says so — fix: "+
+					"run pfm install --yes from the Professor clone\n",
+				row,
+				prompt,
+			)
 		case absent:
 			fmt.Fprintf(stdout, "%s mode=production ok (no fleet prompt built)\n", row)
 		case err != nil:
-			warnings++
-			fmt.Fprintf(stdout, "%s WARN mode=%s: could not look for the fleet prompt: %v\n", row, mode, err)
+			warnings += printRow(stdout, "%s WARN mode=%s: could not look for the fleet prompt: %v\n", row, mode, err)
 		default:
-			warnings++
-			fmt.Fprintf(
+			warnings += printRow(
 				stdout,
 				"%s WARN mode=production: fleet prompt built but not injected — "+
 					"set claude.systemPrompt to professor (prompt %s)\n",

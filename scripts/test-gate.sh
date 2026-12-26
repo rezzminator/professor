@@ -71,6 +71,9 @@ put .claude/scripts/dev.sh '#!/usr/bin/env bash' 'echo "dev.sh $*" >>"$CALLS"; e
 chmod +x "$L/.claude/scripts/dev.sh"
 g() { git -C "$L" -c user.name=t -c user.email=t@t "$@"; }
 g init -q -b develop; g add -A; g commit -qm base; g switch -qc work
+# The entry point runs python3 -B, which would compile scripts/check anew in each of the many runs below: the
+# fixture holds it compiled, hidden from git so no tree the check reads changes.
+echo '__pycache__/' >>"$L/.git/info/exclude"; python3 -m compileall -q "$L/scripts/check" || exit 2
 L="$(cd "$L" && pwd -P)"
 export CALLS HOLD HOLDS="$T/holds" RUNS="$T/runs"
 

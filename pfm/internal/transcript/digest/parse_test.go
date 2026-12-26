@@ -122,7 +122,7 @@ func TestCodexNullSettingsReadAsAbsent(t *testing.T) {
 // records before it are digested under it, not lost to a fixed detection window.
 func TestParseFindsAnEngineNamedPastTheDetectWindow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "late.jsonl")
-	content := strings.Repeat(`{"foo":1}`+"\n", detectWindow+10) +
+	content := strings.Repeat(`{"foo":1}`+"\n", 90) +
 		`{"type":"user","timestamp":"2026-09-29T20:00:00.000Z","message":{"content":"late prompt"}}` + "\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)

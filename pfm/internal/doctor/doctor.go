@@ -4,6 +4,7 @@
 //
 // project_open_clock.go: the clock seam of the open-project ledger deadline.
 // project_open_roots.go: the open-project ledger's roots, each chat cwd mapped to the baselined project owning it.
+// crosschat.go: crosschat's own doctor rows, or one failure when the chat engine is missing or broken.
 // herdr_claude.go: the herdr-integration row of each Claude settings store.
 // host_overlay.go: the host_overlay rows, one per contracted overlay symlink.
 // claude_plugin_source.go: the claude_plugins source row, where Professor's plugins install from and what set it.
@@ -36,7 +37,6 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
-	"github.com/rezzminator/professor/pfm/internal/ask"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
@@ -45,6 +45,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/enginesync"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/gather"
+	"github.com/rezzminator/professor/pfm/internal/hostcheck"
 	"github.com/rezzminator/professor/pfm/internal/index"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/kill"
@@ -64,7 +65,6 @@ const (
 	doctorCommand   = "doctor"
 	indexCommand    = "index"
 	headlessCommand = "headless"
-	askAction       = "ask"
 	versionCommand  = "version"
 )
 
@@ -151,8 +151,7 @@ func Run(
 	tally := &doctorTally{}
 	if runtime.ConfigError != nil {
 		// PrintConfig names the unreadable file without counting this failure again.
-		fmt.Fprintf(stdout, "doctor: config error=%v\n", runtime.ConfigError)
-		tally.fail()
+		tally.failures += printRow(stdout, "doctor: config error=%v\n", runtime.ConfigError)
 	}
 	configWarnings, configFailures := PrintConfig(stdout, runtime)
 	tally.warnings += configWarnings
@@ -202,8 +201,7 @@ func Run(
 	if *verbose {
 		abs, err := filepath.Abs(filepath.Join(resolved.SIDDir, paths.SIDScratchDoctor))
 		if err != nil {
-			fmt.Fprintf(stdout, "doctor: verbose output dir unresolved error=%v\n", err)
-			tally.fail()
+			tally.failures += printRow(stdout, "doctor: verbose output dir unresolved error=%v\n", err)
 		} else {
 			verboseDir = abs
 			fmt.Fprintf(stdout, "doctor: verbose output dir=%s\n", verboseDir)
@@ -220,8 +218,7 @@ func Run(
 	tally.failures += PrintCodexDeveloperInstructions(stdout, resolved.Home, runtime.Config.CodexHomes())
 	primaryAccount, primaryErr := fleet.PrimaryAccount(resolved, runtime.Config)
 	if primaryErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: read primary account: %v\n", primaryErr)
+		tally.failures += printRow(stdout, "doctor: read primary account: %v\n", primaryErr)
 	}
 	tally.warnings += printSpawnAuditDoctorWithClock(
 		context.Background(),
@@ -235,21 +232,17 @@ func Run(
 	printTmuxTitlesDoctorWithClock(context.Background(), stdout, resolved, runtime.Config, dependencies.Clock)
 	launcher, launcherErr := installer.InspectClaudeLauncher(resolved.Home)
 	if launcherErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: launcher: unreadable error=%v — run pfm install\n", launcherErr)
+		tally.failures += printRow(stdout, "doctor: launcher: unreadable error=%v — run pfm install\n", launcherErr)
 	} else {
 		switch launcher.State {
 		case installer.LauncherOK:
 			fmt.Fprintln(stdout, "doctor: launcher: ok (pfm owns Claude Code version retention — see claude-versions)")
 		case installer.LauncherMissing:
-			tally.fail()
-			fmt.Fprintln(stdout, "doctor: launcher: missing — run pfm install")
+			tally.failures += printRow(stdout, "doctor: launcher: missing — run pfm install\n")
 		case installer.LauncherDisplaced:
-			tally.fail()
-			fmt.Fprintf(stdout, "doctor: launcher: DISPLACED by %s — run pfm install\n", launcher.Target)
+			tally.failures += printRow(stdout, "doctor: launcher: DISPLACED by %s — run pfm install\n", launcher.Target)
 		default:
-			tally.fail()
-			fmt.Fprintf(stdout, "doctor: launcher: unknown state=%s — run pfm install\n", launcher.State)
+			tally.failures += printRow(stdout, "doctor: launcher: unknown state=%s — run pfm install\n", launcher.State)
 		}
 	}
 	primary, _ := runtime.Config.AccountByID(primaryAccount)
@@ -271,7 +264,8 @@ func Run(
 	tally.warnings += printOptionalDepsDoctor(stdout, resolved.Home, dependencies.Runner)
 	tally.warnings += printAgentToolsDoctor(ctx, stdout, filter, runtime.Config.Doctor, dependencies)
 	tally.failures += printHostOverlayDoctor(stdout, resolved.Home)
-	retiredLists, retiredFailures := loadRetiredLists(stdout, resolved.Home)
+	hostEnv := hostcheck.EnvFor(runtime, dependencies.Clock.Now())
+	retiredLists, retiredFailures := checkRetiredLists(stdout, hostEnv.Retired, hostEnv.RetiredErr)
 	tally.failures += retiredFailures
 	claudeStore := installer.ClaudeStore(resolved.Home)
 	pluginBuild := doctorClaudePluginBuild(resolved.Home, runtime.Config.Claude)
@@ -297,6 +291,7 @@ func Run(
 		retiredFailures == 0, tally,
 	)
 	printEngineSyncHookDoctor(stdout, pluginBuild.Plugins, tally)
+	printCrosschatDoctor(ctx, stdout, dependencies, tally)
 	claudeDirs := append([]string{claudeStore}, runtime.Config.ClaudeConfigDirs()...)
 	printManagedPluginLogsDoctor(
 		stdout, claudeDirs, pluginBuild,
@@ -354,7 +349,8 @@ func Run(
 	tally.failures += indicatorFailures
 	tally.warnings += printHerdrReporterErrors(stdout, paths.HerdrLockDir(resolved.Home), dependencies.Clock.Now())
 	tally.warnings += printHerdrSeatOwnership(ctx, stdout, resolved)
-	hostWarnings, hostFailures := printHostChecks(stdout, runtime, dependencies.Clock.Now())
+	hostEnv.Now = dependencies.Clock.Now()
+	hostWarnings, hostFailures := printHostRows(stdout, hostEnv)
 	tally.warnings += hostWarnings + printDiskDoctor(stdout, filter, runtime)
 	tally.failures += hostFailures + printClaudeStoreChecks(stdout, runtime)
 	cleanupWarnings, cleanupFailures := printManagedCleanupChecks(stdout, runtime)
@@ -369,8 +365,7 @@ func Run(
 	// proves less than the read does: a /proc that exists but denies the read is
 	// the failure that actually matters.
 	if pids, procErr := gather.NewProcFS(resolved.ProcRoot).PIDs(); procErr != nil {
-		tally.warn()
-		fmt.Fprintf(stdout, "doctor: warning process_table unreadable: %v\n", procErr)
+		tally.warnings += printRow(stdout, "doctor: warning process_table unreadable: %v\n", procErr)
 	} else {
 		fmt.Fprintf(stdout, "doctor: process_table readable pids=%d\n", len(pids))
 	}
@@ -393,8 +388,7 @@ func Run(
 
 	crumbEntries, crumbInvalid, crumbErr := crumbHealth(resolved.SIDDir)
 	if crumbErr != nil {
-		tally.warn()
-		fmt.Fprintf(stdout, "doctor: warning crumb_dir=%v\n", crumbErr)
+		tally.warnings += printRow(stdout, "doctor: warning crumb_dir=%v\n", crumbErr)
 	} else {
 		if crumbInvalid != 0 {
 			tally.warn()
@@ -443,15 +437,13 @@ func PrintCodexPaneBinding(
 ) int {
 	manager, err := kill.New(database, fleet.KillDependencies(runtime))
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: warning codex_pane_bindings=unreadable error=%v\n", err)
-		return 1
+		return printRow(stdout, "doctor: warning codex_pane_bindings=unreadable error=%v\n", err)
 	}
 	bindings, err := manager.CodexPaneBindings(ctx)
 	if err != nil {
 		// An unreadable table is not an empty one. Reporting "0 bindings"
 		// here would be the same word a genuinely clean fleet prints.
-		fmt.Fprintf(stdout, "doctor: warning codex_pane_bindings=unreadable error=%v\n", err)
-		return 1
+		return printRow(stdout, "doctor: warning codex_pane_bindings=unreadable error=%v\n", err)
 	}
 
 	// The binding table outlives the panes: a socket that is gone leaves its
@@ -502,8 +494,7 @@ func PrintCodexPaneBinding(
 			continue
 		}
 		contested++
-		warnings++
-		fmt.Fprintf(
+		warnings += printRow(
 			stdout,
 			"doctor: warning codex_pane_binding=contested thread=%s panes=%s\n",
 			thread, strings.Join(panesByThread[thread], ","),
@@ -514,8 +505,7 @@ func PrintCodexPaneBinding(
 	for _, thread := range threads {
 		record, killed, err := database.Killed(ctx, thread)
 		if err != nil {
-			warnings++
-			fmt.Fprintf(
+			warnings += printRow(
 				stdout,
 				"doctor: warning codex_pane_binding=kill-state-unreadable thread=%s error=%v\n",
 				thread, err,
@@ -526,16 +516,14 @@ func PrintCodexPaneBinding(
 			continue
 		}
 		retired++
-		warnings++
-		fmt.Fprintf(
+		warnings += printRow(
 			stdout,
 			"doctor: warning codex_pane_binding=retired-thread thread=%s panes=%s\n",
 			thread, strings.Join(panesByThread[thread], ","),
 		)
 	}
 	if undecodable != 0 {
-		warnings++
-		fmt.Fprintf(stdout, "doctor: warning codex_pane_binding=undecodable count=%d\n", undecodable)
+		warnings += printRow(stdout, "doctor: warning codex_pane_binding=undecodable count=%d\n", undecodable)
 	}
 	// stale is REPORTED, never warned about: a binding whose pane is gone is
 	// ordinary history, and the next pass on that socket overwrites it. It is
@@ -598,8 +586,7 @@ func PrintCodexPaneFollow(
 	}
 	cxNames, err := database.CxNames(ctx)
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: warning codex_pane_names=unreadable error=%v\n", err)
-		return 1
+		return printRow(stdout, "doctor: warning codex_pane_names=unreadable error=%v\n", err)
 	}
 	capturer := gather.TmuxProbe{TmuxDir: runtime.Paths.TmuxDir}
 	silent := func(message string) { fmt.Fprintf(stdout, "doctor: warning %s\n", message) }
@@ -616,8 +603,7 @@ func PrintCodexPaneFollow(
 			continue
 		}
 		unfollowable++
-		warnings++
-		fmt.Fprintf(
+		warnings += printRow(
 			stdout,
 			"doctor: warning codex_pane=unfollowable socket=%s pane=%s reason=%q\n",
 			observedAction.Socket, observedAction.PaneID, observedAction.Skip,
@@ -677,8 +663,7 @@ func printOpenCodeStoreDoctor(ctx context.Context, stdout io.Writer, machine con
 	warnings := 0
 	for _, account := range machine.OpenCodeAccounts {
 		if err := index.ProbeOpenCodeStore(ctx, account.Home); err != nil {
-			warnings++
-			fmt.Fprintf(stdout, "doctor: opencode store=unhealthy account=%d error=%v\n", account.ID, err)
+			warnings += printRow(stdout, "doctor: opencode store=unhealthy account=%d error=%v\n", account.ID, err)
 			continue
 		}
 		fmt.Fprintf(stdout, "doctor: opencode store=healthy account=%d\n", account.ID)
@@ -694,20 +679,18 @@ func printEngineDoctor(stdout io.Writer, machine config.Config) int {
 		parts = append(parts, fmt.Sprintf("%s=%d", id, counts[id]))
 	}
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: roster %s default=none error=%v\n", strings.Join(parts, " "), err)
-		return 1
+		return printRow(stdout, "doctor: roster %s default=none error=%v\n", strings.Join(parts, " "), err)
 	}
 	fmt.Fprintf(stdout, "doctor: roster %s default=%s\n", strings.Join(parts, " "), defaultEngine)
 	if machine.Source("ask.engine") != config.SourceFile && machine.Ask.Engine != "" &&
 		defaultEngine != machine.Ask.Engine {
-		fmt.Fprintf(
+		return printRow(
 			stdout,
 			"doctor: warning ask.engine unset: the default engine %s has no account, so asks fall back to %s — set ask.engine, or add a %s account\n",
 			machine.Ask.Engine,
 			defaultEngine,
 			pfmengine.MustLookup(machine.Ask.Engine).Name,
 		)
-		return 1
 	}
 	return 0
 }
@@ -722,7 +705,6 @@ func PrintEngineCapabilities(stdout io.Writer, dependencies Dependencies) int {
 		{name: "matcher", ids: gather.RegisteredMatchers()},
 		{name: "usage", ids: stats.RegisteredUsageSources()},
 		{name: headlessCommand, ids: action.RegisteredPlanners()},
-		{name: askAction, ids: ask.RegisteredRunners()},
 	}
 	parts := make([]string, 0, len(pfmengine.All()))
 	warnings := 0
@@ -907,12 +889,15 @@ func PrintDependencies(
 			fmt.Fprintf(stdout, "doctor: dep %s broken error=unknown probe state %q\n", entry.Name, result.State)
 		}
 		if result.VerboseErr != "" {
-			warnings++
-			fmt.Fprintf(stdout, "doctor: dep %s verbose broken error=%s\n", entry.Name, result.VerboseErr)
+			warnings += printRow(stdout, "doctor: dep %s verbose broken error=%s\n", entry.Name, result.VerboseErr)
 		}
 		if result.ProbeHomeErr != "" {
-			warnings++
-			fmt.Fprintf(stdout, "doctor: dep %s probe-home residue error=%s\n", entry.Name, result.ProbeHomeErr)
+			warnings += printRow(
+				stdout,
+				"doctor: dep %s probe-home residue error=%s\n",
+				entry.Name,
+				result.ProbeHomeErr,
+			)
 		}
 	}
 	return warnings, failures, claudeAbsent
@@ -931,8 +916,7 @@ func printClaudeVersionsDoctor(
 ) (warnings, failures int) {
 	report, err := installer.InspectClaudeVersions(home, configuredBinary)
 	if err != nil {
-		failures++
-		fmt.Fprintf(stdout, "doctor: claude-versions unreadable error=%v — run pfm install\n", err)
+		failures += printRow(stdout, "doctor: claude-versions unreadable error=%v — run pfm install\n", err)
 		return warnings, failures
 	}
 	if len(report.Versions) == 0 {
@@ -941,8 +925,11 @@ func printClaudeVersionsDoctor(
 	}
 	report = installer.ProbeLiveClaudeVersions(report, procs, gather.ProbeProcess)
 	if report.LiveProbeErr != nil {
-		warnings++
-		fmt.Fprintf(stdout, "doctor: claude-versions PROBE FAILED error=%v — retention unknown\n", report.LiveProbeErr)
+		warnings += printRow(
+			stdout,
+			"doctor: claude-versions PROBE FAILED error=%v — retention unknown\n",
+			report.LiveProbeErr,
+		)
 		return warnings, failures
 	}
 	var totalBytes int64

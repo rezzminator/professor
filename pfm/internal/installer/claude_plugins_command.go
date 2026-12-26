@@ -13,6 +13,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 )
 
+// updateVerb is the update of a plugin, a marketplace and a submodule alike.
+const updateVerb = "update"
+
 // pluginCommandEnvironment is the inherited environment with CLAUDE_CONFIG_DIR
 // set to dir and the login default's sentinel dropped: the child runs on the
 // dir pfm chose, so nothing may read it as the inherited default.
@@ -96,7 +99,7 @@ func runPluginCommandOutput(
 // claudePluginUpdate is the `claude plugin update` of id in one scope, with -y
 // under accept, and the line a person runs for it.
 func claudePluginUpdate(run *claudePluginRun, id, scope, dir string, accept bool) (argv []string, line string) {
-	argv = []string{run.binary, claudePluginCommand, "update", id, "--scope", scope}
+	argv = []string{run.binary, claudePluginCommand, updateVerb, id, "--scope", scope}
 	if accept {
 		argv = append(argv, "-y")
 	}
@@ -125,7 +128,7 @@ func (installer *engine) updateClaudePluginEntries(
 	var failures []error
 	moved := map[[2]string]bool{}
 	for _, entry := range entries {
-		dir, repair := claudePluginScopeDir(id, "update", entry)
+		dir, repair := claudePluginScopeDir(id, updateVerb, entry)
 		if repair != "" {
 			failures = append(failures, errors.New(why(entry)+" — "+repair))
 			continue

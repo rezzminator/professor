@@ -1,4 +1,4 @@
-package filelock
+package filelock_test
 
 import (
 	"os"

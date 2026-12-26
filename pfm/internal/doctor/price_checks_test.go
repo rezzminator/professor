@@ -46,9 +46,7 @@ func priceDoctorRuntime(t *testing.T, override string) (config.Runtime, string) 
 	runtime.Config.Path = filepath.Join(t.TempDir(), config.FileName)
 	pricesPath := config.PricesPath(runtime.Config.Path)
 	if override != "" {
-		if err := os.WriteFile(pricesPath, []byte(override), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(pricesPath, []byte(override), 0o600))
 	}
 	return runtime, pricesPath
 }
@@ -120,9 +118,7 @@ func TestDoctorPricesRow(t *testing.T) {
 			runtime, pricesPath := priceDoctorRuntime(t, tc.override)
 			state := paths.PricesStatePath(runtime.Paths.Home)
 			if tc.unusableState {
-				if err := os.MkdirAll(state, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, state)
 			}
 			var stdout bytes.Buffer
 			if warnings := printPrices(

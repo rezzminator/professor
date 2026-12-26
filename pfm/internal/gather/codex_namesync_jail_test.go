@@ -42,7 +42,6 @@ func TestSessionIndexRenameConvergesAProbeWindow(t *testing.T) {
 	t.Setenv(paths.EnvCodexHome, codexHome)
 	t.Setenv("TMUX_TMPDIR", root)
 	t.Setenv(paths.EnvTmuxDir, filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid())))
-	t.Setenv(paths.EnvTmuxConf, "/dev/null")
 
 	const threadID = "11111111-1111-4111-8111-111111111111"
 	indexLine := `{"id":"` + threadID + `","thread_name":"INDEX_TWIN","updated_at":"2026-08-16T12:00:00Z"}` + "\n"

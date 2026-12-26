@@ -1,13 +1,10 @@
 {
-  "editorBracketHighlight.foreground1": "#5cf0a8",
   "editorBracketHighlight.foreground2": "#b49cff",
   "editorBracketHighlight.foreground3": "#6fd8ff",
   "editorBracketHighlight.foreground4": "#f286d2",
   "editorBracketHighlight.foreground5": "#f2d48c",
   "editorBracketHighlight.foreground6": "#ff9e8f",
-  "editorBracketHighlight.unexpectedBracket.foreground": "#ff6b7d",
   "editorBracketMatch.background": "#5cf0a81f",
-  "editorBracketMatch.border": "#5cf0a899",
   "editorBracketPairGuide.activeBackground1": "#5cf0a899",
   "editorBracketPairGuide.activeBackground2": "#b49cff99",
   "editorBracketPairGuide.activeBackground3": "#6fd8ff99",

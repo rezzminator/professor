@@ -6,7 +6,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,13 +31,9 @@ func TestMainLineWearsTheSubagentPalette(t *testing.T) {
 	now := time.Unix(1_786_838_400, 0)
 	live := filepath.Join(root, "live.jsonl")
 	turn := `{"type":"user","timestamp":"` + now.Add(-2*time.Minute).UTC().Format(time.RFC3339Nano) + `"}` + "\n"
-	if err := os.WriteFile(live, []byte(turn), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, live, turn)
 	quiet := filepath.Join(root, "quiet.jsonl")
-	if err := os.WriteFile(quiet, []byte(`{"type":"assistant"}`+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, quiet, `{"type":"assistant"}`+"\n")
 	cacheRuntime := Runtime{Home: root, CacheDir: filepath.Join(root, "cache"), Env: map[string]string{}}
 	cacheLaunch(t, root, "S", true)
 	for _, want := range []struct{ role, path, color string }{
@@ -53,21 +48,15 @@ func TestMainLineWearsTheSubagentPalette(t *testing.T) {
 
 	rollout := filepath.Join(root, "rollout.jsonl")
 	body := `{"payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":68000},"model_context_window":272000}}}` + "\n"
-	if err := os.WriteFile(rollout, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, rollout, body)
 	encoded, err := json.Marshal(rollout)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	got, err := Render(context.Background(), []byte(`{"transcript_path":`+string(encoded)+`}`), Runtime{
 		Home: root, CacheDir: filepath.Join(root, "cache"), TmuxDir: filepath.Join(root, "tmux"),
 		ProcRoot: filepath.Join(root, "proc"), Columns: 120, UID: 1000, Engine: pfmengine.Codex,
 		Env: map[string]string{},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got != "\x1b[0m\x1b[38;5;51m● Codex\x1b[0m\x1b[38;5;245m·\x1b[0m\x1b[38;5;220meffort unknown\x1b[0m \x1b[2m│\x1b[0m \x1b[1;34m~\x1b[0m \x1b[2m│\x1b[0m \x1b[2;90m·\x1b[m \x1b[2;90m·\x1b[m\n\x1b[0m🟢 \x1b[38;5;118m▰▰\x1b[2m▱▱▱▱▱▱\x1b[0m \x1b[38;5;245m···············\x1b[0m \x1b[38;5;118m25%\x1b[0m \x1b[1;97m 68.0K\x1b[0m\x1b[38;5;245m/\x1b[0m\x1b[38;5;117m272.0K\x1b[0m \x1b[2m│\x1b[0m \x1b[38;5;215m⏳ 0s\x1b[0m\n\x1b[0m\x1b[38;5;226mChatGPT quota missing\x1b[0m\n" {
 		t.Fatalf("context window: render lacks %q:\n%q", cWindow+"272.0K", got)
 	}
@@ -77,9 +66,7 @@ func TestMainLineWearsTheSubagentPalette(t *testing.T) {
 // palette: a second copy in subagents.go or the main line would drift.
 func TestPaletteHasOneDefinition(t *testing.T) {
 	sources, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	roles := map[string]bool{
 		"cModel": true, "cEffort": true, "cTokens": true, "cWindow": true, "cElapsed": true,
 		"cGood": true, "cWarn": true, "cBad": true, "cLabel": true,
@@ -90,9 +77,7 @@ func TestPaletteHasOneDefinition(t *testing.T) {
 			continue
 		}
 		file, err := parser.ParseFile(token.NewFileSet(), source, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		ast.Inspect(file, func(node ast.Node) bool {
 			switch node := node.(type) {
 			case *ast.ValueSpec:

@@ -122,23 +122,6 @@ func writeSeatPromptFile(sidDir, path, body string) error {
 	return nil
 }
 
-// ReadSeatPrompt returns the marker's role and every byte after its first
-// line. found distinguishes a missing prompt from one that exists but cannot
-// be read or parsed.
-func ReadSeatPrompt(sidDir, socket, pane string) (role, prompt, path string, found bool, err error) {
-	paths, err := seatPromptCandidates(sidDir, socket, pane)
-	if err != nil {
-		return "", "", "", false, err
-	}
-	for _, candidate := range paths {
-		role, prompt, found, err = parseSeatPromptFile(candidate)
-		if found || err != nil {
-			return role, prompt, candidate, found, err
-		}
-	}
-	return "", "", "", false, nil
-}
-
 // ReadSeatPromptFile reads one exact canonical file. It is used by doctor,
 // whose source of truth is the path observed in a live process's argv.
 func ReadSeatPromptFile(path string) (role, prompt string, found bool, err error) {

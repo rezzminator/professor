@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -52,16 +53,18 @@ func (installer *engine) mcpOwnershipPath() string {
 }
 
 // wireMCP wires every MCP client; one registry or client that fails costs
-// itself alone.
+// itself alone. A Codex home gets crosschat's server with pfm's own families
+// off too: without it no message reaches a Codex chat.
 func (installer *engine) wireMCP() error {
-	if installer.options.Mode == ModeUninstall || !installer.mcpAnyEnabled() {
+	if installer.options.Mode == ModeUninstall {
 		return installer.removeMCPClientRegistrations()
 	}
 	names := enabledMCPNames(installer.options.MCPEnabled)
-	return errors.Join(
-		installer.writeMCPCodeConfig(names),
-		installer.writeMCPOpenCodeJSON(names),
-	)
+	openCode := installer.removeMCPOpenCodeJSON
+	if installer.mcpAnyEnabled() {
+		openCode = func() error { return installer.writeMCPOpenCodeJSON(names) }
+	}
+	return errors.Join(installer.writeMCPCodeConfig(names), openCode())
 }
 
 func (installer *engine) writeMCPCodeConfig(names []string) error {
@@ -85,8 +88,8 @@ func (installer *engine) writeMCPCodeConfigAt(path string, names []string) error
 		return fmt.Errorf("read Codex MCP config %s: %w", path, err)
 	}
 	var generated []string
-	for _, name := range names {
-		body, err := codexStdioBody(mcpFamilyBinary(installer.options.Home), name)
+	for _, name := range append(slices.Clone(names), chatEnginePlugin) {
+		body, err := codexServerBody(installer.options.Home, name)
 		if err != nil {
 			return fmt.Errorf("encode Codex MCP registration %s: %w", name, err)
 		}
@@ -151,18 +154,13 @@ func (installer *engine) codexMCPYield(raw string) ([]string, map[string]any, st
 
 // stripPFMCodexLines removes every line pfm owns in a Codex config.toml: each
 // paired installer fence with its body, every orphan fence marker, and a
-// family table left outside a fence (its END line deleted by hand) whose whole
-// body is the one install writes (codexStdioBody) — each with one blank line
+// table of its own left outside a fence (its END line deleted by hand) whose
+// whole body is the one install writes (codexServerBody) — each with one blank line
 // right after it, and only with no [mcp_servers.<key>.*] sub-table anywhere in
 // the file. A run of blank lines a removal leaves collapses to one. Every other
 // line — a hand-written table included — is returned byte-identical. Install
 // strips with it, and doctor calls a Codex table pfm's only when it goes.
 func stripPFMCodexLines(lines []string, home string) ([]string, error) {
-	name := pfmconfig.MCPRegistrationName(chatName)
-	body, err := codexStdioBody(mcpFamilyBinary(home), name)
-	if err != nil {
-		return nil, fmt.Errorf("encode Codex MCP registration %s: %w", name, err)
-	}
 	removed := make([]bool, len(lines))
 	open := -1
 	for index, line := range lines {
@@ -183,7 +181,13 @@ func stripPFMCodexLines(lines []string, home string) ([]string, error) {
 			removed[index] = true
 		}
 	}
-	removeExactCodexTable(lines, removed, name, body)
+	for _, name := range []string{pfmconfig.MCPRegistrationName(chatName), chatEnginePlugin} {
+		body, err := codexServerBody(home, name)
+		if err != nil {
+			return nil, fmt.Errorf("encode Codex MCP registration %s: %w", name, err)
+		}
+		removeExactCodexTable(lines, removed, name, body)
+	}
 	kept := make([]string, 0, len(lines))
 	cut := false
 	for index, line := range lines {

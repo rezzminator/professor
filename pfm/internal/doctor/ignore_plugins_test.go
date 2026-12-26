@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -32,12 +31,8 @@ func TestPrintPluginDoctorsSkipsIgnoredPlugins(t *testing.T) {
 	runner := &deps.FakeRunner{}
 	for _, name := range []string{"skipped", "kept"} {
 		script := filepath.Join(root(name), "libexec", "doctor")
-		if err := os.MkdirAll(filepath.Dir(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := testjail.WriteExecutableNeverRun(script, []byte("#!/bin/sh\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, filepath.Dir(script))
+		must(t, testjail.WriteExecutableNeverRun(script, []byte("#!/bin/sh\n"), 0o755))
 		runner.Script([]string{script}, deps.RunResult{Stdout: []byte("FAIL lock: held\n")}, nil)
 	}
 	host := pluginDoctorHost{

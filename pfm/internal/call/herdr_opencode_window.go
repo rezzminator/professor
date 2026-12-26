@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
@@ -168,4 +169,22 @@ func (store openCodeLineages) texts(ctx context.Context, ids []string) (map[stri
 		}
 	}
 	return all, nil
+}
+
+// openCodeTranscript is the transcript of a projected screen: the composer row,
+// the border and the footer redraw on their own, so they are no evidence.
+func openCodeTranscript(screen string) string {
+	lines := strings.Split(screen, "\n")
+	if composer := composerLastLine(screen); composer != "" {
+		for at := len(lines) - 1; at >= 0; at-- {
+			if lines[at] == composer {
+				lines = append(lines[:at], lines[at+1:]...)
+				break
+			}
+		}
+	}
+	if end := openCodeBorderRow(lines); end >= 0 {
+		lines = lines[:end]
+	}
+	return strings.Join(lines, "\n")
 }

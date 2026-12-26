@@ -9,11 +9,9 @@ import (
 	"strings"
 	"time"
 
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/ui"
@@ -27,8 +25,8 @@ var startProfessorUpdateCheck = func(ctx context.Context, argv []string, options
 	return err
 }
 
-// openChatRow is the seam openProfessorUpdate opens its chat through.
-var openChatRow = pfmchat.OpenRow
+// openRow is the seam every row the picker opens goes through.
+var openRow = openPickedRow
 
 func professorUpdateCachePath(runtime pfmconfig.Runtime) string {
 	return filepath.Join(filepath.Dir(runtime.Paths.CacheDB), "update-check.json")
@@ -191,21 +189,16 @@ func openProfessorUpdate(
 	runtime pfmconfig.Runtime,
 ) int {
 	row := outcome.Row
-	switch outcome.Engine {
-	case pfmengine.Claude:
-		row.Kind = compose.NewClaude
-	case pfmengine.Codex:
-		row.Kind = compose.NewCodex
-	case pfmengine.OpenCode:
-		row.Kind = compose.NewOpenCode
-	default:
+	kind, ok := compose.NewKindFor(outcome.Engine)
+	if !ok {
 		fmt.Fprintf(stderr, "pfm ls: update: unsupported engine %q\n", outcome.Engine)
 		return 1
 	}
+	row.Kind = kind
 	row.Name = "Professor update " + strings.TrimPrefix(outcome.Row.ID, "pfm-update-")
 	row.Account = outcome.PrimaryAccount
 	// Always the 1h cache, whatever the picker's toggle: an update run waits on gates and agents for long stretches.
-	return openChatRow(
+	return openRow(
 		ctx,
 		row,
 		outcome.PrimaryAccount,

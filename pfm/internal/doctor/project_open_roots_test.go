@@ -21,28 +21,17 @@ func TestDoctorLedgerFoldsSpellingsAndNamesWhatItCannotInspect(t *testing.T) {
 	blueprint := newProjectUpdatesStore(t)
 	open := scaffoldAdopter(t, blueprint)
 	writeProjectUpdatesFixture(t, blueprint, "templates/project/commands/added.md", "# added upstream\n")
-	baseline, err := os.ReadFile(filepath.Join(open, ".professor", "baseline.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	baseline := mustValue(os.ReadFile(filepath.Join(open, ".professor", "baseline.json")))(t)
 	worktree := filepath.Join(open, ".worktrees", "flight-x")
 	writeProjectUpdatesFixture(t, worktree, ".professor/baseline.json", string(baseline))
 	alias := filepath.Join(t.TempDir(), "alias")
-	if err := os.Symlink(open, alias); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(open, alias))
 	looped := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(looped, ".professor"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(looped, ".professor"))
 	loopedBaseline := filepath.Join(looped, ".professor", "baseline.json")
-	if err := os.Symlink(loopedBaseline, loopedBaseline); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(loopedBaseline, loopedBaseline))
 	loopedCwd := filepath.Join(t.TempDir(), "loop")
-	if err := os.Symlink(loopedCwd, loopedCwd); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(loopedCwd, loopedCwd))
 	t.Chdir(worktree)
 
 	roots, unreadable := adopterRoots([]string{worktree, alias, open, looped, loopedCwd})

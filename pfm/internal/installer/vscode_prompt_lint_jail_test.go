@@ -18,8 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// promptLintCall is one answer of the fake pfm the Prompt Lint command runs: stdout,
-// stderr, exit code, and hold to stay running until killed (cancel, timeout).
+// promptLintCall is one answer of the fake pfm the Prompt Lint command runs.
 type promptLintCall struct {
 	stdout string
 	stderr string
@@ -27,8 +26,8 @@ type promptLintCall struct {
 	hold   bool
 }
 
-// promptLintScenario is the editor the Prompt Lint command runs in and what its fake
-// pfm answers, one promptLintCall per run in order.
+// promptLintScenario is the editor the Prompt Lint command runs in and what its fake pfm answers, one promptLintCall
+// per run in order.
 type promptLintScenario struct {
 	file           string // path under HOME of the file open in the editor
 	text           string
@@ -101,24 +100,19 @@ type promptLintPfmRun struct {
 	stdin string
 }
 
-// runVSCodePromptLint drives professor.promptLint under node over a fake
-// ~/.local/bin/pfm, from a copy of the extension at ~/ext beside the
-// prompt-lint.system.md pfm install builds, and returns what the extension
-// showed and every pfm run.
+// runVSCodePromptLint drives professor.promptLint under node over a fake ~/.local/bin/pfm, from a copy of the
+// extension at ~/ext beside the prompt-lint.system.md pfm install builds, and returns what the extension showed and
+// every pfm run.
 func runVSCodePromptLint(t *testing.T, scenario promptLintScenario) (promptLintRun, []promptLintPfmRun, string) {
 	t.Helper()
 	home := t.TempDir()
 	bin := filepath.Join(home, ".local", "bin")
 	data := filepath.Join(home, "fake-pfm")
 	for _, dir := range []string{bin, data} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(dir, 0o700))
 	}
 	extension := filepath.Join(home, "ext")
-	if err := os.CopyFS(extension, os.DirFS(filepath.Join("assets", "vscode", "professor"))); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.CopyFS(extension, os.DirFS(filepath.Join("assets", "vscode", "professor"))))
 	if !scenario.noSystemPrompt {
 		writeFixture(t, filepath.Join(extension, vscodeSystemPromptName), "# Prompt Quality\n")
 	}
@@ -129,18 +123,12 @@ func runVSCodePromptLint(t *testing.T, scenario promptLintScenario) (promptLintR
 			fmt.Sprintf("exit.%d", n): fmt.Sprint(call.exit), fmt.Sprintf("hold.%d", n): fmt.Sprint(call.hold),
 		}
 		for name, content := range files {
-			if err := os.WriteFile(filepath.Join(data, name), []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(data, name), []byte(content), 0o600))
 		}
 	}
-	// Each run logs its argv one argument per line and its stdin, then answers; a held
-	// run tells the driver it has started through the started FIFO, then execs tail on
-	// /dev/null, so a kill of pfm's pid ends it (no orphan holding stdout open).
+	// Each run logs its argv one argument per line and its stdin, then answers.
 	if scenario.cancelOnStart || scenario.cancelLensOnStart {
-		if err := syscall.Mkfifo(filepath.Join(data, "started"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, syscall.Mkfifo(filepath.Join(data, "started"), 0o600))
 	}
 	script := `#!/bin/sh
 d="$HOME/fake-pfm"
@@ -157,9 +145,7 @@ fi
 exit "$(cat "$d/exit.$n" 2>/dev/null || echo 64)"
 `
 	if !scenario.noPfm {
-		if err := testjail.WriteExecutable(filepath.Join(bin, "pfm"), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, testjail.WriteExecutable(filepath.Join(bin, "pfm"), []byte(script), 0o700))
 	}
 	raw, err := json.Marshal(map[string]any{
 		"remoteName": scenario.window.remoteName, "extensionKind": scenario.window.kind,
@@ -168,9 +154,7 @@ exit "$(cat "$d/exit.$n" 2>/dev/null || echo 64)"
 		"secondClick": scenario.secondClick, "editDuringRun": scenario.editDuringRun, "lensClick": scenario.lensClick,
 		"cancelLensOnStart": scenario.cancelLensOnStart, "globsAfter": scenario.globsAfter,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	output := runVSCodeExtensionDriverFrom(
 		t, filepath.Join(extension, "extension.js"), "promptLint", home,
 		[]string{"PROFESSOR_PROMPT_LINT_SCENARIO=" + string(raw)},
@@ -185,13 +169,9 @@ exit "$(cat "$d/exit.$n" 2>/dev/null || echo 64)"
 		if errors.Is(err, os.ErrNotExist) {
 			break
 		}
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		stdin, err := os.ReadFile(filepath.Join(data, fmt.Sprintf("stdin.%d", n)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		runs = append(
 			runs,
 			promptLintPfmRun{strings.Split(strings.TrimSuffix(string(args), "\n"), "\n"), string(stdin)},
@@ -220,11 +200,7 @@ func promptLintMessage(t *testing.T, run promptLintRun, kind string, fragments .
 	}
 }
 
-// TestVSCodePromptLintMapsFindingsOntoTheProblemsPanel: a run sends the
-// numbered buffer through the one pfm argv, and each finding becomes a
-// Prompt Lint diagnostic at its lines and severity; an out-of-range line is
-// clamped and says so; an invalid finding is an error diagnostic, never
-// dropped; a rewrite is a quick fix replacing exactly its lines.
+// TestVSCodePromptLintMapsFindingsOntoTheProblemsPanel.
 func TestVSCodePromptLintMapsFindingsOntoTheProblemsPanel(t *testing.T) {
 	t.Parallel()
 	findings := `[
@@ -348,9 +324,7 @@ func TestVSCodePromptLintMapsFindingsOntoTheProblemsPanel(t *testing.T) {
 	}
 }
 
-// TestVSCodePromptLintHidesInfoByDefault: with professor.promptLint.showInfo
-// off (its default) an info finding gets no diagnostic and no quick fix, and
-// the summary counts it as hidden; errors, warnings and invalid findings stay.
+// TestVSCodePromptLintHidesInfoByDefault.
 func TestVSCodePromptLintHidesInfoByDefault(t *testing.T) {
 	t.Parallel()
 	findings := `[
@@ -384,9 +358,7 @@ func TestVSCodePromptLintHidesInfoByDefault(t *testing.T) {
 	}
 }
 
-// TestVSCodePromptLintNeverRendersAFailureAsAbsence: every failed run is
-// one error naming its cause and pfm's stderr, leaves no diagnostics, and a
-// clean run says "no findings" outright.
+// TestVSCodePromptLintNeverRendersAFailureAsAbsence.
 func TestVSCodePromptLintNeverRendersAFailureAsAbsence(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -438,9 +410,8 @@ func TestVSCodePromptLintNeverRendersAFailureAsAbsence(t *testing.T) {
 	}
 }
 
-// TestVSCodePromptLintRefusals: a missing system prompt, a second click on a running
-// file, a file no glob matches and a window without pfm each refuse with
-// why; a failure after a good run clears the old findings and says so.
+// TestVSCodePromptLintRefusals: a missing system prompt, a second click on a running file, a file no glob matches
+// and a window without pfm each refuse with why; a failure after a good run clears the old findings and says so.
 func TestVSCodePromptLintRefusals(t *testing.T) {
 	t.Parallel()
 	good := promptLintCall{
@@ -574,8 +545,7 @@ func TestVSCodePromptLintRefusals(t *testing.T) {
 	})
 }
 
-// TestVSCodePromptLintCancelKillsPfm: cancelling the progress kills the
-// running pfm at once and says the analysis was cancelled.
+// TestVSCodePromptLintCancelKillsPfm.
 func TestVSCodePromptLintCancelKillsPfm(t *testing.T) {
 	t.Parallel()
 	run, runs, _ := runVSCodePromptLint(t, promptLintScenario{
@@ -587,9 +557,8 @@ func TestVSCodePromptLintCancelKillsPfm(t *testing.T) {
 	promptLintMessage(t, run, "info", "analysis of p/SKILL.md cancelled")
 }
 
-// TestVSCodePromptLintLens: a prompt file gets one lens at line 1 that runs
-// Prompt Lint with its own uri; a file no glob matches and a remote window
-// without pfm get none.
+// TestVSCodePromptLintLens: a prompt file gets one lens at line 1 that runs Prompt Lint with its own uri; a file no
+// glob matches and a remote window without pfm get none.
 func TestVSCodePromptLintLens(t *testing.T) {
 	t.Parallel()
 	t.Run("a prompt file gets one idle lens", func(t *testing.T) {
@@ -657,10 +626,7 @@ func TestVSCodePromptLintLens(t *testing.T) {
 	})
 }
 
-// TestVSCodePromptLintLensCancel: while a run goes the lens reads
-// Prompt Lint…/Cancel with the cancelPromptLint command and refreshes on a timer;
-// running that command kills the fake pfm and reports a cancel, never a
-// timeout; the lens is idle again afterwards.
+// TestVSCodePromptLintLensCancel.
 func TestVSCodePromptLintLensCancel(t *testing.T) {
 	t.Parallel()
 	run, runs, home := runVSCodePromptLint(t, promptLintScenario{

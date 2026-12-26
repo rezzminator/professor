@@ -100,7 +100,7 @@ func TestChatToolsCrossALink(t *testing.T) {
 			name:   "call",
 			answer: dispatched{stdout: "delivered to builder\n"},
 			run: func(s *Service) (any, error) {
-				out, err := s.callOne(context.Background(), nil, callerIdentity{}, "devbox:builder",
+				out, err := s.callOne(context.Background(), callerIdentity{}, "devbox:builder",
 					CallInput{Message: "hi", ForceNow: true, Then: []string{"next"}})
 				return out, err
 			},
@@ -113,7 +113,6 @@ func TestChatToolsCrossALink(t *testing.T) {
 			run: func(s *Service) (any, error) {
 				return s.callOne(
 					context.Background(),
-					nil,
 					callerIdentity{},
 					"devbox:builder",
 					CallInput{Message: "hi"},
@@ -217,7 +216,9 @@ func TestChatLSNamesTheMachineOfEveryRow(t *testing.T) {
 			[]error{errors.New("pi: unreachable (connection refused)")}
 	}
 	service := newService("test", &backend{
-		chat: &selectingChatVerbs{rows: local}, paths: paths.Values{TmuxDir: t.TempDir()},
+		chat: &selectingChatVerbs{
+			rows: local,
+		}, paths: paths.Values{TmuxDir: t.TempDir()},
 		selfName: "mac", remoteChats: remote,
 		links: config.LinkConfig{Links: map[string]config.Link{"devbox": {Host: "devbox"}}},
 	})

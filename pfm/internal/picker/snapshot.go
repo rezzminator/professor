@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
@@ -49,27 +50,33 @@ func buildSnapshot(
 	rows := output.Rows
 	scheduleError := ""
 	var schedulesReadNS int64
+	var unseen map[string]bool
 	if request.Schedules != nil {
 		// Wall clock, stamped before the read: the picker's dismiss compares it
 		// with its own wall-clock stamp (ui.Snapshot.SchedulesReadNS).
 		readAt := clock.Real.Now().UnixNano()
-		unseen, err := request.Schedules.UnseenScheduleSessionIDs(ctx)
+		read, err := request.Schedules.UnseenScheduleSessionIDs(ctx)
 		if err != nil {
 			scheduleError = fmt.Errorf("read schedule flags: %w", err).Error()
 		} else {
-			schedulesReadNS = readAt
-			// Clone: output.Rows is shared with scanResult.Output.
-			rows = slices.Clone(output.Rows)
-			for index := range rows {
-				if rows[index].ID != "" {
-					// A continued native seat's schedules sit on its newest segment.
-					continued := compose.ContinuedSegment(&rows[index])
-					rows[index].ScheduleFired = unseen[rows[index].ID] || (continued != "" && unseen[continued])
-				}
+			schedulesReadNS, unseen = readAt, read
+		}
+	}
+	// crosschat's fired schedules mark their rows whether pfm's own flags were read or not.
+	if len(unseen) > 0 || len(request.live.Fired) > 0 {
+		// Clone: output.Rows is shared with scanResult.Output.
+		rows = slices.Clone(output.Rows)
+		for index := range rows {
+			if rows[index].ID != "" {
+				// A continued native seat's schedules sit on its newest segment.
+				continued := compose.ContinuedSegment(&rows[index])
+				rows[index].ScheduleFired = unseen[rows[index].ID] || (continued != "" && unseen[continued]) ||
+					request.live.Fired[rows[index].ID]
 			}
 		}
 	}
 	rows, factsError := enrichFacts(request, rows, environment.NowNS)
+	rows = overlayLive(rows, request.live)
 	machine := environment.Config
 	cacheByAccount := make(map[int]bool)
 	for _, account := range machine.AccountIDs() {
@@ -164,6 +171,9 @@ func sendRefresh(
 		scanErrors = append(scanErrors, err.Error())
 	}
 	snapshot := buildSnapshot(ctx, environment, request, output)
+	if request.liveError != "" {
+		scanErrors = append(scanErrors, request.liveError)
+	}
 	snapshot.ScanError = strings.Join(scanErrors, "; ")
 	snapshot.Refreshing = refreshing
 	return sentRefresh{output: output, snapshot: snapshot}, publishSnapshot(ctx, snapshot, updates)
@@ -197,4 +207,20 @@ func sendRefreshFailure(
 		AtNS:  at.UnixNano(),
 	}}
 	return publishSnapshot(ctx, snapshot, updates)
+}
+
+// overlayLive is rows with crosschat's live state: a running chat it holds is working while its turn runs, and
+// marked while it waits on its owner.
+func overlayLive(rows []compose.Row, live chatrouter.LiveReading) []compose.Row {
+	if len(live.States) == 0 {
+		return rows
+	}
+	rows = slices.Clone(rows)
+	for index := range rows {
+		if busy, known := live.Busy(rows[index].ID); known && rows[index].Kind.IsLiveSeat() {
+			rows[index].Working = busy
+			rows[index].Blocked = rows[index].Blocked || live.Waiting(rows[index].ID)
+		}
+	}
+	return rows
 }

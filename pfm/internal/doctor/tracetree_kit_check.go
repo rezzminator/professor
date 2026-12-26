@@ -80,8 +80,7 @@ func printTracetreeKitDoctor(
 	dependencies Dependencies,
 ) (failures int) {
 	fail := func(need, checked, key, detail, fix string) {
-		failures++
-		fmt.Fprintf(
+		failures += printRow(
 			stdout,
 			"%s FAIL need=%s checked=%s %s=%q — fix: %s\n",
 			tracetreeKitRow,

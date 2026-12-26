@@ -243,22 +243,10 @@ func predatesLayer(observation spawnObservation, layerStampUnix int64) (time.Dur
 	return time.Duration(layerStampUnix-observation.StartedUnix) * time.Second, true
 }
 
-// printSpawnAuditDoctor audits every live Claude chat against the configured
-// system-prompt policy and reports one line per seat plus a verdict summary.
-//
-// The three failure surfaces are deliberately distinct: a clean audit, an
-// audit with nothing to look at, and an audit that could not run. A probe that
-// could not run never renders as "no violations".
-func printSpawnAuditDoctor(
-	ctx context.Context,
-	stdout io.Writer,
-	resolved paths.Values,
-	machine config.Config,
-	primary int,
-) int {
-	return printSpawnAuditDoctorWithClock(ctx, stdout, resolved, machine, primary, clock.Real)
-}
-
+// printSpawnAuditDoctorWithClock audits every live Claude chat against the
+// configured system-prompt policy: one line per seat plus a verdict summary.
+// A clean audit, one with nothing to look at and one that could not run are
+// three distinct outcomes; a failed probe never renders as "no violations".
 func printSpawnAuditDoctorWithClock(
 	ctx context.Context,
 	stdout io.Writer,
@@ -278,8 +266,7 @@ func printSpawnAuditDoctorWithClock(
 
 	observations, unread, err := spawnObservationsProbe(ctx, resolved, machine, clk)
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: spawn-audit: CHECK FAILED to run (%v) — live chats unaudited\n", err)
-		return 1
+		return printRow(stdout, "doctor: spawn-audit: CHECK FAILED to run (%v) — live chats unaudited\n", err)
 	}
 
 	stamp, stampSignal, promptErr := spawnDoorStamp(resolved.Home)
@@ -393,13 +380,12 @@ func spawnAuditUnreadWarnings(stdout io.Writer, unread []string) int {
 		return 0
 	}
 	sort.Strings(unread)
-	fmt.Fprintf(
+	return printRow(
 		stdout,
 		"doctor: spawn-audit: %d seat(s) could NOT be audited: %s\n",
 		len(unread),
 		strings.Join(unread, "; "),
 	)
-	return 1
 }
 
 // spawnDoorExecutable locates the pfm binary whose spawn doors the audit

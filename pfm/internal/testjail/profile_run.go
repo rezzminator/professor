@@ -9,10 +9,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -199,10 +199,10 @@ func recordUnitRun(run string, row []string) error {
 			warnSetup("unit run: close %s: %v", path, err)
 		}
 	}()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Lock(f); err != nil {
 		return fmt.Errorf("lock %s: %w", path, err)
 	}
-	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:errcheck // closing the file releases it too
+	defer filelock.Unlock(f) //nolint:errcheck // closing the file releases it too
 	text := strings.Join(row, "\t") + "\n"
 	if info, err := f.Stat(); err != nil {
 		return fmt.Errorf("stat %s: %w", path, err)

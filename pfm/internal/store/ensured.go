@@ -5,8 +5,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	_ "embed"
-	"errors"
 	"fmt"
+
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 // rowSeqSchema is ensured, never migrated (row_seq.sql).
@@ -61,23 +62,21 @@ func ensureColumn(ctx context.Context, tx *ImmediateTx, table, column, definitio
 		return fmt.Errorf("inspect %s columns: %w", table, err)
 	}
 	present := false
-	for rows.Next() {
+	err = sqlitedb.Each(rows, "iterate "+table+" columns", "close "+table+" columns", func(rows *sql.Rows) error {
 		var cid int
 		var name, colType string
 		var notNull, pk int
 		var dflt sql.NullString
 		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
-			return errors.Join(fmt.Errorf("scan %s column: %w", table, err), rows.Close())
+			return fmt.Errorf("scan %s column: %w", table, err)
 		}
 		if name == column {
 			present = true
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return errors.Join(fmt.Errorf("iterate %s columns: %w", table, err), rows.Close())
-	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("close %s columns: %w", table, err)
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	if present {
 		return nil

@@ -6,7 +6,7 @@
 // link_command.go: `pfm link`, `pfm internal link`, the address door a chat verb crosses a link by, and the sender a
 // message carries across it.
 // link_chat_verb.go: which argument of status, read, call, ask, new and kill is the {link}:{chat} target.
-// chat_router.go: the chat.router switch, handing a chat verb crosschat can express to crosschat.
+// chat_crosschat.go: the chat verbs on crosschat, as every chat command and the MCP server call them.
 // install_links.go: this machine as the target of a link's update after `pfm install`.
 package main
 
@@ -17,7 +17,6 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/accounts"
 	"github.com/rezzminator/professor/pfm/internal/cachedline" // answers a served status line tick from its init
@@ -32,6 +31,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/exitclose"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/herdr/paint"
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/kill"
@@ -60,7 +60,6 @@ const (
 	configCommand     = "config"
 	archiveCommand    = "archive"
 	internalCommand   = "internal"
-	reloadRunCommand  = "reload-run"
 	serveCommand      = "serve"
 	installCommand    = "install"
 	mcpCommand        = "mcp"
@@ -88,13 +87,13 @@ var topLevelSubcommands = []string{
 
 // internalSubcommands names each runInternal branch for usage and installer parity.
 var internalSubcommands = []string{
-	"agent-open", "chat-server", "claude-launch", "claude-version", "clear-kill", "clear-name", "clear-close",
-	"codex-launch", "codex-transport", "cost-launch", "cost-sink", "engine-guard", "epic-inject", "schedule-fire",
+	"agent-open", "claude-launch", "claude-version", "clear-kill", "clear-name", "clear-close", "codex-launch",
+	"codex-transport", "codex-typed", "cost-launch", "cost-sink", "engine-guard", "epic-inject", "schedule-fire",
 	"exit-close", "exit-intercept", "git-guard", "herdr-indicators", "herdr-places", "herdr-shell", "herdr-state",
-	"hook-event", "kill-exit", "launch", "pcm-guard", "seat-host", "restart-run", "command-intercept",
-	"launcher-repair", "orchestrator-wait", "primary-get", "primary-set", "resume-unkill", "rr-dir",
-	reloadRunCommand, staleCommand, statuslineCommand, "store-guard", thenAction, "tmux-title-renudge",
-	"update-check", linkCommand, "statusline-source",
+	"hook-event", "kill-exit", "launch", "pcm-guard", "seat-engine", "seat-host", "restart-run",
+	"command-intercept", "launcher-repair", "orchestrator-wait", "primary-get", "primary-set", "resume-unkill",
+	"rr-dir", staleCommand, statuslineCommand, "store-guard", "tmux-title-renudge", "update-check",
+	linkCommand, "statusline-source",
 }
 
 func main() {
@@ -136,9 +135,6 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 		if len(args) > 1 && args[0] == internalCommand && args[1] == staleCommand {
 			return stale.Run(args[2:], stdout, stderr)
 		}
-		if len(args) > 1 && args[0] == internalCommand && args[1] == reloadRunCommand {
-			return reloadWorkerConfigFailure(args[2:], err, stderr)
-		}
 		if !diagnosticCommand(args) {
 			fmt.Fprintf(stderr, "pfm: config: %v\n", err)
 			return 1
@@ -168,13 +164,13 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 	// The one place the machine config reaches a Codex rename's proof.
 	spawn.UseCodexHomes(runtime.Config.CodexHomes())
 	if len(args) == 0 {
-		return picker.Run(nil, stdout, stderr, runtime)
+		return picker.Run(nil, stdout, stderr, runtime, commandRunner)
 	}
 	switch args[0] {
 	case "version", "--version":
 		return runVersion(args[1:], stdout, stderr)
 	case "ls":
-		return picker.Run(args[1:], stdout, stderr, runtime)
+		return picker.Run(args[1:], stdout, stderr, runtime, commandRunner)
 	case "link":
 		return runLink(args[1:], stdout, stderr, runtime)
 	case "chat":
@@ -434,33 +430,6 @@ func runKill(ctx context.Context, args []string, stdout, stderr io.Writer, runti
 	return 0
 }
 
-func runUnkill(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) (exitCode int) {
-	flags := cli.NewFlagSet("chat unkill", "usage: pfm chat unkill id", stderr)
-	if code, ok := cli.ParseFlags(flags, args); !ok {
-		return code
-	}
-	if flags.NArg() != 1 {
-		flags.Usage()
-		return 2
-	}
-	database, manager, code := fleet.OpenKillManager(stderr, runtimes...)
-	if code != 0 {
-		return code
-	}
-	defer func() { cli.CloseResource(database, "pfm chat unkill: close database", stderr, &exitCode) }()
-	removed, err := manager.Unkill(context.Background(), flags.Arg(0))
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat unkill: %v\n", err)
-		return 1
-	}
-	if !removed {
-		fmt.Fprintf(stderr, "pfm chat unkill: %s is not killed; nothing was unkilled\n", flags.Arg(0))
-		return 1
-	}
-	fmt.Fprintf(stdout, "unkilled %s\n", flags.Arg(0))
-	return 0
-}
-
 func runInternal(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
 	return internalEntries(runtime).Run(clock.Real, args, cachedline.Stdin(), stdout, stderr)
 }
@@ -528,7 +497,7 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		return herdr.IndicatorsEntry(stderr, paths.OSEnv{}, pfmchat.PaintHerdrIndicators)
 	}
 	if len(args) != 0 && args[0] == "herdr-places" {
-		return pfmchat.HerdrPlacesEntry(stderr, paths.OSEnv{}, runtime)
+		return paint.PlacesEntry(stderr, paths.OSEnv{}, runtime)
 	}
 	if len(args) != 0 && args[0] == "rr-dir" {
 		return hookentry.RRDirEntry(stdin, stdout, stderr, paths.OSEnv{})
@@ -537,10 +506,10 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		return hookentry.EpicInject(stdin, stdout, stderr)
 	}
 	if len(args) != 0 && args[0] == "command-intercept" {
-		reloadFront := func(ctx context.Context, args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
-			return runChatReloadWithRuntime(ctx, args, stdout, stderr, runtime, paths.OSEnv{})
-		}
-		return hookentry.CommandIntercept(args[1:], stdin, stdout, stderr, runtime, reloadFront, pfmchat.Space)
+		return hookentry.CommandIntercept(args[1:], stdin, stdout, stderr, runtime, runChatReload,
+			func(ctx context.Context, runtime *commandRuntime, name string) (string, error) {
+				return chatVerbs(runtime).Space(ctx, name)
+			})
 	}
 	if len(args) != 0 && args[0] == "exit-close" {
 		return exitclose.TerminalVerb(args[1:], stderr)
@@ -548,17 +517,11 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 	if len(args) != 0 && args[0] == "exit-intercept" {
 		return hookentry.ExitIntercept(stdin, stdout, stderr, runtime, runKill)
 	}
-	if len(args) != 0 && args[0] == "reload-run" {
-		return runChatReloadWorkerWithRuntime(args[1:], os.Stdout, stderr, runtime, paths.OSEnv{})
-	}
 	if len(args) != 0 && args[0] == "restart-run" {
 		return restart.Worker(args[1:], stdout, stderr, runtime)
 	}
 	if len(args) != 0 && args[0] == "schedule-fire" {
 		return runScheduleFire(args[1:], os.Stdout, stderr, runtime)
-	}
-	if len(args) != 0 && args[0] == "then" {
-		return hookentry.Then(args[1:], stderr, runtime)
 	}
 	if len(args) != 0 && args[0] == "tmux-title-renudge" {
 		return hookentry.TmuxTitleRenudge(args[1:], stderr, runtime)
@@ -578,11 +541,11 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		fmt.Fprintln(stdout, primary)
 		return 0
 	}
-	if len(args) != 0 && args[0] == "chat-server" {
-		newChat := func(ctx context.Context, argv []string, stdout, stderr io.Writer) int {
-			return runChatWithRuntime(argv, strings.NewReader(""), stdout, stderr, runtime, ctx)
-		}
-		return hookentry.ChatServer(args[1:], stdout, stderr, runtime, newChat)
+	if len(args) != 0 && args[0] == "codex-typed" {
+		return hookentry.CodexTyped(args[1:], stdout, stderr, runtime, paths.OSEnv{}, nil)
+	}
+	if len(args) != 0 && args[0] == "seat-engine" {
+		return hookentry.SeatEngine(args[1:], stderr, runtime, paths.OSEnv{})
 	}
 	if len(args) != 0 && args[0] == "stale" {
 		return stale.Run(args[1:], stdout, stderr)
@@ -617,7 +580,7 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|chat-server|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|hook-event|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|reload-run|restart-run|schedule-fire|resume-unkill|rr-dir|seat-host|stale|statusline|statusline-source|store-guard|then|tmux-title-renudge|update-check|link [options]",
+			"usage: pfm internal agent-open|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|codex-typed|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|hook-event|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|restart-run|schedule-fire|resume-unkill|rr-dir|seat-engine|seat-host|stale|statusline|statusline-source|store-guard|tmux-title-renudge|update-check|link [options]",
 		)
 		return 2
 	}

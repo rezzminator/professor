@@ -8,12 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
-	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/gitroot"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -97,80 +94,16 @@ func List(
 	return result, nil
 }
 
-// realHerdrProbe is the probe on the host's own environment, tmux and Herdr
-// sockets and process table (under values' proc root, the Claude binary being
-// what a chat's pane runs); every failed lookup is also written to warn.
-func realHerdrProbe(warn io.Writer, values paths.Values, claudeBinary string) herdr.Probe {
-	proc := gather.NewProcFS(values.ProcRoot)
-	return herdr.Probe{
-		Getenv:     paths.OSEnv{}.Get,
-		LookPath:   deps.RealRunner{}.LookPath,
-		Tmux:       gather.TmuxRead,
-		ServerGone: func(err error) bool { return errors.Is(err, gather.ErrServerGone) },
-		Call:       herdr.Call,
-		Environ:    proc.Environ,
-		Hookless:   hooklessLaunch(warn, proc, claudeBinary),
-		Warn:       warn,
-	}
+// HerdrPresence is each seat's Herdr presence on this machine, in order.
+func HerdrPresence(
+	ctx context.Context, warn io.Writer, values paths.Values, claudeBinary string, seats []herdr.Seat,
+) []string {
+	return realHerdrProbe(warn, values, claudeBinary).Presence(ctx, seats)
 }
 
 // herdrHookPrefix leads the registry name of every Herdr reporter hook a Claude
 // launch carries in its --settings (claudelaunch.Parse names them).
 const herdrHookPrefix = "herdr-"
-
-// hooklessLaunch reads, from the argv of the Claude process in a seat's tmux
-// pane, whether the chat was launched without the Herdr reporter hooks, as the
-// spawn audit reads a launch payload: known is false when no pane process is
-// Claude, its argv cannot be read or parsed, its settings are file-backed, or
-// it is a resumed argv with no payload — the original launch is then
-// unverified and nothing is guessed. A pane process whose argv cannot be read,
-// or a Claude argv that cannot be parsed, is written to warn.
-func hooklessLaunch(warn io.Writer, proc gather.ProcFS, claudeBinary string) func(herdr.Seat) (hookless, known bool) {
-	return func(seat herdr.Seat) (hookless, known bool) {
-		for _, pid := range seat.PanePIDs {
-			argv, err := proc.Cmdline(pid)
-			if err != nil {
-				_, _ = fmt.Fprintf(
-					warn,
-					"pfm chat ls: herdr hookless read of seat %s: argv of pid %d: %v\n",
-					seat.Name,
-					pid,
-					err,
-				)
-				continue
-			}
-			if !gather.IsClaudeCommand(argv, claudeBinary) {
-				continue
-			}
-			parsed, err := claudelaunch.Parse(argv)
-			if err == nil && len(parsed.Warnings) > 0 {
-				// A payload Parse could not read may hold the hooks: unverified, never hookless.
-				err = errors.New(strings.Join(parsed.Warnings, "; "))
-			}
-			if err != nil {
-				_, _ = fmt.Fprintf(
-					warn,
-					"pfm chat ls: herdr hookless read of seat %s: parse launch of pid %d: %v\n",
-					seat.Name,
-					pid,
-					err,
-				)
-				return false, false
-			}
-			if parsed.SettingsFile != "" ||
-				((parsed.Resumed || parsed.Resume != "") && parsed.Settings == nil) {
-				return false, false
-			}
-			for _, hook := range parsed.Hooks {
-				if strings.HasPrefix(hook.Name, herdrHookPrefix) {
-					return false, true
-				}
-			}
-			return true, true
-		}
-		return false, false
-	}
-}
 
 // rowsPresence is the Herdr presence of each row's chat: the row's tmux server
 // socket under values' tmux directory and its session. A row with no socket has

@@ -10,7 +10,7 @@ import (
 
 // bindNativeSeat writes seat over before. A new session in the seat (a fresh
 // launch's provisional id replaced by the engine's, a /clear) keeps the space
-// the seat's chat wore; a resumed one keeps its own (spawn.BirthSpace). A space
+// the seat's chat wore; a resumed one keeps its own (spawn.InheritedSpace). A space
 // that cannot carry is a warning: the binding already stands.
 func (reporter *herdrReporter) bindNativeSeat(
 	ctx context.Context,

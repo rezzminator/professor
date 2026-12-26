@@ -67,9 +67,7 @@ func TestReadOpenCodeSessionRowsNamesWhatIsMissing(t *testing.T) {
 		t.Errorf("missing store: err %v, want ErrNoOpenCodeStore naming %s", err, OpenCodeStorePath(empty))
 	}
 	broken := t.TempDir()
-	if err := os.WriteFile(filepath.Join(broken, "opencode.db"), []byte("not a database\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(broken, "opencode.db"), []byte("not a database\n"), 0o600))
 	_, err = ReadOpenCodeSessionRows(context.Background(), broken, "ses_root")
 	if err == nil || errors.Is(err, ErrNoOpenCodeStore) {
 		t.Errorf("unreadable store: err %v, want a read error that is not ErrNoOpenCodeStore", err)
@@ -142,9 +140,7 @@ func TestReadOpenCodeLineageNamesEachSessionsParent(t *testing.T) {
 			root := t.TempDir()
 			fixture.seed(t, root)
 			sessions, err := ReadOpenCodeLineage(context.Background(), root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			got := map[string]string{}
 			for i, session := range sessions {
 				got[session.ID] = session.ParentID

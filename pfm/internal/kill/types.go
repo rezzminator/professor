@@ -136,30 +136,23 @@ type Dependencies struct {
 	// at the chat's kill-exit log.
 	Log       io.Writer
 	Refresher Refresher
-	// ConfirmEvery and ConfirmAttempts bound Manager.ConfirmExit's own
-	// caller-side wait — short, because unlike the finisher's detached grace
-	// window this one blocks the interactive/MCP kill call.
-	ConfirmEvery    time.Duration
-	ConfirmAttempts int
-	// Clock waits the finisher's delay and polls and ConfirmExit's polls; nil
+	// Clock waits the finisher's delay and polls; nil
 	// is clock.Real, read at each wait.
 	Clock clock.Clock
 }
 
 // Manager performs public kill operations.
 type Manager struct {
-	resolveTarget   func(context.Context, resolve.Identity) (Target, error)
-	identifier      resolve.SelfIdentifier
-	log             io.Writer
-	database        *store.Store
-	proc            gather.ProcFS
-	tmux            TmuxClient
-	spawner         ExitSpawner
-	now             func() time.Time
-	paths           resolvedPaths
-	confirmEvery    time.Duration
-	confirmAttempts int
-	clock           clock.Clock // nil is clock.Real, read at each wait
+	resolveTarget func(context.Context, resolve.Identity) (Target, error)
+	identifier    resolve.SelfIdentifier
+	log           io.Writer
+	database      *store.Store
+	proc          gather.ProcFS
+	tmux          TmuxClient
+	spawner       ExitSpawner
+	now           func() time.Time
+	paths         resolvedPaths
+	clock         clock.Clock // nil is clock.Real, read at each wait
 }
 
 // Finisher performs the detached graceful-exit phase.

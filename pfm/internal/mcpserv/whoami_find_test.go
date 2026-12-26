@@ -10,42 +10,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// TestChatWhoamiReportsIdentityOrStatesItsAbsence covers chat.sh:482-484 over
-// MCP: inside tmux the answer is this chat's own session name; outside it, the
-// absence is stated rather than guessed.
-func TestChatWhoamiReportsIdentityOrStatesItsAbsence(t *testing.T) {
-	setupBackendPaths(t)
-	t.Setenv("TMUX", "")
-	t.Setenv(resolve.ClaudeSessionEnv, "")
-	t.Setenv(resolve.CodexThreadEnv, "")
-	service := newFixtureService(t)
-	defer func() {
-		if err := service.Close(); err != nil {
-			t.Errorf("close service: %v", err)
-		}
-	}()
-	client := connectInMemory(t, service.Server())
-	output := callTool[WhoamiOutput](
-		t,
-		client.clientSession,
-		"whoami",
-		WhoamiInput{},
-	)
-	if output.Status != "not_found" ||
-		output.Message != "ERROR: this process is not inside a pfm chat: no live tmux pane or Herdr pane holds it" {
-		t.Fatalf("whoami outside tmux = %+v", output)
-	}
-	if output.Session != "" {
-		t.Fatalf("whoami invented a session: %+v", output)
-	}
-}
-
 // TestChatCallCarriesTheThenArgument proves the steer chain reaches the
-// engine through the MCP schema, that a /compact PRIMARY is refused outright
+// call verb through the MCP schema, that a /compact PRIMARY is refused outright
 // on call regardless of a then steer, and that a /compact STEER is still refused by checkSteerChain
 // even when the primary is ordinary. Renamed cases from
 // steerless/recursive/unresolved "/compact hold…" primaries: the steerless
@@ -68,7 +37,6 @@ func TestChatCallCarriesTheThenArgument(t *testing.T) {
 	})
 	if compactPrimary.Code != 6 ||
 		compactPrimary.Status != "refused" ||
-		compactPrimary.Typed ||
 		!strings.Contains(compactPrimary.Message, "/compact is never called") {
 		t.Fatalf("compact primary via call = %+v", compactPrimary)
 	}
@@ -81,7 +49,6 @@ func TestChatCallCarriesTheThenArgument(t *testing.T) {
 		Then:    []string{"resume the port"},
 	})
 	if compactPrimaryWithSteer.Code != 6 ||
-		compactPrimaryWithSteer.Typed ||
 		!strings.Contains(compactPrimaryWithSteer.Message, "/compact is never called") {
 		t.Fatalf("compact primary with steer via call = %+v", compactPrimaryWithSteer)
 	}
@@ -104,7 +71,7 @@ func TestChatCallCarriesTheThenArgument(t *testing.T) {
 		Message: "hold: read /tmp/hold.md",
 		Then:    []string{"resume the port"},
 	})
-	if unresolved.Code != 4 || unresolved.Typed || unresolved.Message != `no chat named "no-such-chat"` {
+	if unresolved.Code != 4 || unresolved.Message != `no chat named "no-such-chat"` {
 		t.Fatalf("legal steer chain = %+v", unresolved)
 	}
 }

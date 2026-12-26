@@ -55,7 +55,7 @@ func plainCodex(c *harness.Ctx, s State) State {
 		return pid != 0 && pid != s.Chat.Engine, fmt.Sprintf("engine %d, before %d", pid, s.Chat.Engine)
 	})
 	c.Poll("pfm's reload run on "+socket+" done", func() (bool, string) {
-		run := reloadRun(c, socket)
+		run := reloadRun(c, s)
 		return run == "", run
 	})
 	c.Poll("the --then text once among thread "+s.Chat.Session+"'s prompts", func() (bool, string) {

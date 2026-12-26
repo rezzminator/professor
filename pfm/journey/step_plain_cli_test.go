@@ -140,13 +140,11 @@ func plainChatNew(c *harness.Ctx, s State) State {
 		chatEnded(c, session)
 	}
 
-	// An open whose chat dies at launch fails with the pane's own words and leaves no live seat.
+	// A stored chat that dies at launch leaves no live seat; the open itself is done once the chat was started.
 	crashed := c.Unique("crashed")
 	crashScenario, crashDot := ownerHome+"/"+crashed+".json", ownerHome+"/"+crashed+".zdot"
-	// The crashing engines read a control FIFO named for this open, not their pids: each one's runtime loads
-	// on its own clock, moved once it holds the FIFO, before the fault it prints. The resume's engine dies
-	// first; the fallback the pane then runs starts a second one, under the words the first left, and it
-	// dies the same way.
+	// The crashing engine reads a control FIFO named for this open, not its pid: its runtime loads on its own
+	// clock, moved once it holds the FIFO, before the fault it prints.
 	crashControl := filepath.Join(engineControlDir(), crashed)
 	out, errs, code = typedRunWhile(
 		c,
@@ -157,29 +155,23 @@ func plainChatNew(c *harness.Ctx, s State) State {
 			` && printf '. ~/.zshenv\nexport MOCK_ENGINE_SCENARIO=%s\n' `+crashScenario+" >"+crashDot+"/.zshenv && cd "+
 			project+" && ZDOTDIR="+crashDot+" pfm chat open "+long,
 		func() {
-			previous := ""
-			for _, engine := range []string{"the resume's engine", "the fallback's engine"} {
-				previous = crashReader(c, crashControl, previous)
-				if moved := tickEngine(c, crashControl); moved != 500*time.Millisecond {
-					c.Failf(
-						"%s's boot moved its clock %s, want 500ms (control log %s)",
-						engine,
-						moved,
-						control.LogPath(crashControl),
-					)
-				}
+			crashReader(c, crashControl)
+			if moved := tickEngine(c, crashControl); moved != 500*time.Millisecond {
+				c.Failf("the engine's boot moved its clock %s, want 500ms (control log %s)",
+					moved, control.LogPath(crashControl))
 			}
 		},
 	)
-	said := "pfm chat open: the chat " + long + " exited at launch — its pane said: "
-	if code == 0 || !strings.HasPrefix(errs, said) || !strings.Contains(errs, " | Error: crashed at launch | ") {
-		c.Failf("pfm chat open of a chat whose Claude dies at launch: exit %d, stdout %q, stderr %q;"+
-			" want a failure starting %q and quoting Claude's last line", code, out, errs, said)
+	if code != 0 || errs != "" || !strings.HasPrefix(out, "TMUX= tmux -L 'cc-") {
+		c.Failf(
+			"pfm chat open of a chat whose Claude dies at launch: exit %d, stdout %q, stderr %q; want its attach line",
+			code,
+			out,
+			errs,
+		)
 	}
-	c.Expect(`"next":"failed","cause":"run aborted","dur_ms":`)
-	c.Logf("pfm chat open of a chat whose Claude dies at launch: exit %d, stderr %q", code, errs)
-	if seats := seatsWhere(c, "state = 'live' and name = '"+long+"'"); len(seats) != 0 {
-		c.Failf("live seats named %s = %v after its relaunch crashed, want none", long, seats)
+	if session != "" {
+		chatEnded(c, session)
 	}
 
 	// escape chat-birth/silent-refused-first-turn: a first turn the model server refuses fails the launch by
@@ -190,8 +182,8 @@ func plainChatNew(c *harness.Ctx, s State) State {
 		` 'a refused turn mock-engine: {"type":"api_error","reply":"API Error: 400 refused","error":"invalid_request"}'`)
 	refusal := regexp.MustCompile(
 		`^pfm chat new: ` + regexp.QuoteMeta(refused) + `'s first turn ended on an API error ` +
-			`\(invalid_request\): API Error: 400 refused — the model server refused the prompt; attach it and look: ` +
-			`tmux -L \S+ attach -t \S+\n$`,
+			`\(invalid_request: API Error: 400 refused\) — the model server refused the prompt; attach it and look: ` +
+			`pfm chat open "` + regexp.QuoteMeta(refused) + `"\n$`,
 	)
 	if code != 8 || !refusal.MatchString(errs) {
 		c.Failf("pfm chat new on a refused first turn: exit %d, stdout %q, stderr %q; want exit 8 and stderr %s",

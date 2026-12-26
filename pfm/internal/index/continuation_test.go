@@ -31,9 +31,7 @@ func continuationJail(t *testing.T) (string, *store.Store, *Indexer) {
 	root := t.TempDir()
 	claudeRoot := filepath.Join(root, "claude")
 	project := filepath.Join(claudeRoot, "-work-app")
-	if err := os.MkdirAll(project, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(project, 0o700))
 	t.Setenv("TMUX_TMPDIR", filepath.Join(root, "t"))
 	t.Setenv(paths.EnvCacheDB, filepath.Join(root, "state", "pfm-cache.db"))
 	t.Setenv(paths.EnvSIDDir, filepath.Join(root, "sid"))
@@ -44,9 +42,7 @@ func continuationJail(t *testing.T) (string, *store.Store, *Indexer) {
 	database := openIndexStore(t)
 	t.Cleanup(func() { _ = database.Close() })
 	indexer, err := New(database)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return project, database, indexer
 }
 
@@ -188,9 +184,7 @@ func TestClaudeContinuationFillsRowsAPreviousParserIndexed(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.SetMeta(ctx, claudeParser.key, preContinuationParserVersion); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.SetMeta(ctx, claudeParser.key, preContinuationParserVersion))
 
 	if _, err := indexer.Run(ctx, Options{}); err != nil {
 		t.Fatalf("upgrade Run() = %v", err)

@@ -20,12 +20,7 @@ import (
 
 func writeDoctorBenchFile(t *testing.T, path, body string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, body)
 }
 
 func doctorBenchFixture(t *testing.T) (root, dir, home string) {
@@ -122,10 +117,7 @@ func TestWorkbenchDoctorWalkError(t *testing.T) {
 	// root-run fence; a regular file named .professor is absence, not a fault.
 	// PATH_MAX is 4096 on Linux and 1024 on macOS, so the segments shrink to fit.
 	const pathMax, segments = unix.PathMax - 1, 6
-	base, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	base := mustValue(filepath.EvalSymlinks(t.TempDir()))(t)
 	segment := min(255, (pathMax-5-len(base)-len("/acme"))/segments-1)
 	for remaining := pathMax - 5 - segments*(segment+1) - len(base); remaining > 0; {
 		n := min(200, remaining-1)
@@ -140,9 +132,7 @@ func TestWorkbenchDoctorWalkError(t *testing.T) {
 	for range segments {
 		deep = filepath.Join(deep, strings.Repeat("x", segment))
 	}
-	if err := os.MkdirAll(deep, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, deep)
 	_, walkErrors, _ := workbench.Discover(context.Background(), []string{root})
 	if len(walkErrors) != 1 {
 		t.Fatalf("walk errors=%v", walkErrors)
@@ -169,9 +159,7 @@ func TestWorkbenchDoctorOutsideAndUnreadable(t *testing.T) {
 			root, home := t.TempDir(), t.TempDir()
 			if broken {
 				// A .professor symlink loop fails the baseline stat (ELOOP) for real.
-				if err := os.Symlink(".professor", filepath.Join(root, ".professor")); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(".professor", filepath.Join(root, ".professor")))
 			}
 			var stdout bytes.Buffer
 			warnings, failures := printWorkbenchDoctor(&stdout, root, home, nil)

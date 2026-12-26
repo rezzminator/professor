@@ -58,7 +58,7 @@ func writeCodexHooks(t *testing.T, fix *fixture, handlers []codexHandler, trust 
 func codexToolOutputs(t *testing.T, path string) map[string]string {
 	t.Helper()
 	commands, outputs := map[string]string{}, map[string]string{}
-	for _, line := range strings.Split(strings.TrimSpace(readFile(t, path)), "\n") {
+	for _, line := range lines(readFile(t, path)) {
 		var record struct {
 			Payload struct {
 				Type      string `json:"type"`

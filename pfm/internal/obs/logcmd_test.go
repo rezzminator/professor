@@ -36,13 +36,36 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
+// runLogCommand runs `pfm log args` over the file at path at logNow.
+func runLogCommand(path string, args ...string) (code int, stdout, stderr string) {
+	var out, errs bytes.Buffer
+	code = ReadActivity(context.Background(), args, &out, &errs, path, clock.NewFake(logNow))
+	return code, out.String(), errs.String()
+}
+
+// printed is the messages of the records `pfm log args` printed, which must exit 0.
+func printed(t *testing.T, path string, args ...string) string {
+	t.Helper()
+	code, stdout, stderr := runLogCommand(path, args...)
+	if code != 0 {
+		t.Fatalf("ReadActivity(%v) = %d, want 0; stderr = %q", args, code, stderr)
+	}
+	recorder := &Recorder{}
+	if _, err := recorder.Write([]byte(stdout)); err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	for _, record := range recorder.Records() {
+		messages = append(messages, record.Message)
+	}
+	return strings.Join(messages, " ")
+}
+
 // fixtureLog writes a small activity file and returns its path.
 func fixtureLog(t *testing.T, lines ...string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "pfm.jsonl")
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
 	return path
 }
 
@@ -55,66 +78,35 @@ func logLine(stamp time.Time, level, message, command, chat string) string {
 }
 
 func TestReadActivityFiltersBySinceLevelChatAndCmd(t *testing.T) {
-	now := logNow
 	path := fixtureLog(t,
-		logLine(now.Add(-time.Hour), "INFO", "old.record", "reload", "cc-1"),
-		logLine(now.Add(-time.Minute), "INFO", "recent.info", "reload", "cc-1"),
-		logLine(now.Add(-time.Minute), "WARN", "recent.warn", "reap", "cc-2"),
-		logLine(now.Add(-time.Minute), "ERROR", "recent.error", "reload", "cc-2"),
+		logLine(logNow.Add(-time.Hour), "INFO", "old", "reload", "cc-1"),
+		logLine(logNow.Add(-time.Minute), "INFO", "info", "reload", "cc-1"),
+		logLine(logNow.Add(-time.Minute), "WARN", "warn", "reap", "cc-2"),
+		logLine(logNow.Add(-time.Minute), "ERROR", "error", "reload", "cc-2"),
 	)
-	for _, testCase := range []struct {
-		name    string
-		args    []string
-		want    []string
-		refused []string
+	for _, row := range []struct {
+		args []string
+		want string
 	}{
-		{name: "no filter", args: nil, want: []string{"old.record", "recent.info", "recent.warn", "recent.error"}},
-		{
-			name: "since", args: []string{"--since", "10m"},
-			want: []string{"recent.info", "recent.warn"}, refused: []string{"old.record"},
-		},
-		{
-			name: "level", args: []string{"--level", "warn"},
-			want: []string{"recent.warn", "recent.error"}, refused: []string{"recent.info"},
-		},
-		{
-			name: "chat", args: []string{"--chat", "cc-2"},
-			want: []string{"recent.warn", "recent.error"}, refused: []string{"recent.info"},
-		},
-		{
-			name: "cmd", args: []string{"--cmd", "reload"},
-			want: []string{"recent.info", "recent.error"}, refused: []string{"recent.warn"},
-		},
+		{nil, "old info warn error"},
+		{[]string{"--since", "10m"}, "info warn error"},
+		{[]string{"--level", "warn"}, "warn error"},
+		// `warning` is read by the same parser as every other level surface.
+		{[]string{"--level", "warning"}, "warn error"},
+		{[]string{"--chat", "cc-2"}, "warn error"},
+		{[]string{"--cmd", "reload"}, "old info error"},
 	} {
-		t.Run(testCase.name, func(t *testing.T) {
-			var stdout, stderr bytes.Buffer
-			if code := ReadActivity(
-				context.Background(),
-				testCase.args,
-				&stdout,
-				&stderr,
-				path,
-				clock.NewFake(logNow),
-			); code != 0 {
-				t.Fatalf("ReadActivity = %d, want 0; stderr = %q", code, stderr.String())
-			}
-			for _, want := range testCase.want {
-				if !strings.Contains(stdout.String(), want) {
-					t.Fatalf("output missing %q:\n%s", want, stdout.String())
-				}
-			}
-			for _, refused := range testCase.refused {
-				if strings.Contains(stdout.String(), refused) {
-					t.Fatalf("output kept %q it should have filtered:\n%s", refused, stdout.String())
-				}
-			}
-		})
+		if got := printed(t, path, row.args...); got != row.want {
+			t.Errorf("pfm log %v printed %q, want %q", row.args, got, row.want)
+		}
 	}
 }
 
-// TestRunLogFollowReadsRecordsAppendedAfterItStarted is the follow-once proof.
 func TestReadActivityFollowReadsRecordsAppendedAfterItStarted(t *testing.T) {
 	now := logNow
+	parked := func(fake *clock.Fake) func() (bool, string) {
+		return func() (bool, string) { return fake.Pending() > 0, fmt.Sprintf("pending=%d", fake.Pending()) }
+	}
 	path := fixtureLog(t, logLine(now, "INFO", "before.follow", "reload", "cc-1"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -123,14 +115,10 @@ func TestReadActivityFollowReadsRecordsAppendedAfterItStarted(t *testing.T) {
 	fake := clock.NewFake(logNow)
 	done := make(chan int, 1)
 	go func() { done <- ReadActivity(ctx, []string{"--follow"}, &stdout, &stderr, path, fake) }()
-	testwait.Until(t, "follow parked on its poll timer", func() (bool, string) {
-		return fake.Pending() > 0, fmt.Sprintf("pending=%d", fake.Pending())
-	})
+	testwait.Until(t, "follow parked on its poll timer", parked(fake))
 
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	// The record lands in two writes: the reader holds the torn first half
 	// until the rest arrives and never prints half of it.
 	record := logLine(now, "INFO", "after.follow", "reload", "cc-1") + "\n"
@@ -139,18 +127,14 @@ func TestReadActivityFollowReadsRecordsAppendedAfterItStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake.Advance(followPoll)
-	testwait.Until(t, "follow parked again on its poll timer after reading the torn half", func() (bool, string) {
-		return fake.Pending() > 0, fmt.Sprintf("pending=%d", fake.Pending())
-	})
+	testwait.Until(t, "follow parked again after reading the torn half", parked(fake))
 	if got, want := stdout.String(), logLine(now, "INFO", "before.follow", "reload", "cc-1")+"\n"; got != want {
 		t.Fatalf("stdout after the torn half = %q, want only the first record %q", got, want)
 	}
 	if _, err := file.WriteString(record[half:]); err != nil {
 		t.Fatal(err)
 	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, file.Close())
 	testwait.Until(t, "--follow printed the appended record", func() (bool, string) {
 		fake.Advance(followPoll)
 		out := stdout.String()
@@ -163,66 +147,20 @@ func TestReadActivityFollowReadsRecordsAppendedAfterItStarted(t *testing.T) {
 	}
 }
 
+// An absent log is named and exits 0; a failed read exits 1; a damaged record
+// is printed and counted, never dropped.
 func TestReadActivitySeparatesAnAbsentLogFromAnUnreadableOne(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	missing := filepath.Join(t.TempDir(), "pfm.jsonl")
-	if code := ReadActivity(context.Background(), nil, &stdout, &stderr, missing, clock.NewFake(logNow)); code != 0 {
-		t.Fatalf("an absent log exited %d, want 0", code)
+	code, _, stderr := runLogCommand(filepath.Join(t.TempDir(), "pfm.jsonl"))
+	if code != 0 || !strings.Contains(stderr, "no activity log at") {
+		t.Fatalf("an absent log: exit %d, stderr %q; want 0 and the absence named", code, stderr)
 	}
-	if !strings.Contains(stderr.String(), "no activity log at") {
-		t.Fatalf("stderr = %q, want the absence named", stderr.String())
+	if code, _, _ := runLogCommand(t.TempDir()); code != 1 {
+		t.Fatalf("an unreadable log exited %d, want 1", code)
 	}
-	stdout.Reset()
-	stderr.Reset()
-	if code := ReadActivity(
-		context.Background(),
-		nil,
-		&stdout,
-		&stderr,
-		t.TempDir(),
-		clock.NewFake(logNow),
-	); code != 1 {
-		t.Fatalf("an unreadable log exited %d, want 1 — absence is not the same as a failed read", code)
-	}
-}
-
-func TestReadActivityPrintsAnUndecodableRecordAndCountsIt(t *testing.T) {
-	path := fixtureLog(t, "{not json}", logLine(logNow, "INFO", "good.record", "ls", ""))
-	var stdout, stderr bytes.Buffer
-	if code := ReadActivity(context.Background(), nil, &stdout, &stderr, path, clock.NewFake(logNow)); code != 0 {
-		t.Fatalf("ReadActivity = %d, want 0", code)
-	}
-	if !strings.Contains(stdout.String(), "{not json}") {
-		t.Fatalf("a damaged record disappeared:\n%s", stdout.String())
-	}
-	if !strings.Contains(stderr.String(), "could not be decoded") {
-		t.Fatalf("stderr = %q, want the damaged record counted", stderr.String())
-	}
-}
-
-func TestReadActivityRefusesAnUnknownLevelAndExtraArguments(t *testing.T) {
-	path := fixtureLog(t, logLine(logNow, "INFO", "record", "ls", ""))
-	var stdout, stderr bytes.Buffer
-	if code := ReadActivity(
-		context.Background(),
-		[]string{"--level", "chatty"},
-		&stdout,
-		&stderr,
-		path,
-		clock.NewFake(logNow),
-	); code != 2 {
-		t.Fatalf("an unknown --level exited %d, want 2", code)
-	}
-	stderr.Reset()
-	if code := ReadActivity(
-		context.Background(),
-		[]string{"extra"},
-		&stdout,
-		&stderr,
-		path,
-		clock.NewFake(logNow),
-	); code != 2 {
-		t.Fatalf("a positional argument exited %d, want 2", code)
+	damaged := fixtureLog(t, "{not json}", logLine(logNow, "INFO", "good.record", "ls", ""))
+	code, stdout, stderr := runLogCommand(damaged)
+	if code != 0 || !strings.Contains(stdout, "{not json}") || !strings.Contains(stderr, "could not be decoded") {
+		t.Fatalf("a damaged record: exit %d, stdout %q, stderr %q; want it printed and counted", code, stdout, stderr)
 	}
 }
 
@@ -234,92 +172,46 @@ func compLine(stamp time.Time, message, comp string) string {
 	)
 }
 
-// TestReadActivityFiltersByComp: `pfm log --comp mcp` keeps one component's
-// records; an unregistered name is the registry's error, exit 2.
+// `pfm log --comp mcp` keeps one component's records.
 func TestReadActivityFiltersByComp(t *testing.T) {
-	now := logNow
 	path := fixtureLog(t,
-		compLine(now, "mcp.record", "mcp"),
-		compLine(now, "db.record", "db"),
-		logLine(now, "INFO", "unscoped.record", "chat", ""),
+		compLine(logNow, "mcp.record", "mcp"),
+		compLine(logNow, "db.record", "db"),
+		logLine(logNow, "INFO", "unscoped.record", "chat", ""),
 	)
-	var stdout, stderr bytes.Buffer
-	ctx := context.Background()
-	if code := ReadActivity(ctx, []string{"--comp", "mcp"}, &stdout, &stderr, path, clock.NewFake(logNow)); code != 0 {
-		t.Fatalf("ReadActivity --comp mcp = %d; stderr = %q", code, stderr.String())
-	}
-	if !strings.Contains(stdout.String(), "mcp.record") {
-		t.Fatalf("output missing the mcp record:\n%s", stdout.String())
-	}
-	for _, refused := range []string{"db.record", "unscoped.record"} {
-		if strings.Contains(stdout.String(), refused) {
-			t.Fatalf("output kept %q past --comp mcp:\n%s", refused, stdout.String())
-		}
-	}
-	stdout.Reset()
-	if code := ReadActivity(
-		ctx,
-		[]string{"--comp", "database"},
-		&stdout,
-		&stderr,
-		path,
-		clock.NewFake(logNow),
-	); code != 2 {
-		t.Fatalf("an unknown --comp exited %d, want 2", code)
-	}
-	if !strings.Contains(stderr.String(), `"database"`) ||
-		!strings.Contains(stderr.String(), strings.Join(Components, ", ")) {
-		t.Fatalf("stderr = %q, want the unknown component and the registry named", stderr.String())
+	if got := printed(t, path, "--comp", "mcp"); got != "mcp.record" {
+		t.Errorf("--comp mcp printed %q, want mcp.record", got)
 	}
 	if !strings.Contains(LogUsage, "--comp mcp") {
-		t.Fatalf("LogUsage = %q, want --comp in it", LogUsage)
+		t.Errorf("LogUsage = %q, want --comp in it", LogUsage)
 	}
 }
 
-// TestReadActivityLevelUsesTheOneParser: `warning` and `off` are read by the
-// same parser as every other level surface.
-func TestReadActivityLevelUsesTheOneParser(t *testing.T) {
-	now := logNow
-	path := fixtureLog(t,
-		logLine(now, "INFO", "info.record", "chat", ""),
-		logLine(now, "WARN", "warn.record", "chat", ""),
-	)
-	var stdout, stderr bytes.Buffer
-	ctx := context.Background()
-	if code := ReadActivity(
-		ctx,
-		[]string{"--level", "warning"},
-		&stdout,
-		&stderr,
-		path,
-		clock.NewFake(logNow),
-	); code != 0 {
-		t.Fatalf("--level warning = %d; stderr = %q", code, stderr.String())
-	}
-	if strings.Contains(stdout.String(), "info.record") || !strings.Contains(stdout.String(), "warn.record") {
-		t.Fatalf("--level warning printed:\n%s", stdout.String())
-	}
-	stdout.Reset()
-	if code := ReadActivity(
-		ctx,
-		[]string{"--level", "chatty"},
-		&stdout,
-		&stderr,
-		path,
-		clock.NewFake(logNow),
-	); code != 2 {
-		t.Fatalf("--level chatty = %d, want 2", code)
-	}
-	if !strings.Contains(stderr.String(), strings.Join(LevelNames, ", ")) {
-		t.Fatalf("stderr = %q, want every accepted level named", stderr.String())
+// A bad argument exits 2, naming what would be accepted.
+func TestReadActivityRefusesAnUnknownLevelAndExtraArguments(t *testing.T) {
+	path := fixtureLog(t, logLine(logNow, "INFO", "record", "ls", ""))
+	for _, row := range []struct {
+		args  []string
+		named []string
+	}{
+		{[]string{"--level", "chatty"}, []string{strings.Join(LevelNames, ", ")}},
+		{[]string{"--comp", "database"}, []string{`"database"`, strings.Join(Components, ", ")}},
+		{[]string{"extra"}, nil},
+	} {
+		code, _, stderr := runLogCommand(path, row.args...)
+		if code != 2 {
+			t.Errorf("pfm log %v exited %d, want 2", row.args, code)
+		}
+		for _, named := range row.named {
+			if !strings.Contains(stderr, named) {
+				t.Errorf("pfm log %v: stderr = %q, want %q named", row.args, stderr, named)
+			}
+		}
 	}
 }
 
-// TestReadActivityReadsTheKeptArchiveTheSegmentsAndTheCurrentInTimeOrder:
-// `pfm log` reads the whole log — kept warnings and errors by day, the closed
-// segments, the current segment — oldest first; --since leaves out a file
-// whose last write is older than it, and reaches into the archive for one
-// that is not.
+// The whole log (kept warnings and errors, closed segments, current) is read
+// oldest first; --since leaves out a file last written before it.
 func TestReadActivityReadsTheKeptArchiveTheSegmentsAndTheCurrentInTimeOrder(t *testing.T) {
 	now := logNow
 	path := fixtureLog(t, logLine(now, "INFO", "current", "ls", ""))
@@ -341,15 +233,9 @@ func TestReadActivityReadsTheKeptArchiveTheSegmentsAndTheCurrentInTimeOrder(t *t
 	}
 	for _, file := range files {
 		full := filepath.Join(filepath.Dir(path), file.name)
-		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(file.line+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chtimes(full, now.Add(-file.age), now.Add(-file.age)); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(filepath.Dir(full), 0o700))
+		must(t, os.WriteFile(full, []byte(file.line+"\n"), 0o600))
+		must(t, os.Chtimes(full, now.Add(-file.age), now.Add(-file.age)))
 	}
 	for _, tc := range []struct {
 		args []string
@@ -358,19 +244,9 @@ func TestReadActivityReadsTheKeptArchiveTheSegmentsAndTheCurrentInTimeOrder(t *t
 		{nil, files[0].line + "\n" + files[1].line + "\n" + files[2].line + "\n" + logLine(now, "INFO", "current", "ls", "") + "\n"},
 		{[]string{"--since", "1h", "--level", "warn"}, files[1].line + "\n"},
 	} {
-		var stdout, stderr bytes.Buffer
-		if code := ReadActivity(
-			context.Background(),
-			tc.args,
-			&stdout,
-			&stderr,
-			path,
-			clock.NewFake(logNow),
-		); code != 0 {
-			t.Fatalf("%v: ReadActivity = %d; stderr %q", tc.args, code, stderr.String())
-		}
-		if stdout.String() != tc.want {
-			t.Fatalf("%v: printed\n%s\nwant\n%s", tc.args, stdout.String(), tc.want)
+		code, stdout, stderr := runLogCommand(path, tc.args...)
+		if code != 0 || stdout != tc.want {
+			t.Fatalf("%v: exit %d, stderr %q, printed\n%s\nwant\n%s", tc.args, code, stderr, stdout, tc.want)
 		}
 	}
 }

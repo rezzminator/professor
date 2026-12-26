@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -24,8 +22,8 @@ const (
 
 // BackendChoice is the immutable birth location chosen for a chat. A Herdr
 // choice names the caller's socket, pane and workspace: an in-place seat takes
-// over that pane, while a new tab is born in its place's workspace, which
-// SpawnHerdr finds from the fleet Places scans; only a new tab scans.
+// over that pane, while a new tab is born in its place's workspace, found from
+// the fleet Places scans; only a new tab scans.
 type BackendChoice struct {
 	Backend, HerdrSocket, HerdrPane, HerdrWorkspace string
 	InPlace                                         bool
@@ -215,18 +213,4 @@ func Place(
 	}
 	// No Herdr server runs: tmux is legal.
 	return BackendChoice{Backend: BackendTmux}, nil
-}
-
-// lookPath resolves the request's non-Claude native engine binary to an absolute
-// path through its Runner; a nil Runner is the real one.
-func (request HerdrRequest) lookPath() (string, error) {
-	runner := request.Runner
-	if runner == nil {
-		runner = deps.RealRunner{}
-	}
-	binary, err := runner.LookPath(request.Run.Binary)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Abs(binary)
 }

@@ -16,19 +16,16 @@ func printHostOverlayDoctor(stdout io.Writer, home string) (failures int) {
 		case installer.HostOverlayOK:
 			fmt.Fprintf(stdout, "doctor: host_overlay %s ok\n", overlay.Name)
 		case installer.HostOverlayMissing:
-			failures++
-			fmt.Fprintf(stdout, "doctor: host_overlay %s missing — run pfm install --yes\n", overlay.Name)
+			failures += printRow(stdout, "doctor: host_overlay %s missing — run pfm install --yes\n", overlay.Name)
 		case installer.HostOverlayDisplaced:
-			failures++
-			fmt.Fprintf(
+			failures += printRow(
 				stdout,
 				"doctor: host_overlay %s DISPLACED by %s — run pfm install --yes\n",
 				overlay.Name,
 				overlay.Target,
 			)
 		default:
-			failures++
-			fmt.Fprintf(
+			failures += printRow(
 				stdout,
 				"doctor: host_overlay %s unknown state=%s — run pfm install --yes\n",
 				overlay.Name,

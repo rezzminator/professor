@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
@@ -72,30 +74,11 @@ func metadataIdentityService(t *testing.T) *Service {
 	service, err := NewConfigured("test", io.Discard, Runtime{
 		Store: memoryStore(t),
 		Paths: resolved,
-		Chat:  &fakeChatVerbs{listed: chat.ListResult{Rows: rows, Matched: len(rows)}, seats: true},
+		Chat:  &fakeChatVerbs{listed: chat.ListResult{Rows: rows, Matched: len(rows)}, resolves: true},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	testCaller, err := pfmcall.New(pfmcall.Dependencies{
-		Resolver: metadataNamedResolver{
-			fallback: &service.backend.resolver,
-			name:     "Codex B",
-			socket:   filepath.Join(jail.tmuxDir, jail.busySocket),
-			pane:     "%0",
-		},
-		Tmux:           pfmcall.TmuxCaller{},
-		Spawner:        metadataThenSpawner{},
-		ClaudeBinary:   "claude",
-		CodexBinary:    "codex",
-		OpenCodeBinary: "opencode",
-		Recorder:       service.backend.sharedState.RecordComms,
-		WarningWriter:  service.backend.warnings,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	service.backend.callEngine = testCaller
 	t.Cleanup(func() { _ = service.Close() })
 	return service
 }
@@ -163,14 +146,6 @@ func TestChatNewDefaultsToRequestScopedCallerCWD(t *testing.T) {
 	}
 }
 
-// metadataThenSpawner keeps detached waiter tests inside the test process.
-// CommandThenSpawner deliberately uses os.Executable; under go test that is
-// the test binary, so launching it as `internal then` would recursively rerun
-// the package instead of exercising the waiter command.
-type metadataThenSpawner struct{}
-
-func (metadataThenSpawner) Spawn(context.Context, pfmcall.SteerSpawn) error { return nil }
-
 // TestMCPMetadataThreadIdentityRoutesDistinctCodexSeats pins the real
 // protocol boundary for a long-lived MCP server: each call's _meta.threadId
 // selects its own live row for whoami, self capture, and self call. The
@@ -179,6 +154,7 @@ func (metadataThenSpawner) Spawn(context.Context, pfmcall.SteerSpawn) error { re
 func TestMCPMetadataThreadIdentityRoutesDistinctCodexSeats(t *testing.T) {
 	testjail.TmuxServer(t)
 	service := metadataIdentityService(t)
+	verbs := service.backend.chat.(*fakeChatVerbs)
 	clients := []protocolClient{
 		connectInMemory(t, service.Server()),
 		connectInMemory(t, service.Server()),
@@ -204,43 +180,12 @@ func TestMCPMetadataThreadIdentityRoutesDistinctCodexSeats(t *testing.T) {
 			)
 		}
 
-		captured := callToolWithMeta[CaptureOutput](
-			t, clients[index].clientSession, "capture", metas[index], CaptureInput{Target: "self"},
-		)
-		if captured.Status != "ok" || captured.Code != 0 || captured.SocketPath == "" {
-			t.Errorf("capture[%d] = %+v, want the caller's live seat", index, captured)
-		}
-
-		keyed := callToolWithMeta[KeysOutput](
-			t, clients[index].clientSession, "keys", metas[index], KeysInput{
-				Target: "self", Keys: []string{"Escape"}, Capture: true,
-			},
-		)
-		if keyed.Status != "ok" || keyed.Code != 0 || keyed.Count != 1 ||
-			keyed.SocketPath != captured.SocketPath || keyed.Pane != captured.Pane {
-			t.Errorf("keys[%d] = %+v, want the same request-scoped live seat as capture %+v", index, keyed, captured)
-		}
-
-		called := callToolWithMeta[CallOutput](
-			t, clients[index].clientSession, "call", metas[index], CallInput{
-				Target: "self", Message: "signed from " + metas[index]["threadId"].(string),
-			},
-		)
-		if called.Code != 0 || !called.Typed || called.Unsigned {
-			t.Errorf("call[%d] = %+v, want typed signed delivery", index, called)
-		}
-		for _, signaturePart := range []string{
-			"sid " + metas[index]["threadId"].(string),
-			`to reply: call "Codex ` + string(rune('A'+index)) + `" <message>`,
-		} {
-			if !strings.Contains(called.Proof, signaturePart) {
-				t.Errorf(
-					"call[%d] proof %q lacks request-scoped signature part %q",
-					index,
-					called.Proof,
-					signaturePart,
-				)
-			}
+		thread := metas[index]["threadId"].(string)
+		verbs.reached, verbs.calls = nil, nil
+		assertReaches(t, clients[index], metas[index], "self", verbs, thread)
+		want := []fakeCall{{"self", chat.CallSender{Session: thread}}}
+		if !reflect.DeepEqual(verbs.calls, want) {
+			t.Errorf("call[%d] was sent as %+v, want %+v", index, verbs.calls, want)
 		}
 	}
 
@@ -289,30 +234,36 @@ func TestMCPRawPaneUsesRequestCallerSocketAcrossTools(t *testing.T) {
 		t.Fatalf("request caller identity lacks a raw tmux destination: %+v", want)
 	}
 
+	pane := filepath.Base(want.SocketPath) + ":" + want.Pane
+	verbs := service.backend.chat.(*fakeChatVerbs)
+	verbs.targets = nil
+	assertReaches(t, client, meta, want.Pane, verbs, pane)
+	// crosschat is this server's child: capture and keys name the pane by the caller's own tmux server.
+	terminal := "tmux:" + want.SocketPath + ":" + want.Pane
+	if len(verbs.targets) != 3 || verbs.targets[0] != terminal || verbs.targets[1] != terminal {
+		t.Errorf("capture and keys were handed %q; want %q", verbs.targets, terminal)
+	}
+}
+
+// assertReaches captures, presses a key in and calls target as meta's caller, and wants every one of them
+// to have reached the chat of session.
+func assertReaches(
+	t *testing.T, client protocolClient, meta mcp.Meta, target string, verbs *fakeChatVerbs, session string,
+) {
+	t.Helper()
 	captured := callToolWithMeta[CaptureOutput](
-		t, client.clientSession, "capture", meta, CaptureInput{Target: want.Pane},
+		t, client.clientSession, "capture", meta, CaptureInput{Target: target},
 	)
-	if captured.Status != "ok" || captured.Code != 0 ||
-		captured.SocketPath != want.SocketPath || captured.Pane != want.Pane {
-		t.Fatalf("raw capture = %+v, want caller socket %q pane %q", captured, want.SocketPath, want.Pane)
-	}
-
 	keyed := callToolWithMeta[KeysOutput](
-		t, client.clientSession, "keys", meta,
-		KeysInput{Target: want.Pane, Keys: []string{"Escape"}, Capture: true},
+		t, client.clientSession, "keys", meta, KeysInput{Target: target, Keys: []string{"Escape"}},
 	)
-	if keyed.Status != "ok" || keyed.Code != 0 || keyed.Count != 1 ||
-		keyed.SocketPath != want.SocketPath || keyed.Pane != want.Pane {
-		t.Fatalf("raw keys = %+v, want caller socket %q pane %q", keyed, want.SocketPath, want.Pane)
-	}
-
 	called := callToolWithMeta[CallOutput](
-		t, client.clientSession, "call", meta,
-		CallInput{Target: want.Pane, Message: "raw pane request scope"},
+		t, client.clientSession, "call", meta, CallInput{Target: target, Message: "hi"},
 	)
-	if called.Code != 0 || !called.Typed || called.Unsigned ||
-		called.SocketPath != want.SocketPath || called.Pane != want.Pane {
-		t.Fatalf("raw call = %+v, want caller socket %q pane %q", called, want.SocketPath, want.Pane)
+	if captured.Code != 0 || keyed.Code != 0 || called.Code != 0 ||
+		!reflect.DeepEqual(verbs.reached, []string{session, session, session}) {
+		t.Errorf("capture, keys, call of %q = %+v, %+v, %+v, reached %q; want three times %q",
+			target, captured, keyed, called, verbs.reached, session)
 	}
 }
 
@@ -324,18 +275,18 @@ func TestMCPResolveBindsRelativeTargetsToEachRequestCaller(t *testing.T) {
 	}
 	metas := []mcp.Meta{{"threadId": "thread-a"}, {"threadId": "thread-b"}}
 
+	verbs := service.backend.chat.(*fakeChatVerbs)
 	for index, name := range []string{"self", "me"} {
-		want := callToolWithMeta[WhoamiOutput](
-			t, clients[index].clientSession, "whoami", metas[index], WhoamiInput{},
-		)
 		for _, kind := range []resolve.Kind{resolve.Label, resolve.Session, resolve.CxWindow} {
-			resolved := callToolWithMeta[ResolveOutput](
+			verbs.seatsAsked = nil
+			callToolWithMeta[ResolveOutput](
 				t, clients[index].clientSession, "resolve", metas[index],
 				ResolveInput{Kind: string(kind), Name: name},
 			)
-			if resolved.Status != "ok" || resolved.Code != 0 ||
-				resolved.SocketPath != want.SocketPath || resolved.Pane != want.Pane {
-				t.Fatalf("resolve(%s, %s) = %+v, want caller %+v", kind, name, resolved, want)
+			// The verb gets the word with the requesting chat bound to it, never the server's own.
+			want := []string{name + "/@" + []string{"thread-a", "thread-b"}[index]}
+			if !slices.Equal(verbs.seatsAsked, want) {
+				t.Fatalf("resolve(%s, %s) asked %q, want %q", kind, name, verbs.seatsAsked, want)
 			}
 		}
 	}
@@ -352,34 +303,6 @@ func TestMCPResolveBindsRelativeTargetsToEachRequestCaller(t *testing.T) {
 		if raw.Status != "ok" || raw.Code != 0 ||
 			raw.SocketPath != caller.SocketPath || raw.Pane != "%2" {
 			t.Fatalf("resolve(%s, %%2) = %+v, want caller socket %q", kind, raw, caller.SocketPath)
-		}
-	}
-
-	type result struct {
-		index  int
-		output ResolveOutput
-	}
-	results := make(chan result, len(clients))
-	var wait sync.WaitGroup
-	for index := range clients {
-		index := index
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			results <- result{index: index, output: callToolWithMeta[ResolveOutput](
-				t, clients[index].clientSession, "resolve", metas[index],
-				ResolveInput{Kind: string(resolve.Session), Name: "self"},
-			)}
-		}()
-	}
-	wait.Wait()
-	close(results)
-	for got := range results {
-		want := callToolWithMeta[WhoamiOutput](
-			t, clients[got.index].clientSession, "whoami", metas[got.index], WhoamiInput{},
-		)
-		if got.output.SocketPath != want.SocketPath || got.output.Pane != want.Pane {
-			t.Errorf("overlapping resolve[%d] = %+v, want caller %+v", got.index, got.output, want)
 		}
 	}
 }
@@ -403,6 +326,8 @@ func TestMCPResolveRefusesRelativeTargetsWithoutAValidCaller(t *testing.T) {
 			}
 		}
 
+		verbs := service.backend.chat.(*fakeChatVerbs)
+		verbs.seat = chatrouter.Seat{Target: chat.CallTarget{SocketPath: "/t/cc-1700000002-1-3", Pane: "%0"}}
 		explicit := callToolWithMeta[ResolveOutput](
 			t, client.clientSession, "resolve", meta,
 			ResolveInput{Kind: string(resolve.Label), Name: "Codex B"},
@@ -469,7 +394,7 @@ func TestMCPMetadataIdentityRefusesMissingUnknownAndMalformedValues(t *testing.T
 					Target: "self", Message: "must not impersonate",
 				},
 			)
-			if called.Code == 0 || called.Typed || called.Unsigned {
+			if called.Code == 0 || called.Unsigned {
 				t.Fatalf("call = %+v, want refusal without a signed/typed impersonation", called)
 			}
 		})
@@ -479,19 +404,14 @@ func TestMCPMetadataIdentityRefusesMissingUnknownAndMalformedValues(t *testing.T
 func TestMCPMetadataSignsExplicitTargetWithoutRedirectingIt(t *testing.T) {
 	testjail.TmuxServer(t)
 	service := metadataIdentityService(t)
+	verbs := service.backend.chat.(*fakeChatVerbs)
 	client := connectInMemory(t, service.Server())
 	output := callToolWithMeta[CallOutput](
 		t, client.clientSession, "call", mcp.Meta{"threadId": "thread-a"},
 		CallInput{Target: "busy-session", Message: "explicit target provenance"},
 	)
-	if output.Code != 0 || !output.Typed || output.Unsigned ||
-		filepath.Base(output.SocketPath) != "cc-1700000002-1-3" ||
-		output.Proof != `🔖 Busy Label │ 🥇
-                  Working (2s · 9 tokens)
-                                         ❯ explicit target provenance  — sid thread-a · to reply: call "Codex A" <message>
-                                          QUEUED:explicit target provenance  — sid thread-a · to reply: call "Codex A" <message>
-                                                Press up to edit queued messages
-❯` {
-		t.Fatalf("explicit target call lost target or caller provenance: %+v", output)
+	want := []fakeCall{{"busy-session", chat.CallSender{Session: "thread-a"}}}
+	if output.Code != 0 || !reflect.DeepEqual(verbs.calls, want) {
+		t.Fatalf("explicit target call = %+v, sent as %+v; want %+v", output, verbs.calls, want)
 	}
 }

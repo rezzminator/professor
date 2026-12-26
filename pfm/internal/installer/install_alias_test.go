@@ -22,9 +22,7 @@ func TestInstallFromAliasUsesPhysicalCloneForShellAndGlobalLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	physical, err := filepath.EvalSymlinks(clone)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := sourceLine(filepath.Join(physical, "pfm", "internal", "installer", "assets", "shim", "pfm.zsh"))
 	if got := readFixture(t, filepath.Join(home, ".zshrc")); !strings.Contains(got, want) {
 		t.Fatalf("zshrc=%q, want %q", got, want)
@@ -78,9 +76,7 @@ func aliasInstallFixture(t *testing.T) (home, clone, alias string) {
 	t.Helper()
 	home, clone = t.TempDir(), t.TempDir()
 	alias = filepath.Join(t.TempDir(), "clone-alias")
-	if err := os.Symlink(clone, alias); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(clone, alias))
 	writeFixture(t, filepath.Join(clone, "templates", "global", "commands", "fixture.md"), "# command\n")
 	writeFixture(t, filepath.Join(clone, "templates", "global", "skills", "fixture", "SKILL.md"), "# skill\n")
 	writeFixture(t, filepath.Join(clone, "templates", "global", "agents", "fixture.md"),

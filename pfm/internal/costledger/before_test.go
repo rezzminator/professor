@@ -2,15 +2,16 @@ package costledger
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 )
 
-func costRow(id, ts string, cost int64) Row {
-	return Row{RequestID: id, TS: ts, SessionID: sessionA, CostUSDMicros: micros(cost), Join: JoinLogSpan}
-}
-
+// at reads a stamp, or a clock time of 2026-10-09.
 func at(text string) time.Time {
+	if len(text) < 20 {
+		text = "2026-10-09T" + text + "Z"
+	}
 	parsed, err := time.Parse(time.RFC3339Nano, text)
 	if err != nil {
 		panic(err)
@@ -18,124 +19,109 @@ func at(text string) time.Time {
 	return parsed
 }
 
-// The before-ledger amount is read from the transcript's cost-state lines, never guessed from a
-// live total: a cost-state is Claude Code's exact running total at one exit, so the ledger rows of
-// the launches up to that exit (every row before the next launch's first line), taken from it,
-// leave what the ledger never saw.
+// costRow is a ledger row logged at a clock time of 2026-10-09.
+func costRow(clock string, cost int64) Row {
+	ts := ""
+	if clock != "" {
+		ts = "2026-10-09T" + clock + "Z"
+	}
+	return Row{RequestID: clock, TS: ts, SessionID: sessionA, CostUSDMicros: micros(cost), Join: JoinLogSpan}
+}
+
+func state(usd float64, atClock, until string) CostState {
+	s := CostState{USD: usd}
+	if atClock != "" {
+		s.At = at(atClock)
+	}
+	if until != "" {
+		s.Until = at(until)
+	}
+	return s
+}
+
+// The before-ledger amount is read from the transcript's cost-state lines, never guessed from a live
+// total: a cost-state is the exact running total at one exit, so the rows of the launches up to it
+// (every row before the next launch's first line), taken from it, leave what the ledger never saw.
 func TestBeforeLedgerIsWhatTheCostStatesHoldBeyondTheRowsUpToTheirExit(t *testing.T) {
-	cases := []struct {
+	type rows = []Row
+	type states = []CostState
+	for _, tc := range []struct {
 		name   string
-		rows   []Row
-		states []CostState
+		rows   rows
+		states states
 		want   int64
 	}{
+		{"no cost-state: nothing is known to precede the ledger", rows{costRow("18:00:00.000", 5_000_000)}, nil, 0},
 		{
-			name: "no cost-state: nothing is known to precede the ledger",
-			rows: []Row{costRow("a", "2026-10-09T18:00:00.000Z", 5_000_000)},
+			"a session first seen by the ledger after its exit",
+			rows{costRow("20:51:17.218", 1_440_000)},
+			states{state(75.2011, "20:51:03.408", "20:51:10.000")},
+			75_201_100,
 		},
 		{
-			name: "a session first seen by the ledger after its exit",
-			rows: []Row{costRow("a", "2026-10-09T20:51:17.218Z", 1_440_000)},
-			states: []CostState{
-				{USD: 75.2011, At: at("2026-10-09T20:51:03.408Z"), Until: at("2026-10-09T20:51:10.000Z")},
-			},
-			want: 75_201_100,
+			"a healthy resume: the launch before was fully ledgered",
+			rows{costRow("18:00:00.000", 17_580), costRow("18:05:00.000", 18_190)},
+			states{state(0.0175803, "18:00:30.000", "18:04:00.000")},
+			0,
 		},
 		{
-			name: "a healthy resume: the launch before was fully ledgered",
-			rows: []Row{
-				costRow("a", "2026-10-09T18:00:00.000Z", 17_580),
-				costRow("b", "2026-10-09T18:05:00.000Z", 18_190),
-			},
-			states: []CostState{
-				{USD: 0.0175803, At: at("2026-10-09T18:00:30.000Z"), Until: at("2026-10-09T18:04:00.000Z")},
-			},
-			want: 0,
+			"a launch that ran with no sink, between two that logged",
+			rows{costRow("17:00:00.000", 10_000_000), costRow("19:00:00.000", 3_000_000)},
+			states{state(10, "17:30:00.000", "18:00:00.000"), state(15, "18:30:00.000", "18:59:00.000")},
+			5_000_000,
 		},
 		{
-			name: "a launch that ran with no sink, between two that logged",
-			rows: []Row{
-				costRow(
-					"a",
-					"2026-10-09T17:00:00.000Z",
-					10_000_000,
-				),
-				costRow("b", "2026-10-09T19:00:00.000Z", 3_000_000),
-			},
-			states: []CostState{
-				{USD: 10, At: at("2026-10-09T17:30:00.000Z"), Until: at("2026-10-09T18:00:00.000Z")},
-				{USD: 15, At: at("2026-10-09T18:30:00.000Z"), Until: at("2026-10-09T18:59:00.000Z")},
-			},
-			want: 5_000_000,
+			"a reload: the last call's row trails its line, the next launch began within the grace",
+			rows{costRow("18:00:00.250", 2_000_000)},
+			states{state(2, "18:00:00.000", "18:00:01.000")},
+			0,
 		},
 		{
-			name: "a reload: the last call's row trails its line, the next launch began within the grace",
-			rows: []Row{costRow("a", "2026-10-09T18:00:00.250Z", 2_000_000)},
-			states: []CostState{
-				{USD: 2, At: at("2026-10-09T18:00:00.000Z"), Until: at("2026-10-09T18:00:01.000Z")},
-			},
-			want: 0,
+			"a row of the next launch, later than the grace, is not part of the earlier exit",
+			rows{costRow("18:00:05.000", 2_000_000)},
+			states{state(2, "18:00:00.000", "18:00:03.000")},
+			2_000_000,
 		},
 		{
-			name: "a row of the next launch, later than the grace, is not part of the earlier exit",
-			rows: []Row{costRow("a", "2026-10-09T18:00:05.000Z", 2_000_000)},
-			states: []CostState{
-				{USD: 2, At: at("2026-10-09T18:00:00.000Z"), Until: at("2026-10-09T18:00:03.000Z")},
-			},
-			want: 2_000_000,
+			"a background agent's rows after the main thread's last line belong to the launch they ran in",
+			rows{costRow("18:00:00.000", 1_000_000), costRow("18:04:00.000", 1_000_000)},
+			states{state(2, "18:00:00.100", "18:10:00.000")},
+			0,
 		},
 		{
-			name: "a background agent's rows after the main thread's last line belong to the launch they ran in",
-			rows: []Row{
-				costRow("a", "2026-10-09T18:00:00.000Z", 1_000_000),
-				costRow("b", "2026-10-09T18:04:00.000Z", 1_000_000),
-			},
-			states: []CostState{
-				{USD: 2, At: at("2026-10-09T18:00:00.100Z"), Until: at("2026-10-09T18:10:00.000Z")},
-			},
-			want: 0,
+			"a closed chat: every row precedes its last exit",
+			rows{costRow("18:04:00.000", 2_000_000)},
+			states{state(2, "18:00:00.000", "")},
+			0,
 		},
 		{
-			name:   "a closed chat: every row precedes its last exit",
-			rows:   []Row{costRow("a", "2026-10-09T18:04:00.000Z", 2_000_000)},
-			states: []CostState{{USD: 2, At: at("2026-10-09T18:00:00.000Z")}},
-			want:   0,
+			"a crash after the ledger began, then a resume to the earlier total: the earlier cost-state still names it",
+			rows{costRow("11:30:00.000", 5_000_000), costRow("12:10:00.000", 3_000_000)},
+			states{state(75, "10:00:00.000", "11:00:00.000"), state(78, "12:30:00.000", "")},
+			75_000_000,
 		},
 		{
-			name: "a crash after the ledger began, then a resume to the earlier total: the earlier cost-state still names it",
-			rows: []Row{
-				costRow("crashed", "2026-10-09T11:30:00.000Z", 5_000_000),
-				costRow("resumed", "2026-10-09T12:10:00.000Z", 3_000_000),
-			},
-			states: []CostState{
-				{USD: 75, At: at("2026-10-09T10:00:00.000Z"), Until: at("2026-10-09T11:00:00.000Z")},
-				{USD: 78, At: at("2026-10-09T12:30:00.000Z")},
-			},
-			want: 75_000_000,
+			"a ledger above the cost-state leaves no negative before",
+			rows{costRow("18:00:00.000", 9_000_000)},
+			states{state(5, "18:30:00.000", "")},
+			0,
 		},
 		{
-			name:   "a ledger above the cost-state leaves no negative before",
-			rows:   []Row{costRow("a", "2026-10-09T18:00:00.000Z", 9_000_000)},
-			states: []CostState{{USD: 5, At: at("2026-10-09T18:30:00.000Z")}},
-			want:   0,
+			"a cost-state with no exit time is bounded by the next launch's first line",
+			rows{costRow("18:00:00.000", 1_000_000)},
+			states{state(4, "", "17:00:00.000")},
+			4_000_000,
 		},
 		{
-			name:   "a cost-state with no exit time is bounded by the next launch's first line",
-			rows:   []Row{costRow("a", "2026-10-09T18:00:00.000Z", 1_000_000)},
-			states: []CostState{{USD: 4, Until: at("2026-10-09T17:00:00.000Z")}},
-			want:   4_000_000,
-		},
-		{
-			name: "a row whose cost never arrived counts nothing, a row with no time counts as logged",
-			rows: []Row{
+			"a row whose cost never arrived counts nothing, a row with no time counts as logged",
+			rows{
 				{RequestID: "a", TS: "2026-10-09T18:00:00.000Z", SessionID: sessionA, Join: JoinSpan},
-				costRow("b", "", 1_000_000),
+				costRow("", 1_000_000),
 			},
-			states: []CostState{{USD: 3, At: at("2026-10-09T18:30:00.000Z")}},
-			want:   2_000_000,
+			states{state(3, "18:30:00.000", "")},
+			2_000_000,
 		},
-	}
-	for _, tc := range cases {
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := BeforeLedger(tc.rows, tc.states); got != tc.want {
 				t.Fatalf("BeforeLedger = %d micro-dollars, want %d", got, tc.want)
@@ -144,9 +130,16 @@ func TestBeforeLedgerIsWhatTheCostStatesHoldBeyondTheRowsUpToTheirExit(t *testin
 	}
 }
 
-// A reader hands the collector the lines of a transcript in file order; a cost-state is placed at
-// the last stamp before it and bounded by the first stamp after it, and the transcript is closed
-// only while no stamp follows its last one.
+func wantStates(t *testing.T, got, want []CostState) {
+	t.Helper()
+	same := func(a, b CostState) bool { return a.USD == b.USD && a.At.Equal(b.At) && a.Until.Equal(b.Until) }
+	if !slices.EqualFunc(got, want, same) {
+		t.Fatalf("States = %+v, want %+v", got, want)
+	}
+}
+
+// A cost-state is placed at the last stamp before it and bounded by the first stamp after it, and the
+// transcript is closed only while no stamp follows its last one.
 func TestAnchorsPlaceEachCostStateAtTheLastStampBeforeIt(t *testing.T) {
 	var anchors Anchors
 	if anchors.Closed() || len(anchors.States()) != 0 {
@@ -165,21 +158,11 @@ func TestAnchorsPlaceEachCostStateAtTheLastStampBeforeIt(t *testing.T) {
 	if anchors.Closed() {
 		t.Fatal("a stamp follows the last cost-state, want open")
 	}
-	want := []CostState{
-		{USD: 11.8434, At: at("2026-10-09T18:22:32.744Z"), Until: at("2026-10-09T20:50:58.724Z")},
-		{USD: 11.8434, At: at("2026-10-09T18:22:32.744Z"), Until: at("2026-10-09T20:50:58.724Z")},
-		{USD: 75.2011, At: at("2026-10-09T20:50:58.724Z"), Until: at("2026-10-09T21:00:00.000Z")},
-	}
-	got := anchors.States()
-	if len(got) != len(want) {
-		t.Fatalf("States = %v, want %v", got, want)
-	}
-	for index := range want {
-		if got[index].USD != want[index].USD || !got[index].At.Equal(want[index].At) ||
-			!got[index].Until.Equal(want[index].Until) {
-			t.Fatalf("state %d = %+v, want %+v", index, got[index], want[index])
-		}
-	}
+	wantStates(t, anchors.States(), []CostState{
+		state(11.8434, "18:22:32.744", "20:50:58.724"),
+		state(11.8434, "18:22:32.744", "20:50:58.724"),
+		state(75.2011, "20:50:58.724", "21:00:00.000"),
+	})
 }
 
 func TestAnchorsPlaceAStateWithNoStampBeforeItAtTheZeroTime(t *testing.T) {
@@ -187,19 +170,14 @@ func TestAnchorsPlaceAStateWithNoStampBeforeItAtTheZeroTime(t *testing.T) {
 	anchors.State(1, 0, 0)
 	anchors.Stamp("not a time")
 	anchors.State(2, 0, 0)
-	if len(anchors.States()) != 2 {
-		t.Fatalf("States = %v, want both cost-states", anchors.States())
-	}
-	for index, state := range anchors.States() {
-		if !state.At.IsZero() {
-			t.Fatalf("state %d At = %v, want the zero time", index, state.At)
-		}
+	got := anchors.States()
+	if len(got) != 2 || !got[0].At.IsZero() || !got[1].At.IsZero() {
+		t.Fatalf("States = %+v, want both cost-states at the zero time", got)
 	}
 }
 
-// The exit is the later of the last stamp before the cost-state and startTime + totalDuration: a
-// main thread that went quiet while background agents worked stamps nothing, and the clock fields
-// still say when the launch ended.
+// The exit is the later of the last stamp before the cost-state and startTime + totalDuration: a main
+// thread that went quiet while background agents worked stamps nothing.
 func TestAnchorsTakeTheExitFromTheClockFieldsWhenTheStampsAreOlder(t *testing.T) {
 	var anchors Anchors
 	anchors.Stamp("2026-10-09T18:22:30.047Z")
@@ -207,15 +185,13 @@ func TestAnchorsTakeTheExitFromTheClockFieldsWhenTheStampsAreOlder(t *testing.T)
 	anchors.Stamp("2026-10-09T19:00:00.000Z")
 	anchors.State(12, 1791567826254, 1000) // 17:43:47.254: older than the stamp, the stamp stands
 	got := anchors.States()
-	if len(got) != 2 || !got[0].At.Equal(at("2026-10-09T18:22:32.729Z")) ||
-		!got[1].At.Equal(at("2026-10-09T19:00:00.000Z")) {
+	if len(got) != 2 || !got[0].At.Equal(at("18:22:32.729")) || !got[1].At.Equal(at("19:00:00.000")) {
 		t.Fatalf("States = %v, want exits 18:22:32.729Z and 19:00:00.000Z", got)
 	}
 }
 
 // A checkpoint whose open index names no state is a damaged bookmark, not a damaged anchor set: the
-// states are kept, and the index is read back from their Untils so the next stamp closes only the
-// state still open.
+// states are kept, and the next stamp closes only the state still open.
 func TestAnchorsKeepTheStatesOfACheckpointWithADamagedOpenIndex(t *testing.T) {
 	var anchors Anchors
 	raw := `{"states":[{"USD":1,"At":"2026-10-09T18:00:00Z","Until":"2026-10-09T19:00:00Z"},` +
@@ -224,9 +200,5 @@ func TestAnchorsKeepTheStatesOfACheckpointWithADamagedOpenIndex(t *testing.T) {
 		t.Fatalf("decode checkpoint: %v", err)
 	}
 	anchors.Stamp("2026-10-09T21:00:00Z")
-	got := anchors.States()
-	if len(got) != 2 || !got[0].Until.Equal(at("2026-10-09T19:00:00Z")) ||
-		!got[1].Until.Equal(at("2026-10-09T21:00:00Z")) {
-		t.Fatalf("States = %+v, want Untils 19:00Z kept and 21:00Z closed", got)
-	}
+	wantStates(t, anchors.States(), []CostState{state(1, "18:00:00", "19:00:00"), state(2, "20:00:00", "21:00:00")})
 }

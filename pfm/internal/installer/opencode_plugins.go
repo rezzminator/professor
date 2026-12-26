@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
@@ -40,6 +41,10 @@ var openCodePlugins = []openCodePlugin{
 		"pfm-plugin-log-dir.js", pluginLogDirPluginName, "load", openCodePluginLogDir,
 		workbench.OpenCodePluginLogDirPluginBody, workbench.StageOpenCodePluginLogDirPlugin,
 	},
+	{
+		"pfm-crosschat.js", chatEnginePlugin, "load", openCodeInstalledPlugins,
+		workbench.OpenCodeCrosschatPluginBody, workbench.StageOpenCodeCrosschatPlugin,
+	},
 }
 
 // openCodePluginBinary is the pfm binary a plugin runs.
@@ -57,6 +62,16 @@ func openCodePluginLogDir(_ string, claudeDirs []string) (string, error) {
 	}
 	_, dir, _ := strings.Cut(env[0], "=")
 	return dir, err
+}
+
+// openCodeInstalledPlugins is the first Claude account's record of installed
+// plugins, where the crosschat every account gets by default is found; "" with
+// no account.
+func openCodeInstalledPlugins(_ string, claudeDirs []string) (string, error) {
+	if len(claudeDirs) == 0 {
+		return "", nil
+	}
+	return claudeplugin.InstallsPath(claudeDirs[0]), nil
 }
 
 // staging is where the plugin is staged for the OpenCode config path config: the

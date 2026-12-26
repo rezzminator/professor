@@ -3,5 +3,7 @@
   "agents",
   "aaaaaaaa"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

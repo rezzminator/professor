@@ -28,8 +28,7 @@ func printHerdrKeysDoctor(stdout io.Writer, home string, dependencies Dependenci
 	}
 	status, err := installer.InspectHerdrKeys(home, dependencies.Env, keys)
 	if err != nil {
-		fmt.Fprintf(stdout, "%s WARN %v\n", row, err)
-		return 1
+		return printRow(stdout, "%s WARN %v\n", row, err)
 	}
 	missing := strings.Join(status.Missing, ", ")
 	switch {

@@ -10,7 +10,7 @@ import (
 
 // callAfterRestore: from a second terminal, outside every chat, the owner calls the first resumed chat
 // by its name (`pfm chat call --allow-unsigned`, as pfm asks of a caller with no identity); the call
-// lands live in the chat's pane, the prompt reaches its transcript once, and the chat answers.
+// reaches the chat, the prompt lands in its transcript once, and the chat answers.
 func callAfterRestore(c *harness.Ctx, s State) State {
 	cli := c.Terminal(s.Term + "-cli")
 	reply := c.Unique("pong")
@@ -18,7 +18,7 @@ func callAfterRestore(c *harness.Ctx, s State) State {
 	if code := shellRun(cli, "call-"+reply, command); code != 0 {
 		c.Failf("pfm chat call %s exited %d:\n%s", s.Name, code, cli.Screen())
 	}
-	if want := `called LIVE into "` + s.Pane + `"`; !strings.Contains(unwrapped(cli.Screen()), want) {
+	if want := "delivered to " + s.Name; !strings.Contains(unwrapped(cli.Screen()), want) {
 		c.Failf("pfm chat call printed no %q:\n%s", want, cli.Screen())
 	}
 	c.Poll(s.Name+" answered "+reply, func() (bool, string) {

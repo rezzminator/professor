@@ -15,22 +15,14 @@ import (
 func TestWalkClaudeRootsUsesGivenSymlinkPaths(t *testing.T) {
 	root := t.TempDir()
 	shared := filepath.Join(root, "shared", "p")
-	if err := os.MkdirAll(shared, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(shared, "x.jsonl"), []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(shared, 0o700))
+	must(t, os.WriteFile(filepath.Join(shared, "x.jsonl"), []byte("{}\n"), 0o600))
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	for _, link := range []string{a, b} {
-		if err := os.Symlink(filepath.Dir(shared), link); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Symlink(filepath.Dir(shared), link))
 	}
 	files, complete, err := walkClaudeRoots(context.Background(), []string{a, b})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := []string{filepath.Join(a, "p", "x.jsonl"), filepath.Join(b, "p", "x.jsonl")}
 	if !complete || len(files) != 2 || files[0].Path != want[0] || files[1].Path != want[1] {
 		t.Fatalf("paths = %v complete=%t, want %v complete", files, complete, want)
@@ -57,15 +49,11 @@ func overlongClaudeRoot(t *testing.T, rootLen int, children func(root string)) (
 		parent = filepath.Join(parent, strings.Repeat("d", size))
 	}
 	short := filepath.Join(parent, "r")
-	if err := os.MkdirAll(short, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(short, 0o700))
 	children(short)
 	writeLines(t, filepath.Join(short, "p", "good.jsonl"), `{"type":"user"}`)
 	root = filepath.Join(parent, strings.Repeat("r", 200))
-	if err := os.Rename(short, root); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Rename(short, root))
 	return root, filepath.Join(root, "p", "good.jsonl")
 }
 
@@ -86,9 +74,7 @@ func TestWalkClaudeRootsSkipsWhatItCannotRead(t *testing.T) {
 			name:    "project directory",
 			rootLen: pathMax - 106,
 			children: func(root string) {
-				if err := os.MkdirAll(filepath.Join(root, longName[:200]), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Join(root, longName[:200]), 0o700))
 			},
 			unread:   func(root string) string { return filepath.Join(root, longName[:200]) },
 			wantKind: "claude directory",
@@ -132,9 +118,7 @@ func TestWalkClaudeRootsSkipsWhatItCannotRead(t *testing.T) {
 func TestWalkClaudeRootsSkipsAnUnreadableRoot(t *testing.T) {
 	base := t.TempDir()
 	file := filepath.Join(base, "file")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(file, nil, 0o600))
 	broken := filepath.Join(file, "root")
 	good := filepath.Join(base, "good")
 	writeLines(t, filepath.Join(good, "p", "x.jsonl"), `{"type":"user"}`)

@@ -123,9 +123,7 @@ func TestFlipLineDistinguishesUnmeasuredFromZero(t *testing.T) {
 		`{"at":"2026-10-16T03:00:00Z","source":"settings.json","tmux":null,"herdr":0,"vscode":0.25}`,
 	} {
 		var flip themesync.Flip
-		if err := json.Unmarshal([]byte(raw), &flip); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal([]byte(raw), &flip))
 		if got, want := flipLine(
 			flip,
 		), "last flip 2026-10-16T03:00:00Z settings.json: tmux unmeasured · herdr +0.00 s · vscode contract +0.25 s"; got != want {

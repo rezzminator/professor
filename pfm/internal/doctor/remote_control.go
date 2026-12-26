@@ -45,13 +45,11 @@ func printRemoteControlDoctor(
 		settingsPath := filepath.Join(account.ConfigDir, "settings.json")
 		settings, err := readEffectiveRemoteControlSettings(settingsPath, machine.EffectiveClaude(account.ID).Settings)
 		if err != nil {
-			tally.fail()
-			fmt.Fprintf(stdout, "doctor: remote_control claude[%d] FAIL %v\n", account.ID, err)
+			tally.failures += printRow(stdout, "doctor: remote_control claude[%d] FAIL %v\n", account.ID, err)
 			continue
 		}
 		if managedErr != nil {
-			tally.fail()
-			fmt.Fprintf(stdout, "doctor: remote_control claude[%d] FAIL %v\n", account.ID, managedErr)
+			tally.failures += printRow(stdout, "doctor: remote_control claude[%d] FAIL %v\n", account.ID, managedErr)
 			continue
 		}
 		if !machine.EffectiveClaude(account.ID).RemoteControl {

@@ -3,5 +3,7 @@
   "locate",
   "/root/fix_1a"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

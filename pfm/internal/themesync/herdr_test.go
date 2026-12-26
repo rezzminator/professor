@@ -13,10 +13,7 @@ import (
 func TestHerdrRenderAutoForcedDarkAndLightSide(t *testing.T) {
 	golden(t, "herdr_dark.toml", herdrRender(tokyoNightApplied(t), 7))
 	for _, side := range []string{"light", "auto"} {
-		resolved, err := resolveValue(side, t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
+		resolved := try(resolveValue(side, t.TempDir()))(t)
 		golden(t, "herdr_"+side+".toml", herdrRender(resolved.Applied, 7))
 	}
 }
@@ -176,10 +173,7 @@ func TestHerdrApplyStylesTheSidebarRowsAndOffRestoresThemBare(t *testing.T) {
 
 func offReport(t *testing.T, h *harness) Report {
 	t.Helper()
-	report, err := Off(t.Context(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	report := try(Off(t.Context(), h.env))(t)
 	return report
 }
 
@@ -224,9 +218,7 @@ func TestHerdrConfigOverridesStayPinnedThroughRestore(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			h := newHarness(t)
 			t.Setenv("HERDR_CONFIG_PATH", "")
-			if err := os.Unsetenv("HERDR_CONFIG_PATH"); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Unsetenv("HERDR_CONFIG_PATH"))
 			t.Setenv("XDG_CONFIG_HOME", h.path("alternate"))
 			target := "alternate/herdr/config.toml"
 			if mode == "explicit" {
@@ -345,9 +337,7 @@ func TestHerdrOffRetriesRefusedReload(t *testing.T) {
 func TestHerdrDebugConfigRequiresExplicitPath(t *testing.T) {
 	h := newHarness(t)
 	t.Setenv("HERDR_CONFIG_PATH", "")
-	if err := os.Unsetenv("HERDR_CONFIG_PATH"); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Unsetenv("HERDR_CONFIG_PATH"))
 	t.Setenv("XDG_CONFIG_HOME", h.path(".config"))
 	h.write(".config/herdr-dev/config.toml", fixtureHerdr)
 	wantVerdict(
@@ -360,7 +350,5 @@ func TestHerdrDebugConfigRequiresExplicitPath(t *testing.T) {
 	if got := h.read(".config/herdr/config.toml"); got != fixtureHerdr {
 		t.Fatalf("ambiguous config changed: %s", got)
 	}
-	if _, err := os.Stat(filepath.Join(h.home, ".config", "herdr-dev", "config.toml")); err != nil {
-		t.Fatal(err)
-	}
+	try(os.Stat(filepath.Join(h.home, ".config", "herdr-dev", "config.toml")))(t)
 }

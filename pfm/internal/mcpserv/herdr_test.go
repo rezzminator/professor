@@ -3,6 +3,7 @@ package mcpserv
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -99,6 +100,22 @@ func TestHerdrProxyFindsAnUnnamedSeatBySeatID(t *testing.T) {
 	if caller.identity.Session != "seat:seat1" || caller.identity.ID != "sid1" {
 		t.Fatalf("identity session %q id %q, want seat:seat1 and sid1", caller.identity.Session, caller.identity.ID)
 	}
+	var warnings strings.Builder
+	current.warnings = &warnings
+	current.chat.(*fakeChatVerbs).whoami = func(string) (resolve.Identity, error) {
+		return resolve.Identity{}, errors.New("crosschat is not usable")
+	}
+	_, output, err := newService("test", current).chatWhoami(context.Background(), &mcp.CallToolRequest{
+		Params: &mcp.CallToolParamsRaw{Meta: mcp.Meta{"pfmProxy": map[string]any{
+			"v": ProxyWireVersion, "session": resolve.SeatPrefix + "seat1", "backend": "herdr",
+			"seatId": "seat1", "herdrWorkspace": "w6", "socketPath": row.Socket, "socketName": "herdr.sock",
+			"pane": row.PaneID, "engine": "claude", "id": "sid1",
+		}}},
+	}, WhoamiInput{})
+	want := "pfm mcp whoami: read the name of sid1: crosschat is not usable\n"
+	if err != nil || output.Session != "seat:seat1" || warnings.String() != want {
+		t.Fatalf("whoami = %+v, %v, warned %q; want seat:seat1 and %q", output, err, warnings.String(), want)
+	}
 }
 
 func TestHerdrLossNoteIsNotBackendFailure(t *testing.T) {
@@ -114,7 +131,7 @@ func TestHerdrLossNoteIsNotBackendFailure(t *testing.T) {
 			BackendError: test.failure,
 		}
 		current := &backend{chat: &fakeChatVerbs{listed: chat.ListResult{Rows: []compose.Row{row}, Matched: 1}}}
-		listed, err := current.list(context.Background(), LSInput{})
+		listed, err := current.listUnbounded(context.Background(), LSInput{})
 		if err != nil || len(listed.Rows) != 1 {
 			t.Fatalf("list=%+v err=%v", listed, err)
 		}

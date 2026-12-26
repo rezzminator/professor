@@ -86,9 +86,12 @@ func printPluginDoctors(
 ) {
 	doctors, err := listPluginDoctors(dirs, tally.ignored, host.clock.Now())
 	if err != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: plugin_doctors could not list the plugins to check: %s — repair the file named, "+
-			"then rerun pfm doctor\n", installer.EscapeControl(err.Error()))
+		tally.failures += printRow(
+			stdout,
+			"doctor: plugin_doctors could not list the plugins to check: %s — repair the file named, "+
+				"then rerun pfm doctor\n",
+			installer.EscapeControl(err.Error()),
+		)
 	}
 	results := make([][]string, len(doctors))
 	var group sync.WaitGroup

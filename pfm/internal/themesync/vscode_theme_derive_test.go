@@ -25,10 +25,7 @@ func shippedProfiles(t *testing.T) map[string][]byte {
 		if !entry.IsDir() {
 			continue
 		}
-		content, err := ReadProfileDir(filepath.Join(shippedThemesDir, entry.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
+		content := try(ReadProfileDir(filepath.Join(shippedThemesDir, entry.Name())))(t)
 		profiles[entry.Name()] = content
 	}
 	if len(profiles) == 0 {
@@ -73,14 +70,8 @@ func deltaE(t *testing.T, a, b string) float64 {
 
 func ratio(t *testing.T, a, b string) float64 {
 	t.Helper()
-	fg, err := parseColor(a[:7])
-	if err != nil {
-		t.Fatal(err)
-	}
-	bg, err := parseColor(b[:7])
-	if err != nil {
-		t.Fatal(err)
-	}
+	fg := try(parseColor(a[:7]))(t)
+	bg := try(parseColor(b[:7]))(t)
 	return contrastRatio(fg, bg)
 }
 
@@ -118,10 +109,7 @@ func TestEveryShippedProfileRendersAReadableDistinctTheme(t *testing.T) {
 	t.Parallel() // read-only over the shipped themes; no process state
 	for stem, content := range shippedProfiles(t) {
 		t.Run(stem, func(t *testing.T) {
-			file, err := RenderVSCodeTheme(stem, content)
-			if err != nil {
-				t.Fatal(err)
-			}
+			file := try(RenderVSCodeTheme(stem, content))(t)
 			var document renderedDocument
 			if err := json.Unmarshal(file.Content, &document); err != nil {
 				t.Fatalf("rendered theme is not JSON: %v", err)
@@ -170,10 +158,7 @@ func TestEveryShippedProfileRendersAReadableDistinctTheme(t *testing.T) {
 func TestADerivedThemeCoversEveryBuiltinBase(t *testing.T) {
 	for base := range builtinThemes() {
 		t.Run(base, func(t *testing.T) {
-			file, err := RenderVSCodeTheme("plain", []byte(`{"name":"Plain","base":"`+base+`","overrides":{}}`))
-			if err != nil {
-				t.Fatal(err)
-			}
+			file := try(RenderVSCodeTheme("plain", []byte(`{"name":"Plain","base":"`+base+`","overrides":{}}`)))(t)
 			want := "vs-dark"
 			if strings.HasPrefix(base, "light") {
 				want = "vs"
@@ -182,27 +167,16 @@ func TestADerivedThemeCoversEveryBuiltinBase(t *testing.T) {
 				t.Errorf("uiTheme = %q, want %q", file.UITheme, want)
 			}
 			var document renderedDocument
-			if err := json.Unmarshal(file.Content, &document); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, json.Unmarshal(file.Content, &document))
 			if len(document.Colors) < 300 {
 				t.Errorf("a base-only palette renders %d colours", len(document.Colors))
 			}
 			// The derived layers alone: the chrome the contract paints over
 			// them (vscodeContract) is not derive's to hold.
 			tokens, side, _ := customPalette(base, map[string]string{})
-			variant, err := deriveVariant(CustomValue("plain"), tokens)
-			if err != nil {
-				t.Fatal(err)
-			}
-			derived, err := deriveVSCodeTheme("plain", tokens, variant, side)
-			if err != nil {
-				t.Fatal(err)
-			}
-			content, err := json.Marshal(derived)
-			if err != nil {
-				t.Fatal(err)
-			}
+			variant := try(deriveVariant(CustomValue("plain"), tokens))(t)
+			derived := try(deriveVSCodeTheme("plain", tokens, variant, side))(t)
+			content := try(json.Marshal(derived))(t)
 			if err := CheckVSCodeReadability(content); err != nil {
 				t.Error(err)
 			}

@@ -54,7 +54,7 @@ func hostRule(c *harness.Ctx, s *State) {
 		c.Failf("pfm chat new --backend tmux from Herdr pane %s = %+v, want %+v", pane, answers[0], want)
 	}
 	branched(c, s, answers[1], fork, pane)
-	if want := (answer{10, "pfm chat open: execute action: host refused at tmux attach: this terminal is Herdr pane " +
+	if want := (answer{10, "pfm chat open: host refused at tmux attach: this terminal is Herdr pane " +
 		pane + ", where a tmux client is never attached; open the chat from a plain terminal"}); answers[2] != want {
 		c.Failf("pfm chat open %s from Herdr pane %s = %+v, want %+v", s.Mesh.PeerName, pane, answers[2], want)
 	}
@@ -73,17 +73,13 @@ func hostRule(c *harness.Ctx, s *State) {
 		if r := c.Read("pfm", "chat", "end", name); r.Code != 0 {
 			c.Failf("pfm chat end %s exited %d: %s%s", name, r.Code, r.Stderr, r.Stdout)
 		}
-		if name == fork {
-			vanished(c, name)
-		} else {
-			notLive(c, name)
-		}
+		notLive(c, name)
 	}
 	seat := branchAgain(c, s, term, again, pane) // once its first fork ended
 	if r := c.Read("pfm", "chat", "end", again); r.Code != 0 {
 		c.Failf("pfm chat end %s exited %d: %s%s", again, r.Code, r.Stderr, r.Stdout)
 	}
-	vanished(c, again)
+	notLive(c, again)
 	c.Poll("the ended fork "+again+"'s lineage under seat "+seat+" gone", func() (bool, string) {
 		lineage := forkLineage(c, seat)
 		return lineage == "", fmt.Sprintf("lineage %q", lineage)

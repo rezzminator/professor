@@ -16,16 +16,10 @@ import (
 // Claude override prints, its warning count, and the ignore id's silencing.
 func TestHerdrReloadRuleDoctor(t *testing.T) {
 	const remote = "id = \"claude\"\n\n[[rules]]\nid = \"a\"\nstate = \"idle\"\nregex = ['x']\n"
-	built, err := herdr.BuildReloadOverride([]byte(remote))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stale, err := herdr.BuildReloadOverride(
+	built := mustValue(herdr.BuildReloadOverride([]byte(remote)))(t)
+	stale := mustValue(herdr.BuildReloadOverride(
 		[]byte("id = \"old\"\n\n[[rules]]\nid = \"b\"\nstate = \"idle\"\nregex = ['y']\n"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	))(t)
 	const hintForeign = " · don't want this? add \"herdr-reload-rule-foreign\" to doctor.ignoreWarnings in {config}\n"
 	const hint = " · don't want this? add \"herdr-reload-rule\" to doctor.ignoreWarnings in {config}\n"
 	for _, tc := range []struct {
@@ -68,12 +62,8 @@ func TestHerdrReloadRuleDoctor(t *testing.T) {
 				if content == "" {
 					return
 				}
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				must(t, os.WriteFile(path, []byte(content), 0o644))
 			}
 			write(filepath.Join(home, "state", "herdr", "agent-detection", "remote", "claude.toml"), tc.remote)
 			write(override, tc.override)

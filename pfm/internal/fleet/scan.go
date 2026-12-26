@@ -76,7 +76,7 @@ type Result struct {
 	Live     gather.Snapshot
 	Counters fleetindex.Counters
 	Env      Env
-	// Data is what the scan composed its rows from (Scan only; ScanCached leaves it empty).
+	// Data is what the scan composed its rows from.
 	Data Data
 }
 
@@ -192,6 +192,7 @@ func ScanCached(
 		Output: output,
 		Errors: failures,
 		Env:    env,
+		Data:   data,
 	}, nil
 }
 

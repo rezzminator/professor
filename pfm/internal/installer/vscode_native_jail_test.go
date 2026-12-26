@@ -15,21 +15,12 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// vscodeNativeDriverJS stubs the 'vscode' module and fs.watchFile, wraps
-// child_process.execFile to know when a pfm run is in flight, activates the
-// extension copy at argv[2] (whose themes/index.json the test wrote), and
-// walks the steps of the JSON in PFM_NATIVE_SCENARIO: a contract to write and
-// sync (pfm, or Claude Code's /theme through the follower, changing the
-// palette), a Color Theme the user accepts in the picker (the setting changes
-// and the configuration event fires), or a sync of whatever contract the fake
-// pfm left. With fireOnUpdate, a Color Theme update fires the configuration
-// event as VS Code does, after writing moveContractTo's contract once when
-// set (a palette change racing the update). After each step it prints
-// workbench.colorTheme, every settings update other than the terminal
-// colours, the pfm runs so far, the messages shown and the vscode-native.json
-// record.
+// vscodeNativeDriverJS stubs the 'vscode' module and fs.watchFile, wraps child_process.execFile to know when a pfm
+// run is in flight, activates the extension copy at argv[2] (whose themes/index.json the test wrote), and walks the
+// steps of the JSON in PFM_NATIVE_SCENARIO.
 const vscodeNativeDriverJS = `
 const Module = require('module');
 const fs = require('fs');
@@ -239,8 +230,7 @@ const calls = () => (fs.readFileSync(path.join(process.env.HOME, 'fake-pfm', 'ca
 })().catch((err) => { process.stderr.write(String(err && err.stack || err)); process.exit(1); });
 `
 
-// nativeStep is one step of the walk: a contract to write and sync, a Color
-// Theme the user accepts, or (neither) a sync of the contract on disk.
+// nativeStep is one step of the walk.
 type nativeStep struct {
 	Name              string         `json:"name"`
 	Contract          map[string]any `json:"contract,omitempty"`
@@ -256,8 +246,7 @@ type nativeStep struct {
 type nativeScenario struct {
 	ColorTheme string `json:"colorTheme"`
 	RemoteName string `json:"remoteName,omitempty"`
-	// ExtensionKind is where the extension host runs (1 UI, 2 Workspace:
-	// vscode.ExtensionKind), 0 left unset.
+	// ExtensionKind is where the extension host runs (1 UI, 2 Workspace: vscode.ExtensionKind), 0 left unset.
 	ExtensionKind  int    `json:"extensionKind,omitempty"`
 	NoPfm          bool   `json:"-"`
 	Unfocused      bool   `json:"unfocused,omitempty"`
@@ -265,8 +254,7 @@ type nativeScenario struct {
 	FireOnUpdate   bool   `json:"fireOnUpdate,omitempty"`
 	MoveContractTo string `json:"moveContractTo,omitempty"`
 	StateMissing   bool   `json:"-"`
-	// TerminalPids are each window's integrated terminal shell pids; ProcessTable is what the fake
-	// ps on PATH prints for `ps -A -ww -o pid=,ppid=,args=`.
+	// TerminalPids are each window's integrated terminal shell pids.
 	TerminalPids map[string][]int `json:"terminalPids,omitempty"`
 	ProcessTable string           `json:"-"`
 	Steps        []nativeStep     `json:"steps"`
@@ -302,8 +290,7 @@ type nativeSnapshot struct {
 	} `json:"ack"`
 }
 
-// nativeIndex is the themes/index.json pfm install writes beside the
-// extension: two Professor themes.
+// nativeIndex is the themes/index.json pfm install writes beside the extension: two Professor themes.
 const nativeIndex = `{"themes": [
   {"id": "professor-lagoon", "label": "Professor · Lagoon", "uiTheme": "vs-dark", "path": "./themes/professor-lagoon.json", "value": "custom:lagoon"},
   {"id": "professor-ultrafunk", "label": "Professor · Ultrafunk", "uiTheme": "vs-dark", "path": "./themes/professor-ultrafunk.json", "value": "custom:ultrafunk"}
@@ -325,16 +312,7 @@ func nativeContract(generation int, palette string) map[string]any {
 
 func pick(id string) *string { return &id }
 
-// runVSCodeNative copies the embedded extension beside an index, puts a fake
-// pfm at ~/.local/bin/pfm — `theme use {value}` logs its arguments and, like
-// the real one, writes a contract naming that palette at the next generation,
-// terminal background #202020, picked by the scope of the vscode-pick.json
-// naming that value, which it consumes; `theme use {value} --herdr-session
-// {name}` keeps the contract's palette and adds the picking scope's windows
-// entry, {name} and {value} at terminal background #404040 —
-// or fails with useStderr when useExit is not zero — and walks scenario.
-// With StateMissing the state dir does not exist yet; with NoPfm the host
-// has no ~/.local/bin/pfm.
+// runVSCodeNative copies the embedded extension beside an index, puts a fake pfm at ~/.local/bin/pfm.
 func runVSCodeNative(t *testing.T, scenario nativeScenario, useExit int, useStderr string) []nativeSnapshot {
 	t.Helper()
 	node, err := exec.LookPath("node")
@@ -347,9 +325,7 @@ func runVSCodeNative(t *testing.T, scenario nativeScenario, useExit int, useStde
 	}
 	source := filepath.Join("assets", "vscode", "professor")
 	entries, err := os.ReadDir(source)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, entry := range entries {
 		writeFixture(t, filepath.Join(extension, entry.Name()), readFixture(t, filepath.Join(source, entry.Name())))
 	}
@@ -375,28 +351,26 @@ printf '{"enabled": true, "generation": %%d, "palette": "%%s", "pick": "%%s", "c
 		t.Fatalf("mkdir fake pfm bin %s: %v", bin, err)
 	}
 	if !scenario.NoPfm {
-		if err := testjail.WriteExecutable(filepath.Join(bin, "pfm"), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, testjail.WriteExecutable(filepath.Join(bin, "pfm"), []byte(script), 0o700))
 	}
 	encoded, err := json.Marshal(scenario)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	driver := filepath.Join(t.TempDir(), "native-driver.js")
-	if err := os.WriteFile(driver, []byte(vscodeNativeDriverJS), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, driver, vscodeNativeDriverJS)
 	fakeBin := filepath.Join(home, "fake-ps")
 	writeFixture(t, filepath.Join(fakeBin, "table"), scenario.ProcessTable)
 	psScript := `#!/bin/sh
 if [ "$*" != "-A -ww -o pid=,ppid=,args=" ]; then echo "fake ps: unexpected arguments: $*" >&2; exit 64; fi
 cat "$HOME/fake-ps/table"
 `
-	if err := testjail.WriteExecutable(filepath.Join(fakeBin, "ps"), []byte(psScript), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	command := exec.Command(node, driver, filepath.Join(extension, "extension.js"), stateDir)
+	must(t, testjail.WriteExecutable(filepath.Join(fakeBin, "ps"), []byte(psScript), 0o700))
+	command := exec.CommandContext(
+		testwait.Context(t),
+		node,
+		driver,
+		filepath.Join(extension, "extension.js"),
+		stateDir,
+	)
 	command.Env = append(os.Environ(), "HOME="+home, "PFM_NATIVE_SCENARIO="+string(encoded),
 		"PATH="+fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	output, err := command.Output()
@@ -448,12 +422,7 @@ func TestNativeHistoryFailurePreservesEvidenceAndRecovers(t *testing.T) {
 	}
 }
 
-// TestNativeRemoteWorkspacesFollowIndependently: each Remote-SSH workspace
-// keeps its own Color Theme and colours; a Professor theme picked in one
-// repaints that window alone, a contract change from anywhere else every window.
-// The first window's terminal runs a herdr client on the default session, so
-// its pick is devbox-wide; once the second window's terminal runs one on a
-// named session, its pick is that session's and paints its windows entry.
+// TestNativeRemoteWorkspacesFollowIndependently.
 func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 	t.Parallel()
 	cliContract := nativeContract(5, "custom:lagoon")
@@ -508,8 +477,8 @@ func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 			!slices.Equal(paint.Calls, []string{"theme use custom:lagoon"}) {
 			t.Errorf("order %v: the picking window takes its pick's colours, run once: %+v", order, paint)
 		}
-		// The other window keeps its own Color Theme and colours, now and after a reload, and still
-		// acknowledges the pick's generation, so pfm theme reads in sync.
+		// The other window keeps its own Color Theme and colours, now and after a reload, and still acknowledges the
+		// pick's generation, so pfm theme reads in sync.
 		own := map[string]string{"terminal.background": "#101010"}
 		for _, skip := range steps[8:10] {
 			entry := skip.Ack.Chrome["vscode-remote://ssh-remote+fixture/"+b]
@@ -534,8 +503,7 @@ func TestNativeRemoteWorkspacesFollowIndependently(t *testing.T) {
 				t.Errorf("remote native write used non-Workspace target: %+v", update)
 			}
 		}
-		// A window on a named Herdr session picks for that session and paints its own entry; the
-		// other window keeps the command line's colours.
+		// A window on a named Herdr session picks for that session and paints its own entry.
 		calls := []string{
 			"theme use custom:lagoon", "theme use custom:lagoon --herdr-session review",
 			"theme use custom:ultrafunk --herdr-session review",
@@ -691,11 +659,7 @@ func TestNativeColorThemeNeverMovesARemoteWindowPfmDoesNotRunInOrAnUnfocusedOne(
 	}
 }
 
-// TestNativeColorThemeFollowsBothWaysInARemoteWindowWhosePfmIsHere: a Linux
-// host driven through Remote-SSH runs pfm, Claude Code, tmux and Herdr on the
-// extension host's machine, so its remote window is local to pfm: a palette
-// pfm changed switches the Color Theme, and a Professor theme picked there
-// runs pfm theme use.
+// TestNativeColorThemeFollowsBothWaysInARemoteWindowWhosePfmIsHere.
 func TestNativeColorThemeFollowsBothWaysInARemoteWindowWhosePfmIsHere(t *testing.T) {
 	t.Parallel()
 	steps := runVSCodeNative(t, nativeScenario{
@@ -747,9 +711,7 @@ func TestNativeColorThemeShowsAFailedRunAndARefusedSwitch(t *testing.T) {
 	}
 }
 
-// TestNativeColorThemeNeverUndoesAContractThatMovedDuringItsOwnSwitch: the
-// configuration event a follow's own Color Theme update fires runs no pfm,
-// even when the contract has moved to another palette by then.
+// TestNativeColorThemeNeverUndoesAContractThatMovedDuringItsOwnSwitch.
 func TestNativeColorThemeNeverUndoesAContractThatMovedDuringItsOwnSwitch(t *testing.T) {
 	t.Parallel()
 	for _, moved := range []string{"", "custom:lagoon"} {
@@ -766,9 +728,7 @@ func TestNativeColorThemeNeverUndoesAContractThatMovedDuringItsOwnSwitch(t *test
 	}
 }
 
-// TestNativeColorThemePickedBeforeTheFirstSyncStillRuns: a Professor theme
-// picked before pfm ever wrote the state dir records into a dir it creates
-// and runs pfm theme use.
+// TestNativeColorThemePickedBeforeTheFirstSyncStillRuns.
 func TestNativeColorThemePickedBeforeTheFirstSyncStillRuns(t *testing.T) {
 	t.Parallel()
 	steps := runVSCodeNative(t, nativeScenario{ColorTheme: "Sonar", StateMissing: true, Steps: []nativeStep{
@@ -780,9 +740,7 @@ func TestNativeColorThemePickedBeforeTheFirstSyncStillRuns(t *testing.T) {
 	}
 }
 
-// TestNativeColorThemeRetriesARefusedSwitchAtTheNextSync: a Color Theme write
-// VS Code refuses leaves the prior record, so a resync of the same palette
-// tries the switch again.
+// TestNativeColorThemeRetriesARefusedSwitchAtTheNextSync.
 func TestNativeColorThemeRetriesARefusedSwitchAtTheNextSync(t *testing.T) {
 	t.Parallel()
 	steps := runVSCodeNative(t, nativeScenario{ColorTheme: "Sonar", RefuseUpdate: true, Steps: []nativeStep{

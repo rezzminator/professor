@@ -25,24 +25,16 @@ import (
 func TestSpawnAuditRegistryPayload(t *testing.T) {
 	home := t.TempDir()
 	prompt := filepath.Join(home, "p.md")
-	if err := os.WriteFile(prompt, []byte("prompt"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(prompt, []byte("prompt"), 0o600))
 	for _, policy := range []string{config.SystemPromptProfessor, config.SystemPromptLean, config.SystemPromptProduction} {
 		t.Run(policy, func(t *testing.T) {
 			machine := config.Config{Claude: config.ClaudePrefs{SystemPrompt: policy}}
-			launch, err := claudelaunch.Render(
+			launch := mustValue(claudelaunch.Render(
 				claudelaunch.Request{Home: home, PromptFile: prompt, Resume: "abc"},
 				machine,
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
+			))(t)
 			observation := spawnObservation{Argv: append([]string{launch.Binary}, launch.Argv...), StartedUnix: 200}
-			parsed, err := claudelaunch.Parse(observation.Argv)
-			if err != nil {
-				t.Fatal(err)
-			}
+			parsed := mustValue(claudelaunch.Parse(observation.Argv))(t)
 			verdict, reason := classifySpawn(parsed, observation, machine.EffectiveClaude(1), home, 100, nil)
 			if verdict != spawnInjected {
 				t.Fatalf("%s: %s", verdict, reason)
@@ -54,14 +46,8 @@ func TestSpawnAuditRegistryPayload(t *testing.T) {
 func TestSpawnAuditHookDrift(t *testing.T) {
 	home := t.TempDir()
 	machine := config.Config{Claude: config.ClaudePrefs{SystemPrompt: config.SystemPromptProduction}}
-	launch, err := claudelaunch.Render(claudelaunch.Request{Home: home}, machine)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed, err := claudelaunch.Parse(append([]string{launch.Binary}, launch.Argv...))
-	if err != nil {
-		t.Fatal(err)
-	}
+	launch := mustValue(claudelaunch.Render(claudelaunch.Request{Home: home}, machine))(t)
+	parsed := mustValue(claudelaunch.Parse(append([]string{launch.Binary}, launch.Argv...)))(t)
 	reasons := map[int64]string{
 		50:  "registry hooks missing (born 50s before the current spawn door)",
 		200: "registry hooks missing — some spawn site bypassed the door",
@@ -117,17 +103,11 @@ func TestSpawnAuditHookDrift(t *testing.T) {
 func TestSpawnAuditLaunchDefaultKeys(t *testing.T) {
 	home := t.TempDir()
 	machine := config.Config{Claude: config.ClaudePrefs{SystemPrompt: config.SystemPromptProduction}}
-	launch, err := claudelaunch.Render(
+	launch := mustValue(claudelaunch.Render(
 		claudelaunch.Request{Home: home, Settings: map[string]any{"outputStyle": "Explanatory"}},
 		machine,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed, err := claudelaunch.Parse(append([]string{launch.Binary}, launch.Argv...))
-	if err != nil {
-		t.Fatal(err)
-	}
+	))(t)
+	parsed := mustValue(claudelaunch.Parse(append([]string{launch.Binary}, launch.Argv...)))(t)
 	if got := parsed.Settings["outputStyle"]; got != "Explanatory" {
 		t.Fatalf("rendered outputStyle = %v, want Explanatory", got)
 	}
@@ -193,13 +173,9 @@ func TestSpawnAuditBypassAndUndecodable(t *testing.T) {
 func TestSpawnAuditMatchesAccountByProcessConfigDir(t *testing.T) {
 	root := t.TempDir()
 	accountDir := filepath.Join(root, "accounts", "2")
-	if err := os.MkdirAll(accountDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, accountDir)
 	link := filepath.Join(root, "link")
-	if err := os.Symlink(accountDir, link); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(accountDir, link))
 	machine := config.Config{
 		Claude: config.ClaudePrefs{SystemPrompt: config.SystemPromptProfessor},
 		Accounts: []config.Account{
@@ -295,18 +271,13 @@ func TestSpawnAuditMissingPromptMaterial(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			home := t.TempDir()
 			if test.clone {
-				if err := paths.WriteSourceRepoMarker(home, t.TempDir()); err != nil {
-					t.Fatal(err)
-				}
+				must(t, paths.WriteSourceRepoMarker(home, t.TempDir()))
 			}
 			prefs := test.prefs
 			if test.loaded != "" {
 				path := filepath.Join(t.TempDir(), config.FileName)
 				writeDoctorBenchFile(t, path, test.loaded)
-				machine, err := config.Load(path, t.TempDir(), nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				machine := mustValue(config.Load(path, t.TempDir(), nil))(t)
 				prefs = machine.EffectiveClaude(1)
 			}
 			observation := spawnObservation{Argv: []string{"claude"}, StartedUnix: test.started}
@@ -329,10 +300,7 @@ func TestPrintSpawnAuditCountsUndecodableSeats(t *testing.T) {
 	pinSpawnDoor(t)
 	home := t.TempDir()
 	machine := config.Config{Claude: config.ClaudePrefs{SystemPrompt: config.SystemPromptProduction}}
-	launch, err := claudelaunch.Render(claudelaunch.Request{Home: home}, machine)
-	if err != nil {
-		t.Fatal(err)
-	}
+	launch := mustValue(claudelaunch.Render(claudelaunch.Request{Home: home}, machine))(t)
 	previous := spawnObservationsProbe
 	t.Cleanup(func() { spawnObservationsProbe = previous })
 	for _, test := range []struct {
@@ -373,13 +341,8 @@ func TestPrintSpawnAuditCountsUndecodableSeats(t *testing.T) {
 
 func doctorProfessorPromptPath(t *testing.T, home string) string {
 	t.Helper()
-	if err := paths.WriteSourceRepoMarker(home, t.TempDir()); err != nil {
-		t.Fatal(err)
-	}
-	path, err := action.ProfessorPromptPath(home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, paths.WriteSourceRepoMarker(home, t.TempDir()))
+	path := mustValue(action.ProfessorPromptPath(home))(t)
 	return path
 }
 
@@ -456,15 +419,11 @@ func TestClassifyRolePromptSeparatesSoundMismatchAndUnreadable(t *testing.T) {
 func TestPrintSpawnRoleAuditReportsRowsCountsAndWarnings(t *testing.T) {
 	sidDir := t.TempDir()
 	soundPath := mustDoctorSeatPromptPath(t, sidDir, "cc-sound", "%2")
-	if err := agentrole.WriteSeatPrompt(
+	must(t, agentrole.WriteSeatPrompt(
 		sidDir, "cc-sound", "%2", "<!-- pfm agent-role: reviewer -->\nrole prompt",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	mismatchPath := mustDoctorSeatPromptPath(t, sidDir, "cc-mismatch", "")
-	if err := os.WriteFile(mismatchPath, []byte("not a role marker\nrole prompt"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(mismatchPath, []byte("not a role marker\nrole prompt"), 0o600))
 	unreadablePath := mustDoctorSeatPromptPath(t, sidDir, "cc-deleted", "")
 	stagedPath := doctorProfessorPromptPath(t, t.TempDir())
 
@@ -519,11 +478,9 @@ func TestPrintSpawnRoleAuditReportsRowsCountsAndWarnings(t *testing.T) {
 func TestPrintSpawnRoleAuditSoundSeatDoesNotWarn(t *testing.T) {
 	sidDir := t.TempDir()
 	path := mustDoctorSeatPromptPath(t, sidDir, "cc-sound", "")
-	if err := agentrole.WriteSeatPrompt(
+	must(t, agentrole.WriteSeatPrompt(
 		sidDir, "cc-sound", "", "<!-- pfm agent-role: reviewer -->\nrole prompt",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	var stdout bytes.Buffer
 	warnings := printSpawnRoleAudit(&stdout, []spawnObservation{{
 		Socket: "cc-sound",
@@ -540,10 +497,7 @@ func TestPrintSpawnRoleAuditSoundSeatDoesNotWarn(t *testing.T) {
 
 func mustDoctorSeatPromptPath(t *testing.T, sidDir, socket, pane string) string {
 	t.Helper()
-	path, err := agentrole.SeatPromptPath(sidDir, socket, pane)
-	if err != nil {
-		t.Fatal(err)
-	}
+	path := mustValue(agentrole.SeatPromptPath(sidDir, socket, pane))(t)
 	return path
 }
 
@@ -569,10 +523,15 @@ func TestSpawnAuditRunsUnderProductionPolicy(t *testing.T) {
 	var stdout bytes.Buffer
 	machine := config.Config{Claude: config.ClaudePrefs{SystemPrompt: config.SystemPromptProduction}}
 	resolved := paths.Values{Home: t.TempDir(), TmuxDir: filepath.Join(t.TempDir(), "not-a-directory")}
-	if err := os.WriteFile(resolved.TmuxDir, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	warnings := printSpawnAuditDoctor(context.Background(), &stdout, resolved, machine, 1)
+	must(t, os.WriteFile(resolved.TmuxDir, []byte("x"), 0o600))
+	warnings := printSpawnAuditDoctorWithClock(
+		context.Background(),
+		&stdout,
+		resolved,
+		machine,
+		1,
+		clock.NewFake(time.Time{}),
+	)
 	if got, want := fmt.Sprintf(
 		"%d %s",
 		warnings,
@@ -587,10 +546,15 @@ func TestSpawnAuditFailureNeverReadsAsNoChats(t *testing.T) {
 	var stdout bytes.Buffer
 	machine := config.Config{Claude: config.ClaudePrefs{SystemPrompt: config.SystemPromptProfessor}}
 	resolved := paths.Values{Home: t.TempDir(), TmuxDir: filepath.Join(t.TempDir(), "not-a-directory")}
-	if err := os.WriteFile(resolved.TmuxDir, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	warnings := printSpawnAuditDoctor(context.Background(), &stdout, resolved, machine, 1)
+	must(t, os.WriteFile(resolved.TmuxDir, []byte("x"), 0o600))
+	warnings := printSpawnAuditDoctorWithClock(
+		context.Background(),
+		&stdout,
+		resolved,
+		machine,
+		1,
+		clock.NewFake(time.Time{}),
+	)
 	line := stdout.String()
 	if warnings == 0 {
 		t.Fatalf("unreadable socket directory reported no warning: %q", line)
@@ -676,20 +640,12 @@ func TestSpawnDoorStampIsTheLaterOfThePromptAndTheInstalledBinary(t *testing.T) 
 	prompt := doctorProfessorPromptPath(t, home)
 	binary := filepath.Join(t.TempDir(), "pfm")
 	for _, path := range []string{prompt, binary} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("fixture"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must(t, os.WriteFile(path, []byte("fixture"), 0o644))
 	}
 	promptAt, binaryAt := time.Unix(1_700_000_000, 0), time.Unix(1_700_500_000, 0)
-	if err := os.Chtimes(prompt, promptAt, promptAt); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(binary, binaryAt, binaryAt); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(prompt, promptAt, promptAt))
+	must(t, os.Chtimes(binary, binaryAt, binaryAt))
 	previous := spawnDoorExecutable
 	t.Cleanup(func() { spawnDoorExecutable = previous })
 	spawnDoorExecutable = func() (string, error) { return binary, nil }
@@ -747,13 +703,9 @@ func TestSpawnDoorStampUsesBinaryWhenComposedPromptUnreadable(t *testing.T) {
 	home := t.TempDir()
 	prompt := doctorProfessorPromptPath(t, home)
 	binary := filepath.Join(t.TempDir(), "pfm")
-	if err := os.WriteFile(binary, []byte("fixture"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(binary, []byte("fixture"), 0o600))
 	at := time.Unix(1_700_000_000, 0)
-	if err := os.Chtimes(binary, at, at); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(binary, at, at))
 	previous := spawnDoorExecutable
 	t.Cleanup(func() { spawnDoorExecutable = previous })
 	spawnDoorExecutable = func() (string, error) { return binary, nil }
@@ -768,9 +720,7 @@ func TestSpawnDoorStampUsesBinaryWhenComposedPromptUnreadable(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if test.name == "prompt directory" {
-				if err := os.MkdirAll(prompt, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, prompt)
 			}
 			stamp, signal, promptErr := spawnDoorStamp(test.home)
 			if got := rooted(
@@ -786,10 +736,7 @@ func TestSpawnDoorStampUsesBinaryWhenComposedPromptUnreadable(t *testing.T) {
 
 func mustParseSpawn(t *testing.T, argv []string) claudelaunch.Parsed {
 	t.Helper()
-	parsed, err := claudelaunch.Parse(argv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	parsed := mustValue(claudelaunch.Parse(argv))(t)
 	return parsed
 }
 
@@ -843,10 +790,7 @@ func TestPrintSpawnAuditUnknownAccountStaysUnverified(t *testing.T) {
 			},
 		},
 	}
-	launch, err := claudelaunch.Render(claudelaunch.Request{Home: home}, config.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	launch := mustValue(claudelaunch.Render(claudelaunch.Request{Home: home}, config.Config{}))(t)
 	previous := spawnObservationsProbe
 	t.Cleanup(func() { spawnObservationsProbe = previous })
 	var got strings.Builder
@@ -882,13 +826,9 @@ func TestPrintSpawnAuditUnknownAccountStaysUnverified(t *testing.T) {
 func pinSpawnDoor(t *testing.T) {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "pfm")
-	if err := os.WriteFile(binary, []byte("fixture"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(binary, []byte("fixture"), 0o600))
 	at := time.Unix(1_700_000_000, 0)
-	if err := os.Chtimes(binary, at, at); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(binary, at, at))
 	previous := spawnDoorExecutable
 	t.Cleanup(func() { spawnDoorExecutable = previous })
 	spawnDoorExecutable = func() (string, error) { return binary, nil }

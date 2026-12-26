@@ -9,17 +9,11 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// TestVSCodePromptLintManifestAndAssets: the command reads "Professor: Prompt
-// Lint" in the palette (no icon), no editor/title entry carries it,
-// cancelPromptLint is not contributed, the settings carry the settled
-// defaults, the prompt and schema are staged beside prompt-lint.js, and the schema
-// is one pfm's validator accepts and holds a finding to.
+// TestVSCodePromptLintManifestAndAssets.
 func TestVSCodePromptLintManifestAndAssets(t *testing.T) {
 	t.Parallel()
 	raw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	type entry struct {
 		Command  string `json:"command"`
 		Title    string `json:"title"`
@@ -42,9 +36,7 @@ func TestVSCodePromptLintManifestAndAssets(t *testing.T) {
 			} `json:"configuration"`
 		} `json:"contributes"`
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(raw, &manifest))
 	const when = "!remoteName || professor.pfmHere"
 	want := entry{Command: "professor.promptLint", Title: "Prompt Lint", Category: "Professor"}
 	if !slices.Contains(manifest.Contributes.Commands, want) {
@@ -83,9 +75,7 @@ func TestVSCodePromptLintManifestAndAssets(t *testing.T) {
 	}
 
 	files, err := assetFiles(nativeScheduler())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	staged := map[string]bool{}
 	for _, file := range files {
 		staged[file.path] = true
@@ -97,13 +87,9 @@ func TestVSCodePromptLintManifestAndAssets(t *testing.T) {
 	}
 
 	schemaRaw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/prompt-lint.schema.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var schema jsonschema.Schema
-	if err := json.Unmarshal(schemaRaw, &schema); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(schemaRaw, &schema))
 	resolved, err := schema.Resolve(nil)
 	if err != nil {
 		t.Fatalf("prompt-lint.schema.json does not resolve: %v", err)
@@ -121,9 +107,7 @@ func TestVSCodePromptLintManifestAndAssets(t *testing.T) {
 		{`{}`, false},
 	} {
 		var instance any
-		if err := json.Unmarshal([]byte(tc.instance), &instance); err != nil {
-			t.Fatal(err)
-		}
+		must(t, json.Unmarshal([]byte(tc.instance), &instance))
 		if err := resolved.Validate(instance); (err == nil) != tc.valid {
 			t.Errorf("schema validate %s = %v, want valid %v", tc.instance, err, tc.valid)
 		}

@@ -204,7 +204,7 @@ func probeOne(ctx context.Context, entry Entry, options ProbeOptions) (result Re
 			return result
 		}
 		result.Version = version
-		if entry.MinVersion != "" && !atLeast(version, entry.MinVersion) {
+		if entry.MinVersion != "" && !AtLeast(version, entry.MinVersion) {
 			result.State = StateBroken
 			result.Error = fmt.Sprintf("version %s is below minimum %s", version, entry.MinVersion)
 			return result
@@ -398,17 +398,6 @@ func (status runnerExitStatus) Error() string {
 
 func (status runnerExitStatus) ExitCode() int { return status.exitCode }
 
-// ExitStatus builds the duck-typed "command ran to completion and exited
-// code" error every completed-but-nonzero Runner.Run answers with
-// (runnerExitStatus above) — an error carrying only ExitCode() int, no
-// *exec.ExitError underneath. A caller elsewhere in the tree that classifies
-// on that duck type (internal/obs/process.go's Process.Exited among them)
-// builds its test fixture through here rather than a package-local copy of
-// the same two methods.
-func ExitStatus(code int) error {
-	return runnerExitStatus{exitCode: code}
-}
-
 // terminalEnvironment gives interactive engine doctors a real terminal
 // capability description even though PFM itself runs them without a TTY.
 // Inheriting TERM=dumb makes Codex report a host defect that is not present.
@@ -484,9 +473,7 @@ func WriteVerboseFile(directory, name string, output []byte) error {
 // to a non-numeric third field, which a naive Atoi reads as 0), and two
 // answers to "is the installed tool new enough" means doctor and install
 // disagree about the same binary.
-func AtLeast(version, minimum string) bool { return atLeast(version, minimum) }
-
-func atLeast(version, minimum string) bool {
+func AtLeast(version, minimum string) bool {
 	left := numericVersion(version)
 	right := numericVersion(minimum)
 	for index := 0; index < len(left) || index < len(right); index++ {

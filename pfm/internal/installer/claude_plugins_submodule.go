@@ -1,12 +1,46 @@
 package installer
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/deps"
 )
+
+// chatEnginePlugin is the plugin every chat verb of pfm runs on.
+const chatEnginePlugin = "crosschat"
+
+// initChatEngineSubmodule checks the chat engine out into a checkout host's source clone when an
+// update brought only its registration: left empty, the listed plugin's gap would roll every update
+// from a release older than the plugin back. A preview names the checkout and plans without it.
+func (installer *engine) initChatEngineSubmodule(
+	ctx context.Context, targets []ClaudePluginTarget, build ClaudePluginBuild,
+) ([]ClaudePluginTarget, error) {
+	index := slices.IndexFunc(targets, func(target ClaudePluginTarget) bool {
+		return target.Own && target.Name == chatEnginePlugin && target.Uninitialised && !target.InstallOnly
+	})
+	if index < 0 {
+		return targets, nil
+	}
+	path := "plugins/" + chatEnginePlugin
+	err := installer.change("initialise submodule "+path+" in "+build.SourceRepo, func() error {
+		return installer.runClaudePluginCommand(ctx, []string{
+			"git", "-C", build.SourceRepo, "submodule", updateVerb, "--init", "--", path,
+		}, deps.RunOptions{})
+	})
+	if err != nil {
+		return targets, err
+	}
+	if !installer.apply {
+		return slices.Delete(slices.Clone(targets), index, index+1), nil
+	}
+	return ClaudePluginTargets(build), nil
+}
 
 // uninitialisedSubmodule reports whether the clone's .gitmodules registers
 // plugins/{name} while that directory holds no .git: a submodule git never

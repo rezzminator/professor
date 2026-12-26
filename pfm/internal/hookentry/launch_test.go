@@ -3,10 +3,8 @@ package hookentry
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -206,35 +204,6 @@ func countEnvironmentEntry(environment []string, want string) int {
 	return count
 }
 
-func TestReadLaunchStatusRejectsMissingAndInvalidFiles(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "status")
-	_, missing := readLaunchStatus(path)
-	if err := os.WriteFile(path, []byte("not-a-status\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, invalid := readLaunchStatus(path)
-	if got, want := strings.ReplaceAll(
-		fmt.Sprint(missing, " | ", invalid),
-		path,
-		"{status}",
-	), "launcher status file missing: open {status}: no such file or directory | launcher status file invalid: parse=strconv.Atoi: parsing \"not-a-status\": invalid syntax value=\"not-a-status\""; got != want {
-		t.Errorf("missing | invalid = %q, want %q", got, want)
-	}
-}
-
-func TestAttachArgumentsBindNestedSeatToItsPane(t *testing.T) {
-	t.Parallel()
-	base := []string{"tmux", "-S", "/s/cc-1", "wait-for", "-S", "start", ";", "attach-session", "-t", "cc-1"}
-	if got := attachArguments("/s/cc-1", "start", "cc-1", false); !reflect.DeepEqual(got, base) {
-		t.Fatalf("plain terminal: attachArguments = %q, want %q", got, base)
-	}
-	nested := append(append([]string{}, base...), ";", "set-option", "-t", "cc-1", "destroy-unattached", "on")
-	if got := attachArguments("/s/cc-1", "start", "cc-1", true); !reflect.DeepEqual(got, nested) {
-		t.Fatalf("nested tmux: attachArguments = %q, want %q", got, nested)
-	}
-}
-
 // TestLauncherSeatAccountIgnoresTheLoginDefault: a bare `claude` from a shell
 // carrying the login default lands on the fleet primary, as with nothing
 // exported; an explicit CLAUDE_CONFIG_DIR still picks its own account.
@@ -289,7 +258,7 @@ func TestLaunchPassthroughWaitsForParentAccountRegistration(t *testing.T) {
 		)
 	}()
 	testwait.Until(t, "Launch to block on the account ownership its parent holds", func() (bool, string) {
-		return testwait.Blocked("gather.flockAccount")
+		return testwait.Blocked("gather.acquireAccountGuardWithin")
 	})
 	if err := parent.Close(); err != nil {
 		t.Fatal(err)
@@ -431,24 +400,4 @@ func proveLauncherTmux(t *testing.T) {
 	previous := launchContext
 	launchContext = func() context.Context { return pfmtmux.WithClientRunner(context.Background(), tmux) }
 	t.Cleanup(func() { launchContext = previous })
-}
-
-// TestLaunchWithFindsTmuxThroughItsRunner pins the seam LaunchWith hands down:
-// the tmux a chat launch needs is looked up through the runner the entry
-// received, and a runner that cannot find it stops the launch with that error.
-func TestLaunchWithFindsTmuxThroughItsRunner(t *testing.T) {
-	testjail.Fleet(t)
-	t.Setenv("TMUX", "")
-	t.Setenv("PFM_LAUNCH_PASSTHROUGH", "")
-	proveLauncherTmux(t)
-	runner := &deps.FakeRunner{}
-	var stderr bytes.Buffer
-	code := LaunchWith(
-		[]string{"--real", "/bin/echo", "--", "--resume", "fixture-session"},
-		&bytes.Buffer{}, &stderr, config.Runtime{}, paths.OSEnv{}, runner,
-	)
-	want := "pfm internal launch: find tmux: exec: \"tmux\": executable file not found in $PATH\n"
-	if code != 1 || stderr.String() != want {
-		t.Fatalf("LaunchWith with a runner that finds no tmux = %d, %q; want 1, %q", code, stderr.String(), want)
-	}
 }

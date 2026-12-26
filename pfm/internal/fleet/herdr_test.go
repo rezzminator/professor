@@ -426,6 +426,53 @@ func TestReadOnlyNativeScanDoesNotCreateState(t *testing.T) {
 	}
 }
 
+// The seat of a tmux chat whose server died goes: one that died at its launch ran no SessionEnd to drop it.
+func TestNativeSeatsDropsTheTmuxSeatOfADeadServer(t *testing.T) {
+	for readOnly, want := range map[bool][]string{false: {"cc-listening"}, true: {"cc-gone", "cc-listening"}} {
+		t.Run(fmt.Sprintf("read-only=%t", readOnly), func(t *testing.T) {
+			testjail.Fleet(t)
+			values, err := config.ResolvePaths()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, root := context.Background(), testjail.ShortRoot(t)
+			listener, err := net.Listen("unix", filepath.Join(root, "cc-listening"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = listener.Close() })
+			state := fleetdb.OpenSharedState(ctx, values)
+			t.Cleanup(func() { _ = state.Close() })
+			for _, id := range []string{"cc-gone", "cc-listening"} {
+				if err := state.PutSeat(ctx, fleetdb.Seat{
+					SeatID:     id,
+					SessionID:  id,
+					Engine:     "cc",
+					Backend:    "tmux",
+					State:      "live",
+					TmuxSocket: filepath.Join(root, id),
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, failures, err := NativeSeats(ctx, values, readOnly); err != nil || len(failures) != 0 {
+				t.Fatalf("NativeSeats() failures %q, err %v", failures, err)
+			}
+			seats, err := state.Seats(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var kept []string
+			for _, seat := range seats {
+				kept = append(kept, seat.SeatID)
+			}
+			if !slices.Equal(kept, want) {
+				t.Fatalf("seats after the listing = %q, want %q", kept, want)
+			}
+		})
+	}
+}
+
 // A positively dead seat beside a healthy one must not fail the listing, nor
 // present as live; the healthy seat keeps its live address.
 func TestNativeDeadSeatDoesNotFailListing(t *testing.T) {
@@ -468,7 +515,7 @@ func TestNativeDeadSeatDoesNotFailListing(t *testing.T) {
 				})
 				// "stopped" lived on a Herdr server that is gone, its supervisor with it.
 				stopped := filepath.Join(testjail.ShortRoot(t), "stopped.sock")
-				// Every row is written now, as spawn and the seat-host stamp it: "birthing" is inside its birth window.
+				// Every row is written now, as spawn and the seat-host stamp it: "birthing" is inside its start window.
 				written := time.Now().Unix()
 				for _, item := range []struct {
 					id, pane, socket string

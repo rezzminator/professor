@@ -32,39 +32,6 @@ func RecordTmuxSeat(ctx context.Context, values paths.Values, seat fleetdb.Seat)
 	return state.PutSeat(ctx, seat)
 }
 
-func recordSpawnSeat(ctx context.Context, request Request) error {
-	if request.SessionID == "" {
-		return nil
-	}
-	values, err := paths.Resolve()
-	if err != nil {
-		return err
-	}
-	return RecordTmuxSeat(
-		ctx,
-		values,
-		fleetdb.Seat{
-			SeatID:     filepath.Base(request.Socket),
-			SessionID:  request.SessionID,
-			Engine:     string(request.Engine),
-			Name:       request.Name,
-			TmuxSocket: request.Socket,
-		},
-	)
-}
-
-// RetireTmuxSeat removes the tmux seat a chat server's socket names, from the shared state of this
-// install (DeleteTmuxSeat).
-func RetireTmuxSeat(ctx context.Context, socket string) (returnErr error) {
-	values, err := paths.Resolve()
-	if err != nil {
-		return fmt.Errorf("resolve paths to retire tmux seat %s: %w", socket, err)
-	}
-	state := fleetdb.OpenSharedState(ctx, values)
-	defer func() { returnErr = errors.Join(returnErr, state.Close()) }()
-	return DeleteTmuxSeat(ctx, state, socket)
-}
-
 // DeleteTmuxSeat removes the tmux seat a server's socket names, as the
 // engine's SessionEnd hook does (hookentry tmuxSeatLifecycle); a seat of
 // another backend under that id stays.

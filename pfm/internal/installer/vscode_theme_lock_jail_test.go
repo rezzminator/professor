@@ -133,9 +133,7 @@ func TestVSCodeAckPublicationFailurePreservesHistoryAndRecoversOnlyItsOwner(t *t
 				Ack         vscodeThemeAck
 				UnlockedAck bool
 			}
-			if err := json.Unmarshal(runVSCodeThemeDriver(t, mode, t.TempDir(), nil), &got); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal(runVSCodeThemeDriver(t, mode, t.TempDir(), nil), &got))
 			if len(got.Failures) == 0 || got.Failures[0].Generation != 1 || got.Failures[0].Error == "" {
 				t.Errorf("current ACK publication failure left stale success: %+v", got)
 			}
@@ -170,9 +168,7 @@ func TestVSCodeAckRestartRecoversOnlyProvenDeadOwners(t *testing.T) {
 				run := func(mode string) outcome {
 					t.Helper()
 					var result outcome
-					if err := json.Unmarshal(runVSCodeThemeDriver(t, mode, dir, nil), &result); err != nil {
-						t.Fatal(err)
-					}
+					must(t, json.Unmarshal(runVSCodeThemeDriver(t, mode, dir, nil), &result))
 					return result
 				}
 				dead := run(exitMode)
@@ -219,9 +215,7 @@ func TestVSCodeThemeLocksPreserveOtherWindows(t *testing.T) {
 				ReplacementKept bool
 				Ack             vscodeThemeAck
 			}
-			if err := json.Unmarshal(runVSCodeThemeDriver(t, mode, t.TempDir(), nil), &got); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal(runVSCodeThemeDriver(t, mode, t.TempDir(), nil), &got))
 			if got.UnlockedAck {
 				t.Error("failure acknowledgement published without the acknowledgement lock")
 			}

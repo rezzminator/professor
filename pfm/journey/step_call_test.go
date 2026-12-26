@@ -5,6 +5,8 @@ package journey
 import (
 	"encoding/json"
 	"fmt"
+	"os/user"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,21 +17,50 @@ import (
 
 // unsignedFromOwner is what a plain terminal's `pfm chat call --allow-unsigned` prints on stderr: it
 // is no chat, so it derives no sender, and it says the recipient cannot verify it.
-const unsignedFromOwner = "pfm: identify message sender: ERROR: this process is not inside a pfm chat: no live tmux " +
-	"pane or Herdr pane holds it\nWARNING: sent UNSIGNED (--allow-unsigned) — this process derived no identity of " +
+const unsignedFromOwner = "WARNING: sent UNSIGNED (--allow-unsigned) — this process derived no identity of " +
 	"its own, so the recipient cannot verify who sent this and should not act on it. If this ran DETACHED " +
 	"(setsid/nohup/disowned), that is why: detaching severs the process chain the handle is recovered from. Send " +
 	"from the chat itself, or state it: CHAT_SENDER_SESSION=$(pfm whoami) CHAT_SENDER_LABEL=<label> <command>.\n"
 
-// unsignedFooter is the footer pfm puts on an unsigned message, after two spaces.
-const unsignedFooter = "  — UNSIGNED — sender identity underivable; no tmux session (ambient or via ancestry); no session id"
+// unsignedFooter is what a message no chat signed carries after its text: the shell's user, whom the
+// journey runs as.
+var unsignedFooter = func() string {
+	owner, err := user.Current()
+	if err != nil {
+		panic(fmt.Sprintf("the journey's own user: %v", err))
+	}
+	return "\n\n— crosschat message from a shell (" + owner.Username + "); it has no reply address."
+}()
+
+// crosschatSignature is what a message carries after its text: the Claude chat that sent it, called name in
+// project, and how to answer it.
+func crosschatSignature(name, project string) string {
+	return fmt.Sprintf("\n\n— crosschat message from %[1]q (claude, %[2]s). To answer, call the crosschat call tool "+
+		"with to %[1]q.", name, filepath.Base(project))
+}
+
+// askSignature is what a question carries after its text: its asker waits for the turn's own answer.
+func askSignature(name, project string) string {
+	return fmt.Sprintf("\n\n— crosschat message from %[1]q (claude, %[2]s). The sender is waiting for this turn's "+
+		"answer: just answer, no tool call needed.", name, filepath.Base(project))
+}
+
+// condensed is text as pfm's one-line views show it, every run of line breaks one space.
+func condensed(text string) string { return lineBreaks.ReplaceAllString(text, " ") }
+
+var lineBreaks = regexp.MustCompile(`\s*\n\s*`)
+
+// waitsForReopen is the receipt of a call to a chat that is not running.
+func waitsForReopen(name string) string {
+	return "queued to " + name + ": the receiver is not running; it gets the message when it is resumed"
+}
 
 // call: from his plain terminal the owner calls the child with a message that makes it answer; pfm
-// prints that it called the child's Herdr pane live, the reply paints in the child's tab, and the
+// prints that the child has it, the reply paints in the child's tab, and the
 // child's transcript grows by exactly the one unsigned user record and its answer, every earlier entry
 // unchanged (escape chat-mesh/call-from-cli, delivered once to its actual pane). Then he leaves a draft
-// in the child's composer and calls again: pfm refuses with exit 6, types nothing, and the draft stays
-// in the composer, the transcript unchanged; he deletes the draft.
+// in the child's composer and calls again: the child answers that call too and the draft stays in the
+// composer; he deletes it.
 func call(c *harness.Ctx, s State) State {
 	term, owner := c.Terminal(s.Term), c.Terminal(meshOwner)
 	child := s.Mesh.ChildName
@@ -41,9 +72,7 @@ func call(c *harness.Ctx, s State) State {
 	pong := c.Unique("pong")
 	message := directive(turnStep(pong))
 	out, errs, code := typedRun(c, owner, "call", "pfm chat call --allow-unsigned "+child+" "+shellQuote(message))
-	if delivered := herdrDelivered(
-		s.Mesh.ChildPane,
-	); code != 0 || !delivered.MatchString(strings.TrimSuffix(out, "\n")) ||
+	if delivered := callReceipt(child); code != 0 || !delivered.MatchString(strings.TrimSuffix(out, "\n")) ||
 		!strings.HasSuffix(out, "\n") ||
 		errs != unsignedFromOwner {
 		c.Failf("pfm chat call %s: exit %d, stdout %q, stderr %q; want exit 0, stdout matching %s, stderr %q",
@@ -63,22 +92,29 @@ func call(c *harness.Ctx, s State) State {
 		got := herdrStatus(c, s, s.Mesh.ChildPane)
 		return got == "idle", "status " + got
 	})
-	draft := c.Unique("draft")
+	draft, over := c.Unique("draft"), c.Unique("over")
 	term.Type(draft)
 	term.WaitFor("❯ " + draft)
 	out, errs, code = typedRun(c, owner, "draft-call",
-		"pfm chat call --allow-unsigned "+child+" "+shellQuote(directive(turnStep(c.Unique("over")))))
-	refused := "pfm: identify message sender: ERROR: this process is not inside a pfm chat: no live tmux pane or " +
-		"Herdr pane holds it\nABORT: native composer is not empty and ready; nothing was typed, existing draft/menu preserved\n"
-	if code != 6 || out != "" || errs != refused {
-		c.Failf("pfm chat call %s over a draft: exit %d, stdout %q, stderr %q; want exit 6, no stdout, stderr %q",
-			child, code, out, errs, refused)
+		"pfm chat call --allow-unsigned "+child+" "+shellQuote(directive(turnStep(over))))
+	if code != 0 || !callReceipt(child).MatchString(strings.TrimSuffix(out, "\n")) || errs != unsignedFromOwner {
+		c.Failf(
+			"pfm chat call %s over a draft: exit %d, stdout %q, stderr %q; want exit 0, stdout matching %s, stderr %q",
+			child,
+			code,
+			out,
+			errs,
+			callReceipt(child),
+			unsignedFromOwner,
+		)
 	}
+	grown = append(grown, entry{"user", directive(turnStep(over)) + unsignedFooter}, entry{"assistant", over})
+	c.Poll(child+"'s transcript holding the call over the draft", func() (bool, string) {
+		got := entries(c, child)
+		return slices.Equal(got, grown), fmt.Sprintf("%+v\nwant %+v", got, grown)
+	})
 	if line := composerLine(term.Screen()); line != "❯ "+draft {
-		c.Failf("the child's composer after the refused call = %q, want the draft %q kept", line, "❯ "+draft)
-	}
-	if got := entries(c, child); !slices.Equal(got, after) {
-		c.Failf("%s's transcript after the refused call = %+v, want it unchanged: %+v", child, got, after)
+		c.Failf("the child's composer after the call = %q, want the draft %q kept", line, "❯ "+draft)
 	}
 	for range draft {
 		term.Press(harness.Backspace)
@@ -89,13 +125,11 @@ func call(c *harness.Ctx, s State) State {
 	return s
 }
 
-// herdrDelivered matches pfm's receipt of a call it typed live into a Herdr pane. pfm then proves the
-// started turn from Herdr's agent state within its proof budget (500 ms); on a loaded machine the hook
-// that publishes it lands later or Herdr's socket answers late, and pfm says why it proved no turn
-// while still reporting the delivery the transcript then shows.
-func herdrDelivered(pane string) *regexp.Regexp {
-	return regexp.MustCompile(`^called LIVE into ` + regexp.QuoteMeta(fmt.Sprintf("%q", pane)) +
-		` — Herdr agent_prompted — (Herdr turn confirmed|acknowledged input but proved no started turn: .+)$`)
+// callReceipt matches pfm's receipt of a call to the chat of that name: delivered, or queued for a chat that
+// had not picked it up within the few seconds the call waits, which the transcript then shows.
+func callReceipt(name string) *regexp.Regexp {
+	name = regexp.QuoteMeta(name)
+	return regexp.MustCompile("^(?:delivered to " + name + "|queued to " + name + ": .+)$")
 }
 
 // entry is one transcript entry as `pfm chat read --json` prints it, less its time.

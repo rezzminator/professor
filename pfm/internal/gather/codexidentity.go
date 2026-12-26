@@ -2,10 +2,13 @@ package gather
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
@@ -145,4 +148,29 @@ func parseCodexIdentity(capture string) (name, threadID string) {
 func codexDirectory(field string) bool {
 	windowsAbsolute := len(field) > 2 && field[1] == ':' && (field[2] == '\\' || field[2] == '/')
 	return field == "~" || strings.HasPrefix(field, "~/") || strings.HasPrefix(field, "/") || windowsAbsolute
+}
+
+// CodexRolloutID returns the conversation id carried by a rollout path.
+// Empty means the process holds no recognisable Codex rollout. The name rule
+// is codexmeta's; gather keeps the held-rollout reading, so the live-process
+// observation is the single source used by both composition and persistent
+// pane rebinding.
+func CodexRolloutID(path string) string {
+	base := filepath.Base(path)
+	if !heldRolloutName(base) {
+		return ""
+	}
+	if id, _, _, ok := codexmeta.ParseRolloutName(base, time.UTC); ok {
+		threadID, _, _ := strings.Cut(id, "_")
+		return threadID
+	}
+	return codexmeta.RolloutID(base)
+}
+
+// heldRolloutName reports whether name is a rollout a live Codex process
+// holds: a plain one (codexmeta.IsRolloutName). Codex writes only the plain
+// file; a compressed one it opens is being decompressed for a resume and is
+// gone once that ends, so it names no rollout the process holds.
+func heldRolloutName(name string) bool {
+	return codexmeta.IsRolloutName(name) && !codexmeta.Compressed(name)
 }

@@ -3,9 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -41,36 +39,19 @@ func TestHerdrSettingsLoadSummaryAndMarshal(t *testing.T) {
 			summary: "config herdr.settings={} (file)\n", marshal: `{"settings":{}}`,
 		},
 	} {
-		path := filepath.Join(t.TempDir(), "pfm.config.json")
-		if err := os.WriteFile(path, []byte(tc.json), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		loaded, err := Load(path, filepath.Join(t.TempDir(), "home"), nil)
-		if err != nil {
-			t.Fatalf("%s: Load: %v", tc.name, err)
-		}
-		if !reflect.DeepEqual(loaded.Herdr.Settings, tc.want) {
-			t.Errorf("%s: herdr.settings = %#v, want %#v", tc.name, loaded.Herdr.Settings, tc.want)
-		}
+		loaded := loadBody(t, t.TempDir(), tc.json)
+		wantEqual(t, tc.name+" herdr.settings", loaded.Herdr.Settings, tc.want)
 		const keys = "config herdr.keys=none (default)\n"
-		if summary := loaded.HerdrSummary(); summary != keys+tc.summary {
-			t.Errorf("%s: HerdrSummary = %q, want %q", tc.name, summary, keys+tc.summary)
-		}
+		wantEqual(t, tc.name+" HerdrSummary", loaded.HerdrSummary(), keys+tc.summary)
 		body, err := Marshal(loaded, false)
-		if err != nil {
-			t.Fatalf("%s: Marshal: %v", tc.name, err)
-		}
+		must(t, err)
 		var written map[string]json.RawMessage
-		if err := json.Unmarshal(body, &written); err != nil {
-			t.Fatalf("%s: parse marshalled %s: %v", tc.name, body, err)
-		}
+		must(t, json.Unmarshal(body, &written))
 		herdr := string(written[KeyHerdr])
 		if herdr == "" {
 			herdr = "null"
 		}
-		if got := strings.Join(strings.Fields(herdr), ""); got != tc.marshal {
-			t.Errorf("%s: marshalled herdr = %s, want %s", tc.name, got, tc.marshal)
-		}
+		wantEqual(t, tc.name+" marshalled herdr", strings.Join(strings.Fields(herdr), ""), tc.marshal)
 	}
 }
 
@@ -108,13 +89,8 @@ func TestHerdrSettingsRefusals(t *testing.T) {
 			"parse config {path}: json: unknown field \"herdr\"",
 		},
 	} {
-		path := filepath.Join(t.TempDir(), "config.json")
-		if err := os.WriteFile(path, []byte(tc.json), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		path := writeConfig(t, tc.json)
 		_, err := Load(path, home, nil)
-		if got := strings.ReplaceAll(fmt.Sprint(err), path, "{path}"); got != tc.want {
-			t.Errorf("%s: Load error = %q, want %q", tc.name, got, tc.want)
-		}
+		wantEqual(t, tc.name+" Load error", strings.ReplaceAll(fmt.Sprint(err), path, "{path}"), tc.want)
 	}
 }

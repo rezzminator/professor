@@ -17,9 +17,7 @@ func TestMCPEnableRefusesUnresolvedConfigPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv(paths.EnvConfig, "")
 	loaded, err := Load("", home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, server := range []string{"chat"} {
 		if _, err := SetMCPServer(
 			loaded,
@@ -36,9 +34,7 @@ func TestSetMCPServerIsIndependentAtomicAndIdempotent(t *testing.T) {
 	registered := map[string]MCPServer{"chat": {Enabled: false}}
 	home := filepath.Join(t.TempDir(), "home")
 	path := filepath.Join(t.TempDir(), "deep", "machine.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	if err := os.WriteFile(path, []byte(`{
   "version": 1,
   "claude": {"binary": "claude-custom"},
@@ -71,34 +67,26 @@ func TestSetMCPServerIsIndependentAtomicAndIdempotent(t *testing.T) {
 		t.Fatal("SetMCPServer discarded unrelated configuration")
 	}
 	beforeNoop, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	changed, err = SetMCPServer(afterChat, "chat", true)
 	if err != nil || changed {
 		t.Fatalf("repeat enable chat = changed:%v err:%v, want no-op", changed, err)
 	}
 	afterNoop, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !reflect.DeepEqual(afterNoop, beforeNoop) {
 		t.Fatal("idempotent SetMCPServer rewrote the config")
 	}
 
 	entries, err := os.ReadDir(filepath.Dir(path))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, entry := range entries {
 		if strings.HasPrefix(entry.Name(), ".config.json.tmp-") {
 			t.Errorf("atomic scratch file remains: %s", entry.Name())
 		}
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if info.Mode().Perm() != 0o600 {
 		t.Errorf("config mode = %o, want 600", info.Mode().Perm())
 	}
@@ -108,9 +96,7 @@ func TestSetMCPServerRejectsUnknownServerWithoutWriting(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home")
 	path := filepath.Join(t.TempDir(), "config.json")
 	loaded, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if changed, err := SetMCPServer(loaded, "not-registered", true); err == nil || changed {
 		t.Fatalf("unknown server = changed:%v err:%v, want error and no change", changed, err)
 	}
@@ -130,17 +116,13 @@ func TestSetMCPServerWritesValidJSON(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home")
 	path := filepath.Join(t.TempDir(), "new", "config.json")
 	loaded, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	changed, err := SetMCPServer(loaded, "chat", true)
 	if err != nil || !changed {
 		t.Fatalf("SetMCPServer = changed:%v err:%v", changed, err)
 	}
 	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var decoded map[string]any
 	if err := json.Unmarshal(content, &decoded); err != nil {
 		t.Fatalf("written config is not JSON: %v", err)

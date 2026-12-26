@@ -49,6 +49,30 @@ func replaceWithFile(t *testing.T, path, text string) {
 	writeFile(t, path, text)
 }
 
+// linkEntryToStore gives the store a copy of a retired entry and links dir's entry to it.
+func linkEntryToStore(t *testing.T, env Env, dir, name string) (storePath, linked string) {
+	t.Helper()
+	storePath, linked = filepath.Join(env.Store, name), filepath.Join(dir, name)
+	replaceWithFile(t, storePath, "store copy")
+	if err := os.Remove(linked); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(storePath, linked); err != nil {
+		t.Fatal(err)
+	}
+	return storePath, linked
+}
+
+// retiredRows are one retired entry's two warnings, the link and the store copy.
+func retiredRows(env Env, name, linked, storePath, deferred string) []Row {
+	return []Row{
+		warn(checkRetiredStoreEntry, linked, name+" links into the store; it is a per-account file now"+deferred,
+			"run pfm install; it removes the link, and Claude writes this account's own file"),
+		warn(checkRetiredStoreEntry, storePath, name+" is a per-account file now; the store copy is retired"+deferred,
+			"run pfm install; it archives the copy under "+installer.RetiredStoreArchive(env.Home)),
+	}
+}
+
 func assertNoBlock(t *testing.T, rows []Row) {
 	t.Helper()
 	for _, row := range rows {
@@ -83,34 +107,10 @@ func TestRetiredStoreEntryPreFixShapeDoesNotBlock(t *testing.T) {
 	env := linkedStoreEnv(t, 1, 2, 3)
 	var want []Row
 	for _, name := range env.Retired.StoreEntries {
-		storePath, linked := filepath.Join(env.Store, name), filepath.Join(env.Accounts[1].ConfigDir, name)
-		replaceWithFile(t, storePath, "store copy")
 		replaceWithFile(t, filepath.Join(env.Accounts[0].ConfigDir, name), "account 1's own")
 		replaceWithFile(t, filepath.Join(env.Accounts[2].ConfigDir, name), "account 3's own")
-		if err := os.Remove(linked); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(storePath, linked); err != nil {
-			t.Fatal(err)
-		}
-		want = append(
-			want,
-			Row{
-				Warn,
-				checkRetiredStoreEntry,
-				linked,
-				name + " links into the store; it is a per-account file now",
-				"run pfm install; it removes the link, and Claude writes this account's own file",
-			},
-			Row{
-				Warn,
-				checkRetiredStoreEntry,
-				storePath,
-				name + " is a per-account file now; the store copy is retired",
-				"run pfm install; it archives the copy under " +
-					filepath.Join(env.Home, ".local", "state", "pfm", "retired-store-entries"),
-			},
-		)
+		storePath, linked := linkEntryToStore(t, env, env.Accounts[1].ConfigDir, name)
+		want = append(want, retiredRows(env, name, linked, storePath, "")...)
 	}
 	rows := RunAll(env)
 	assertNoBlock(t, rows)
@@ -128,27 +128,9 @@ func TestRetiredStoreEntryNamesALiveChatDeferral(t *testing.T) {
 	reason := "; deferred: account " + live + " has live chats; close them and rerun pfm install --yes"
 	var want []Row
 	for _, name := range env.Retired.StoreEntries {
-		storePath, linked := filepath.Join(env.Store, name), filepath.Join(live, name)
-		replaceWithFile(t, storePath, "store copy")
 		replaceWithFile(t, filepath.Join(env.Accounts[1].ConfigDir, name), "account 2's own")
-		if err := os.Remove(linked); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(storePath, linked); err != nil {
-			t.Fatal(err)
-		}
-		want = append(want,
-			Row{
-				Warn, checkRetiredStoreEntry, linked,
-				name + " links into the store; it is a per-account file now" + reason,
-				"run pfm install; it removes the link, and Claude writes this account's own file",
-			},
-			Row{
-				Warn, checkRetiredStoreEntry, storePath,
-				name + " is a per-account file now; the store copy is retired" + reason,
-				"run pfm install; it archives the copy under " + installer.RetiredStoreArchive(env.Home),
-			},
-		)
+		storePath, linked := linkEntryToStore(t, env, live, name)
+		want = append(want, retiredRows(env, name, linked, storePath, reason)...)
 	}
 	assertRows(t, detect(t, checkRetiredStoreEntry, env), want...)
 }

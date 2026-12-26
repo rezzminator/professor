@@ -18,23 +18,17 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
-	"github.com/rezzminator/professor/pfm/internal/launchnotice"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
-type (
-	restoredOpenKey struct{}
-	restoredGate    struct{}
-)
-
-func (restoredGate) Confirm(ctx context.Context, _ action.GateRequest) (bool, error) {
-	return false, ctx.Err()
-}
+// RestoredStart resumes session in the caller's own pane on crosschat: line is what the pane's shell runs.
+type RestoredStart func(ctx context.Context, session string, choice spawn.BackendChoice) (line string, err error)
 
 // OpenRestoredID resumes a restored pane without an interactive decision.
-func OpenRestoredID(ctx context.Context, id string, stdout, stderr io.Writer, runtime *config.Runtime) (code int) {
+func OpenRestoredID(
+	ctx context.Context, id string, start RestoredStart, stdout, stderr io.Writer, runtime *config.Runtime,
+) (code int) {
 	if id == "" {
 		fmt.Fprintln(stderr, "pfm chat open: restored session ID is required")
 		return 2
@@ -44,7 +38,6 @@ func OpenRestoredID(ctx context.Context, id string, stdout, stderr io.Writer, ru
 		fmt.Fprintf(stderr, "pfm chat open: %v\n", err)
 		return 1
 	}
-	ctx = context.WithValue(ctx, restoredOpenKey{}, true)
 	// Initialize the state directory before the conversation's lock file opens.
 	initial, initialFound, err := nativeSeat(ctx, effective, id, "")
 	if err != nil {
@@ -64,8 +57,15 @@ func OpenRestoredID(ctx context.Context, id string, stdout, stderr io.Writer, ru
 			fmt.Fprintf(stderr, "pfm chat open: %v\n", notRendered(cmp.Or(initial.Name, id), effective.ConfigError))
 			return 1
 		}
-		// The open births where this placement said, without asking again.
-		return OpenID(WithPlacement(ctx, choice), id, stdout, stderr, &effective)
+		line, err := start(ctx, id, choice)
+		if err == nil {
+			err = action.Dispatch(stdout, line)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "pfm chat open: %v\n", err)
+			return spawn.FailureCode(err)
+		}
+		return 0
 	}
 	// Herdr with no caller pane is a new tab's placement; a restore rebinds the pane it runs in.
 	if choice.HerdrPane == "" {
@@ -99,13 +99,13 @@ func OpenRestoredID(ctx context.Context, id string, stdout, stderr io.Writer, ru
 		return 1
 	}
 	if !found {
-		seat, err = prepareRestoredSeat(ctx, id, effective, choice, stderr)
-		if err != nil {
+		if id, err = restorable(ctx, id, effective, choice, stderr); err != nil {
 			fmt.Fprintf(stderr, "pfm chat open: restored recovery: %v\n", err)
 			return 1
 		}
+		seat = fleetdb.Seat{SessionID: id}
 	}
-	refused := restoreNative(ctx, effective, seat, choice, !found, stdout, stderr)
+	refused := restoreNative(ctx, effective, seat, choice, found, start, stdout, stderr)
 	if err := restoreRefused(ctx, effective, seat, found, choice, refused); err != nil {
 		fmt.Fprintf(stderr, "pfm chat open: restored recovery: %v\n", err)
 		return 1
@@ -118,7 +118,8 @@ func restoreNative(
 	runtime config.Runtime,
 	seat fleetdb.Seat,
 	choice spawn.BackendChoice,
-	created bool,
+	found bool,
+	start RestoredStart,
 	stdout, stderr io.Writer,
 ) (returnErr error) {
 	if err := herdr.CheckProtocol(ctx, choice.HerdrSocket); err != nil {
@@ -157,7 +158,7 @@ func restoreNative(
 	if err := restoredCallerAuthority(ctx, runtime.Paths, choice.HerdrSocket, pane.Pane.ID); err != nil {
 		return err
 	}
-	if !created {
+	if found {
 		proc := gather.NewProcFS(runtime.Paths.ProcRoot)
 		dead, err := gather.HerdrSeatRetired(ctx, proc, seat)
 		// This explicit repair runs in its own proved pane, never at a stale target.
@@ -201,6 +202,13 @@ func restoreNative(
 			choice.HerdrPane, cmp.Or(host.Name, host.SessionID), cmp.Or(seat.Name, seat.SessionID),
 		)
 	}
+	if !found { // no seat to rebind: the start reserves this pane's
+		line, err := start(ctx, seat.SessionID, choice)
+		if err != nil {
+			return err
+		}
+		return action.Dispatch(stdout, line)
+	}
 	run, err := db.ReadSeatRun(seat.SeatID)
 	if err != nil {
 		return fmt.Errorf("read restored recipe: %w", err)
@@ -209,17 +217,7 @@ func restoreNative(
 	if resumed.SessionID, err = resumedSession(ctx, runtime, seat, nil, stderr); err != nil {
 		return err
 	}
-	run, fresh, err := nativeLaunch(ctx, runtime, run, resumed, stderr)
-	if err != nil {
-		return err
-	}
-	run.Env = append(
-		herdr.StripReporter(run.Env),
-		herdr.EnvMarker+"=1",
-		herdr.EnvSocket+"="+choice.HerdrSocket,
-		herdr.EnvPane+"="+choice.HerdrPane,
-		"TMUX=",
-	)
+	fresh := ClaudeNeverPrompted(ctx, runtime, pfmengine.ID(seat.Engine), resumed.SessionID, stderr)
 	// Preserve existing loss evidence if the producer could not be read. A chat
 	// never prompted lost nothing: it has no transcript to read.
 	var note string
@@ -230,11 +228,11 @@ func restoreNative(
 	if noteErr != nil {
 		fmt.Fprintf(stderr, "pfm chat open: restart loss unknown: %v\n", noteErr)
 	}
-	current, found, err := db.Seat(ctx, seat.SeatID)
+	current, stored, err := db.Seat(ctx, seat.SeatID)
 	if err != nil {
 		return fmt.Errorf("read restored owner: %w", err)
 	}
-	if !found || current.SessionID != seat.SessionID || current.HerdrSocket != seat.HerdrSocket ||
+	if !stored || current.SessionID != seat.SessionID || current.HerdrSocket != seat.HerdrSocket ||
 		current.HerdrPane != seat.HerdrPane {
 		return errors.New("restored seat owner changed before rebind")
 	}
@@ -246,7 +244,7 @@ func restoreNative(
 	current.SeatHostPID = 0
 	current.SeatHostStart = 0
 	current.SeatHostBirth = 0
-	current.UpdatedAt = clock.Real.Now().Unix() // the restored launch's birth window counts from here
+	current.UpdatedAt = clock.Real.Now().Unix() // the restored launch's start window counts from here
 	// SeatHost marks live only after the engine actually starts.
 	current.State = "lost"
 	if noteErr != nil {
@@ -258,9 +256,6 @@ func restoreNative(
 		}
 	}
 	current.LostNote = note
-	if err := db.WriteSeatRun(seat.SeatID, run); err != nil {
-		return fmt.Errorf("write restored recipe: %w", err)
-	}
 	if err := db.UpdateSeat(ctx, before, current); err != nil {
 		return fmt.Errorf("rebind restored seat: %w", err)
 	}
@@ -281,7 +276,11 @@ func restoreNative(
 			fmt.Fprintf(stderr, "pfm chat open: restart loss notification: %v\n", err)
 		}
 	}
-	return action.Dispatch(stdout, spawn.HerdrSeatHostLine(current.SeatID))
+	line, err := start(ctx, resumed.SessionID, choice)
+	if err != nil {
+		return err
+	}
+	return action.Dispatch(stdout, line)
 }
 
 // notifyNativeLoss shows note under title, never empty: Herdr refuses a
@@ -302,71 +301,41 @@ func notifyNativeLoss(ctx context.Context, socket, title, note string) error {
 	return nil
 }
 
-func prepareRestoredSeat(
+// restorable is the session a chat no seat holds resumes: the newest segment of an indexed chat that no
+// other native seat carries.
+func restorable(
 	ctx context.Context,
 	id string,
 	runtime config.Runtime,
 	choice spawn.BackendChoice,
 	stderr io.Writer,
-) (fleetdb.Seat, error) {
+) (string, error) {
 	if err := herdr.CheckProtocol(ctx, choice.HerdrSocket); err != nil {
-		return fleetdb.Seat{}, err
+		return "", err
 	}
 	rows, err := Rows(ctx, stderr, &runtime)
 	if err != nil {
-		return fleetdb.Seat{}, err
+		return "", err
 	}
 	// A chat Claude Code continued in another session resumes its newest segment.
 	if id, err = resumeTail(ctx, runtime, id, "", rows, stderr); err != nil {
-		return fleetdb.Seat{}, err
+		return "", err
 	}
-	var row compose.Row
-	found := false
 	for index := range rows {
-		candidate := &rows[index]
-		if answersTo(candidate, id) {
-			row = *candidate
-			found = true
-			break
+		row := &rows[index]
+		if !answersTo(row, id) {
+			continue
 		}
+		if row.SeatID != "" {
+			// No seat holds id, so this seat answers to it through its continued
+			// chat: a seat born here would resume that chat beside it.
+			return "", fmt.Errorf(
+				"chat %s is carried by native seat %s; open it with pfm chat open %s instead", id, row.SeatID, id,
+			)
+		}
+		return id, nil
 	}
-	if !found {
-		return fleetdb.Seat{}, fmt.Errorf("chat %q is not indexed", id)
-	}
-	if row.SeatID != "" {
-		// No seat holds id, so this seat answers to it through its continued
-		// chat: a seat born here would resume that chat beside it.
-		return fleetdb.Seat{}, fmt.Errorf(
-			"chat %s is carried by native seat %s; open it with pfm chat open %s instead", id, row.SeatID, id,
-		)
-	}
-	var relocated string
-	if row.CWD, relocated = launchnotice.Relocate(row.CWD, runtime.Paths.Home); relocated != "" {
-		fmt.Fprintf(stderr, "pfm chat open: %s\n", relocated)
-	}
-	// A lost display name must not prevent restoring the indexed identity.
-	if row.Name == "" {
-		row.Name = id
-	}
-	engineID := compose.EngineForKind(row.Kind)
-	account := row.Account
-	if account == 0 {
-		account = runtime.Config.PrimaryAccountFor(engineID, 1)
-	}
-	recipe, err := restoredRecipe(row, id, account, runtime, stderr)
-	if err != nil {
-		return fleetdb.Seat{}, err
-	}
-	prepared, err := spawn.PrepareHerdr(
-		ctx,
-		spawn.HerdrRequest{
-			Choice: choice,
-			Paths:  runtime.Paths,
-			Run:    *recipe,
-			Seat:   fleetdb.Seat{SessionID: id, Engine: string(engineID), Name: row.Name},
-		},
-	)
-	return prepared.Seat, err
+	return "", fmt.Errorf("chat %q is not indexed", id)
 }
 
 // restoredCallerAuthority authorizes only the terminal running this explicit
@@ -393,47 +362,6 @@ func restoredCallerAuthority(ctx context.Context, values paths.Values, socket, p
 		pid = stat.ParentPID
 	}
 	return fmt.Errorf("process %d is outside restored caller pane %s", os.Getpid(), pane)
-}
-
-// nativeResumeRow is the resumable row a dead native seat revives from in its
-// engine's own tmux server: the fleet's row for its newest segment, with no
-// seat, socket or pane of its own yet.
-func nativeResumeRow(
-	ctx context.Context,
-	seat fleetdb.Seat,
-	runtime config.Runtime,
-	stderr io.Writer,
-) (row compose.Row, returnErr error) {
-	row = nativeRow(seat)
-	rows, err := resumeRows(ctx, seat, runtime, stderr)
-	if err != nil {
-		return row, err
-	}
-	for index := range rows {
-		candidate := &rows[index]
-		if answersTo(candidate, seat.SessionID) {
-			row = *candidate
-			break
-		}
-	}
-	if row.ID, err = resumedSession(ctx, runtime, seat, rows, stderr); err != nil {
-		return row, err
-	}
-	if row.CWD == "" {
-		db := fleetdb.OpenSharedState(ctx, runtime.Paths)
-		defer func() { returnErr = errors.Join(returnErr, db.Close()) }()
-		run, err := db.ReadSeatRun(seat.SeatID)
-		if err != nil {
-			return row, err
-		}
-		row.CWD = run.CWD
-	}
-	if row.Account == 0 {
-		row.Account = runtime.Config.PrimaryAccountFor(pfmengine.ID(seat.Engine), runtime.Config.ImplicitAccount())
-	}
-	row.Backend, row.Socket, row.PaneID, row.SeatID = "", "", "", ""
-	row.Kind = compose.ResumeKindFor(row.Kind)
-	return row, nil
 }
 
 // resumedSession is the session a resume of native seat must name: a Claude
@@ -465,7 +393,7 @@ func resumeTail(
 	rows []compose.Row,
 	stderr io.Writer,
 ) (string, error) {
-	tail, _, err := reload.ContinuedSession(ctx, id, stderr)
+	tail, _, err := continuedSession(ctx, id, stderr)
 	if err != nil {
 		fmt.Fprintf(
 			stderr,

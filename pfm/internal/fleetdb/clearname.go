@@ -11,7 +11,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/naming"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
@@ -156,73 +155,64 @@ func (s *Store) ReserveClearName(
 // refuses it, since the number that row holds is unknown and picking around it could hand out a duplicate name.
 func clearNameDecisions(
 	ctx context.Context, conn *sql.Conn, skipUnreadable bool,
-) (decisions map[string]naming.ClearName, returnErr error) {
+) (map[string]naming.ClearName, error) {
 	rows, err := clearNameQuery(ctx, conn, "SELECT key,val FROM meta WHERE key LIKE ?", clearNamePrefix+"%")
 	if err != nil {
 		return nil, fmt.Errorf("look up clear name reservations: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close clear name reservations: %w", err))
-		}
-	}()
-	decisions = make(map[string]naming.ClearName)
-	for rows.Next() {
-		var key, raw string
-		if err := rows.Scan(&key, &raw); err != nil {
-			err = fmt.Errorf("scan clear name reservation: %w", err)
-			if !skipUnreadable {
-				return nil, err
+	decisions := make(map[string]naming.ClearName)
+	err = sqlitedb.Each(rows, "iterate clear name reservations", "close clear name reservations",
+		func(rows *sql.Rows) error {
+			var key, raw string
+			if err := rows.Scan(&key, &raw); err != nil {
+				err = fmt.Errorf("scan clear name reservation: %w", err)
+				if !skipUnreadable {
+					return err
+				}
+				skipRow(ctx, "meta", err)
+				return nil
 			}
-			skipRow(ctx, "meta", err)
-			continue
-		}
-		id := strings.TrimPrefix(key, clearNamePrefix)
-		name, err := decodeClearName(id, raw)
-		if err != nil {
-			if !skipUnreadable {
-				return nil, err
+			id := strings.TrimPrefix(key, clearNamePrefix)
+			name, err := decodeClearName(id, raw)
+			if err != nil {
+				if !skipUnreadable {
+					return err
+				}
+				skipRow(ctx, "meta", err)
+				return nil
 			}
-			skipRow(ctx, "meta", err)
-			continue
-		}
-		decisions[id] = name
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate clear name reservations: %w", err)
+			decisions[id] = name
+			return nil
+		})
+	if err != nil {
+		return nil, err
 	}
 	return decisions, nil
 }
 
 func clearNameStoredNames(
 	ctx context.Context, conn *sql.Conn, id string, decisions map[string]naming.ClearName,
-) (occupied []string, returnErr error) {
+) ([]string, error) {
 	rows, err := clearNameQuery(ctx, conn,
 		"SELECT uuid,custom_title,ai_title,first_prompt FROM clear_cache.transcripts WHERE uuid<>?", id)
 	if err != nil {
 		return nil, fmt.Errorf("query transcript names: %w", err)
 	}
-	defer func(rows *sql.Rows) {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close transcript names: %w", err))
-		}
-	}(rows)
-	for rows.Next() {
+	var occupied []string
+	err = sqlitedb.Each(rows, "iterate transcript names", "close transcript names", func(rows *sql.Rows) error {
 		var otherID, custom, ai, prompt string
 		if err := rows.Scan(&otherID, &custom, &ai, &prompt); err != nil {
-			return nil, fmt.Errorf("scan transcript name: %w", err)
+			return fmt.Errorf("scan transcript name: %w", err)
 		}
 		if decision, found := decisions[otherID]; found {
 			custom = decision.Title(custom)
 			delete(decisions, otherID)
 		}
 		occupied = append(occupied, naming.DisplayName(custom, ai, prompt))
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate transcript names: %w", err)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, fmt.Errorf("close transcript names: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	for otherID, decision := range decisions {
 		if otherID != id {
@@ -236,34 +226,26 @@ UNION ALL SELECT thread_name FROM clear_cache.cx_names WHERE id<>?`, id, id, id)
 	if err != nil {
 		return nil, fmt.Errorf("query seat and thread names: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close seat and thread names: %w", err))
-		}
-	}()
-	for rows.Next() {
-		var value sql.NullString
-		if err := rows.Scan(&value); err != nil {
-			return nil, fmt.Errorf("scan seat or thread name: %w", err)
-		}
-		occupied = append(occupied, value.String)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate seat and thread names: %w", err)
+	err = sqlitedb.Each(rows, "iterate seat and thread names", "close seat and thread names",
+		func(rows *sql.Rows) error {
+			var value sql.NullString
+			if err := rows.Scan(&value); err != nil {
+				return fmt.Errorf("scan seat or thread name: %w", err)
+			}
+			occupied = append(occupied, value.String)
+			return nil
+		})
+	if err != nil {
+		return nil, err
 	}
 	return occupied, nil
 }
 
 func clearNameExec(ctx context.Context, conn *sql.Conn, query string, args ...any) error {
-	op := obs.SQL(ctx, kind, query)
-	result, err := conn.ExecContext(ctx, query, args...)
-	op.End(rowsAffected(result, err), err)
+	_, err := sqlitedb.Logged{DB: conn, Kind: kind}.ExecContext(ctx, query, args...)
 	return err
 }
 
 func clearNameQuery(ctx context.Context, conn *sql.Conn, query string, args ...any) (*sql.Rows, error) {
-	op := obs.SQL(ctx, kind, query)
-	rows, err := conn.QueryContext(ctx, query, args...)
-	op.End(-1, err)
-	return rows, err
+	return sqlitedb.Logged{DB: conn, Kind: kind}.QueryContext(ctx, query, args...)
 }

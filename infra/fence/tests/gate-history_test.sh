@@ -21,9 +21,6 @@ mkdir -p "$HOME"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CEILING_DIRECTORIES="$T"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GATE_HISTORY_OS GATE_HISTORY_LOADAVG_FILE PFM_GATE_HISTORY_DIR
 
-eq() { # eq <name> <expected> <actual>
-  if [[ $3 == "$2" ]]; then ok "$1"; else bad "$1" "expected: $2" "actual:   $3"; fi
-}
 sut() { bash "$SUT" "$@"; } # a case sets LD (the ledger root) before calling
 gh() { PFM_GATE_HISTORY_DIR=$LD sut "$@"; }
 TS() { TZ=UTC touch -t "$@"; } # TS <YYYYMMDDhhmm.ss> <path>...

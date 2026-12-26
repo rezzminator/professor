@@ -3,6 +3,7 @@ package chat
 import (
 	"bytes"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -29,11 +30,11 @@ func TestResumeRestoredSeatTakesOnlyADeadSeat(t *testing.T) {
 		{name: "a live supervisor keeps its seat", state: "live", alive: true},
 		{
 			name: "a dead supervisor's seat is rebound", state: "lost", handled: true, code: 1,
-			wantStderr: "pfm chat open: account 1: {home}/.cc/1 does not exist — run pfm install\n",
+			wantStderr: "pfm chat open: no account\n",
 		},
 		{
 			name: "a live-recorded seat with a dead supervisor is rebound", state: "live", handled: true, code: 1,
-			wantStderr: "pfm chat open: account 1: {home}/.cc/1 does not exist — run pfm install\n",
+			wantStderr: "pfm chat open: no account\n",
 		},
 		{
 			name: "a restore outside every Herdr pane is refused", state: "lost", outside: true, handled: true, code: 1,
@@ -71,7 +72,8 @@ func TestResumeRestoredSeatTakesOnlyADeadSeat(t *testing.T) {
 				t.Setenv("HERDR_SOCKET_PATH", socket)
 			}
 			var stdout, stderr bytes.Buffer
-			handled, code := ResumeRestoredSeat(context.Background(), session, &stdout, &stderr, runtime)
+			handled, code := ResumeRestoredSeat(context.Background(), session,
+				restoredStart(new([]string), errors.New("no account")), &stdout, &stderr, runtime)
 			// The rebound open is OpenRestoredID's: this fixture has no account, which it names first.
 			got := strings.ReplaceAll(stderr.String(), runtime.Paths.Home, "{home}")
 			if handled != test.handled || code != test.code || got != test.wantStderr {

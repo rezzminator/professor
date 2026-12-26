@@ -75,8 +75,7 @@ func printHerdrBackendDoctor(
 	filter warningFilter,
 ) (warnings, failures int) {
 	unreachable := func(reason string) {
-		failures++
-		fmt.Fprintf(stdout, "doctor: herdr backend UNREACHABLE — %s\n", reason)
+		failures += printRow(stdout, "doctor: herdr backend UNREACHABLE — %s\n", reason)
 		fmt.Fprintln(
 			stdout,
 			"doctor: herdr backend repair — install or start Herdr, then run herdr status --json; change chat.backend if Herdr is not required",
@@ -91,8 +90,7 @@ func printHerdrBackendDoctor(
 	var mismatch *herdr.ProtocolMismatch
 	switch {
 	case errors.As(err, &mismatch):
-		failures++
-		fmt.Fprintf(stdout, "doctor: %v\n", mismatch)
+		failures += printRow(stdout, "doctor: %v\n", mismatch)
 	case err != nil:
 		unreachable(err.Error())
 		return warnings, failures
@@ -108,13 +106,11 @@ func printHerdrBackendDoctor(
 	resume, err := herdr.ResumeOnRestore(dependencies.Env)
 	switch {
 	case err != nil:
-		warnings++
-		fmt.Fprintf(stdout, "doctor: herdr restore config UNREADABLE — %v\n", err)
+		warnings += printRow(stdout, "doctor: herdr restore config UNREADABLE — %v\n", err)
 	case !resume:
-		warnings++
-		fmt.Fprintln(
+		warnings += printRow(
 			stdout,
-			"doctor: herdr resume_agents_on_restore=false — Herdr chats will not come back after a restart",
+			"doctor: herdr resume_agents_on_restore=false — Herdr chats will not come back after a restart\n",
 		)
 	default:
 		fmt.Fprintln(stdout, "doctor: herdr resume_agents_on_restore=true (on-disk config)")
@@ -163,4 +159,63 @@ func herdrDoctorSocket(ctx context.Context, dependencies Dependencies) (string, 
 		return "", fmt.Errorf("herdr status --json: no running server endpoint reported")
 	}
 	return status.Server.Socket, nil
+}
+
+// herdrExecutable is resolveHerdrBinary's answer, asked once per doctor run;
+// unusable is the row each status report prints for a binary it cannot use.
+type herdrExecutable struct {
+	path, unusable string
+	found          bool
+}
+
+// The reporter-errors check reads the per-session error logs the Herdr
+// reporter appends to when a report fails (tmux `run-shell -b` discards the
+// reporter's stderr, so the log is the only trace of such a failure).
+const (
+	herdrReporterRow = "doctor: herdr-reporter-errors:"
+	// herdrReporterWindowHours is how far back an error still counts.
+	herdrReporterWindowHours = 24
+	herdrReporterWindow      = herdrReporterWindowHours * time.Hour
+)
+
+// printHerdrReporterErrors prints the herdr-reporter-errors row and returns
+// its warning count: an ok row when no reporter error is logged in dir within
+// herdrReporterWindow of now, else one WARN naming the count, the newest
+// error and its retained log. An unreadable log or incomplete retention window
+// is a WARN, never an ok row; an incomplete window also lists retained errors.
+func printHerdrReporterErrors(stdout io.Writer, dir string, now time.Time) (warnings int) {
+	records, err := herdr.RecentErrors(dir, now.Add(-herdrReporterWindow))
+	var incomplete *herdr.ErrorLogIncompleteError
+	if errors.As(err, &incomplete) {
+		fmt.Fprintf(stdout,
+			"%s WARN need=complete reporter error history checked=%s retained-count=%d error=%q — "+
+				"fix: inspect retained logs; discarded errors leave the requested window after %dh\n",
+			herdrReporterRow, dir, len(records), err.Error(), herdrReporterWindowHours)
+		for _, record := range records {
+			fmt.Fprintf(stdout, "  retained error session=%s at=%s message=%q log=%s\n",
+				record.Session, record.At.UTC().Format(time.RFC3339), record.Message, record.LogPath)
+		}
+		return 1
+	}
+	switch {
+	case err != nil:
+		return printRow(
+			stdout,
+			"%s WARN need=readable reporter error log checked=%s error=%q — "+
+				"fix: repair or delete the log the error names, then rerun pfm doctor\n",
+			herdrReporterRow, dir, err.Error(),
+		)
+	case len(records) == 0:
+		fmt.Fprintf(stdout, "%s ok none in the last %dh\n", herdrReporterRow, herdrReporterWindowHours)
+		return 0
+	}
+	newest := records[0]
+	return printRow(
+		stdout,
+		"%s WARN need=no reporter errors in the last %dh checked=%s count=%d newest=%q session=%s at=%s — "+
+			"fix: read %s and repair what it reports; the row clears %dh after the last error\n",
+		herdrReporterRow, herdrReporterWindowHours, dir, len(records), newest.Message, newest.Session,
+		newest.At.UTC().Format(time.RFC3339), newest.LogPath,
+		herdrReporterWindowHours,
+	)
 }

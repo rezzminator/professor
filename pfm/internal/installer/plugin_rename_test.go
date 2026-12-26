@@ -14,9 +14,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// TestPluginRenamesAreRetired: every renamed plugin's old id is filed under
-// its successor in the shipped retired lists, so install retires its copies
-// and the config migration names the same successor.
+// Install and the config migration both read the successor from the retired lists.
 func TestPluginRenamesAreRetired(t *testing.T) {
 	shipped := shippedRetiredPlugins(t)
 	if len(pluginRenames) == 0 {
@@ -49,11 +47,7 @@ func TestPluginRenamesAreRetired(t *testing.T) {
 	}
 }
 
-// TestMigrateRenamedPluginsCarriesTheUserOver: an install over a renamed
-// plugin's user, from the release or a checkout, rewrites pfm.config.json
-// (backup kept), installs and enables the successor, moves the old id's
-// pluginConfigs entry to it (settings backup kept; the successor's own entry
-// wins) and merges the state and log folders; a second install changes nothing.
+// A renamed plugin's user keeps config, options, state and logs; a second install changes nothing.
 func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 	const options = `{"options":{"floor":"high","models":["subagent:*"]}}`
 	const newer = `{"options":{"floor":"low"}}`
@@ -109,9 +103,7 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 			}
 			config := filepath.Join(home, "clone", "pfm.config.json")
 			encodedEnv, err := json.Marshal(env)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			original := `{"version":2,"claude":{"plugins":["` + tc.from + `"],"env":` + string(encodedEnv) + `}}`
 			writeFixture(t, config, original)
 			inst.options.MCPConfigPath = config
@@ -139,9 +131,7 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 				if err := inst.migrateRenamedPlugins(); err != nil {
 					t.Fatalf("migrateRenamedPlugins: %v\n%s", err, out.String())
 				}
-				if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-					t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-				}
+				mustEnsure(t, inst)
 				if err := inst.mergeRenamedStates(); err != nil {
 					t.Fatalf("mergeRenamedStates: %v\n%s", err, out.String())
 				}
@@ -160,9 +150,7 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 					t.Fatal("the retired lists were read, want them unreadable")
 				}
 				// The plugin stays under its old name, so its variables do too, in the file and in this install.
-				if got := readFixture(t, config); got != original {
-					t.Fatalf("%s = %s, want it as it was: %s", config, got, original)
-				}
+				wantContent(t, config, original)
 				if got := inst.options.ClaudePlugins; !slices.Equal(got, bareList(tc.from)) {
 					t.Fatalf("planned plugins = %v, want %v", got, bareList(tc.from))
 				}
@@ -198,15 +186,11 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 				if got := readFixture(t, config); !strings.Contains(got, `"`+tc.envFrom+`"`) {
 					t.Fatalf("%s = %s, want %s kept while %s is blocked", config, got, tc.envFrom, tc.to)
 				}
-				if got := readFixture(t, settingsPath); got != before {
-					t.Fatalf("%s = %s, want it as it was: %s", settingsPath, got, before)
-				}
+				wantContent(t, settingsPath, before)
 				for _, path := range []string{
 					filepath.Join(stateOld, "app", "s1", "state.json"), filepath.Join(logs, tc.from, "info.jsonl"),
 				} {
-					if _, err := os.Lstat(path); err != nil {
-						t.Fatalf("%s gone while %s is blocked: %v\n%s", path, tc.to, err, out.String())
-					}
+					wantPresent(t, path)
 				}
 				inst.options.SourceRepo = ready
 			}
@@ -218,17 +202,13 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 					Env     map[string]string `json:"env"`
 				} `json:"claude"`
 			}
-			if err := json.Unmarshal([]byte(readFixture(t, config)), &file); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(readFixture(t, config)), &file))
 			if !slices.Equal(file.Claude.Plugins, []string{tc.to}) || !maps.Equal(file.Claude.Env, wantEnv) {
 				t.Fatalf("%s claude = %+v, want plugins [%s], env %v", config, file.Claude, tc.to, wantEnv)
 			}
 			backup := filepath.Join(home, ".local", "state", "pfm", "config-backups",
 				"pfm.config.json.pre-professor-20261215-120000")
-			if got := readFixture(t, backup); got != original {
-				t.Fatalf("backup %s = %q, want %q", backup, got, original)
-			}
+			wantContent(t, backup, original)
 			if !maps.Equal(inst.options.ClaudeEnv, wantEnv) {
 				t.Fatalf("planned claude.env = %v, want %v", inst.options.ClaudeEnv, wantEnv)
 			}
@@ -236,18 +216,14 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 				Enabled map[string]bool            `json:"enabledPlugins"`
 				Configs map[string]json.RawMessage `json:"pluginConfigs"`
 			}
-			if err := json.Unmarshal([]byte(readFixture(t, settingsPath)), &settings); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(readFixture(t, settingsPath)), &settings))
 			if want := map[string]bool{tc.to + "@professor": true}; !maps.Equal(settings.Enabled, want) {
 				t.Fatalf("enabledPlugins = %v, want %v\n%s", settings.Enabled, want, out.String())
 			}
 			gotConfigs := map[string]string{}
 			for id, raw := range settings.Configs {
 				var compact bytes.Buffer
-				if err := json.Compact(&compact, raw); err != nil {
-					t.Fatal(err)
-				}
+				must(t, json.Compact(&compact, raw))
 				gotConfigs[id] = compact.String()
 			}
 			wantConfigs := map[string]string{tc.to + "@professor": want, "mine@other": `{"options":{"a":1}}`}
@@ -266,17 +242,13 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 				t.Fatalf("no plugin install %s@professor among %v\n%s", tc.to, runner.calls, out.String())
 			}
 			signal := paths.ProfessorReloadSignal(home)
-			if _, err := os.Lstat(signal); err != nil {
-				t.Fatalf("open chats were not told to reload: %v\n%s", err, out.String())
-			}
+			wantPresent(t, signal)
 			if tc.mergesOldFolder {
 				stateNew := filepath.Join(home, ".local", "state", tc.to)
 				if got := treeOf(t, stateNew); !maps.Equal(got, map[string]string{"app/s1/state.json": "{}"}) {
 					t.Fatalf("%s = %v, want the old session's state.json", stateNew, got)
 				}
-				if got := readFixture(t, filepath.Join(logs, tc.to, "info.jsonl")); got != "old\nnew\n" {
-					t.Fatalf("merged log = %q, want old then new\n%s", got, out.String())
-				}
+				wantContent(t, filepath.Join(logs, tc.to, "info.jsonl"), "old\nnew\n")
 			}
 			for _, gone := range []string{stateOld, filepath.Join(logs, tc.from)} {
 				if _, err := os.Lstat(gone); !os.IsNotExist(err) {
@@ -314,7 +286,5 @@ func TestMergeRenamedDirFailsLoudly(t *testing.T) {
 		"handoff-compaction: merge "+old+" into "+target+": ") {
 		t.Fatalf("report.Failed = %d, output %q: want one FAIL row naming the merge", inst.report.Failed, out.String())
 	}
-	if got := readFixture(t, filepath.Join(old, "install-id")); got != "old-id" {
-		t.Fatalf("%s/install-id = %q, want old-id kept", old, got)
-	}
+	wantContent(t, filepath.Join(old, "install-id"), "old-id")
 }

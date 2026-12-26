@@ -15,8 +15,8 @@ func (a *auditor) countContext(r *run, e event, project string, cmdCount *object
 			tool.bump("err", 1)
 			r.errs++
 		}
-		if e.bash != noBash {
-			bash := r.bash.childWith(categories[e.bash], "n", "chars", "err", "waitMs")
+		if e.tool == toolBash {
+			bash := r.bash.childWith(categories[e.cat], "n", "chars", "err", "waitMs")
 			bash.bump("n", 1)
 			bash.bump("chars", e.chars)
 			bash.bump("waitMs", e.dur)
@@ -33,7 +33,7 @@ func (a *auditor) countContext(r *run, e event, project string, cmdCount *object
 			a.global.rereads.bump2(key, "chars", e.chars)
 		}
 		// the project contract the agent re-opens: by Read, or by a shell read of it
-		if contract.MatchString(e.target) && (e.tool == toolRead || e.bash == catBashRead) {
+		if contract.MatchString(e.target) && (e.tool == toolRead || e.cat == catBashRead) {
 			r.contractReads++
 		}
 		if e.tool == toolBash && e.err {

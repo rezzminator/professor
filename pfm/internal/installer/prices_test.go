@@ -84,9 +84,7 @@ func TestRefreshPricesReportsOneLinePerOutcome(t *testing.T) {
 			name: "a refresh that cannot write the state file is not persisted",
 			setup: func(t *testing.T, home, _ string) {
 				t.Helper()
-				if err := os.MkdirAll(paths.PricesStatePath(home), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(paths.PricesStatePath(home), 0o700))
 			},
 			options:  modelcost.Options{Clock: later, Fetch: installPricePages()},
 			want:     []string{"  warn    prices refreshed but not persisted: write prices {state}: "},
@@ -152,9 +150,7 @@ func TestRefreshPricesReportsOneLinePerOutcome(t *testing.T) {
 
 func writeInstallPriceFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}

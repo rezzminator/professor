@@ -8,9 +8,7 @@ import (
 	"time"
 )
 
-// TestSignalPluginReloadFailedWriteWarns: a reload signal that cannot be
-// written leaves the install going and names the manual reload, while the
-// refreshed copies stay in place for every new chat.
+// An unwritable reload signal warns; the install and the refreshed copies stay.
 func TestSignalPluginReloadFailedWriteWarns(t *testing.T) {
 	home := t.TempDir()
 	// A file where the state folder belongs: no folder can be made under it.

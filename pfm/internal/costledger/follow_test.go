@@ -19,9 +19,7 @@ func TestFollowerAnswersWhatOneReadWould(t *testing.T) {
 	path := filepath.Join(dir, sessionA+".jsonl")
 	put := func(r Row) {
 		t.Helper()
-		if err := Append(dir, r); err != nil {
-			t.Fatal(err)
-		}
+		appendAll(t, dir, r)
 	}
 	half := func(join string, cost *int64) Row {
 		r := row("", join, cost)

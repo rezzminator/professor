@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
-	"github.com/rezzminator/professor/pfm/internal/ask"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/doctor"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -43,11 +42,10 @@ func TestFourthEngineNeedsOnlyItsOwnPackage(t *testing.T) {
 		DefaultRoots: func(home string) []string { return []string{filepath.Join(home, ".zed")} },
 	})
 	index.RegisterSource(id, fourthSource{})
-	spawn.RegisterLauncher(id, fourthLauncher{})
+	spawn.RegisterLauncher(id)
 	gather.RegisterMatcher(id, fourthMatcher{})
 	stats.RegisterUsageSource(id, fourthUsageSource{})
 	action.RegisterPlanner(id, fourthPlanner{})
-	ask.RegisterRunner(id, fourthAskRunner{})
 
 	parsed, err := pfmengine.Parse("zed")
 	if err != nil || parsed != id {
@@ -89,16 +87,13 @@ func TestFourthEngineNeedsOnlyItsOwnPackage(t *testing.T) {
 	); warnings != 0 {
 		t.Fatalf("doctor warnings=%d row=%q", warnings, doctorOutput.String())
 	}
-	if !strings.Contains(doctorOutput.String(), "zz=index,launcher,matcher,usage,headless,ask") {
+	if !strings.Contains(doctorOutput.String(), "zz=index,launcher,matcher,usage,headless") {
 		t.Fatalf("doctor row omitted fourth engine: %q", doctorOutput.String())
 	}
 
-	if rendered := sky.StarClass(id); rendered == "" {
-		t.Fatal("fallback star rendered empty")
-	}
-	background := strings.SplitN(sky.Snapshot(0, 0), " ", 2)[0]
-	if rendered := sky.StarClass(id); rendered == background {
-		t.Fatalf("fourth engine star %q is the empty-fleet background star", rendered)
+	stars := strings.Split(sky.SnapshotCounts(map[pfmengine.ID]int{id: 1}), " ")
+	if star := stars[len(stars)-1]; len(stars) != 3 || star == "" || star == stars[0] {
+		t.Fatalf("fourth engine star %q, want one of its own beside the empty fleets %q", star, stars)
 	}
 	palette := theme.Load("default")
 	if palette.EngineRow[id] == "" || palette.StatsEngine[id] == "" {

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/globallink"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -35,7 +34,7 @@ func claudePluginWithholding(configDir, name string, plugins []pfmconfig.ClaudeP
 	if !claudePluginNames(plugins)[name] {
 		return "", nil
 	}
-	record, err := claudeplugin.ReadInstalls(configDir)
+	record, err := readClaudeInstalls(configDir)
 	if err != nil {
 		return "", err
 	}
@@ -48,7 +47,7 @@ func claudePluginWithholding(configDir, name string, plugins []pfmconfig.ClaudeP
 	if len(candidates) == 0 {
 		return "", nil
 	}
-	settings, err := claudeplugin.ReadSettings(filepath.Join(configDir, "settings.json"))
+	settings, err := readClaudeSettings(filepath.Join(configDir, "settings.json"))
 	if err != nil {
 		return "", err
 	}

@@ -20,31 +20,46 @@ import (
 func cacheLaunch(t *testing.T, home, session string, oneHour bool) {
 	t.Helper()
 	values := paths.Values{StateDB: paths.DefaultStateDB(home)}
-	if err := fleetdb.RecordLaunch(context.Background(), values, fleetdb.Launch{
+	must(t, fleetdb.RecordLaunch(context.Background(), values, fleetdb.Launch{
 		SessionID: session, Engine: pfmengine.Claude, Account: 2, Cache1H: oneHour,
-	}, 1); err != nil {
-		t.Fatal(err)
-	}
+	}, 1))
 }
 
+// segment is the cache segment of session "S" under home, ANSI stripped.
+func segment(home string, now time.Time, path string, hit int, harness *promptCache) string {
+	runtime := Runtime{Home: home, CacheDir: filepath.Join(home, "cache"), Env: map[string]string{}}
+	return stripANSICodes(cacheWindowSegment(runtime, now, path, hit, harness, "S"))
+}
+
+func writeTranscript(t *testing.T, lines ...string) string {
+	t.Helper()
+	return writeLines(t, filepath.Join(t.TempDir(), "11111111-1111-4111-8111-111111111111.jsonl"), lines...)
+}
+
+func requestAt(stamp, content string) string {
+	return `{"type":"user","timestamp":"` + stamp + `","message":{"role":"user","content":` + content + `}}`
+}
+
+func replyAt(stamp, usage string) string {
+	return `{"type":"assistant","timestamp":"` + stamp + `","message":{"role":"assistant","content":[]` + usage + `}}`
+}
+
+func created(fiveMinutes, oneHour int) string {
+	return fmt.Sprintf(`,"usage":{"cache_creation":{"ephemeral_5m_input_tokens":%d,"ephemeral_1h_input_tokens":%d}}`,
+		fiveMinutes, oneHour)
+}
+
+// The launch decides the window even when the last write used the other length.
 func TestStatuslineFiveMinuteWindowUsesLaunchAndNewestRequest(t *testing.T) {
 	now := time.Date(2026, 9, 2, 10, 2, 0, 0, time.UTC)
 	path := writeTranscript(
 		t,
-		`{"type":"user","timestamp":"2026-09-02T10:00:00Z","message":{"content":"go"}}`,
-		`{"type":"assistant","timestamp":"2026-09-02T10:00:30Z","message":{"usage":{"cache_creation":{"ephemeral_1h_input_tokens":100}}}}`,
+		requestAt("2026-09-02T10:00:00Z", `"go"`),
+		replyAt("2026-09-02T10:00:30Z", created(0, 100)),
 	)
 	home := t.TempDir()
 	cacheLaunch(t, home, "S", false)
-	runtime := Runtime{
-		Home:     home,
-		CacheDir: filepath.Join(home, "cache"),
-		Env:      map[string]string{},
-	}
-	got := stripANSICodes(cacheWindowSegment(runtime, now, path, -1, nil, "S"))
-	if got != " │ 💾5m✓3m00s" {
-		t.Fatalf("window = %q, want the launch's 5m TTL from newest request", got)
-	}
+	wantText(t, "launch's 5m from newest request", segment(home, now, path, -1, nil), " │ 💾5m✓3m00s")
 }
 
 // The payload's own TTL labels its expiry; the launch record labels it only
@@ -54,120 +69,69 @@ func TestStatuslineHarnessExpiryUsesItsOwnLabelElseRecord(t *testing.T) {
 	home := t.TempDir()
 	cacheLaunch(t, home, "S", false)
 	expires := now.Add(2 * time.Minute).Unix()
-	got := stripANSICodes(cacheWindowSegment(Runtime{Home: home, Env: map[string]string{}}, now, "", -1,
-		&promptCache{TTL: "1h", ExpiresAt: &expires}, "S"))
-	if got != " │ 💾1h✓2m00s" {
-		t.Fatalf("window = %q, want harness expiry with its own 1h label", got)
-	}
-	got = stripANSICodes(cacheWindowSegment(Runtime{Home: home, Env: map[string]string{}}, now, "", -1,
-		&promptCache{ExpiresAt: &expires}, "S"))
-	if got != " │ 💾5m✓2m00s" {
-		t.Fatalf("window = %q, want harness expiry with the launch's 5m label", got)
-	}
+	wantText(t, "harness expiry with its own 1h label",
+		segment(home, now, "", -1, &promptCache{TTL: "1h", ExpiresAt: &expires}), " │ 💾1h✓2m00s")
+	wantText(t, "harness expiry with the launch's 5m label",
+		segment(home, now, "", -1, &promptCache{ExpiresAt: &expires}), " │ 💾5m✓2m00s")
 }
 
 func TestStatuslineNoLaunchHidesCacheWindow(t *testing.T) {
 	home := t.TempDir()
-	got := cacheWindowSegment(Runtime{Home: home, Env: map[string]string{}}, time.Now(), "", -1, nil, "S")
-	if got != "" {
-		t.Fatalf("unlaunched session window = %q, want no segment", got)
-	}
+	wantText(t, "unlaunched session", segment(home, time.Now(), "", -1, nil), "")
 	// A transcript whose writes name no cache length leaves no marker either.
-	path := writeTranscript(
-		t,
-		`{"type":"user","timestamp":"2026-09-02T10:00:00.000Z","message":{"role":"user","content":"go"}}`,
-	)
-	runtime := Runtime{Home: home, CacheDir: filepath.Join(home, "cache"), Env: map[string]string{}}
-	if got := cacheWindowSegment(runtime, time.Now(), path, 94, nil, "S"); got != "" {
-		t.Fatalf("unlaunched session without a cache write = %q, want no segment", got)
+	path := writeTranscript(t, requestAt("2026-09-02T10:00:00.000Z", `"go"`))
+	wantText(t, "unlaunched session without a cache write", segment(home, time.Now(), path, 94, nil), "")
+}
+
+// The cache is refreshed when a request is SENT: the anchor is the newest user record (prompt or
+// tool result), never the reply streamed after it, and never a local slash command (/rc once
+// moved a 12-hour-cold cache's anchor to "9m ago").
+func TestCacheAnchor(t *testing.T) {
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 9, day, hour, minute, 0, 0, time.UTC) }
+	request := requestAt("2026-09-01T23:48:00.000Z", `"go"`)
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		want  time.Time
+	}{
+		{"local-command user records do not anchor", []string{
+			request,
+			replyAt("2026-09-01T23:50:00.000Z", ""),
+			`{"type":"assistant","isSidechain":true,"timestamp":"2026-09-02T03:00:00.000Z","message":{"role":"assistant","content":[]}}`,
+			requestAt("2026-09-02T12:20:00.000Z", `"<local-command-caveat>Caveat: The messages below were generated by the user while running local commands.</local-command-caveat>"`),
+			requestAt("2026-09-02T12:20:00.500Z", `"<command-name>/rc</command-name>"`),
+			requestAt("2026-09-02T12:20:01.000Z", `"<local-command-stdout>connecting…</local-command-stdout>"`),
+		}, at(1, 23, 48)},
+		{"the tool-result request of an open turn", []string{
+			replyAt("2026-09-02T10:00:00.000Z", ""),
+			requestAt("2026-09-02T10:07:00.000Z", `[{"type":"tool_result","content":"ok"}]`),
+		}, at(2, 10, 7)},
+		{"a first prompt in flight", []string{requestAt("2026-09-02T10:00:00.000Z", `"first prompt"`)}, at(2, 10, 0)},
+		{"no request yields the zero anchor", []string{`{"type":"summary","summary":"nothing"}`}, time.Time{}},
+		{"the request, not the reply", []string{
+			requestAt("2026-09-02T10:00:00.000Z", `"go"`), replyAt("2026-09-02T10:03:00.000Z", ""),
+		}, at(2, 10, 0)},
+		{"no request record anchors on the newest reply", []string{replyAt("2026-09-02T11:00:00.000Z", "")}, at(2, 11, 0)},
+		// A big attachment or tool echo as the last line: the anchor is still the request before it.
+		{"last line larger than every window", []string{
+			request, `{"type":"attachment","padding":"` + strings.Repeat("x", 2<<20) + `"}`,
+		}, at(1, 23, 48)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := cacheAnchor(writeTranscript(t, tc.lines...)).anchor; !got.Equal(tc.want) {
+				t.Fatalf("cacheAnchor = %s, want %s", got, tc.want)
+			}
+		})
 	}
 }
 
-func writeTranscript(t *testing.T, lines ...string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "11111111-1111-4111-8111-111111111111.jsonl")
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-// The prompt-cache TTL is refreshed by API requests, and a local slash command
-// (/rc, /cost, /compact's receipt …) writes user-typed records without making
-// one. A chat that finished at 01:50 and had /rc run at 14:20 was shown
-// "💾1h✗9m" — the anchor had jumped to the local command — when the cache had
-// been cold for twelve hours. The anchor is the newest record that sent a
-// request: a user record — prompt or tool result — that is not a local command.
-func TestCacheAnchorIgnoresLocalCommandRecords(t *testing.T) {
-	path := writeTranscript(
-		t,
-		`{"type":"user","timestamp":"2026-09-01T23:48:00.000Z","message":{"role":"user","content":"go"}}`,
-		`{"type":"assistant","timestamp":"2026-09-01T23:50:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}`,
-		`{"type":"assistant","isSidechain":true,"timestamp":"2026-09-02T03:00:00.000Z","message":{"role":"assistant","content":[]}}`,
-		`{"type":"user","timestamp":"2026-09-02T12:20:00.000Z","message":{"role":"user","content":"<local-command-caveat>Caveat: The messages below were generated by the user while running local commands.</local-command-caveat>"}}`,
-		`{"type":"user","timestamp":"2026-09-02T12:20:00.500Z","message":{"role":"user","content":"<command-name>/rc</command-name>"}}`,
-		`{"type":"user","timestamp":"2026-09-02T12:20:01.000Z","message":{"role":"user","content":"<local-command-stdout>connecting…</local-command-stdout>"}}`,
-	)
-	want := time.Date(2026, 9, 1, 23, 48, 0, 0, time.UTC)
-	if got := cacheAnchor(path).anchor; !got.Equal(want) {
-		t.Fatalf(
-			"cacheAnchor = %s, want the last request %s (local-command user records must not anchor the TTL)",
-			got,
-			want,
-		)
-	}
-}
-
-func TestCacheAnchorFollowsTheNewestRequestInAnOpenTurn(t *testing.T) {
-	path := writeTranscript(
-		t,
-		`{"type":"assistant","timestamp":"2026-09-02T10:00:00.000Z","message":{"role":"assistant","content":[]}}`,
-		`{"type":"user","timestamp":"2026-09-02T10:07:00.000Z","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}`,
-	)
-	want := time.Date(2026, 9, 2, 10, 7, 0, 0, time.UTC)
-	if got := cacheAnchor(path).anchor; !got.Equal(want) {
-		t.Fatalf("cacheAnchor = %s, want the tool-result request %s", got, want)
-	}
-	fresh := writeTranscript(t,
-		`{"type":"user","timestamp":"2026-09-02T10:00:00.000Z","message":{"role":"user","content":"first prompt"}}`,
-	)
-	if got := cacheAnchor(fresh).anchor; !got.Equal(time.Date(2026, 9, 2, 10, 0, 0, 0, time.UTC)) {
-		t.Fatalf("a chat with only its first prompt in flight anchors on that prompt, got %s", got)
-	}
-	if got := cacheAnchor(writeTranscript(t, `{"type":"summary","summary":"nothing"}`)).anchor; !got.IsZero() {
-		t.Fatalf("a transcript with no request must yield the zero anchor, got %s", got)
-	}
-}
-
-// The cache is refreshed when a request is SENT; the assistant record that
-// answers it is stamped after the reply streamed. A 3-minute reply anchored on
-// its assistant record showed 3 minutes more cache than there was.
-func TestCacheAnchorIsTheRequestNotTheReply(t *testing.T) {
-	path := writeTranscript(
-		t,
-		`{"type":"user","timestamp":"2026-09-02T10:00:00.000Z","message":{"role":"user","content":"go"}}`,
-		`{"type":"assistant","timestamp":"2026-09-02T10:03:00.000Z","message":{"role":"assistant","content":[]}}`,
-	)
-	if got := cacheAnchor(path).anchor; !got.Equal(time.Date(2026, 9, 2, 10, 0, 0, 0, time.UTC)) {
-		t.Fatalf("cacheAnchor = %s, want the request at 10:00, not the reply at 10:03", got)
-	}
-	replies := writeTranscript(t,
-		`{"type":"assistant","timestamp":"2026-09-02T11:00:00.000Z","message":{"role":"assistant","content":[]}}`,
-	)
-	if got := cacheAnchor(replies).anchor; !got.Equal(time.Date(2026, 9, 2, 11, 0, 0, 0, time.UTC)) {
-		t.Fatalf("a transcript with no request record anchors on its newest reply, got %s", got)
-	}
-}
-
-// The window's length is what the newest cache write used, read from its
-// usage — a chat assumed 1h ran 5m for six hours before this.
+// The window's length is what the newest cache write used: a chat assumed 1h once ran 5m for
+// six hours.
 func TestCacheWindowLengthComesFromTheNewestWrite(t *testing.T) {
 	usage := func(fiveMinutes, oneHour int) string {
-		created := fmt.Sprintf(`{"ephemeral_5m_input_tokens":%d,"ephemeral_1h_input_tokens":%d}`, fiveMinutes, oneHour)
-		return `{"type":"assistant","timestamp":"2026-09-02T10:00:01.000Z","message":{"role":"assistant","content":[],` +
-			`"usage":{"cache_creation":` + created + `}}}`
+		return replyAt("2026-09-02T10:00:01.000Z", created(fiveMinutes, oneHour))
 	}
-	request := `{"type":"user","timestamp":"2026-09-02T10:00:00.000Z","message":{"role":"user","content":"go"}}`
+	request := requestAt("2026-09-02T10:00:00.000Z", `"go"`)
 	for _, tc := range []struct {
 		name  string
 		lines []string
@@ -179,103 +143,61 @@ func TestCacheWindowLengthComesFromTheNewestWrite(t *testing.T) {
 		{"no breakdown recorded", []string{request}, 0},
 	} {
 		if got := cacheAnchor(writeTranscript(t, tc.lines...)).ttl; got != tc.want {
-			t.Fatalf("%s: ttl = %s, want %s", tc.name, got, tc.want)
+			t.Errorf("%s: ttl = %s, want %s", tc.name, got, tc.want)
 		}
 	}
 }
 
-// The launch decides the window even when the transcript's last write used
-// the other TTL, and the segment still carries the last call's hit share.
+// The segment carries the last call's hit share, red for a full re-write.
 func TestCacheWindowSegmentUsesLaunchLengthAndWrite(t *testing.T) {
 	now := time.Date(2026, 9, 2, 10, 2, 0, 0, time.UTC)
-	path := writeTranscript(
-		t,
-		`{"type":"user","timestamp":"2026-09-02T10:00:00.000Z","message":{"role":"user","content":"go"}}`,
-		`{"type":"assistant","timestamp":"2026-09-02T10:00:30.000Z","message":{"role":"assistant","content":[],`+
-			`"usage":{"cache_creation":{"ephemeral_5m_input_tokens":4200,"ephemeral_1h_input_tokens":0}}}}`,
-	)
+	path := writeTranscript(t, requestAt("2026-09-02T10:00:00.000Z", `"go"`),
+		replyAt("2026-09-02T10:00:30.000Z", created(4200, 0)))
 	root := t.TempDir()
 	cacheLaunch(t, root, "S", false)
-	runtime := Runtime{Home: root, CacheDir: filepath.Join(root, "cache"), Env: map[string]string{}}
-	got := stripANSICodes(cacheWindowSegment(runtime, now, path, 94, nil, "S"))
-	if got != " │ 💾5m✓3m00s 94%" {
-		t.Fatalf("segment = %q, want the measured 5m window and 94%%", got)
-	}
-	cold := cacheWindowSegment(runtime, now, path, cacheHitPercent(27_615, 207_108, 2), nil, "S")
-	if cold != " \x1b[2m│\x1b[0m \x1b[38;5;118m💾5m✓3m00s\x1b[0m \x1b[1;38;5;203m11%\x1b[0m" {
-		t.Fatalf("a full re-write must read red: %q", cold)
-	}
+	wantText(t, "measured 5m window", segment(root, now, path, 94, nil), " │ 💾5m✓3m00s 94%")
+	cold := cacheWindowSegment(Runtime{Home: root, CacheDir: filepath.Join(root, "cache"), Env: map[string]string{}},
+		now, path, cacheHitPercent(27_615, 207_108, 2), nil, "S")
+	wantText(t, "a full re-write reads red", cold,
+		" \x1b[2m│\x1b[0m \x1b[38;5;118m💾5m✓3m00s\x1b[0m \x1b[1;38;5;203m11%\x1b[0m")
 }
 
-// Claude Code measures the cache from its own requests and sends the expiry in
-// the payload's prompt_cache; when present it wins over the transcript, which
-// here claims a different TTL and an older request.
+// The payload's prompt_cache is Claude Code's own measure of the expiry: it wins over the
+// transcript, which here claims a different TTL and an older request.
 func TestCacheWindowPrefersTheHarnessExpiry(t *testing.T) {
 	now := time.Date(2026, 9, 2, 10, 2, 0, 0, time.UTC)
-	path := writeTranscript(
-		t,
-		`{"type":"user","timestamp":"2026-09-02T09:00:00.000Z","message":{"role":"user","content":"go"}}`,
-	)
+	path := writeTranscript(t, requestAt("2026-09-02T09:00:00.000Z", `"go"`))
 	root := t.TempDir()
 	cacheLaunch(t, root, "S", true)
-	runtime := Runtime{Home: root, CacheDir: filepath.Join(root, "cache"), Env: map[string]string{}}
-	var payload input
-	raw := `{"prompt_cache":{"warm":true,"ttl":"1h","expires_at":` + jsonText(now.Add(59*time.Minute).Unix()) + `}}`
-	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
-		t.Fatal(err)
+	decoded := func(body string) *promptCache {
+		var payload input
+		must(t, json.Unmarshal([]byte(`{"prompt_cache":`+body+`}`), &payload))
+		return payload.PromptCache
 	}
-	got := stripANSICodes(cacheWindowSegment(runtime, now, path, 99, payload.PromptCache, "S"))
-	if got != " │ 💾1h✓59m00s 99%" {
-		t.Fatalf("segment = %q, want the harness's 1h window with 59m left", got)
-	}
-	lapsed := jsonText(now.Add(-2 * time.Minute).Unix())
-	expired := `{"prompt_cache":{"warm":false,"ttl":"5m","expires_at":` + lapsed + `}}`
-	payload = input{}
-	if err := json.Unmarshal([]byte(expired), &payload); err != nil {
-		t.Fatal(err)
-	}
-	got = stripANSICodes(cacheWindowSegment(runtime, now, path, -1, payload.PromptCache, "S"))
-	if got != " │ 💾5m✗2m00s" {
-		t.Fatalf("segment = %q, want the harness expiry and its own 5m label", got)
-	}
-	noExpiry := &promptCache{TTL: "5m"}
-	got = stripANSICodes(cacheWindowSegment(runtime, now, path, -1, noExpiry, "S"))
-	if got != " │ 💾1h✗2m00s" {
-		t.Fatalf("a prompt_cache without expiry must fall back to the transcript, got %q", got)
-	}
+	live := decoded(`{"warm":true,"ttl":"1h","expires_at":` + jsonText(now.Add(59*time.Minute).Unix()) + `}`)
+	wantText(t, "harness 1h window", segment(root, now, path, 99, live), " │ 💾1h✓59m00s 99%")
+	lapsed := decoded(`{"warm":false,"ttl":"5m","expires_at":` + jsonText(now.Add(-2*time.Minute).Unix()) + `}`)
+	wantText(t, "lapsed harness expiry and its own 5m label", segment(root, now, path, -1, lapsed), " │ 💾5m✗2m00s")
+	wantText(t, "no expiry falls back to the transcript",
+		segment(root, now, path, -1, &promptCache{TTL: "5m"}), " │ 💾1h✗2m00s")
 }
 
-// A lapsed window's hit rate is history: the last call read it while the
-// cache was warm, and the next call will not. It renders as "was N%" in the
-// muted colour.
+// A lapsed window's hit rate is history, rendered as "was N%" in the muted colour.
 func TestLapsedCacheWindowMarksTheHitAsPast(t *testing.T) {
 	now := time.Date(2026, 9, 2, 10, 10, 0, 0, time.UTC)
-	path := writeTranscript(
-		t,
-		`{"type":"user","timestamp":"2026-09-02T10:00:00.000Z","message":{"role":"user","content":"go"}}`,
-		`{"type":"assistant","timestamp":"2026-09-02T10:00:30.000Z","message":{"role":"assistant","content":[],`+
-			`"usage":{"cache_creation":{"ephemeral_5m_input_tokens":4200,"ephemeral_1h_input_tokens":0}}}}`,
-	)
+	path := writeTranscript(t, requestAt("2026-09-02T10:00:00.000Z", `"go"`),
+		replyAt("2026-09-02T10:00:30.000Z", created(4200, 0)))
 	root := t.TempDir()
-	runtime := Runtime{Home: root, CacheDir: filepath.Join(root, "cache"), Env: map[string]string{}}
 	expires := now.Add(-4 * time.Minute).Unix()
 	harness := &promptCache{TTL: "5m", ExpiresAt: &expires}
-
-	main := cacheWindowSegment(runtime, now, path, 99, harness, "S")
-	if got := stripANSICodes(main); got != " │ 💾5m✗4m00s was 99%" {
-		t.Fatalf("harness segment = %q, want the lapsed hit as was 99%%", got)
-	}
-	if main != " \x1b[2m│\x1b[0m \x1b[1;38;5;203m💾5m✗4m00s\x1b[0m \x1b[38;5;245mwas 99%\x1b[0m" {
-		t.Fatalf("a lapsed hit must render muted, not as live health: %q", main)
-	}
-	transcript := stripANSICodes(cacheWindowSegment(runtime, now, path, 99, nil, "S"))
-	if got := transcript; got != " │ 💾5m✗5m00s was 99%" {
-		t.Fatalf("transcript segment = %q, want the lapsed hit as was 99%%", got)
-	}
-	live := stripANSICodes(cacheWindowSegment(runtime, now.Add(-9*time.Minute), path, 99, nil, "S"))
-	if live != " │ 💾5m✓4m00s 99%" {
-		t.Fatalf("a live window keeps the bare hit: %q", live)
-	}
+	main := cacheWindowSegment(Runtime{Home: root, CacheDir: filepath.Join(root, "cache"), Env: map[string]string{}},
+		now, path, 99, harness, "S")
+	wantText(t, "lapsed harness hit", stripANSICodes(main), " │ 💾5m✗4m00s was 99%")
+	wantText(t, "a lapsed hit renders muted", main,
+		" \x1b[2m│\x1b[0m \x1b[1;38;5;203m💾5m✗4m00s\x1b[0m \x1b[38;5;245mwas 99%\x1b[0m")
+	wantText(t, "lapsed transcript hit", segment(root, now, path, 99, nil), " │ 💾5m✗5m00s was 99%")
+	wantText(t, "a live window keeps the bare hit",
+		segment(root, now.Add(-9*time.Minute), path, 99, nil), " │ 💾5m✓4m00s 99%")
 }
 
 // configRuntime loads the machine runtime the way pfm's entry does — through
@@ -287,9 +209,7 @@ func configRuntime(t *testing.T, home, flagPath, envPath, stateEnv string) Runti
 	t.Setenv(paths.EnvConfig, envPath)
 	t.Setenv(paths.EnvStateDB, stateEnv)
 	machine, err := pfmconfig.LoadDiagnosticRuntime(flagPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	runtime := Runtime{Home: home, Env: map[string]string{}}
 	runtime.UseConfig(machine, io.Discard)
 	return runtime
@@ -297,57 +217,41 @@ func configRuntime(t *testing.T, home, flagPath, envPath, stateEnv string) Runti
 
 func launchAt(t *testing.T, stateDB, session string, oneHour bool) {
 	t.Helper()
-	if err := fleetdb.RecordLaunch(context.Background(), paths.Values{StateDB: stateDB}, fleetdb.Launch{
+	must(t, fleetdb.RecordLaunch(context.Background(), paths.Values{StateDB: stateDB}, fleetdb.Launch{
 		SessionID: session, Engine: pfmengine.Claude, Account: 2, Cache1H: oneHour,
-	}, 1); err != nil {
-		t.Fatal(err)
-	}
+	}, 1))
 }
 
 func writeStateConfig(t *testing.T, stateDB string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "pfm.config.json")
 	body := fmt.Sprintf(`{"version":2,"state":{"db":%q}}`, stateDB)
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, body)
 	return path
 }
 
-func TestStatuslineCacheWindowReadsConfigStateDB(t *testing.T) {
+// The launch record is read from the state db the config names, PFM_STATE_DB overriding it.
+func TestStatuslineCacheWindowStateDB(t *testing.T) {
 	now := time.Date(2026, 9, 2, 10, 2, 0, 0, time.UTC)
 	expires := now.Add(2 * time.Minute).Unix()
-	for _, door := range []string{"--config", "PFM_CONFIG"} {
+	for _, door := range []string{"--config", "PFM_CONFIG", "PFM_STATE_DB over config"} {
 		t.Run(door, func(t *testing.T) {
 			home := t.TempDir()
 			stateDB := filepath.Join(t.TempDir(), "x", "pfm.db")
 			launchAt(t, stateDB, "S", true)
-			config := writeStateConfig(t, stateDB)
-			flagPath, envPath := config, ""
-			if door == "PFM_CONFIG" {
-				flagPath, envPath = "", config
+			flagPath, envPath, stateEnv := writeStateConfig(t, stateDB), "", ""
+			switch door {
+			case "PFM_CONFIG":
+				flagPath, envPath = "", flagPath
+			case "PFM_STATE_DB over config":
+				configDB := filepath.Join(t.TempDir(), "config", "pfm.db")
+				launchAt(t, configDB, "S", false)
+				flagPath, envPath, stateEnv = "", writeStateConfig(t, configDB), stateDB
 			}
-			runtime := configRuntime(t, home, flagPath, envPath, "")
+			runtime := configRuntime(t, home, flagPath, envPath, stateEnv)
 			got := stripANSICodes(cacheWindowSegment(runtime, now, "", -1, &promptCache{ExpiresAt: &expires}, "S"))
-			if got != " │ 💾1h✓2m00s" {
-				t.Fatalf("window = %q, want the 1h launch recorded in config state.db %s", got, stateDB)
-			}
+			wantText(t, "1h launch recorded in "+stateDB, got, " │ 💾1h✓2m00s")
 		})
-	}
-}
-
-func TestStatuslineCacheWindowStateDBEnvOverridesConfig(t *testing.T) {
-	now := time.Date(2026, 9, 2, 10, 2, 0, 0, time.UTC)
-	expires := now.Add(2 * time.Minute).Unix()
-	home := t.TempDir()
-	configDB := filepath.Join(t.TempDir(), "config", "pfm.db")
-	envDB := filepath.Join(t.TempDir(), "env", "pfm.db")
-	launchAt(t, configDB, "S", false)
-	launchAt(t, envDB, "S", true)
-	runtime := configRuntime(t, home, "", writeStateConfig(t, configDB), envDB)
-	got := stripANSICodes(cacheWindowSegment(runtime, now, "", -1, &promptCache{ExpiresAt: &expires}, "S"))
-	if got != " │ 💾1h✓2m00s" {
-		t.Fatalf("window = %q, want the 1h launch from PFM_STATE_DB %s over config %s", got, envDB, configDB)
 	}
 }
 
@@ -359,31 +263,13 @@ func TestStatuslineCacheWindowShowsConfigError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
 			config := filepath.Join(t.TempDir(), "pfm.config.json")
-			if err := write(config); err != nil {
-				t.Fatal(err)
-			}
+			must(t, write(config))
 			runtime := configRuntime(t, home, "", config, "")
 			if runtime.ConfigError == nil {
 				t.Fatalf("config %s loaded without error; the fixture is not %s", config, name)
 			}
 			got := stripANSICodes(cacheWindowSegment(runtime, time.Now(), "", -1, nil, "S"))
-			if got != " │ 💾⚠config" {
-				t.Fatalf("window = %q, want a visible config error, never an absent segment", got)
-			}
+			wantText(t, "a visible config error, never an absent segment", got, " │ 💾⚠config")
 		})
-	}
-}
-
-// A transcript's last line can be larger than the biggest window read (a big
-// attachment or tool echo): the anchor is still the newest request before it.
-func TestCacheAnchorReadsFurtherWhenTheLastLineIsLargerThanEveryWindow(t *testing.T) {
-	path := writeTranscript(
-		t,
-		`{"type":"user","timestamp":"2026-09-01T23:48:00.000Z","message":{"role":"user","content":"go"}}`,
-		`{"type":"attachment","padding":"`+strings.Repeat("x", 2<<20)+`"}`,
-	)
-	want := time.Date(2026, 9, 1, 23, 48, 0, 0, time.UTC)
-	if got := cacheAnchor(path).anchor; !got.Equal(want) {
-		t.Fatalf("cacheAnchor = %s, want the request before the large last line %s", got, want)
 	}
 }

@@ -36,10 +36,7 @@ func writeHarvesterCheckout(t *testing.T, root string) {
 	writeFixture(t, filepath.Join(plugin, "libexec", "harvester"), "#!/bin/sh\n")
 }
 
-// TestEnsureClaudePluginsSwapsTheCheckoutService: a checkout install puts the
-// built binary behind the stable link before the copy is refreshed and swaps
-// the running daemon; a second one, nothing changed, restarts nothing; a new
-// build of the same version swaps again.
+// The daemon swaps when its build changes, even at the same version, and only then.
 func TestEnsureClaudePluginsSwapsTheCheckoutService(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	root, harvesterHome := t.TempDir(), filepath.Join(t.TempDir(), "harvester")
@@ -71,16 +68,12 @@ func TestEnsureClaudePluginsSwapsTheCheckoutService(t *testing.T) {
 		inst.options.ClaudePluginsFromCheckout, inst.options.ClaudePluginCheckoutRoot = true, root
 		inst.options.ClaudePlugins = bareList("harvester")
 		inst.options.ClaudeEnv = map[string]string{"HARVESTER_HOME": harvesterHome}
-		if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-			t.Fatalf("pass %d: %v\n%s", index, err, out.String())
-		}
+		mustEnsure(t, inst)
 		if index == 0 && copied {
 			t.Fatal("the copy was refreshed before the build")
 		}
 		for _, line := range []string{pass.daemonLine, pass.binaryLine} {
-			if !strings.Contains(out.String(), line) {
-				t.Fatalf("pass %d lacks %q:\n%s", index, line, out.String())
-			}
+			wantIn(t, out.String(), line)
 		}
 		if *runner.daemon != (fakeDaemon{"0.6.0", pass.build}) {
 			t.Fatalf("pass %d: daemon runs %+v, want 0.6.0 of build %q", index, *runner.daemon, pass.build)
@@ -170,9 +163,7 @@ func TestEnsureClaudePluginsLeavesAnUnlistedServiceAlone(t *testing.T) {
 	inst.options.ClaudePluginsFromCheckout, inst.options.ClaudePluginCheckoutRoot = true, root
 	inst.options.ClaudePlugins = bareList()
 	inst.options.SourceRepo = writeMarketplaceClone(t, []string{"harvester"}, nil)
-	if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
+	mustEnsure(t, inst)
 	raw, err := os.ReadFile(filepath.Join(first, "settings.json"))
 	var settings struct {
 		EnabledPlugins map[string]bool `json:"enabledPlugins"`
@@ -191,9 +182,7 @@ func TestEnsureClaudePluginsLeavesAnUnlistedServiceAlone(t *testing.T) {
 	}
 }
 
-// TestEnsureClaudePluginsSwapsTheDaemonToTheUpdatedRelease: an enabled
-// harvester behind its marketplace is updated first, and its running daemon is
-// then replaced by the version just installed, though another scope's update failed.
+// Another scope's failed update must not keep the old daemon running.
 func TestEnsureClaudePluginsSwapsTheDaemonToTheUpdatedRelease(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	harvesterHome := filepath.Join(t.TempDir(), "harvester")

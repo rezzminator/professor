@@ -11,9 +11,7 @@ import (
 func TestReportRootsWarnsOnUnreachableClaudeAndCodexHomes(t *testing.T) {
 	home := t.TempDir()
 	reachable := filepath.Join(home, "reachable")
-	if err := os.MkdirAll(reachable, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(reachable, 0o700))
 	roots := []string{reachable, filepath.Join(home, "gone")}
 	codexAccounts := []CodexAccount{{ID: 1, Home: filepath.Join(home, "codex-gone")}}
 

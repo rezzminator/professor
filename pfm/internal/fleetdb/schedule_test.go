@@ -3,16 +3,12 @@ package fleetdb
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
-
-	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
+
+var scheduleBase = time.Unix(1_800_000_000, 0)
 
 func newTestSchedule(session string, created time.Time, interval time.Duration) Schedule {
 	return Schedule{
@@ -21,93 +17,78 @@ func newTestSchedule(session string, created time.Time, interval time.Duration) 
 	}
 }
 
+func addSchedule(t *testing.T, state *Store, schedule Schedule) int64 {
+	t.Helper()
+	id, err := state.CreateSchedule(context.Background(), schedule)
+	must(t, err)
+	return id
+}
+
+// wantIDs fails unless the call returned exactly these schedules, in order.
+func wantIDs(t *testing.T, label string, ids ...int64) func([]Schedule, error) {
+	t.Helper()
+	return func(schedules []Schedule, err error) {
+		t.Helper()
+		got := []int64{}
+		for index := range schedules {
+			got = append(got, schedules[index].ID)
+		}
+		expect(t, label, append([]int64{}, ids...))(got, err)
+	}
+}
+
 func TestScheduleLifecycle(t *testing.T) {
 	t.Parallel()
 	state := openTestStore(t)
 	ctx := context.Background()
-	base := time.Unix(1_800_000_000, 0)
-
-	weekly, err := state.CreateSchedule(ctx, newTestSchedule("s-1", base, 7*24*time.Hour))
-	if err != nil {
-		t.Fatal(err)
+	base := time.Unix(1_800_000_000, 0) // scheduleBase predates testjail's change of time.Local
+	weekly := addSchedule(t, state, newTestSchedule("s-1", base, 7*24*time.Hour))
+	hourly := addSchedule(t, state, newTestSchedule("s-2", base, time.Hour))
+	one := func(label string, id int64) Schedule {
+		t.Helper()
+		got, found, err := state.Schedule(ctx, id)
+		if err != nil || !found {
+			t.Fatalf("%s: Schedule(%d) = found %v, %v", label, id, found, err)
+		}
+		return got
 	}
-	hourly, err := state.CreateSchedule(ctx, newTestSchedule("s-2", base, time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	all, err := state.Schedules(ctx)
-	if err != nil || len(all) != 2 || all[0].ID != hourly || all[1].ID != weekly {
-		t.Fatalf("Schedules() = %+v, %v; want hourly then weekly", all, err)
-	}
-	got, found, err := state.Schedule(ctx, weekly)
-	if err != nil || !found {
-		t.Fatalf("Schedule(%d) = found %v, %v", weekly, found, err)
-	}
+	wantIDs(t, "Schedules()", hourly, weekly)(state.Schedules(ctx))
 	want := newTestSchedule("s-1", base, 7*24*time.Hour)
 	want.ID = weekly
 	want.NextFire = base.Add(7 * 24 * time.Hour)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("Schedule() = %+v\nwant %+v", got, want)
-	}
+	expect(t, "Schedule()", want)(one("created", weekly), nil)
 
-	due, err := state.DueSchedules(ctx, base.Add(time.Hour-time.Nanosecond))
-	if err != nil || len(due) != 0 {
-		t.Fatalf("DueSchedules(before) = %+v, %v; want none", due, err)
-	}
+	wantIDs(t, "DueSchedules(before)")(state.DueSchedules(ctx, base.Add(time.Hour-time.Nanosecond)))
 	now := base.Add(3 * time.Hour)
-	due, err = state.DueSchedules(ctx, now)
-	if err != nil || len(due) != 1 || due[0].ID != hourly {
-		t.Fatalf("DueSchedules(now) = %+v, %v; want hourly", due, err)
-	}
+	wantIDs(t, "DueSchedules(now)", hourly)(state.DueSchedules(ctx, now))
 
-	if changed, err := state.RecordScheduleFailure(ctx, hourly, now, "chat not found"); err != nil || !changed {
-		t.Fatalf("RecordScheduleFailure() = %v, %v", changed, err)
-	}
-	due, err = state.DueSchedules(ctx, now)
+	expect(t, "RecordScheduleFailure()", true)(state.RecordScheduleFailure(ctx, hourly, now, "chat not found"))
+	due, err := state.DueSchedules(ctx, now)
 	if err != nil || len(due) != 1 || due[0].LastError != "chat not found" || !due[0].LastErrorAt.Equal(now) {
 		t.Fatalf("failed schedule must stay due with its error: %+v, %v", due, err)
 	}
 
 	// Three intervals were missed; one fire reschedules from now, no burst.
-	if changed, err := state.MarkScheduleFired(ctx, hourly, now); err != nil || !changed {
-		t.Fatalf("MarkScheduleFired() = %v, %v", changed, err)
-	}
-	got, _, err = state.Schedule(ctx, hourly)
-	if err != nil || !got.Unseen || !got.LastFired.Equal(now) || !got.NextFire.Equal(now.Add(time.Hour)) ||
+	expect(t, "MarkScheduleFired()", true)(state.MarkScheduleFired(ctx, hourly, now))
+	got := one("fired", hourly)
+	if !got.Unseen || !got.LastFired.Equal(now) || !got.NextFire.Equal(now.Add(time.Hour)) ||
 		got.LastError != "" || !got.LastErrorAt.IsZero() {
-		t.Fatalf("fired schedule = %+v, %v", got, err)
+		t.Fatalf("fired schedule = %+v", got)
 	}
-	if due, err = state.DueSchedules(ctx, now); err != nil || len(due) != 0 {
-		t.Fatalf("DueSchedules after fire = %+v, %v; want none", due, err)
-	}
+	wantIDs(t, "DueSchedules(after fire)")(state.DueSchedules(ctx, now))
 
-	unseen, err := state.UnseenScheduleSessionIDs(ctx)
-	if err != nil || !reflect.DeepEqual(unseen, map[string]bool{"s-2": true}) {
-		t.Fatalf("UnseenScheduleSessionIDs() = %v, %v", unseen, err)
-	}
-	if changed, err := state.ClearScheduleUnseen(ctx, "s-2"); err != nil || !changed {
-		t.Fatalf("ClearScheduleUnseen() = %v, %v", changed, err)
-	}
-	if unseen, err = state.UnseenScheduleSessionIDs(ctx); err != nil || len(unseen) != 0 {
+	expect(t, "UnseenScheduleSessionIDs()", map[string]bool{"s-2": true})(state.UnseenScheduleSessionIDs(ctx))
+	expect(t, "ClearScheduleUnseen()", true)(state.ClearScheduleUnseen(ctx, "s-2"))
+	if unseen, err := state.UnseenScheduleSessionIDs(ctx); err != nil || len(unseen) != 0 {
 		t.Fatalf("UnseenScheduleSessionIDs() after clear = %v, %v", unseen, err)
 	}
 
-	if changed, err := state.RekeySchedules(ctx, "s-1", "s-1b"); err != nil || !changed {
-		t.Fatalf("RekeySchedules() = %v, %v", changed, err)
-	}
-	if got, _, err = state.Schedule(ctx, weekly); err != nil || got.SessionID != "s-1b" {
-		t.Fatalf("rekeyed schedule = %+v, %v", got, err)
-	}
-	if changed, err := state.RekeySchedules(ctx, "absent", "other"); err != nil || changed {
-		t.Fatalf("RekeySchedules(absent) = %v, %v; want unchanged", changed, err)
-	}
+	expect(t, "RekeySchedules()", true)(state.RekeySchedules(ctx, "s-1", "s-1b"))
+	expect(t, "rekeyed session", "s-1b")(one("rekeyed", weekly).SessionID, nil)
+	expect(t, "RekeySchedules(absent)", false)(state.RekeySchedules(ctx, "absent", "other"))
 
-	if removed, err := state.RemoveSchedule(ctx, weekly); err != nil || !removed {
-		t.Fatalf("RemoveSchedule() = %v, %v", removed, err)
-	}
-	if removed, err := state.RemoveSchedule(ctx, weekly); err != nil || removed {
-		t.Fatalf("RemoveSchedule(again) = %v, %v; want not removed", removed, err)
-	}
+	expect(t, "RemoveSchedule()", true)(state.RemoveSchedule(ctx, weekly))
+	expect(t, "RemoveSchedule(again)", false)(state.RemoveSchedule(ctx, weekly))
 	if _, found, err := state.Schedule(ctx, weekly); err != nil || found {
 		t.Fatalf("Schedule(removed) found=%v err=%v", found, err)
 	}
@@ -116,7 +97,6 @@ func TestScheduleLifecycle(t *testing.T) {
 func TestCreateScheduleRefusesInvalidInput(t *testing.T) {
 	t.Parallel()
 	state := openTestStore(t)
-	base := time.Unix(1_800_000_000, 0)
 	for name, mutate := range map[string]func(*Schedule){
 		"below minimum": func(r *Schedule) { r.Interval = MinScheduleInterval - time.Second },
 		"empty prompt":  func(r *Schedule) { r.Prompt = "  " },
@@ -124,106 +104,53 @@ func TestCreateScheduleRefusesInvalidInput(t *testing.T) {
 		"empty engine":  func(r *Schedule) { r.Engine = "" },
 		"zero created":  func(r *Schedule) { r.Created = time.Time{} },
 	} {
-		schedule := newTestSchedule("s-1", base, time.Hour)
+		schedule := newTestSchedule("s-1", scheduleBase, time.Hour)
 		mutate(&schedule)
 		if _, err := state.CreateSchedule(context.Background(), schedule); !errors.Is(err, ErrInvalidSchedule) {
 			t.Errorf("%s: CreateSchedule() error = %v, want ErrInvalidSchedule", name, err)
 		}
 	}
-	first := newTestSchedule("s-1", base, MinScheduleInterval)
-	if _, err := state.CreateSchedule(context.Background(), first); err != nil {
-		t.Fatalf("CreateSchedule(minimum) = %v", err)
-	}
+	addSchedule(t, state, newTestSchedule("s-1", scheduleBase, MinScheduleInterval))
 }
 
 func TestScheduleProblemsNamesFailedAndOverdue(t *testing.T) {
 	t.Parallel()
 	state := openTestStore(t)
 	ctx := context.Background()
-	base := time.Unix(1_800_000_000, 0)
-	failed, _ := state.CreateSchedule(ctx, newTestSchedule("failed", base, 24*time.Hour))
-	overdue, _ := state.CreateSchedule(ctx, newTestSchedule("overdue", base, time.Hour))
-	if _, err := state.CreateSchedule(ctx, newTestSchedule("healthy", base, 7*24*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	now := base.Add(3 * time.Hour)
-	if _, err := state.RecordScheduleFailure(ctx, failed, now, "resume refused"); err != nil {
-		t.Fatal(err)
-	}
-	problems, err := state.ScheduleProblems(ctx, now, time.Hour)
-	if err != nil || len(problems) != 2 || problems[0].ID != overdue || problems[1].ID != failed {
-		t.Fatalf("ScheduleProblems() = %+v, %v; want overdue then failed", problems, err)
-	}
+	failed := addSchedule(t, state, newTestSchedule("failed", scheduleBase, 24*time.Hour))
+	overdue := addSchedule(t, state, newTestSchedule("overdue", scheduleBase, time.Hour))
+	addSchedule(t, state, newTestSchedule("healthy", scheduleBase, 7*24*time.Hour))
+	now := scheduleBase.Add(3 * time.Hour)
+	_, err := state.RecordScheduleFailure(ctx, failed, now, "resume refused")
+	must(t, err)
+	wantIDs(t, "ScheduleProblems()", overdue, failed)(state.ScheduleProblems(ctx, now, time.Hour))
 }
 
-func TestScheduleOperationsReportADegradedStore(t *testing.T) {
-	t.Parallel()
-	blocker := filepath.Join(t.TempDir(), "blocker")
-	if err := os.WriteFile(blocker, []byte("file"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	state := OpenSharedState(context.Background(), paths.Values{StateDB: filepath.Join(blocker, "pfm.db")})
-	if state.Degraded() == nil {
-		t.Fatal("store under a file opened cleanly")
-	}
-	if _, err := state.Schedules(context.Background()); err == nil {
-		t.Fatal("Schedules() on a degraded store returned no error")
-	}
-	if _, err := state.UnseenScheduleSessionIDs(context.Background()); err == nil {
-		t.Fatal("UnseenScheduleSessionIDs() on a degraded store returned no error")
-	}
-	if _, err := state.MarkScheduleFired(context.Background(), 1, time.Now()); err == nil {
-		t.Fatal("MarkScheduleFired() on a degraded store returned no error")
-	}
-}
-
-// TestSharedOpenRenamesARemindersTableToSchedules: a version-3 file an older pfm
-// left keeps its rows under the schedules name, with the schedules indexes, at
-// the version a version-3 pfm still opens.
-func TestSharedOpenRenamesARemindersTableToSchedules(t *testing.T) {
-	// The backup before a migration bounds its WAL checkpoint on the process
-	// clock: on a fake one that bound arms no real timer.
-	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
-	path := filepath.Join(t.TempDir(), "pfm.db")
-	ctx := context.Background()
-	seedSharedState(
-		t,
-		path,
-		v3Schema+`INSERT INTO reminders(session_id,engine,prompt,interval_ns,next_fire_ns,created_ns)
-VALUES('kept','claude','check the build',3600000000000,5,1);`,
-	)
-	state := OpenSharedState(ctx, paths.Values{StateDB: path})
-	if err := state.Degraded(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = state.Close() })
-	all, err := state.Schedules(ctx)
-	if err != nil || len(all) != 1 || all[0].SessionID != "kept" || all[0].Prompt != "check the build" {
-		t.Fatalf("Schedules() after the rename = %+v, %v; want the kept row", all, err)
-	}
-	var version int
-	if err := state.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != SchemaVersion {
-		t.Fatalf("user_version=%d err=%v, want %d", version, err, SchemaVersion)
-	}
-	rows, err := state.db.Query(
-		"SELECT name FROM sqlite_master WHERE name LIKE 'reminders%' OR name LIKE 'schedules%' ORDER BY name",
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			t.Fatal(err)
-		}
-		names = append(names, name)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"schedules", "schedules_next_fire", "schedules_session"}; !reflect.DeepEqual(names, want) {
-		t.Fatalf("schema objects = %v, want %v", names, want)
+// TestSharedOpenBringsAnOlderSchedulesTable: a version-3 file an older pfm left keeps
+// its reminders rows under the schedules name and indexes, and a schedules table
+// without the once column gains it, its rows recurring.
+func TestSharedOpenBringsAnOlderSchedulesTable(t *testing.T) {
+	const row = `(session_id,engine,prompt,interval_ns,next_fire_ns,created_ns)
+VALUES('kept','claude','check the build',3600000000000,5,1);`
+	processClock(t)
+	for name, seed := range map[string]string{
+		"reminders is renamed": v3Schema + "INSERT INTO reminders" + row,
+		"once is added":        v3Schema + hiddenRevisionDDL + ";" + schedulesRenameDDL + ";INSERT INTO schedules" + row,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "pfm.db")
+			seedSharedState(t, path, seed)
+			state := openState(t, path)
+			all, err := state.Schedules(context.Background())
+			if err != nil || len(all) != 1 || all[0].SessionID != "kept" || all[0].Prompt != "check the build" ||
+				all[0].Once {
+				t.Fatalf("Schedules() = %+v, %v; want the kept recurring row", all, err)
+			}
+			wantScalar(t, state.db, "PRAGMA user_version", SchemaVersion)
+			got := queryColumn(t, state,
+				"SELECT name FROM sqlite_master WHERE name LIKE 'reminders%' OR name LIKE 'schedules%' ORDER BY name")
+			expect(t, "schema objects", []string{"schedules", "schedules_next_fire", "schedules_session"})(got, nil)
+		})
 	}
 }
 
@@ -235,64 +162,26 @@ func TestOneTimeScheduleFiresOnceThenLeavesWhenSeen(t *testing.T) {
 	t.Parallel()
 	state := openTestStore(t)
 	ctx := context.Background()
-	base := time.Unix(1_800_000_000, 0)
-	fireAt := base.Add(2 * time.Hour)
-	once, err := state.CreateSchedule(ctx, Schedule{
+	fireAt := scheduleBase.Add(2 * time.Hour)
+	once := addSchedule(t, state, Schedule{
 		SessionID: "s-1", Engine: "claude", Prompt: "check once", Interval: 2 * time.Hour,
-		Once: true, NextFire: fireAt, Created: base,
+		Once: true, NextFire: fireAt, Created: scheduleBase,
 	})
-	if err != nil {
-		t.Fatal(err)
+	recurring := addSchedule(t, state, newTestSchedule("s-1", scheduleBase, time.Hour))
+	due, err := state.DueSchedules(ctx, fireAt)
+	wantIDs(t, "DueSchedules(fire time)", recurring, once)(due, err)
+	if !due[1].Once {
+		t.Fatalf("one-time schedule = %+v, want Once", due[1])
 	}
-	recurring, err := state.CreateSchedule(ctx, newTestSchedule("s-1", base, time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if due, err := state.DueSchedules(ctx, fireAt); err != nil || len(due) != 2 || !due[1].Once || due[1].ID != once {
-		t.Fatalf("DueSchedules(fire time) = %+v, %v; want the recurring then the one-time schedule", due, err)
-	}
-	if _, err := state.MarkScheduleFired(ctx, once, fireAt); err != nil {
-		t.Fatal(err)
-	}
+	_, err = state.MarkScheduleFired(ctx, once, fireAt)
+	must(t, err)
 	later := fireAt.Add(48 * time.Hour)
-	if due, err := state.DueSchedules(ctx, later); err != nil || len(due) != 1 || due[0].ID != recurring {
-		t.Fatalf("DueSchedules(after its fire) = %+v, %v; want only the recurring schedule", due, err)
-	}
-	if problems, err := state.ScheduleProblems(ctx, later, 15*time.Minute); err != nil ||
-		len(problems) != 1 || problems[0].ID != recurring {
-		t.Fatalf("ScheduleProblems(after its fire) = %+v, %v; want only the overdue recurring schedule", problems, err)
-	}
+	wantIDs(t, "DueSchedules(after its fire)", recurring)(state.DueSchedules(ctx, later))
+	wantIDs(t, "ScheduleProblems(after its fire)", recurring)(state.ScheduleProblems(ctx, later, 15*time.Minute))
 	fired, found, err := state.Schedule(ctx, once)
 	if err != nil || !found || !fired.Unseen || !fired.NextFire.Equal(fireAt) || !fired.LastFired.Equal(fireAt) {
 		t.Fatalf("fired one-time schedule = %+v, found %v, %v; want unseen, fired at %v", fired, found, err, fireAt)
 	}
-	if changed, err := state.ClearScheduleUnseen(ctx, "s-1"); err != nil || !changed {
-		t.Fatalf("ClearScheduleUnseen = %v, %v; want a change", changed, err)
-	}
-	all, err := state.Schedules(ctx)
-	if err != nil || len(all) != 1 || all[0].ID != recurring {
-		t.Fatalf("Schedules() after the chat was seen = %+v, %v; want only the recurring schedule", all, err)
-	}
-}
-
-// TestSharedOpenAddsScheduleOnceToARenamedFile: a file holding schedules
-// without the once column gains it at open, its rows recurring.
-func TestSharedOpenAddsScheduleOnceToARenamedFile(t *testing.T) {
-	// The backup before a migration bounds its WAL checkpoint on the process
-	// clock: on a fake one that bound arms no real timer.
-	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
-	path := filepath.Join(t.TempDir(), "pfm.db")
-	ctx := context.Background()
-	seedSharedState(t, path, v3Schema+hiddenRevisionDDL+";"+schedulesRenameDDL+`
-INSERT INTO schedules(session_id,engine,prompt,interval_ns,next_fire_ns,created_ns)
-VALUES('kept','claude','check the build',3600000000000,5,1);`)
-	state := OpenSharedState(ctx, paths.Values{StateDB: path})
-	if err := state.Degraded(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = state.Close() })
-	all, err := state.Schedules(ctx)
-	if err != nil || len(all) != 1 || all[0].SessionID != "kept" || all[0].Once {
-		t.Fatalf("Schedules() after adding once = %+v, %v; want the kept recurring row", all, err)
-	}
+	expect(t, "ClearScheduleUnseen()", true)(state.ClearScheduleUnseen(ctx, "s-1"))
+	wantIDs(t, "Schedules() after the chat was seen", recurring)(state.Schedules(ctx))
 }

@@ -1,10 +1,7 @@
 {
-  "editorBracketHighlight.foreground1": "#b43026",
   "editorBracketHighlight.foreground2": "#2a409b",
   "editorBracketHighlight.foreground3": "#785603",
   "editorBracketHighlight.foreground4": "#29745a",
-  "editorBracketHighlight.foreground5": "#853a93",
-  "editorBracketHighlight.foreground6": "#9f5401",
   "editorBracketHighlight.unexpectedBracket.foreground": "#cf3a2c",
   "editorBracketMatch.background": "#5a68a31f",
   "editorBracketMatch.border": "#5a68a3",

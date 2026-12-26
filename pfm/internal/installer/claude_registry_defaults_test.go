@@ -1,9 +1,6 @@
 package installer
 
 import (
-	"errors"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -66,9 +63,7 @@ func TestWireClaudeRegistryDefaultsLeavesAnAbsentRegistryForLater(t *testing.T) 
 		t.Fatalf("wireClaudeRegistryDefaults: %v\noutput:\n%s", err, output)
 	}
 	path := filepath.Join(account.ConfigDir, ".claude.json")
-	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("%s created or unreadable: %v", path, err)
-	}
+	wantGone(t, path)
 	if want := "claude registry defaults: no registry yet in " + path; !strings.Contains(output.String(), want) {
 		t.Errorf("output lacks %q:\n%s", want, output)
 	}

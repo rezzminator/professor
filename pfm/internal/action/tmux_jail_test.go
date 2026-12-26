@@ -5,7 +5,6 @@ package action
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,7 +63,6 @@ func newActionTmuxJail(t *testing.T) *actionTmuxJail {
 	t.Setenv("PFM_TMUX_DIR", jail.tmuxDir)
 	// A chat server loads the user's ~/.tmux.conf in real life; a fixture must
 	// not, or the machine it runs on steers the test.
-	t.Setenv("PFM_TMUX_CONF", "/dev/null")
 	t.Cleanup(func() {
 		for _, socket := range jail.sockets {
 			_ = jail.command("-L", socket, "kill-server").Run()
@@ -125,14 +123,12 @@ func (jail *actionTmuxJail) paneID(t *testing.T, socket string) string {
 	return strings.TrimSpace(string(output))
 }
 
-func TestJailedSoloCompetingAttemptsAndSelfSwitch(t *testing.T) {
+func TestJailedSoloCompetingAttempts(t *testing.T) {
 	testjail.TmuxServer(t)
 	jail := newActionTmuxJail(t)
 	id := "66666666-6666-4666-8666-666666666666"
-	keepSocket := "cc-600-1-1"
 	duplicateSocket := "cc-700-1-1"
 	sharedSocket := "cc-800-1-1"
-	jail.start(t, keepSocket, "keep", testwait.Hold)
 	jail.start(t, duplicateSocket, "duplicate", testwait.Hold)
 	targetPane := jail.start(t, sharedSocket, "shared", testwait.Hold)
 	if output, err := jail.command(
@@ -145,7 +141,6 @@ func TestJailedSoloCompetingAttemptsAndSelfSwitch(t *testing.T) {
 		t.Fatalf("split shared server: %v: %s", err, output)
 	}
 	for name := range map[string]struct{}{
-		keepSocket:                      {},
 		duplicateSocket:                 {},
 		sharedSocket + "." + targetPane: {},
 	} {
@@ -162,8 +157,6 @@ func TestJailedSoloCompetingAttemptsAndSelfSwitch(t *testing.T) {
 			TmuxDir: jail.tmuxDir,
 		},
 		Processes: &fakeProcesses{},
-		Gate:      fixedGate(false),
-		Runner:    &captureRunner{},
 		Stderr:    &stderr,
 	})
 	if err != nil {
@@ -179,8 +172,6 @@ func TestJailedSoloCompetingAttemptsAndSelfSwitch(t *testing.T) {
 			runErrors[index] = executor.Solo(
 				context.Background(),
 				id,
-				keepSocket,
-				false,
 			)
 		}()
 	}
@@ -191,116 +182,11 @@ func TestJailedSoloCompetingAttemptsAndSelfSwitch(t *testing.T) {
 		}
 	}
 	commandTmux := TmuxExecutor{Binary: "tmux", TmuxDir: jail.tmuxDir}
-	if state, err := commandTmux.ServerState(context.Background(), keepSocket); state != gather.ServerAlive {
-		t.Fatalf("solo killed keep socket: %s %v", state, err)
-	}
 	if state, err := commandTmux.ServerState(context.Background(), duplicateSocket); state != gather.ServerDead {
 		t.Fatalf("solo left duplicate standalone server %s: %v", state, err)
 	}
 	sharedPanes, err := commandTmux.ListPanes(context.Background(), sharedSocket)
 	if err != nil || len(sharedPanes) != 1 {
 		t.Fatalf("shared panes=%#v err=%v, want one sibling", sharedPanes, err)
-	}
-
-	claudePath := filepath.Join(jail.root, "bin", "claude")
-	fakeEngine(t, claudePath)
-	if output, err := jail.command(
-		"-L",
-		keepSocket,
-		"new-window",
-		"-d",
-		"-n",
-		"engine",
-		claudePath+" 120",
-	).CombinedOutput(); err != nil {
-		t.Fatalf("add Claude window: %v: %s", err, output)
-	}
-	waitForPaneCommand(t, jail, keepSocket, ":1", "claude")
-	if output, err := jail.command(
-		"-L",
-		keepSocket,
-		"select-window",
-		"-t",
-		":0",
-	).CombinedOutput(); err != nil {
-		t.Fatalf("select shell window: %v: %s", err, output)
-	}
-	if !executor.SelfSwitch(
-		context.Background(),
-		filepath.Join(jail.tmuxDir, keepSocket)+",1,0",
-		keepSocket,
-	) {
-		t.Fatal("SelfSwitch() did not recognize own socket")
-	}
-	output, err := jail.command(
-		"-L",
-		keepSocket,
-		"display-message",
-		"-p",
-		"#{window_index}",
-	).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(string(output)) != "1" {
-		t.Fatalf("selfswitch active window=%q, want engine window 1", output)
-	}
-}
-
-func waitForPaneCommand(t *testing.T, jail *actionTmuxJail, socket, target, want string) {
-	t.Helper()
-	testwait.Until(t, fmt.Sprintf("pane %s to report current command %q", target, want), func() (bool, string) {
-		output, err := jail.command(
-			"-L", socket,
-			"list-panes",
-			"-t", target,
-			"-F", "#{pane_current_command}\t#{pane_dead}\t#{pane_dead_status}",
-		).CombinedOutput()
-		if err != nil {
-			t.Errorf("read pane command for %s: %v: %s", target, err, output)
-			return true, err.Error()
-		}
-		last := strings.TrimSuffix(string(output), "\n")
-		fields := strings.Split(last, "\t")
-		if len(fields) != 3 {
-			t.Errorf("pane command row=%q, want command/dead/status", last)
-			return true, last
-		}
-		if fields[0] == want {
-			return true, last
-		}
-		if fields[1] == "1" {
-			t.Errorf("pane %s died before reporting %q: command=%q status=%q", target, want, fields[0], fields[2])
-			return true, last
-		}
-		return false, last
-	})
-	if t.Failed() {
-		t.FailNow()
-	}
-}
-
-// fakeEngine builds a program that blocks until it is killed at target, so tmux
-// reports target's own name as the pane's current command on every platform.
-// Neither a symlink nor a copy of the system sleep can stand in: macOS names a
-// process after the executable behind a symlink, and kills a copied system
-// binary at exec (arm64e and launch constraints), so the window died at birth
-// and the failure read as a selfswitch bug.
-func fakeEngine(t *testing.T, target string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	source := t.TempDir()
-	for name, content := range map[string]string{
-		"go.mod":  "module fakeengine\n\ngo 1.21\n",
-		"main.go": "package main\n\nimport (\n\t\"os\"\n\t\"os/signal\"\n)\n\nfunc main() { <-func() chan os.Signal { c := make(chan os.Signal, 1); signal.Notify(c, os.Interrupt); return c }() }\n",
-	} {
-		if err := os.WriteFile(filepath.Join(source, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := testjail.GoBuild(source, target, "."); err != nil {
-		t.Fatalf("build the fake engine: %v", err)
 	}
 }

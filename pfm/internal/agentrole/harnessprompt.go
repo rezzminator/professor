@@ -1,9 +1,7 @@
 package agentrole
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,31 +106,4 @@ func WriteHarnessPromptRecord(sidDir, socket, pane, promptPath string) error {
 		return err
 	}
 	return writeSeatPromptFile(sidDir, path, promptPath+"\n")
-}
-
-// ReadHarnessPromptRecord returns the recorded prompt path, preferring the
-// pane-specific record and falling back to the bare socket's, as
-// ReadSeatPrompt does. found is false only when no record exists; an
-// unreadable or malformed record is an error.
-func ReadHarnessPromptRecord(sidDir, socket, pane string) (promptPath string, found bool, err error) {
-	candidates, err := seatPromptCandidates(sidDir, socket, pane)
-	if err != nil {
-		return "", false, err
-	}
-	for _, seatPath := range candidates {
-		record := harnessRecordFor(seatPath)
-		raw, readErr := os.ReadFile(record)
-		if errors.Is(readErr, fs.ErrNotExist) {
-			continue
-		}
-		if readErr != nil {
-			return "", true, fmt.Errorf("harness prompt record %s: %w", record, readErr)
-		}
-		promptPath = strings.TrimSpace(string(raw))
-		if !filepath.IsAbs(promptPath) {
-			return "", true, fmt.Errorf("harness prompt record %s: %q is not an absolute path", record, promptPath)
-		}
-		return promptPath, true, nil
-	}
-	return "", false, nil
 }

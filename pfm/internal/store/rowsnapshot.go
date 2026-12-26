@@ -115,7 +115,7 @@ func (cache *rowCache[T]) save(ctx context.Context, db *sql.DB) {
 	if err == nil {
 		// Named after the file is in place: a reader between the two finds a
 		// file the database does not name and reads the table.
-		err = setMeta(ctx, loggedDB{db: db}, cache.snapshotMeta(), header.ID)
+		err = setMeta(ctx, loggedDB{Kind: storeKind, DB: db}, cache.snapshotMeta(), header.ID)
 	}
 	if err != nil {
 		obs.Logger(ctx).Warn("store.row_snapshot.unsaved", "path", cache.snapshot, obs.FieldErr, err.Error())

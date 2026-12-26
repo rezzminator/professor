@@ -64,13 +64,9 @@ func TestReadCodexThreadsRecordsForeignReadsUnderTheDBComponent(t *testing.T) {
 
 	// A commit ends the spared read: the next answer holds it.
 	owner, err := sqlitedb.OpenReadWrite(filepath.Join(root, "state_4.sqlite"), time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	_, err = owner.ExecContext(ctx, "UPDATE threads SET name='renamed' WHERE id='thread-1'")
-	if err := errors.Join(err, owner.Close()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, errors.Join(err, owner.Close()))
 	renamed, err := ReadCodexThreads(ctx, []string{filepath.Join(root, "state_4.sqlite")})
 	if err != nil || len(renamed) != 1 || renamed[0].Name != "renamed" {
 		t.Fatalf("ReadCodexThreads() after a commit = %+v, %v; want thread-1 renamed", renamed, err)
@@ -89,21 +85,15 @@ func savedCodexStateFollowsACommit(t *testing.T) {
 		CreatedAt: 100, UpdatedAt: 100,
 	})
 	settled := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(file, settled, settled); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(file, settled, settled))
 	for _, step := range []struct{ rename, want, reads string }{
 		{"", "first", "1"}, {"", "first", "1"}, {"second", "second", "2"},
 	} {
 		if step.rename != "" {
 			owner, err := sqlitedb.OpenReadWrite(file, time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			_, err = owner.ExecContext(ctx, "UPDATE threads SET name=?", step.rename)
-			if err := errors.Join(err, owner.Close()); err != nil {
-				t.Fatal(err)
-			}
+			must(t, errors.Join(err, owner.Close()))
 		}
 		codexStateReads.Clear() // a process of its own holds no read
 		withRowStore(t, ctx, func(ctx context.Context, store *Store) error {

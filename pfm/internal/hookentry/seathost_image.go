@@ -16,12 +16,12 @@ import (
 )
 
 // refreshSeatHostImage re-execs this supervisor from the installed pfm when an
-// install has replaced the binary it runs. A reload or a retry restarts the
+// install has replaced the binary it runs. A retry restarts the
 // engine inside this one process, so without it a chat keeps the supervisor
 // code of the day it opened, fixes and all left out. Exec keeps the pid and its
 // kernel birth, the identity the seat's owner proof keys on, so the new image
 // proves the seat's binding as the same supervisor, without the conversation
-// lock a waiting reload holds (bindNativeHost), and starts the pending engine.
+// lock (bindNativeHost).
 // image is the executable this process started from (binwatch.OwnImage at
 // start, imageErr its failure); environ is the new image's environment, an
 // ended engine's carrying paths.EnvSeatHostEnd (seatHostEndEnviron). It returns
@@ -77,31 +77,28 @@ func parseSeatHostEnd(end string) (status int, faulted bool, err error) {
 
 // resumeSeatHostEnd finishes, on the installed pfm, the engine end the replaced
 // image handed over through paths.EnvSeatHostEnd: the seat's binding must name
-// this very process, the same pid and kernel birth the exec kept. reloading is
-// true when the seat awaits a reload after a clean run; the caller then starts
-// the pending engine as any re-executed supervisor does.
+// this very process, the same pid and kernel birth the exec kept.
 func resumeSeatHostEnd(
 	ctx context.Context,
 	db *fleetdb.Store,
 	id, end string,
 	stderr io.Writer,
 	runtime config.Runtime,
-) (code int, reloading bool) {
+) (code int) {
 	// A later engine start's own re-exec must never read this end as its own.
 	if err := os.Unsetenv(paths.EnvSeatHostEnd); err != nil {
 		fmt.Fprintf(stderr, "pfm internal seat-host: clear the resumed engine end: %v\n", err)
-		return 1, false
+		return 1
 	}
 	status, faulted, err := parseSeatHostEnd(end)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm internal seat-host: resume seat %s: %v\n", id, err)
-		return 1, false
+		return 1
 	}
 	host := fleetdb.Seat{SeatID: id}
 	if err := gather.StampHerdrHost(gather.NewProcFS(runtime.Paths.ProcRoot), &host, os.Getpid()); err != nil {
 		fmt.Fprintf(stderr, "pfm internal seat-host: resume seat %s: %v\n", id, err)
-		return 1, false
+		return 1
 	}
-	_, reloading, code = seatEngineEnded(ctx, db, host, status, faulted, stderr, runtime)
-	return code, reloading
+	return seatEngineEnded(ctx, db, host, status, faulted, stderr, runtime)
 }

@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # Fixture-driven regression tests for scripts/test-timing.sh.
 #
-# scripts/arch-check.sh — the sibling this file was asked to mirror — has no
-# dedicated shell test anywhere in this repo's git history (checked across
-# every branch and worktree: `git log --all --name-only -- 'pfm/scripts/*'`
-# lists only arch-check.sh itself; its own behaviour is instead hand-verified
-# once and recorded in prose, docs/dev/pfm-architecture.md:166). There is
-# nothing to mirror there, so this file borrows the bash assert_-style harness
-# already used in pfm/testdata/e2e.sh (mktemp -d jail, plain `[[ ]]`
-# assertions, a trap-cleaned scratch dir) instead.
+# Its harness: a mktemp -d jail, plain `[[ ]]` assertions, a trap-cleaned scratch dir.
 #
 # The attribution cases that need the contention judge read a fixture thresholds
 # file ($T/judge-pfm/.testcontention.yml, through run_judged), never

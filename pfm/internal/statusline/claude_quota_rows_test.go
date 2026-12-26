@@ -3,7 +3,6 @@ package statusline
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -47,9 +46,7 @@ func quotaLines(t *testing.T, columns int, payload string) []string {
 func renderQuotaLines(t *testing.T, runtime Runtime, payload string) []string {
 	t.Helper()
 	got, err := Render(context.Background(), []byte(payload), runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return strings.Split(strings.TrimSuffix(got, "\n"), "\n")
 }
 
@@ -389,12 +386,7 @@ func fitPayload(t *testing.T, runtime Runtime) string {
 			`"cache_read_input_tokens":140000,"output_tokens":32400}}}` + "\n",
 		filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1"): before,
 	} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, path, body)
 	}
 	expires := strconv.FormatInt(quotaNow.Add(59*time.Minute+54*time.Second).Unix(), 10)
 	return strings.TrimSuffix(quotaPayload(), "}") + `,"session_id":"session-1","transcript_path":"` + transcript +
@@ -540,13 +532,7 @@ func TestRenderFitsEveryLineToTheTerminal(t *testing.T) {
 		// blank before the share, and the line keeps every cell it had while the context grew.
 		payload := fitPayload(t, runtime)
 		rest := `[{"at":` + strconv.FormatInt(quotaNow.Add(-pulseStep).UnixMilli(), 10) + `,"tokens":172500}]`
-		if err := os.WriteFile(
-			filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1"),
-			[]byte(rest),
-			0o600,
-		); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1"), rest)
 		resting := renderQuotaLines(t, runtime, payload)
 		block = "🟢 ▰▱▱▱▱▱▱▱  17%"
 		switch {

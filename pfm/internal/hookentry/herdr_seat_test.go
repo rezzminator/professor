@@ -326,7 +326,7 @@ func TestNativeLossNoteClearsOnlyOnActualPrompt(t *testing.T) {
 	for _, tc := range []struct {
 		name, event, payload string
 		engine               pfmengine.ID
-		clear, pending       bool
+		clear                bool
 		// state is a Claude row's reported state.
 		state string
 	}{
@@ -335,7 +335,6 @@ func TestNativeLossNoteClearsOnlyOnActualPrompt(t *testing.T) {
 		{name: "tool working", event: "working", payload: `{"session_id":"sid","hook_event_name":"PostToolUse","tool_name":"Bash"}`, state: "working"},
 		{name: "prompt", event: "working", payload: `{"session_id":"sid","hook_event_name":"UserPromptSubmit","prompt":"private"}`, clear: true, state: "working"},
 		{name: "task notification turn", event: "working", payload: `{"session_id":"sid","hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>t1</task-id>\n<status>completed</status>\n</task-notification>"}`, state: "working"},
-		{name: "end reload", event: "end", payload: `{"session_id":"sid","reason":"prompt_input_exit"}`, pending: true},
 		{name: "opencode state", engine: pfmengine.OpenCode, event: "working", payload: `{"session_id":"sid"}`},
 		{name: "opencode replayed user message", engine: pfmengine.OpenCode, event: "working", payload: `{"session_id":"sid","hook_event_name":"message.updated","role":"user"}`},
 		{name: "opencode prompt", engine: pfmengine.OpenCode, event: "working", payload: `{"session_id":"sid","hook_event_name":"chat.message"}`, clear: true},
@@ -364,15 +363,14 @@ func TestNativeLossNoteClearsOnlyOnActualPrompt(t *testing.T) {
 			defer func() { _ = db.Close() }()
 			note := "your last message was not answered — re-send it"
 			seat := fleetdb.Seat{
-				SeatID:        "seat-note",
-				SessionID:     "sid",
-				Engine:        string(engine),
-				Backend:       "herdr",
-				State:         "live",
-				HerdrSocket:   server.path,
-				HerdrPane:     "w6:p3",
-				LostNote:      note,
-				ReloadPending: tc.pending,
+				SeatID:      "seat-note",
+				SessionID:   "sid",
+				Engine:      string(engine),
+				Backend:     "herdr",
+				State:       "live",
+				HerdrSocket: server.path,
+				HerdrPane:   "w6:p3",
+				LostNote:    note,
 			}
 			stampNativeReporterSeat(t, &seat)
 			if err := db.PutSeat(context.Background(), seat); err != nil {
@@ -398,13 +396,13 @@ func TestNativeLossNoteClearsOnlyOnActualPrompt(t *testing.T) {
 			if tc.clear {
 				want = ""
 			}
-			if current.LostNote != want || current.ReloadPending != tc.pending {
-				t.Fatalf("note/pending after %s: %+v want note=%q", tc.name, current, want)
+			if current.LostNote != want {
+				t.Fatalf("note after %s: %+v want note=%q", tc.name, current, want)
 			}
 			switch {
-			case tc.pending || strings.Contains(tc.payload, `"is_interrupt":true`):
+			case strings.Contains(tc.payload, `"is_interrupt":true`):
 				if len(server.requests()) != 0 {
-					t.Fatalf("pending reload released pane: %v", server.requests())
+					t.Fatalf("an interrupted prompt released pane: %v", server.requests())
 				}
 			case engine == pfmengine.Claude:
 				want := []string{heldClaudeCall("sid", tc.state, "")}

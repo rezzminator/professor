@@ -23,8 +23,8 @@ import (
 var promptHookDeadline = 5 * time.Second
 
 // promptHookCommitGrace bounds how long past promptHookDeadline a hook waits
-// for a commit span its body started in time (the reload worker's start and
-// record, a kill row's finisher launch: milliseconds each), so a span stuck on
+// for a commit span its body started in time (a kill row's
+// finisher launch: milliseconds), so a span stuck on
 // something it cannot cancel holds the prompt at most this much longer.
 var promptHookCommitGrace = 2 * time.Second
 

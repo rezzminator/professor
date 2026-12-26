@@ -11,12 +11,9 @@ func readabilityFixture(t *testing.T, colors map[string]string, rules []VSCodeTo
 	semantic map[string]VSCodeSemanticStyle,
 ) []byte {
 	t.Helper()
-	content, err := json.Marshal(map[string]any{
+	content := try(json.Marshal(map[string]any{
 		"colors": colors, "tokenColors": rules, "semanticTokenColors": semantic,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	return content
 }
 
@@ -123,14 +120,9 @@ func TestALightPaletteDrawsItsInputsOffClawdsInk(t *testing.T) {
 		{"dark", `{"name":"Night","base":"dark","overrides":{"clawd_background":"#05050a"}}`, "#05050a", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			file, err := RenderVSCodeTheme("t", []byte(tc.profile))
-			if err != nil {
-				t.Fatal(err)
-			}
+			file := try(RenderVSCodeTheme("t", []byte(tc.profile)))(t)
 			var document renderedDocument
-			if err := json.Unmarshal(file.Content, &document); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, json.Unmarshal(file.Content, &document))
 			input, text := document.Colors["input.background"], document.Colors["input.foreground"]
 			if (input == tc.clawd) != tc.takesClawd {
 				t.Errorf("input.background = %s with clawd_background %s: takes Clawd's colour %v, want %v",
@@ -150,14 +142,8 @@ func TestALightPaletteDrawsItsInputsOffClawdsInk(t *testing.T) {
 // lost on the selection is lifted until it reads there too.
 func TestDeriveLiftsSyntaxOffTheSelection(t *testing.T) {
 	tokens, side, _ := customPalette("dark", map[string]string{})
-	variant, err := deriveVariant("custom:t", tokens)
-	if err != nil {
-		t.Fatal(err)
-	}
-	roles, err := readVSCodeRoles("t", tokens, variant, side)
-	if err != nil {
-		t.Fatal(err)
-	}
+	variant := try(deriveVariant("custom:t", tokens))(t)
+	roles := try(readVSCodeRoles("t", tokens, variant, side))(t)
 	roles.bg, roles.line, roles.selection, roles.accent = "#101010", "#101010", "#6060a0", "#8080ff"
 	on := overColour(roles.bg, roles.selection, vscodeSelectionAlpha)
 	if got := ratio(t, roles.accent, roles.bg); got < vscodeTokenContrast {
@@ -166,10 +152,7 @@ func TestDeriveLiftsSyntaxOffTheSelection(t *testing.T) {
 	if got := ratio(t, roles.accent, on); got >= vscodeTokenContrast {
 		t.Fatalf("fixture: the accent must be lost on the selection (%.2f)", got)
 	}
-	syntax, err := readVSCodeSyntax("t", map[string]string{}, roles)
-	if err != nil {
-		t.Fatal(err)
-	}
+	syntax := try(readVSCodeSyntax("t", map[string]string{}, roles))(t)
 	if got := ratio(t, syntax.keyword, on); got < vscodeTokenContrast-0.005 {
 		t.Errorf("keyword %s on the selection %s: contrast %.2f < %.1f", syntax.keyword, on, got, vscodeTokenContrast)
 	}
@@ -178,14 +161,9 @@ func TestDeriveLiftsSyntaxOffTheSelection(t *testing.T) {
 // TestGoTypeKeywordIsAKeyword: Go's `type` keyword (keyword.type.go) takes
 // the keyword colour, not the primitive type colour keyword.type claims.
 func TestGoTypeKeywordIsAKeyword(t *testing.T) {
-	file, err := RenderVSCodeTheme("t", []byte(`{"name":"Night","base":"dark","overrides":{}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := try(RenderVSCodeTheme("t", []byte(`{"name":"Night","base":"dark","overrides":{}}`)))(t)
 	var document renderedDocument
-	if err := json.Unmarshal(file.Content, &document); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(file.Content, &document))
 	if got, want := scopeColour(document, "keyword.type.go"), scopeColour(document, "keyword"); got != want {
 		t.Errorf("keyword.type.go = %q, want the keyword colour %q", got, want)
 	}

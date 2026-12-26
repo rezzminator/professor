@@ -25,7 +25,7 @@ import (
 // from, which an entry's version does not override.
 func claudeMarketplaceVersion(configDir, id string) (string, error) {
 	name, marketplace, _ := strings.Cut(id, "@")
-	_, known, err := claudeplugin.ReadKnownMarketplaces(configDir)
+	_, known, err := recordedMarketplaces(configDir)
 	if err != nil {
 		return "", err
 	}
@@ -59,7 +59,7 @@ func claudeMarketplaceVersion(configDir, id string) (string, error) {
 func recordedVersions(id string, entries []claudeplugin.Install) map[[2]string]string {
 	versions := map[[2]string]string{}
 	for _, entry := range entries {
-		if dir, repair := claudePluginScopeDir(id, "update", entry); repair == "" {
+		if dir, repair := claudePluginScopeDir(id, updateVerb, entry); repair == "" {
 			versions[[2]string{entry.Scope, dir}] = entry.Version
 		}
 	}
@@ -114,7 +114,7 @@ func (installer *engine) updateReleasedClaudePlugin(
 	run *claudePluginRun,
 	target *ClaudePluginTarget,
 ) error {
-	record, err := claudeplugin.ReadInstalls(run.dir)
+	record, err := readClaudeInstalls(run.dir)
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func (installer *engine) updateReleasedClaudePlugin(
 	_, marketplace, _ := strings.Cut(target.ID, "@")
 	// A marketplace Claude Code no longer knows, with no source to add it from,
 	// serves no version and takes no update. An unreadable record cannot say so.
-	if known, err := claudeplugin.KnownMarketplaceNames(run.dir); err == nil && !known[marketplace] {
+	if known, err := recordedMarketplaceNames(run.dir); err == nil && !known[marketplace] {
 		if target.NeedsKnownMarketplace() {
 			installer.skip(fmt.Sprintf("claude plugin %s in %s not updated: marketplace %s is not known to Claude Code",
 				target.ID, run.dir, marketplace))
@@ -204,14 +204,14 @@ func (installer *engine) updateReleasedClaudePlugin(
 	if !installer.apply {
 		return errors.Join(failures...)
 	}
-	after, err := claudeplugin.ReadInstalls(run.dir)
+	after, err := readClaudeInstalls(run.dir)
 	if err != nil {
 		return errors.Join(append(failures, err)...)
 	}
 	before, now := recordedVersions(target.ID, behind), recordedVersions(target.ID, after[target.ID])
 	refreshed := false
 	for _, entry := range behind {
-		dir, repair := claudePluginScopeDir(target.ID, "update", entry)
+		dir, repair := claudePluginScopeDir(target.ID, updateVerb, entry)
 		key := [2]string{entry.Scope, dir}
 		if repair != "" || !moved[key] {
 			continue

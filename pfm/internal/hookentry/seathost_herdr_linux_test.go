@@ -57,6 +57,9 @@ func newSeatHostHerdr(t *testing.T, roots ...string) *fakeHerdr {
 						t.Error(err)
 					}
 				}
+				if reply, ok := testjail.HerdrWorkspaceReply(req.Method, "", "w6"); ok {
+					result = reply // a typed chat reads the workspace it is started from
+				}
 				switch req.Method {
 				case "ping":
 					result = map[string]any{"type": "pong", "version": "fixture", "protocol": 22}

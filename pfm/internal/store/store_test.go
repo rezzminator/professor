@@ -2,6 +2,8 @@ package store
 
 import (
 	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/clock"
 )
 
 // openTestStore opens the in-memory store (OpenMemory), the store a test
@@ -27,4 +29,9 @@ func openFileTestStore(t *testing.T, options ...OpenOption) *Store {
 		t.Fatalf("Open() error = %v", err)
 	}
 	return store
+}
+
+// withClock injects the store clock for deterministic busy retry and audit timestamps.
+func withClock(value clock.Clock) OpenOption {
+	return func(options *openOptions) { options.clock = value }
 }

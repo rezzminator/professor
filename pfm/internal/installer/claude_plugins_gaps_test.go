@@ -23,9 +23,7 @@ import (
 func shippedRetiredPlugins(t *testing.T) *retired.Lists {
 	t.Helper()
 	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	lists, err := retired.ReadLists(repo)
 	if err != nil {
 		t.Fatalf("ReadLists(%s): %v", repo, err)
@@ -36,10 +34,7 @@ func shippedRetiredPlugins(t *testing.T) *retired.Lists {
 	return &retired.Lists{ClaudePlugins: lists.ClaudePlugins}
 }
 
-// TestClaudePluginGapsSparesListedKeys: a plugin enabled under two or more keys
-// is named unless claude.plugins lists every one of them — pfm install would
-// enable a disabled listed key again — and a key from the file prints with its
-// control characters escaped.
+// Listed keys are spared: install would enable a disabled listed key again.
 func TestClaudePluginGapsSparesListedKeys(t *testing.T) {
 	ours := ClaudePluginTarget{Name: "bar", ID: "bar@professor", Own: true}
 	theirs := ClaudePluginTarget{Name: "bar", ID: "bar@x", MarketplaceName: "x"}
@@ -68,9 +63,7 @@ func TestClaudePluginGapsSparesListedKeys(t *testing.T) {
 				enabled[id] = true
 			}
 			raw, _ := json.Marshal(map[string]any{"enabledPlugins": enabled})
-			if err := os.WriteFile(file, raw, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(file, raw, 0o600))
 			gaps := claudePluginDuplicateGaps(mustSettings(t, file), file, test.targets)
 			for index := range test.want {
 				test.want[index].Problem = strings.ReplaceAll(test.want[index].Problem, "{file}", file)
@@ -85,15 +78,11 @@ func TestClaudePluginGapsSparesListedKeys(t *testing.T) {
 func mustSettings(t *testing.T, file string) map[string]any {
 	t.Helper()
 	document, err := claudeplugin.ReadSettings(file)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return document
 }
 
-// TestEnsureClaudePluginsDisablesARetiredPlugin: a plugin the retired lists
-// name renamed to thinking-harder; install ensures the successor and then sets
-// each enabled retired id false (never uninstalls it).
+// A retired id is disabled after its successor is ensured, never uninstalled.
 func TestEnsureClaudePluginsDisablesARetiredPlugin(t *testing.T) {
 	const retiredGitHub, retiredDev = "old-effort@old-effort", "old-effort@old-effort-dev"
 	settings := `{"enabledPlugins":{"` + retiredGitHub + `":true,"` + retiredDev + `":true,"other@market":true}}`
@@ -103,12 +92,8 @@ func TestEnsureClaudePluginsDisablesARetiredPlugin(t *testing.T) {
 			Enabled map[string]any `json:"enabledPlugins"`
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(raw, &document); err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
+		must(t, json.Unmarshal(raw, &document))
 		return document.Enabled
 	}
 	t.Run("apply", func(t *testing.T) {
@@ -142,14 +127,10 @@ func TestEnsureClaudePluginsDisablesARetiredPlugin(t *testing.T) {
 		off := `{"enabledPlugins":{"` + retiredGitHub + `":false}}`
 		writeFixture(t, filepath.Join(first, "settings.json"), off)
 		var out bytes.Buffer
-		if err := pluginEngine(home, binary, first, second, &pluginRunner{}, &out, true).ensureClaudePlugins(
+		must(t, pluginEngine(home, binary, first, second, &pluginRunner{}, &out, true).ensureClaudePlugins(
 			context.Background(),
-		); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(out.String(), "disable old-effort") {
-			t.Fatalf("a disabled retired id was edited again:\n%s", out.String())
-		}
+		))
+		wantNotIn(t, out.String(), "disable old-effort")
 	})
 	t.Run("every id the shipped lists retire ends false, its successor installed", func(t *testing.T) {
 		shipped := shippedRetiredPlugins(t).ClaudePlugins
@@ -162,18 +143,12 @@ func TestEnsureClaudePluginsDisablesARetiredPlugin(t *testing.T) {
 				enabled[id], want[id] = true, false
 			}
 		}
-		raw, err := json.Marshal(map[string]any{"enabledPlugins": enabled})
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFixture(t, filepath.Join(first, "settings.json"), string(raw))
+		writeJSONFile(t, filepath.Join(first, "settings.json"), map[string]any{"enabledPlugins": enabled})
 		runner := &pluginRunner{}
 		var out bytes.Buffer
 		inst := pluginEngine(home, binary, first, second, runner, &out, true)
 		inst.options.retired, inst.options.ClaudePlugins = &retired.Lists{ClaudePlugins: shipped}, plugins
-		if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-			t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-		}
+		mustEnsure(t, inst)
 		if got := readEnabled(t, first); !reflect.DeepEqual(got, want) {
 			t.Fatalf("enabledPlugins=%v, want %v\n%s", got, want, out.String())
 		}
@@ -186,11 +161,7 @@ func TestEnsureClaudePluginsDisablesARetiredPlugin(t *testing.T) {
 	})
 }
 
-// TestEnsureClaudePluginsRefusesAListedRetiredName: claude.plugins still
-// listing old-compact, a name handoff-compaction retired, is a FAIL
-// naming the successor, and the retired copy is never installed or enabled:
-// ensuring it would enable what the successor's install disables. Doctor
-// reports the same gap.
+// Ensuring a listed retired name would enable what the successor's install disables.
 func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 	const retiredName, successor = "old-compact", "handoff-compaction"
 	problem := "plugin " + retiredName + " is retired (now " + successor + ") but " + pfmconfig.KeyClaudePlugins + " lists it"
@@ -223,17 +194,13 @@ func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 	var document struct {
 		Enabled map[string]any `json:"enabledPlugins"`
 	}
-	if err := json.Unmarshal([]byte(readFixture(t, settings)), &document); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal([]byte(readFixture(t, settings)), &document))
 	if want := map[string]any{"old-compact@old-compact-dev": false}; !maps.Equal(document.Enabled, want) {
 		t.Fatalf("enabledPlugins = %v, want %v\n%s", document.Enabled, want, out.String())
 	}
 	targets := ClaudePluginTargets(ClaudePluginBuild{Plugins: []pfmconfig.ClaudePlugin{{ID: retiredName}}})
 	gaps, err := ClaudePluginGaps(settings, targets, testRetiredPlugins)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := ClaudePluginGap{
 		problem,
 		ClaudePluginRepair + ": it replaces " + retiredName + " with " + successor + " in " +
@@ -267,9 +234,7 @@ func TestEnsureClaudePluginsRefusesAListedRetiredName(t *testing.T) {
 	}
 }
 
-// TestRetiredSuccessorSparesTheSuccessorsOwnName: a successor whose own name
-// is retired under another marketplace (thinking-harder@old-market) is no retired
-// name when claude.plugins lists it; a name it retired still is.
+// A successor whose own name is retired under another marketplace is no retired name.
 func TestRetiredSuccessorSparesTheSuccessorsOwnName(t *testing.T) {
 	for name, want := range map[string]string{"thinking-harder": "", "old-effort": "thinking-harder"} {
 		target := ClaudePluginTarget{Name: name, ID: ownID(name), Own: true}
@@ -279,28 +244,20 @@ func TestRetiredSuccessorSparesTheSuccessorsOwnName(t *testing.T) {
 	}
 }
 
-// TestClaudePluginGapsNamesTheBuildsID: a plugin of ours is checked under
-// its one id, {name}@professor, a copy from another marketplace enabled in
-// its place leaving it not enabled; an install-only plugin enabled is a gap; a local copy whose
-// content is not the checkout's, or cannot be read, is a gap. A plugin left
-// right names nothing.
+// A plugin of ours counts only under its one id, {name}@professor.
 func TestClaudePluginGapsNamesTheBuildsID(t *testing.T) {
 	checkout := writePluginCheckout(t, t.TempDir(), "bar")
 	marketplace := t.TempDir()
 	mirror := filepath.Join(marketplace, "plugins", "bar")
-	if err := mirrorPluginTree(checkout, mirror); err != nil {
-		t.Fatal(err)
-	}
+	must(t, mirrorPluginTree(checkout, mirror))
 	stale := t.TempDir()
 	writeFixture(t, filepath.Join(stale, "plugins", "bar", ".claude-plugin", "plugin.json"), `{"name":"old"}`)
 	dangling := t.TempDir()
 	writeFixture(t, filepath.Join(dangling, "plugins", "bar", ".claude-plugin", "plugin.json"), `{"name":"bar"}`)
-	if err := os.Symlink(
+	must(t, os.Symlink(
 		filepath.Join(dangling, "gone"),
 		filepath.Join(dangling, "plugins", "bar", "link"),
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	_, danglingErr := pluginTreeDigest(filepath.Join(dangling, "plugins", "bar"), pluginCopySkipped)
 	if danglingErr == nil {
 		t.Fatal("a dangling link digested without an error")
@@ -348,9 +305,7 @@ func TestClaudePluginGapsNamesTheBuildsID(t *testing.T) {
 				enabled[id] = true
 			}
 			raw, _ := json.Marshal(map[string]any{"enabledPlugins": enabled})
-			if err := os.WriteFile(file, raw, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(file, raw, 0o600))
 			gaps, err := ClaudePluginGaps(file, []ClaudePluginTarget{test.target}, nil)
 			var got []string
 			for _, gap := range gaps {
@@ -369,11 +324,7 @@ func TestClaudePluginGapsNamesTheBuildsID(t *testing.T) {
 	}
 }
 
-// TestEnsureClaudePluginsSettlesTheRetiredPluginConfigs: install moves a
-// retired plugin's pluginConfigs entry to its successor and deletes every
-// retired entry, so Claude Code's plugin finds no duplicate to
-// warn on; a successor's own entry is never overwritten, and a dry run writes
-// nothing.
+// A retired pluginConfigs entry left behind makes Claude Code's plugin warn on a duplicate.
 func TestEnsureClaudePluginsSettlesTheRetiredPluginConfigs(t *testing.T) {
 	const name = "thinking-harder"
 	successor := ownID(name)
@@ -425,14 +376,8 @@ func TestEnsureClaudePluginsSettlesTheRetiredPluginConfigs(t *testing.T) {
 				`"pluginConfigs":{` + test.configs + `}}`
 			path := filepath.Join(first, "settings.json")
 			writeFixture(t, path, before)
-			if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-				t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-			}
-			for _, line := range test.wantLines {
-				if !strings.Contains(out.String(), line) {
-					t.Fatalf("missing %q:\n%s", line, out.String())
-				}
-			}
+			mustEnsure(t, inst)
+			wantIn(t, out.String(), test.wantLines...)
 			after := readFixture(t, path)
 			if !test.apply {
 				if after != before {
@@ -443,9 +388,7 @@ func TestEnsureClaudePluginsSettlesTheRetiredPluginConfigs(t *testing.T) {
 			var got struct {
 				Configs map[string]json.RawMessage `json:"pluginConfigs"`
 			}
-			if err := json.Unmarshal([]byte(after), &got); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(after), &got))
 			if len(got.Configs) != len(test.wantKeys) {
 				t.Fatalf("pluginConfigs = %s, want only %v", after, test.wantKeys)
 			}
@@ -454,9 +397,7 @@ func TestEnsureClaudePluginsSettlesTheRetiredPluginConfigs(t *testing.T) {
 				if err := json.Unmarshal(got.Configs[id], &gotEntry); err != nil {
 					t.Fatalf("pluginConfigs[%s] = %s: %v", id, got.Configs[id], err)
 				}
-				if err := json.Unmarshal([]byte(want), &wantEntry); err != nil {
-					t.Fatal(err)
-				}
+				must(t, json.Unmarshal([]byte(want), &wantEntry))
 				if !reflect.DeepEqual(gotEntry, wantEntry) {
 					t.Fatalf("pluginConfigs[%s] = %s, want %s", id, got.Configs[id], want)
 				}

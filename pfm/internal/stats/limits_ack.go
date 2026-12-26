@@ -102,10 +102,6 @@ func (sampler *LimitsSampler) probeFailure(account LimitAccount) string {
 	return recorded
 }
 
-func needsCredentialRefresh(err error) bool {
-	return isCredentialRejection(err)
-}
-
 // ackRunner starts the credential-refresh child; nil is headless/run's own runner, the real process
 // table. A test points it at a deps.FakeRunner.
 var ackRunner deps.Runner

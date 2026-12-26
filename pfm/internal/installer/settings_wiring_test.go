@@ -33,12 +33,7 @@ func TestInstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 		`{"hooks":{"SessionEnd":[{"matcher":"","hooks":[{"type":"command","command":"secondary-keep"}]}]}}`,
 	)
 	canonicalAlias := filepath.Join(home, ".cc", "1", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(canonicalAlias), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(canonical, canonicalAlias); err != nil {
-		t.Fatal(err)
-	}
+	linkFixture(t, canonical, canonicalAlias)
 	registry := filepath.Join(home, ".claude.json")
 	writeFixture(t, registry, `{"mcpServers":{"other":{"command":"custom"}}}`)
 	before := map[string]string{}
@@ -146,9 +141,7 @@ func TestUninstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 		MCPConfigPath: configPath, CodexHomes: []string{},
 		Runner: &fakeRunner{nameSyncIdle: true},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := readFixture(t, settings); got != settingsRaw {
 		t.Fatalf("uninstall changed settings: %s", got)
 	}
@@ -257,9 +250,7 @@ func TestUninstallRefusesToStrandOwnedHookInInvalidCodexJSON(t *testing.T) {
 	encoded, err := encodeSettingsHookOwnership(map[string]settingsHookCounts{
 		physical: {{Event: expected.Event, Matcher: expected.Matcher, Command: expected.Command}: 1},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writeFixture(t, settingsHookOwnershipPath(managed), string(encoded))
 	installer := engine{options: Options{Mode: ModeUninstall, Home: home, Stdout: io.Discard}, managedRoot: managed}
 	err = installer.wireCodexHooks()
@@ -287,9 +278,7 @@ func TestCodexHookWiringStripsALeftoverAcrossConfiguredHomes(t *testing.T) {
 		},
 		apply: true, managedRoot: filepath.Join(home, ".local", "share", "pfm", "install"),
 	}
-	if err := installer.wireCodexHooks(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireCodexHooks())
 	for _, codexHome := range homes {
 		raw := readFixture(t, filepath.Join(codexHome, "hooks.json"))
 		if got := hookCommandCount(t, raw, "SessionStart", canonical); got != 0 {

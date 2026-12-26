@@ -10,11 +10,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -55,24 +53,6 @@ func callToolWithMeta[T any](
 		t.Fatalf("%s structured output %s: %v", name, content, err)
 	}
 	return output
-}
-
-type metadataNamedResolver struct {
-	fallback pfmcall.Resolver
-	name     string
-	socket   string
-	pane     string
-}
-
-func (resolver metadataNamedResolver) Resolve(
-	ctx context.Context,
-	kind resolve.Kind,
-	query string,
-) (resolve.Outcome, error) {
-	if query == resolver.name {
-		return resolve.Outcome{Stdout: resolver.socket + "\t" + resolver.pane + "\n"}, nil
-	}
-	return resolver.fallback.Resolve(ctx, kind, query)
 }
 
 func TestMCPMetadataIdentityRejectsAmbiguousRowsAndNamesListFailures(t *testing.T) {

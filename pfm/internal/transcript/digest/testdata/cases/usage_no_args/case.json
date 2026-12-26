@@ -1,4 +1,6 @@
 {
  "args": [],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

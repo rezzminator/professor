@@ -26,7 +26,7 @@ A workbench is a nested sub-project marked by `{dir}/.professor/workbench.json`,
 | `effort` | none | String; `action.WorkbenchPersona` validates through `ClaudeEffort`, `CodexEffort` or `OpenCodeEffort` and lower-cases it; unknown values refuse the launch naming the bench. |
 | `model` | none | String passed verbatim; OpenCode requires non-empty `provider/model` parts. |
 
-`LoadBench` uses `DisallowUnknownFields`; field type errors and unknown fields invalidate the bench. Errors retain its identity and use `{manifest path}: {fault}`. `WorkbenchPrefix` uppercases the title, retains Unicode letters/digits and falls back to `WORKBENCH`; `NextNumbered` chooses the first free positive `{prefix}:{n}`. `chat.WorkbenchName` reads live and killed roster names and refuses on a roster read error. Sources: `pfm/internal/naming/workbench.go`, `pfm/internal/chat/workbench_name.go`.
+`LoadBench` uses `DisallowUnknownFields`; field type errors and unknown fields invalidate the bench. Errors retain its identity and use `{manifest path}: {fault}`. `WorkbenchPrefix` uppercases the title, retains Unicode letters/digits and falls back to `WORKBENCH`; `NextNumbered` chooses the first positive `{prefix}.{n}` free both as written and as `{prefix}:{n}`, which also reads as a numbered name. `chat.WorkbenchName` reads live and killed roster names and refuses on a roster read error. Sources: `pfm/internal/naming/workbench.go`, `pfm/internal/chat/workbench_name.go`.
 
 The shared example is `/work/acme/docs/scribe` beneath `/work/acme`, with `{"prompt": "scribe.md", "title": "Scribe", "name": "_SCRIBE", "effort": "xhigh"}` and `.professor/scribe.md` holding `You are scribe.` Its key is `acme › Scribe`.
 
@@ -50,7 +50,7 @@ Claude carries `--system-prompt-file {abs}`. Codex carries the body through `act
 
 OpenCode carries model and effort through `PFM_OPENCODE_MODEL` and `PFM_OPENCODE_VARIANT`. `WorkbenchSeat` pins the selected default agent's model and variant without replacing its policy, permissions or tools. `chat.message` overrides a remembered variant for that agent; `chat.params` refuses a resolved-model mismatch, unsupported variant or message-variant mismatch, and rethrows configuration failures at the model-call boundary. Effort without an explicit or configured model refuses the launch. Composed launch policy travels separately as `PFM_OPENCODE_POLICY` and is appended to `output.system`, not to the initial user prompt (`--prompt`); `PlanOpenCode` avoids duplicating the workbench body already carried by `instructions`. Sources: `pfm/internal/action/headless.go`, `pfm/internal/action/persona.go`, `pfm/internal/workbench/opencode_seat.go`.
 
-`--agent-role` composes onto the explicit harness, else workbench prompt, else fleet prompt. `BasePrompt`, `ResolveSeatPrompt` and `RefreshSeatPrompt` share this base across new seats and reloads. An inherited Claude branch model is kept; absent one, the bench model applies. Sources: `pfm/internal/agentrole/base_prompt.go`, `pfm/internal/agentrole/agentrole.go`, `pfm/internal/action/headless.go`.
+`--agent-role` composes onto the explicit harness, else workbench prompt, else fleet prompt. `BasePrompt` and `ResolveSeatPrompt` share this base across new seats. An inherited Claude branch model is kept; absent one, the bench model applies. Sources: `pfm/internal/agentrole/base_prompt.go`, `pfm/internal/agentrole/agentrole.go`, `pfm/internal/action/headless.go`.
 
 An omitted engine in `chat new` / MCP `new` keeps the current engine when enabled with an account, else `PickEngine` chooses the first enabled engine with an account. An explicit disabled engine is refused. Sources: `pfm/internal/workbench/engine_pick.go`, `pfm/cmd/pfm/chat_new_command.go`, `pfm/internal/mcpserv/actions.go`.
 
@@ -58,18 +58,17 @@ An omitted engine in `chat new` / MCP `new` keeps the current engine when enable
 
 | door | mode | source and route |
 | --- | --- | --- |
-| Picker ✦ new Claude | `New` | `pfm/internal/action/persona.go`, `pfm/internal/action/synth.go`: `Executor.Open` (interactive, or `Request.Detached`) → `Synthesize(NewClaude)`. |
-| Picker resume/agent, `chat open`, MCP `open`, schedule | `Resume` | `pfm/internal/chat/open.go`, `pfm/internal/action/executor.go`, `pfm/internal/action/synth.go`: `Synthesize(ResumeClaude, Agent, ResumeCodex, ResumeOpenCode)`. |
+| Picker ✦ new Claude | `New` | `pfm/internal/action/persona.go`, `pfm/internal/action/synth.go`: `Executor.Open` → `Synthesize(NewClaude)`. |
+| Picker resume/agent | `Resume` | `pfm/internal/chat/open.go`, `pfm/internal/action/executor.go`, `pfm/internal/action/synth.go`: `Synthesize(ResumeClaude, Agent, ResumeCodex, ResumeOpenCode)`. |
 | Picker ✦ new OpenCode | `New` | `pfm/internal/action/persona.go`, `pfm/internal/action/synth.go`: mirror/plugin preparation → `Synthesize(NewOpenCode)`. |
 | Picker ✦ new Codex, bare `cx` | `New` or `Resume` for resume/continue/fork | `pfm/internal/action/persona.go` checks the picker request; `pfm/internal/hookentry/codex_launch.go`: `CodexLaunch` builds the mirror and inserts persona flags. |
-| Bare `claude`, `internal launch`, `internal claude-launch` | `New` or `Resume` for resume/continue/fork | `pfm/internal/hookentry/launch.go`, `pfm/internal/hookentry/claude_launch.go`, `pfm/internal/action/synth.go`, `pfm/internal/claudelaunch/render.go`: `Launch` → `LauncherRunAs`. |
+| Bare `claude`, `internal launch`, `internal claude-launch` | `New` or `Resume` for resume/continue/fork | `pfm/internal/hookentry/launch.go`, `pfm/internal/hookentry/claude_launch.go`, `pfm/internal/hookentry/launch_typed.go`, `pfm/internal/claudelaunch/render.go`: `Launch` → `launchTyped`. |
 | agent-open | `Resume` | `pfm/internal/agentopen/real.go`: `ExecCommands.Resume`. |
-| `pfm chat new`, MCP `new` | `New` | `pfm/internal/mcpserv/actions.go`, `pfm/cmd/pfm/chat_new_command.go`: `PlanClaude` / `PlanCodex` / `PlanOpenCode` (OpenCode: Herdr only). |
-| `pfm chat reload` prompt | `Resume` | `pfm/internal/agentrole/agentrole.go`: `RefreshSeatPrompt`. |
-| `pfm chat reload` effort, model, mirror | `Resume` | `pfm/internal/reload/reload.go`, `pfm/internal/reload/workbench.go`: `Run` → `applyReloadWorkbench`, before pane locking. |
-| `pfm chat branch` | `Resume` | `pfm/cmd/pfm/chat_satellite_command.go`, `pfm/internal/action/headless.go`: `HeadlessFork`. |
+| `pfm chat new`, MCP `new` | `New` | `pfm/internal/chatrouter/launch.go`: `PlanClaude` / `PlanCodex` / `PlanOpenCode` (OpenCode: Herdr only). |
+| `pfm chat open`, `switch`, `branch`, MCP `open` | `Resume` | `pfm/internal/chatrouter/launch.go`, handed to crosschat with the chat. |
+| `pfm chat reload` | none; `Resume` with `--account` | crosschat's reload keeps the arguments the chat was launched with, a given effort or model replacing its flag; the prompt is not recomposed and no Codex mirror is rebuilt. `--account` composes today's launch line in `pfm/internal/chatrouter/launch.go`, so the prompt is recomposed and a Codex mirror refreshed. |
 
-Attaching to an already live seat does not relaunch it. Bare non-session administrative commands pass through. `pfm headless exec`, `PurposeQuery` probes (`reap/busy.go`, agent-open queries, `chat_call_resume.go`) and `internal/ask` one-shot runs are outside this rule. OpenCode `chat new` and registered MCP `new` support native Herdr seats only; `--agent-role`, reload and branch remain refused.
+Attaching to an already live seat does not relaunch it. Bare non-session administrative commands pass through. `pfm headless exec`, `PurposeQuery` probes (agent-open queries) are outside this rule. OpenCode `chat new` and registered MCP `new` support native Herdr seats only; `--agent-role`, reload and branch remain refused.
 
 ## Project pfm.config.json
 

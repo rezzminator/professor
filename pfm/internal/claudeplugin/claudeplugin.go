@@ -112,11 +112,16 @@ func recordString(raw json.RawMessage) string {
 	return text
 }
 
+// InstallsPath is configDir's record of installed plugins.
+func InstallsPath(configDir string) string {
+	return filepath.Join(configDir, "plugins", "installed_plugins.json")
+}
+
 // ReadInstalls reads configDir's plugins/installed_plugins.json, keyed by
 // plugin id. A missing file means none is installed; a file that cannot be read
 // or parsed returns its error, never an answer.
 func ReadInstalls(configDir string) (map[string][]Install, error) {
-	path := filepath.Join(configDir, "plugins", "installed_plugins.json")
+	path := InstallsPath(configDir)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

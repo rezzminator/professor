@@ -70,7 +70,7 @@ func TestShimSyntaxAndResource(t *testing.T) {
 	}
 }
 
-func TestCxHandsArgumentsToCodexLaunch(t *testing.T) {
+func TestCxHandsArgumentsToPfm(t *testing.T) {
 	zsh, err := exec.LookPath("zsh")
 	if err != nil {
 		t.Skip("zsh is not installed")
@@ -80,23 +80,20 @@ func TestCxHandsArgumentsToCodexLaunch(t *testing.T) {
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeShimFile(t, filepath.Join(binDir, "pfm"), "#!/bin/sh\nexit 0\n")
+	writeShimFile(t, filepath.Join(binDir, "pfm"), "#!/bin/sh\nfor word in \"$@\"; do printf '%s|' \"$word\"; done\n")
 	script := "source " + quoteZsh(embeddedShimPath(t)) + "\n" +
-		"_cx_server() { print -r -- \"$3\" }\n" +
-		"_pfm_selfswitch() { return 0 }\n" +
 		"cx --resume 'literal prompt'\n"
 	// cx() only runs its terminal dance under `[[ -o interactive ]]` (F11), so this drives it
 	// with `-i` even without a tty: real interactivity is covered separately by
-	// TestCxAttachKeepsTheShellOutsideABunker over a PTY.
+	// TestCxKeepsTheShellUntilAFullClose over a PTY.
 	command := jailedZshCommand(zsh, script, home)
 	command.Args = append([]string{command.Args[0], "-i"}, command.Args[1:]...)
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("cx: %v: %s", err, output)
 	}
-	want := `"` + filepath.Join(home, ".local", "bin", "pfm") + `" internal codex-launch --resume literal\ prompt`
-	if strings.TrimSpace(string(output)) != want {
-		t.Fatalf("run=%q, want %q", output, want)
+	if want := "internal|codex-typed|--resume|literal prompt|"; string(output) != want {
+		t.Fatalf("pfm was run with %q, want %q", output, want)
 	}
 }
 
@@ -173,13 +170,9 @@ source ` + quoteZsh(shimPath) + `
 	}
 }
 
-// cx attaches the chat's tmux client where it was typed. A terminal outside
-// Herdr keeps its shell: the client is the shell's child, and when it returns
-// the prompt is back with the attach's status. A vsct bunker pane exec's the
-// client, so the viewport dies with the tab. In a Herdr pane pfm births the
-// chat as a native seat in its own tab (_cx_server returns 3): nothing is
-// attached and the pane's shell stays.
-func TestCxAttachKeepsTheShellOutsideABunker(t *testing.T) {
+// cx runs pfm as the shell's child: when the chat is over or detached the prompt is back with pfm's status. A
+// vsct bunker pane and a Herdr pane, which exist to hold a chat, ask pfm and close with it on a full close alone.
+func TestCxKeepsTheShellUntilAFullClose(t *testing.T) {
 	zsh, err := exec.LookPath("zsh")
 	if err != nil {
 		t.Skip("zsh is not installed")
@@ -187,112 +180,38 @@ func TestCxAttachKeepsTheShellOutsideABunker(t *testing.T) {
 	if _, err := exec.LookPath("script"); err != nil {
 		t.Skip("script is not installed")
 	}
-	const createdServer = fakeExitClosePFM + "printf '1\\n'\n"
-	cases := []struct {
-		name      string
-		prelude   string
-		pfm       string
-		status    string
-		answer    string
-		wantTmux  bool
-		wantAsked string
-		want      string
+	const bunker, herdr = "export TMUX=/tmp/pfm-shim-test/vsct,1,0", "export HERDR_ENV=1"
+	for _, testCase := range []struct {
+		name, prelude, status, answer, wantAsked, want string
 	}{
-		{
-			name:     "a terminal outside Herdr attaches as a child and gets its prompt back",
-			prelude:  "unset HERDR_ENV",
-			pfm:      createdServer,
-			status:   "75",
-			answer:   "0",
-			wantTmux: true,
-			want:     "1\nSHELL-CAME-BACK 75\n",
-		},
-		{
-			name:      "a vsct bunker pane attaches as a child and keeps its shell when the chat ends",
-			prelude:   "export TMUX=/tmp/pfm-shim-test/vsct,1,0",
-			pfm:       createdServer,
-			status:    "0",
-			answer:    "1",
-			wantTmux:  true,
-			wantAsked: "internal exit-close --status 0\n",
-			want:      "1\nSHELL-CAME-BACK 0\n",
-		},
-		{
-			name:      "a vsct bunker pane closes on a full close",
-			prelude:   "export TMUX=/tmp/pfm-shim-test/vsct,1,0",
-			pfm:       createdServer,
-			status:    "75",
-			answer:    "0",
-			wantTmux:  true,
-			wantAsked: "internal exit-close --status 75\n",
-			want:      "1\n",
-		},
-		{
-			name:    "a Herdr pane attaches nothing and keeps its shell",
-			prelude: "export HERDR_ENV=1",
-			pfm:     "#!/bin/sh\nexit 3\n",
-			status:  "0",
-			want:    "SHELL-CAME-BACK 0\n",
-		},
-	}
-	for _, testCase := range cases {
+		{"a terminal outside Herdr", "unset HERDR_ENV", "75", "0", "", "chat\nSHELL-CAME-BACK 75\n"},
+		{"a bunker pane whose chat ends", bunker, "0", "1", "internal exit-close --status 0\n", "chat\nSHELL-CAME-BACK 0\n"},
+		{"a bunker pane on a full close", bunker, "75", "0", "internal exit-close --status 75\n", "chat\n"},
+		{"a Herdr pane whose chat ends", herdr, "0", "1", "internal exit-close --status 0\n", "chat\nSHELL-CAME-BACK 0\n"},
+		{"a Herdr pane on a full close", herdr, "75", "0", "internal exit-close --status 75\n", "chat\n"},
+	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			home := t.TempDir()
-			fakeBin := filepath.Join(home, "fake-bin")
 			if err := os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.MkdirAll(fakeBin, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			writeShimFile(t, filepath.Join(home, ".local", "bin", "pfm"), testCase.pfm)
-			writeShimFile(t, filepath.Join(fakeBin, "tmux"), `#!/bin/sh
-case " $* " in *" attach "*) printf '%s\n' "$$" > "$SHIM_TMUX_PID"; exit "$SHIM_TMUX_STATUS" ;; esac
-`)
-			shellPID := filepath.Join(home, "shell.pid")
-			tmuxPID := filepath.Join(home, "tmux.pid")
+			writeShimFile(t, filepath.Join(home, ".local", "bin", "pfm"),
+				fakeExitClosePFM+"printf 'chat\\n'\nexit \"$SHIM_CHAT_STATUS\"\n")
 			driver := filepath.Join(home, "driver.zsh")
-			writeShimFile(t, driver,
-				"source "+quoteZsh(embeddedShimPath(t))+"\n"+
-					"print -r -- \"$$\" > \"$SHIM_SHELL_PID\"\n"+
-					testCase.prelude+"\n"+
-					"cx\n"+
-					"print -r -- \"SHELL-CAME-BACK $?\"\n",
-			)
+			writeShimFile(t, driver, "source "+quoteZsh(embeddedShimPath(t))+"\n"+testCase.prelude+"\n"+
+				"cx\nprint -r -- \"SHELL-CAME-BACK $?\"\n")
 			command, err := testjail.PTYCommand(zsh, "-fi", driver)
 			if err != nil {
 				t.Fatal(err)
 			}
-			command.Env = append(
-				os.Environ(),
-				"HOME="+home,
-				"PATH="+fakeBin+":"+os.Getenv("PATH"),
-				"TMUX=",
-				"HERDR_ENV=",
-				"TERM=dumb",
-				"SHIM_SHELL_PID="+shellPID,
-				"SHIM_TMUX_PID="+tmuxPID,
-				"SHIM_TMUX_STATUS="+testCase.status,
-				"SHIM_CLOSE_ANSWER="+testCase.answer,
-			)
+			command.Env = append(os.Environ(), "HOME="+home, "TMUX=", "HERDR_ENV=", "TERM=dumb",
+				"SHIM_CHAT_STATUS="+testCase.status, "SHIM_CLOSE_ANSWER="+testCase.answer)
 			output, err := command.CombinedOutput()
 			if err != nil {
 				t.Fatalf("drive interactive shim: %v: %s", err, output)
 			}
 			if asked := exitCloseAsked(t, home); asked != testCase.wantAsked {
 				t.Fatalf("pfm asked %q, want %q", asked, testCase.wantAsked)
-			}
-			shell := strings.TrimSpace(readShimFile(t, shellPID))
-			tmuxBytes, readErr := os.ReadFile(tmuxPID)
-			if readErr != nil && !os.IsNotExist(readErr) {
-				t.Fatalf("read %s: %v", tmuxPID, readErr)
-			}
-			tmux := strings.TrimSpace(string(tmuxBytes))
-			if got := tmux != ""; got != testCase.wantTmux {
-				t.Fatalf("tmux attached=%v (pid %q), want %v", got, tmux, testCase.wantTmux)
-			}
-			if tmux != "" && tmux == shell {
-				t.Fatalf("tmux pid=%s is the shell's own: the attach replaced the shell", tmux)
 			}
 			if got := strings.ReplaceAll(testjail.PTYOutput(output), "\r\n", "\n"); got != testCase.want {
 				t.Fatalf("output after cx = %q, want %q", got, testCase.want)
@@ -479,7 +398,7 @@ func TestShimAutoOpenDefersDisarmsAndMapsLegacyValuesToPicker(t *testing.T) {
 	}
 	writeShimFile(t, filepath.Join(home, ".local", "bin", "pfm"), `#!/bin/sh
 if [ "$#" -eq 0 ]; then printf 'picker\n' >> "$SHIM_AUTO_LOG"; fi
-if [ "$1" = internal ] && [ "$2" = chat-server ]; then shift 2; printf 'create %s\n' "$*" >> "$SHIM_AUTO_LOG"; fi
+if [ "$1" = internal ] && [ "$2" = codex-typed ]; then printf 'create cx\n' >> "$SHIM_AUTO_LOG"; fi
 if [ "$1" = internal ] && [ "$2" = herdr-shell ]; then printf 'ask %s %s\n' "$3" "$HERDR_PANE_ID" >> "$SHIM_AUTO_LOG"; printf '%s\n' "$SHIM_RESUME_PENDING"; fi
 `)
 	writeShimFile(t, filepath.Join(fakeBin, "tmux"), `#!/bin/sh
@@ -536,7 +455,8 @@ printf 'EVALUATED %s\n' "$*" >> "$SHIM_AUTO_LOG"
 		{
 			name:    "Codex survives",
 			environ: []string{"PFM_AUTO_OPEN=cx"},
-			want:    []string{"create cx-", "codex", "launch "},
+			want:    []string{"create cx"},
+			absent:  []string{"launch "},
 		},
 		{
 			name:    "unknown is never evaluated",

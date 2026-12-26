@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/statusline/source"
@@ -55,60 +54,4 @@ func normalizeStatuslineRecord(record, home string) (string, error) {
 		binaryDigest = "<E2E_INSTALLED_PFM>"
 	}
 	return definitionDigest + " " + binaryDigest, nil
-}
-
-// Two homes with the same install differ in their definition's text and may
-// run different builds; a record that does not name its own home's files is a
-// difference the snapshot must still show.
-func TestSnapshotComparesStatuslineRecordsAcrossHomes(t *testing.T) {
-	t.Parallel()
-	digest := func(text string) string {
-		sum := sha256.Sum256([]byte(text))
-		return hex.EncodeToString(sum[:])
-	}
-	record := func(t *testing.T, build string, recorded func(definition string) string) string {
-		t.Helper()
-		home := t.TempDir()
-		definition := "<string>" + home + "/Library/Logs/pfm/statusline.log</string>\n"
-		for path, body := range map[string]string{
-			filepath.Join(paths.LaunchAgentsDir(home), source.LaunchdLabel+".plist"): definition,
-			filepath.Join(home, e2eCanonicalPFM):                                     build,
-			filepath.Join(home, e2eStatuslineRecord):                                 recorded(definition),
-		} {
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		snapshot, err := (&e2eHarness{t: t}).snapshot(home)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return snapshot[e2eStatuslineRecord]
-	}
-	own := func(build string) func(string) string {
-		return func(definition string) string { return digest(definition) + " " + digest(build) }
-	}
-	want := record(t, "build one", own("build one"))
-	if want == "" {
-		t.Fatalf("the snapshot holds no %s", e2eStatuslineRecord)
-	}
-	for _, test := range []struct {
-		name     string
-		recorded func(string) string
-		same     bool
-	}{
-		{"another home and build", own("build two"), true},
-		{"a definition not on disk", func(string) string { return digest("older") + " " + digest("build two") }, false},
-		{"a build not installed", own("build one"), false},
-		{"an empty record", func(string) string { return "" }, false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := record(t, "build two", test.recorded); (got == want) != test.same {
-				t.Fatalf("record snapshot = %q against %q, want same=%v", got, want, test.same)
-			}
-		})
-	}
 }

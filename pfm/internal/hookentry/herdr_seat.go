@@ -131,9 +131,6 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 	if reporter.options.event.FiredByTmux() {
 		return true, nil
 	}
-	if reporter.options.event == herdr.EventEnd && seat.ReloadPending {
-		return true, nil
-	}
 	action := reporter.plan(payload)
 	// Herdr detects a native Claude from the pane's foreground and owns it: its
 	// screen detection reads the state and its own Claude integration reports the

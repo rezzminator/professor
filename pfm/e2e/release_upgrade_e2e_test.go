@@ -245,6 +245,7 @@ func TestUpdateRollbackFromPreviousReleaseE2E(t *testing.T) {
 // self-doctor fails (field report #13).
 const unauthenticatedCodex = `#!/bin/sh
 if [ "${1-}" = --version ]; then printf 'codex-cli 0.149.0\n'; exit 0; fi
+if [ "${1-}" = queue ] && [ "${2-}" = --help ]; then exit 0; fi
 if [ "${1-}" = doctor ] && [ "${2-}" = --help ]; then printf 'usage: codex doctor\n'; exit 0; fi
 if [ "${1-}" = doctor ]; then printf 'auth: not logged in, run codex login\n'; exit 1; fi
 if [ "${1-}" = login ]; then printf 'Not logged in\n'; exit 1; fi
@@ -317,8 +318,8 @@ func TestUpdateOnALivedInHostE2E(t *testing.T) {
 // TestUpdateOfACheckoutHostE2E lets the last release carrying auto-effort, the
 // plugin since renamed thinking-harder, update a host that
 // installs its plugins from the clone's submodules, all initialised. The update
-// brings submodules nobody initialised; where one replaces a renamed plugin the
-// host runs, the update still lands, that plugin stays enabled, and doctor names
+// brings submodules nobody initialised and checks out crosschat alone, which every
+// chat verb runs on; where one replaces a renamed plugin the host runs, the update still lands, that plugin stays enabled, and doctor names
 // the command that finishes the move.
 func TestUpdateOfACheckoutHostE2E(t *testing.T) {
 	t.Parallel()
@@ -340,6 +341,10 @@ func TestUpdateOfACheckoutHostE2E(t *testing.T) {
 		config["claude"] = claude
 		h.writeJSON(filepath.Join(home, "pfm.config.json"), config)
 	})
+	// The update itself checks the chat engine's submodule out: from its local origin, the fence being offline.
+	const chatEngine = "plugins/crosschat"
+	runGitFixture(t, h.repo, "config", "submodule.crosschat.url", submoduleOrigin(h.repo, chatEngine))
+	h.extraEnv = map[string]string{"GIT_ALLOW_PROTOCOL": "file"}
 	result := h.pfm(home, "update", "--to", candidate, "--repo", h.repo)
 	h.requireSuccess("update of a checkout host from "+tag, result)
 	h.requireVersion(home, candidate)

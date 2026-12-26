@@ -149,7 +149,7 @@ func (model *Model) swapPlace(direction int) {
 	}
 	at = (at + direction + len(model.places)) % len(model.places)
 	model.place = model.places[at].root
-	follow := model.selectedKey()
+	follow := model.SelectedKey()
 	model.rebuildOrder()
 	model.refilter(follow, 0)
 }
@@ -188,7 +188,7 @@ func (model Model) commitGo() Model {
 // it groups under that place's header and Enter starts the chat there. A
 // workbench row keeps its own directory; the everywhere stop restores the
 // opening project compose chose (launchHome); on a space's chip the row names
-// the space, the one the new chat is born in (spawn.BirthSpace). It also resolves model.here, the
+// the space, the one the new chat is born in (spawn.InheritedSpace). It also resolves model.here, the
 // place the rest of the rebuildOrder pass files rows against.
 func (model *Model) retargetLaunchRows() {
 	current := model.effectivePlace()

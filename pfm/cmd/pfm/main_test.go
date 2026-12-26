@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -136,6 +137,9 @@ func TestChatShimWhoamiCompatibilityRoute(t *testing.T) {
 	t.Setenv("TMUX_PANE", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("CODEX_THREAD_ID", "")
+	serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{Exit: 2, Text: "crosschat: in no chat", Failed: true}
+	})
 	var stdout, stderr bytes.Buffer
 	runtime, err := pfmconfig.LoadRuntime("")
 	if err != nil {
@@ -208,7 +212,7 @@ func TestChatUnknownVerbIsAUsageError(t *testing.T) {
 	}
 }
 
-func TestKillKilledUnkillCLI(t *testing.T) {
+func TestKillOfTheHooksIsListedAsKilled(t *testing.T) {
 	root := jailTest(t)
 	const id = "99999999-9999-4999-8999-999999999999"
 	transcriptPath := filepath.Join(root, "claude", "project", id+".jsonl")
@@ -240,7 +244,7 @@ func TestKillKilledUnkillCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"chat", "kill", id}, &stdout, &stderr); code != 0 {
+	if code := runKill(context.Background(), []string{id}, &stdout, &stderr); code != 0 {
 		t.Fatalf("kill code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	// The kill names its own mechanism (chat.KillOutcome): this fixture has no
@@ -256,14 +260,6 @@ func TestKillKilledUnkillCLI(t *testing.T) {
 	fields := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\t")
 	if len(fields) != 3 || fields[0] != id || fields[1] != "cc" {
 		t.Fatalf("killed stdout=%q, want id/engine/killed_at only", stdout.String())
-	}
-	stdout.Reset()
-	stderr.Reset()
-	if code := run([]string{"chat", "unkill", id}, &stdout, &stderr); code != 0 {
-		t.Fatalf("unkill code=%d stderr=%q", code, stderr.String())
-	}
-	if stdout.String() != "unkilled "+id+"\n" {
-		t.Fatalf("unkill stdout=%q", stdout.String())
 	}
 }
 

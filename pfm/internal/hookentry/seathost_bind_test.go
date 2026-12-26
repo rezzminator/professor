@@ -24,7 +24,7 @@ import (
 )
 
 func TestBindNativeHostRequiresKernelRoleAndCanonicalOwnership(t *testing.T) {
-	for _, mode := range []string{"legacy", "moved", "recycled", "old-live", "old-dead-live", "cold-lost", "cold-moved-caller", "unknown-old", "wrong-shell", "shell-negative", "shell-zero", "shell-one", "wrong-argv", "malformed", "malformed-list", "raced", "raced-other", "pane-pending", "pane-never", "reexec", "reexec-ending", "cold-lost-held"} {
+	for _, mode := range []string{"legacy", "moved", "recycled", "old-live", "old-dead-live", "cold-lost", "cold-moved-caller", "unknown-old", "wrong-shell", "shell-negative", "shell-zero", "shell-one", "wrong-argv", "malformed", "malformed-list", "raced", "raced-other", "no-pane", "reexec", "reexec-ending", "cold-lost-held"} {
 		t.Run(mode, func(t *testing.T) {
 			root := testjail.ShortRoot(t)
 			proc := filepath.Join(root, "proc")
@@ -199,8 +199,7 @@ func TestBindNativeHostRequiresKernelRoleAndCanonicalOwnership(t *testing.T) {
 				caller = "w1:p1"
 			case "recycled":
 				seat.HerdrTerminalID = "old-terminal"
-			case "pane-pending", "pane-never":
-				// A new tab's reservation: Herdr names the pane only once layout.apply answers.
+			case "no-pane":
 				seat.HerdrPane = ""
 			case "reexec", "reexec-ending":
 				// This very supervisor bound the seat, then exec'd the installed pfm: same pid, same birth.
@@ -267,34 +266,9 @@ func TestBindNativeHostRequiresKernelRoleAndCanonicalOwnership(t *testing.T) {
 			var got fleetdb.Seat
 			var bindErr error
 			bind := func() { got, bindErr = bindNativeHost(bindCtx, db, before, values) }
-			if mode == "pane-pending" {
-				// The birth records the pane after its supervisor has already started.
-				bound := make(chan struct{})
-				go func() {
-					defer close(bound)
-					bind()
-				}()
-				testwait.Until(t, "the bind to park on its reserved-pane poll", func() (bool, string) {
-					return fake.Pending() > 0, fake.String()
-				})
-				reserved, _, err := db.Seat(context.Background(), seat.SeatID)
-				if err == nil {
-					next := reserved
-					next.HerdrPane = pane
-					err = db.UpdateSeat(context.Background(), reserved, next)
-				}
-				if err != nil {
-					t.Fatalf("record the reserved pane: %v", err)
-				}
-				testwait.Drive(t, "the bind to see the recorded pane", fake, func() { <-bound })
-			} else {
-				testwait.Drive(t, "the bind to return", fake, bind)
-			}
-			if mode == "pane-pending" {
-				before.HerdrPane = pane
-			}
+			testwait.Drive(t, "the bind to return", fake, bind)
 			allowed := mode == "legacy" || mode == "moved" || mode == "cold-lost" || mode == "cold-moved-caller" ||
-				mode == "raced" || mode == "pane-pending" || mode == "reexec"
+				mode == "raced" || mode == "reexec"
 			current, found, readErr := db.Seat(context.Background(), seat.SeatID)
 			if allowed {
 				if bindErr != nil || !found || readErr != nil || got.SeatHostPID != os.Getpid() ||

@@ -24,6 +24,7 @@ Each row is a Claude Code behaviour a past fix depended on, played by the fake C
 | Headless `-p` posts its system prompt to `ANTHROPIC_BASE_URL`, honouring the cwd's settings env; remote flags vary the prompt per config dir unless nonessential traffic is off | `claude_api.go` | `TestClaudeHeadlessAsksItsBaseURL`, `TestClaudeRemoteFlagsBucketPerConfigDir` | install/…/doctor (harness-prompt rows, both models one live hash) |
 | A statusline run is aborted by the next tick and bounded at 5 s | `statusline.go` | `TestStatusRunBound` | plain-claude reload (red unwatchable: the inline render lands inside one tick in the fence) |
 | Versioned builds under `~/.local/share/claude/versions/{build}` | `argv_engine.go` | `TestArgvEngine` | herdr-native reload-cli (recorded build pruned) |
+| The hooks, MCP servers, in-process module and messaging socket of a plugin the scenario names under `plugins` ({id: directory}); any other enabled plugin is a name alone | `claude_live.go`, `claude_module.go` | `TestClaudeRunsItsPluginsAndTakesPromptsFromItsSocket`, `TestTheModuleTypesAnOrdersCommandAndAnswersIt` | herdr-mesh (every call) |
 | In-app `/resume {id}` switches the pane's session | `claude_resume.go` | `TestClaudeInAppResumeSwitchesThePane` | herdr/…/reload-new/resume-in-app |
 | A background job: the conversation continues under a new session in a detached `claude bg-spare` daemon; the old transcript ends on `continued-in` | `claude_background_job.go` | `TestClaudeBackgroundJobContinuesUnderANewSession`, `TestServeBackgroundJobHoldsItsRecordWhileTheHostLives` | …/resume-in-app/background-job/{one-chat, schedule-follows, open-finds-seat} |
 
@@ -92,7 +93,7 @@ Each row is a Claude Code behaviour a past fix depended on, played by the fake C
 - Actual Claude composer behavior at the literal and bracketed-paste boundary; auto-file fixtures cover pfm's side.
 - Dim-SGR placeholder versus a draft in actual Claude.
 - Selector and permission modals in actual Claude.
-- `pfm reap` busy probe against actual `claude agents --json` output.
+- `pfm reap` busy probe against a real crosschat's `ls` states.
 - Actual `continued-in` transcript record and daemon-job session file shape: the fake Claude plays the shape pfm reads (`claude_background_job.go`); the real shape is not re-checked.
 - **UNPLAYED** — Claude Code's Ctrl+S composer-stash semantics that pfm's stash guard assumes: one slot, so a later stash overwrites the earlier draft; Ctrl+S on an empty composer pops the draft; any confirmed submit restores it. Fake-tmux unit tests cover pfm's side, and the fake composer (`internal/mockengine/tty.go`) plays the parked-draft restore; Claude Code's side is unproven.
 - **UNPLAYED** — the `--settings` value reaching the Claude process and hook children: no journey step plays it yet.

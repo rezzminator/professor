@@ -93,9 +93,7 @@ func TestManagedCleanupChecks(t *testing.T) {
 				if body == "" {
 					continue
 				}
-				if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(file, []byte(body), 0o600))
 			}
 			var output bytes.Buffer
 			gotWarnings, gotFailures := printManagedCleanupChecks(&output, runtime)
@@ -117,9 +115,7 @@ func TestManagedCleanupChecks(t *testing.T) {
 func TestManagedCleanupUnreadableFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "pfm.json")
-	if err := os.Mkdir(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(path, 0o700))
 	runtime := config.Runtime{
 		Paths:  paths.Values{ManagedSettingsDir: dir},
 		Config: config.Config{Claude: config.Claude{RequireManagedCleanup: true}},

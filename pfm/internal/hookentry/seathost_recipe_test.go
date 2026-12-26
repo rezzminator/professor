@@ -70,14 +70,12 @@ func TestSeatStartRunRendersARetriedResumeAgain(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		state   string
-		reload  bool
 		args    []string
 		broken  bool
 		renders bool
 	}{
 		{name: "failed resume", state: "failed", args: resume, renders: true},
 		{name: "failed birth with its prompt", state: "failed", args: birth},
-		{name: "reload just rendered", state: "failed", reload: true, args: resume},
 		{name: "restore just rendered", state: "lost", args: resume},
 		{name: "broken config", state: "failed", args: resume, broken: true},
 	} {
@@ -132,7 +130,7 @@ func TestSeatStartRunRendersARetriedResumeAgain(t *testing.T) {
 			}()
 			seat := fleetdb.Seat{
 				SeatID: "retry-seat", SessionID: session, Name: "desk", Engine: string(pfmengine.Claude),
-				Backend: "herdr", State: tc.state, ReloadPending: tc.reload,
+				Backend: "herdr", State: tc.state,
 			}
 			saved := fleetdb.SeatRun{
 				Binary: stale, CWD: values.Home, Args: tc.args, Env: []string{"CLAUDE_CONFIG_DIR=" + account},

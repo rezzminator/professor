@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/naming"
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 // transcriptColumns is alias-qualified because every transcript query joins
@@ -279,26 +280,22 @@ func queryRows[T any](
 	query string,
 	rowName string,
 	scan func(rowScanner) (T, error),
-) (items []T, returnErr error) {
+) ([]T, error) {
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("query %ss: %w", rowName, err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close %s rows: %w", rowName, err))
-		}
-	}()
-
-	for rows.Next() {
+	var items []T
+	err = sqlitedb.Each(rows, "iterate "+rowName+"s", "close "+rowName+" rows", func(rows *sql.Rows) error {
 		item, err := scan(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan %s: %w", rowName, err)
+			return fmt.Errorf("scan %s: %w", rowName, err)
 		}
 		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate %ss: %w", rowName, err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return items, nil
 }
@@ -411,7 +408,7 @@ func (s *Store) CxNames(ctx context.Context) (map[string]string, error) {
 // CxNameRecords returns the full Codex name mirror, keyed by rollout ID,
 // including the provenance reconcileCodexNames needs to arbitrate a store
 // name against a session_index rename.
-func (s *Store) CxNameRecords(ctx context.Context) (records map[string]CxName, returnErr error) {
+func (s *Store) CxNameRecords(ctx context.Context) (map[string]CxName, error) {
 	rows, err := s.logged().QueryContext(
 		ctx,
 		"SELECT id, thread_name, source, renamed_at FROM cx_names ORDER BY id",
@@ -419,27 +416,17 @@ func (s *Store) CxNameRecords(ctx context.Context) (records map[string]CxName, r
 	if err != nil {
 		return nil, fmt.Errorf("query cx name records: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close cx name rows: %w", err))
-		}
-	}()
-
-	records = make(map[string]CxName)
-	for rows.Next() {
+	records := make(map[string]CxName)
+	err = sqlitedb.Each(rows, "iterate cx name records", "close cx name rows", func(rows *sql.Rows) error {
 		var record CxName
-		if err := rows.Scan(
-			&record.ID,
-			&record.ThreadName,
-			&record.Source,
-			&record.RenamedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scan cx name record: %w", err)
+		if err := rows.Scan(&record.ID, &record.ThreadName, &record.Source, &record.RenamedAt); err != nil {
+			return fmt.Errorf("scan cx name record: %w", err)
 		}
 		records[record.ID] = record
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate cx name records: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return records, nil
 }
@@ -484,7 +471,7 @@ func (s *Store) Meta(ctx context.Context, key string) (string, bool, error) {
 // A caller that wants to audit a whole key FAMILY — the per-pane Codex
 // bindings, say — cannot do it one Meta() at a time, because the thing worth
 // auditing is what two keys say about each other.
-func (s *Store) MetaPrefix(ctx context.Context, prefix string) (values map[string]string, returnErr error) {
+func (s *Store) MetaPrefix(ctx context.Context, prefix string) (map[string]string, error) {
 	if prefix == "" {
 		return nil, errors.New("meta prefix scan needs a prefix")
 	}
@@ -495,21 +482,18 @@ func (s *Store) MetaPrefix(ctx context.Context, prefix string) (values map[strin
 	if err != nil {
 		return nil, fmt.Errorf("query meta prefix %q: %w", prefix, err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close meta prefix rows %q: %w", prefix, err))
-		}
-	}()
-	values = make(map[string]string)
-	for rows.Next() {
-		var key, value string
-		if err := rows.Scan(&key, &value); err != nil {
-			return nil, fmt.Errorf("scan meta prefix %q: %w", prefix, err)
-		}
-		values[key] = value
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read meta prefix %q: %w", prefix, err)
+	values := make(map[string]string)
+	err = sqlitedb.Each(rows, fmt.Sprintf("read meta prefix %q", prefix),
+		fmt.Sprintf("close meta prefix rows %q", prefix), func(rows *sql.Rows) error {
+			var key, value string
+			if err := rows.Scan(&key, &value); err != nil {
+				return fmt.Errorf("scan meta prefix %q: %w", prefix, err)
+			}
+			values[key] = value
+			return nil
+		})
+	if err != nil {
+		return nil, err
 	}
 	return values, nil
 }

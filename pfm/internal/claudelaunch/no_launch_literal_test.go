@@ -84,6 +84,9 @@ var launchLiteralReaders = map[string]launchLiteralAllowance{
 		"mock reads the env the real CLI reads",
 		[]string{"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"},
 	},
+	"internal/mockengine/claude_live.go": {
+		"mock sets the env the real CLI sets", []string{"CLAUDE_CODE_MESSAGING_SOCKET"},
+	},
 	"internal/resolve/whoami.go": {"reads caller session identity", []string{"CLAUDE_CODE_SESSION_ID"}},
 	"internal/statusline/render.go": {"reads engine telemetry", []string{
 		"ANTHROPIC_MODEL",

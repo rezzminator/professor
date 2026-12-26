@@ -8,12 +8,7 @@ import (
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 )
-
-func runChatSave(args []string, stdout, stderr io.Writer, env paths.Env, runtimes ...commandRuntime) (exitCode int) {
-	return runChatSaveContext(context.Background(), args, stdout, stderr, env, runtimes...)
-}
 
 // writeRepositorySnapshot's git calls: a start failure wins over a nonzero
 // exit, exactly as the bare subprocess error it replaces reported only one

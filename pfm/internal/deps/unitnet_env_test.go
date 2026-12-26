@@ -32,6 +32,7 @@ func TestUnitNetEnvironmentIsTheGoldenList(t *testing.T) {
 		"CLAUDE_CODE_SESSION_ID",
 		"CLAUDE_CONFIG_DIR",
 		"CODEX_THREAD_ID",
+		"CROSSCHAT_BIN",
 		"ENGINE_SYNC_BIN",
 		"GIT_CONFIG_COUNT",
 		"GIT_CONFIG_GLOBAL",

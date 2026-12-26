@@ -52,20 +52,14 @@ func subagentSession(t *testing.T, agents map[string][]string, roles map[string]
 	t.Helper()
 	session := filepath.Join(t.TempDir(), "session.jsonl")
 	dir := filepath.Join(strings.TrimSuffix(session, ".jsonl"), "subagents")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(dir, 0o700))
 	for id, lines := range agents {
 		body := strings.Join(lines, "\n")
-		if err := os.WriteFile(filepath.Join(dir, "agent-"+id+".jsonl"), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(dir, "agent-"+id+".jsonl"), body)
 	}
 	for id, role := range roles {
 		meta := `{"agentType":` + jsonText(role) + `,"spawnDepth":1}`
-		if err := os.WriteFile(filepath.Join(dir, "agent-"+id+".meta.json"), []byte(meta), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(dir, "agent-"+id+".meta.json"), meta)
 	}
 	return session
 }
@@ -83,13 +77,9 @@ func testPrices(t *testing.T) *pricing.Prices {
 		{"key":"claude-sonnet-5-5","engine":"claude","in":2,"out":10,"hit":0.2,"w5m":2.5,"w1h":4},
 		{"key":"gpt-6-sol","engine":"codex","in":2,"out":10,"cached":0.2,
 		"long":{"above":272000,"in":4,"out":15,"cached":0.4}}]}`), "status line test prices")
-	if err != nil {
-		t.Fatalf("test price table: %v", err)
-	}
+	must(t, err)
 	prices, err := pricing.ServeTable(table, pricing.Origin{From: pricing.FromEmbedded}, "")
-	if err != nil {
-		t.Fatalf("serve test price table: %v", err)
-	}
+	must(t, err)
 	return &prices
 }
 
@@ -389,12 +379,7 @@ func TestAgentFactsUnreadableTranscriptIsNotZero(t *testing.T) {
 func TestLoadServedPricesNamesAnUnusableRefreshedPricesFile(t *testing.T) {
 	home := t.TempDir()
 	file := paths.PricesStatePath(home)
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte(`{"version":1}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, file, `{"version":1}`)
 	var stderr bytes.Buffer
 	if prices := LoadServedPrices(home, "", &stderr, "pfm statusline"); prices == nil {
 		t.Fatalf("LoadServedPrices = nil, want the embedded table; stderr %q", stderr.String())
@@ -543,9 +528,7 @@ func TestLoadServedPricesPricesByThePublishedTableBesideABadOverride(t *testing.
 	home := t.TempDir()
 	configPath := filepath.Join(home, "pfm.config.json")
 	override := pfmconfig.PricesPath(configPath)
-	if err := os.WriteFile(override, []byte(`{`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, override, `{`)
 	var stderr bytes.Buffer
 	prices := LoadServedPrices(home, configPath, &stderr, "pfm statusline")
 	if prices == nil || len(prices.Rows) == 0 {

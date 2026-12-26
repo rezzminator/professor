@@ -216,10 +216,5 @@ func (installer *engine) wireStatuslineLaunchAgent(ctx context.Context) error {
 
 func (installer *engine) unwireStatuslineLaunchAgent(ctx context.Context) error {
 	path := installer.statuslineLaunchAgentPath()
-	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	return installer.retireLaunchAgent(ctx, path, statuslineLaunchdLabel, "remove "+path)
+	return installer.retirePresentLaunchAgent(ctx, path, statuslineLaunchdLabel, "remove "+path)
 }

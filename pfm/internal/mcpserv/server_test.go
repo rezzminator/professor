@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"sync"
 	"testing"
@@ -15,9 +16,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -91,60 +91,27 @@ func callTool[T any](t testing.TB, session *mcp.ClientSession, name string, argu
 
 func captureInt(value int) *int { return &value }
 
-type resolveGateCaller struct {
-	target pfmcall.Target
-	code   int    // the call engine's resolve code, 0 for one target
-	detail string // its candidate detail
-}
-
-func (fake resolveGateCaller) Resolve(context.Context, string) (pfmcall.Target, int, string, error) {
-	return fake.target, fake.code, fake.detail, nil
-}
-
-func (fake resolveGateCaller) ResolveEngine(_ context.Context, _, engine string) (pfmcall.Target, int, string, error) {
-	if engine != string(pfmengine.Codex) {
-		return pfmcall.Target{}, pfmcall.CodeUnknown, "", nil
-	}
-	return fake.target, 0, "", nil
-}
-
-func (resolveGateCaller) Capture(context.Context, string, int) (pfmcall.Target, string, int, string, error) {
-	return pfmcall.Target{}, "", 0, "", nil
-}
-
-func (resolveGateCaller) Call(context.Context, pfmcall.Request) (pfmcall.Result, error) {
-	return pfmcall.Result{}, nil
-}
-
-func TestChatResolveEveryKindUsesTheCallResolutionGate(t *testing.T) {
-	t.Setenv("PFM_TMUX_DIR", t.TempDir())
-	t.Setenv("PFM_SID_DIR", t.TempDir())
-	raw, err := resolve.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := pfmcall.Target{SocketPath: "/tmp/tmux-1000/cx-1-2-3", Pane: "%7", Engine: "cx"}
-	service := newService("test", &backend{
-		resolver:   *raw,
-		callEngine: resolveGateCaller{target: want},
-	})
-	protocol := connectInMemory(t, service.Server())
+func TestChatResolveEveryKindAsksTheResolveVerb(t *testing.T) {
+	t.Parallel()
+	want := pfmcall.Target{SocketPath: "/sock/cx-1-2-3", Pane: "%7"}
+	verbs := &fakeChatVerbs{seat: chatrouter.Seat{Target: want}}
+	protocol := connectInMemory(t, newService("test", &backend{chat: verbs}).Server())
 	for _, kind := range []string{"label", "session", "cxwin"} {
 		resolved := callTool[ResolveOutput](t, protocol.clientSession, "resolve", ResolveInput{
 			Kind: kind, Name: "same name",
 		})
-		if resolved.Status != "ok" || resolved.Code != 0 ||
-			resolved.SocketPath != want.SocketPath || resolved.Pane != want.Pane {
-			t.Fatalf("resolve kind %s=%+v, want call gate target %+v", kind, resolved, want)
+		if resolved != (ResolveOutput{Status: "ok", SocketPath: want.SocketPath, Pane: want.Pane}) {
+			t.Fatalf("resolve kind %s=%+v, want the verb's seat %+v", kind, resolved, want)
 		}
 	}
-	// Several chats answering the name are chat.ResolveRefusal's ambiguous refusal, the CLI's exit and wording.
-	ambiguous := newService("test", &backend{
-		resolver:   *raw,
-		callEngine: resolveGateCaller{code: pfmcall.CodeAmbiguous, detail: "twin-a twin-b"},
-	})
-	resolved := callTool[ResolveOutput](t, connectInMemory(t, ambiguous.Server()).clientSession, "resolve",
-		ResolveInput{Kind: "label", Name: "twin"})
+	// cxwin alone narrows the name to Codex.
+	if asked := []string{"same name/", "same name/", "same name/cx"}; !reflect.DeepEqual(verbs.seatsAsked, asked) {
+		t.Fatalf("Resolve asked %q, want %q", verbs.seatsAsked, asked)
+	}
+	// Several chats answering the name are the verb's ambiguous refusal, the CLI's exit and wording.
+	verbs = &fakeChatVerbs{seatErr: pfmcall.AmbiguousChat("twin-a twin-b")}
+	protocol = connectInMemory(t, newService("test", &backend{chat: verbs}).Server())
+	resolved := callTool[ResolveOutput](t, protocol.clientSession, "resolve", ResolveInput{Kind: "label", Name: "twin"})
 	wantOut := ResolveOutput{Status: "ambiguous", Code: 2, Message: "twin-a twin-b", Candidates: "twin-a twin-b"}
 	if resolved != wantOut {
 		t.Fatalf("resolve of an ambiguous name = %+v, want %+v", resolved, wantOut)
@@ -321,9 +288,6 @@ func (jail *stdioJail) environment() []string {
 		pfmcall.SenderSessionEnv+"=cc-1700000000-1-1",
 		pfmcall.SenderLabelEnv+"=mcp-jail-fixture",
 		pfmcall.SenderIDEnv+"=00000000-0000-4000-8000-000000000000",
-		"CHAT_CALL_POLL=0.01",
-		"CHAT_CALL_ENTER_SETTLE=0.02",
-		"CHAT_CALL_PROOF_SETTLE=0.02",
 	)
 }
 

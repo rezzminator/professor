@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -714,15 +715,24 @@ func recordRateLimits(
 		// Synced: the reading's ts is history the next run cannot make again.
 		_ = atomicfile.Write(path, body, 0o600)
 	}
-	entries, _ := os.ReadDir(runtime.RateLimitDir)
+	sweepRateLimits(runtime.RateLimitDir, now)
+}
+
+// sweepRateLimits removes, at most once per cachedline.PruneEvery, every seat's
+// snapshot not written for an hour; every reader skips one that old by its ts.
+// A failed sweep is silent: the next due one retries.
+func sweepRateLimits(dir string, now time.Time) {
+	if !claimPrune(dir, now, io.Discard) {
+		return
+	}
+	entries, _ := os.ReadDir(dir)
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), fmt.Sprintf("acct-%d.", account)) ||
-			!strings.HasSuffix(entry.Name(), ".json") {
+		if !strings.HasPrefix(entry.Name(), "acct-") || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
 		info, infoErr := entry.Info()
 		if infoErr == nil && now.Sub(info.ModTime()) > time.Hour {
-			_ = os.Remove(filepath.Join(runtime.RateLimitDir, entry.Name()))
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
 		}
 	}
 }

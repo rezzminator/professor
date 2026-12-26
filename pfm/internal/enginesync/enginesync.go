@@ -8,7 +8,6 @@ package enginesync
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -131,32 +130,16 @@ func (runner Runner) Resolve() (string, error) {
 	}
 	env := runner.env()
 	if bin := env.Get(EnvBin); bin != "" {
-		if err := executableFile(bin); err != nil {
+		if err := paths.ExecutableFile(bin); err != nil {
 			return "", &UnavailableError{Path: bin, Cause: fmt.Errorf("%s=%s: %w", EnvBin, bin, err)}
 		}
 		return bin, nil
 	}
 	stable := StablePath(env, home)
-	if err := executableFile(stable); err != nil {
+	if err := paths.ExecutableFile(stable); err != nil {
 		return "", &UnavailableError{Path: stable, Cause: err}
 	}
 	return stable, nil
-}
-
-// executableFile reports why path is not an executable regular file; a link
-// is followed, so the stable link to a cached version qualifies.
-func executableFile(path string) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("not a regular file (%s)", info.Mode().Type())
-	}
-	if info.Mode().Perm()&0o111 == 0 {
-		return errors.New("not executable")
-	}
-	return nil
 }
 
 // run execs the resolved binary with args. A nonzero exit is the binary

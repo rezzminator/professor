@@ -21,20 +21,7 @@ import (
 // held lock and the files of a running worker stay, however old.
 // A failure is told on warn and leaves the file for the next prune.
 func pruneStaleFiles(dir string, now time.Time, maxAge time.Duration, maxBytes int64, warn io.Writer) {
-	due, err := cachedline.PruneDue(dir, now)
-	if err != nil {
-		fmt.Fprintf(warn, "statusline: %v\n", err)
-	}
-	if err != nil || !due {
-		return
-	}
-	stamp := filepath.Join(dir, cachedline.PruneStamp)
-	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
-		fmt.Fprintf(warn, "statusline: write prune stamp %s: %v\n", stamp, err)
-		return
-	}
-	if err := os.Chtimes(stamp, now, now); err != nil {
-		fmt.Fprintf(warn, "statusline: stamp prune %s: %v\n", stamp, err)
+	if !claimPrune(dir, now, warn) {
 		return
 	}
 	entries, err := os.ReadDir(dir)
@@ -90,6 +77,27 @@ func pruneStaleFiles(dir string, now time.Time, maxAge time.Duration, maxBytes i
 			total -= kept[index].size
 		}
 	}
+}
+
+// claimPrune reports whether dir's prune is due, stamping it done at now.
+func claimPrune(dir string, now time.Time, warn io.Writer) bool {
+	due, err := cachedline.PruneDue(dir, now)
+	if err != nil {
+		fmt.Fprintf(warn, "statusline: %v\n", err)
+	}
+	if err != nil || !due {
+		return false
+	}
+	stamp := filepath.Join(dir, cachedline.PruneStamp)
+	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+		fmt.Fprintf(warn, "statusline: write prune stamp %s: %v\n", stamp, err)
+		return false
+	}
+	if err := os.Chtimes(stamp, now, now); err != nil {
+		fmt.Fprintf(warn, "statusline: stamp prune %s: %v\n", stamp, err)
+		return false
+	}
+	return true
 }
 
 // workerRuns reports whether a process holds the lock path is, or is filed

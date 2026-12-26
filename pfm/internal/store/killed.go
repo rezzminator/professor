@@ -301,20 +301,17 @@ func (s *Store) transcriptPromptCounts(
 		if err != nil {
 			return nil, fmt.Errorf("query clear-kill prompt counts: %w", err)
 		}
-		for rows.Next() {
-			var id string
-			var count int64
-			if err := rows.Scan(&id, &count); err != nil {
-				_ = rows.Close()
-				return nil, fmt.Errorf("scan clear-kill prompt count: %w", err)
-			}
-			counts[id] = count
-		}
-		if err := rows.Close(); err != nil {
-			return nil, fmt.Errorf("close clear-kill prompt counts: %w", err)
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("iterate clear-kill prompt counts: %w", err)
+		if err := sqlitedb.Each(rows, "iterate clear-kill prompt counts", "close clear-kill prompt counts",
+			func(rows *sql.Rows) error {
+				var id string
+				var count int64
+				if err := rows.Scan(&id, &count); err != nil {
+					return fmt.Errorf("scan clear-kill prompt count: %w", err)
+				}
+				counts[id] = count
+				return nil
+			}); err != nil {
+			return nil, err
 		}
 	}
 	unresolved := make(map[string]struct{}, len(ids))

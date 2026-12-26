@@ -174,7 +174,7 @@ owner=(-u 1000:1000 -e "HOME=$OWNER_HOME" -e USER=tester -e LOGNAME=tester -e SH
 
 # 2. Go modules, with the network, into the fence's module cache, whose files are root's.
 docker run --rm --name "$NAME-fetch" "${mounts[@]}" -v "$modules" "${owner[@]}" -u 0:0 "$IMAGE" bash -c \
-  'go -C "$1/pfm" mod download && go -C "$1/plugins/engine-sync" mod download' _ "$ROOT" ||
+  'go -C "$1/pfm" mod download && go -C "$1/plugins/engine-sync" mod download && go -C "$1/plugins/crosschat" mod download' _ "$ROOT" ||
   fail "modules: go mod download failed (above)"
 stage modules
 

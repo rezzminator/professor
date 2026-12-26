@@ -28,20 +28,12 @@ type pluginLogsFixture struct {
 
 func writePluginLogsFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, content)
 }
 
 func pluginLogSettings(t *testing.T, path, value string) {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{"env": map[string]string{claudelaunch.PluginLogDirEnv: value}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := mustValue(json.Marshal(map[string]any{"env": map[string]string{claudelaunch.PluginLogDirEnv: value}}))(t)
 	writePluginLogsFile(t, path, string(raw))
 }
 
@@ -52,10 +44,7 @@ func pluginLogsMarketplace(t *testing.T, fixture pluginLogsFixture, names ...str
 	for _, name := range names {
 		plugins = append(plugins, map[string]string{"name": name, "source": "./plugins/" + name + "/plugins/" + name})
 	}
-	raw, err := json.Marshal(map[string]any{"name": "professor", "plugins": plugins})
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := mustValue(json.Marshal(map[string]any{"name": "professor", "plugins": plugins}))(t)
 	writePluginLogsFile(t, filepath.Join(fixture.clone, ".claude-plugin", "marketplace.json"), string(raw))
 }
 
@@ -74,18 +63,12 @@ func newPluginLogsFixture(t *testing.T) pluginLogsFixture {
 		`{"name":"professor","plugins":[{"name":"alpha-plug","source":"./plugins/alpha-plug/plugins/alpha-plug"}]}`)
 	pluginLogSettings(t, filepath.Join(fixture.store, "settings.json"), fixture.folder)
 	pluginLogSettings(t, filepath.Join(fixture.own, "settings.json"), fixture.folder)
-	if err := os.MkdirAll(fixture.linked, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(
+	mkdir(t, fixture.linked)
+	must(t, os.Symlink(
 		filepath.Join(fixture.store, "settings.json"),
 		filepath.Join(fixture.linked, "settings.json"),
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(fixture.folder, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	))
+	mkdir(t, fixture.folder)
 	return fixture
 }
 
@@ -139,9 +122,7 @@ func TestPluginLogsDoctor(t *testing.T) {
 			name: "missing because a config dir has no settings.json",
 			mutate: func(t *testing.T, fixture pluginLogsFixture) {
 				t.Helper()
-				if err := os.Remove(filepath.Join(fixture.own, "settings.json")); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(filepath.Join(fixture.own, "settings.json")))
 			},
 			want: func(fixture pluginLogsFixture) string {
 				return "doctor: plugin_logs PLUGIN_LOG_DIR is missing for config dir " + fixture.own + ": no " +
@@ -155,9 +136,7 @@ func TestPluginLogsDoctor(t *testing.T) {
 			mutate: func(t *testing.T, fixture pluginLogsFixture) {
 				t.Helper()
 				other := filepath.Join(fixture.home, "other-logs")
-				if err := os.MkdirAll(other, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, other)
 				pluginLogSettings(t, filepath.Join(fixture.own, "settings.json"), other)
 			},
 			want: func(fixture pluginLogsFixture) string {
@@ -222,9 +201,7 @@ func TestPluginLogsDoctor(t *testing.T) {
 			name: "no log folder",
 			mutate: func(t *testing.T, fixture pluginLogsFixture) {
 				t.Helper()
-				if err := os.Remove(fixture.folder); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(fixture.folder))
 			},
 			want: func(fixture pluginLogsFixture) string {
 				return "doctor: plugin_logs no log folder at " + fixture.folder + " — create it: mkdir -p " +
@@ -236,9 +213,7 @@ func TestPluginLogsDoctor(t *testing.T) {
 			name: "the log folder is a file",
 			mutate: func(t *testing.T, fixture pluginLogsFixture) {
 				t.Helper()
-				if err := os.Remove(fixture.folder); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(fixture.folder))
 				writePluginLogsFile(t, fixture.folder, "x")
 			},
 			want: func(fixture pluginLogsFixture) string {
@@ -303,12 +278,8 @@ func TestPluginLogsDoctor(t *testing.T) {
 			mutate: func(t *testing.T, fixture pluginLogsFixture) {
 				t.Helper()
 				logs := filepath.Join(fixture.home, ".local", "state", "alpha-plug", "logs")
-				if err := os.MkdirAll(logs, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(os.DevNull, filepath.Join(logs, "errors.jsonl")); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, logs)
+				must(t, os.Symlink(os.DevNull, filepath.Join(logs, "errors.jsonl")))
 			},
 			want: func(fixture pluginLogsFixture) string {
 				logs := filepath.Join(fixture.home, ".local", "state", "alpha-plug", "logs")
@@ -390,9 +361,7 @@ func TestPluginLogFolderGap(t *testing.T) {
 		t.Fatalf("usable folder gap=%q failure=%v, want none", gap, failure)
 	}
 	link := filepath.Join(folder, "link")
-	if err := os.Symlink(filepath.Join(folder, "gone"), link); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(filepath.Join(folder, "gone"), link))
 	if gap, failure := pluginLogFolderGap(link, refuse); gap != "the log folder "+link+
 		" is a link to a missing target — point it at a directory" || !failure {
 		t.Fatalf("dangling link gap=%q failure=%v, want a dangling-link failure", gap, failure)
@@ -480,16 +449,12 @@ func ambientHerdrIndicatorTable(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	process := filepath.Join(root, "4242")
-	if err := os.MkdirAll(process, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, process)
 	for name, content := range map[string]string{
 		"cmdline": "pfm\x00internal\x00herdr-indicators\x00",
 		"stat":    "4242 (pfm) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 100\n",
 	} {
-		if err := os.WriteFile(filepath.Join(process, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(process, name), []byte(content), 0o600))
 	}
 	return root
 }

@@ -51,7 +51,9 @@ func openElsewhere(c *harness.Ctx, s State) State {
 func killCLI(c *harness.Ctx, s State) State {
 	cli := c.Terminal(s.Term + "-cli")
 	out, errs, code := typedRun(c, cli, "kill", "pfm chat kill "+s.Name)
-	if want := "killed " + s.Chat.Session + "\tclosing pane " + s.Pane + " on socket " + s.Chat.Seat + "\n"; code != 0 ||
+	if want := "killed " + s.Chat.Session + "\tclosing pane " + s.Pane + " on socket " + herdrSocket(
+		s,
+	) + "\n"; code != 0 ||
 		out != want ||
 		errs != "" {
 		c.Failf("pfm chat kill %s: exit %d, stdout %q, stderr %q; want exit 0, stdout %q, no stderr",

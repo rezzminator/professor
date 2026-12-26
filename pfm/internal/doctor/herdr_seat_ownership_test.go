@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,19 +24,11 @@ func TestDoctorReportsUnprovedNativeOwnership(t *testing.T) {
 				"21/stat": "21 (pfm) S 20 " + strings.Repeat("0 ", 17) + "9 0\n", "21/cmdline": "/fixture/pfm\x00internal\x00seat-host\x00stale-seat\x00",
 			} {
 				path := filepath.Join(runtime.Paths.ProcRoot, name)
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, body)
 			}
 			socket := filepath.Join(testjail.ShortRoot(t), "ownership.sock")
 			if mode != "unreachable" {
-				listener, err := net.Listen("unix", socket)
-				if err != nil {
-					t.Fatal(err)
-				}
+				listener := mustValue(net.Listen("unix", socket))(t)
 				done := make(chan struct{})
 				t.Cleanup(func() { _ = listener.Close(); <-done })
 				go func() {
@@ -107,12 +98,8 @@ func TestDoctorReportsUnprovedNativeOwnership(t *testing.T) {
 				seat.HerdrTerminalID = "historical-terminal"
 			}
 			db := fleetdb.OpenSharedState(ctx, runtime.Paths)
-			if err := db.PutSeat(ctx, seat); err != nil {
-				t.Fatal(err)
-			}
-			if err := db.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, db.PutSeat(ctx, seat))
+			must(t, db.Close())
 			var out bytes.Buffer
 			warnings := printHerdrSeatOwnership(ctx, &out, runtime.Paths)
 			switch mode {

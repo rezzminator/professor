@@ -298,8 +298,12 @@ class Send(PfmCase):
         for out, live, shown in (
             ("delivered to a\n--- proof\n", True, ""),
             (report + "\n", False, "pfm.call: a is dead: it reads the message only when somebody reopens it\n"),
+            (
+                "queued to a: the receiver is not running; it gets the message when it is resumed\n", False,
+                "pfm.call: a is dead: it reads the message only when somebody reopens it\n",
+            ),
         ):
-            with self.subTest(live=live), contextlib.redirect_stderr(io.StringIO()) as stderr:
+            with self.subTest(out=out), contextlib.redirect_stderr(io.StringIO()) as stderr:
                 self.answers(call_a={"out": out})
                 self.assertEqual(pfm.call("a", "go"), pfm.Receipt(out.strip(), live))
                 self.assertEqual(stderr.getvalue(), shown)

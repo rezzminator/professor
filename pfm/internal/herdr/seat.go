@@ -19,7 +19,7 @@ import (
 const SupportedProtocol = 22
 
 // ErrSeatUnbound is a native seat whose pane runs no seat-host of it yet: a
-// birth, or a pane a restarted server restored, inside its birth window. Its
+// start, or a pane a restarted server restored, inside its start window. Its
 // reporters skip the pane without naming it as an error.
 var ErrSeatUnbound = errors.New("supervisor ownership unproved")
 
@@ -37,6 +37,9 @@ func (err *InputNotSentError) Error() string { return err.Cause.Error() }
 func (err *InputNotSentError) Unwrap() error { return err.Cause }
 
 const maxSeatRequest = 1 << 20
+
+// createLimit is what a loaded Herdr gets to answer the request that makes a workspace.
+const createLimit = 2 * time.Minute
 
 // RequestTooLargeError proves that the encoded request was refused before dialing.
 type RequestTooLargeError struct {
@@ -67,6 +70,9 @@ func SeatRequest(ctx context.Context, socket, method string, params any) (json.R
 		return nil, &RequestTooLargeError{Method: method, Bytes: len(line)}
 	}
 	limit := ioTimeout
+	if method == "workspace.create" {
+		limit = createLimit
+	}
 	if method == "pane.read" {
 		var read struct {
 			Params struct {
@@ -139,7 +145,7 @@ func (e *NotificationNotShownError) Error() string {
 // RemoveReloadRecord removes a retired native seat's reload schedule record
 // from sidDir; a record already gone is fine. Its reload log stays: a reload
 // that failed ends the chat, and the log is the only record of why. An id that
-// reload.LockWorkerSchedule refuses to name a file with never had any. Every
+// could name no file never had any. Every
 // door that retires a Herdr seat calls it before the seat row goes, so a
 // failure leaves the seat retryable.
 func RemoveReloadRecord(sidDir, seatID string) error {
@@ -152,48 +158,6 @@ func RemoveReloadRecord(sidDir, seatID string) error {
 	path := filepath.Join(sidDir, paths.SIDReloadHerdrPrefix+seatID+".pid")
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove %s: %w", path, err)
-	}
-	return nil
-}
-
-// FocusPane is the one focus of a pane on its Herdr host: agent.focus, or
-// pane.focus when the pane hosts no agent, proved by Herdr's acknowledgement
-// naming that pane focused.
-func FocusPane(ctx context.Context, socket, pane string) error {
-	body, err := SeatRequest(ctx, socket, "agent.focus", map[string]string{"target": pane})
-	if err != nil {
-		var refusal *Refusal
-		if errors.As(err, &refusal) && refusal.Code == "agent_not_found" {
-			body, err = SeatRequest(ctx, socket, "pane.focus", map[string]string{paneIDKey: pane})
-		}
-	}
-	if err != nil {
-		return fmt.Errorf("focus Herdr pane %s: %w", pane, err)
-	}
-	var ack struct {
-		Type string `json:"type"`
-		Pane string `json:"pane_id"`
-		Info *struct {
-			Pane    string `json:"pane_id"`
-			Focused bool   `json:"focused"`
-		} `json:"pane"`
-		Agent *struct {
-			Pane    string `json:"pane_id"`
-			Focused bool   `json:"focused"`
-		} `json:"agent"`
-	}
-	if err := json.Unmarshal(body, &ack); err != nil {
-		return fmt.Errorf("decode Herdr focus: %w", err)
-	}
-	valid := ack.Type == "pane_focused" && ack.Pane == pane
-	if ack.Type == paneInfoType {
-		valid = ack.Info != nil && ack.Info.Pane == pane && ack.Info.Focused
-	}
-	if ack.Type == "agent_info" {
-		valid = ack.Agent != nil && ack.Agent.Pane == pane && ack.Agent.Focused
-	}
-	if !valid {
-		return fmt.Errorf("unexpected Herdr focus acknowledgement: %s", body)
 	}
 	return nil
 }

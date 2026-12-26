@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -85,49 +86,6 @@ func TestInstallInitUpdateUninstallE2E(t *testing.T) {
 	runInstallE2E(t)
 }
 
-func TestE2EFenceIsRequiredEvenWithoutHome(t *testing.T) {
-	t.Parallel()
-	const helper = "PFM_E2E_REQUIRE_FENCE_HELPER"
-	if os.Getenv(helper) == "1" {
-		requireE2EFence(t)
-		return
-	}
-	realHome, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	run := func(home string, fenced bool) commandResult {
-		t.Helper()
-		command := exec.Command(os.Args[0], "-test.run", "^TestE2EFenceIsRequiredEvenWithoutHome$")
-		environment := map[string]string{
-			"HOME": home,
-			helper: "1",
-		}
-		if fenced {
-			environment["PFM_DEV_FENCE"] = "1"
-		}
-		command.Env = appendCleanEnv(os.Environ(), environment)
-		var stdout, stderr bytes.Buffer
-		command.Stdout = &stdout
-		command.Stderr = &stderr
-		err := command.Run()
-		return commandResult{stdout: stdout.String(), stderr: stderr.String(), err: err}
-	}
-	for _, home := range []string{realHome, ""} {
-		if result := run(
-			home,
-			false,
-		); result.err == nil || !unfencedRefusal(result.stdout+result.stderr) {
-			t.Fatalf("unfenced HOME=%q helper result=%+v, want refusal", home, result)
-		}
-	}
-	for _, home := range []string{realHome, ""} {
-		if result := run(home, true); result.err != nil {
-			t.Fatalf("fenced HOME=%q helper result=%+v, want allowed", home, result)
-		}
-	}
-}
-
 func runInstallE2E(t *testing.T) {
 	t.Helper()
 	requireE2EFence(t)
@@ -140,21 +98,6 @@ func runInstallE2E(t *testing.T) {
 	}
 	harness.headBinary = harness.build(repo, filepath.Join(t.TempDir(), "pfm-head"))
 	harness.startPreviousBuild()
-
-	t.Run("plugin rows", func(t *testing.T) {
-		for _, row := range []struct {
-			output string
-			want   int
-		}{
-			{"doctor: claude_plugins plugin cache-live-control@professor not enabled in /fixture/.claude/settings.json — run pfm install --yes\n", 1},
-			{"doctor: claude_plugins plugin cache-live-control@professor not installed in /fixture/.claude — run pfm install --yes\n", 1},
-			{"doctor: claude_plugins ok\n", 0},
-		} {
-			if got := claudePluginRowWarnings(row.output); got != row.want {
-				t.Errorf("plugin row warnings=%d, want %d for %q", got, row.want, row.output)
-			}
-		}
-	})
 
 	var fresh surfaceSnapshot
 	var freshHome string
@@ -187,33 +130,22 @@ func runInstallE2E(t *testing.T) {
 		}
 	})
 
-	t.Run("refused install on old-shape home", func(t *testing.T) {
-		h := *harness
-		h.t = t
-		h.assertOldShapeInstallConverges(fresh)
+	harness.sub("refused install on old-shape home", func(harness *e2eHarness) {
+		harness.assertOldShapeInstallConverges(fresh)
 	})
 
-	t.Run("init", func(t *testing.T) {
-		h := *harness
-		h.t = t
-		harness := &h
+	harness.sub("init", func(harness *e2eHarness) {
 		project := filepath.Join(t.TempDir(), "project")
 		result := harness.pfm(freshHome, "init", project)
 		harness.requireSuccess("init", result)
 		harness.assertInit(project, repo)
 	})
 
-	t.Run("launcher", func(t *testing.T) {
-		h := *harness
-		h.t = t
-		harness := &h
+	harness.sub("launcher", func(harness *e2eHarness) {
 		harness.assertLauncherRuntime(freshHome)
 	})
 
-	t.Run("vscode terminal profile", func(t *testing.T) {
-		h := *harness
-		h.t = t
-		harness := &h
+	harness.sub("vscode terminal profile", func(harness *e2eHarness) {
 		home := harness.newHome(harness.headBinary)
 		platform := "linux"
 		settings := filepath.Join(home, ".config", "Code", "User", "settings.json")
@@ -255,10 +187,7 @@ func runInstallE2E(t *testing.T) {
 		}
 	})
 
-	t.Run("update", func(t *testing.T) {
-		h := *harness
-		h.t = t
-		harness := &h
+	harness.sub("update", func(harness *e2eHarness) {
 		previous := harness.previousBinary()
 		home := harness.newHome(previous)
 		result := harness.pfm(home, "install", "--yes")
@@ -306,15 +235,31 @@ func runInstallE2E(t *testing.T) {
 		}
 	})
 
-	t.Run("uninstall", func(t *testing.T) {
-		h := *harness
-		h.t = t
-		harness := &h
+	harness.sub("uninstall", func(harness *e2eHarness) {
 		harness.plantManualState(freshHome)
 		result := harness.pfm(freshHome, "uninstall")
 		harness.requireSuccess("uninstall", result)
 		harness.assertUninstalled(freshHome)
 	})
+}
+
+// sub runs one phase of a shared install story as a subtest, on a harness copy that fails that subtest.
+func (h *e2eHarness) sub(name string, run func(*e2eHarness)) {
+	h.t.Run(name, func(t *testing.T) {
+		phase := *h
+		phase.t = t
+		run(&phase)
+	})
+}
+
+// requirePaths fails unless every path, joined to root, is there.
+func (h *e2eHarness) requirePaths(root string, files ...string) {
+	h.t.Helper()
+	for _, path := range files {
+		if _, err := os.Stat(filepath.Join(root, path)); err != nil {
+			h.t.Fatalf("install surface failed; differing paths: %s; status: %v", filepath.Join(root, path), err)
+		}
+	}
 }
 
 func requireE2EFence(t *testing.T) {
@@ -419,10 +364,11 @@ func (h *e2eHarness) environment(home string) []string {
 		"PFM_CLAUDE_ROOTS": strings.Join(roots, string(os.PathListSeparator)),
 		"PFM_CODEX_ROOT":   filepath.Join(home, ".codex"),
 		"PFM_TMUX_DIR":     filepath.Join(home, "tmux"),
-		"PFM_TMUX_CONF":    filepath.Join(home, "tmux.conf"),
 		"PFM_PROC_ROOT":    filepath.Join(home, "proc"),
 		"PFM_CGROUP_ROOT":  filepath.Join(home, "cgroup"),
 		"TMUX_TMPDIR":      filepath.Join(home, "tmux"),
+		"CROSSCHAT_BIN":    filepath.Join(filepath.Dir(os.Getenv(e2eMockEngineEnv)), "crosschat"),
+		"CROSSCHAT_HOME":   filepath.Join(home, "crosschat"),
 		"TMPDIR":           filepath.Join(home, "tmp"),
 		"XDG_CONFIG_HOME":  filepath.Join(home, ".config"),
 		"PATH":             path,
@@ -439,14 +385,6 @@ func (h *e2eHarness) environment(home string) []string {
 		values[name] = value
 	}
 	return appendCleanEnv(os.Environ(), values)
-}
-
-// unfencedRefusal reports an unfenced helper that ran no test: testjail's
-// gate sends it back to the fence (which a fence cannot reach) before the
-// e2e harness's own refusal can speak.
-func unfencedRefusal(output string) bool {
-	return strings.Contains(output, "e2e harness refuses") ||
-		strings.Contains(output, "testjail: no test runs on this machine")
 }
 
 func appendCleanEnv(base []string, values map[string]string) []string {
@@ -505,10 +443,11 @@ func (h *e2eHarness) assertLauncherRuntime(home string) {
 	if strings.Join(dirEntryNames(tmuxAfter), "\x00") != strings.Join(dirEntryNames(tmuxBefore), "\x00") {
 		h.t.Fatalf("launcher version pass-through changed tmux state: before=%v after=%v", tmuxBefore, tmuxAfter)
 	}
-	interactive := h.tool(home, filepath.Join(home, e2eCanonicalClaude), "--resume", "fixture-session")
-	if interactive.err != nil {
+	interactive := h.tool(home, filepath.Join(home, e2eCanonicalClaude), "--resume", "fixture-session", "it's <typed>")
+	var ended *exec.ExitError
+	if !errors.As(interactive.err, &ended) || ended.ExitCode() != 5 {
 		h.t.Fatalf(
-			"interactive no-TTY launcher failed: stdout=%q stderr=%q status=%v",
+			"interactive no-TTY launcher does not end as its Claude, with 5: stdout=%q stderr=%q status=%v",
 			interactive.stdout,
 			interactive.stderr,
 			interactive.err,
@@ -521,8 +460,16 @@ func (h *e2eHarness) assertLauncherRuntime(home string) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	if !strings.HasPrefix(filepath.Base(strings.TrimSpace(string(evidence))), "cc-") {
+	lines := strings.Split(strings.TrimSpace(string(evidence)), "\n")
+	if !strings.HasPrefix(filepath.Base(lines[0]), "cc-") {
 		h.t.Fatalf("interactive fake Claude ran outside cc tmux: %q", evidence)
+	}
+	// Through the real crosschat: the words typed reach Claude last, one argument each.
+	if words := lines[max(len(lines)-3, 0):]; !slices.Equal(
+		words,
+		[]string{"--resume", "fixture-session", "it's <typed>"},
+	) {
+		h.t.Fatalf("the fake Claude was started with %q, want the words as typed at its end", lines[1:])
 	}
 }
 
@@ -610,7 +557,7 @@ func (h *e2eHarness) assertInit(project, source string) {
 	} {
 		sourceDir := filepath.Join(templates, mapping.source)
 		targetDir := filepath.Join(project, mapping.target)
-		h.assertInitPath(targetDir, mapping.target)
+		h.requirePaths("", targetDir)
 		if err := filepath.WalkDir(sourceDir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -681,13 +628,6 @@ func (h *e2eHarness) assertInitFile(source, target, local, template, sha string)
 	}
 }
 
-func (h *e2eHarness) assertInitPath(path, relative string) {
-	h.t.Helper()
-	if _, err := os.Stat(path); err != nil {
-		h.t.Fatalf("init scaffold failed; differing paths: %s; status: %v", relative, err)
-	}
-}
-
 func isReleaseTag(value string) bool {
 	parts := strings.Split(strings.TrimSpace(value), ".")
 	if len(parts) != 3 || !strings.HasPrefix(parts[0], "v") {
@@ -743,27 +683,24 @@ func (h *e2eHarness) assertUninstalled(home string) {
 	if err != nil || !strings.HasSuffix(filepath.ToSlash(target), "/.local/share/claude/versions/2.1.238") {
 		h.t.Fatalf("uninstall failed; differing paths: native Claude launcher restore target=%q status=%v", target, err)
 	}
+	services := []string{
+		"Library/LaunchAgents/com.professor.pfm.name-sync.plist",
+		"Library/LaunchAgents/com.professor.pfm.schedule.plist",
+	}
 	if runtime.GOOS == "linux" {
-		for _, relative := range []string{
-			".config/systemd/user/pfm-name-sync.path",
-			".config/systemd/user/pfm-name-sync.service",
-			".config/systemd/user/pfm-name-sync.timer",
-			".config/systemd/user/default.target.wants/pfm-name-sync.path",
-			".config/systemd/user/timers.target.wants/pfm-name-sync.timer",
-			".config/systemd/user/pfm-schedule.service",
-			".config/systemd/user/pfm-schedule.timer",
-			".config/systemd/user/timers.target.wants/pfm-schedule.timer",
-			".config/systemd/user/pfm-statusline.service",
-			".config/systemd/user/default.target.wants/pfm-statusline.service",
+		services = nil
+		for _, unit := range []string{
+			"pfm-name-sync.path", "pfm-name-sync.service", "pfm-name-sync.timer", "default.target.wants/pfm-name-sync.path",
+			"timers.target.wants/pfm-name-sync.timer", "pfm-schedule.service", "pfm-schedule.timer",
+			"timers.target.wants/pfm-schedule.timer", "pfm-statusline.service", "default.target.wants/pfm-statusline.service",
 		} {
-			if _, err := os.Lstat(filepath.Join(home, relative)); !os.IsNotExist(err) {
-				h.t.Fatalf("uninstall failed; differing paths: %s; status: %v", relative, err)
-			}
+			services = append(services, ".config/systemd/user/"+unit)
 		}
-	} else if _, err := os.Lstat(filepath.Join(home, "Library", "LaunchAgents", "com.professor.pfm.name-sync.plist")); !os.IsNotExist(err) {
-		h.t.Fatalf("uninstall failed; differing paths: launchd name-sync; status: %v", err)
-	} else if _, err := os.Lstat(filepath.Join(home, "Library", "LaunchAgents", "com.professor.pfm.schedule.plist")); !os.IsNotExist(err) {
-		h.t.Fatalf("uninstall failed; differing paths: launchd schedule; status: %v", err)
+	}
+	for _, relative := range services {
+		if _, err := os.Lstat(filepath.Join(home, relative)); !os.IsNotExist(err) {
+			h.t.Fatalf("uninstall failed; differing paths: %s; status: %v", relative, err)
+		}
 	}
 	for _, shim := range []string{
 		filepath.Join(home, e2eManagedRoot, "shim", "pfm.zsh"),

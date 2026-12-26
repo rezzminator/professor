@@ -173,12 +173,11 @@ func printServiceUnit(stdout io.Writer, report ServiceManagerReport, unmanaged s
 	}
 	unit := report.Unit
 	if unit.Err != nil {
-		fmt.Fprintf(
+		return printRow(
 			stdout,
 			"doctor: service-manager=%s unit=%s could_not_ask error=%v\n",
 			report.Manager, unit.Unit, unit.Err,
 		)
-		return 1
 	}
 	if unit.Present && unit.Enabled && unit.Active {
 		fmt.Fprintf(
@@ -196,12 +195,11 @@ func printServiceUnit(stdout io.Writer, report ServiceManagerReport, unmanaged s
 	if unit.Present {
 		hint = "start with: " + serviceManagerStartHint(report.Manager, unit.Unit)
 	}
-	fmt.Fprintf(
+	return printRow(
 		stdout,
 		"doctor: service-manager=%s unit=%s present=%t enabled=%t active=%s — %s\n",
 		report.Manager, unit.Unit, unit.Present, unit.Enabled, state, hint,
 	)
-	return 1
 }
 
 // probeUnanswered is the could-not-ask error for a manager probe that ran but

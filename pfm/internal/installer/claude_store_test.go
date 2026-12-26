@@ -27,12 +27,8 @@ func TestWireClaudeStore(t *testing.T) {
 			old := filepath.Join(home, "old", "agents")
 			write := func(path, content string) {
 				t.Helper()
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, filepath.Dir(path))
+				must(t, os.WriteFile(path, []byte(content), 0o600))
 			}
 			if scenario == "existing" {
 				write(filepath.Join(store, "history.jsonl"), "keep history")
@@ -44,14 +40,10 @@ func TestWireClaudeStore(t *testing.T) {
 				write(filepath.Dir(account), "blocked")
 			}
 			if scenario == "elsewhere" || strings.HasPrefix(scenario, "real-") {
-				if err := os.MkdirAll(account, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, account)
 				if scenario == "elsewhere" {
 					write(filepath.Join(old, "kept"), "old data")
-					if err := os.Symlink(old, filepath.Join(account, "agents")); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Symlink(old, filepath.Join(account, "agents")))
 				}
 				if scenario == "real-dir" {
 					write(filepath.Join(account, "projects", "kept"), "real data")
@@ -61,15 +53,9 @@ func TestWireClaudeStore(t *testing.T) {
 				}
 			}
 			if scenario == "account-store" {
-				if err := os.MkdirAll(store, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.MkdirAll(filepath.Dir(account), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(store, account); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, store)
+				makeDirs(t, filepath.Dir(account))
+				must(t, os.Symlink(store, account))
 			}
 			var output bytes.Buffer
 			runner := &engine{
@@ -77,9 +63,7 @@ func TestWireClaudeStore(t *testing.T) {
 				apply:   scenario != "preview",
 			}
 			if scenario == "second" {
-				if err := runner.wireClaudeStore(); err != nil {
-					t.Fatal(err)
-				}
+				must(t, runner.wireClaudeStore())
 				output.Reset()
 			}
 			err := runner.wireClaudeStore()
@@ -89,9 +73,7 @@ func TestWireClaudeStore(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var want strings.Builder
 			for _, entry := range StoreEntries {
 				path := filepath.Join(store, entry.Name)
@@ -148,9 +130,7 @@ func TestWireClaudeStore(t *testing.T) {
 			for _, entry := range StoreEntries {
 				path := filepath.Join(store, entry.Name)
 				info, err := os.Lstat(path)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				mode := os.FileMode(0o600)
 				if entry.Dir {
 					mode = 0o700
@@ -201,30 +181,20 @@ func TestWireClaudeStore(t *testing.T) {
 			store, account := ClaudeStore(home), pfmconfig.DefaultAccountDir(home, 1)
 			var output bytes.Buffer
 			runner := &engine{options: Options{Home: home, ConfigDir: store, Stdout: &output}, apply: true}
-			if err := runner.wireClaudeStore(); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.MkdirAll(account, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, runner.wireClaudeStore())
+			makeDirs(t, account)
 			old := filepath.Join(store, "gone")
 			if scenario == "wrong-entry" {
 				old = filepath.Join(store, "commands")
 			}
 			path := filepath.Join(account, "agents")
-			if err := os.Symlink(old, path); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(old, path))
 			switch scenario {
 			case "live", "live-once":
 				writeFixture(t, filepath.Join(account, "sessions", "4242.json"), "{}")
 				runner.options.ProcRoot = filepath.Join(home, "proc")
-				if err := os.MkdirAll(filepath.Join(runner.options.ProcRoot, "4242"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(old, filepath.Join(account, "commands")); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, filepath.Join(runner.options.ProcRoot, "4242"))
+				must(t, os.Symlink(old, filepath.Join(account, "commands")))
 			case "live-read-error":
 				writeFixture(t, filepath.Join(account, "sessions"), "file")
 			}
@@ -233,9 +203,7 @@ func TestWireClaudeStore(t *testing.T) {
 			if scenario == "live-once" {
 				writer = &storeMutationWriter{match: "  skip    repoint " + path, mutate: func() {
 					sessions := filepath.Join(account, "sessions")
-					if err := os.RemoveAll(sessions); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.RemoveAll(sessions))
 					writeFixture(t, sessions, "file")
 				}}
 				runner.options.Stdout = writer
@@ -251,9 +219,7 @@ func TestWireClaudeStore(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var want strings.Builder
 			for _, entry := range StoreEntries {
 				fmt.Fprintln(&want, "  ok      "+filepath.Join(store, entry.Name))
@@ -306,9 +272,7 @@ func TestWireClaudeStore(t *testing.T) {
 				writeFixture(t, path, "file")
 			case "dir-in-file":
 				path, reason = filepath.Join(store, "settings.json"), "a directory where a file belongs"
-				if err := os.MkdirAll(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, path)
 			}
 			runner := &engine{
 				options: Options{
@@ -336,78 +300,44 @@ func TestInspectClaudeStore(t *testing.T) {
 			home := t.TempDir()
 			store := ClaudeStore(home)
 			account := pfmconfig.DefaultAccountDir(home, 1)
-			if err := os.MkdirAll(account, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			makeDirs(t, account)
 			for _, entry := range StoreEntries {
 				path := filepath.Join(store, entry.Name)
 				if entry.Dir {
-					if err := os.MkdirAll(path, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					makeDirs(t, path)
 				} else {
-					if err := os.WriteFile(path, []byte(entry.Seed), 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(path, []byte(entry.Seed), 0o600))
 				}
-				if err := os.Symlink(path, filepath.Join(account, entry.Name)); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(path, filepath.Join(account, entry.Name)))
 			}
 			link := filepath.Join(account, "agents")
 			switch scenario {
 			case "missing-store":
-				if err := os.Remove(filepath.Join(store, "CLAUDE.md")); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(filepath.Join(store, "CLAUDE.md")))
 			case "missing-account", "account-store", "unreadable-account":
-				if err := os.RemoveAll(account); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.RemoveAll(account))
 			default:
-				if err := os.Remove(link); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(link))
 			}
 			switch scenario {
 			case "elsewhere":
-				if err := os.Symlink(filepath.Join(store, "old", "agents"), link); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(filepath.Join(store, "old", "agents"), link))
 			case "relative-link":
 				target, err := filepath.Rel(account, filepath.Join(store, "agents"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(target, link); err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
+				must(t, os.Symlink(target, link))
 			case "real":
-				if err := os.Mkdir(link, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(link, 0o700))
 			case "account-store":
-				if err := os.Symlink(store, account); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(store, account))
 			case "unreadable-store":
-				if err := os.RemoveAll(store); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(store, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.RemoveAll(store))
+				must(t, os.WriteFile(store, nil, 0o600))
 			case "unreadable-account":
-				if err := os.Symlink(account, account); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(account, account))
 			case "account-not-dir":
-				if err := os.RemoveAll(account); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(account, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.RemoveAll(account))
+				must(t, os.WriteFile(account, nil, 0o600))
 			}
 			report := InspectClaudeStore(
 				store,
@@ -455,12 +385,11 @@ func TestInspectClaudeStore(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			home := t.TempDir()
 			store, account := ClaudeStore(home), pfmconfig.DefaultAccountDir(home, 1)
-			if err := (&engine{options: Options{Home: home, ConfigDir: store, Stdout: &bytes.Buffer{}}, apply: true}).wireClaudeStore(); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.MkdirAll(account, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(
+				t,
+				(&engine{options: Options{Home: home, ConfigDir: store, Stdout: &bytes.Buffer{}}, apply: true}).wireClaudeStore(),
+			)
+			makeDirs(t, account)
 			path, target, want, reason := filepath.Join(
 				account,
 				"agents",
@@ -480,9 +409,7 @@ func TestInspectClaudeStore(t *testing.T) {
 				want, reason = "broken", "a dangling link"
 				if scenario == "linked-store" {
 					target, want, reason = filepath.Join(home, "data", "projects"), "ok", ""
-					if err := os.MkdirAll(target, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					makeDirs(t, target)
 				}
 			case "file-in-dir":
 				path, want, reason = filepath.Join(store, "agents"), "broken", "a file where a directory belongs"
@@ -495,21 +422,15 @@ func TestInspectClaudeStore(t *testing.T) {
 				target, want = path, "unreadable"
 			}
 			if strings.Contains(scenario, "store") || scenario == "file-in-dir" || scenario == "dir-in-file" {
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(path))
 			}
 			switch scenario {
 			case "file-in-dir":
 				writeFixture(t, path, "file")
 			case "dir-in-file":
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(path, 0o700))
 			default:
-				if err := os.Symlink(target, path); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(target, path))
 			}
 			report := InspectClaudeStore(store, []pfmconfig.Account{{ID: 1, ConfigDir: account}})
 			if strings.Contains(scenario, "store") || scenario == "file-in-dir" || scenario == "dir-in-file" {
@@ -528,9 +449,7 @@ func TestInspectClaudeStore(t *testing.T) {
 	}
 }
 
-// TestClaudeStoreSymlinkedAccount pins install's door of the account-dir rule:
-// links land inside the resolved dir, a dir in the store is skipped, a
-// dangling link is an inspection error, never "missing".
+// A dangling account link is an inspection error, never "missing".
 func TestClaudeStoreSymlinkedAccount(t *testing.T) {
 	for _, scenario := range []string{"outside", "inside-store", "dangling"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -543,18 +462,12 @@ func TestClaudeStoreSymlinkedAccount(t *testing.T) {
 				"dangling":     filepath.Join(home, "gone"),
 			}[scenario]
 			for _, dir := range []string{filepath.Dir(account), filepath.Join(store, "projects")} {
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, dir)
 			}
 			if scenario == "outside" {
-				if err := os.MkdirAll(target, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, target)
 			}
-			if err := os.Symlink(target, account); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(target, account))
 			accounts := []pfmconfig.Account{{ID: 1, ConfigDir: account}}
 			var output bytes.Buffer
 			runner := &engine{
@@ -565,9 +478,7 @@ func TestClaudeStoreSymlinkedAccount(t *testing.T) {
 			acct := InspectClaudeStore(store, accounts).Accounts[0]
 			switch scenario {
 			case "outside":
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				for _, entry := range StoreEntries {
 					got, err := os.Readlink(filepath.Join(target, entry.Name))
 					if err != nil || got != filepath.Join(store, entry.Name) {
@@ -575,15 +486,9 @@ func TestClaudeStoreSymlinkedAccount(t *testing.T) {
 					}
 				}
 				relative, err := filepath.Rel(target, filepath.Join(store, "agents"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Remove(filepath.Join(target, "agents")); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(relative, filepath.Join(target, "agents")); err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
+				must(t, os.Remove(filepath.Join(target, "agents")))
+				must(t, os.Symlink(relative, filepath.Join(target, "agents")))
 				acct = InspectClaudeStore(store, accounts).Accounts[0]
 				if acct.State != "ok" || len(acct.Links) != len(StoreEntries) {
 					t.Fatalf("account=%+v", acct)
@@ -600,12 +505,8 @@ func TestClaudeStoreSymlinkedAccount(t *testing.T) {
 				if err != nil || acct.State != "store" || len(acct.Links) != 0 {
 					t.Fatalf("account=%+v error=%v", acct, err)
 				}
-				if !strings.Contains(output.String(), "account 1 "+account+" resolves to the store") {
-					t.Fatalf("output=%q", output.String())
-				}
-				if _, err := os.Lstat(filepath.Join(target, "agents")); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("store subdir written: %v", err)
-				}
+				wantIn(t, output.String(), "account 1 "+account+" resolves to the store")
+				wantGone(t, filepath.Join(target, "agents"))
 			case "dangling":
 				if acct.State != "unreadable" || !errors.Is(acct.Err, os.ErrNotExist) {
 					t.Fatalf("account=%+v", acct)
@@ -658,43 +559,25 @@ func TestWireClaudeStoreWriteErrors(t *testing.T) {
 				match = "  change  link " + path
 				want = "link account entry " + path
 				if scenario == "repoint" {
-					if err := os.MkdirAll(account, 0o700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.Symlink(filepath.Join(ClaudeStore(home), "old", "agents"), path); err != nil {
-						t.Fatal(err)
-					}
+					makeDirs(t, account)
+					must(t, os.Symlink(filepath.Join(ClaudeStore(home), "old", "agents"), path))
 					match = "  change  repoint " + path
 				}
 			}
 			writer := &storeMutationWriter{match: match, mutate: func() {
 				switch scenario {
 				case "create-dir":
-					if err := os.WriteFile(store, nil, 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(store, nil, 0o600))
 				case "create-file":
-					if err := os.Mkdir(path, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Mkdir(path, 0o700))
 				case "account-dir":
-					if err := os.WriteFile(filepath.Dir(account), nil, 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(filepath.Dir(account), nil, 0o600))
 				case "link":
-					if err := os.WriteFile(path, nil, 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(path, nil, 0o600))
 				case "repoint":
-					if err := os.Remove(path); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.Mkdir(path, 0o700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(filepath.Join(path, "kept"), nil, 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Remove(path))
+					must(t, os.Mkdir(path, 0o700))
+					must(t, os.WriteFile(filepath.Join(path, "kept"), nil, 0o600))
 				}
 			}}
 			runner := &engine{
@@ -731,9 +614,7 @@ func TestWireClaudeStoreAccountOrder(t *testing.T) {
 	}
 	var output bytes.Buffer
 	runner := &engine{options: Options{Home: home, ConfigDir: store, ClaudeAccounts: accounts, Stdout: &output}}
-	if err := runner.wireClaudeStore(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, runner.wireClaudeStore())
 	var want strings.Builder
 	for _, entry := range StoreEntries {
 		fmt.Fprintln(&want, "  change  create "+filepath.Join(store, entry.Name))
@@ -759,21 +640,15 @@ func TestWireClaudeStoreAccountOrder(t *testing.T) {
 		home := t.TempDir()
 		store, account := ClaudeStore(home), pfmconfig.DefaultAccountDir(home, 1)
 		alias := filepath.Join(home, "alias")
-		if err := os.MkdirAll(account, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(account, alias); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, account)
+		must(t, os.Symlink(account, alias))
 		var output bytes.Buffer
 		accounts := []pfmconfig.Account{{ID: 2, ConfigDir: alias}, {ID: 1, ConfigDir: account}}
 		runner := &engine{
 			options: Options{Home: home, ConfigDir: store, ClaudeAccounts: accounts, Stdout: &output},
 			apply:   true,
 		}
-		if err := runner.wireClaudeStore(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, runner.wireClaudeStore())
 		var want strings.Builder
 		for _, entry := range StoreEntries {
 			fmt.Fprintln(&want, "  change  create "+filepath.Join(store, entry.Name))
@@ -799,16 +674,10 @@ func TestRepointPreservesRacedOperatorFile(t *testing.T) {
 	home := t.TempDir()
 	account := filepath.Join(home, "account")
 	path := filepath.Join(account, "agents")
-	if err := os.MkdirAll(account, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(ClaudeStore(home), "old", "agents"), path); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, account)
+	must(t, os.Symlink(filepath.Join(ClaudeStore(home), "old", "agents"), path))
 	writer := &storeMutationWriter{match: "  change  repoint " + path, mutate: func() {
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Remove(path))
 		writeFixture(t, path, "operator bytes")
 	}}
 	e := &engine{
@@ -831,18 +700,12 @@ func TestStoreRepointExcludesPostScanLaunch(t *testing.T) {
 	home := t.TempDir()
 	account := filepath.Join(home, "account")
 	path := filepath.Join(account, "agents")
-	if err := os.MkdirAll(account, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(ClaudeStore(home), "old", "agents"), path); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, account)
+	must(t, os.Symlink(filepath.Join(ClaudeStore(home), "old", "agents"), path))
 	launched := false
 	writer := &storeMutationWriter{match: "  change  repoint " + path, mutate: func() {
 		guard, err := os.Open(account)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		defer func() {
 			if closeErr := guard.Close(); closeErr != nil {
 				t.Error(closeErr)
@@ -867,9 +730,7 @@ func TestStoreRepointExcludesPostScanLaunch(t *testing.T) {
 			Stdout:         writer,
 		},
 	}
-	if err := e.wireClaudeStore(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, e.wireClaudeStore())
 	if launched {
 		t.Fatal("launch crossed the post-scan account rewire ownership boundary")
 	}

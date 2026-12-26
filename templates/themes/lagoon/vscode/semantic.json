@@ -1,7 +1,4 @@
 {
-  "*.deprecated": {
-    "strikethrough": true
-  },
   "*.mutable:rust": {
     "underline": true
   },

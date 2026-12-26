@@ -15,7 +15,6 @@ SHTEST_TAG=fence-tracked-view-test
 . "$FENCE/../../scripts/shtest.sh"
 [ -f "$SUT" ] || { echo "tracked-view_test: no tracked-view.sh at $SUT" >&2; exit 2; }
 shtest_as_root "${BASH_SOURCE[0]}" "$@"
-eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected: $2" "actual:   $3"; fi; }
 
 CO="$T/co"
 mkdir -p "$CO/pfm/internal" "$CO/pfm/harness-prompts/generated" "$CO/pfm/tmp" "$CO/tmp/bin" "$CO/wip"

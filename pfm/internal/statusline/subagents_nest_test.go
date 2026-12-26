@@ -1,7 +1,6 @@
 package statusline
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -53,9 +52,7 @@ func nestedSession(t *testing.T, transcripts map[string][]string, parents map[st
 		if parent != "" {
 			meta += `,"parentAgentId":` + jsonText(parent)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "agent-"+id+".meta.json"), []byte(meta+"}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(dir, "agent-"+id+".meta.json"), meta+"}")
 	}
 	return session
 }
@@ -181,10 +178,7 @@ func TestAgentFactsNestedCycleTerminates(t *testing.T) {
 	}, map[string]string{"p": "", "a": "p", "b": "a"})
 	dir := filepath.Join(strings.TrimSuffix(session, ".jsonl"), "subagents")
 	// Rewrite a's parent to b after the fact: a → b → a, and p lists no child.
-	if err := os.WriteFile(filepath.Join(dir, "agent-a.meta.json"),
-		[]byte(`{"agentType":"x","parentAgentId":"b"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(dir, "agent-a.meta.json"), `{"agentType":"x","parentAgentId":"b"}`)
 	got, _ := factsOfOne(t, session, parentTask)
 	if got != "Σ$0.01/2.0K/35/2│Opus 5.5│1 error│💾94%│⟲1" {
 		t.Fatalf("p lost its only child to the cycle, yet its row = %q", got)
@@ -232,9 +226,7 @@ func TestAgentFactsNestedTornMetaCostsOnlyItsOwnParent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			session := nestedSession(t, tc.transcripts, tc.parents)
 			dir := filepath.Join(strings.TrimSuffix(session, ".jsonl"), "subagents")
-			if err := os.WriteFile(filepath.Join(dir, "agent-c1.meta.json"), []byte(`{"agentTy`), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, filepath.Join(dir, "agent-c1.meta.json"), `{"agentTy`)
 			got, warned := factsOfOne(t, session, parentTask)
 			if got != tc.want {
 				t.Errorf("content = %q, want %q", got, tc.want)

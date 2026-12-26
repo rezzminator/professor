@@ -1,7 +1,6 @@
 package mockengine
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -69,23 +68,12 @@ printf 'SL-FIXTURE\n'
 			"hideVimModeIndicator": true,
 		},
 	}
-	content, err := json.MarshalIndent(document, "", "  ")
-	if err != nil {
-		fix.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(fix.configDir, "settings.json"), content, 0o600); err != nil {
-		fix.t.Fatal(err)
-	}
+	writeFile(fix.t, filepath.Join(fix.configDir, "settings.json"), string(mustJSON(fix.t, document)))
 }
 
 func writeHookSettings(t *testing.T, path string, hooks map[string]any) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, mustJSON(t, map[string]any{"hooks": hooks}), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, string(mustJSON(t, map[string]any{"hooks": hooks})))
 }
 
 func commandHook(command string) []any {
@@ -104,65 +92,44 @@ func inlineHookSettings(t *testing.T, hooks map[string]any, status string) strin
 func TestClaudeSettingsErrorsNameTheirSource(t *testing.T) {
 	for _, test := range []struct{ name, value, want string }{
 		{"inline-json", "{", "mock-engine: decode --settings: unexpected end of JSON input\n"},
-		{"missing-path", "/missing/claude-settings.json", "mock-engine: read --settings /missing/claude-settings.json: open /missing/claude-settings.json: no such file or directory\n"},
-		{"invalid-matcher", `{"hooks":{"PreToolUse":[{"matcher":"[","hooks":[{"type":"command","command":"true"}]}]}}`, "mock-engine: --settings: PreToolUse matcher \"[\": error parsing regexp: missing closing ]: `[`\n"},
+		{"missing-path", "/missing/claude-settings.json", "mock-engine: read --settings /missing/claude-settings.json: " +
+			"open /missing/claude-settings.json: no such file or directory\n"},
+		{
+			"invalid-matcher", `{"hooks":{"PreToolUse":[{"matcher":"[","hooks":[{"type":"command","command":"true"}]}]}}`,
+			"mock-engine: --settings: PreToolUse matcher \"[\": error parsing regexp: missing closing ]: `[`\n",
+		},
+		{
+			"undecodable-path", "{root}/broken-settings.json",
+			"mock-engine: decode --settings {root}/broken-settings.json: unexpected end of JSON input\n",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fix := newFixture(t)
 			t.Chdir(fix.work)
-			code, _, stderr := runOnce(fix, "claude", []string{"-p", "--settings", test.value}, "hello")
-			if code != ExitUsage || stderr != test.want {
-				t.Fatalf("exit %d stderr = %q, want %q", code, stderr, test.want)
+			writeFile(t, filepath.Join(fix.root, "broken-settings.json"), "{")
+			value := strings.ReplaceAll(test.value, "{root}", fix.root)
+			code, _, stderr := runOnce(fix, "claude", []string{"-p", "--settings", value}, "hello")
+			if code != ExitUsage || fix.rooted(stderr) != test.want {
+				t.Fatalf("exit %d stderr = %q, want %q", code, fix.rooted(stderr), test.want)
 			}
 		})
 	}
-	t.Run("undecodable-path", func(t *testing.T) {
-		fix := newFixture(t)
-		t.Chdir(fix.work)
-		path := filepath.Join(fix.root, "broken-settings.json")
-		if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		code, _, stderr := runOnce(fix, "claude", []string{"-p", "--settings", path}, "hello")
-		if got, want := strings.ReplaceAll(
-			stderr,
-			fix.root,
-			"{root}",
-		), "mock-engine: decode --settings {root}/broken-settings.json: unexpected end of JSON input\n"; code != ExitUsage ||
-			got != want {
-			t.Fatalf("exit %d stderr = %q, want %q", code, got, want)
-		}
-	})
 }
 
 func TestClaudeQuietSuppressesInlineHooksAndStatusLine(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
+	fix := play(t, Scenario{SessionID: fixtureSession, Quiet: true, Steps: []Step{
+		{Type: StepToolCall, Tool: "Bash"}, {Type: StepTurn, Reply: "finished"},
+	}})
 	marker := filepath.Join(fix.recordDir, "quiet-ran")
 	command := `printf 'ran\n' >> "` + marker + `"`
 	settings := inlineHookSettings(t, map[string]any{
 		hookSessionStart: commandHook(command), hookUserPromptSubmit: commandHook(command),
 		hookPreToolUse: commandHook(command), hookStop: commandHook(command), hookSessionEnd: commandHook(command),
 	}, command+`; printf 'VISIBLE STATUS\n'`)
-	fix.write(
-		Scenario{
-			SessionID: fixtureSession,
-			BusyMS:    intPtr(0),
-			Quiet:     true,
-			Steps:     []Step{{Type: StepToolCall, Tool: "Bash"}, {Type: StepTurn, Reply: "finished"}},
-		},
-	)
-	session := fix.startTUI("claude", []string{"--settings", settings}, nil)
-	session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	session.typeLine("go")
-	session.waitFrame("finished", func(frame string) bool { return strings.Contains(frame, "finished") })
-	session.typeLine("/exit")
-	if code := session.waitExit(); code != 0 {
-		t.Fatalf("exit=%d", code)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatalf("quiet hook/status ran: %v", err)
-	}
+	session := fix.open("claude", []string{"--settings", settings})
+	session.ask("go", "finished")
+	session.quit()
+	wantAbsent(t, "quiet hook/status ran", marker)
 	if strings.Contains(session.out.all(), "VISIBLE STATUS") {
 		t.Fatal("quiet status line appeared")
 	}
@@ -171,22 +138,9 @@ func TestClaudeQuietSuppressesInlineHooksAndStatusLine(t *testing.T) {
 func TestClaudeBrokenProjectSettingsFailLaunchNamingTheFile(t *testing.T) {
 	fix := newFixture(t)
 	t.Chdir(fix.work)
-	path := filepath.Join(fix.work, ".claude", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	code, _, stderr := runOnce(fix, "claude", []string{"-p"}, "prompt")
-	if got, want := strings.ReplaceAll(
-		stderr,
-		fix.root,
-		"{root}",
-	), "mock-engine: decode {root}/work/repo/.claude/settings.json: unexpected end of JSON input\n"; code != ExitUsage ||
-		got != want {
-		t.Fatalf("exit %d stderr = %q, want %q", code, got, want)
-	}
+	writeFile(t, filepath.Join(fix.work, ".claude", "settings.json"), "{")
+	fix.refuses("claude", []string{"-p"}, ExitUsage,
+		"mock-engine: decode {root}/work/repo/.claude/settings.json: unexpected end of JSON input\n")
 }
 
 // recorded returns the payload lines one hook event received so far.
@@ -196,7 +150,7 @@ func (fix *fixture) recorded(event string) []string {
 	if err != nil {
 		return nil
 	}
-	return strings.Split(strings.TrimSpace(string(content)), "\n")
+	return lines(string(content))
 }
 
 func (fix *fixture) waitRecorded(event string, count int) []string {
@@ -226,11 +180,7 @@ type hookEnvelope struct {
 
 func decodeEnvelope(t *testing.T, line string) hookEnvelope {
 	t.Helper()
-	var envelope hookEnvelope
-	if err := json.Unmarshal([]byte(line), &envelope); err != nil {
-		t.Fatalf("decode hook payload %q: %v", line, err)
-	}
-	return envelope
+	return decode[hookEnvelope](t, line)
 }
 
 // installBrokenHook writes a settings.json whose handler for event prints
@@ -241,22 +191,13 @@ func (fix *fixture) installBrokenHook(event string) {
 	if err := testjail.WriteExecutable(broken, []byte("#!/bin/sh\nprintf '{not json'\n"), 0o700); err != nil {
 		fix.t.Fatal(err)
 	}
-	document := map[string]any{"hooks": map[string]any{
-		event: []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": broken}}}},
-	}}
-	content, err := json.Marshal(document)
-	if err != nil {
-		fix.t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(fix.configDir, "settings.json"), content, 0o600); err != nil {
-		fix.t.Fatal(err)
-	}
+	writeHookSettings(fix.t, filepath.Join(fix.configDir, "settings.json"), map[string]any{event: commandHook(broken)})
 }
 
 func parsedEntries(t *testing.T, path string) []transcript.Entry {
 	t.Helper()
 	entries := make([]transcript.Entry, 0)
-	for _, line := range strings.Split(strings.TrimSpace(readFile(t, path)), "\n") {
+	for _, line := range lines(readFile(t, path)) {
 		if entry, ok := transcript.Parse([]byte(line), string(pfmengine.Claude)); ok {
 			entries = append(entries, entry)
 		}

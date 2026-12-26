@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -52,11 +53,14 @@ type Launch struct {
 	// Wrapper is the argv words that run in front of Binary: the cost launcher that arms the
 	// per-launch cost sink and then execs Binary, keeping the pid. Empty when the launch carries
 	// no cost ledger.
-	Wrapper   []string
-	Binary    string
-	Argv      []string
-	Cache1H   bool
-	SessionID string
+	Wrapper []string
+	Binary  string
+	Argv    []string
+	// Own is Argv less Typed: pfm's words alone, which every later start of the chat takes. Typed is
+	// Request.Args as the launch carries them, a --settings merged into pfm's.
+	Own, Typed []string
+	Cache1H    bool
+	SessionID  string
 	// LoginPATH is the login-shell folders Env's PATH adds to pfm's own PATH (none under a persona
 	// PATH): a pane shell's command adds them to that shell's own PATH (PaneEnv).
 	LoginPATH []string
@@ -149,9 +153,9 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 	shellEnv, loginPATH := requestShellEnv(request)
 	result.Env, result.LoginPATH = append(result.Env, shellEnv...), loginPATH
 	costLedgerPlan(request, prefs.CostLedger, &result)
-	result.Argv = append(result.Argv, SessionArgs(request.SessionID, request.Resume, request.Fork)...)
+	session := SessionArgs(request.SessionID, request.Resume, request.Fork)
 	if name := naming.LaunchName(request.Name); name != "" && !argsName(request.Args) && !resumesInPlace(request) {
-		result.Argv = append(result.Argv, flagName, name)
+		session = append(session, flagName, name)
 	}
 	layered, err := layerLaunchSettings(request, prefs, machine)
 	if err != nil {
@@ -167,7 +171,7 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 	if err != nil {
 		return Launch{}, err
 	}
-	result.Argv = append(append(result.Argv, args...), flagSettings, payload)
+	own := []string{flagSettings, payload}
 	if request.Purpose != PurposeQuery {
 		encoded, err := renderMCPPayload(request.Home, machine)
 		if err != nil {
@@ -180,35 +184,39 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 			if err != nil {
 				return Launch{}, fmt.Errorf("render --mcp-config: %w", err)
 			}
-			result.Argv = append(result.Argv, flagMCPConfig, path)
+			own = append(own, flagMCPConfig, path)
 		}
 		if request.Model != "" && !argsPersonaFlag(request.Args, flagModel) {
-			result.Argv = append(result.Argv, flagModel, request.Model)
+			own = append(own, flagModel, request.Model)
 		}
 		if request.Effort != "" && !argsPersonaFlag(request.Args, flagEffort) {
-			result.Argv = append(result.Argv, flagEffort, request.Effort)
+			own = append(own, flagEffort, request.Effort)
 		}
 		// A role seat's file is its constitution whatever the mode; the
 		// composed prompt stands in for it only under professor.
 		// A file it cannot carry omits the flag; PromptWarning says why.
 		if prompt, _ := wantedPromptFile(request, prefs); prompt != "" {
-			result.Argv = append(result.Argv, flagPromptFile, prompt)
+			own = append(own, flagPromptFile, prompt)
 		}
 		if request.Purpose != PurposeLauncher {
 			switch prefs.PermissionMode {
 			case pfmconfig.PermissionBypass:
-				result.Argv = append(result.Argv, flagAllowBypass, flagBypass)
+				own = append(own, flagAllowBypass, flagBypass)
 			case pfmconfig.PermissionAuto:
 				// Auto mode first; the allow flag keeps bypass one shift+tab away.
-				result.Argv = append(result.Argv, flagAllowBypass, flagPermissionMode, permissionModeAuto)
+				own = append(own, flagAllowBypass, flagPermissionMode, permissionModeAuto)
 			}
 		}
 	}
-	result.Argv = RefreshRemoteControl(
-		result.Argv,
-		prefs.RemoteControl && request.Purpose != PurposeQuery,
-		cmp.Or(request.RemoteControlName, request.Name),
+	typed, typedName, _ := stripRemoteControl(args)
+	result.Typed = typed
+	remote, name := prefs.RemoteControl &&
+		request.Purpose != PurposeQuery, cmp.Or(
+		request.RemoteControlName,
+		request.Name,
 	)
+	result.Argv = RefreshRemoteControl(slices.Concat(session, args, own), remote, name)
+	result.Own = RefreshRemoteControl(slices.Concat(session, own), remote, cmp.Or(name, typedName))
 	result.Env = WithEnvs(request.Envs, result.Env)
 	return result, nil
 }
@@ -217,6 +225,9 @@ const (
 	cacheTTL1H = "1h"
 	cacheTTL5M = "5m"
 )
+
+// PromptCacheEnv is a launch's environment entry for the prompt cache word 1h or 5m (promptCacheTTL).
+func PromptCacheEnv(ttl string) string { return envCacheLiveControlMainTTL + "=" + ttl }
 
 // promptCacheTTL is the main chat's starting prompt-cache TTL word, handed to
 // the cache-live-control plugin as CACHE_LIVE_CONTROL_MAIN_TTL. The plugin sets

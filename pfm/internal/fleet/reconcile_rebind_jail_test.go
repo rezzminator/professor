@@ -13,7 +13,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -25,7 +24,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/kill"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
@@ -257,10 +255,6 @@ func TestReconcileCodexPanesDefersClearWhileReloadOrTurnRuns(t *testing.T) {
 		stderr.Reset()
 		return ReconcileCodexPanesWith(ctx, database, live, runtime, renamer, PrintWarn(&stderr))
 	}
-	lockPath := reload.LockPath(resolved.SIDDir, filepath.Base(socket), pane)
-	if err := os.Mkdir(lockPath, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	renamer.captureErr = errors.New("capture unavailable")
 	firstChanged := pass()
 	if !firstChanged || renamer.captures != 0 || len(renamer.literals) != 0 || stderr.Len() != 0 {
@@ -272,25 +266,10 @@ func TestReconcileCodexPanesDefersClearWhileReloadOrTurnRuns(t *testing.T) {
 			stderr.String(),
 		)
 	}
-	if err := os.Remove(lockPath); err != nil {
-		t.Fatal(err)
-	}
 	if _, moved, err := manager.AdvanceCodexPane(ctx, socket, pane, oldID); err != nil || !moved {
 		t.Fatalf("bind old thread: moved=%v err=%v", moved, err)
 	}
 	renamer.captureErr = nil
-	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := lock.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
 	assertDeferred := func(label, wantWarning string) {
 		t.Helper()
 		changed := pass()
@@ -305,10 +284,6 @@ func TestReconcileCodexPanesDefersClearWhileReloadOrTurnRuns(t *testing.T) {
 			t.Fatalf("%s: warning=%q, want %q", label, got, wantWarning)
 		}
 	}
-	assertDeferred("reload held", "")
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
-		t.Fatal(err)
-	}
 	renamer.busy = true
 	assertDeferred("busy turn", "")
 	renamer.busy = false
@@ -318,19 +293,6 @@ func TestReconcileCodexPanesDefersClearWhileReloadOrTurnRuns(t *testing.T) {
 		"pfm: tmux probe warning: codex pane "+socket+" "+pane+": capture pane before re-applying the chat name (binding retained for retry): capture unavailable\n",
 	)
 	renamer.captureErr = nil
-	if err := os.Remove(lockPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(lockPath, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	assertDeferred(
-		"lock probe failure",
-		"pfm: tmux probe warning: codex pane "+socket+" "+pane+": probe reload lock (binding retained for retry): open reload lock: open "+lockPath+": is a directory\n",
-	)
-	if err := os.Remove(lockPath); err != nil {
-		t.Fatal(err)
-	}
 	if !pass() {
 		t.Fatalf("idle retry did not advance binding: warning=%q", stderr.String())
 	}
@@ -353,9 +315,6 @@ func TestReconcileCodexPanesDefersClearWhileReloadOrTurnRuns(t *testing.T) {
 	}
 	if _, moved, err := manager.AdvanceCodexPane(ctx, socket, pane, childID); err != nil || !moved {
 		t.Fatalf("bind same-lineage child: moved=%v err=%v", moved, err)
-	}
-	if err := os.Mkdir(lockPath, 0o700); err != nil {
-		t.Fatal(err)
 	}
 	renamer.captureErr = errors.New("capture unavailable")
 	beforeCaptures := renamer.captures

@@ -9,7 +9,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/chat"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -102,7 +101,7 @@ func (service *Service) chatStatus(
 // also carries json:"-" evidence (PendingTool, QuietSeconds) the tool never returns.
 func statusOutput(status headless.Status) StatusOutput {
 	return StatusOutput{
-		Name: status.Name, State: status.State, StateSource: status.StateSource, IdleSeconds: status.IdleSeconds,
+		Name: status.Name, State: status.State, IdleSeconds: status.IdleSeconds,
 		Engine: status.Engine, Model: status.Model, CWD: status.CWD,
 		SessionID: status.SessionID, Socket: status.Socket, ContextPct: status.ContextPct,
 		Last: status.Last, Error: status.Error, LostNote: status.LostNote, Summary: status.Summary,
@@ -269,14 +268,9 @@ func (service *Service) chatNew(
 	return result, output, returnErr
 }
 
-// chatOpen never routes through cliTargetAction/Dispatch: that seam ends in
-// action.Dispatch, whose K1 non-terminal branch only ever prints the eval
-// line for a shell wrapper to `eval` — the MCP daemon has no shell reading
-// its stdout, so the line went nowhere and nothing opened. open instead
-// takes chat.OpenDetachedTarget, the verb layer's own door for a caller with no
-// terminal to attach: the same resolution and the same preparation `pfm chat
-// open` runs, ending in action.Executor.Open's detached mode instead of an eval
-// line. The request's caller is carried (withBirthCaller), so a revive is placed as `pfm chat open` places it.
+// chatOpen never routes through cliTargetAction/Dispatch: that seam ends in action.Dispatch, which only prints
+// the attach line for a shell to run, and this caller has no terminal. The request's caller is carried
+// (withBirthCaller), so a stored chat is placed as `pfm chat open` places it.
 func (service *Service) chatOpen(
 	ctx context.Context,
 	request *mcp.CallToolRequest,
@@ -295,58 +289,6 @@ func (service *Service) chatOpen(
 		return nil, callerActionFailure(err), err
 	}
 	return service.chatOpenDetached(service.withBirthCaller(ctx, "mcp.open", caller), target)
-}
-
-func (service *Service) chatOpenDetached(
-	ctx context.Context,
-	target string,
-) (*mcp.CallToolResult, ActionOutput, error) {
-	if strings.TrimSpace(target) == "" {
-		return nil, ActionOutput{}, fmt.Errorf("target is required")
-	}
-	// The daemon carries only a thin projection of the machine's config
-	// (server.go's Runtime); a real open needs the FULL config — every
-	// configured Codex/OpenCode account among them — so it is loaded fresh
-	// here, exactly as a bare CLI invocation would load it.
-	effective, err := pfmconfig.LoadRuntime("")
-	if err != nil {
-		return nil, ActionOutput{}, fmt.Errorf("open: load machine config: %w", err)
-	}
-	// Resolved exactly as `pfm chat open` resolves it — by name, id prefix or
-	// socket — because a name is how a caller addresses a chat. A door
-	// matching only the indexed id answers a perfectly good name with an
-	// absence.
-	resolved, err := chat.Target(ctx, target, &effective)
-	// Absence and a fleet that could not be read are different answers: a refusal (no such chat, several) is a
-	// receipt, a lookup that could not run a tool error.
-	if refusal, ok := asRefusal(chat.TargetRefusal(err, target)); ok {
-		return nil, ActionOutput{Status: refusal.Status, Code: refusal.Code, Message: refusal.Message}, nil
-	}
-	if err != nil {
-		failed := chat.LookupFailed(err)
-		output := ActionOutput{Status: failed.Status, Code: failed.Code, Message: failed.Message}
-		return nil, output, fmt.Errorf("open: %w", err)
-	}
-	result, err := chat.OpenDetachedTarget(ctx, resolved, service.backend.warnings, &effective)
-	if err != nil {
-		output := ActionOutput{Status: statusError, Code: spawn.FailureCode(err), Message: err.Error()}
-		return nil, output, fmt.Errorf("open: %w", err)
-	}
-	return nil, ActionOutput{Status: "ok", Code: 0, Message: openMessage(result)}, nil
-}
-
-// openMessage is what open tells its caller: where the chat lives, how it
-// was opened, and every warning about it — a caller with no terminal reads
-// nothing else.
-func openMessage(result action.OpenResult) string {
-	message := fmt.Sprintf("%s %s on socket %s", result.State, result.Name, result.Socket)
-	if result.Detail != "" {
-		message += " — " + result.Detail
-	}
-	for _, warning := range result.Warnings {
-		message += " — WARNING: " + warning
-	}
-	return message
 }
 
 func (service *Service) chatName(
@@ -523,6 +465,35 @@ func (service *Service) chatSave(
 		args = append(args, transcriptPath)
 	}
 	return service.cliAction(ctx, args...)
+}
+
+// paneTargetForRequest is cliTargetForRequest for a verb asked of crosschat, this server's child: a raw
+// pane id of a bound caller goes as the terminal on the caller's own tmux server, since crosschat would
+// read the id against this server's environment.
+func (service *Service) paneTargetForRequest(
+	ctx context.Context, request *mcp.CallToolRequest, target string,
+) (context.Context, string, error) {
+	bound, resolved, err := service.cliTargetForRequest(ctx, request, target)
+	pane := resolve.NormalizeTarget(target)
+	if err != nil || !resolve.IsRawPane(pane) {
+		return bound, resolved, err
+	}
+	caller, err := service.backend.callerForRequest(ctx, requestMeta(request))
+	if err != nil || !caller.valid {
+		return bound, resolved, err // ambient: the id travels as it is
+	}
+	_, seat, err := service.callerPane(ctx, caller, pane)
+	if err != nil {
+		return ctx, "", err
+	}
+	if seat.Status != "ok" {
+		return ctx, "", callerRefusal{
+			status:  seat.Status,
+			message: "resolve MCP raw pane: " + seat.Candidates,
+			detail:  seat.Candidates,
+		}
+	}
+	return bound, "tmux:" + seat.SocketPath + ":" + seat.Pane, nil
 }
 
 // cliTargetForRequest binds a validated request caller to context while

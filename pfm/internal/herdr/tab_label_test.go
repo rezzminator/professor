@@ -9,18 +9,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// LabelSoleTab is the one tab-label rule: a tab one pane sits in alone takes
-// the label, a tab already labelled is left alone, a shared tab is left alone
-// as the named ErrTabNotSole skip, an empty tab labels nothing, and a tab
-// Herdr will not read or relabel, or a tab.get answering for another tab, is
-// an error.
+// Lone pane takes the label; same label or shared tab (ErrTabNotSole) is left; bad get/rename errors.
 func TestLabelSoleTab(t *testing.T) {
 	for _, test := range []struct {
 		name, tab, label string
@@ -103,22 +98,17 @@ func TestLabelSoleTab(t *testing.T) {
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if !slices.Equal(methods, test.wantMethods) {
-				t.Fatalf("requests = %v, want %v", methods, test.wantMethods)
-			}
+			eqSlice(t, methods, test.wantMethods, "requests")
 		})
 	}
 }
 
-// A corrupt tab-label record never blocks the tab's label: it is named in the
-// reporter log doctor reads, read as empty, and replaced by the next write.
+// A corrupt record never blocks the label: named in the reporter log, read as empty, replaced.
 func TestACorruptTabLabelRecordIsNamedAndReplaced(t *testing.T) {
 	dir := t.TempDir()
 	socket, tab := "/fake/herdr.sock", "w1:t1"
 	path := filepath.Join(dir, fmt.Sprintf("tab-%x", sha256.Sum256([]byte(socket+"\x00"+tab)))) + ".json"
-	if err := os.WriteFile(path, []byte("{torn"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte("{torn"), 0o600))
 	var renamed []string
 	call := func(_ context.Context, _ string, lines ...[]byte) ([]json.RawMessage, error) {
 		var req struct {
@@ -138,14 +128,10 @@ func TestACorruptTabLabelRecordIsNamedAndReplaced(t *testing.T) {
 		return []json.RawMessage{json.RawMessage(info)}, nil
 	}
 	var seq uint64
-	if err := writeSoleTabLabel(
+	must(t, writeSoleTabLabel(
 		context.Background(), socket, dir, tab, "Fix It", true, func() uint64 { seq++; return seq }, call,
-	); err != nil {
-		t.Fatalf("label over a corrupt record = %v", err)
-	}
-	if !slices.Equal(renamed, []string{"Fix It"}) {
-		t.Fatalf("renames = %q, want [Fix It]", renamed)
-	}
+	), "label over a corrupt record")
+	eqSlice(t, renamed, []string{"Fix It"}, "renames, want [Fix It")
 	if record, err := readTabLabel(path); err != nil || record.Base != "Fix It" {
 		t.Fatalf("record %s after the label = %+v, %v; want base Fix It", path, record, err)
 	}
@@ -156,9 +142,7 @@ func TestACorruptTabLabelRecordIsNamedAndReplaced(t *testing.T) {
 	}
 }
 
-// With the status marks off another writer names a chat's tab; one no other
-// writer names (SoleNamer) still follows its name, bare, a label the user set
-// in Herdr standing, and keeps the blinker reading.
+// Marks off: a SoleNamer tab follows its name bare, a user's Herdr label standing, blinker still reading.
 func TestTabStatusOffStillNamesASoleNamersTab(t *testing.T) {
 	for _, sole := range []bool{false, true} {
 		f, dir := newTabStatusFixture(), t.TempDir()
@@ -173,16 +157,12 @@ func TestTabStatusOffStillNamesASoleNamersTab(t *testing.T) {
 			}
 			before := f.label
 			d.Name = step.name
-			if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-				t.Fatal(err)
-			}
+			must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
 			want := step.want
 			if !sole {
 				want = before
 			}
-			if f.label != want {
-				t.Fatalf("sole namer %t, chat %q: the tab reads %q, want %q", sole, step.name, f.label, want)
-			}
+			eq(t, f.label, want, "sole namer %t, chat %q: the tab reads", sole, step.name)
 		}
 		painter := &indicatorPainter{socket: "endpoint", lockDir: dir, stderr: &bytes.Buffer{}, call: f.call}
 		if _, err := painter.paintTabs(

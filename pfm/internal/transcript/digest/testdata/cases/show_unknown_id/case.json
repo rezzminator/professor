@@ -3,5 +3,7 @@
   "show",
   "deadbeef00"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

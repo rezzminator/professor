@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 // claude.env is pfm's map of plugin options as environment variables. pfm
@@ -207,7 +207,7 @@ func (installer *engine) ensureClaudeEnv(uninstall bool) (result error) {
 		if err != nil {
 			return installer.fail(fmt.Errorf("open claude.env lock %s: %w", path, err))
 		}
-		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if err := filelock.Try(lock); err != nil {
 			return installer.fail(
 				fmt.Errorf(
 					"lock claude.env ownership %s (another installer may be running; retry): %w",
@@ -217,7 +217,7 @@ func (installer *engine) ensureClaudeEnv(uninstall bool) (result error) {
 			)
 		}
 		defer func() {
-			if err := errors.Join(syscall.Flock(int(lock.Fd()), syscall.LOCK_UN), lock.Close()); err != nil {
+			if err := errors.Join(filelock.Unlock(lock), lock.Close()); err != nil {
 				result = errors.Join(result, installer.fail(fmt.Errorf("release claude.env lock %s: %w", path, err)))
 			}
 		}()

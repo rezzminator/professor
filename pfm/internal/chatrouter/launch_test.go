@@ -1,174 +1,232 @@
 package chatrouter
 
 import (
-	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/rezzminator/professor/pfm/internal/action"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/cmdparse"
+	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
-	codexengine "github.com/rezzminator/professor/pfm/internal/engine/codex"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-func TestWithoutOwnArgsDropsWhatCrosschatSetsItself(t *testing.T) {
-	got := withoutOwnArgs([]string{"--session-id", "s-1", "--settings", "{}", "--name", "w1", "-n", "w1", "--verbose"})
-	if want := []string{"--settings", "{}", "--verbose"}; !slices.Equal(got, want) {
-		t.Fatalf("withoutOwnArgs = %q, want %q", got, want)
+func TestSplitOwnArgsKeepsWhatCrosschatDoesNotSet(t *testing.T) {
+	for _, test := range []struct {
+		args          []string
+		kept          []string
+		model, effort string
+	}{
+		{
+			args: []string{"--session-id", "s-1", "--settings", "{}", "--name", "w1", "-n", "w1", "--verbose"},
+			kept: []string{"--settings", "{}", "--verbose"},
+		},
+		{args: []string{"--model", "opus", "--effort", "high", "--verbose"}, kept: []string{"--verbose"}, model: "opus", effort: "high"},
+		{
+			args: []string{"-c", `model_reasoning_effort="low"`, "-c", "tui=1", "--model", "gpt"},
+			kept: []string{"-c", "tui=1"}, model: "gpt", effort: "low",
+		},
+		{args: []string{"--remote-control", "--model"}, kept: []string{"--remote-control"}},
+		{},
+	} {
+		kept, model, effort := splitOwnArgs(test.args)
+		if !slices.Equal(kept, test.kept) || model != test.model || effort != test.effort {
+			t.Errorf("splitOwnArgs(%q) = %q, %q, %q; want %q, %q, %q",
+				test.args, kept, model, effort, test.kept, test.model, test.effort)
+		}
 	}
 }
 
-func TestResolveLaunchCarriesPfmsPlanOrKeepsTheBirth(t *testing.T) {
-	action.RegisterPlanner(pfmengine.Claude, claudeengine.HeadlessPlanner{}) // as cmd/pfm's engines.go does
-	home := t.TempDir()
-	directory := t.TempDir()
-	runtime := pfmconfig.Runtime{Config: pfmconfig.Defaults(home, nil), Paths: paths.Values{Home: home}}
-	account, found := runtime.Config.Account(1)
-	if !found {
-		t.Fatalf("default config has no account 1")
+// The launch line is pfm's whole plan less what crosschat sets on a chat itself, and hands the launcher the names it
+// needs; a request its engine does not take is a usage error, a machine that cannot start it another.
+func TestLaunch(t *testing.T) {
+	fiveMinutes := false
+	claudeArgs := []string{
+		"--remote-control", "w1", "--settings", "{settings}", "--allow-dangerously-skip-permissions",
+		"--dangerously-skip-permissions",
 	}
-	if err := os.MkdirAll(account.ConfigDir, 0o700); err != nil {
-		t.Fatal(err)
+	claudeEnv := func(account, cache string) []string {
+		return []string{
+			"CLAUDE_CONFIG_DIR={home}/.cc/" + account, "CACHE_LIVE_CONTROL_MAIN_TTL=" + cache, "PFM_COST_LEDGER=failed",
+		}
 	}
+	claudeRecipe := func(change func(*SeatRecipe)) SeatRecipe {
+		recipe := SeatRecipe{Engine: pfmengine.Claude, Binary: "claude", Name: "w1", Terminal: "tmux"}
+		change(&recipe)
+		return recipe
+	}
+	same := func(*SeatRecipe) {}
 	for _, test := range []struct {
-		name    string
-		args    []string
-		engine  pfmengine.ID
-		dirErr  error
-		wantOK  bool
-		wantEnv []string // PATH and CLAUDE_CODE_SHELL left out: the jail's own
-		// wantModel is the model and effort arguments pfm's plan adds, after its settings
-		wantModel []string
+		name          string
+		input         LaunchInput
+		breaks        func(t *testing.T, rig *birthRig)
+		home          string
+		model, effort string
+		args, env     []string
+		recipe        SeatRecipe
+		wantErr       string
+		usage         bool
 	}{
 		{
-			name: "tmux claude", args: []string{"--name", "w1", "--backend", "tmux", "go"}, engine: pfmengine.Claude,
-			wantOK: true, wantEnv: []string{
-				"CLAUDE_CONFIG_DIR=" + account.ConfigDir, "CACHE_LIVE_CONTROL_MAIN_TTL=1h",
-				"PFM_COST_LEDGER=failed", "PFM_LAUNCH_PASSTHROUGH=1", "HERDR_ENV=", "HERDR_PANE_ID=",
-				"HERDR_SOCKET_PATH=", "HERDR_BIN_PATH=", "HERDR_WORKSPACE_ID=", "HERDR_TAB_ID=",
+			name: "claude", input: LaunchInput{Name: "w1"}, home: "{home}/.cc/1", args: claudeArgs,
+			env: claudeEnv("1", "1h"), recipe: claudeRecipe(same),
+		},
+		{
+			name: "the second account, a five-minute cache, model and effort", home: "{home}/.cc/2", model: "opus", effort: "high",
+			input: LaunchInput{Name: "w1", Account: 2, Cache1H: &fiveMinutes, Model: "opus", Effort: "HIGH"},
+			args:  claudeArgs, env: claudeEnv("2", "5m"), recipe: claudeRecipe(same),
+		},
+		{
+			name: "a prompt of its own, a parent, a space",
+			input: LaunchInput{
+				Name: "w1", Automatic: true, PromptChannel: "{home}/role.md", Parent: "s-p", BranchOf: "s-b", Space: "glass",
 			},
+			home: "{home}/.cc/1", env: claudeEnv("1", "1h"),
+			args: slices.Insert(slices.Clone(claudeArgs), 4, "--system-prompt-file", "{home}/role.md"),
+			recipe: claudeRecipe(func(recipe *SeatRecipe) {
+				recipe.Automatic, recipe.Parent, recipe.BranchOf, recipe.Space = true, "s-p", "s-b", "glass"
+			}),
 		},
 		{
-			name: "model and effort", args: []string{
-				"--name", "w1", "--backend", "tmux", "--model", "opus", "--effort", "high",
+			name: "without a name", home: "{home}/.cc/1", env: claudeEnv("1", "1h"), args: claudeArgs[2:],
+			recipe: claudeRecipe(func(recipe *SeatRecipe) { recipe.Name = "" }),
+		},
+		{
+			name: "codex", input: LaunchInput{Engine: pfmengine.Codex, Name: "w1", Effort: "high"},
+			home: "{home}/.codex", effort: "high", env: []string{"CODEX_HOME={home}/.codex"},
+			recipe: SeatRecipe{Engine: pfmengine.Codex, Binary: "codex", Name: "w1", Terminal: "tmux"},
+		},
+		{
+			name: "an effort Claude has not", input: LaunchInput{Name: "w1", Effort: "galactic"}, usage: true,
+			wantErr: `unknown Claude effort "galactic" (want low, medium, high, xhigh or max)`,
+		},
+		{
+			name: "an account outside the roster", input: LaunchInput{Name: "w1", Account: 9}, usage: true,
+			wantErr: "primary account 9 is not in the configured roster",
+		},
+		{
+			name: "codex logged out", input: LaunchInput{Engine: pfmengine.Codex, Name: "w1"},
+			breaks: func(t *testing.T, rig *birthRig) {
+				if err := os.Remove(filepath.Join(rig.verbs.Runtime.Paths.Home, ".codex", "auth.json")); err != nil {
+					t.Fatal(err)
+				}
 			},
-			engine: pfmengine.Claude, wantOK: true, wantEnv: []string{
-				"CLAUDE_CONFIG_DIR=" + account.ConfigDir, "CACHE_LIVE_CONTROL_MAIN_TTL=1h",
-				"PFM_COST_LEDGER=failed", "PFM_LAUNCH_PASSTHROUGH=1", "HERDR_ENV=", "HERDR_PANE_ID=",
-				"HERDR_SOCKET_PATH=", "HERDR_BIN_PATH=", "HERDR_WORKSPACE_ID=", "HERDR_TAB_ID=",
+			wantErr: "Codex account 1: {home}/.codex/auth.json must contain tokens.access_token with tokens.account_id, " +
+				"or OPENAI_API_KEY — run codex login",
+		},
+		{
+			name: "no engine on this machine", input: LaunchInput{Name: "w1"},
+			breaks: func(_ *testing.T, rig *birthRig) {
+				host := &deps.FakeRunner{}
+				host.ScriptLookPath("claude", "", errors.New("not found"))
+				rig.verbs.Runner = host
 			},
-			wantModel: []string{"--model", "opus", "--effort", "high"},
-		},
-		{
-			name: "five-minute cache", args: []string{"--name", "w1", "--backend", "tmux", "--cache", "5m"},
-			engine: pfmengine.Claude,
-		},
-		{
-			name: "account", args: []string{"--name", "w1", "--backend", "tmux", "--account", "1"},
-			engine: pfmengine.Claude,
-		},
-		{
-			name: "refused effort", args: []string{"--name", "w1", "--backend", "tmux", "--effort", "galactic"},
-			engine: pfmengine.Claude,
-		},
-		{name: "reserved name", args: []string{"--name", "seat:w1", "--backend", "tmux"}, engine: pfmengine.Claude},
-		{name: "herdr", args: []string{"--name", "w1", "--backend", "herdr"}, engine: pfmengine.Claude},
-		{
-			name: "unknown cache", args: []string{"--name", "w1", "--backend", "tmux", "--cache", "2h"},
-			engine: pfmengine.Claude,
-		},
-		{name: "opencode", args: []string{"--name", "w1", "--backend", "tmux"}, engine: pfmengine.OpenCode},
-		{
-			name: "unresolved directory", args: []string{"--name", "w1", "--backend", "tmux"}, engine: pfmengine.Claude,
-			dirErr: errors.New("no such directory"),
+			wantErr: `engine binary "claude" is not reachable from this process's PATH: not found — a systemd user service ` +
+				"starts with systemd's default PATH; pin an absolute <engine>.binary in the machine config or extend the unit's " +
+				"Environment=PATH",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			doors := LaunchDoors{
-				Dir: func(string) (string, error) { return directory, test.dirErr },
-				EngineAccount: func(string, int, pfmconfig.Config, int, ...paths.Env) (pfmengine.ID, int, error) {
-					return test.engine, 1, nil
-				},
+			rig := bearing(t)
+			if test.breaks != nil {
+				test.breaks(t, rig)
 			}
-			parsed, ok := ParseVerb("new", test.args)
-			if !ok {
-				t.Fatalf("ParseVerb(new %q) kept", test.args)
+			home := rig.verbs.Runtime.Paths.Home
+			input := test.input
+			input.Directory, input.Terminal = rig.dir, "tmux"
+			if input.PromptChannel != "" { // a prompt file that is gone is left out
+				input.PromptChannel = strings.ReplaceAll(input.PromptChannel, "{home}", home)
+				if err := os.WriteFile(input.PromptChannel, []byte("role"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
-			launch, ok := ResolveLaunch(context.Background(), parsed, runtime, doors)
-			if ok != test.wantOK {
-				t.Fatalf("ResolveLaunch(%q) ok = %v, want %v (%+v)", test.args, ok, test.wantOK, launch)
+			if input.Engine == "" {
+				input.Engine = pfmengine.Claude
 			}
-			if !ok {
-				return
+			if input.Account == 0 {
+				input.Account = 1
 			}
-			env := slices.DeleteFunc(slices.Clone(launch.Env), func(item string) bool {
-				return strings.HasPrefix(item, "PATH=") || strings.HasPrefix(item, "CLAUDE_CODE_SHELL=")
-			})
-			args := slices.Clone(launch.Args)
-			if index := slices.Index(args, "--settings"); index >= 0 && index+1 < len(args) {
-				args[index+1] = "{settings}"
-			}
-			wantArgs := slices.Concat([]string{"--remote-control", "w1", "--settings", "{settings}"}, test.wantModel,
-				[]string{"--allow-dangerously-skip-permissions", "--dangerously-skip-permissions"})
-			if launch.Engine != "claude" || launch.Directory != directory || launch.Home != account.ConfigDir ||
-				launch.Bin != "claude" || launch.Terminal != "tmux" || !slices.Equal(env, test.wantEnv) ||
-				!slices.Equal(args, wantArgs) {
+			launch, err := rig.verbs.launch(input)
+			plain := func(text string) string { return strings.ReplaceAll(text, home, "{home}") }
+			if message := plain(
+				errText(err),
+			); message != test.wantErr ||
+				errors.As(err, new(UsageError)) != test.usage {
 				t.Fatalf(
-					"ResolveLaunch(%q) = %+v\nenv %q args %q\nwant claude %s home %s bin claude tmux env %q args %q",
-					test.args,
-					launch,
-					env,
-					args,
-					directory,
-					account.ConfigDir,
-					test.wantEnv,
-					wantArgs,
+					"launch error = %q (usage %v), want %q (usage %v)",
+					message,
+					!test.usage,
+					test.wantErr,
+					test.usage,
 				)
 			}
+			if err != nil {
+				return
+			}
+			var env []string
+			var recipe SeatRecipe
+			var names []string
+			for _, entry := range launch.Env {
+				name, value, _ := strings.Cut(entry, "=")
+				switch name {
+				case EnvSeatRecipe:
+					if recipe, err = DecodeSeatRecipe(value); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				case "PATH", "CLAUDE_CODE_SHELL": // this machine's own
+				default:
+					env = append(env, plain(entry))
+				}
+				names = append(names, name)
+			}
+			args := slices.Clone(launch.Args)
+			for index := range args {
+				args[index] = plain(args[index])
+			}
+			if at := slices.Index(args, "--settings"); at >= 0 {
+				if !json.Valid([]byte(args[at+1])) {
+					t.Errorf("--settings %q is no JSON", args[at+1])
+				}
+				args[at+1] = "{settings}"
+			}
+			if test.input.Engine == pfmengine.Codex {
+				args = nil // TestCodexArgs holds them
+			}
+			if !slices.Equal(recipe.Env, names) {
+				t.Errorf("the recipe names %q of the environment, want %q", recipe.Env, names)
+			}
+			recipe.Env, recipe.Unset, recipe.CostLedger = nil, nil, false
+			if plain(launch.Home) != test.home || launch.Model != test.model || launch.Effort != test.effort ||
+				!slices.Equal(
+					args,
+					test.args,
+				) || !slices.Equal(env, test.env) || !reflect.DeepEqual(recipe, test.recipe) {
+				t.Fatalf("launch = home %s, model %q, effort %q\nargs %q\nenv %q\nrecipe %+v\n"+
+					"want home %s, model %q, effort %q\nargs %q\nenv %q\nrecipe %+v",
+					plain(launch.Home), launch.Model, launch.Effort, args, env, recipe,
+					test.home, test.model, test.effort, test.args, test.env, test.recipe)
+			}
+			script, err := os.ReadFile(launch.Bin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			self, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			line := "exec " + cmdparse.Quote(self) + ` internal seat-engine "$@"`
+			want := "#!/bin/sh\ncase \"${TMUX_PANE:+${SHELL##*/}}\" in\nzsh) exec \"$SHELL\" -c " + cmdparse.Quote(
+				line,
+			) +
+				" seat-engine \"$@\" ;;\nesac\n" + line + "\n"
+			if string(script) != want {
+				t.Fatalf("the seat launcher is %q, want %q", script, want)
+			}
 		})
-	}
-}
-
-// TestResolveLaunchBlanksClaudeOverlayVariables: crosschat adds a plan's
-// assignments to the environment it inherits and unsets nothing, so a Codex
-// launch blanks each Claude account's overlay variable it inherited, no other.
-func TestResolveLaunchBlanksClaudeOverlayVariables(t *testing.T) {
-	action.RegisterPlanner(pfmengine.Codex, codexengine.HeadlessPlanner{}) // as cmd/pfm's engines.go does
-	t.Setenv("PFM_T_OVERLAY", "theirs")
-	t.Setenv("PFM_T_OWN", "mine")
-	home := t.TempDir()
-	runtime := pfmconfig.Runtime{Config: pfmconfig.Defaults(home, nil), Paths: paths.Values{Home: home}}
-	runtime.Config.Accounts[0].Claude = &pfmconfig.ClaudePrefs{
-		Settings: map[string]any{"env": map[string]any{"PFM_T_OVERLAY": "theirs", "PFM_T_ABSENT": "theirs"}},
-	}
-	runtime.Config.CodexAccounts = []pfmconfig.CodexAccount{{ID: 1, Home: filepath.Join(home, ".codex")}}
-	doors := LaunchDoors{
-		Dir: func(string) (string, error) { return t.TempDir(), nil },
-		EngineAccount: func(string, int, pfmconfig.Config, int, ...paths.Env) (pfmengine.ID, int, error) {
-			return pfmengine.Codex, 1, nil
-		},
-	}
-	parsed, ok := ParseVerb("new", []string{"--name", "w1", "--backend", "tmux"})
-	if !ok {
-		t.Fatal("ParseVerb(new) kept")
-	}
-	launch, ok := ResolveLaunch(context.Background(), parsed, runtime, doors)
-	if !ok {
-		t.Fatalf("ResolveLaunch kept the birth: %+v", launch)
-	}
-	var got []string
-	for _, entry := range launch.Env {
-		if strings.HasPrefix(entry, "PFM_T_") {
-			got = append(got, entry)
-		}
-	}
-	if want := []string{"PFM_T_OVERLAY="}; !slices.Equal(got, want) {
-		t.Errorf("launch env PFM_T_ entries = %q, want %q", got, want)
 	}
 }

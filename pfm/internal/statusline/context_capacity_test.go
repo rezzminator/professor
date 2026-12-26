@@ -20,18 +20,12 @@ func parityRuntime(t *testing.T) Runtime {
 	root := t.TempDir()
 	now := time.Unix(1800000000, 0)
 	path := filepath.Join(root, "models.json")
-	if err := os.WriteFile(
+	writeFile(
+		t,
 		path,
-		[]byte(
-			`{"models":[{"slug":"gpt-6.1-sol","context_window":500000},{"slug":"gpt-6-luna","context_window":272000}]}`,
-		),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(path, now, now); err != nil {
-		t.Fatal(err)
-	}
+		`{"models":[{"slug":"gpt-6.1-sol","context_window":500000},{"slug":"gpt-6-luna","context_window":272000}]}`,
+	)
+	must(t, os.Chtimes(path, now, now))
 	return Runtime{
 		Home:     root,
 		CacheDir: root,
@@ -55,19 +49,15 @@ func TestParityMainCurrentContext(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := parityRuntime(t)
 			var d input
-			if err := json.Unmarshal(
+			must(t, json.Unmarshal(
 				[]byte(
 					`{"model":{"id":"gpt-6.1-sol-fast[1m]"},"context_window":{"context_window_size":1000000,"used_percentage":16.5,"current_usage":{"input_tokens":165000}}}`,
 				),
 				&d,
-			); err != nil {
-				t.Fatal(err)
-			}
+			))
 			if tc.transcript != "" {
 				d.TranscriptPath = filepath.Join(r.Home, "main.jsonl")
-				if err := os.WriteFile(d.TranscriptPath, []byte(tc.transcript), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, d.TranscriptPath, tc.transcript)
 			}
 			_, line := instrumentLine(r, d, "", r.now())
 			if got := stripANSICodes(line); got != tc.want {
@@ -80,14 +70,12 @@ func TestParityMainCurrentContext(t *testing.T) {
 func TestParityClaudePayloadPercentWithoutCapacity(t *testing.T) {
 	r := parityRuntime(t)
 	var d input
-	if err := json.Unmarshal(
+	must(t, json.Unmarshal(
 		[]byte(
 			`{"model":{"id":"claude-opus-5"},"context_window":{"used_percentage":33,"current_usage":{"input_tokens":165000}}}`,
 		),
 		&d,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	_, line := instrumentLine(r, d, "", r.now())
 	const want = "🟢 ▰▰▰▱▱▱▱▱ ··············· 33% 165.0K/? ctx unknown │ ⏳ 0s │ Σ $? · ? in · ? out · ? tools"
 	if got := stripANSICodes(line); got != want {
@@ -112,9 +100,7 @@ func TestParityOpenAIMainCacheHasNoClaudeTTL(t *testing.T) {
 	var d input
 	d.Model.ID = "gpt-6-luna"
 	d.TranscriptPath = filepath.Join(r.Home, "main.jsonl")
-	if err := os.WriteFile(d.TranscriptPath, []byte(strings.Join(gptAgentLines, "\n")), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, d.TranscriptPath, strings.Join(gptAgentLines, "\n"))
 	_, line := instrumentLine(r, d, "", r.now())
 	const want = "🟢 ▰▱▱▱▱▱▱▱ ················ 5%  14.2K/272.0K │ ⏳ 0s │ " +
 		"Σ $? · 21.3K in · 279 out · 1 tool API-eq │ 💾∅ 87%"
@@ -143,17 +129,11 @@ func TestContextCatalogStatesAndLazyRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := parityRuntime(t)
 			path := r.Env[gatewayModelsPathEnv]
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Remove(path))
 			if tc.body != "" {
-				if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, tc.body)
 				stamp := r.now().Add(-tc.age)
-				if err := os.Chtimes(path, stamp, stamp); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chtimes(path, stamp, stamp))
 			}
 			catalog := r.catalog()
 			window, state := catalog.capacity(tc.model)
@@ -161,9 +141,7 @@ func TestContextCatalogStatesAndLazyRead(t *testing.T) {
 				t.Fatalf("got %d/%s want %d/%s", window, state, tc.want, tc.state)
 			}
 			if tc.body != "" {
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(path))
 			}
 			if again, againState := catalog.capacity(tc.model); again != window || againState != state {
 				t.Fatal("catalog re-read within one render")
@@ -175,12 +153,8 @@ func TestContextCatalogStatesAndLazyRead(t *testing.T) {
 func TestContextCatalogRejectsSpecialFileWithoutBlocking(t *testing.T) {
 	r := parityRuntime(t)
 	path := r.Env[gatewayModelsPathEnv]
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(path, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(path))
+	must(t, syscall.Mkfifo(path, 0o600))
 	result := make(chan string, 1)
 	go func() {
 		_, state := r.catalog().capacity("gpt-6.1-sol")

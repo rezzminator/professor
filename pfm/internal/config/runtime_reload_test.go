@@ -19,15 +19,11 @@ func TestRuntimeReloadReadsTheFileAgain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), FileName)
 	write := func(body string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(path, []byte(body), 0o600))
 	}
 	write(`{"version":2,"claude":{"settings":{"env":{"FIXTURE_KNOB":"before"}}}}`)
 	machine, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	runtime := Runtime{Config: machine, Paths: paths.Values{Home: home, TmuxDir: "/jail/tmux"}}
 
 	write(`{"version":2,"claude":{"settings":{"env":{"FIXTURE_KNOB":"after"}}}}`)
@@ -46,9 +42,7 @@ func TestRuntimeReloadReadsTheFileAgain(t *testing.T) {
 	// load; an edit dropping them reloads to the ambient default home.
 	stale := t.TempDir()
 	for _, codexHome := range []string{paths.CodexHome(home), stale} {
-		if err := os.MkdirAll(codexHome, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(codexHome, 0o700))
 		if err := os.WriteFile(
 			filepath.Join(codexHome, "auth.json"),
 			[]byte(`{"OPENAI_API_KEY":"fixture"}`),

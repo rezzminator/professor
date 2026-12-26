@@ -25,9 +25,7 @@ func TestReadOpenCodeSessionsWhileTheStoreIsCreated(t *testing.T) {
 		wantProbe string
 	}{
 		{name: "empty store file", prepare: func(t *testing.T, root string) {
-			if err := os.WriteFile(filepath.Join(root, "opencode.db"), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(root, "opencode.db"), nil, 0o600))
 		}},
 		{name: "only a table the mirror does not read", prepare: func(t *testing.T, root string) {
 			mutateOpenCodeStore(t, root, "CREATE TABLE migration (id TEXT)")

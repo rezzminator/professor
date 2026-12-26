@@ -42,15 +42,6 @@ func WithRowCache() OpenOption {
 	return func(options *openOptions) { options.rowCache = true }
 }
 
-// WithClock injects the store clock for deterministic busy retry and audit timestamps.
-func WithClock(value clock.Clock) OpenOption {
-	return func(options *openOptions) {
-		if value != nil {
-			options.clock = value
-		}
-	}
-}
-
 // Open opens the database selected by internal/paths and applies migrations
 // and connection policy.
 func Open(options ...OpenOption) (*Store, error) {

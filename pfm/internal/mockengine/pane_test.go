@@ -16,9 +16,21 @@ func codexPaneFixture(t *testing.T) (*fixture, *tui) {
 	t.Helper()
 	fix := newFixture(t)
 	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes})
-	session := fix.startTUI("codex", codexArgs(), nil)
-	session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "›") })
+	session := fix.codex()
 	return fix, session
+}
+
+// An /exit typed while a turn runs ends the engine at once, the turn unfinished.
+func TestClaudeExitsInTheMiddleOfATurn(t *testing.T) {
+	fix := newFixture(t)
+	session := fix.claude("--session-id", fixtureSession)
+	session.typeLine(`work mock-engine: {"type":"turn","busy_ms":60000,"reply":"unsaid"}`)
+	session.see("✻ Thinking…")
+	session.typeLine("/exit")
+	session.wantExit(0)
+	if frame := session.out.frame(); strings.Contains(frame, "⏺ unsaid") {
+		t.Fatalf("the turn ended before the engine left:\n%s", frame)
+	}
 }
 
 func TestPaneCodexIdleComposer(t *testing.T) {
@@ -29,10 +41,7 @@ func TestPaneCodexIdleComposer(t *testing.T) {
 		return strings.Contains(frame, "› typed draft") && !strings.Contains(frame, "Ask Codex to do anything")
 	})
 	session.typeRaw(strings.Repeat("\x7f", len("typed draft")))
-	session.typeLine("/exit")
-	if code := session.waitExit(); code != 0 {
-		t.Fatalf("Codex exit = %d, want 0", code)
-	}
+	session.quit()
 	session.out.mu.Lock()
 	output := session.out.buf.String()
 	session.out.mu.Unlock()
@@ -74,7 +83,7 @@ func TestPaneCodexRenameDialog(t *testing.T) {
 	_, session := codexPaneFixture(t)
 	openCodexRename(t, session)
 	session.typeRaw("draft name")
-	session.waitFrame("rename field", func(frame string) bool { return strings.Contains(frame, "› draft name") })
+	session.see("› draft name")
 }
 
 func TestPaneCodexRenameConfirm(t *testing.T) {
@@ -110,9 +119,7 @@ func TestPaneCodexRenameEmptyName(t *testing.T) {
 		return strings.Contains(frame, "Thread name cannot be empty.") && strings.Contains(frame, "Rename thread") &&
 			!codexComposerFrame(frame)
 	})
-	if _, err := os.Stat(filepath.Join(fix.codexHome, codexmeta.SessionIndexFile)); !os.IsNotExist(err) {
-		t.Fatalf("empty name wrote a rename row: %v", err)
-	}
+	wantAbsent(t, "empty name wrote a rename row", filepath.Join(fix.codexHome, codexmeta.SessionIndexFile))
 }
 
 func TestPaneCodexRenameEscape(t *testing.T) {
@@ -122,9 +129,7 @@ func TestPaneCodexRenameEscape(t *testing.T) {
 	session.waitFrame("composer after Escape", func(frame string) bool {
 		return codexComposerFrame(frame) && !strings.Contains(frame, "Rename thread")
 	})
-	if _, err := os.Stat(filepath.Join(fix.codexHome, codexmeta.SessionIndexFile)); !os.IsNotExist(err) {
-		t.Fatalf("Escape wrote a rename row: %v", err)
-	}
+	wantAbsent(t, "Escape wrote a rename row", filepath.Join(fix.codexHome, codexmeta.SessionIndexFile))
 }
 
 // TestPaneClaudeTrustDialog pins the mock's folder-trust dialog, asked for by
@@ -154,9 +159,7 @@ func TestPaneClaudeTrustDialog(t *testing.T) {
 		{name: "2 is No, exit", key: "2", wantExit: 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			fix := newFixture(t)
-			t.Chdir(fix.work)
-			fix.write(Scenario{BusyMS: intPtr(0)})
+			fix := play(t, Scenario{BusyMS: intPtr(0)})
 			var wire map[string]any
 			if err := json.Unmarshal([]byte(readFile(t, fix.scenario)), &wire); err != nil {
 				t.Fatal(err)
@@ -195,13 +198,11 @@ func TestPaneClaudeTrustDialog(t *testing.T) {
 				// A stashed draft comes back to the composer on the /exit submit; the
 				// frame the engine leaves behind draws no composer at all.
 				session.typeRaw("parked")
-				session.waitFrame("the draft", func(frame string) bool { return strings.Contains(frame, "❯ parked") })
+				session.see("❯ parked")
 				session.typeRaw("\x13")
 				session.typeLine("/exit")
 			}
-			if code := session.waitExit(); code != test.wantExit {
-				t.Fatalf("exit = %d, want %d; frame:\n%s", code, test.wantExit, session.out.frame())
-			}
+			session.wantExit(test.wantExit)
 			if frame := session.out.frame(); test.boots && strings.Contains(frame, "❯") {
 				t.Fatalf("the frame left after /exit still draws a composer:\n%s", frame)
 			}

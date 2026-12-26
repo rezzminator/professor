@@ -42,36 +42,24 @@ func TestNameSyncIntervalRendersIntoEverySchedulerSurface(t *testing.T) {
 			t.Errorf("nameSyncInterval(%s) = %s, want %s", tc.interval, got, tc.want)
 		}
 		plist, err := readAsset(launchdAsset)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		renderedPlist, err := renderNameSyncLaunchAgent(plist, options)
 		if err != nil {
 			t.Fatalf("render launch agent: %v", err)
 		}
-		if got := outputLines(
-			string(renderedPlist),
-			"<integer>",
-			launchdIntervalMarker,
-		); !slices.Equal(
+		if got := outputLines(string(renderedPlist), "<integer>", launchdIntervalMarker); !slices.Equal(
 			got,
 			[]string{tc.wantPlist},
 		) {
 			t.Errorf("interval %s: launchd StartInterval lines = %q, want %q", tc.interval, got, tc.wantPlist)
 		}
 		timer, err := readAsset("systemd/" + nameSyncTimerUnit)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		renderedTimer, err := renderNameSyncTimerAsset(timer, options)
 		if err != nil {
 			t.Fatalf("render systemd timer: %v", err)
 		}
-		if got := outputLines(
-			string(renderedTimer),
-			"OnUnitInactiveSec",
-			systemdIntervalMarker,
-		); !slices.Equal(
+		if got := outputLines(string(renderedTimer), "OnUnitInactiveSec", systemdIntervalMarker); !slices.Equal(
 			got,
 			[]string{tc.wantTimer},
 		) {

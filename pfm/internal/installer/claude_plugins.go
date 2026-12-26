@@ -205,22 +205,6 @@ func pluginEnabled(document map[string]any, id string) bool {
 	return enabled[id] == true
 }
 
-// claudePluginBuild is the build the plugin step plans from: claude.plugins
-// plus, on a checkout host, every plugin the marketplace lists.
-func (installer *engine) claudePluginBuild() (ClaudePluginBuild, error) {
-	// The clone the global links anchor on is the one whose plugins/ a
-	// checkout host copies from when claude.pluginCheckoutRoot is unset.
-	sourceRepo, sourceRepoErr := installer.globalSourceRepoRoot()
-	return ClaudePluginBuild{
-		FromCheckout:  installer.options.ClaudePluginsFromCheckout,
-		Home:          installer.options.Home,
-		CheckoutRoot:  installer.options.ClaudePluginCheckoutRoot,
-		SourceRepo:    sourceRepo,
-		SourceRepoErr: sourceRepoErr,
-		Plugins:       installer.options.ClaudePlugins,
-	}.WithMarketplacePlugins()
-}
-
 // ensureClaudePlugins installs the shared plugins through the primary account.
 // On a roster host its dir passes the refusal every launch applies, so the
 // Options.ConfigDir fallback (the store) never runs. A host with no roster,
@@ -266,8 +250,12 @@ func (installer *engine) ensureClaudePlugins(ctx context.Context) error {
 	lists, err := installer.retiredLists()
 	run.retiredPlugins, run.listsUnread = lists.ClaudePlugins, err != nil
 	installer.retiredPluginIDs = installer.retiredPluginsOnHost(run.retiredPlugins)
-	targets := installer.withoutWaitingSuccessors(ClaudePluginTargets(build), build, run.retiredPlugins)
-	run.document, err = claudeplugin.ReadSettings(run.settingsPath)
+	targets, initErr := installer.initChatEngineSubmodule(ctx, ClaudePluginTargets(build), build)
+	if initErr != nil {
+		run.failures = append(run.failures, installer.pluginStepFailure(dir, initErr))
+	}
+	targets = installer.withoutWaitingSuccessors(targets, build, run.retiredPlugins)
+	run.document, err = readClaudeSettings(run.settingsPath)
 	if err != nil {
 		return errors.Join(append(run.failures,
 			installer.pluginStepFailure(dir, fmt.Errorf("settings unreadable, state unknown: %w", err)))...)
@@ -508,7 +496,7 @@ func (installer *engine) refreshClaudePluginMarketplace(
 		return
 	}
 	// An unreadable record cannot say the marketplace is unknown, so the refresh still runs.
-	if _, known, err := claudeplugin.ReadKnownMarketplaces(run.dir); err == nil {
+	if _, known, err := recordedMarketplaces(run.dir); err == nil {
 		if _, ok := known[marketplace]; !ok {
 			return
 		}
@@ -516,7 +504,7 @@ func (installer *engine) refreshClaudePluginMarketplace(
 	if run.refreshed == nil {
 		run.refreshed = map[string]error{}
 	}
-	update := []string{run.binary, claudePluginCommand, claudeMarketplaceCommand, "update", marketplace}
+	update := []string{run.binary, claudePluginCommand, claudeMarketplaceCommand, updateVerb, marketplace}
 	message := fmt.Sprintf("run %s=%s %s: Claude Code's listing of marketplace %s may predate this release",
 		claudeConfigDirEnv, run.dir, shellCommandLine(update...), marketplace)
 	err := step(message, func() error {
@@ -542,7 +530,7 @@ func (run *claudePluginRun) ownPluginRepair(target *ClaudePluginTarget) string {
 	}
 	return fmt.Sprintf("Claude Code's listing of marketplace %s may predate %s and could not be refreshed: "+
 		"run %s=%s %s, then pfm install --yes", marketplace, target.Name, claudeConfigDirEnv, run.dir,
-		shellCommandLine(run.binary, claudePluginCommand, claudeMarketplaceCommand, "update", marketplace))
+		shellCommandLine(run.binary, claudePluginCommand, claudeMarketplaceCommand, updateVerb, marketplace))
 }
 
 // updateClaudePluginRecord brings a disabled install record of a plugin of
@@ -555,7 +543,7 @@ func (installer *engine) updateClaudePluginRecord(
 	run *claudePluginRun,
 	target *ClaudePluginTarget,
 ) error {
-	record, err := claudeplugin.ReadInstalls(run.dir)
+	record, err := readClaudeInstalls(run.dir)
 	if err != nil {
 		return err
 	}
@@ -685,7 +673,7 @@ func (installer *engine) installClaudePlugin(
 	// only at its first install, which listing it asked for.
 	accept := target.Own
 	if !accept {
-		record, err := claudeplugin.ReadInstalls(dir)
+		record, err := readClaudeInstalls(dir)
 		if err != nil {
 			return err
 		}

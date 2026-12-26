@@ -30,9 +30,7 @@ func TestInstallManagedCleanupDeclinedSudo(t *testing.T) {
 			writeManaged:          func(string, []byte) error { return os.ErrPermission },
 		},
 	}
-	if err := installer.installManagedCleanup(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.installManagedCleanup(context.Background()))
 	lines := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n")
 	if len(lines) != 2 || !strings.HasPrefix(lines[0], "sudo -n ") {
 		t.Fatalf("output=%q want two lines starting with sudo -n", output.String())

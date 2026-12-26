@@ -3,5 +3,8 @@
   "show",
   "{CODEX}"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "unfinished_codex"
+ ]
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -10,10 +11,9 @@ import (
 	"github.com/charmbracelet/x/term"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -37,8 +37,8 @@ func runLinkAnswer(args []string, stdout, stderr io.Writer, runtime commandRunti
 		Version: runtime.Version,
 		Self:    self,
 		List: func(repoName string, stderr io.Writer) ([]link.Chat, error) {
-			request := pfmchat.ListRequest{View: compose.AllView, LiveOnly: true, ReadOnly: true}
-			rows, _, err := listLocalChats(&runtime, request, repoName, clock.Real.Now(), stderr)
+			request := chatrouter.ChatsRequest{RepoName: repoName, Lost: true}
+			rows, _, err := listLocalChats(context.Background(), &runtime, request, stderr)
 			return rows, err
 		},
 		Chat: func(args []string, origin link.Origin, stdout, stderr io.Writer) int {
@@ -104,7 +104,7 @@ func callOrigin(ctx context.Context, runtimes []commandRuntime, stderr io.Writer
 		fmt.Fprintf(stderr, "pfm chat: no self name for the link (%v); the message goes unsigned\n", err)
 		return link.Origin{}
 	}
-	engine, err := pfmchat.NewCallEngine(true, &runtime)
+	engine, err := pfmchat.NewCallEngine(&runtime)
 	if err != nil {
 		fmt.Fprintf(
 			stderr,
@@ -117,17 +117,21 @@ func callOrigin(ctx context.Context, runtimes []commandRuntime, stderr io.Writer
 	return link.Origin{Machine: machine, Label: sender.Label, ID: sender.UUID}
 }
 
-// callContext pins a remote sender onto ctx: the origin an answering pfm received, with this
-// machine's link name for the machine it came from.
-func callContext(ctx context.Context, runtimes []commandRuntime) context.Context {
+// messageSender is who a message is from: the chat an MCP request pinned, the sender an answering pfm
+// received over a link, or this process's own chat.
+func messageSender(ctx context.Context, runtimes []commandRuntime) pfmchat.CallSender {
+	if self, ok := pfmchat.ScopedSelf(ctx); ok && self.ID != "" {
+		return pfmchat.CallSender{Session: self.ID}
+	}
 	origin, ok := link.OriginFrom(ctx)
 	if !ok {
-		return ctx
+		return pfmchat.CallSender{Ambient: true}
 	}
-	return pfmcall.PinSender(ctx, pfmcall.Sender{
-		Label: origin.Label, UUID: origin.ID, Machine: origin.Machine,
-		Link: link.BackLink(runtimeLinks(firstRuntime(runtimes)), origin.Machine),
-	})
+	from := cmp.Or(link.BackLink(runtimeLinks(firstRuntime(runtimes)), origin.Machine), origin.Machine)
+	if chat := cmp.Or(origin.Label, origin.ID); chat != "" {
+		from += ":" + chat
+	}
+	return pfmchat.CallSender{ReplyVia: from}
 }
 
 // openAcrossLink is `pfm chat open {link}:{chat}`: the K1 line that attaches this terminal to that

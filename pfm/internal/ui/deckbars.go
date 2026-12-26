@@ -37,11 +37,11 @@ func (model Model) renderQuery(width int) string {
 		switch {
 		case model.cosmosStatus != "":
 			return warnStyle.Render(
-				fillLine(" cosmos  "+ansiTruncateRunes(model.cosmosStatus, maxInt(0, width-9)), width),
+				fillLine(" cosmos  "+ellipsizeRunes(model.cosmosStatus, maxInt(0, width-9)), width),
 			)
 		case model.cosmosSelected != "":
 			return dimStyle.Render(
-				fillLine(" cosmos  "+ansiTruncateRunes(model.cosmosSelectionHUD(), maxInt(0, width-9)), width),
+				fillLine(" cosmos  "+ellipsizeRunes(model.cosmosSelectionHUD(), maxInt(0, width-9)), width),
 			)
 		}
 		status := "live comms ledger"

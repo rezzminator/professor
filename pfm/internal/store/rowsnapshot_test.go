@@ -68,9 +68,7 @@ func withRowStore(
 ) {
 	t.Helper()
 	store := openFileTestStore(t, options...)
-	if err := errors.Join(do(ctx, store), store.Close()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, errors.Join(do(ctx, store), store.Close()))
 }
 
 // Loaded rows own their bytes: the file they came from can change without
@@ -79,25 +77,15 @@ func TestSavedRowsOwnTheirBytes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rows")
 	fields := func(row *string, into []any) []any { return append(into, row) }
 	want := []string{"first", "second"}
-	if err := writeSnapshot(path, snapshotHeader{ID: "a", Format: "f"}, want, fields); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeSnapshot(path, snapshotHeader{ID: "a", Format: "f"}, want, fields))
 	_, rows, err := readSnapshot(path, "a", "f", fields)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	file, err := os.OpenFile(path, os.O_WRONLY, 0o600) // in place: no truncate, no rename
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	_, err = file.Write(bytes.Repeat([]byte("x"), int(info.Size())))
-	if err := errors.Join(err, file.Close()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, errors.Join(err, file.Close()))
 	if !reflect.DeepEqual(rows, want) {
 		t.Fatalf("rows loaded from %s read %q after the file changed, want %q", path, rows, want)
 	}
@@ -248,9 +236,7 @@ func TestRowsAreSavedPastTheLag(t *testing.T) {
 			return err
 		}
 	}
-	if err := os.Mkdir(file, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(file, 0o700))
 	ctx, recorder := obs.Test(t)
 	withRowStore(t, ctx, upsert("z1"), WithRowCache())
 	if !slices.ContainsFunc(recorder.Records(), func(record obs.Record) bool {
@@ -258,9 +244,7 @@ func TestRowsAreSavedPastTheLag(t *testing.T) {
 	}) {
 		t.Fatalf("a save refused at %s left no record: %s", file, recorder.Raw())
 	}
-	if err := os.Remove(file); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(file))
 	withRowStore(t, t.Context(), upsert("z2"), WithRowCache())
 	before, err := os.ReadFile(file)
 	if err != nil {

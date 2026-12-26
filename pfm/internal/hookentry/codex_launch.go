@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
@@ -18,12 +19,12 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
-const codexApplyCommand = "apply"
-
-// The help and version flags every launcher passes straight through.
+// codexExec runs one turn with no terminal; the flags are those every launcher passes straight through.
 const (
-	helpFlag    = "--help"
-	versionFlag = "--version"
+	codexApplyCommand = "apply"
+	codexExec         = "exec"
+	helpFlag          = "--help"
+	versionFlag       = "--version"
 )
 
 // codexPassthrough lists the arguments that make a Codex run no session: the launcher adds no persona.
@@ -47,7 +48,7 @@ var codexValueFlags = map[string]bool{
 // daemon's sessions, so it never runs in-process.
 var codexNonTUISubcommands = func() map[string]bool {
 	set := map[string]bool{
-		"agents": true, "exec": true, "e": true, "review": true, "plugin": true, "remote-control": true,
+		"agents": true, codexExec: true, "e": true, "review": true, "plugin": true, "remote-control": true,
 		"app": true, "update": true, "doctor": true, "a": true, "queue": true, "archive": true,
 		"delete": true, "migrate-rollouts": true, "unarchive": true, "exec-server": true,
 	}
@@ -105,7 +106,7 @@ func CodexTransport(args []string, stdout, stderr io.Writer) int {
 // (any other one is the prompt).
 func codexRunsAsInteractiveChat(args []string) bool {
 	subcommand, help := codexSubcommand(args)
-	return !help && !codexPassthrough[subcommand] && subcommand != "exec" && subcommand != "review"
+	return !help && !codexPassthrough[subcommand] && subcommand != codexExec && subcommand != "review"
 }
 
 // codexSubcommand is a Codex launch's first positional argument, empty for none or past a "--";
@@ -136,7 +137,33 @@ func CodexLaunch(args []string, stderr io.Writer, runtime config.Runtime) int {
 // CodexLaunchWith is CodexLaunch with the runner of its children, the Codex binary's lookup and the
 // mirror's engine-sync; nil is the real one.
 func CodexLaunchWith(args []string, stderr io.Writer, runtime config.Runtime, runner deps.Runner) int {
-	primary := launchPrimaryAccount(runtime, stderr)
+	line, err := codexLaunchLine(args, launchPrimaryAccount(runtime, stderr), stderr, runtime, runner)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	env := paths.ApplyEnv(os.Environ(), line.unset, line.env)
+	if !codexRunsAsInteractiveChat(args) {
+		// A subcommand or a non-interactive turn is never the chat bound to the pane: its hooks must
+		// not find the parent's Herdr pane, by Herdr name or by tmux pane.
+		env = herdr.StripReporter(env)
+	}
+	if err := LaunchExec(line.binary, slices.Concat([]string{line.binary}, line.own, args), env); err != nil {
+		fmt.Fprintf(stderr, "launch Codex: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// codexLine is a Codex launch less the arguments a person typed: pfm's own, and the variables it sets and drops.
+type codexLine struct {
+	binary          string
+	own, env, unset []string
+}
+
+func codexLaunchLine(
+	args []string, primary int, stderr io.Writer, runtime config.Runtime, runner deps.Runner,
+) (codexLine, error) {
 	policy := runtime.Config.EffectiveCodex(primary)
 	binaryName := policy.Binary
 	if binaryName == "" {
@@ -144,52 +171,25 @@ func CodexLaunchWith(args []string, stderr io.Writer, runtime config.Runtime, ru
 	}
 	binary, err := obs.Runner(runner).LookPath(binaryName)
 	if err != nil {
-		fmt.Fprintf(stderr, "resolve Codex binary: %v\n", err)
-		return 1
+		return codexLine{}, fmt.Errorf("resolve Codex binary: %w", err)
 	}
-	argv := append([]string{binary}, CodexTransportArgs(args)...)
+	line := codexLine{binary: binary, own: CodexTransportArgs(args)}
 	if policy.Yolo {
-		argv = append(argv, "--dangerously-bypass-approvals-and-sandbox")
+		line.own = append(line.own, "--dangerously-bypass-approvals-and-sandbox")
 	}
 	personaArgs, envs, err := codexWorkbenchArgs(args, runtime.Paths.Home, runner, stderr)
 	if err != nil {
-		fmt.Fprintf(stderr, "launch Codex: %v\n", err)
-		return 1
+		return codexLine{}, fmt.Errorf("launch Codex: %w", err)
 	}
-	argv = append(argv, personaArgs...)
-	argv = append(argv, args...)
-	unset := make(map[string]bool)
-	// PLUGIN_LOG_DIR returns as pluginLog, which keeps a value environ holds.
-	pluginLog := action.LaunchPluginLogEnv(runtime.Config, envs)
-	for _, name := range append(claudelaunch.HygieneFor(runtime.Config, 0), claudelaunch.PluginLogDirEnv) {
-		unset[name] = true
-	}
-	for name := range envs {
-		unset[name] = true
-	}
-	env := make([]string, 0, len(os.Environ()))
-	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		if !unset[name] {
-			env = append(env, entry)
-		}
-	}
-	env = claudelaunch.WithEnvs(envs, append(env, pluginLog...))
-	if !codexRunsAsInteractiveChat(args) {
-		// A subcommand or a non-interactive turn is never the chat bound to the pane: its hooks must
-		// not find the parent's Herdr pane, by Herdr name or by tmux pane.
-		env = herdr.StripReporter(env)
-	}
-	if err := LaunchExec(binary, argv, env); err != nil {
-		fmt.Fprintf(stderr, "launch Codex: %v\n", err)
-		return 1
-	}
-	return 0
+	line.own = append(line.own, personaArgs...)
+	// PLUGIN_LOG_DIR returns as LaunchPluginLogEnv, which keeps a value environ holds.
+	line.env = claudelaunch.WithEnvs(envs, action.LaunchPluginLogEnv(runtime.Config, envs))
+	line.unset = append(claudelaunch.HygieneFor(runtime.Config, 0), claudelaunch.PluginLogDirEnv)
+	return line, nil
 }
 
-// codexWorkbenchArgs is the persona's Codex arguments and the adopter
-// settings' envs. A part that cannot be resolved is left out with a warning
-// and the launch goes on; only a workbench that does not enable Codex refuses it.
+// codexWorkbenchArgs is the persona's Codex arguments and the adopter settings' envs. A part that cannot be
+// resolved is left out with a warning, the launch going on; only a workbench that does not enable Codex refuses it.
 func codexWorkbenchArgs(
 	args []string, home string, runner deps.Runner, stderr io.Writer,
 ) ([]string, map[string]string, error) {

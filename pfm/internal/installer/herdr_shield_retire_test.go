@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -52,9 +51,7 @@ func TestRetireHerdrShieldHook(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			config := filepath.Join(t.TempDir(), "config.toml")
 			if tc.config != "" {
-				if err := os.WriteFile(config, []byte(tc.config), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFixture(t, config, tc.config)
 			}
 			env := &paths.MapEnv{Values: map[string]string{"HERDR_CONFIG_PATH": config}}
 			got := RetireHerdrShieldHook(herdr.ClaudeStore{Settings: store, Hooks: tc.hooks}, t.TempDir(), env)
@@ -161,20 +158,13 @@ func TestRetireHerdrShieldPlugin(t *testing.T) {
 			home := t.TempDir()
 			config := filepath.Join(t.TempDir(), "config.toml")
 			if tc.config != "" {
-				if err := os.WriteFile(config, []byte(tc.config), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFixture(t, config, tc.config)
 			}
 			env := &paths.MapEnv{Values: map[string]string{"HERDR_CONFIG_PATH": config}}
 			fill := strings.NewReplacer("{registry}", paths.HerdrPluginRegistry(home, env), "{config}", config)
 			if tc.registry != "" {
 				path := paths.HerdrPluginRegistry(home, env)
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(tc.registry), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFixture(t, path, tc.registry)
 			}
 			runner := &deps.FakeRunner{}
 			if tc.noHerdr {

@@ -33,43 +33,43 @@ func TestRunCommandInterceptReload(t *testing.T) {
 		{name: "near miss slash command is not a match", prompt: "/pfm:reloaded"},
 		{
 			name: "bare reload keeps every setting", prompt: "/pfm:reload", frontOutput: frontLine + "\n",
-			frontWanted: true, wantArgs: []string{},
+			frontWanted: true, wantArgs: []string{"--typed"},
 			wantReason: green + bold + "↻ Reloading — same account, model and effort" + reset + "\n" + restarts + "\n" + logLine,
 		},
 		{
 			name: "typed settings are named back", prompt: "/pfm:reload --account 1 --model opus --effort high --1h on",
 			frontOutput: frontLine + "\n", frontWanted: true,
-			wantArgs: []string{"--account", "1", "--model", "opus", "--effort", "high", "--1h", "on"},
+			wantArgs: []string{"--typed", "--account", "1", "--model", "opus", "--effort", "high", "--1h", "on"},
 			wantReason: green + bold + "↻ Reloading — account 1 · model opus · effort high · cache 1h" + reset +
 				"\n" + restarts + "\n" + logLine,
 		},
 		{
 			name: "quoted then payload splits into one word", prompt: `/pfm:reload 2 --new --hide --then "go on, friend"`,
 			frontOutput: frontLine + "\n", frontWanted: true,
-			wantArgs: []string{"2", "--new", "--hide", "--then", "go on, friend"},
+			wantArgs: []string{"--typed", "2", "--new", "--hide", "--then", "go on, friend"},
 			wantReason: green + bold + `↻ Reloading — account 2 · new conversation · old conversation hidden · then "go on, friend"` +
 				reset + "\n" + restarts + "\n" + logLine,
 		},
 		{
 			name: "force is passed through and named back", prompt: "/pfm:reload --force",
-			frontOutput: frontLine + "\n", frontWanted: true, wantArgs: []string{"--force"},
+			frontOutput: frontLine + "\n", frontWanted: true, wantArgs: []string{"--typed", "--force"},
 			wantReason: green + bold + "↻ Reloading — running work stopped" + reset + "\n" + restarts + "\n" + logLine,
 		},
 		{
 			name: "backslash inside double quotes stays as the shell keeps it", prompt: `/pfm:reload --then "C:\dir \"x\" a\\b"`,
-			frontOutput: frontLine + "\n", frontWanted: true, wantArgs: []string{"--then", `C:\dir "x" a\b`},
+			frontOutput: frontLine + "\n", frontWanted: true, wantArgs: []string{"--typed", "--then", `C:\dir "x" a\b`},
 			wantReason: green + bold + `↻ Reloading — then "C:\\dir \"x\" a\\b"` + reset + "\n" + restarts + "\n" + logLine,
 		},
 		{
 			name: "front failure names the typed text and every reason line", prompt: "/pfm:reload --account 9",
 			frontOutput: "pfm chat reload: account 9 is not configured\nsee pfm config show\n", frontCode: 2,
-			frontWanted: true, wantArgs: []string{"--account", "9"},
+			frontWanted: true, wantArgs: []string{"--typed", "--account", "9"},
 			wantReason: failed + "\n" + red + "  You typed: /pfm:reload --account 9" + reset + "\n" + wentWrong + "\n" +
 				red + "    pfm chat reload: account 9 is not configured" + reset + "\n" + red + "    see pfm config show" + reset,
 		},
 		{
 			name: "silent front failure points at the log", prompt: "/pfm:reload", frontCode: 1, frontWanted: true,
-			wantArgs: []string{},
+			wantArgs: []string{"--typed"},
 			wantReason: failed + "\n" + red + "  You typed: /pfm:reload" + reset + "\n" + wentWrong + "\n" + red +
 				"    pfm chat reload refused and printed no reason; `pfm log` holds its reload.refused record" + reset,
 		},

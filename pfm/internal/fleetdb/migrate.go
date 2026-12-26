@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
@@ -82,10 +82,10 @@ func migrate(ctx context.Context, db *sql.DB, path string, existed bool) (return
 	if err := BackupBeforeMigration(ctx, db, path, first, existed); err != nil {
 		return err
 	}
-	return withImmediate(ctx, db, immediateLabels{
-		conn:    "begin shared database migration: connection",
-		lock:    "begin shared database migration",
-		release: "roll back shared database migration",
+	return sqlitedb.Immediate(ctx, db, sqlitedb.ImmediateLabels{
+		Conn:    "begin shared database migration: connection",
+		Lock:    "begin shared database migration",
+		Release: "roll back shared database migration",
 	}, func(conn *sql.Conn) (bool, error) {
 		for next := first; next <= SchemaVersion; next++ {
 			if next == RetiredSchemaVersion {
@@ -247,10 +247,10 @@ func dropRetiredIssuesTable(ctx context.Context, db *sql.DB, path string) (retur
 // the count and the drop; a changed count drops nothing and reports false.
 func dropIssuesHolding(ctx context.Context, db *sql.DB, path string, backedUp int) (bool, error) {
 	dropped := false
-	err := withImmediate(ctx, db, immediateLabels{
-		conn:    fmt.Sprintf("drop retired issues table on shared database %s: connection", path),
-		lock:    fmt.Sprintf("drop retired issues table on shared database %s: lock", path),
-		release: "drop retired issues table: release lock",
+	err := sqlitedb.Immediate(ctx, db, sqlitedb.ImmediateLabels{
+		Conn:    fmt.Sprintf("drop retired issues table on shared database %s: connection", path),
+		Lock:    fmt.Sprintf("drop retired issues table on shared database %s: lock", path),
+		Release: "drop retired issues table: release lock",
 	}, func(conn *sql.Conn) (bool, error) {
 		var rows int
 		if err := conn.QueryRowContext(ctx, "SELECT count(*) FROM issues").Scan(&rows); err != nil {
@@ -321,10 +321,7 @@ func retireMovedTmuxSeats(ctx context.Context, db *sql.DB, path string) (returnE
 	const query = `DELETE FROM seat AS tmux WHERE tmux.backend='tmux' AND tmux.session_id!='' AND EXISTS (
  SELECT 1 FROM seat AS herdr WHERE herdr.backend='herdr' AND herdr.state='live'
  AND herdr.session_id=tmux.session_id AND herdr.updated_at>=tmux.updated_at)`
-	op := obs.SQL(ctx, kind, query)
-	result, err := tx.ExecContext(ctx, query)
-	op.End(rowsAffected(result, err), err)
-	if err != nil {
+	if _, err := (sqlitedb.Logged{DB: tx, Kind: kind}).ExecContext(ctx, query); err != nil {
 		return fmt.Errorf("delete moved tmux seats from shared database %s: %w", path, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -363,8 +360,12 @@ func LockMigration(ctx context.Context, path string) (func() error, error) {
 		if err != nil {
 			return nil, fmt.Errorf("open migration lock %s: %w", lockPath, err)
 		}
-		if err := flockWait(ctx, file, lockPath); err != nil {
-			return nil, errors.Join(err, file.Close())
+		lockErr, waitErr := filelock.LockPolling(ctx, clock.Real, file, 10*time.Millisecond)
+		if lockErr != nil {
+			return nil, errors.Join(fmt.Errorf("lock migration %s: %w", lockPath, lockErr), file.Close())
+		}
+		if waitErr != nil {
+			return nil, errors.Join(fmt.Errorf("wait for migration lock %s: %w", lockPath, waitErr), file.Close())
 		}
 		// The holder removes the file on release, so a lock taken on an
 		// already-unlinked inode guards nothing: reopen and try again.
@@ -376,7 +377,7 @@ func LockMigration(ctx context.Context, path string) (func() error, error) {
 				if removeErr != nil {
 					removeErr = fmt.Errorf("remove migration lock %s: %w", lockPath, removeErr)
 				}
-				unlockErr := syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+				unlockErr := filelock.Unlock(file)
 				if unlockErr != nil {
 					unlockErr = fmt.Errorf("unlock migration %s: %w", lockPath, unlockErr)
 				}
@@ -391,21 +392,6 @@ func LockMigration(ctx context.Context, path string) (func() error, error) {
 		}
 		if err := file.Close(); err != nil {
 			return nil, fmt.Errorf("close stale migration lock %s: %w", lockPath, err)
-		}
-	}
-}
-
-func flockWait(ctx context.Context, file *os.File, lockPath string) error {
-	for {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return nil
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return fmt.Errorf("lock migration %s: %w", lockPath, err)
-		}
-		if err := clock.Real.Sleep(ctx, 10*time.Millisecond); err != nil {
-			return fmt.Errorf("wait for migration lock %s: %w", lockPath, err)
 		}
 	}
 }

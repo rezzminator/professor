@@ -7,14 +7,15 @@ import (
 	"strings"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
+	"github.com/rezzminator/professor/pfm/internal/chat"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
-	"github.com/rezzminator/professor/pfm/internal/link"
 )
 
 // pfmState is pfm's word for each crosschat chat state.
 var pfmState = map[string]string{
 	"idle": headless.StateIdle, "busy": headless.StateWorking, "waiting": headless.StateBlocked,
-	"ended": headless.StateDead,
+	stateEnded: headless.StateDead,
 }
 
 // state is pfm's word for crosschat's state, an unknown word passed through as it stands.
@@ -25,60 +26,68 @@ func state(crosschat string) string {
 	return crosschat
 }
 
-// listRow is one row of `crosschat ls --json`.
-type listRow struct {
-	Address   string `json:"address"`
-	SessionID string `json:"session_id"`
-	Name      string `json:"name"`
-	State     string `json:"state"`
-	Directory string `json:"directory"`
-}
-
-// Listing reads `crosschat ls --json` into pfm's ls rows (link.Chat), this machine's live chats
-// only: pfm's link fan-out lists other machines, and ended chats are dropped, as pfm's ls lists live
-// chats. crosschat's rows carry no machine: each is this one's. inRepo keeps a row by its directory; home
-// shortens a directory to ~ as pfm's ls does.
-func Listing(data []byte, self, home string, inRepo func(directory string) bool) ([]link.Chat, error) {
-	var listing struct {
-		Chats []listRow `json:"chats"`
-	}
-	if err := json.Unmarshal(data, &listing); err != nil {
-		return nil, fmt.Errorf("read crosschat ls --json: %w", err)
-	}
-	rows := make([]link.Chat, 0, len(listing.Chats))
-	for _, row := range listing.Chats {
-		if row.State == "ended" || !inRepo(row.Directory) {
-			continue
-		}
-		name := row.Name
-		if name == "" {
-			name = row.Address
-		}
-		dir := row.Directory
-		if home != "" && (dir == home || strings.HasPrefix(dir, home+"/")) {
-			dir = "~" + dir[len(home):]
-		}
-		rows = append(rows, link.Chat{
-			Machine: self, Name: name, Session: row.SessionID, State: state(row.State), Dir: dir,
-		})
-	}
-	return rows, nil
-}
-
-// ReadLastAnswer reads `crosschat last CHAT --json`: the address and the answer text.
-func ReadLastAnswer(data []byte) (address, answer string, err error) {
+// readLast reads `crosschat last CHAT --json` for target: the answer, or why there is none to give. A
+// Codex chat's answer is held back while its turn runs, when crosschat names its engine and state.
+func readLast(data []byte, target string) (chat.LastResult, error) {
 	var row struct {
-		Address string `json:"address"`
-		Answer  string `json:"answer"`
+		Address    string `json:"address"`
+		Answer     string `json:"answer"`
+		AnsweredAt int64  `json:"answered_at"`
+		Engine     string `json:"engine"`
+		State      string `json:"state"`
 	}
+	result := chat.LastResult{Chat: headless.Chat{Name: target}}
 	if err := json.Unmarshal(data, &row); err != nil {
-		return "", "", fmt.Errorf("read crosschat last --json: %w", err)
+		return result, fmt.Errorf("read crosschat last --json: %w", err)
 	}
-	return row.Address, row.Answer, nil
+	if row.Address != "" {
+		result.Chat.Name = row.Address
+	}
+	switch {
+	case row.Engine == engineName(pfmengine.Codex) && row.State == "busy":
+		return result, fmt.Errorf("chat %q is %w", result.Chat.Name, chat.ErrTurnInProgress)
+	case row.AnsweredAt == 0:
+		return result, fmt.Errorf("%w: %q", chat.ErrNoAnswer, result.Chat.Name)
+	}
+	result.Text = row.Answer
+	return result, nil
 }
 
-// CallResult reads `crosschat call --json` into pfm's call result: delivered or queued (code 0),
-// else not delivered (code 6) with crosschat's reason.
+// screenRow is what capture and keys answer.
+type screenRow struct {
+	Address  string `json:"address"`
+	Terminal string `json:"terminal"`
+	Screen   string `json:"screen"`
+}
+
+// seatOf is a crosschat terminal reference, {kind}:{socket}:{pane}, as pfm names a seat; the zero seat for none.
+func seatOf(terminal string) chat.CallTarget {
+	kind, place, _ := strings.Cut(terminal, ":")
+	at := strings.LastIndex(place, ":")
+	if at < 0 {
+		return chat.CallTarget{}
+	}
+	return chat.CallTarget{Backend: kind, SocketPath: place[:at], Pane: place[at+1:]}
+}
+
+func readScreen(data []byte) (screenRow, error) {
+	var row screenRow
+	if err := json.Unmarshal(data, &row); err != nil {
+		return screenRow{}, fmt.Errorf("read crosschat's screen: %w", err)
+	}
+	return row, nil
+}
+
+func readRow(data []byte) (ChatRow, error) {
+	var row ChatRow
+	if err := json.Unmarshal(data, &row); err != nil {
+		return ChatRow{}, fmt.Errorf("read crosschat's chat: %w", err)
+	}
+	return row, nil
+}
+
+// CallResult reads `crosschat call --json` into pfm's call result: delivered or queued (code 0), else
+// not delivered (code 6), with crosschat's reason for anything not yet delivered.
 func CallResult(data []byte) (pfmcall.Result, error) {
 	var row struct {
 		To       string `json:"to"`
@@ -88,14 +97,15 @@ func CallResult(data []byte) (pfmcall.Result, error) {
 	if err := json.Unmarshal(data, &row); err != nil {
 		return pfmcall.Result{}, fmt.Errorf("read crosschat call --json: %w", err)
 	}
+	reason := ""
+	if row.Reason != "" {
+		reason = ": " + row.Reason
+	}
 	switch row.Delivery {
 	case "delivered", "queued":
-		return pfmcall.Result{Status: row.Delivery, Message: row.Delivery + " to " + row.To}, nil
+		return pfmcall.Result{Status: row.Delivery, Message: row.Delivery + " to " + row.To + reason}, nil
 	}
-	message := "not delivered to " + row.To
-	if row.Reason != "" {
-		message += ": " + row.Reason
-	}
+	message := "not delivered to " + row.To + reason
 	return pfmcall.Result{Status: pfmcall.StatusError, Code: pfmcall.CodeUndelivered, Message: message}, nil
 }
 
@@ -104,7 +114,7 @@ func CallResult(data []byte) (pfmcall.Result, error) {
 // and unseen are not in them), anything else crosschat's text.
 func ScheduleOutput(sub string, asJSON bool, answer Answer) (string, error) {
 	switch {
-	case sub == subSet:
+	case sub == "set":
 		var row struct {
 			ID int64 `json:"schedule_id"`
 		}

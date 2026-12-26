@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,9 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// Every state plays its frames in order, wrapping past the last: emoji mode
-// the default frames, text mode the three-rune markers; each frame keeps the
-// cleaned base and the label cap.
+// Every state plays its frames in order, wrapping; each frame keeps the cleaned base and the cap.
 func TestTabStatusLabels(t *testing.T) {
 	for _, tc := range []struct {
 		state       string
@@ -48,12 +45,8 @@ func TestTabStatusLabels(t *testing.T) {
 						t.Fatalf("tick %d plays frame %d, want %d", tick, frame, tick%len(frames))
 					}
 					got := DecoratedTabLabel(" \x1b\n日本\t chat ", tc.state, mode, tick, TabGlyphs{})
-					if got != marker+" 日本 chat" {
-						t.Fatalf("label=%q want %q", got, marker+" 日本 chat")
-					}
-					if ansi.StringWidth(marker) != wantWidth {
-						t.Fatalf("marker width=%d want %d", ansi.StringWidth(marker), wantWidth)
-					}
+					eq(t, got, marker+" 日本 chat", "label")
+					eq(t, ansi.StringWidth(marker), wantWidth, "marker width")
 					if mode == "emoji" && utf8.RuneCountInString(marker) != 1 {
 						t.Fatalf("default marker %q is not a single code point", marker)
 					}
@@ -161,26 +154,18 @@ func TestTabStatusDoneUntilFirstFocus(t *testing.T) {
 			// Herdr's effective done becomes idle when focus marks it seen.
 			f.state, d.AgentStatus = "idle", "idle"
 		}
-		if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, int64(tick), f.call); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, int64(tick), f.call)))
 		want := "[I] Chat"
 		switch tick {
 		case 0, 1:
 			want = "[C] Chat"
 		}
-		if f.label != want {
-			t.Fatalf("tick %d focused=%v label=%q want=%q", tick, focused, f.label, want)
-		}
+		eq(t, f.label, want, "tick %d focused=%v label", tick, focused)
 	}
 	// A later completion gets its own unseen state, even if it says the same thing.
 	f.state, d.AgentStatus = "done", "done"
-	if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-		t.Fatal(err)
-	}
-	if f.label != "[C] Chat" {
-		t.Fatalf("new completion did not become done: %q", f.label)
-	}
+	must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
+	eq(t, f.label, "[C] Chat", "new completion did not become done")
 }
 
 func TestTabStatusFocusedCompletionIsAlreadySeen(t *testing.T) {
@@ -188,12 +173,8 @@ func TestTabStatusFocusedCompletionIsAlreadySeen(t *testing.T) {
 	f.state = "done"
 	d := tabObservation("idle")
 	d.AgentStatus, d.Mode = "done", "text"
-	if _, _, err := reconcileTab(context.Background(), "endpoint", t.TempDir(), d, 0, f.call); err != nil {
-		t.Fatal(err)
-	}
-	if f.label != "[I] Chat" {
-		t.Fatalf("focused completed tab was marked unseen: %q", f.label)
-	}
+	must(t, last3(reconcileTab(context.Background(), "endpoint", t.TempDir(), d, 0, f.call)))
+	eq(t, f.label, "[I] Chat", "focused completed tab was marked unseen")
 }
 
 func TestTabStatusPulseAndNoop(t *testing.T) {
@@ -204,9 +185,7 @@ func TestTabStatusPulseAndNoop(t *testing.T) {
 			dir := t.TempDir()
 			d := tabObservation(state)
 			for _, tick := range []int64{0, 0, 1, 1, 0} {
-				if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, tick, f.call); err != nil {
-					t.Fatal(err)
-				}
+				must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, tick, f.call)))
 			}
 			want := 1
 			if state == "blocked" || state == "error" {
@@ -220,16 +199,13 @@ func TestTabStatusPulseAndNoop(t *testing.T) {
 }
 
 func TestTabStatusNewNameWins(t *testing.T) {
-	// The tab lock's poll runs on the process clock: a parked poll is the
-	// pulse waiting on the name writer's lock.
+	// The tab lock polls the process clock: a parked poll is the pulse waiting on the name writer.
 	polls := clock.NewFake(time.Now().Add(testwait.HungLimit))
 	testwait.ProcessClock(t, polls)
 	f := newTabStatusFixture()
 	dir := t.TempDir()
 	d := tabObservation("blocked")
-	if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
 	// A competing name writer uses the same lock/state, exactly as LabelSoleTab.
 	locked, proceed := make(chan struct{}), make(chan struct{})
 	nameDone, pulseDone := make(chan error, 1), make(chan error, 1)
@@ -269,22 +245,11 @@ func TestTabStatusNewNameWins(t *testing.T) {
 	if err, _ := testwait.Receive(t, "the pulse to end after the name writer", pulseDone); err != nil {
 		t.Fatal(err)
 	}
-	if f.label != "⭕ Newest" {
-		t.Fatalf("stale name restored: %q", f.label)
-	}
+	eq(t, f.label, "⭕ Newest", "stale name restored")
 }
 
-// A chat renamed after its tab was decorated reaches the tab at the next
-// tick: the chat name the painter last saw is kept with the label, so a new
-// one is newer than any earlier label. A label the user set in Herdr belongs
-// to the user: no later automatic change of the composed name (an AI title,
-// the first prompt) replaces it, nor does a re-announce of an unchanged name
-// (ReannounceSoleTab); a name the user chose does: an explicit pfm rename
-// (LabelSoleTab, the writer of `pfm chat name` and of a user's name change the
-// rename hook carries) or a change of the chat's user name the painter sees
-// (TestTabStatusUserRenameReplacesAUserLabel), after which the tab follows the
-// chat's name again. A record written before the painter followed names (no
-// seen name) starts following without a rename.
+// A new chat name reaches the tab; a user's Herdr label stands against automatic names and re-announces,
+// but an explicit pfm rename or a new user name wins; a record with no seen name follows without a rename.
 func TestTabStatusChatRenameReachesTheTab(t *testing.T) {
 	f := newTabStatusFixture()
 	dir := t.TempDir()
@@ -292,9 +257,7 @@ func TestTabStatusChatRenameReachesTheTab(t *testing.T) {
 	tick := func(name, want string) {
 		t.Helper()
 		d.Name = name
-		if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
 		if want := DecoratedTabLabel(want, "blocked", "emoji", 0, TabGlyphs{}); f.label != want {
 			t.Fatalf("after a tick seeing chat name %q the tab reads %q, want %q", name, f.label, want)
 		}
@@ -312,20 +275,16 @@ func TestTabStatusChatRenameReachesTheTab(t *testing.T) {
 	tick("Third", "Mine")
 	tick("Fourth", "Mine")
 	// A session start re-announcing the chat's name is no rename: the user's label stays.
-	if err := writeSoleTabLabel(
+	must(t, writeSoleTabLabel(
 		context.Background(), "endpoint", dir, d.Tab, "Fourth", false, func() uint64 { return 1 }, f.call,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	if want := DecoratedTabLabel("Mine", "blocked", "emoji", 0, TabGlyphs{}); f.label != want {
 		t.Fatalf("after a re-announce the tab reads %q, want the user's %q", f.label, want)
 	}
 	// An explicit pfm rename wins over the user's label ...
-	if err := writeSoleTabLabel(
+	must(t, writeSoleTabLabel(
 		context.Background(), "endpoint", dir, d.Tab, "Explicit", true, func() uint64 { return 1 }, f.call,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	if want := DecoratedTabLabel("Explicit", "blocked", "emoji", 0, TabGlyphs{}); f.label != want {
 		t.Fatalf("after an explicit rename the tab reads %q, want %q", f.label, want)
 	}
@@ -350,12 +309,8 @@ func TestTabStatusChatRenameReachesTheTab(t *testing.T) {
 	tick("Newer", "Newer")
 }
 
-// A label the user set in Herdr stands against the chat's automatic names
-// (an AI title, a first prompt), never against a name the user chose later: a
-// Claude /rename (its custom title) or a Codex thread rename replaces it, and
-// the tab follows the chat's name again. A record written before the painter
-// saw user names, or one only rows not yet read from their source reached (a
-// booting chat), starts following them without a rename.
+// A later /rename or Codex thread rename beats a user's Herdr label; records or rows without user names
+// start following them without a rename.
 func TestTabStatusUserRenameReplacesAUserLabel(t *testing.T) {
 	f := newTabStatusFixture()
 	dir := t.TempDir()
@@ -364,9 +319,7 @@ func TestTabStatusUserRenameReplacesAUserLabel(t *testing.T) {
 	tick := func(name, user, want string) {
 		t.Helper()
 		d.Name, d.UserName, d.UserKnown = name, user, known
-		if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
 		if want := DecoratedTabLabel(want, "blocked", "emoji", 0, TabGlyphs{}); f.label != want {
 			t.Fatalf(
 				"after a tick seeing chat name %q (user name %q) the tab reads %q, want %q",
@@ -408,9 +361,7 @@ func TestTabStatusUserRenameReplacesAUserLabel(t *testing.T) {
 	tick("Named", "Named", "Mine")
 	tick("Named again", "Named again", "Named again")
 
-	// A resumed chat booting in a tab: its rows carry no user name until its
-	// transcript is read, and the user labels the tab meanwhile. The custom
-	// title the chat already had, first read then, is no rename.
+	// A booting resumed chat's custom title, first read after the user labelled the tab, is no rename.
 	f, dir = newTabStatusFixture(), t.TempDir()
 	known = false
 	tick("Chat", "", "Chat")
@@ -421,9 +372,7 @@ func TestTabStatusUserRenameReplacesAUserLabel(t *testing.T) {
 	tick("New title", "New title", "New title")
 }
 
-// A launch writes the tab before the painter has seen a source name. A
-// /rename arriving before that first paint must replace the launch label,
-// not merely become Seen while Base stays stuck on the launch name forever.
+// A /rename before the first paint must replace the launch label, not only become Seen with Base stuck.
 func TestTabStatusRenameBeforeFirstPaintAndWithoutEvent(t *testing.T) {
 	f := newTabStatusFixture()
 	f.state = "idle"
@@ -437,10 +386,8 @@ func TestTabStatusRenameBeforeFirstPaintAndWithoutEvent(t *testing.T) {
 	}
 	var seq uint64
 	next := func() uint64 { seq++; return seq }
-	if err := writeSoleTabLabel(context.Background(), painter.socket, painter.lockDir,
-		"w1:t1", "Launch", false, next, f.call); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeSoleTabLabel(context.Background(), painter.socket, painter.lockDir,
+		"w1:t1", "Launch", false, next, f.call))
 	name := "Renamed" // The first source row already carries the /rename.
 	polls := 0
 	painter.tabs = func(context.Context, string, bool) ([]TabDecoration, error) {
@@ -465,40 +412,44 @@ func TestTabStatusRenameBeforeFirstPaintAndWithoutEvent(t *testing.T) {
 		}
 		return context.Canceled
 	}
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if polls != 2 {
-		t.Fatalf("source polls = %d, want the first paint and the next refresh, with no event between", polls)
-	}
+	must(t, painter.run(context.Background()))
+	eq(t, polls, 2, "source polls, want the first paint and the next refresh, with no event between")
 }
 
 func TestTabStatusExplicitRenameBeforeFirstPaintWaitsForSource(t *testing.T) {
 	f := newTabStatusFixture()
 	dir := t.TempDir()
 	d := tabObservation("blocked")
-	if err := writeSoleTabLabel(context.Background(), "endpoint", dir, d.Tab,
-		"Chosen", true, func() uint64 { return 1 }, f.call); err != nil {
-		t.Fatal(err)
-	}
-	// A session start re-announces the same name before the first paint: the
-	// explicit rename stays protected from the stale source title.
-	if err := writeSoleTabLabel(context.Background(), "endpoint", dir, d.Tab,
-		"Chosen", false, func() uint64 { return 1 }, f.call); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeSoleTabLabel(context.Background(), "endpoint", dir, d.Tab,
+		"Chosen", true, func() uint64 { return 1 }, f.call))
+	// A re-announce before the first paint keeps the explicit rename protected from the stale title.
+	must(t, writeSoleTabLabel(context.Background(), "endpoint", dir, d.Tab,
+		"Chosen", false, func() uint64 { return 1 }, f.call))
 	for _, tick := range []struct{ source, want string }{
 		{"Old source", "Chosen"}, // The engine has not flushed /rename yet.
 		{"Chosen", "Chosen"},
 		{"Later rename", "Later rename"},
 	} {
 		d.Name, d.UserName, d.UserKnown = tick.source, tick.source, true
-		if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
 		if want := DecoratedTabLabel(tick.want, "blocked", "emoji", 0, TabGlyphs{}); f.label != want {
 			t.Fatalf("source %q: label = %q, want %q", tick.source, f.label, want)
 		}
+	}
+}
+
+// crosschat titles the tab with the bare new name before the rename reaches pfm, and no painter may be left
+// to mark it again: the rename keeps the state the tab showed.
+func TestTabStatusRenameKeepsTheMarkOfATabAlreadyTitled(t *testing.T) {
+	f := newTabStatusFixture()
+	dir := t.TempDir()
+	d := tabObservation("idle")
+	must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
+	f.label = "Renamed"
+	must(t, writeSoleTabLabel(context.Background(), "endpoint", dir, d.Tab,
+		"Renamed", true, func() uint64 { return 1 }, f.call))
+	if want := DecoratedTabLabel("Renamed", "idle", "emoji", 0, TabGlyphs{}); f.label != want {
+		t.Fatalf("label = %q, want %q", f.label, want)
 	}
 }
 
@@ -506,19 +457,15 @@ func TestTabStatusAutomaticTitleBeforeFirstPaintReplacesLaunchLabel(t *testing.T
 	f := newTabStatusFixture()
 	dir := t.TempDir()
 	d := tabObservation("idle")
-	if err := writeSoleTabLabel(context.Background(), "endpoint", dir, d.Tab,
-		"New Claude chat", false, func() uint64 { return 1 }, f.call); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeSoleTabLabel(context.Background(), "endpoint", dir, d.Tab,
+		"New Claude chat", false, func() uint64 { return 1 }, f.call))
 	for _, tick := range []struct{ source, want string }{
 		{"CPU pegging investigation", "CPU pegging investigation"}, // AI title, no user name.
 		{"CPU pegging investigation", "CPU pegging investigation"},
 		{"Later title", "Later title"},
 	} {
 		d.Name, d.UserName, d.UserKnown = tick.source, "", true
-		if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
 		if want := DecoratedTabLabel(tick.want, "idle", "emoji", 0, TabGlyphs{}); f.label != want {
 			t.Fatalf("source %q: label = %q, want %q", tick.source, f.label, want)
 		}
@@ -545,14 +492,10 @@ func TestTabStatusTopologyAndGeneration(t *testing.T) {
 			d := tabObservation("error")
 			dir := t.TempDir()
 			// Establish decoration first; the second observation is stale.
-			if _, _, err := reconcileTab(context.Background(), "a", dir, d, 0, f.call); err != nil {
-				t.Fatal(err)
-			}
+			must(t, last3(reconcileTab(context.Background(), "a", dir, d, 0, f.call)))
 			tc.change(f, &d)
 			before := len(f.renames)
-			if _, _, err := reconcileTab(context.Background(), "a", dir, d, 1, f.call); err != nil {
-				t.Fatal(err)
-			}
+			must(t, last3(reconcileTab(context.Background(), "a", dir, d, 1, f.call)))
 			if before != 1 || len(f.renames) != before {
 				t.Fatalf("stale repaint=%v", f.renames)
 			}
@@ -564,17 +507,11 @@ func TestTabStatusEndpointIsolationAndRestore(t *testing.T) {
 	dir := t.TempDir()
 	a, b := newTabStatusFixture(), newTabStatusFixture()
 	d := tabObservation("error")
-	if _, _, err := reconcileTab(context.Background(), "a", dir, d, 0, a.call); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(reconcileTab(context.Background(), "a", dir, d, 0, a.call)))
 	d.Name = "Other"
-	if _, _, err := reconcileTab(context.Background(), "b", dir, d, 0, b.call); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(reconcileTab(context.Background(), "b", dir, d, 0, b.call)))
 	d.Mode = "off"
-	if _, _, err := reconcileTab(context.Background(), "a", dir, d, 1, a.call); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(reconcileTab(context.Background(), "a", dir, d, 1, a.call)))
 	if a.label != "Chat" || b.label != "🟥 Other" {
 		t.Fatalf("a=%q b=%q", a.label, b.label)
 	}
@@ -586,9 +523,7 @@ func TestTabStatusShutdownRestoresOnlyCurrentOwner(t *testing.T) {
 			f := newTabStatusFixture()
 			d := tabObservation("blocked")
 			dir := t.TempDir()
-			if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-				t.Fatal(err)
-			}
+			must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
 			call := f.call
 			want := "🔴 Chat"
 			switch change {
@@ -609,29 +544,18 @@ func TestTabStatusShutdownRestoresOnlyCurrentOwner(t *testing.T) {
 				call:            call,
 				tabObservations: []TabDecoration{d},
 			}
-			if err := painter.restoreTabs(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			if f.label != want {
-				t.Fatalf("shutdown label=%q want %q", f.label, want)
-			}
+			must(t, painter.restoreTabs(context.Background()))
+			eq(t, f.label, want, "shutdown label")
 		})
 	}
 }
 
-// A painter stopped by a signal with no hand-over mark (also one from before the
-// mark existed) restores every tab under one restore budget. Once an earlier tab's call spends it, a
-// later tab's owner check opens the store with an expired context, and that
-// tab keeps its decorated label. Where a replacement follows, as after a
-// painter from before the mark, its first paint rewrites it from pfm's label
-// record; a painter stopped for good leaves it.
+// An unmarked stop restores under one budget; spent, a later tab stays decorated for a replacement to rewrite.
 func TestTabRestorePastItsBudgetIsRepaintedByTheReplacement(t *testing.T) {
 	f := newTabStatusFixture()
 	stale, _ := newTabPainter(t, f.call)
 	blocked := []TabDecoration{tabObservation("blocked")}
-	if _, err := stale.paintTabs(context.Background(), blocked, 0, true); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last2(stale.paintTabs(context.Background(), blocked, 0, true)))
 	expired := testwait.Expired()
 	late := tabObservation("blocked")
 	late.Validate = func(ctx context.Context) (bool, error) { return false, ctx.Err() }
@@ -645,12 +569,13 @@ func TestTabRestorePastItsBudgetIsRepaintedByTheReplacement(t *testing.T) {
 	idle.AgentStatus = "idle"
 	replacement, stderr := newTabPainter(t, f.call)
 	replacement.lockDir = stale.lockDir
-	if _, err := replacement.paintTabs(context.Background(), []TabDecoration{idle}, 0, true); err != nil {
-		t.Fatalf("replacement paint: %v (%s)", err, stderr)
-	}
-	if f.label != "⚪ Chat" {
-		t.Fatalf("label after the replacement's paint = %q, want the idle label ⚪ Chat", f.label)
-	}
+	must(
+		t,
+		last2(replacement.paintTabs(context.Background(), []TabDecoration{idle}, 0, true)),
+		"replacement paint",
+		stderr,
+	)
+	eq(t, f.label, "⚪ Chat", "label after the replacement's paint, want the idle label ⚪ Chat")
 }
 
 func TestTabStatusActualSocketAndSidebar(t *testing.T) {
@@ -676,17 +601,13 @@ func TestTabStatusActualSocketAndSidebar(t *testing.T) {
 		return true, nil
 	}
 	for _, tick := range []int64{0, 0, 1, 1} {
-		if _, _, err := reconcileTab(context.Background(), socket, dir, d, tick, Call); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(reconcileTab(context.Background(), socket, dir, d, tick, Call)))
 	}
 	if strings.Join(f.renames, ",") != "🔴 Chat,⭕ Chat" {
 		t.Fatalf("wire tab.rename requests=%v", f.renames)
 	}
 	// A bridge validation costs tmux execs and Herdr calls: one per tab per tick.
-	if validations != 4 {
-		t.Fatalf("owner validations over 4 ticks = %d, want 4", validations)
-	}
+	eq(t, validations, 4, "owner validations over 4 ticks")
 	if got, _ := wantedIndicators("blocked", true); got[IndicatorBlocked] != GlyphBlocked {
 		t.Fatalf("sidebar changed: %v", got)
 	}
@@ -748,8 +669,7 @@ func newTabPainter(t *testing.T, call func(context.Context, string, ...[]byte) (
 	}, stderr
 }
 
-// A bridge tab keeps painting while another tab's proof fails, a retained
-// tab without pfm's own label record is refused, or a tab's read fails.
+// A tab keeps painting while another's proof, record or read fails.
 func TestTabFailureNeverStopsOtherTabs(t *testing.T) {
 	f := newTabStatusFixture()
 	unproved := tabObservation("blocked")
@@ -794,9 +714,7 @@ func TestTabFailureNeverStopsOtherTabs(t *testing.T) {
 	}
 }
 
-// After its live owner is gone, a retained tab is acted on only through pfm's
-// own label record: it names the view's identity and the tab still shows the
-// label pfm rendered; anything else leaves the tab untouched, unread.
+// A retained tab is acted on only through pfm's own record (identity and rendered label), else unread.
 func TestRetainedTabActsOnlyOnOwnRecord(t *testing.T) {
 	for _, tc := range []struct {
 		name, owner, userLabel, want, restored string
@@ -813,9 +731,7 @@ func TestRetainedTabActsOnlyOnOwnRecord(t *testing.T) {
 			if tc.owner != "" {
 				live := tabObservation("blocked")
 				live.Identity = tc.owner
-				if _, err := painter.paintTabs(context.Background(), []TabDecoration{live}, 0, true); err != nil {
-					t.Fatal(err)
-				}
+				must(t, last2(painter.paintTabs(context.Background(), []TabDecoration{live}, 0, true)))
 			}
 			if tc.userLabel != "" {
 				f.label = tc.userLabel
@@ -828,39 +744,31 @@ func TestRetainedTabActsOnlyOnOwnRecord(t *testing.T) {
 					reads++
 				}
 			}
-			if _, err := painter.paintTabs(context.Background(), []TabDecoration{retained}, 0, true); err != nil {
-				t.Fatalf("retained refusal stopped the paint: %v", err)
-			}
-			if f.label != tc.want {
-				t.Fatalf("retained label=%q want %q", f.label, tc.want)
-			}
+			must(
+				t,
+				last2(painter.paintTabs(context.Background(), []TabDecoration{retained}, 0, true)),
+				"retained refusal stopped the paint",
+			)
+			eq(t, f.label, tc.want, "retained label")
 			if tc.refused != strings.Contains(stderr.String(), "left untouched") {
 				t.Fatalf("refused=%t but log:\n%s", tc.refused, stderr)
 			}
 			if tc.refused && tc.name != "renamed-by-user" && reads != 0 {
 				t.Fatalf("a tab without pfm's record was read %d times", reads)
 			}
-			if err := painter.restoreTabs(context.Background()); err != nil {
-				t.Fatalf("retained restore: %v", err)
-			}
-			if f.label != tc.restored {
-				t.Fatalf("restored label=%q want %q", f.label, tc.restored)
-			}
+			must(t, painter.restoreTabs(context.Background()), "retained restore")
+			eq(t, f.label, tc.restored, "restored label")
 		})
 	}
 }
 
-// A tab.rename Herdr applied but whose answer was lost leaves a pending
-// rename in the tab's label record: the next tick knows the label as pfm's own
-// and decorates the chat's name once, never the decorated label again.
+// A lost rename answer leaves a pending rename, so the next tick never decorates the decorated label.
 func TestTabStatusLostRenameReplyNeverStacksThePrefix(t *testing.T) {
 	f := newTabStatusFixture()
 	dir := t.TempDir()
 	d := tabObservation("blocked")
 	d.Name = "Chat"
-	if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
 	lost := func(ctx context.Context, socket string, lines ...[]byte) ([]json.RawMessage, error) {
 		results, err := f.call(ctx, socket, lines...)
 		if err == nil && strings.Contains(string(lines[0]), `"tab.rename"`) {
@@ -872,9 +780,7 @@ func TestTabStatusLostRenameReplyNeverStacksThePrefix(t *testing.T) {
 		t.Fatal("a rename whose answer was lost must be an error")
 	}
 	for _, tick := range []int64{0, 1} {
-		if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, tick, f.call); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, tick, f.call)))
 		if want := DecoratedTabLabel("Chat", "blocked", "emoji", int(tick), TabGlyphs{}); f.label != want {
 			t.Fatalf("after a lost rename answer the tab reads %q, want one prefix: %q", f.label, want)
 		}
@@ -886,16 +792,13 @@ func TestTabStatusLostRenameReplyNeverStacksThePrefix(t *testing.T) {
 		t.Fatal("a name writer's rename whose answer was lost must be an error")
 	}
 	d.Name = "Named"
-	if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
 	if want := DecoratedTabLabel("Named", "blocked", "emoji", 0, TabGlyphs{}); f.label != want {
 		t.Fatalf("after a name writer's lost rename answer the tab reads %q, want one prefix: %q", f.label, want)
 	}
 }
 
-// tabPainterFixture serves the painter's list and report calls from an empty
-// indicator fake and every pane and tab call from the tab fixture.
+// tabPainterFixture serves list and report calls from an empty indicator fake, the rest from the tab fixture.
 func tabPainterFixture(t *testing.T, tabs *tabStatusFixture) (*indicatorPainter, *steppingClock) {
 	t.Helper()
 	lists := &fakeIndicatorHerdr{}
@@ -916,9 +819,7 @@ func tabPainterFixture(t *testing.T, tabs *tabStatusFixture) (*indicatorPainter,
 
 var blockedFrames = []string{"🔴", "⭕"}
 
-// A blocked tab plays every attention frame, one per half-second tick,
-// and the painter stops once no decorated tab is left. Every tick re-reads
-// the tabs here, as a hook's nudge before each tick would.
+// A blocked tab plays every frame and the painter stops with no tab; each tick re-reads, as a nudge would.
 func TestTabPainterAnimatesBlockedAndStopsWhenNoTabAnimates(t *testing.T) {
 	f := newTabStatusFixture()
 	painter, stepping := tabPainterFixture(t, f)
@@ -939,16 +840,12 @@ func TestTabPainterAnimatesBlockedAndStopsWhenNoTabAnimates(t *testing.T) {
 		}
 		return nil
 	}
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatalf("run = %v", err)
-	}
+	must(t, painter.run(context.Background()), "run")
 	var want []string
 	for _, frame := range blockedFrames {
 		want = append(want, frame+" Chat")
 	}
-	if !slices.Equal(f.renames, want) {
-		t.Fatalf("renames = %q, want every blocked frame once in order %q", f.renames, want)
-	}
+	eqSlice(t, f.renames, want, "renames")
 	if polls != len(blockedFrames)+1 || len(stepping.sleeps) != len(blockedFrames) {
 		t.Fatalf(
 			"polls %d sleeps %d: want the painter stopped at the first tick with no tab",
@@ -958,9 +855,7 @@ func TestTabPainterAnimatesBlockedAndStopsWhenNoTabAnimates(t *testing.T) {
 	}
 }
 
-// A label caught on any frame of its state is pfm's own: the next tick paints
-// its own frame over it, never stacking a second prefix as if a user renamed it.
-// Every tick re-reads the tabs here, so the third read (no tab) stops it.
+// A label caught on any frame is pfm's own: no second prefix; the third read (no tab) stops it.
 func TestTabLabelOnAnyFrameIsPfmsOwn(t *testing.T) {
 	for i, caught := range blockedFrames {
 		f := newTabStatusFixture()

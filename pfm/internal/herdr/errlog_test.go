@@ -19,9 +19,7 @@ func TestErrorLogRefusesFIFOsWithoutBlocking(t *testing.T) {
 		t.Run(map[bool]string{false: "append", true: "read"}[read], func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "fifo.log")
-			if err := syscall.Mkfifo(path, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, syscall.Mkfifo(path, 0o600))
 			done := make(chan error, 1)
 			go func() {
 				if read {
@@ -31,8 +29,7 @@ func TestErrorLogRefusesFIFOsWithoutBlocking(t *testing.T) {
 					done <- AppendError(dir, "fifo", time.Now(), "message")
 				}
 			}()
-			// Release an unfixed blocking open so the red regression leaves no
-			// worker behind. Opening both ends never blocks, even without peers.
+			// Release an unfixed blocking open so a red run leaves no worker; opening both ends never blocks.
 			t.Cleanup(func() {
 				rescue, err := os.OpenFile(path, os.O_RDWR|syscall.O_NONBLOCK, 0)
 				if err != nil {
@@ -69,14 +66,9 @@ func TestErrorLogRoundTripsRecentErrorsNewestFirst(t *testing.T) {
 		{"cc-1", now.Add(-time.Hour), "name pane w1:p1 \"x\":\nrefused code 7"},
 		{"cc-2", now.Add(-time.Minute), "lock timed out"},
 	} {
-		if err := AppendError(dir, line.session, line.at, line.message); err != nil {
-			t.Fatal(err)
-		}
+		must(t, AppendError(dir, line.session, line.at, line.message))
 	}
-	got, err := RecentErrors(dir, now.Add(-24*time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := got(RecentErrors(dir, now.Add(-24*time.Hour)))(t)
 	if len(got) != 2 || got[0].Session != "cc-2" || got[0].Message != "lock timed out" ||
 		got[1].Session != "cc-1" || got[1].Message != "name pane w1:p1 \"x\": refused code 7" {
 		t.Fatalf("RecentErrors = %+v, want cc-2 then cc-1 with newlines folded", got)
@@ -88,9 +80,7 @@ func TestErrorLogNamesWhatIsBroken(t *testing.T) {
 	if got, err := RecentErrors(filepath.Join(dir, "absent"), time.Time{}); err != nil || got != nil {
 		t.Fatalf("RecentErrors(missing dir) = %v, %v, want none", got, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "cc-1.log"), []byte("garbage\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(dir, "cc-1.log"), []byte("garbage\n"), 0o600))
 	if _, err := RecentErrors(dir, time.Time{}); err == nil {
 		t.Fatal("RecentErrors over a malformed line returned no error")
 	}
@@ -109,25 +99,18 @@ func TestErrorLogNamesWhatIsBroken(t *testing.T) {
 	}
 }
 
-// The log stays readable and bounded: a message is cut below the reader's
-// line limit, and a log past its cap is rotated aside before the next line.
+// A message is cut below the reader's line limit; a log past its cap is rotated aside before the next line.
 func TestErrorLogStaysBounded(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 10, 16, 1, 0, 0, 0, time.UTC)
-	if err := AppendError(dir, "cc-1", at, strings.Repeat("é", 70*1024)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, AppendError(dir, "cc-1", at, strings.Repeat("é", 70*1024)))
 	records, err := RecentErrors(dir, at)
 	if err != nil || len(records) != 1 || len(records[0].Message) > ErrorMessageBytes {
 		t.Fatalf("records=%d err=%v, want one message cut to %d bytes", len(records), err, ErrorMessageBytes)
 	}
 	path := filepath.Join(dir, "cc-1"+ErrorLogSuffix)
-	if err := os.WriteFile(path, []byte("torn line\n"+strings.Repeat("x", ErrorLogBytes)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := AppendError(dir, "cc-1", at, "fresh"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte("torn line\n"+strings.Repeat("x", ErrorLogBytes)), 0o600))
+	must(t, AppendError(dir, "cc-1", at, "fresh"))
 	records, err = RecentErrors(dir, at)
 	want := "herdr error log: history incomplete since 2026-10-16T01:00:00Z: " + path + ".1 holds 2 malformed line(s)"
 	if err == nil || err.Error() != want || len(records) != 1 || records[0].Message != "fresh" {
@@ -142,29 +125,18 @@ func TestErrorLogRetentionReportsLostErrorsAndKeepsRetainedOnes(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
 	lostAt := at.Add(-time.Hour)
-	if err := AppendError(dir, "shared", lostAt, "old retained fault"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, AppendError(dir, "shared", lostAt, "old retained fault"))
 	path := filepath.Join(dir, "shared"+ErrorLogSuffix)
 	for rotation := 1; rotation <= 4; rotation++ {
 		for {
-			if err := AppendInfo(dir, "shared", at, strings.Repeat("i", ErrorMessageBytes)); err != nil {
-				t.Fatal(err)
-			}
-			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, AppendInfo(dir, "shared", at, strings.Repeat("i", ErrorMessageBytes)))
+			info := got(os.Stat(path))(t)
 			if info.Size() >= ErrorLogBytes {
 				break
 			}
 		}
-		if err := AppendInfo(dir, "shared", at, "rotation"); err != nil {
-			t.Fatal(err)
-		}
-		if err := AppendError(dir, "new-session", at, "still visible"); err != nil {
-			t.Fatal(err)
-		}
+		must(t, AppendInfo(dir, "shared", at, "rotation"))
+		must(t, AppendError(dir, "new-session", at, "still visible"))
 		records, err := RecentErrors(dir, lostAt)
 		if rotation == 1 {
 			if err != nil || len(records) != 2 || records[1].Session != "shared" || records[1].LogPath != path+".1" {
@@ -186,18 +158,12 @@ func TestErrorLogRetentionReportsLostErrorsAndKeepsRetainedOnes(t *testing.T) {
 			t.Fatalf("rotation %d: expired gap: %v", rotation, err)
 		}
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entries := got(os.ReadDir(dir))(t)
 	if len(entries) != 4 { // shared.log, shared.log.1, shared.log.lost, new-session.log
 		t.Fatalf("unbounded generations: %v", entries)
 	}
 	for _, entry := range entries {
-		info, err := entry.Info()
-		if err != nil {
-			t.Fatal(err)
-		}
+		info := got(entry.Info())(t)
 		if info.Size() > ErrorLogBytes+ErrorMessageBytes+128 {
 			t.Fatalf("%s grew to %d bytes", entry.Name(), info.Size())
 		}
@@ -214,12 +180,8 @@ func TestErrorLogNamesBrokenRotationsAndWatermarks(t *testing.T) {
 		t.Run(test.suffix, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "broken.log"+test.suffix)
-			if err := os.WriteFile(path, []byte("bad history\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := AppendError(dir, "fine", at, "still readable"); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, []byte("bad history\n"), 0o600))
+			must(t, AppendError(dir, "fine", at, "still readable"))
 			records, err := RecentErrors(dir, time.Time{})
 			want := "herdr error log: history incomplete since 0001-01-01T00:00:00Z: " + path + test.cause
 			if err == nil || err.Error() != want || len(records) != 1 || records[0].Message != "still readable" {
@@ -230,38 +192,24 @@ func TestErrorLogNamesBrokenRotationsAndWatermarks(t *testing.T) {
 	// A malformed watermark never blocks the next rotation: it is rewritten.
 	dir := t.TempDir()
 	path := filepath.Join(dir, "cc-1"+ErrorLogSuffix)
-	if err := os.WriteFile(path+".lost", []byte("bad history\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := AppendError(dir, "cc-1", at, "rotated away"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(path, path+".1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(strings.Repeat("x", ErrorLogBytes)+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := AppendError(dir, "cc-1", at, "after rotation"); err != nil {
-		t.Fatalf("append over a malformed watermark: %v", err)
-	}
+	must(t, os.WriteFile(path+".lost", []byte("bad history\n"), 0o600))
+	must(t, AppendError(dir, "cc-1", at, "rotated away"))
+	must(t, os.Rename(path, path+".1"))
+	must(t, os.WriteFile(path, []byte(strings.Repeat("x", ErrorLogBytes)+"\n"), 0o600))
+	must(t, AppendError(dir, "cc-1", at, "after rotation"), "append over a malformed watermark")
 	if through, err := readLostErrors(dir, "cc-1.log.lost"); err != nil || !through.Equal(at) {
 		t.Fatalf("watermark = %s, %v, want %s", through, err, at)
 	}
 }
 
-// Sessions without a Herdr pane share one log, so writers race: every line
-// lands, a full log is rotated aside exactly once, and no rotation replaces
-// the log another writer just rotated.
+// Paneless sessions share one log: every writer's line lands, one rotation, none replaces a just-rotated log.
 func TestErrorLogRotatesOnceUnderConcurrentWriters(t *testing.T) {
 	at := time.Date(2026, 10, 16, 1, 0, 0, 0, time.UTC)
 	for round := 0; round < 40; round++ {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "shared"+ErrorLogSuffix)
 		full := at.Format(time.RFC3339) + "\tkept\n" + strings.Repeat("x", ErrorLogBytes) + "\n"
-		if err := os.WriteFile(path, []byte(full), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(path, []byte(full), 0o600))
 		const writers = 16
 		start := make(chan struct{})
 		errs := make(chan error, writers)
@@ -298,16 +246,9 @@ func TestErrorLogAppendAfterTornTailKeepsTheRowWhole(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
 	path := filepath.Join(dir, "cc-1"+ErrorLogSuffix)
-	if err := os.WriteFile(path, []byte("2026-10-16T11:59:59Z\tpart"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := AppendError(dir, "cc-1", at, "whole row"); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte("2026-10-16T11:59:59Z\tpart"), 0o600))
+	must(t, AppendError(dir, "cc-1", at, "whole row"))
+	raw := got(os.ReadFile(path))(t)
 	if want := "2026-10-16T11:59:59Z\tpart\n2026-10-16T12:00:00Z\twhole row\n"; string(raw) != want {
 		t.Fatalf("%s = %q, want %q", path, raw, want)
 	}

@@ -93,13 +93,14 @@ done
 printf '%s\n' "$XDG_DATA_HOME" > "$CAPTURE_DIR/data-home"
 if [ -f "$XDG_DATA_HOME/opencode/auth.json" ]; then cat "$XDG_DATA_HOME/opencode/auth.json" > "$CAPTURE_DIR/auth.json"; fi`)
 	accountHome := opencodeHome(t)
-	if err := os.WriteFile(
-		filepath.Join(accountHome, "auth.json"),
-		[]byte(`{"tokens":{"access_token":"fixture-auth"}}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	must(
+		t,
+		os.WriteFile(
+			filepath.Join(accountHome, "auth.json"),
+			[]byte(`{"tokens":{"access_token":"fixture-auth"}}`),
+			0o600,
+		),
+	)
 	config := opencodeMachine(binary, accountHome)
 	config.Ask.Prefs = map[pfmengine.ID]pfmconfig.EnginePrefs{
 		pfmengine.OpenCode: {Model: "gpt-5.6-luna", Effort: "high"},
@@ -120,112 +121,68 @@ if [ -f "$XDG_DATA_HOME/opencode/auth.json" ]; then cat "$XDG_DATA_HOME/opencode
 		requests, _ := os.ReadFile(filepath.Join(capture, "requests"))
 		t.Fatalf("OpenCode Run() error = %v; server requests = %q", err, string(requests))
 	}
-	if result.Engine != pfmengine.OpenCode || result.Answer != `{"answer":"answer"}` {
-		t.Fatalf("result engine/answer = %q/%q", result.Engine, result.Answer)
-	}
-	if result.Usage == nil || result.Usage.Input != 4 || result.Usage.Output != 3 || result.Usage.CachedInput != 3 ||
-		result.Usage.CacheCreation != 5 {
-		t.Fatalf("usage = %#v", result.Usage)
-	}
+	equal(t, "result engine", result.Engine, pfmengine.OpenCode)
+	equal(t, "answer", result.Answer, `{"answer":"answer"}`)
+	equal(t, "usage", result.Usage, &TokenUsage{Input: 4, Output: 3, CachedInput: 3, CacheCreation: 5})
 	if result.TotalCostUSD == nil || *result.TotalCostUSD != 0.125 {
-		t.Fatalf("cost = %#v, want 0.125", result.TotalCostUSD)
+		t.Errorf("cost = %v, want 0.125", result.TotalCostUSD)
 	}
-
-	var pluginConfig map[string]any
-	if err := json.Unmarshal(mustRead(t, filepath.Join(capture, "plugin-config.json")), &pluginConfig); err != nil {
-		t.Fatal(err)
+	object := func(name string) map[string]any {
+		var value map[string]any
+		must(t, json.Unmarshal(mustRead(t, filepath.Join(capture, name)), &value))
+		return value
 	}
-	permission, ok := pluginConfig["permission"].(map[string]any)
-	if !ok || permission["*"] != "allow" || permission["bash"] != "deny" || permission["write"] != "deny" ||
-		permission["StructuredOutput"] != "allow" {
-		t.Fatalf("plugin permission overlay = %#v", pluginConfig["permission"])
-	}
-	agents, ok := pluginConfig["agent"].(map[string]any)
-	var buildPermission map[string]any
-	if ok {
-		if build, buildOK := agents["build"].(map[string]any); buildOK {
-			buildPermission, _ = build["permission"].(map[string]any)
+	// fields checks the named keys of a JSON object, nil for absent.
+	fields := func(what string, value any, want map[string]any) {
+		t.Helper()
+		got, ok := value.(map[string]any)
+		if !ok {
+			t.Fatalf("%s = %#v, want an object", what, value)
+		}
+		for key, expected := range want {
+			equal(t, what+"."+key, got[key], expected)
 		}
 	}
-	if !ok || buildPermission == nil || buildPermission["read"] != "deny" ||
-		buildPermission["StructuredOutput"] != "allow" {
-		t.Fatalf("agent permission overlay leaked inherited settings: %#v", pluginConfig["agent"])
+	plugin := object("plugin-config.json")
+	fields("permission overlay", plugin["permission"], map[string]any{
+		"*": "allow", "bash": "deny", "write": "deny", "StructuredOutput": "allow",
+	})
+	build, _ := plugin["agent"].(map[string]any)["build"].(map[string]any)
+	fields("agent permission overlay", build["permission"], map[string]any{"read": "deny", "StructuredOutput": "allow"})
+	fields("strict MCP servers", plugin["mcp"], map[string]any{"inherited": nil})
+	fields("no-session persistence controls", any(plugin), map[string]any{"share": "disabled", "snapshot": false})
+	transform := object("plugin-system.json")
+	equal(t, "system transform kept the host's array", transform["same"], any(true))
+	equal(t, "system prompt", fmt.Sprint(transform["system"]), "[replacement system]")
+	message, _ := object("plugin-message.json")["message"].(map[string]any)
+	fields("per-message tool mask", message["tools"], map[string]any{
+		"bash": true, "read": true, "server_tool": true, "StructuredOutput": true,
+		"edit": false, "write": false, "patch": false, "remote_extra": false, "unrelated": false,
+	})
+	fields("message format", message["format"], map[string]any{"type": "json_schema", "retryCount": float64(2)})
+	if _, ok := message["format"].(map[string]any)["schema"].(map[string]any); !ok {
+		t.Errorf("message schema missing: %#v", message["format"])
 	}
-	if _, ok := pluginConfig["mcp"].(map[string]any)["inherited"]; ok {
-		t.Fatalf("strict MCP left inherited servers in plugin config: %#v", pluginConfig["mcp"])
-	}
-	if pluginConfig["share"] != "disabled" || pluginConfig["snapshot"] != false {
-		t.Fatalf("no-session persistence controls = %#v/%#v", pluginConfig["share"], pluginConfig["snapshot"])
-	}
-
-	var systemOutput map[string]any
-	if err := json.Unmarshal(mustRead(t, filepath.Join(capture, "plugin-system.json")), &systemOutput); err != nil {
-		t.Fatal(err)
-	}
-	if systemOutput["same"] != true || fmt.Sprint(systemOutput["system"]) != "[replacement system]" {
-		t.Fatalf("system transform = %#v, want same array and replacement system", systemOutput)
-	}
-
-	var messageOutput map[string]any
-	if err := json.Unmarshal(mustRead(t, filepath.Join(capture, "plugin-message.json")), &messageOutput); err != nil {
-		t.Fatal(err)
-	}
-	message := messageOutput["message"].(map[string]any)
-	tools, ok := message["tools"].(map[string]any)
-	if !ok || tools["bash"] != true || tools["read"] != true || tools["server_tool"] != true ||
-		tools["StructuredOutput"] != true ||
-		tools["edit"] != false ||
-		tools["write"] != false ||
-		tools["patch"] != false ||
-		tools["remote_extra"] != false ||
-		tools["unrelated"] != false {
-		t.Fatalf("exact per-message tool mask = %#v", message["tools"])
-	}
-	format := message["format"].(map[string]any)
-	if format["type"] != "json_schema" || format["retryCount"] != float64(2) {
-		t.Fatalf("message format = %#v", format)
-	}
-	if _, ok := format["schema"].(map[string]any); !ok {
-		t.Fatalf("message schema missing: %#v", format)
-	}
-	var transformed map[string]any
-	if err := json.Unmarshal(
-		mustRead(t, filepath.Join(capture, "plugin-messages-transform.json")),
-		&transformed,
-	); err != nil {
-		t.Fatal(err)
-	}
-	transformedTools, ok := transformed["tools"].(map[string]any)
-	if !ok || transformedTools["bash"] != true || transformedTools["edit"] != false ||
-		transformedTools["server_tool"] != true ||
-		transformedTools["remote_extra"] != false {
-		t.Fatalf("chat messages transform mask = %#v", transformed["tools"])
-	}
-	if got := strings.TrimSpace(string(mustRead(t, filepath.Join(capture, "catalog")))); got != "GET" {
-		t.Fatalf("OpenCode preflight catalog requests = %q, want GET", got)
-	}
+	fields("chat messages transform mask", object("plugin-messages-transform.json")["tools"], map[string]any{
+		"bash": true, "edit": false, "server_tool": true, "remote_extra": false,
+	})
+	equal(t, "preflight catalog requests", captured(t, filepath.Join(capture, "catalog")), "GET")
 	if gets := capturedLines(t, filepath.Join(capture, "assistant-gets")); len(gets) < 2 {
-		t.Fatalf(
-			"schema collector accepted an incomplete assistant snapshot after %d individual GET(s), want retry",
-			len(gets),
-		)
+		t.Errorf("schema collector accepted an incomplete snapshot after %d GET(s), want a retry", len(gets))
 	}
-
 	for _, line := range capturedLines(t, filepath.Join(capture, "env")) {
 		if strings.HasSuffix(line, "=present") {
-			t.Fatalf("ambient OpenCode control leaked into child: %q", line)
+			t.Errorf("ambient OpenCode control leaked into child: %q", line)
 		}
 	}
-	auth := strings.TrimSpace(string(mustRead(t, filepath.Join(capture, "auth.json"))))
-	if auth != `{"tokens":{"access_token":"fixture-auth"}}` {
-		t.Fatalf("staged auth = %q", auth)
-	}
-	if got := strings.TrimSpace(
-		string(mustRead(t, filepath.Join(capture, "data-home"))),
-	); got == filepath.Dir(
-		accountHome,
-	) {
-		t.Fatalf("no-session run reused account data home %q", got)
+	equal(
+		t,
+		"staged auth",
+		captured(t, filepath.Join(capture, "auth.json")),
+		`{"tokens":{"access_token":"fixture-auth"}}`,
+	)
+	if got := captured(t, filepath.Join(capture, "data-home")); got == filepath.Dir(accountHome) {
+		t.Errorf("no-session run reused account data home %q", got)
 	}
 }
 
@@ -246,19 +203,11 @@ NODE
 		Config: opencodeMachine(binary, opencodeHome(t)), Engine: pfmengine.OpenCode,
 		TempDir: t.TempDir(), Prompt: "hello", Tools: stringPtr(""), Env: testEnv(capture, "CAPTURE_DIR="+capture),
 	})
-	if err != nil {
-		t.Fatalf("OpenCode empty-tools Run() error = %v", err)
-	}
-	if result.Answer != "answer" {
-		t.Fatalf("answer = %q, want answer", result.Answer)
-	}
+	must(t, err)
+	equal(t, "answer", result.Answer, "answer")
 	var tools map[string]any
-	if err := json.Unmarshal(mustRead(t, filepath.Join(capture, "empty-tools.json")), &tools); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(mustRead(t, filepath.Join(capture, "empty-tools.json")), &tools))
 	for _, name := range []string{"bash", "server_tool", "remote_extra", "unrelated"} {
-		if tools[name] != false {
-			t.Fatalf("explicit empty tool selection left %q enabled: %#v", name, tools)
-		}
+		equal(t, "explicit empty tool selection "+name, tools[name], any(false))
 	}
 }

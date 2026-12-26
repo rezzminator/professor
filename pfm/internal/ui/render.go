@@ -14,7 +14,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/modelglyph"
 	"github.com/rezzminator/professor/pfm/internal/naming"
@@ -566,25 +565,8 @@ func maxInt64(left, right int64) int64 {
 	return right
 }
 
-func accountMedal(account int) string {
-	if configuredAccountEmojis != nil {
-		if emoji := configuredAccountEmojis[account]; emoji != "" {
-			return emoji
-		}
-		return "·"
-	}
-	return pfmconfig.DefaultEmoji(account)
-}
-
-func codexAccountMedal(account int) string {
-	if configuredCodexAccountEmojis != nil {
-		if emoji := configuredCodexAccountEmojis[account]; emoji != "" {
-			return emoji
-		}
-		return "·"
-	}
-	return pfmconfig.DefaultEmoji(account)
-}
+// accountMedal is a Claude account's medal.
+func accountMedal(account int) string { return accountEmoji(pfmengine.Claude, account) }
 
 func clipRunesEllipsis(value string, limit int) string {
 	if limit <= 0 {

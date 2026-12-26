@@ -5,7 +5,7 @@ import (
 	"os"
 )
 
-// launchShellEnv is the variable a Claude launch adds (claudelaunch.ShellEnv).
+// launchShellEnv is the variable a Claude launch adds (claudelaunch.ShellEnvThrough).
 // Literal name: testjail cannot import internal/claudelaunch (import cycle).
 const launchShellEnv = "CLAUDE_CODE_SHELL"
 

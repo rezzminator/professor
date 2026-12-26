@@ -46,8 +46,9 @@ func TestInstallYieldsProfessorFenceToManualCodexTable(t *testing.T) {
 		t.Fatalf("missing preserve report:\n%s", output.String())
 	}
 	got := readFixture(t, path)
-	if !strings.Contains(got, manual) || strings.Contains(got, mcpFenceBegin) || strings.Contains(got, mcpFenceEnd) {
-		t.Fatalf("manual professor table was not kept without pfm's fence:\n%s", got)
+	if !strings.Contains(got, manual) || strings.Contains(got, codexChatTable(home)) ||
+		!strings.HasSuffix(got, codexCrosschatFence(home)) {
+		t.Fatalf("manual professor table was not kept without pfm's own beside it:\n%s", got)
 	}
 	var document map[string]any
 	if _, err := toml.Decode(got, &document); err != nil {
@@ -96,8 +97,7 @@ func TestMCPPreservesManualSecondaryCodexClient(t *testing.T) {
 	if err := e.writeMCPCodeConfig([]string{chatRegistrationName}); err != nil {
 		t.Fatal(err)
 	}
-	want := original + mcpFenceBegin + "\n[mcp_servers.chat-professor]\ncommand = \"" + home + "/.local/bin/pfm\"\n" +
-		"args = [\"mcp\", \"serve\", \"--stdio\", \"--family\", \"chat\"]\n" + mcpFenceEnd + "\n"
+	want := original + codexChatFence(home)
 	if got := readFixture(t, path); got != want {
 		t.Fatalf("%s =\n%s\nwant the manual chat table kept byte-identical\n%s", path, got, want)
 	}
@@ -141,8 +141,23 @@ func codexMCPEngine(home, account string) engine {
 }
 
 func codexChatFence(home string) string {
-	return mcpFenceBegin + "\n[mcp_servers.chat-professor]\ncommand = \"" + home + "/.local/bin/pfm\"\n" +
-		"args = [\"mcp\", \"serve\", \"--stdio\", \"--family\", \"chat\"]\n" + mcpFenceEnd + "\n"
+	return mcpFenceBegin + "\n" + codexChatTable(home) + codexCrosschatTable(home) + mcpFenceEnd + "\n"
+}
+
+func codexChatTable(home string) string {
+	return "[mcp_servers.chat-professor]\ncommand = \"" + home + "/.local/bin/pfm\"\n" +
+		"args = [\"mcp\", \"serve\", \"--stdio\", \"--family\", \"chat\"]\n"
+}
+
+func codexCrosschatTable(home string) string {
+	return "[mcp_servers.crosschat]\ncommand = \"" + home + "/.local/share/crosschat/bin/crosschat\"\n" +
+		"args = [\"mcp\", \"--engine\", \"codex\"]\n" +
+		"env_vars = [\"CROSSCHAT_STATE\", \"CROSSCHAT_HOME\", \"XDG_STATE_HOME\", \"PLUGIN_LOG_DIR\", \"CODEX_HOME\"]\n"
+}
+
+// codexCrosschatFence is what a home whose owner wrote the chat table himself still gets.
+func codexCrosschatFence(home string) string {
+	return mcpFenceBegin + "\n" + codexCrosschatTable(home) + mcpFenceEnd + "\n"
 }
 
 // TestMCPRepairsABrokenCodexFence pins the host repair: the orphan END and
@@ -225,8 +240,7 @@ func TestMCPKeepsANearCodexFamilyTable(t *testing.T) {
 			home := t.TempDir()
 			account := filepath.Join(home, ".codex")
 			path := filepath.Join(account, "config.toml")
-			body := strings.TrimSuffix(strings.TrimPrefix(codexChatFence(home), mcpFenceBegin+"\n"), mcpFenceEnd+"\n")
-			original := body + extra
+			original := codexChatTable(home) + extra
 			writeFixture(t, path, original)
 			var out strings.Builder
 			e := codexMCPEngine(home, account)
@@ -234,7 +248,7 @@ func TestMCPKeepsANearCodexFamilyTable(t *testing.T) {
 			if err := e.writeMCPCodeConfig([]string{chatRegistrationName}); err != nil {
 				t.Fatal(err)
 			}
-			if got := readFixture(t, path); got != original {
+			if got := readFixture(t, path); got != original+codexCrosschatFence(home) {
 				t.Fatalf("Codex config %s:\n%s\nwant the near table kept byte-identical:\n%s", path, got, original)
 			}
 			if !strings.Contains(out.String(), "preserve conflicting manual MCP client chat-professor in "+path) {
@@ -303,7 +317,9 @@ func TestMCPRemovalClearsFamilyEntriesEverywhere(t *testing.T) {
 				t.Fatal(err)
 			}
 			codex := readFixture(t, codexPath)
-			if !strings.Contains(codex, remote) || strings.Contains(codex, "pfm mcp_servers") ||
+			// crosschat's own server leaves with an uninstall alone.
+			if !strings.Contains(codex, remote) ||
+				strings.Contains(codex, "mcp_servers.crosschat") != (mode == ModeApply) ||
 				strings.Contains(codex, "mcp_servers."+chatRegistrationName) {
 				t.Fatalf("Codex config %s kept pfm lines or lost the remote table:\n%s", codexPath, codex)
 			}

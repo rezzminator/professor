@@ -25,10 +25,7 @@ func TestProfileDoneGlyphPinsValidateAndLegacyProfilesKeepDefaults(t *testing.T)
 			if err != nil {
 				t.Fatalf("profile with %s glyphs: %v", tc.name, err)
 			}
-			glyphs, err := herdr.ParseTabGlyphs(profile.Surfaces.Herdr.TabGlyphs)
-			if err != nil {
-				t.Fatal(err)
-			}
+			glyphs := try(herdr.ParseTabGlyphs(profile.Surfaces.Herdr.TabGlyphs))(t)
 			for tick := range 4 {
 				want := tc.want[tick%len(tc.want)] + " Chat"
 				if got := herdr.DecoratedTabLabel("Chat", "done", "emoji", tick, glyphs); got != want {
@@ -53,10 +50,7 @@ func TestProfileDoneGlyphPinsValidateAndLegacyProfilesKeepDefaults(t *testing.T)
 }
 
 func TestPinnableKeysAreTheKeysTheRenderersEmit(t *testing.T) {
-	keys, err := renderedPinKeys()
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := try(renderedPinKeys())(t)
 	applied := tokyoNightApplied(t)
 	bookkeeping := []string{"@pfm-theme", "@pfm-theme-generation", "@pfm-theme-chips", "@pfm-state-colour"}
 	rendered := map[string]bool{}
@@ -116,10 +110,7 @@ func TestPinnableKeysAreTheKeysTheRenderersEmit(t *testing.T) {
 }
 
 func TestValidatePinsAcceptsEveryRenderedKeyWithItsKindOfValue(t *testing.T) {
-	keys, err := renderedPinKeys()
-	if err != nil {
-		t.Fatal(err)
-	}
+	keys := try(renderedPinKeys())(t)
 	fill := func(kinds map[string]pinKind) map[string]string {
 		out := map[string]string{}
 		for name, kind := range kinds {
@@ -275,7 +266,7 @@ func TestValidatePinsRejectsAnUnknownKeyOrABadValueNamingBoth(t *testing.T) {
 }
 
 func TestCanonicalPinsWriteColoursAsHexAndDropEmptyMaps(t *testing.T) {
-	got, err := canonicalPins(&SurfacePins{
+	got := try(canonicalPins(&SurfacePins{
 		Tmux: map[string]string{
 			"@host_accent": "#F0A", "@p_g0": "rgb(1, 2, 3)", "status-style": "bg=#0a0a0a,fg=default",
 		},
@@ -284,10 +275,7 @@ func TestCanonicalPinsWriteColoursAsHexAndDropEmptyMaps(t *testing.T) {
 			TabGlyphs: map[string]herdr.TabFrames{"blocked": {"🟣"}},
 		},
 		VSCode: &VSCodePins{Colors: map[string]string{}, Chrome: map[string]string{"sash.hoverBorder": "#FF2E9380"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	want := &SurfacePins{
 		Tmux: map[string]string{
 			"@host_accent": "#ff00aa", "@p_g0": "#010203", "status-style": "bg=#0a0a0a,fg=default",
@@ -318,16 +306,12 @@ func TestCanonicalPinsWriteColoursAsHexAndDropEmptyMaps(t *testing.T) {
 func TestProfilePinsDropsAKeyNoRendererEmitsAndKeepsTheRest(t *testing.T) {
 	home := t.TempDir()
 	path := ProfilePath(home, "orchid")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
+	noErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	noErr(t, os.WriteFile(
 		path,
 		[]byte(profileJSON(`{"tmux":{"@pfm-retired":"#ffffff"},"herdr":{"accent":"#ff2e93"}}`)),
 		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	got, err := profilePins(home, "custom:orchid")
 	wantNotes := []string{"profile " + path + `: tmux pin "@pfm-retired": tmux renders no such key (dropped)`}
 	if err != nil || got.pins == nil || got.pins.Tmux != nil || got.pins.Herdr.Tokens["accent"] != "#ff2e93" ||
@@ -346,15 +330,11 @@ func TestProfilePinsDropsAKeyNoRendererEmitsAndKeepsTheRest(t *testing.T) {
 func TestProfilePinsKeepsAnOverrideAndDropsAColourThisBuildDoesNotKnow(t *testing.T) {
 	home := t.TempDir()
 	path := ProfilePath(home, "orchid")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	content := `{"name":"Orchid","overrides":{"claude":"#ff2e93","nextTokenIdAClaudeReleaseAdded":"#fff"},` +
 		`"surfaces":{"herdr":{"accent":"#ff2e93"},"vscode":{"theme":{"colors":` +
 		`{"editor.background":"#101010","nextColourIdAVSCodeReleaseAdded":"#fff"}}}}}`
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(path, []byte(content), 0o644))
 	got, err := profilePins(home, "custom:orchid")
 	wantNotes := []string{
 		"profile " + path + `: overrides "nextTokenIdAClaudeReleaseAdded": ` +
@@ -379,12 +359,7 @@ func TestProfilePinsKeepsAnOverrideAndDropsAColourThisBuildDoesNotKnow(t *testin
 func TestProfilePinsReadsOnlyACustomValuesProfile(t *testing.T) {
 	home := t.TempDir()
 	path := ProfilePath(home, "orchid")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(profileJSON(`{"herdr":{"accent":"#ff2e93"}}`)), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, profileJSON(`{"herdr":{"accent":"#ff2e93"}}`))
 	for _, value := range []string{"", "dark", "auto", "orchid", "custom:absent"} {
 		if got, err := profilePins(home, value); err != nil || got.pins != nil || got.file != "" {
 			t.Errorf("profilePins(%q) = %+v, %v, want no pins and no file", value, got, err)

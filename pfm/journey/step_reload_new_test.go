@@ -28,16 +28,21 @@ func reloadNew(c *harness.Ctx, s State) State {
 	}
 	c.Terminal(s.Term).WaitFor("⏺ " + reply)
 	sock := herdrSocket(s)
-	c.Poll("one live seat on "+s.Pane+" under a session after "+before.Session, func() (bool, string) {
+	c.Poll("one live seat under a session after "+before.Session, func() (bool, string) {
 		seats := liveSeats(c, sock)
-		for session, seat := range seats {
-			if session != before.Session && seat[1] == s.Pane && len(seats) == 1 {
-				s.Chat.Session, s.Chat.Seat = session, seat[0]
+		for session := range seats {
+			if session != before.Session && len(seats) == 1 {
+				s.Chat.Session = session
+				s.Chat.Seat, s.Pane = reloadedSeat(c, s, s.Pane)
 				return true, ""
 			}
 		}
 		return false, fmt.Sprintf("live seats %v", seats)
 	})
+	// The pane the reload closed hung up its seat-host, which retires the seat it left: no listing does it.
+	if seat, ok := seatsWhere(c, "state != 'live'"+onSocket(sock))[before.Session]; ok {
+		c.Failf("the conversation %s left by --new still holds seat %v", before.Session, seat)
+	}
 	c.Poll("the new session named "+name+", the one it left named for --new", func() (bool, string) {
 		got := [2]string{rowName(c, s.Chat.Session), rowName(c, before.Session)}
 		return got == [2]string{name, name + " (before --new)"}, fmt.Sprintf("names (new, left) = %q", got)

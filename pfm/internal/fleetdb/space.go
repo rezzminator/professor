@@ -2,8 +2,11 @@ package fleetdb
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 // ChatSpace is one chat's recorded space and when it was recorded; an empty
@@ -60,7 +63,7 @@ ON CONFLICT(session_id) DO NOTHING`
 // Spaces returns every chat's recorded space keyed by chat id, cleared ones
 // included, whether or not the chat still exists: store.Store.ChatSpaces is
 // the read placement files by.
-func (s *Store) Spaces(ctx context.Context) (spaces map[string]ChatSpace, returnErr error) {
+func (s *Store) Spaces(ctx context.Context) (map[string]ChatSpace, error) {
 	if errors.Is(s.degraded, ErrAbsent) {
 		// Only a read-only open leaves a file absent: one never written holds no spaces.
 		return map[string]ChatSpace{}, nil
@@ -72,22 +75,18 @@ func (s *Store) Spaces(ctx context.Context) (spaces map[string]ChatSpace, return
 	if err != nil {
 		return nil, fmt.Errorf("query chat spaces: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close chat space rows: %w", err))
-		}
-	}()
-	spaces = make(map[string]ChatSpace)
-	for rows.Next() {
+	spaces := make(map[string]ChatSpace)
+	err = sqlitedb.Each(rows, "iterate chat spaces", "close chat space rows", func(rows *sql.Rows) error {
 		var id string
 		var record ChatSpace
 		if err := rows.Scan(&id, &record.Space, &record.UpdatedAt); err != nil {
-			return nil, fmt.Errorf("scan chat space: %w", err)
+			return fmt.Errorf("scan chat space: %w", err)
 		}
 		spaces[id] = record
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate chat spaces: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return spaces, nil
 }

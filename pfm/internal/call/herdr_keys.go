@@ -10,19 +10,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 )
 
-// ValidateKeyCapabilities checks the whole named-key sequence before its first mutation.
-// The tmux grammar remains the CLI's contract; Herdr has a smaller capability set.
-func ValidateKeyCapabilities(target Target, keys []string) error {
-	if target.Backend == backendHerdr {
-		for _, key := range keys {
-			if _, err := herdrKey(key); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 func herdrKey(key string) (string, error) {
 	original := key
 	var modifiers []string
@@ -101,7 +88,7 @@ func (engine *Engine) SendKey(ctx context.Context, target Target, key string) er
 		if err != nil {
 			return err
 		}
-		if _, err := proveOpenCodeSession(ctx, target); err != nil {
+		if err := proveOpenCodeSession(ctx, target); err != nil {
 			return err
 		}
 		result, err := herdr.SeatRequest(ctx, target.SocketPath, "pane.send_keys", struct {

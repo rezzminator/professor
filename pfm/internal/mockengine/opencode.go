@@ -216,6 +216,7 @@ type openCodeSession struct {
 	database              *sql.DB
 	title                 string
 	lastMessageMS         int64
+	watch                 *openCodeWatch
 }
 
 func newOpenCodeSession(proc *process, call openCodeInvocation) *openCodeSession {
@@ -315,12 +316,13 @@ func (session *openCodeSession) start(bool) (returnErr error) {
 			return err
 		}
 		session.seat = bound
-		return session.paintTitle()
+		if err := session.paintTitle(); err != nil {
+			return err
+		}
+		return session.openWatch()
 	}
 	return nil
 }
-
-func (session *openCodeSession) prompt(string) (string, error) { return "", nil }
 
 func (session *openCodeSession) nextMessageTime() int64 {
 	now := time.Now().UnixMilli()
@@ -396,7 +398,10 @@ func (session *openCodeSession) recordAssistant(reply string, usage Tokens) erro
 	if err := session.insertText(assistantID, now, reply); err != nil {
 		return err
 	}
-	return session.touch(now)
+	if err := session.touch(now); err != nil {
+		return err
+	}
+	return session.tell(openCodeWatchLine{Op: orderStop, Answer: reply})
 }
 
 func (session *openCodeSession) touch(now int64) error {
@@ -407,22 +412,6 @@ func (session *openCodeSession) touch(now int64) error {
 		session.id,
 	); err != nil {
 		return fmt.Errorf("update session timestamp: %w", err)
-	}
-	return nil
-}
-
-func (session *openCodeSession) rename(name string) error {
-	if _, err := session.database.ExecContext(
-		session.proc.ctx,
-		"UPDATE session SET title = ? WHERE id = ?",
-		name,
-		session.id,
-	); err != nil {
-		return fmt.Errorf("rename opencode session: %w", err)
-	}
-	session.title = name
-	if session.call.subcommand != "run" {
-		return session.paintTitle()
 	}
 	return nil
 }
@@ -448,10 +437,10 @@ func (session *openCodeSession) statusLine(Tokens) (string, error) { return "", 
 
 func (session *openCodeSession) statusRefresh() time.Duration { return 0 }
 func (session *openCodeSession) finish(string) error {
-	var result error
+	result := session.closeWatch()
 	if session.database != nil {
 		if err := session.database.Close(); err != nil {
-			result = fmt.Errorf("close opencode store: %w", err)
+			result = errors.Join(result, fmt.Errorf("close opencode store: %w", err))
 		}
 		session.database = nil
 	}

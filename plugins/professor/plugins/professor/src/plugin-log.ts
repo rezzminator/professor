@@ -82,8 +82,9 @@ export function levelRow(fields: PluginLogFields, nowMs: number): string {
  * and `batch` a random id, both passed in by the JS side, so no `date`). Claimed by a noclobber create in a subshell,
  * a fork with no exec. A holder whose pid is dead (`kill -0`) or whose epoch is more than `LOCK_STALE_SECONDS` older
  * than ours is broken: the lock moves aside to `$lock.dead.{pid}`, and when the moved token is not the stale one read
- * (a writer took the lock meanwhile) it is put back by the same noclobber create. A live holder is waited on for
- * `LOCK_WAIT_ROUNDS` rounds of 0.05 s. A lock that reads empty for `LOCK_EMPTY_ROUNDS` rounds lost its claimer
+ * (a writer took the lock meanwhile) it is put back by the same noclobber create. A holder equal to this writer's own
+ * token (a breaker moved its lock aside and put it back) means it holds the lock: no wait. Another live holder is waited
+ * on for `LOCK_WAIT_ROUNDS` rounds of 0.05 s. A lock that reads empty for `LOCK_EMPTY_ROUNDS` rounds lost its claimer
  * between create and write, and is broken.
  * A directory `$lock` is the v1 writer's lock, its token in `$lock/pid`: broken by the same rules, its stage and dead
  * directories of dead pids swept with it. A v1 writer breaking or releasing it first renames that token to
@@ -147,6 +148,7 @@ lock() {
     elif ( set -C; printf '%s\\n' "$lk_token" > "$lk_lock" ) 2>/dev/null; then break
     else IFS= read -r lk_holder < "$lk_lock" 2>/dev/null || :
     fi
+    [ "$lk_holder" != "$lk_token" ] || break
     if [ -n "$lk_holder" ]; then
       lk_empty=0
       if lk_stale "$lk_holder"; then

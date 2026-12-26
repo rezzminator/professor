@@ -39,15 +39,13 @@ func openIn(t *testing.T, dir string, settings Settings) (func(int), string) {
 	return finish, filepath.Join(dir, ".local", "state", "pfm", "log", "pfm.jsonl")
 }
 
-// TestOpenLogWritesOneFilePerHome pins the environment separation: the home
-// jail IS the separation, so two homes never mix one record.
+// The home jail is the environment separation: two homes never mix a record,
+// and a jail never writes into its recorded clone.
 func TestOpenLogWritesOneFilePerHome(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	// A jailed home whose install recorded a writable clone still never writes into it.
 	clone := t.TempDir()
-	if err := paths.WriteSourceRepoMarker(first, clone); err != nil {
-		t.Fatal(err)
-	}
+	must(t, paths.WriteSourceRepoMarker(first, clone))
 	finishFirst, firstPath := openIn(t, first, Settings{Cmd: "reload", Version: "9.9.9"})
 	Logger(context.Background()).Info("first.home")
 	finishFirst(0)
@@ -75,23 +73,16 @@ func TestOpenLogWritesOneFilePerHome(t *testing.T) {
 	}
 }
 
-// TestOpenLogWritesUnderTheRecordedClone: an unjailed home logs in its
-// recorded clone's tmp/logs/pfm, silently; a recorded clone that is gone
-// logs under the home's state folder and says so once on stderr.
+// An unjailed home logs under its recorded clone, silently; a clone that is
+// gone logs under the home's state folder and says so once.
 func TestOpenLogWritesUnderTheRecordedClone(t *testing.T) {
 	for _, gone := range []bool{false, true} {
 		home, clone := t.TempDir(), filepath.Join(t.TempDir(), "professor")
-		if err := os.Mkdir(clone, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Mkdir(clone, 0o700))
+		must(t, paths.WriteSourceRepoMarker(home, clone))
 		want, wantStderr := filepath.Join(clone, "tmp", "logs", "pfm", "pfm.jsonl"), ""
 		if gone {
-			if err := os.Remove(clone); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Remove(clone))
 			want = filepath.Join(home, ".local", "state", "pfm", "log", "pfm.jsonl")
 			wantStderr = "pfm: activity log: log root: inspect recorded source repository " + clone +
 				": recorded source repository is unusable: stat " + clone + ": no such file or directory; " +
@@ -119,8 +110,7 @@ func recordsText(records []Record) string {
 	return strings.Join(parts, "\n")
 }
 
-// TestOpenLogRecordsCarryEveryDeclaredField pins the record shape: ts, level,
-// msg, cmd, pid, version on every record, and the scoped fields where known.
+// The record shape: ts, level, msg, cmd, pid, version, and the scoped fields.
 func TestOpenLogRecordsCarryEveryDeclaredField(t *testing.T) {
 	home := t.TempDir()
 	finish, path := openIn(t, home, Settings{Cmd: "chat", Version: "1.2.3-alpha"})
@@ -129,34 +119,18 @@ func TestOpenLogRecordsCarryEveryDeclaredField(t *testing.T) {
 	end(nil)
 	finish(7)
 
-	records := readLog(t, path)
-	if len(records) < 4 {
-		t.Fatalf("records = %d, want cmd.start, span start/end and cmd.exit", len(records))
+	held := readLog(t, path)
+	if len(held) < 4 {
+		t.Fatalf("records = %d, want cmd.start, span start/end and cmd.exit", len(held))
 	}
-	for _, key := range []string{FieldTime, slog.LevelKey, slog.MessageKey, FieldCmd, FieldPID, FieldVersion} {
-		if _, found := records[0].Field(key); !found {
-			t.Fatalf("cmd.start carries no %s: %+v", key, records[0].Fields)
-		}
-	}
-	span := records[len(records)-2]
-	for _, key := range []string{FieldChat, FieldSeat, FieldEngine, FieldSock, FieldDur} {
-		if _, found := span.Field(key); !found {
-			t.Fatalf("the span's end record carries no %s: %+v", key, span.Fields)
-		}
-	}
-	exit := records[len(records)-1]
-	if exit.Message != "cmd.exit" {
-		t.Fatalf("last record = %q, want cmd.exit", exit.Message)
-	}
-	if code, _ := exit.Field(FieldExit); code != float64(7) {
-		t.Fatalf("cmd.exit exit = %v, want 7", code)
-	}
-	if _, found := exit.Field(FieldDur); !found {
-		t.Fatal("cmd.exit carries no duration")
-	}
-	if records[0].Message != "cmd.start" {
-		t.Fatalf("first record = %q, want cmd.start", records[0].Message)
-	}
+	wantFields(t, held[0], fields{
+		FieldTime: logged, slog.LevelKey: logged, slog.MessageKey: "cmd.start",
+		FieldCmd: logged, FieldPID: logged, FieldVersion: logged,
+	})
+	wantFields(t, held[len(held)-2], fields{
+		FieldChat: logged, FieldSeat: logged, FieldEngine: logged, FieldSock: logged, FieldDur: logged,
+	})
+	wantFields(t, held[len(held)-1], fields{slog.MessageKey: "cmd.exit", FieldExit: float64(7), FieldDur: logged})
 }
 
 func TestOpenLogLevelPerEnvironment(t *testing.T) {
@@ -187,11 +161,10 @@ func TestOpenLogReportsAnUnparsableLevelInsteadOfIgnoringIt(t *testing.T) {
 	t.Setenv(paths.EnvLogLevel, "chatty")
 	finish, path := openIn(t, t.TempDir(), Settings{Cmd: "doctor", Version: "1.2.3", Stderr: stderr})
 	finish(0)
-	if stderr.String() != "pfm: activity log: PFM_LOG_LEVEL: level \"chatty\" is not one of debug, info, warn, warning, error, off; keeping info from build\n" {
-		t.Fatalf("stderr = %q, want the rejected level named", stderr.String())
-	}
-	if text := recordsText(readLog(t, path)); !strings.Contains(text, "cmd.start") {
-		t.Fatalf("a bad level silenced the log entirely: %s", text)
+	want := "pfm: activity log: PFM_LOG_LEVEL: level \"chatty\" is not one of debug, info, warn, warning, error, off; " +
+		"keeping info from build\n"
+	if got := messages(readLog(t, path)); stderr.String() != want || got != "cmd.start cmd.exit" {
+		t.Fatalf("stderr | records = %q | %q, want %q and a log that still writes", stderr.String(), got, want)
 	}
 }
 
@@ -204,32 +177,25 @@ func TestOpenLogMirrorsToStderr(t *testing.T) {
 	if _, err := mirror.Write(stderr.Bytes()); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := messages(
-		mirror.Records(),
-	)+" | "+messages(
-		readLog(t, path),
-	), "cmd.start cmd.exit | cmd.start cmd.exit"; got != want {
+	got := messages(mirror.Records()) + " | " + messages(readLog(t, path))
+	if want := "cmd.start cmd.exit | cmd.start cmd.exit"; got != want {
 		t.Fatalf("stderr records | file records = %q, want %q", got, want)
 	}
 }
 
-// TestOpenLogNamesAnUnwritableDestination: a log that cannot be opened is
-// reported on stderr — never a silently quiet log.
+// A log that cannot be opened is reported, never silently quiet.
 func TestOpenLogNamesAnUnwritableDestination(t *testing.T) {
 	stderr := &bytes.Buffer{}
 	blocked := filepath.Join(t.TempDir(), "not-a-dir")
-	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(blocked, []byte("x"), 0o600))
 	_, finish := OpenLog(context.Background(), Settings{
 		Cmd: "doctor", Version: "1.2.3", Path: filepath.Join(blocked, "log", "pfm.jsonl"), Stderr: stderr,
 	})
 	finish(1)
-	if got, want := strings.ReplaceAll(
-		stderr.String(),
-		blocked,
-		"{blocked}",
-	), "pfm: activity log unavailable: create activity log directory {blocked}/log: mkdir {blocked}: not a directory\n"; got != want {
+	got := strings.ReplaceAll(stderr.String(), blocked, "{blocked}")
+	want := "pfm: activity log unavailable: create activity log directory {blocked}/log: " +
+		"mkdir {blocked}: not a directory\n"
+	if got != want {
 		t.Fatalf("stderr = %q, want %q", got, want)
 	}
 }
@@ -246,8 +212,7 @@ func TestVerbNamesTheCommandOrThePicker(t *testing.T) {
 	}
 }
 
-// TestOpenLogOffWritesNoFile: `off` records nothing AND creates nothing — an
-// operator who turned the log off finds no pfm.jsonl, not an empty one.
+// `off` records nothing and creates no file.
 func TestOpenLogOffWritesNoFile(t *testing.T) {
 	for name, settings := range map[string]Settings{
 		"config": {Cmd: "ls", Version: "1.2.3-alpha", Level: "off"},
@@ -270,8 +235,7 @@ func TestOpenLogOffWritesNoFile(t *testing.T) {
 	}
 }
 
-// TestOpenLogNamesTheSettingThatStaysInForce: a bad PFM_LOG_LEVEL or
-// PFM_LOG_COMPONENTS is reported with the accepted values and what stands.
+// A bad env setting is reported with the accepted values and what stands.
 func TestOpenLogNamesTheSettingThatStaysInForce(t *testing.T) {
 	stderr := &bytes.Buffer{}
 	t.Setenv(paths.EnvLogLevel, "chatty")
@@ -279,9 +243,12 @@ func TestOpenLogNamesTheSettingThatStaysInForce(t *testing.T) {
 	finish, path := openIn(t, t.TempDir(), Settings{Cmd: "doctor", Version: "1.2.3", Level: "warn", Stderr: stderr})
 	Logger(context.Background()).Warn("still.writing")
 	finish(0)
-	if got, want := stderr.String()+" | "+messages(
-		readLog(t, path),
-	), "pfm: activity log: PFM_LOG_LEVEL: level \"chatty\" is not one of debug, info, warn, warning, error, off; keeping warn from config\nPFM_LOG_COMPONENTS: component \"database\" is not one of cli, mcp, http.in, http.out, runner, tmux, hooks, db, installer, state; keeping warn from config\n | still.writing"; got != want {
+	want := "pfm: activity log: PFM_LOG_LEVEL: level \"chatty\" is not one of debug, info, warn, warning, error, off; " +
+		"keeping warn from config\n" +
+		"PFM_LOG_COMPONENTS: component \"database\" is not one of " +
+		"cli, mcp, http.in, http.out, runner, tmux, hooks, db, installer, state; keeping warn from config\n" +
+		" | still.writing"
+	if got := stderr.String() + " | " + messages(readLog(t, path)); got != want {
 		t.Fatalf("stderr | records = %q, want %q", got, want)
 	}
 }

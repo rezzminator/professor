@@ -29,10 +29,7 @@ func paneGoneWake(
 // ask" failure — never folded into landed, because a transient tmux error
 // must not be read as a pane that already closed (the same distinction
 // TmuxClient.PaneExists documents) — joined with any error alive returned.
-// alive, when set, runs on each poll that saw the pane still there. Both
-// Finisher.Run's graceful-close window and Manager.ConfirmExit's bounded
-// caller-side check share this one loop so "is it actually gone yet" has
-// exactly one implementation.
+// alive, when set, runs on each poll that saw the pane still there.
 func pollPaneGone(
 	ctx context.Context,
 	tmux TmuxClient,

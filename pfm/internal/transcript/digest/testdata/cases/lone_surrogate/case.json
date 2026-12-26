@@ -3,5 +3,8 @@
   "show",
   "{CLAUDE}"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "lone_surrogate"
+ ]
 }

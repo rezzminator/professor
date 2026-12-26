@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe as suite, expect, it } from 'vitest';
@@ -116,7 +116,11 @@ suite('libexec/doctor', () => {
     const { root, home, dir } = fixture();
     mkdirSync(join(dir, '.lock'), { recursive: true });
     expect(spawnSync('mkfifo', [join(dir, '.lock', 'pid')]).status).toBe(0);
+    // A token waits in the FIFO, so a doctor that does read it reports another line instead of blocking for ever.
+    const fifo = openSync(join(dir, '.lock', 'pid'), 'r+');
+    writeSync(fifo, '1 1\n');
     const out = doctor({ PLUGIN_LOG_DIR: root, HOME: home });
+    closeSync(fifo);
     expect([out.code, out.lines.filter((line) => line.includes(' lock: '))]).toEqual([0, [
       `WARN lock: could not read ${dir}/.lock/pid: not a readable file — fix: rm -rf ${dir}/.lock`,
     ]]);

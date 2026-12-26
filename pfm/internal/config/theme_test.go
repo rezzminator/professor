@@ -35,9 +35,7 @@ func TestLoadThemeTopLevelEveryAccountInherits(t *testing.T) {
   ],
   "claude": {"theme": "dark"}
 }`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(content), 0o600))
 	got, err := Load(path, home, nil)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
@@ -65,9 +63,7 @@ func TestLoadThemePerAccountOverride(t *testing.T) {
   ],
   "claude": {"theme": "dark"}
 }`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(content), 0o600))
 	got, err := Load(path, home, nil)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
@@ -91,9 +87,7 @@ func TestLoadThemePerAccountUnsetInheritsTopLevel(t *testing.T) {
   ],
   "claude": {"theme": "dark"}
 }`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(content), 0o600))
 	got, err := Load(path, home, nil)
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)

@@ -85,7 +85,7 @@ func TestCodexHookWiringStripsALeftoverRetiredHookInEveryShape(t *testing.T) {
 		Command: filepath.Join(home, ".local", "bin", "pfm") + " internal resume-unkill",
 	}
 	want := settingsHookCounts{resumeUnkill: 1}
-	for _, hook := range codexHerdrHooks(home) {
+	for _, hook := range codexEventHooks(home) {
 		want[settingsHookKey{Event: hook.Event, Matcher: hook.Matcher, Command: hook.Command}] = 1
 	}
 	guard := settingsHookKey{

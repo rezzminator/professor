@@ -45,16 +45,13 @@ func TestOpenCodePaneReportsThroughPfmsHerdrPlugin(t *testing.T) {
 	}
 	session := fix.startTUI("opencode", []string{fix.work, "--session", fixtureOpenCodeSession},
 		map[string]string{"OPENCODE_CONFIG_CONTENT": string(config)})
-	session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, openCodeShapes.Composer) })
+	session.see(openCodeShapes.Composer)
 	session.typeLine("prove the bound")
 	session.waitFrame("idle reply", func(frame string) bool {
 		return strings.Contains(frame, "⏺ first reply") && !pfmcall.IsBusyFor(pfmengine.OpenCode, frame)
 	})
 	session.typeLine("/rename Fix login")
-	session.typeLine("/exit")
-	if code := session.waitExit(); code != 0 {
-		t.Fatalf("exit=%d stderr=%q", code, session.stderr.String())
-	}
+	session.quit()
 	const entry = "internal herdr-state --engine opencode "
 	want := []string{
 		entry + `start {"session_id":"ses_fixture0001"}`,

@@ -3,5 +3,7 @@
   "show",
   "twin"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

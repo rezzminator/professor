@@ -21,7 +21,6 @@
   "merge.commonContentBackground": "#c77dff1a",
   "merge.commonHeaderBackground": "#c77dff55",
   "merge.currentContentBackground": "#3cf29b1a",
-  "merge.currentHeaderBackground": "#3cf29b55",
   "merge.incomingContentBackground": "#3ce8ff1a",
   "merge.incomingHeaderBackground": "#3ce8ff55",
   "mergeEditor.change.background": "#3cf29b1f",

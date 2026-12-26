@@ -38,9 +38,7 @@ func TestGoPluginLockHeldByAPid(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			lock := filepath.Join(t.TempDir(), ".install.lock")
-			if err := os.Mkdir(lock, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Mkdir(lock, 0o700))
 			if test.pid != 0 {
 				record := filepath.Join(lock, "pid")
 				writeFixture(t, record, strconv.Itoa(test.pid)+"\n")
@@ -51,31 +49,21 @@ func TestGoPluginLockHeldByAPid(t *testing.T) {
 						t.Fatal("this process table has no start clock")
 					}
 					started, err := procs.Started(os.Getpid())
-					if err != nil {
-						t.Fatal(err)
-					}
+					must(t, err)
 					written = started.Add(-test.beforeStart)
 				}
-				if err := os.Chtimes(record, written, written); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chtimes(record, written, written))
 			}
 			at := time.Now().Add(-test.age)
-			if err := os.Chtimes(lock, at, at); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Chtimes(lock, at, at))
 			if err := takeGoPluginLock(lock, true); (err == nil) != test.want {
 				t.Fatalf("take = %v, want taken=%v", err, test.want)
 			}
 			if !test.want {
 				return
 			}
-			if got := readFixture(t, filepath.Join(lock, "pid")); got != strconv.Itoa(os.Getpid())+"\n" {
-				t.Fatalf("recorded holder %q", got)
-			}
-			if err := removeGoPluginLock(lock); err != nil {
-				t.Fatal(err)
-			}
+			wantContent(t, filepath.Join(lock, "pid"), strconv.Itoa(os.Getpid())+"\n")
+			must(t, removeGoPluginLock(lock))
 			if _, err := os.Stat(lock); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("lock left behind: %v", err)
 			}
@@ -87,9 +75,7 @@ func TestGoPluginLockHeldByAPid(t *testing.T) {
 // winner's lock in place; a lock released meanwhile is taken.
 func TestGoPluginLockTakeoverJudgesAgain(t *testing.T) {
 	lock := filepath.Join(t.TempDir(), ".install.lock")
-	if err := takeOverGoPluginLock(lock); err != nil {
-		t.Fatalf("take over a released lock: %v", err)
-	}
+	must(t, takeOverGoPluginLock(lock))
 	record := filepath.Join(lock, "pid")
 	writeFixture(t, record, strconv.Itoa(os.Getpid())+"\n")
 	err := takeOverGoPluginLock(lock)
@@ -97,23 +83,17 @@ func TestGoPluginLockTakeoverJudgesAgain(t *testing.T) {
 	if err == nil || err.Error() != want {
 		t.Fatalf("take over a lock just taken = %v, want %q", err, want)
 	}
-	if got := readFixture(t, record); got != strconv.Itoa(os.Getpid())+"\n" {
-		t.Fatalf("the winner's holder record = %q", got)
-	}
+	wantContent(t, record, strconv.Itoa(os.Getpid())+"\n")
 
 	// An install already taking a lock of this parent over is not waited for.
 	parent, err := os.Open(filepath.Dir(lock))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() {
 		if err := parent.Close(); err != nil {
 			t.Error(err)
 		}
 	}()
-	if err := syscall.Flock(int(parent.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatal(err)
-	}
+	must(t, syscall.Flock(int(parent.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
 	err = takeOverGoPluginLock(lock)
 	want = "lock " + lock + " being taken over by another pfm install: " + syscall.EWOULDBLOCK.Error()
 	if err == nil || err.Error() != want {

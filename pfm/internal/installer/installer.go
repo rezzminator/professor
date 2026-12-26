@@ -3,6 +3,7 @@
 //
 // codex_hook_trust.go: Codex's trust of pfm's hooks and of engine-sync's rule-delivery hooks.
 // claude_entries.go: which top-level Claude entries are shared, per account or ignored (EntryClass).
+// codex_servers.go: what pfm writes under each of its [mcp_servers] tables of a Codex home.
 // statusline_service.go: the status-line source daemon's service, restarted when the pfm binary changed.
 // herdr_claude.go: Herdr's own Claude integration, once per Claude settings store.
 // claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline; the per-scope plugin update.
@@ -42,6 +43,7 @@
 // skill_sources_claude.go: a source-fetched skill withheld from a Claude config dir whose installed and enabled plugin carries its name.
 // vscode_account.go: VS Code's CLAUDE_CONFIG_DIR kept on the best account, by install and on every prompt.
 // global_files.go: the store registries linked file by file, rules and scripts: their source, links and doctor rows.
+// claude_records.go: the one reader of each settings and plugin record, a file read again only once it changed.
 // adopted_projects.go: the always-on rule listing this host's Professor-adopted projects, which engine-sync carries.
 // vscode_presence.go: the VS Code product roots present on the host, and the window-reload line install --vscode ends on.
 package installer

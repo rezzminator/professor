@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 )
 
@@ -90,7 +90,7 @@ func takeOverGoPluginLock(lock string) (err error) {
 		return fmt.Errorf("take over the stale lock %s: %w", lock, err)
 	}
 	defer func() { err = errors.Join(err, parent.Close()) }() // closing releases the flock
-	if err := syscall.Flock(int(parent.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := filelock.Try(parent); err != nil {
 		return fmt.Errorf("lock %s being taken over by another pfm install: %w", lock, err)
 	}
 	stale, err := goPluginLockStaleAt(lock)

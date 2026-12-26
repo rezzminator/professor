@@ -959,8 +959,7 @@ suite('discovery and failure', () => {
   });
 
   it('keeps an engine-owned loop, an id no agent list row or announcement names, off screen and out of errors', async () => {
-    const dir = await logTemp();
-    const run = engine({ ...SCOPED, [SCOPE]: '{"loops": {"main": {"tools": {"exclude": ["Bash"]}}}}' }, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: realProcess });
+    const { dir, run } = await logged({ ...SCOPED, [SCOPE]: '{"loops": {"main": {"tools": {"exclude": ["Bash"]}}}}' });
     await run.startSession();
     for (let i = 0; i < 2; i++) expect(await run.attach('agent_listing_delta', AGENTS, 'a618e522ea6419016')).toEqual({ text: AGENTS });
     expect(await run.tool('Bash', {}, 'a618e522ea6419016')).toEqual(RAN);
@@ -972,24 +971,15 @@ suite('discovery and failure', () => {
   });
 
   it('raises the unresolved-loop error for a loop first missed unnamed and announced untyped later', async () => {
-    const dir = await logTemp();
-    const run = engine({ ...SCOPED, [SCOPE]: '{"loops": {"main": {"tools": {"exclude": ["Bash"]}}}}' }, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: realProcess });
+    const { run, rows } = await logged({ ...SCOPED, [SCOPE]: '{"loops": {"main": {"tools": {"exclude": ["Bash"]}}}}' });
     await run.startSession();
     expect(await run.tool('Bash', {}, 'late')).toEqual(RAN);
     await run.announce('classic.SubagentStop', 'late', '');
     expect(await run.tool('Bash', {}, 'late')).toEqual(RAN);
     await run.endSession();
-    const logs = join(dir, 'professor');
-    expect(await logRows(logs, 'debug')).toEqual([expect.objectContaining({ event: 'engine-loop-unchecked' })]);
-    expect(await logRows(logs, 'errors')).toEqual([expect.objectContaining({ event: 'name-unresolved', detail: { agentId: 'late', action: expect.any(String) } })]);
+    expect(await rows('debug')).toEqual([expect.objectContaining({ event: 'engine-loop-unchecked' })]);
+    expect(await rows('errors')).toEqual([expect.objectContaining({ event: 'name-unresolved', detail: { agentId: 'late', action: expect.any(String) } })]);
   });
-
-  it('lets the call and the spawn through when the hook throws or overruns its budget', async () => {
-    const run = engine(SCOPED);
-    expect(await run.caught('agent.spawn', { subagentType: 'scope-child' }, async () => ({ model: 'm', agentId: 'new' }))).toEqual({ model: 'm', agentId: 'new' });
-    expect(await run.caught('tool.call', { tool: 'Bash' }, async () => RAN)).toEqual(RAN);
-  });
-
 
   it('settles a call and a listing at their abort while the shared policy load still runs, unchecked and off screen; the load still serves later hooks', async () => {
     let release!: () => void;
@@ -1076,6 +1066,13 @@ const logRows = async (dir: string, file: string) => {
   return text.trim() === '' ? [] : text.trim().split('\n').map((row) => JSON.parse(row)).filter((row) => !String(row.where).startsWith('hooks/rules.ts#'));
 };
 
+/** An engine writing its real log rows into a fresh folder, read back by level; `opts` stays live for the test to change. */
+const logged = async (files: Record<string, string>, options: Options = {}) => {
+  const dir = await logTemp();
+  const opts: Options = { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: realProcess, ...options };
+  return { dir, opts, run: engine(files, opts), rows: (file: string) => logRows(join(dir, 'professor'), file) };
+};
+
 suite('plugin log adapter', () => {
   it.each(['PLUGIN_LOG_DIR', 'fallback'] as const)('writes enforcement errors and denial info under %s', async (source) => {
     const dir = await logTemp();
@@ -1122,8 +1119,7 @@ suite('plugin log adapter', () => {
   });
 
   it('records one unresolved name per loop and denial rows for both call and spawn', async () => {
-    const dir = await logTemp();
-    const run = engine({ ...SCOPED, [SCOPE]: '{"loops":{"main":{"tools":{"exclude":["Bash"]}}}}' }, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: realProcess });
+    const { run, rows } = await logged({ ...SCOPED, [SCOPE]: '{"loops":{"main":{"tools":{"exclude":["Bash"]}}}}' });
     await run.startSession();
     await run.announce('classic.SubagentStart', 'ghost', '');
     for (let i = 0; i < 2; i++) {
@@ -1133,28 +1129,26 @@ suite('plugin log adapter', () => {
     expect((await run.tool('Bash')).deny).toContain('Tool Bash is not available');
     expect((await run.spawn('scope-child')).deny).toContain('Agent type scope-child is not available');
     await run.endSession();
-    const info = await logRows(join(dir, 'professor'), 'info');
+    const info = await rows('info');
     expect(info.map((row) => row.event)).toEqual(['denied', 'denied']);
-    expect(await logRows(join(dir, 'professor'), 'errors')).toEqual([expect.objectContaining({ level: 'error', event: 'name-unresolved' })]);
+    expect(await rows('errors')).toEqual([expect.objectContaining({ level: 'error', event: 'name-unresolved' })]);
     expect(run.logs.filter((line) => /no agent type/.test(line))).toHaveLength(1);
     expect(run.logs.some((line) => /is not available/.test(line))).toBe(false);
     expect(info.filter((row) => row.event === 'denied').map((row) => row.where)).toEqual(['hooks/visibility.ts#tool.call', 'hooks/visibility.ts#agent.spawn']);
   });
 
   it.each(['classic.SubagentStop', 'prompt.attachment', 'agent.spawn', 'tool.call'])('logs hook-threw then continues %s', async (event) => {
-    const dir = await logTemp();
-    const run = engine({}, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: realProcess });
+    const { run, rows } = await logged({});
     let called = 0;
     expect(await run.caught(event, {}, async () => { called++; return RAN; })).toEqual(RAN);
     expect(called).toBe(1);
     expect(run.logs.join('\n')).toContain(`${event} failed; proceeding unchecked`);
     await run.endSession();
-    expect(await logRows(join(dir, 'professor'), 'errors')).toEqual([expect.objectContaining({ event: 'hook-threw', where: `hooks/visibility.ts#${event}`, detail: { kind: 'throw', error: 'forced hook failure' } })]);
+    expect(await rows('errors')).toEqual([expect.objectContaining({ event: 'hook-threw', where: `hooks/visibility.ts#${event}`, detail: { kind: 'throw', error: 'forced hook failure' } })]);
   });
 
   it("says a runaway that ended the hooks worker once per culprit: another plugin's one screen line and one warning row, this plugin's own one screen line; every failure stays an error row", async () => {
-    const dir = await logTemp();
-    const run = engine({}, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: realProcess });
+    const { dir, run } = await logged({});
     const runaway = (plugin: string) => ({ kind: 'throw' as const, message: `${plugin} ignored its signal 2 times in a row: a runaway plugin in the hooks worker` });
     let called = 0;
     const next = async () => { called++; return RAN; };
@@ -1185,9 +1179,8 @@ suite('plugin log adapter', () => {
   });
 
   it('keeps work unchanged, names the directory once at the third failing write in a row and re-arms after success', async () => {
-    const dir = await logTemp();
     let failed = true;
-    const run = engine({ [SCOPE]: '{' }, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: async (argv, init) => { if (failed) throw new Error('cannot start'); return realProcess(argv, init); } });
+    const { dir, run } = await logged({ [SCOPE]: '{' }, { runProcess: async (argv, init) => { if (failed) throw new Error('cannot start'); return realProcess(argv, init); } });
     await run.startSession();
     expect(await run.tool('Bash')).toEqual(RAN);
     await run.endSession();
@@ -1231,56 +1224,50 @@ suite('plugin log adapter', () => {
   });
 
   it('keeps a session-id warning off screen with the log active', async () => {
-    const dir = await logTemp();
-    const run = engine(SCOPED, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: realProcess, failSessionId: true });
+    const { run, rows } = await logged(SCOPED, { failSessionId: true });
     await run.startSession();
     expect((await run.spawn('scope-child')).deny).toBeDefined();
     await run.endSession();
-    const info = await logRows(join(dir, 'professor'), 'info');
+    const info = await rows('info');
     expect(info).toEqual([expect.objectContaining({ event: 'denied' })]);
     expect(Object.keys(info[0])).not.toContain('session');
     expect(run.logs).toEqual([]);
-    expect(await logRows(join(dir, 'professor'), 'warnings')).toEqual([expect.objectContaining({ level: 'warning', event: 'log-session-unavailable', msg: expect.stringContaining('session id unreadable') })]);
+    expect(await rows('warnings')).toEqual([expect.objectContaining({ level: 'warning', event: 'log-session-unavailable', msg: expect.stringContaining('session id unreadable') })]);
   });
 
   it('stamps a row with the local time and keeps it when the engine clock is unavailable', async () => {
-    const dir = await logTemp();
-    const run = engine({}, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, failClock: true, runProcess: realProcess });
+    const { run, rows } = await logged({}, { failClock: true });
     await run.startSession();
     const before = Date.now();
     expect(await run.caught('tool.call', {}, async () => RAN)).toEqual(RAN);
     await run.endSession();
     expect(run.logs.join('\n')).not.toContain('clock unreadable');
-    const rows = await logRows(join(dir, 'professor'), 'errors');
-    expect(rows).toEqual([expect.objectContaining({ event: 'hook-threw' })]);
-    expect(Date.parse(rows[0].ts)).toBeGreaterThanOrEqual(before);
-    expect(await logRows(join(dir, 'professor'), 'warnings')).toEqual([expect.objectContaining({ event: 'log-clock-unavailable', msg: expect.stringContaining('clock unreadable') })]);
+    const errors = await rows('errors');
+    expect(errors).toEqual([expect.objectContaining({ event: 'hook-threw' })]);
+    expect(Date.parse(errors[0].ts)).toBeGreaterThanOrEqual(before);
+    expect(await rows('warnings')).toEqual([expect.objectContaining({ event: 'log-clock-unavailable', msg: expect.stringContaining('clock unreadable') })]);
   });
 
   it('keeps a row whose logger setup fails and writes it once the setup recovers', async () => {
-    const dir = await logTemp();
-    const opts: Options = { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, failEnv: true, runProcess: realProcess };
-    const run = engine({}, opts);
+    const { opts, run, rows } = await logged({}, { failEnv: true });
     await run.startSession();
     await run.caught('tool.call', {}, async () => RAN);
     await new Promise((resolve) => setImmediate(resolve));
     opts.failEnv = false;
     await run.caught('agent.spawn', {}, async () => RAN);
     await run.endSession();
-    expect((await logRows(join(dir, 'professor'), 'errors')).map((row) => row.where)).toEqual(['hooks/visibility.ts#tool.call', 'hooks/visibility.ts#agent.spawn']);
+    expect((await rows('errors')).map((row) => row.where)).toEqual(['hooks/visibility.ts#tool.call', 'hooks/visibility.ts#agent.spawn']);
   });
 
   it('carries a row the final write of a replaced session could not take into the next session, its session unknown', async () => {
-    const dir = await logTemp();
-    const opts: Options = { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, failEnv: true, runProcess: realProcess };
-    const run = engine({}, opts);
+    const { opts, run, rows } = await logged({}, { failEnv: true });
     await run.caught('tool.call', {}, async () => RAN);
     await run.startSession();
     await new Promise((resolve) => setImmediate(resolve));
     opts.failEnv = false;
     await run.caught('agent.spawn', {}, async () => RAN);
     await run.endSession();
-    expect((await logRows(join(dir, 'professor'), 'errors')).map((row) => [row.where, row.session])).toEqual([
+    expect((await rows('errors')).map((row) => [row.where, row.session])).toEqual([
       ['hooks/visibility.ts#tool.call', undefined],
       ['hooks/visibility.ts#agent.spawn', '5f0c2a'],
     ]);
@@ -1288,9 +1275,8 @@ suite('plugin log adapter', () => {
   });
 
   it('shows a burst of one cause once, whatever its hook, tool or loop, then one count naming the cause; every row still lands in errors.jsonl', async () => {
-    const dir = await logTemp();
     let stalled = 3;
-    const run = engine({}, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: async (argv, init) => { if (stalled-- > 0) throw new Error('hooks worker stalled'); return realProcess(argv, init); } });
+    const { run, rows } = await logged({}, { runProcess: async (argv, init) => { if (stalled-- > 0) throw new Error('hooks worker stalled'); return realProcess(argv, init); } });
     await run.startSession();
     for (let i = 0; i < 17; i++) {
       const [event, e] = i % 2 === 0 ? ['tool.call', { tool: `T${i}`, agentId: `w${i}` }] : ['agent.spawn', { subagentType: `kid${i}`, parentAgentId: `w${i}` }];
@@ -1303,9 +1289,9 @@ suite('plugin log adapter', () => {
     run.fireTimers();
     expect(unchecked()).toEqual([first, 'professor: 16 more failures of the same cause within 30 s, each written to errors.jsonl (throw: forced hook failure)']);
     await run.endSession();
-    const rows = await logRows(join(dir, 'professor'), 'errors');
-    expect(rows).toHaveLength(17);
-    expect(new Set(rows.map((row) => row.event))).toEqual(new Set(['hook-threw']));
+    const errors = await rows('errors');
+    expect(errors).toHaveLength(17);
+    expect(new Set(errors.map((row) => row.event))).toEqual(new Set(['hook-threw']));
     expect(run.logs.filter((line) => line.includes('plugin log ')).length).toBeLessThanOrEqual(1);
   });
 
@@ -1344,8 +1330,7 @@ suite('plugin log adapter', () => {
   });
 
   it('flushes the pending burst summary when the session ends', async () => {
-    const dir = await logTemp();
-    const run = engine({}, { env: { HOME: dir, PLUGIN_LOG_DIR: dir }, runProcess: realProcess });
+    const { dir, run, rows } = await logged({});
     await run.startSession();
     for (let i = 0; i < 3; i++) await run.caught('agent.spawn', {}, async () => RAN);
     await run.endSession();

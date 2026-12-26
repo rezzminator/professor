@@ -24,13 +24,13 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -38,7 +38,7 @@ import (
 // seatFixtureLedger reports whether mode's engine starts go through the faked ledger seam, and
 // whether the ledger is on for them.
 func seatFixtureLedger(mode string) (faked, enabled bool) {
-	enabled = strings.HasSuffix(mode, "ledger-on") || mode == "reload-success" || mode == "reload-replaced"
+	enabled = strings.HasSuffix(mode, "ledger-on")
 	return enabled || strings.Contains(mode, "ledger-"), enabled
 }
 
@@ -90,8 +90,15 @@ func TestSeatHostPTY(t *testing.T) {
 				TmuxDir:  filepath.Join(root, "tmux"),
 			},
 		}
+		if len(os.Args) > 2 && os.Args[1] == "internal" && os.Args[2] == "seat-engine" {
+			os.Exit(SeatEngine(os.Args[3:], os.Stderr, runtime, paths.OSEnv{}))
+		}
 		if (os.Getenv("PFM_S3_MODE") == "launch" || strings.HasPrefix(os.Getenv("PFM_S3_MODE"), "launch-ledger-")) &&
 			(len(os.Args) <= 2 || os.Args[1] != "internal") {
+			// This binary's own TestMain pointed pfm at the jail's default crosschat.
+			if err := os.Setenv(chatrouter.EnvBin, filepath.Join(root, "crosschat")); err != nil {
+				t.Fatal(err)
+			}
 			os.Exit(
 				Launch(
 					[]string{"--real", os.Getenv("PFM_S3_BINARY"), "--cwd", root, "--"},
@@ -130,7 +137,7 @@ func TestSeatHostPTY(t *testing.T) {
 	for _, mode := range []string{
 		"exit", "ordinary-stdio", "redirected-stdin", "hup", "int", "launch", "failed-missing-recipe", "failed-malformed-recipe", "failed-missing-executable",
 		"ledger-on", "ledger-off", "launch-ledger-on", "launch-ledger-off",
-		"reload-failure-locked", "reload-success", "reload-replaced", "end-replaced", "reload-retry", "reload-close", "reload-move-retry", "move-start", "raw-codex", "raw-opencode", "hangup-exit-one", "failed-hangup", "resume-dies",
+		"end-replaced", "retry", "retry-ledger-on", "retry-close", "move-retry", "move-start", "raw-codex", "raw-opencode", "hangup-exit-one", "failed-hangup", "resume-dies",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			root, environment := testjail.FleetEnv(t)
@@ -142,7 +149,6 @@ func TestSeatHostPTY(t *testing.T) {
 			server := newSeatHostHerdr(t, root, mode)
 			server.addPane("w6:p3", "native")
 			holdSeatRelease(t, root, "engine-report-release")
-			holdSeatRelease(t, root, "engine-report-next-release")
 			if mode == "move-start" {
 				if err := os.WriteFile(filepath.Join(root, "move-on-proof"), []byte("move"), 0o600); err != nil {
 					t.Fatal(err)
@@ -157,11 +163,15 @@ func TestSeatHostPTY(t *testing.T) {
 				"PFM_S3_MODE="+mode,
 				"HERDR_ENV=1",
 				"HERDR_PANE_ID=w6:p3",
+				"HERDR_WORKSPACE_ID=w6",
 				"HERDR_SOCKET_PATH="+server.path,
 				"TMUX=",
 				"CLAUDE_CONFIG_DIR=",
 				paths.EnvStateDB+"="+filepath.Join(root, "pfm.db"),
 			)
+			if mode == "launch" || strings.HasPrefix(mode, "launch-ledger-") {
+				writeSeatCrosschat(t, root)
+			}
 			values := paths.Values{StateDB: filepath.Join(root, "pfm.db")}
 			db := fleetdb.OpenSharedState(context.Background(), values)
 			defer func() { _ = db.Close() }()
@@ -177,6 +187,7 @@ func TestSeatHostPTY(t *testing.T) {
 			if mode == "raw-opencode" {
 				engineID = pfmengine.OpenCode
 			}
+			retried := strings.Contains(mode, "retry")
 			if mode != "launch" && !strings.HasPrefix(mode, "launch-ledger-") {
 				if err := db.PutSeat(
 					context.Background(),
@@ -203,7 +214,7 @@ func TestSeatHostPTY(t *testing.T) {
 				if mode == "failed-malformed-recipe" {
 					run.Binary = "relative-engine"
 				}
-				if mode == "failed-missing-executable" || mode == "failed-hangup" {
+				if mode == "failed-missing-executable" || mode == "failed-hangup" || retried {
 					run.Binary = filepath.Join(root, "missing-engine")
 				}
 				if mode == "resume-dies" {
@@ -224,8 +235,10 @@ func TestSeatHostPTY(t *testing.T) {
 			ctx, cancel := context.WithCancel(testwait.Context(t))
 			defer cancel()
 			hostBinary := filepath.Join(root, "pfm")
-			if mode == "reload-replaced" || mode == "end-replaced" || mode == "reload-retry" || mode == "reload-close" {
-				// A copy, so an install can rename a new build over it.
+			launched := mode == "launch" || strings.HasPrefix(mode, "launch-ledger-")
+			if mode == "end-replaced" || retried || launched {
+				// A copy, so an install can rename a new build over it. A launched chat needs one too: its seat
+				// launcher runs this process's own executable, and a seat host binds only as `pfm`.
 				copySeatHostBuild(t, hostBinary)
 			} else if err := os.Symlink(os.Args[0], hostBinary); err != nil {
 				t.Fatal(err)
@@ -292,173 +305,63 @@ func TestSeatHostPTY(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if mode == "reload-failure-locked" {
-				waitSeatFixture(
-					t,
-					done,
-					&output,
-					func() bool { _, err := os.Stat(filepath.Join(root, "engine-report")); return err == nil },
-				)
-				// Run the real reloader against a real supervisor. Its next exec fails.
-				t.Setenv(paths.EnvStateDB, values.StateDB)
-				t.Setenv(paths.EnvProcRoot, paths.SystemProcRoot())
-				request, options := seatReloadFailure(t, root, server.path)
-				_, reloadErr := reload.RunHerdr(ctx, request, options, io.Discard)
-				// Stop the helper before reading its shared output buffer on either path.
-				cancel()
-				if waitErr := <-done; command.ProcessState == nil {
-					t.Fatalf("wait for the seat host: %v", waitErr)
+			if retried {
+				waitSeatFixture(t, done, &output, func() bool {
+					current, found, err := db.Seat(context.Background(), "native-seat")
+					return err == nil && found && current.State == "failed"
+				})
+				current, _, err := db.Seat(context.Background(), "native-seat")
+				if err != nil || current.HerdrPane != "w6:p3" {
+					t.Fatalf("failed start lost the current pane: %+v err=%v", current, err)
 				}
-				current, found, readErr := db.Seat(context.Background(), "native-seat")
-				if reloadErr == nil || !strings.Contains(reloadErr.Error(), "new engine failed") ||
-					!strings.Contains(reloadErr.Error(), "missing-next-engine") {
-					t.Fatalf(
-						"reload did not observe startup failure while holding exclusion: err=%v row=%+v output=%s",
-						reloadErr,
-						current,
-						&output,
-					)
-				}
-				if readErr != nil || !found || current.State != "failed" || !current.ReloadPending ||
-					!strings.Contains(current.LostNote, "missing-next-engine") {
-					t.Fatalf("failure publication=%+v found=%v err=%v output=%s", current, found, readErr, &output)
-				}
-				if _, err := db.ReadSeatRun(current.SeatID); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			if strings.HasPrefix(mode, "reload-") {
-				waitSeatFixture(
-					t,
-					done,
-					&output,
-					func() bool { _, err := os.Stat(filepath.Join(root, "engine-report")); return err == nil },
-				)
-				seat, found, err := db.Seat(context.Background(), "native-seat")
-				if err != nil || !found {
-					t.Fatalf("read first seat: %v %v", found, err)
-				}
-				if mode == "reload-replaced" {
-					// make host-install renames the new build over the running one mid-chat.
-					copySeatHostBuild(t, hostBinary+".new")
-					if err := os.Rename(hostBinary+".new", hostBinary); err != nil {
+				if mode == "move-retry" {
+					before := current
+					current.HerdrPane = "w9:p2"
+					current.HerdrWorkspace = "w9"
+					if err := os.WriteFile(
+						filepath.Join(root, "canonical-pane"),
+						[]byte(current.HerdrPane),
+						0o600,
+					); err != nil {
+						t.Fatal(err)
+					}
+					if err := db.UpdateSeat(context.Background(), before, current); err != nil {
 						t.Fatal(err)
 					}
 				}
-				before := seat
-				seat.ReloadPending = true
-				run, err := db.ReadSeatRun(seat.SeatID)
-				if err != nil {
+				// make host-install lands while the failed start waits at its retry prompt.
+				copySeatHostBuild(t, hostBinary+".new")
+				if err := os.Rename(hostBinary+".new", hostBinary); err != nil {
 					t.Fatal(err)
 				}
-				run.Args = []string{"--model", "next-model"}
-				run.Env = append(run.Env, "PFM_S3_PASS=next")
-				if mode != "reload-success" && mode != "reload-replaced" {
-					run.Binary = filepath.Join(root, "missing-next-engine")
-				}
-				if err := db.WriteSeatRun(seat.SeatID, run); err != nil {
-					t.Fatal(err)
-				}
-				if err := db.UpdateSeat(context.Background(), before, seat); err != nil {
-					t.Fatal(err)
-				}
-				if err := releaseSeatFixture(filepath.Join(root, "engine-report-release")); err != nil {
-					t.Fatal(err)
-				}
-				if mode != "reload-success" && mode != "reload-replaced" {
-					waitSeatFixture(t, done, &output, func() bool {
-						current, found, err := db.Seat(context.Background(), seat.SeatID)
-						return err == nil && found && current.State == "failed"
-					})
-					current, _, err := db.Seat(context.Background(), seat.SeatID)
-					if err != nil || !current.ReloadPending || current.HerdrPane != "w6:p3" {
-						t.Fatalf("failed reload lost pending/current pane: %+v err=%v", current, err)
+				if mode == "retry-close" {
+					if _, err := master.WriteString("q\n"); err != nil {
+						t.Fatal(err)
 					}
-					if mode == "reload-move-retry" {
-						before := current
-						current.HerdrPane = "w9:p2"
-						current.HerdrWorkspace = "w9"
-						if err := os.WriteFile(
-							filepath.Join(root, "canonical-pane"),
-							[]byte(current.HerdrPane),
-							0o600,
-						); err != nil {
-							t.Fatal(err)
-						}
-						if err := db.UpdateSeat(context.Background(), before, current); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if mode == "reload-retry" || mode == "reload-close" {
-						// An install lands while the failed start waits at its retry prompt.
-						copySeatHostBuild(t, hostBinary+".new")
-						if err := os.Rename(hostBinary+".new", hostBinary); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if mode == "reload-close" {
-						if _, err := master.WriteString("q\n"); err != nil {
-							t.Fatal(err)
-						}
-					} else {
-						run.Binary = binary
-						if err := db.WriteSeatRun(seat.SeatID, run); err != nil {
-							t.Fatal(err)
-						}
-						if _, err := master.WriteString("\n"); err != nil {
-							t.Fatal(err)
-						}
-					}
-				}
-				if mode != "reload-close" {
-					waitSeatFixture(t, done, &output, func() bool {
-						current, found, err := db.Seat(context.Background(), seat.SeatID)
-						_, fileErr := os.Stat(filepath.Join(root, "engine-report-next"))
-						return err == nil && found && current.State == "live" && !current.ReloadPending &&
-							fileErr == nil
-					})
-					body, err := os.ReadFile(filepath.Join(root, "engine-report-next"))
+				} else {
+					run, err := db.ReadSeatRun("native-seat")
 					if err != nil {
 						t.Fatal(err)
 					}
-					var next seatFixtureReport
-					if err := json.Unmarshal(body, &next); err != nil {
+					run.Binary = binary
+					if err := db.WriteSeatRun("native-seat", run); err != nil {
 						t.Fatal(err)
 					}
-					wantPane := "w6:p3"
-					if mode == "reload-move-retry" {
-						wantPane = "w9:p2"
+					if _, err := master.WriteString("\n"); err != nil {
+						t.Fatal(err)
 					}
-					if next.Pane != wantPane || next.SupervisorPID != command.Process.Pid {
-						t.Fatalf("reload moved lifetime owner: %+v", next)
+					waitSeatFixture(t, done, &output, func() bool {
+						current, found, err := db.Seat(context.Background(), "native-seat")
+						_, fileErr := os.Stat(filepath.Join(root, "engine-report"))
+						return err == nil && found && current.State == "live" && fileErr == nil
+					})
+					running, runErr := os.Stat("/proc/" + strconv.Itoa(command.Process.Pid) + "/exe")
+					installed, installErr := os.Stat(hostBinary)
+					if runErr != nil || installErr != nil || !os.SameFile(running, installed) {
+						t.Fatalf("supervisor %d runs %v (%v), want the installed %s %v (%v)",
+							command.Process.Pid, running, runErr, hostBinary, installed, installErr)
 					}
-					if ledgerOn {
-						// The sink serves the host until it exits, so the engine a reload starts gets
-						// the one the first start armed, from a replaced host image too.
-						arms, err := os.ReadFile(filepath.Join(root, "ledger-arms"))
-						if err != nil || string(arms) != "armed\n" || !next.LedgerArmed ||
-							next.LedgerPID != strconv.Itoa(command.Process.Pid) {
-							t.Fatalf(
-								"reloaded engine's ledger: arms=%q (%v), want one %q; armed=%t pid=%q, want true and %d",
-								arms,
-								err,
-								"armed\n",
-								next.LedgerArmed,
-								next.LedgerPID,
-								command.Process.Pid,
-							)
-						}
-					}
-					if mode == "reload-replaced" || mode == "reload-retry" {
-						running, runErr := os.Stat("/proc/" + strconv.Itoa(command.Process.Pid) + "/exe")
-						installed, installErr := os.Stat(hostBinary)
-						if runErr != nil || installErr != nil || !os.SameFile(running, installed) {
-							t.Fatalf("supervisor %d runs %v (%v), want the installed %s %v (%v)",
-								command.Process.Pid, running, runErr, hostBinary, installed, installErr)
-						}
-					}
-					if err := releaseSeatFixture(filepath.Join(root, "engine-report-next-release")); err != nil {
+					if err := releaseSeatFixture(filepath.Join(root, "engine-report-release")); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -565,7 +468,7 @@ func TestSeatHostPTY(t *testing.T) {
 				}
 				return
 			}
-			if mode == "reload-close" {
+			if mode == "retry-close" {
 				if command.ProcessState.ExitCode() != 0 ||
 					!strings.Contains(output.String(), "press Enter to retry, q to close") {
 					t.Fatalf("close retry status=%v output=%s", err, &output)
@@ -574,7 +477,7 @@ func TestSeatHostPTY(t *testing.T) {
 				if readErr != nil || len(seats) != 0 {
 					t.Fatalf("closed failed seats=%+v err=%v", seats, readErr)
 				}
-				// The close ran on the installed build, a reload it awaited never starting.
+				// The close ran on the installed build.
 				record := filepath.Join(root, "end-image")
 				body, err := os.ReadFile(record)
 				if want := hostBinary + " 0:faulted"; err != nil || string(body) != want {
@@ -582,7 +485,7 @@ func TestSeatHostPTY(t *testing.T) {
 				}
 				return
 			}
-			if mode == "reload-retry" && !strings.Contains(output.String(), "press Enter to retry, q to close") {
+			if retried && !strings.Contains(output.String(), "press Enter to retry, q to close") {
 				t.Fatalf("missing retry UX: %s", &output)
 			}
 			if command.ProcessState.ExitCode() != 7 {
@@ -613,9 +516,13 @@ func TestSeatHostPTY(t *testing.T) {
 					t.Errorf("engine fd%d device=%d, concrete PTY device=%d", fd, device, terminal.Rdev)
 				}
 			}
+			wantPane := "w6:p3"
+			if mode == "move-retry" {
+				wantPane = "w9:p2"
+			}
 			if report.Argv0 != pfmengine.MustLookup(engineID).Binary || report.Group != report.PID ||
 				report.Foreground != report.Group ||
-				report.Pane != "w6:p3" ||
+				report.Pane != wantPane ||
 				report.Socket != server.path ||
 				!report.StdoutTTY ||
 				!report.StderrTTY {
@@ -637,11 +544,24 @@ func TestSeatHostPTY(t *testing.T) {
 				if enabled {
 					marker = claudelaunch.CostLedgerOn
 				}
-				if report.LedgerMarker != marker || report.LedgerArmed != enabled || report.ArmCalls != "1" ||
+				// The fixture marks only the start that arms; a retried start reuses that sink.
+				wantCalls := "1"
+				if retried {
+					wantCalls = ""
+				}
+				if report.LedgerMarker != marker || report.LedgerArmed != enabled || report.ArmCalls != wantCalls ||
 					report.SupervisorPID != command.Process.Pid ||
 					(enabled && report.LedgerPID != strconv.Itoa(command.Process.Pid)) ||
 					(!enabled && report.LedgerPID != "") {
 					t.Fatalf("supervisor ledger policy enabled=%t: %+v", enabled, report)
+				}
+				// The sink serves the host until it exits, so a retried start gets the one the
+				// first start armed, from a replaced host image too.
+				if retried {
+					arms, err := os.ReadFile(filepath.Join(root, "ledger-arms"))
+					if err != nil || string(arms) != "armed\n" {
+						t.Fatalf("retried engine's ledger: arms=%q (%v), want one %q", arms, err, "armed\n")
+					}
 				}
 			}
 			closed := false
@@ -693,6 +613,26 @@ func TestSeatHostPTY(t *testing.T) {
 	}
 }
 
+// writeSeatCrosschat is the crosschat a typed chat in a Herdr pane becomes: `new --here` runs the launcher
+// it is handed as the chat's engine, in this terminal, with the session id it made and the engine's own words.
+func writeSeatCrosschat(t *testing.T, root string) {
+	t.Helper()
+	script := `#!/bin/sh
+[ "$1" = new ] || exit 1
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--bin) bin=$2; shift ;;
+	--) shift; break ;;
+	esac
+	shift
+done
+CROSSCHAT_CHAT=fixture-chat exec "$bin" --session-id 55555555-5555-4555-8555-555555555555 "$@"
+`
+	if err := testjail.WriteExecutable(filepath.Join(root, "crosschat"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The re-exec fixture handles canonical argv0 before testing parses engine flags.
 func init() {
 	if os.Getenv("PFM_S3_FIXTURE") != "1" {
@@ -700,7 +640,7 @@ func init() {
 	}
 	// This child runs before TestMain, whose jail lifts the product's time limits for a slow machine.
 	clock.SetBoundFloor(clock.TestFloor)
-	if len(os.Args) >= 4 && os.Args[1] == "internal" && os.Args[2] == "seat-host" {
+	if len(os.Args) >= 4 && os.Args[1] == "internal" && (os.Args[2] == "seat-host" || os.Args[2] == "seat-engine") {
 		TestSeatHostPTY(nil)
 		return
 	}
@@ -709,7 +649,7 @@ func init() {
 		if err != nil {
 			panic(err)
 		}
-		if err := pfmchat.EndNativeWorker(context.Background(), os.Args[4], values); err != nil {
+		if err := pfmchat.EndNativeWorker(context.Background(), os.Args[4], values, io.Discard); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -840,13 +780,10 @@ func init() {
 		panic(err)
 	}
 	reportFile := "engine-report"
-	if os.Getenv("PFM_S3_PASS") == "next" {
-		reportFile += "-next"
-	}
 	if err := atomicfile.Write(filepath.Join(root, reportFile), body, 0o600); err != nil {
 		panic(err)
 	}
-	if strings.HasPrefix(os.Getenv("PFM_S3_MODE"), "reload-") || os.Getenv("PFM_S3_MODE") == "move-start" ||
+	if strings.Contains(os.Getenv("PFM_S3_MODE"), "retry") || os.Getenv("PFM_S3_MODE") == "move-start" ||
 		os.Getenv("PFM_S3_MODE") == "end-replaced" {
 		// The test holds the FIFO open and writes one byte when it lets the engine go on.
 		release, err := os.OpenFile(filepath.Join(root, reportFile+"-release"), os.O_RDWR, 0)

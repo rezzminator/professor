@@ -2,15 +2,36 @@ package compose
 
 import (
 	"errors"
-	"slices"
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/store"
-	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
+
+// nativeSeat is a Herdr seat of the named chat at one pane of the jail's Herdr socket.
+func nativeSeat(id, session, engine, state, paneID, name string) gather.HerdrSeat {
+	return gather.HerdrSeat{Seat: fleetdb.Seat{
+		SeatID: id, SessionID: session, Engine: engine, Backend: "herdr", State: state, Name: name,
+		HerdrSocket: placed("/jail/herdr.sock"), HerdrPane: paneID,
+	}}
+}
+
+// tmuxClaude is the snapshot of one live tmux Claude running the transcript at path.
+func tmuxClaude(path string) gather.Snapshot {
+	return gather.Snapshot{
+		Panes:           []gather.ProbePane{pane("cc-1-2-3", "%0")},
+		Crumbs:          []gather.Crumb{crumb("cc-1-2-3", "%0", path)},
+		ClaudeProcesses: []gather.ClaudeProcess{{Socket: "cc-1-2-3"}},
+	}
+}
+
+func userNameRollout(id string) store.Rollout {
+	result := rollout("/codex/sessions/rollout-"+id+".jsonl", id, "/work", "fp", 100, 1000, 1)
+	result.SessionID = id
+	return result
+}
 
 func TestHerdrSeatsUseCanonicalEligibility(t *testing.T) {
 	for _, tc := range []struct {
@@ -39,19 +60,11 @@ func TestHerdrSeatsUseCanonicalEligibility(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			input := Input{
 				Options: Options{View: tc.view},
-				Transcripts: []store.Transcript{
-					{
-						UUID:        "sid1",
-						Path:        testjail.Place("/jail/session.jsonl"),
-						CustomTitle: "INDEX",
-						IsBG:        tc.bg,
-						PromptCount: tc.prompts,
-					},
-				},
-				HerdrSeats: []gather.HerdrSeat{{Seat: fleetdb.Seat{
-					SeatID: "seat1", SessionID: "sid1", Engine: "cc", Backend: "herdr", State: "live",
-					Name: tc.label, HerdrSocket: testjail.Place("/jail/herdr.sock"), HerdrPane: "w6:p3",
-				}}},
+				Transcripts: []store.Transcript{{
+					UUID: "sid1", Path: placed("/jail/session.jsonl"), CustomTitle: "INDEX", IsBG: tc.bg,
+					PromptCount: tc.prompts,
+				}},
+				HerdrSeats: []gather.HerdrSeat{nativeSeat("seat1", "sid1", "cc", "live", "w6:p3", tc.label)},
 			}
 			if tc.kill {
 				input.Killed = []store.Killed{{ID: "sid1", Engine: "cc", BaselinePrompts: tc.baseline}}
@@ -60,8 +73,7 @@ func TestHerdrSeatsUseCanonicalEligibility(t *testing.T) {
 			if len(output.Rows) != tc.wantRows {
 				t.Fatalf("native rows=%+v, want %d", output.Rows, tc.wantRows)
 			}
-			if len(output.Rows) != 0 {
-				row := output.Rows[0]
+			for _, row := range output.Rows {
 				if row.SeatID != "seat1" || row.Path != input.Transcripts[0].Path || row.Killed != tc.wantKilled ||
 					row.BG != tc.bg {
 					t.Fatalf("canonical native metadata=%+v", row)
@@ -72,289 +84,164 @@ func TestHerdrSeatsUseCanonicalEligibility(t *testing.T) {
 }
 
 func TestHerdrSeatsKeepDistinctAddressesAndTranscriptMetadata(t *testing.T) {
-	input := Input{
-		Options: Options{View: AllView},
-		Transcripts: []store.Transcript{{
-			UUID: "shared", Path: testjail.Place("/jail/shared.jsonl"), PromptCount: 3, Size: 42,
-			CWD: testjail.Place("/jail/work/lantern/.worktrees/demo"),
-		}},
-		Snapshot: gather.Snapshot{
-			Panes: []gather.ProbePane{{Socket: "cc-1-2-3", PaneID: "%0"}},
-			Crumbs: []gather.Crumb{
-				{
-					Filename:       "cc-1-2-3.%0",
-					TranscriptPath: testjail.Place("/jail/shared.jsonl"),
-					Socket:         "cc-1-2-3",
-					PaneID:         "%0",
-				},
-			},
-			ClaudeProcesses: []gather.ClaudeProcess{{Socket: "cc-1-2-3"}},
-		},
-		HerdrSeats: []gather.HerdrSeat{
-			{
-				Seat: fleetdb.Seat{
-					SeatID:      "native1",
-					SessionID:   "shared",
-					Engine:      "cc",
-					Backend:     "herdr",
-					State:       "live",
-					HerdrSocket: testjail.Place("/jail/herdr.sock"),
-					HerdrPane:   "w6:p3",
-				},
-				Err: errors.New("HERDR UNREACHABLE first socket"),
-			},
-			{
-				Seat: fleetdb.Seat{
-					SeatID:      "native2",
-					SessionID:   "shared",
-					Engine:      "cc",
-					Backend:     "herdr",
-					State:       "live",
-					HerdrSocket: testjail.Place("/jail/herdr.sock"),
-					HerdrPane:   "w6:p4",
-				},
-				// The pane's directory is its supervisor's, opened in the home directory.
-				CWD: testjail.Place("/jail"),
-			},
-			{
-				Seat: fleetdb.Seat{
-					SeatID:      "native3",
-					SessionID:   "unrecorded",
-					Engine:      "cc",
-					Backend:     "herdr",
-					State:       "live",
-					HerdrSocket: testjail.Place("/jail/herdr.sock"),
-					HerdrPane:   "w6:p5",
-				},
-				CWD: testjail.Place("/jail/work/orchard"),
-			},
-		},
-	}
-	output := Compose(input)
+	shared := placed("/jail/shared.jsonl")
+	unread := nativeSeat("native1", "shared", "cc", "live", "w6:p3", "")
+	unread.Err = errors.New("HERDR UNREACHABLE first socket")
+	// The pane's directory is its supervisor's, opened in the home directory.
+	recorded := nativeSeat("native2", "shared", "cc", "live", "w6:p4", "")
+	recorded.CWD = placed("/jail")
+	unrecorded := nativeSeat("native3", "unrecorded", "cc", "live", "w6:p5", "")
+	unrecorded.CWD = placed("/jail/work/orchard")
+	work := placed("/jail/work/lantern/.worktrees/demo")
+	output := Compose(Input{
+		Options:     Options{View: AllView},
+		Transcripts: []store.Transcript{{UUID: "shared", Path: shared, PromptCount: 3, Size: 42, CWD: work}},
+		Snapshot:    tmuxClaude(shared),
+		HerdrSeats:  []gather.HerdrSeat{unread, recorded, unrecorded},
+	})
 	if len(output.Rows) != 4 {
 		t.Fatalf("rows=%+v; want original tmux seat and three native seats", output.Rows)
 	}
 	bySeat := map[string]Row{}
 	for _, row := range output.Rows {
 		bySeat[row.SeatID] = row
-		if row.SeatID == "native3" {
-			continue
-		}
-		if row.ID != "shared" || row.Path != testjail.Place("/jail/shared.jsonl") || row.PromptCount != 3 ||
-			row.Size != 42 {
+		if row.SeatID != "native3" &&
+			(row.ID != "shared" || row.Path != shared || row.PromptCount != 3 || row.Size != 42) {
 			t.Fatalf("session metadata lost: %+v", row)
 		}
 	}
 	if bySeat[""].Socket != "cc-1-2-3" || bySeat["native1"].PaneID != "w6:p3" || bySeat["native2"].PaneID != "w6:p4" ||
-		bySeat["native1"].BackendError == "" ||
-		bySeat["native2"].BackendError != "" {
+		bySeat["native1"].BackendError == "" || bySeat["native2"].BackendError != "" {
 		t.Fatalf("seat address or error lost: %+v", bySeat)
 	}
 	// The chat's own record names where it runs; a chat with none takes its pane's.
-	if bySeat["native2"].CWD != testjail.Place("/jail/work/lantern/.worktrees/demo") ||
-		bySeat["native3"].CWD != testjail.Place("/jail/work/orchard") {
-		t.Fatalf(
-			"row directories native2 %q native3 %q; want the transcript's %q and the pane's %q",
-			bySeat["native2"].CWD,
-			bySeat["native3"].CWD,
-			testjail.Place("/jail/work/lantern/.worktrees/demo"),
-			testjail.Place("/jail/work/orchard"),
-		)
-	}
+	want(t, "row directories", []string{bySeat["native2"].CWD, bySeat["native3"].CWD},
+		[]string{work, placed("/jail/work/orchard")})
 }
 
 func TestHerdrLiveLossNoteIsNotBackendFailure(t *testing.T) {
 	const note = "your last message was not answered — re-send it"
-	output := Compose(
-		Input{
-			HerdrSeats: []gather.HerdrSeat{
-				{
-					Seat: fleetdb.Seat{
-						SeatID:    "s1",
-						SessionID: "sid1",
-						Engine:    "cc",
-						Backend:   "herdr",
-						State:     "live",
-						LostNote:  note,
-					},
-				},
-			},
-		},
-	)
+	lost := nativeSeat("s1", "sid1", "cc", "live", "", "")
+	lost.Seat.LostNote = note
+	output := Compose(Input{HerdrSeats: []gather.HerdrSeat{lost}})
 	if len(output.Rows) != 1 || output.Rows[0].LostNote != note || output.Rows[0].BackendError != "" ||
 		output.Rows[0].Kind != LiveClaude {
 		t.Fatalf("live recovery note=%+v", output.Rows)
 	}
 }
 
-// A nonprimary-account native process also appears in gather's Agent list.
-// The durable native address wins over that process-only representation.
+// A nonprimary-account native process also appears in gather's Agent list: the durable native address wins
+// over that process-only representation.
 func TestHerdrSeatsSuppressOnlyMatchingProcessAgents(t *testing.T) {
 	for _, state := range []string{"live", "failed"} {
 		t.Run(state, func(t *testing.T) {
-			input := Input{
+			snapshot := tmuxClaude(placed("/jail/tmux.jsonl"))
+			snapshot.Agents = []gather.Agent{
+				{PID: 101, SessionID: "native", ConfigDir: placed("/accounts/secondary")},
+				{PID: 102, SessionID: "agent", ConfigDir: placed("/accounts/secondary")},
+			}
+			output := Compose(Input{
 				Options: Options{View: AllView, PrimaryAccount: 1},
 				ClaudeSeats: []ClaudeSeat{
-					{Account: 1, ConfigDir: testjail.Place("/accounts/primary")},
-					{Account: 2, ConfigDir: testjail.Place("/accounts/secondary")},
+					{Account: 1, ConfigDir: placed("/accounts/primary")},
+					{Account: 2, ConfigDir: placed("/accounts/secondary")},
 				},
 				Transcripts: []store.Transcript{
-					{UUID: "native", Path: testjail.Place("/jail/native.jsonl"), PromptCount: 3},
-					{UUID: "agent", Path: testjail.Place("/jail/agent.jsonl")},
-					{UUID: "tmux", Path: testjail.Place("/jail/tmux.jsonl")},
+					{UUID: "native", Path: placed("/jail/native.jsonl"), PromptCount: 3},
+					{UUID: "agent", Path: placed("/jail/agent.jsonl")},
+					{UUID: "tmux", Path: placed("/jail/tmux.jsonl")},
 				},
-				Snapshot: gather.Snapshot{
-					Agents: []gather.Agent{
-						{PID: 101, SessionID: "native", ConfigDir: testjail.Place("/accounts/secondary")},
-						{PID: 102, SessionID: "agent", ConfigDir: testjail.Place("/accounts/secondary")},
-					},
-					Panes: []gather.ProbePane{{Socket: "cc-1-2-3", PaneID: "%0"}},
-					Crumbs: []gather.Crumb{
-						{
-							Filename:       "cc-1-2-3.%0",
-							TranscriptPath: testjail.Place("/jail/tmux.jsonl"),
-							Socket:         "cc-1-2-3",
-							PaneID:         "%0",
-						},
-					},
-					ClaudeProcesses: []gather.ClaudeProcess{{Socket: "cc-1-2-3"}},
+				Snapshot: snapshot,
+				HerdrSeats: []gather.HerdrSeat{
+					nativeSeat("native-seat", "native", string(pfmengine.Claude), state, "w6:p3", ""),
 				},
-				HerdrSeats: []gather.HerdrSeat{{Seat: fleetdb.Seat{
-					SeatID:      "native-seat",
-					SessionID:   "native",
-					Engine:      string(pfmengine.Claude),
-					Backend:     "herdr",
-					State:       state,
-					HerdrSocket: testjail.Place("/jail/herdr.sock"),
-					HerdrPane:   "w6:p3",
-				}}},
-			}
-			output := Compose(input)
+			})
 			if len(output.Rows) != 4 { // One configured new-chat row and three existing chats.
-				t.Fatalf("native process must have one addressed row, retaining genuine Agent/tmux: %+v", output.Rows)
+				t.Fatalf("native process must have one addressed row beside Agent and tmux: %+v", output.Rows)
 			}
-			byID := map[string]Row{}
-			for _, row := range output.Rows {
-				byID[row.ID] = row
-			}
-			native := byID["native"]
+			native := mustRow(t, output.Rows, "native")
+			agent, tmux := mustRow(t, output.Rows, "agent"), mustRow(t, output.Rows, "tmux")
 			if native.Backend != "herdr" || native.SeatID != "native-seat" || native.PaneID != "w6:p3" ||
-				native.PromptCount != 3 ||
-				byID["agent"].Kind != Agent ||
-				byID["tmux"].Kind != LiveClaude ||
-				byID["tmux"].Socket != "cc-1-2-3" {
+				native.PromptCount != 3 || agent.Kind != Agent || tmux.Kind != LiveClaude || tmux.Socket != "cc-1-2-3" {
 				t.Fatalf("canonical native or genuine Agent/tmux lost: %+v", output.Rows)
 			}
 		})
 	}
 }
 
-// A row's UserName is the part of its name a user chose: a Claude chat's
-// custom title (its /rename), a Codex thread's indexed name, a native seat's
-// name (launch --name, pfm chat name) when the engine carries none. A Claude
-// /rename inside a named seat names its row; a chat named by its AI title or
-// first prompt has none. Every row read from its indexed source says so.
+// seatRow is the one row of the seat.
+func seatRow(t *testing.T, rows []Row, seatID string) Row {
+	t.Helper()
+	return onlyRow(t, rows, func(row Row) bool { return row.SeatID == seatID })
+}
+
+// A row's UserName is the part of its name a user chose: a Claude chat's custom title (its /rename), a
+// Codex thread's indexed name, a native seat's name when the engine carries none. Every row read from its
+// indexed source says so.
 func TestRowUserNameIsTheNameAUserChose(t *testing.T) {
-	renamed := transcript("cc-renamed", "/claude/cc-renamed.jsonl", testjail.Place("/work"), "Mine", 100, 1, 1000)
-	renamed.AITitle = "AI title"
-	titled := transcript("cc-titled", "/claude/cc-titled.jsonl", testjail.Place("/work"), "", 100, 1, 1000)
-	titled.AITitle, titled.FirstPrompt = "AI title", "first prompt"
-	seated := transcript("cc-seated", "/claude/cc-seated.jsonl", testjail.Place("/work"), "Custom", 100, 1, 1000)
-	named := transcript("cc-named", "/claude/cc-named.jsonl", testjail.Place("/work"), "", 100, 1, 1000)
-	named.AITitle = "AI title"
+	chat := func(id, custom string) store.Transcript {
+		return transcript(id, "/claude/"+id+".jsonl", placed("/work"), custom, 100, 1, 1000)
+	}
+	renamed, titled := chat("cc-renamed", "Mine"), chat("cc-titled", "")
+	seated, named := chat("cc-seated", "Custom"), chat("cc-named", "")
+	renamed.AITitle, titled.AITitle, named.AITitle = "AI title", "AI title", "AI title"
+	titled.FirstPrompt = "first prompt"
 	output := Compose(Input{
 		Transcripts: []store.Transcript{renamed, titled, seated, named},
 		HerdrSeats: []gather.HerdrSeat{
-			{Seat: fleetdb.Seat{
-				SeatID: "renamed-seat", SessionID: "cc-seated", Engine: "cc", Backend: "herdr", State: "live",
-				Name: "Seat name", HerdrSocket: testjail.Place("/jail/herdr.sock"), HerdrPane: "w6:p3",
-			}},
-			{Seat: fleetdb.Seat{
-				SeatID: "named-seat", SessionID: "cc-named", Engine: "cc", Backend: "herdr", State: "live",
-				Name: "Seat name", HerdrSocket: testjail.Place("/jail/herdr.sock"), HerdrPane: "w6:p4",
-			}},
+			nativeSeat("renamed-seat", "cc-seated", "cc", "live", "w6:p3", "Seat name"),
+			nativeSeat("named-seat", "cc-named", "cc", "live", "w6:p4", "Seat name"),
 		},
-		Rollouts: []store.Rollout{
-			userNameRollout("cx-named"),
-			userNameRollout("cx-prompt"),
-		},
-		CxNames: map[string]string{"cx-named": "Codex Named"},
-		Options: Options{View: AllView},
+		Rollouts: []store.Rollout{userNameRollout("cx-named"), userNameRollout("cx-prompt")},
+		CxNames:  map[string]string{"cx-named": "Codex Named"},
+		Options:  Options{View: AllView},
 	})
-	for _, test := range []struct{ id, name, user string }{
-		{"cc-renamed", "Mine", "Mine"},
-		{"cc-titled", "AI title", ""},
-		{"cx-named", "Codex Named", "Codex Named"},
-		{"cx-prompt", "fp", ""},
-	} {
-		row, found := rowByID(output.Rows, test.id)
-		if !found || row.Name != test.name || row.UserName != test.user || !row.UserNameKnown {
-			t.Fatalf(
-				"row %s = %#v (found %v), want name %q and user name %q",
-				test.id,
-				row,
-				found,
-				test.name,
-				test.user,
-			)
-		}
+	type names struct {
+		Name, User string
+		Known      bool
 	}
-	for _, test := range []struct{ seat, name string }{
-		{"renamed-seat", "Custom"},
-		{"named-seat", "Seat name"},
+	of := func(row Row) names { return names{row.Name, row.UserName, row.UserNameKnown} }
+	for id, expected := range map[string]names{
+		"cc-renamed": {"Mine", "Mine", true},
+		"cc-titled":  {"AI title", "", true},
+		"cx-named":   {"Codex Named", "Codex Named", true},
+		"cx-prompt":  {"fp", "", true},
 	} {
-		native := slices.IndexFunc(output.Rows, func(row Row) bool { return row.SeatID == test.seat })
-		if native < 0 {
-			t.Fatalf("rows = %#v, want the native seat %s's row", output.Rows, test.seat)
-		}
-		if row := output.Rows[native]; row.Name != test.name || row.UserName != test.name || !row.UserNameKnown {
-			t.Fatalf("native seat %s row name %q user name %q (known %v), want both %q",
-				test.seat, row.Name, row.UserName, row.UserNameKnown, test.name)
-		}
+		want(t, id, of(mustRow(t, output.Rows, id)), expected)
+	}
+	for seat, name := range map[string]string{"renamed-seat": "Custom", "named-seat": "Seat name"} {
+		want(t, seat, of(seatRow(t, output.Rows, seat)), names{name, name, true})
 	}
 }
 
-// Codex's indexed names include engine-generated titles: unlike a Claude
-// custom title, an indexed name cannot displace an explicit native seat name.
+// Codex's indexed names include engine-generated titles: unlike a Claude custom title, an indexed name
+// cannot displace an explicit native seat name.
 func TestHerdrCodexSeatNamesOverrideIndexedTitles(t *testing.T) {
 	for _, tc := range []struct {
 		name, seatName, indexedName, state, wantName, wantUser string
 	}{
+		{"live named seat", "PATHFINDER", "Automatic engine title", "live", "PATHFINDER", "PATHFINDER"},
+		{"failed named seat", "PATHFINDER", "Automatic engine title", "failed", "PATHFINDER", "PATHFINDER"},
+		{"seat name over first prompt", "PATHFINDER", "", "live", "PATHFINDER", "PATHFINDER"},
 		{
-			name: "live named seat", seatName: "PATHFINDER", indexedName: "Automatic engine title",
-			state: "live", wantName: "PATHFINDER", wantUser: "PATHFINDER",
+			"unnamed seat retains indexed title", "", "Automatic engine title", "live",
+			"Automatic engine title", "Automatic engine title",
 		},
+		{"unnamed seat retains first prompt", "", "", "live", "fp", ""},
 		{
-			name: "failed named seat", seatName: "PATHFINDER", indexedName: "Automatic engine title",
-			state: "failed", wantName: "PATHFINDER", wantUser: "PATHFINDER",
-		},
-		{
-			name: "seat name over first prompt", seatName: "PATHFINDER",
-			state: "live", wantName: "PATHFINDER", wantUser: "PATHFINDER",
-		},
-		{
-			name: "unnamed seat retains indexed title", indexedName: "Automatic engine title",
-			state: "live", wantName: "Automatic engine title", wantUser: "Automatic engine title",
-		},
-		{
-			name:  "unnamed seat retains first prompt",
-			state: "live", wantName: "fp",
-		},
-		{
-			name: "kill label stays authoritative", seatName: "_KILL_PATHFINDER", indexedName: "Automatic engine title",
-			state: "live", wantName: "_KILL_PATHFINDER", wantUser: "_KILL_PATHFINDER",
+			"kill label stays authoritative", "_KILL_PATHFINDER", "Automatic engine title", "live",
+			"_KILL_PATHFINDER", "_KILL_PATHFINDER",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rollout := userNameRollout("cx-native")
+			chat := userNameRollout("cx-native")
 			output := Compose(Input{
 				Options:  Options{View: AllView},
-				Rollouts: []store.Rollout{rollout},
-				CxNames:  map[string]string{rollout.ID: tc.indexedName},
-				HerdrSeats: []gather.HerdrSeat{{Seat: fleetdb.Seat{
-					SeatID: "native-seat", SessionID: rollout.ID, Engine: "cx", Backend: "herdr", State: tc.state,
-					Name: tc.seatName, HerdrSocket: testjail.Place("/jail/herdr.sock"), HerdrPane: "w6:p3",
-				}}},
+				Rollouts: []store.Rollout{chat},
+				CxNames:  map[string]string{chat.ID: tc.indexedName},
+				HerdrSeats: []gather.HerdrSeat{
+					nativeSeat("native-seat", chat.ID, "cx", tc.state, "w6:p3", tc.seatName),
+				},
 			})
 			if len(output.Rows) != 1 {
 				t.Fatalf("native rows=%+v, want one addressed seat", output.Rows)
@@ -369,7 +256,7 @@ func TestHerdrCodexSeatNamesOverrideIndexedTitles(t *testing.T) {
 			if tc.state != "live" {
 				wantKind = ResumeCodex
 			}
-			if row.Kind != wantKind || row.Path != rollout.Path || row.PromptCount != rollout.PromptCount ||
+			if row.Kind != wantKind || row.Path != chat.Path || row.PromptCount != chat.PromptCount ||
 				row.SeatID != "native-seat" || row.PaneID != "w6:p3" {
 				t.Fatalf("native seat or transcript metadata lost: %+v", row)
 			}
@@ -382,16 +269,15 @@ func TestReservedSeatTitleNeverOverridesNativeSeatName(t *testing.T) {
 		input := Input{
 			Options: Options{View: AllView},
 			Transcripts: []store.Transcript{{
-				UUID: "reserved-title", Path: testjail.Place("/jail/reserved.jsonl"), MTimeNS: 1000,
+				UUID: "reserved-title", Path: placed("/jail/reserved.jsonl"), MTimeNS: 1000,
 				CustomTitle: "SeAt:other", AITitle: "Automatic title",
 			}},
 		}
 		wantName, wantUser := "Automatic title", ""
 		if native {
-			input.HerdrSeats = []gather.HerdrSeat{{Seat: fleetdb.Seat{
-				SeatID: "native-seat", SessionID: "reserved-title", Engine: "cc", Backend: "herdr", State: "live",
-				Name: "Chosen seat", HerdrSocket: testjail.Place("/jail/herdr.sock"), HerdrPane: "w6:p3",
-			}}}
+			input.HerdrSeats = []gather.HerdrSeat{
+				nativeSeat("native-seat", "reserved-title", "cc", "live", "w6:p3", "Chosen seat"),
+			}
 			wantName, wantUser = "Chosen seat", "Chosen seat"
 		}
 		output := Compose(input)
@@ -406,32 +292,18 @@ func TestReservedSeatTitleNeverOverridesNativeSeatName(t *testing.T) {
 	}
 }
 
-func userNameRollout(id string) store.Rollout {
-	return store.Rollout{
-		ID:          id,
-		SessionID:   id,
-		UserThread:  true,
-		Path:        testjail.Place("/codex/sessions/rollout-") + id + ".jsonl",
-		CWD:         testjail.Place("/work"),
-		Size:        100,
-		MTimeNS:     1000,
-		FirstPrompt: "fp",
-		PromptCount: 1,
-	}
-}
-
 // A lost or failed seat lists only while its chat can resume: its transcript or rollout is indexed, as the
 // chat's record names its project and directory, or its read failed and its absence is unproved. A seat with
 // nothing to resume lists nowhere; a live seat lists with or without a record.
 func TestHerdrDeadSeatListsOnlyWhileResumable(t *testing.T) {
-	orchard := testjail.Place("/jail/work/orchard")
+	orchard := placed("/jail/work/orchard")
 	input := Input{
 		Options: Options{View: AllView},
 		Transcripts: []store.Transcript{{
-			UUID: "claude-kept", Path: testjail.Place("/jail/claude-kept.jsonl"), PromptCount: 2, CWD: orchard,
+			UUID: "claude-kept", Path: placed("/jail/claude-kept.jsonl"), PromptCount: 2, CWD: orchard,
 		}},
 		Rollouts: []store.Rollout{{
-			ID: "codex-kept", Path: testjail.Place("/jail/codex-kept.jsonl"), PromptCount: 4, CWD: orchard,
+			ID: "codex-kept", Path: placed("/jail/codex-kept.jsonl"), PromptCount: 4, CWD: orchard,
 			UserThread: true,
 		}},
 	}
@@ -447,13 +319,9 @@ func TestHerdrDeadSeatListsOnlyWhileResumable(t *testing.T) {
 		{"codex-unread", "cx", "lost", true},
 		{"claude-live", "cc", "live", false},
 	} {
-		input.HerdrSeats = append(input.HerdrSeats, gather.HerdrSeat{
-			Seat: fleetdb.Seat{
-				SeatID: "seat-" + seat.id, SessionID: seat.id, Engine: seat.engine, Backend: "herdr",
-				State: seat.state, HerdrSocket: testjail.Place("/jail/herdr.sock"), HerdrPane: "w1:" + seat.id,
-			},
-			TranscriptUnread: seat.unread,
-		})
+		dead := nativeSeat("seat-"+seat.id, seat.id, seat.engine, seat.state, "w1:"+seat.id, "")
+		dead.TranscriptUnread = seat.unread
+		input.HerdrSeats = append(input.HerdrSeats, dead)
 	}
 	type listed struct {
 		Kind         Kind
@@ -464,20 +332,53 @@ func TestHerdrDeadSeatListsOnlyWhileResumable(t *testing.T) {
 	for _, row := range Compose(input).Rows {
 		got[row.SeatID] = listed{row.Kind, row.Project, row.CWD, row.PromptCount}
 	}
-	want := map[string]listed{
+	expected := map[string]listed{
 		"seat-claude-kept":  {ResumeClaude, "orchard", orchard, 2},
 		"seat-codex-kept":   {ResumeCodex, "orchard", orchard, 4},
 		"seat-codex-unread": {ResumeCodex, "?", "", 0},
 		"seat-claude-live":  {LiveClaude, "?", "", 0},
 	}
-	if len(got) != len(want) {
-		t.Fatalf("listed seats = %+v, want %+v", got, want)
+	want(t, "listed seats", got, expected)
+}
+
+// A chat reloaded into a new seat leaves the old one behind: only one of them is the chat.
+func TestHerdrSeatsLeftBehindByOneChatListItOnce(t *testing.T) {
+	input := Input{Options: Options{View: AllView}}
+	for _, session := range []string{"ended", "moved", "even"} {
+		input.Transcripts = append(input.Transcripts, store.Transcript{
+			UUID:        session,
+			Path:        placed("/jail/" + session + ".jsonl"),
+			PromptCount: 2,
+			CWD:         placed("/jail/work/orchard"),
+		})
 	}
-	for id, row := range want {
-		if got[id] != row {
-			t.Errorf("seat %s listed %+v, want %+v", id, got[id], row)
-		}
+	for _, seat := range []struct {
+		id, session, state string
+		updated            int64
+	}{
+		{"ended-new", "ended", "lost", 9},
+		{"ended-old", "ended", "lost", 5},
+		{"moved-gone", "moved", "lost", 9},
+		{"moved-here", "moved", "live", 5},
+		{"even-a", "even", "failed", 5},
+		{"even-b", "even", "lost", 5},
+		{"unread-old", "unread", "lost", 5},
+		{"unread-new", "unread", "failed", 9},
+	} {
+		native := nativeSeat(seat.id, seat.session, "cc", seat.state, "w1:"+seat.id, "")
+		native.Seat.UpdatedAt = seat.updated
+		// The old seat of "unread" may still be resumed; its newer one, with no transcript, may not.
+		native.TranscriptUnread = seat.id == "unread-old"
+		input.HerdrSeats = append(input.HerdrSeats, native)
 	}
+	got := map[string]Kind{}
+	for _, row := range Compose(input).Rows {
+		got[row.SeatID] = row.Kind
+	}
+	want(t, "listed seats", got,
+		map[string]Kind{
+			"ended-new": ResumeClaude, "moved-here": LiveClaude, "even-b": ResumeClaude, "unread-old": ResumeClaude,
+		})
 }
 
 // An agent with no pane and no transcript is no chat; a live chat with no name
@@ -486,10 +387,10 @@ func TestOnlyChatsAreListedAndNamelessOnesAreShown(t *testing.T) {
 	output := Compose(Input{
 		Options: Options{View: AllView, PrimaryAccount: 1},
 		Transcripts: []store.Transcript{
-			{UUID: "native", Path: testjail.Place("/jail/native.jsonl"), LastPrompt: "ship it"},
+			{UUID: "native", Path: placed("/jail/native.jsonl"), LastPrompt: "ship it"},
 		},
 		Snapshot: gather.Snapshot{
-			Panes: []gather.ProbePane{{Socket: "cc-1-2-3", PaneID: "%0", CurrentPath: testjail.Place("/work/orbit")}},
+			Panes: []gather.ProbePane{{Socket: "cc-1-2-3", PaneID: "%0", CurrentPath: placed("/work/orbit")}},
 			Agents: []gather.Agent{
 				{PID: 101, SessionID: "ghost"},
 				{PID: 102, SessionID: "paned", Socket: "cc-1-2-3", PaneID: "%0"},
@@ -497,12 +398,10 @@ func TestOnlyChatsAreListedAndNamelessOnesAreShown(t *testing.T) {
 		},
 		HerdrSeats: []gather.HerdrSeat{{Seat: fleetdb.Seat{
 			SeatID: "seat", SessionID: "native", Engine: string(pfmengine.Claude), Backend: "herdr", State: "live",
-			HerdrSocket: testjail.Place("/jail/herdr.sock"), HerdrPane: "w6:p3",
+			HerdrSocket: placed("/jail/herdr.sock"), HerdrPane: "w6:p3",
 		}}},
 	})
-	if row, found := rowByID(output.Rows, "ghost"); found {
-		t.Fatalf("listed an entry with no pane and no transcript: %#v", row)
-	}
+	mustNotRow(t, output.Rows, "ghost")
 	if got := (&Row{Nameless: true, LastPrompt: "ship it"}).ShownName(); got != "ship it" {
 		t.Fatalf("a nameless chat with a last prompt is shown as %q, want the prompt", got)
 	}
@@ -511,7 +410,7 @@ func TestOnlyChatsAreListedAndNamelessOnesAreShown(t *testing.T) {
 		t.Fatalf("nameless row Name = %q shown %q, want none shown (unnamed)", row.Name, row.ShownName())
 	}
 	for id, want := range map[string][2]string{
-		"paned":  {"(unnamed)", testjail.Place("/work/orbit")},
+		"paned":  {"(unnamed)", placed("/work/orbit")},
 		"native": {"ship it", ""},
 	} {
 		row, found := rowByID(output.Rows, id)

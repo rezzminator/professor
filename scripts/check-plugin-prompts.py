@@ -16,14 +16,14 @@ Isolation: each run has its own temporary HOME, config and working directory and
 environment built from nothing, all removed on exit. Every proxy variable points at
 the stand-in, so a request to any other host is recorded there, refused, and fails
 the run; a program ignoring the proxy variables would not be seen. The plugin
-binaries a first use downloads are supplied: harvester, whose MCP server has tools,
-is built from its checkout; callmeter and engine-sync, whose hooks have none, are
+binaries a first use downloads are supplied: harvester and crosschat, whose MCP
+servers have tools, are built from their checkouts; callmeter and engine-sync, whose hooks have none, are
 silent stubs, and so is the `claude` a rename shim calls.
 
 Output: `{loop}  {tool}  {n} characters` per judged tool, what was not judged and
 why, `FAIL {violation}` lines, then `plugin prompts: …` with the counts. Exit 0 all
 pass, 1 a violation or a broken run, 2 could not look (no claude binary, a plugin not
-checked out, harvester not built): `NOT CHECKED: …`, never a pass.
+checked out, an MCP server not built): `NOT CHECKED: …`, never a pass.
 """
 
 from __future__ import annotations
@@ -359,19 +359,19 @@ def executable(path: Path, text: str) -> None:
     path.chmod(0o755)
 
 
-def build_harvester(plugins: list[Plugin], scratch: Path) -> tuple[Path, str] | None:
-    plugin = next((p for p in plugins if p.name == "harvester"), None)
+def build_server(plugins: list[Plugin], name: str, scratch: Path) -> tuple[Path, str] | None:
+    plugin = next((p for p in plugins if p.name == name), None)
     if plugin is None:
         return None
-    binary = scratch / "harvester"
+    binary = scratch / name
     try:
-        built = subprocess.run(["go", "build", "-buildvcs=false", "-o", str(binary), "./cmd/harvester"],
+        built = subprocess.run(["go", "build", "-buildvcs=false", "-o", str(binary), f"./cmd/{name}"],
                                cwd=plugin.path.parent.parent, env={**os.environ, "CGO_ENABLED": "0"},
                                capture_output=True, text=True, timeout=RUN_LIMIT)
     except (OSError, subprocess.TimeoutExpired) as err:
-        raise CouldNotLook(f"harvester: its MCP server could not be built: {err}") from err
+        raise CouldNotLook(f"{name}: its MCP server could not be built: {err}") from err
     if built.returncode:
-        raise CouldNotLook(f"harvester: its MCP server could not be built: {built.stderr.strip()[-1500:]}")
+        raise CouldNotLook(f"{name}: its MCP server could not be built: {built.stderr.strip()[-1500:]}")
     return binary, read_json(plugin.path / ".claude-plugin/plugin.json")["version"]
 
 
@@ -383,7 +383,7 @@ def read_debug(log: str) -> tuple[set[str], dict[str, str]]:
 
 
 def start(claude: Path, plugins: list[Plugin], label: str, home: Path, stubs: Path,
-          harvester: tuple[Path, str] | None) -> Run:
+          harvester: tuple[Path, str] | None, crosschat: tuple[Path, str] | None) -> Run:
     """One whole chat of the real claude against its own stand-in, read into a Run."""
     config, work, temp = home / "config", home / f"work-{label}", home / "tmp"
     for folder in (home, config, work, temp):
@@ -402,6 +402,8 @@ def start(claude: Path, plugins: list[Plugin], label: str, home: Path, stubs: Pa
             "DISABLE_AUTOUPDATER": "1", "DO_NOT_TRACK": "1",
             "CALLMETER_BIN": str(stubs / "hook"), "ENGINE_SYNC_BIN": str(stubs / "hook"),
         }
+        if crosschat:
+            env["CROSSCHAT_BIN"] = str(crosschat[0])
         server = None
         if harvester:
             source, version = harvester
@@ -470,9 +472,10 @@ def main(argv: list[str]) -> int:
             stubs.mkdir()
             executable(stubs / "hook", "cat >/dev/null")
             executable(stubs / "claude", "echo 'not available inside check-plugin-prompts.py' >&2; exit 1")
-            harvester = build_harvester(plugins, scratch)
-            first = start(claude, plugins, "listed-order", scratch / "a", stubs, harvester)
-            second = start(claude, plugins[::-1], "reversed-order", scratch / "second", stubs, harvester)
+            harvester = build_server(plugins, "harvester", scratch)
+            crosschat = build_server(plugins, "crosschat", scratch)
+            first = start(claude, plugins, "listed-order", scratch / "a", stubs, harvester, crosschat)
+            second = start(claude, plugins[::-1], "reversed-order", scratch / "second", stubs, harvester, crosschat)
     except CouldNotLook as err:
         print(f"NOT CHECKED: {err}")
         return 2

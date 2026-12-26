@@ -45,9 +45,7 @@ func TestVSCodePickNamesOnlyTheGenerationItsThemeMade(t *testing.T) {
 		},
 	} {
 		if step.pick != "" {
-			if err := os.WriteFile(pickPath, []byte(step.pick), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(pickPath, []byte(step.pick), 0o600))
 		}
 		if step.use {
 			if _, err := UseTheme(h.env, step.theme, editJSON); err != nil {
@@ -62,10 +60,7 @@ func TestVSCodePickNamesOnlyTheGenerationItsThemeMade(t *testing.T) {
 			Pick       string `json:"pick"`
 		}
 		contractPath := filepath.Join(h.stateDir, "current.json")
-		raw, err := os.ReadFile(contractPath)
-		if err != nil {
-			t.Fatal(err)
-		}
+		raw := try(os.ReadFile(contractPath))(t)
 		if err := json.Unmarshal(raw, &contract); err != nil {
 			t.Fatalf("%s: parse %s: %v", step.name, contractPath, err)
 		}

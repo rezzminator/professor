@@ -12,6 +12,8 @@
 // database whose marker's directory is gone.
 //
 // restore.go: RestoreFrom, a database overwritten from another through SQLite's online backup.
+//
+// rows.go: Each, the row loop; Logged, statements recorded through the db door; Immediate, the BEGIN IMMEDIATE transaction.
 package sqlitedb
 
 import (

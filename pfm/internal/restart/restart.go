@@ -3,15 +3,16 @@
 // pfm process on this host, stops them downstream first, then starts back up,
 // upstream first, only what was running before, never a unit found stopped.
 // A chat in a Herdr pane comes back with Herdr's own restore, its pane, split
-// and conversation as they were; every other chat, and every chat under
-// --no-restore, is ended and named. Every step is verified and reported on its
+// and conversation as they were; a chat no stop reaches is reloaded through
+// crosschat; every other chat, and every chat under --no-restore, is ended
+// through crosschat and named. Every step is verified and reported on its
 // own line; a failed step is named and the rest still run.
 //
 // Entry points: Main and Worker (launch.go) run it; BuildPlan (discover.go) finds what it stops;
 // StaleHerdrIndicators and ConvergeHerdrIndicators (herdr_indicators.go) serve doctor and install.
 // Files:
 //   - discover.go: the plan, family by family: helpers, services, the MCP daemon, pfm.
-//   - chats.go: the chats family: which chat comes back with Herdr's restore.
+//   - chats.go: the chats family: which chat Herdr restores, which is reloaded, which ends.
 //   - chats_wait.go: the verification that each such chat is live again, within one shared deadline.
 //   - herdr.go: the Herdr server family: its status, stop and start.
 //   - herdr_tree.go: what one Herdr session's server runs, and the outlivers its stop proves gone.
@@ -74,6 +75,8 @@ type Unit struct {
 	// StopsAlone keeps the unit out of its family's side-by-side stops: it
 	// stops once every unit before it has.
 	StopsAlone bool
+	// StartsTogether starts the unit side by side with the units beside it that do.
+	StartsTogether bool
 }
 
 // staysStopped is the line that names a unit the restart leaves stopped, in
@@ -108,7 +111,8 @@ type Plan struct {
 func (plan Plan) Print(w io.Writer) {
 	chats := "chats are not brought back"
 	if plan.Restore {
-		chats = "a chat in a Herdr pane comes back with Herdr's restore, every other chat is ended"
+		chats = "a chat in a Herdr pane comes back with Herdr's restore, " +
+			"a chat no stop reaches is reloaded, every other chat is ended"
 	}
 	fmt.Fprintln(
 		w,
@@ -175,7 +179,13 @@ func (plan Plan) Execute(ctx context.Context, w io.Writer) int {
 	for first := 0; first < len(plan.Units); {
 		batch := plan.stopBatch(first)
 		first += len(batch)
-		stops := stopTogether(ctx, batch)
+		stopping := make([]*Unit, len(batch))
+		for index := range batch {
+			if !batch[index].StaysStopped {
+				stopping[index] = &batch[index]
+			}
+		}
+		stops := together(ctx, stopping, func(unit *Unit) func(context.Context) (string, error) { return unit.Stop })
 		for index := range batch {
 			unit := &batch[index]
 			if unit.StaysStopped {
@@ -191,21 +201,29 @@ func (plan Plan) Execute(ctx context.Context, w io.Writer) int {
 			}
 		}
 	}
-	for index := len(plan.Units) - 1; index >= 0; index-- {
-		unit := &plan.Units[index]
-		if !unit.restarts() {
+	for index := len(plan.Units) - 1; index >= 0; {
+		batch := []*Unit{&plan.Units[index]}
+		index--
+		if !batch[0].restarts() {
 			continue
 		}
-		detail, err := unit.Start(ctx)
-		started := plan.report(w, "start", unit, detail, err)
-		if !started {
-			failed++
+		for batch[0].StartsTogether && index >= 0 && plan.Units[index].restarts() && plan.Units[index].StartsTogether {
+			batch = append(batch, &plan.Units[index])
+			index--
 		}
-		switch {
-		case unit.Chat != nil && started:
-			back = append(back, *unit.Chat)
-		case unit.Chat != nil:
-			lost = append(lost, *unit.Chat)
+		starts := together(ctx, batch, func(unit *Unit) func(context.Context) (string, error) { return unit.Start })
+		for index, unit := range batch {
+			start := <-starts[index]
+			started := plan.report(w, "start", unit, start.detail, start.err)
+			if !started {
+				failed++
+			}
+			switch {
+			case unit.Chat != nil && started:
+				back = append(back, *unit.Chat)
+			case unit.Chat != nil:
+				lost = append(lost, *unit.Chat)
+			}
 		}
 	}
 	for index := range plan.Units {
@@ -247,26 +265,29 @@ func (plan Plan) stopBatch(first int) []Unit {
 	return plan.Units[first:end]
 }
 
-// stopResult is what one unit's Stop returned.
+// stopResult is what one unit's Stop or Start returned.
 type stopResult struct {
 	detail string
 	err    error
 }
 
-// stopTogether starts every stop of batch, stopsAtOnce at a time, and answers
-// each unit's result on its own channel, so the caller reports them in plan order.
-func stopTogether(ctx context.Context, batch []Unit) []chan stopResult {
+// together runs step of every unit of batch, stopsAtOnce at a time, and answers
+// each unit's result on its own channel, so the caller reports them in plan
+// order. A nil unit is skipped.
+func together(
+	ctx context.Context, batch []*Unit, step func(*Unit) func(context.Context) (string, error),
+) []chan stopResult {
 	results := make([]chan stopResult, len(batch))
 	slots := make(chan struct{}, stopsAtOnce)
-	for index := range batch {
-		if batch[index].StaysStopped {
+	for index, unit := range batch {
+		if unit == nil {
 			continue
 		}
 		results[index] = make(chan stopResult, 1)
 		go func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			detail, err := batch[index].Stop(ctx)
+			detail, err := step(unit)(ctx)
 			results[index] <- stopResult{detail, err}
 		}()
 	}

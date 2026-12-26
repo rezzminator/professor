@@ -15,6 +15,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -198,6 +199,14 @@ func TestBuildSnapshotReportsScheduleReadFailure(t *testing.T) {
 			"rows after a failed read = %v, want both present and none ScheduleFired",
 			scheduleFiredFlags(snapshot.Rows),
 		)
+	}
+	// a schedule crosschat fired still marks its row when pfm's flags cannot be read
+	snapshot = buildSnapshot(context.Background(), fleet.Env{}, scanRequest{
+		Schedules: fakeScheduleReader{err: errors.New("database unavailable")},
+		live:      chatrouter.LiveReading{Fired: map[string]bool{"idB": true}},
+	}, output)
+	if snapshot.Rows[0].ScheduleFired || !snapshot.Rows[1].ScheduleFired {
+		t.Errorf("rows ScheduleFired = %v, want only idB", scheduleFiredFlags(snapshot.Rows))
 	}
 }
 

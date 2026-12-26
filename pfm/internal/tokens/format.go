@@ -226,11 +226,7 @@ var jsSpaces = jsRegexp(`\s+`)
 // collapseSpaces is replace(/\s+/g, " ").
 func collapseSpaces(text string) string { return jsSpaces.ReplaceAllString(text, " ") }
 
-// jsTrim is String.prototype.trim.
-func jsTrim(text string) string {
-	return strings.TrimFunc(text, isJSSpace)
-}
-
+// isJSSpace is JavaScript's \s.
 func isJSSpace(r rune) bool {
 	switch r {
 	case '\t', '\n', '\v', '\f', '\r', ' ', 0xa0, 0x1680, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff:

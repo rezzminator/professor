@@ -29,9 +29,7 @@ func TestOpenSharedStateMemoryMatchesTheFile(t *testing.T) {
 		}
 		rows, err := state.db.QueryContext(ctx,
 			"SELECT type||' '||name||' '||tbl_name||' '||COALESCE(sql,'') FROM sqlite_master ORDER BY type, name")
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		var objects []string
 		for rows.Next() {
 			var object string
@@ -40,13 +38,9 @@ func TestOpenSharedStateMemoryMatchesTheFile(t *testing.T) {
 			}
 			objects = append(objects, object)
 		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			t.Fatal(err)
-		}
+		must(t, errors.Join(rows.Err(), rows.Close()))
 		var version int
-		if err := state.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-			t.Fatal(err)
-		}
+		must(t, state.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version))
 		return append(objects, "user_version "+strconv.Itoa(version))
 	}
 	file := OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")})
@@ -64,9 +58,7 @@ func TestOpenSharedStateMemoryMatchesTheFile(t *testing.T) {
 	if want[len(want)-1] != "user_version "+strconv.Itoa(SchemaVersion) {
 		t.Fatalf("file schema ends %q, want user_version %d", want[len(want)-1], SchemaVersion)
 	}
-	if err := memory.Kill(ctx, "memory-kill", 42); err != nil {
-		t.Fatal(err)
-	}
+	must(t, memory.Kill(ctx, "memory-kill", 42))
 	if killed, err := memory.KilledAt(
 		ctx,
 	); err != nil ||
@@ -74,18 +66,14 @@ func TestOpenSharedStateMemoryMatchesTheFile(t *testing.T) {
 		t.Fatalf("KilledAt() = %v, %v; want memory-kill at 42", killed, err)
 	}
 	first, err := LockMigration(ctx, memory.Path())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	held, cancel := context.WithCancel(ctx)
 	cancel()
 	second, err := LockMigration(held, memory.Path())
 	if err != nil {
 		t.Fatalf("second LockMigration on memory = %v, want the no-op lock", err)
 	}
-	if err := errors.Join(second(), first()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, errors.Join(second(), first()))
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatalf("working directory %s holds %v (%v), want nothing", dir, entries, err)
 	}
@@ -127,9 +115,7 @@ func TestSharedOpenBringsASchemaOncePerProcess(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "pfm.db")
 			values := paths.Values{StateDB: path}
 			first := OpenSharedState(ctx, values)
-			if err := errors.Join(first.Degraded(), first.Close()); err != nil {
-				t.Fatal(err)
-			}
+			must(t, errors.Join(first.Degraded(), first.Close()))
 			if test.between != "" {
 				seedSharedState(t, path, test.between)
 			}
@@ -162,9 +148,7 @@ func TestSharedOpenBringsASchemaOncePerProcess(t *testing.T) {
 			) {
 				t.Fatalf("hidden columns of %s after the second open = %v", path, columns)
 			}
-			if err := state.Kill(ctx, "warm-kill", 42); err != nil {
-				t.Fatal(err)
-			}
+			must(t, state.Kill(ctx, "warm-kill", 42))
 			if killed, err := state.KilledAt(ctx); err != nil ||
 				!reflect.DeepEqual(killed, map[string]int64{"warm-kill": 42}) {
 				t.Fatalf("KilledAt() on %s = %v, %v; want warm-kill at 42", path, killed, err)

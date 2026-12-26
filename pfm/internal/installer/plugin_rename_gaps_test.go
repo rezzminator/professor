@@ -1,16 +1,13 @@
 package installer
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-// PluginRenameGaps names each trace a renamed plugin's user still carries,
-// each with its repair; a migrated host has none; an unreadable settings file
-// is an error.
+// Every trace a renamed plugin's user carries is named with its repair.
 func TestPluginRenameGaps(t *testing.T) {
 	retired := map[string][]string{"handoff-compaction": {"forward-compaction@professor"}}
 	for _, testCase := range []struct {
@@ -76,22 +73,22 @@ func TestPluginRenameGaps(t *testing.T) {
 			home := t.TempDir()
 			store := filepath.Join(home, ".claude")
 			configPath := filepath.Join(home, "pfm.config.json")
-			mustWrite(t, filepath.Join(store, "settings.json"), testCase.settings)
+			writeFixture(t, filepath.Join(store, "settings.json"), testCase.settings)
 			if testCase.local != "" {
-				mustWrite(t, filepath.Join(store, "settings.local.json"), testCase.local)
+				writeFixture(t, filepath.Join(store, "settings.local.json"), testCase.local)
 			}
 			if testCase.config != "" {
-				mustWrite(t, configPath, testCase.config)
+				writeFixture(t, configPath, testCase.config)
 			}
 			if testCase.oldCheckout {
-				mustWrite(
+				writeFixture(
 					t,
 					filepath.Join(home, "clone", "plugins", "forward-compaction", ".git"),
 					"gitdir: ../../.git/modules/forward-compaction",
 				)
 			}
 			if testCase.stateDir {
-				mustWrite(t, filepath.Join(home, ".local", "state", "forward-compaction", "notes.json"), "{}")
+				writeFixture(t, filepath.Join(home, ".local", "state", "forward-compaction", "notes.json"), "{}")
 			}
 			got, err := PluginRenameGaps(home, filepath.Join(home, "clone"), configPath, []string{store}, retired,
 				testCase.kept, testCase.ignored...)
@@ -107,15 +104,5 @@ func TestPluginRenameGaps(t *testing.T) {
 				t.Errorf("gaps\n got %#v\nwant %#v", got, want)
 			}
 		})
-	}
-}
-
-func mustWrite(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
 	}
 }

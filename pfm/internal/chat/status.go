@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
@@ -33,29 +31,6 @@ type StatusRequest struct {
 	Capture PaneCapture
 }
 
-// InspectSeat is the one inspection door `pfm chat status`, `pfm chat ls`, MCP
-// status and `pfm chat watch` share: headless.Inspect's verdict from the
-// transcript and socket, then the pane evidence only the screen holds.
-//
-// headless.Inspect stays pure — transcript and socket only. A live chat it
-// could read no turn for (OpenCode writes no transcript this process reads; a
-// fresh Claude or Codex seat has not taken a turn yet) gets its state from the
-// one place the evidence exists: its own pane. A live chat stuck on a tool call
-// whose transcript has gone quiet reads the pane too, to tell a tool still
-// running from a dialog holding it for its human (blocked).
-//
-// A status is polled, so each transcript is read from its end alone
-// (transcript.StateReader).
-func InspectSeat(
-	ctx context.Context,
-	runtime *pfmconfig.Runtime,
-	target headless.Chat,
-	now time.Time,
-	capture PaneCapture,
-) (headless.Status, error) {
-	return inspectTarget(ctx, runtime, nil, target, now, capture, transcript.StateReader())
-}
-
 // deadStatus is status for a chat found ended: dead, idle for no time, no error.
 func deadStatus(status headless.Status) headless.Status {
 	status.State, status.IdleSeconds, status.Error = headless.StateDead, 0, ""
@@ -65,7 +40,6 @@ func deadStatus(status headless.Status) headless.Status {
 func inspectTarget(
 	ctx context.Context,
 	runtime *pfmconfig.Runtime,
-	look *nativeLook,
 	target headless.Chat,
 	now time.Time,
 	capture PaneCapture,
@@ -82,7 +56,7 @@ func inspectTarget(
 	}
 	switch {
 	case target.Backend == spawn.BackendHerdr && target.Live:
-		status, err = statusFromHerdr(ctx, look, target, status, observations...)
+		status, err = statusFromHerdr(ctx, target, status, observations...)
 	case pane:
 		status, err = statusFromPane(ctx, target, status, capture, runtime)
 	case awaitsPane(target, status):
@@ -103,7 +77,7 @@ func inspectTarget(
 		if runtimeErr != nil {
 			return headless.Status{}, runtimeErr
 		}
-		seat, found, seatErr := look.seat(ctx, effective, target.ID, target.SeatID)
+		seat, found, seatErr := nativeSeat(ctx, effective, target.ID, target.SeatID)
 		switch {
 		case seatErr != nil:
 			// The note is an optional suffix: an unread one says so, never fails the status.
@@ -113,62 +87,4 @@ func inspectTarget(
 		}
 	}
 	return status.WithTurnStart(), nil
-}
-
-// Status inspects the target. A dead chat is a status, not an error: the
-// caller reads status.Alive(). Summary-cache warnings go to warnings.
-func Status(
-	ctx context.Context,
-	runtime *pfmconfig.Runtime,
-	request StatusRequest,
-	warnings io.Writer,
-) (headless.Status, error) {
-	target, err := targetOrWindow(ctx, request.Target, runtime)
-	if err != nil {
-		return headless.Status{}, err
-	}
-	status, err := InspectSeat(ctx, runtime, target, clock.Real.Now(), request.Capture)
-	if err != nil {
-		return headless.Status{}, err
-	}
-	if !request.Summary && !request.Ask {
-		return status, nil
-	}
-	machine, err := pfmconfig.RuntimeOrDefault(runtime)
-	if err != nil {
-		return headless.Status{}, err
-	}
-	if request.Summary {
-		database, closeIndex, err := openFleetIndex(warnings)
-		if err != nil {
-			return headless.Status{}, err
-		}
-		summary := headless.Summarize(ctx, target, headless.SummaryOptions{
-			Config: machine.Config, Database: database,
-			Engine: request.Engine, Model: request.Model,
-		})
-		status.Summary = summary.Text
-		status.SummaryCached = summary.Cached
-		if summary.Warning != nil && warnings != nil {
-			fmt.Fprintf(warnings, "pfm chat status: summary cleanup warning: %v\n", summary.Warning)
-		}
-		if err := closeIndex(); err != nil {
-			return headless.Status{}, fmt.Errorf("close summary cache: %w", err)
-		}
-	}
-	if request.Ask {
-		// No cache: a pane changes continuously, so Ask pays an ask runner on
-		// every call instead of consulting Summarize's exact-offset cache,
-		// which would serve a confidently stale answer about a chat that has
-		// moved on.
-		answer := headless.Ask(ctx, target, headless.AskOptions{
-			Config: machine.Config,
-			Engine: request.Engine, Model: request.Model,
-		})
-		status.Ask = answer.Text
-		if answer.Warning != nil && warnings != nil {
-			fmt.Fprintf(warnings, "pfm chat status: ask cleanup warning: %v\n", answer.Warning)
-		}
-	}
-	return status, nil
 }

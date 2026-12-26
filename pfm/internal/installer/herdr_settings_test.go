@@ -63,9 +63,7 @@ func TestWireHerdrSettingsAddsOnlyWhatTheConfigLacks(t *testing.T) {
 				t.Fatalf("wireHerdrSettings: %v\noutput:\n%s", err, output)
 			}
 			got, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if string(got) != row.want {
 				t.Errorf("%s:\n%s\nwant:\n%s", path, got, row.want)
 			}
@@ -128,9 +126,7 @@ func TestWireHerdrSettingsRefusesAnUnparsableConfig(t *testing.T) {
 func TestExampleHerdrSettingsAreTheDefaults(t *testing.T) {
 	path := filepath.Join("..", "..", "..", "example.pfm.config.json")
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var example struct {
 		Herdr struct {
 			Settings map[string]any `json:"settings"`

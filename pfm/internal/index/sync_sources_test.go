@@ -66,13 +66,9 @@ func TestClaudePassKeepsGoingPastAnUnreadableTranscript(t *testing.T) {
 		t.Fatalf("first SyncClaude() error = %v", err)
 	}
 
-	if err := os.Remove(broken); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(broken))
 	listener, err := net.Listen("unix", broken)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 	writeLines(t, sibling, userLine("first"), userLine("second"))
 	if err := SyncClaude(ctx, database, []string{root}, &Counters{}); err != nil {
@@ -80,9 +76,7 @@ func TestClaudePassKeepsGoingPastAnUnreadableTranscript(t *testing.T) {
 	}
 
 	rows, err := database.Transcripts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	prompts := map[string]string{}
 	for _, row := range rows {
 		prompts[row.UUID] = row.LastPrompt
@@ -114,9 +108,7 @@ func TestCodexPassKeepsGoingPastAnUnreadableRollout(t *testing.T) {
 	plain := filepath.Join(day, "rollout-2026-09-23T12-07-24-broken.jsonl")
 	writeLines(t, plain, meta, prompt("kept from before"))
 	broken, err := codexmeta.CompressRollout(plain)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	sibling := filepath.Join(day, "rollout-2026-09-23T12-08-00-sibling.jsonl")
 	writeLines(t, sibling, meta, prompt("first"))
 	database := openIndexStore(t)
@@ -126,9 +118,7 @@ func TestCodexPassKeepsGoingPastAnUnreadableRollout(t *testing.T) {
 		t.Fatalf("first SyncCodex() error = %v", err)
 	}
 
-	if err := os.WriteFile(broken, []byte("not zstd at all, a torn write"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(broken, []byte("not zstd at all, a torn write"), 0o600))
 	writeLines(t, sibling, meta, prompt("first"), prompt("second"))
 	if err := SyncCodex(ctx, database, []string{codexHome}, &Counters{}); err != nil {
 		t.Fatalf("SyncCodex() over an unreadable rollout error = %v, want the pass to go on", err)
@@ -165,9 +155,7 @@ func TestCodexPassKeepsRowsWhenTheRolloutWalkFails(t *testing.T) {
 		t.Fatalf("first SyncCodex() error = %v", err)
 	}
 
-	if err := os.RemoveAll(sessions); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.RemoveAll(sessions))
 	if err := os.Symlink("sessions", sessions); err != nil { // a loop: EvalSymlinks fails
 		t.Fatal(err)
 	}
@@ -210,9 +198,7 @@ func TestCodexPassKeepsRowsWhenTheStateStoreIsUnreadable(t *testing.T) {
 		t.Fatalf("first SyncCodex() error = %v", err)
 	}
 
-	if err := os.WriteFile(statePath, []byte("not a database"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(statePath, []byte("not a database"), 0o600))
 	writeLines(t, rollout, meta, prompt("first"), prompt("second"))
 	if err := SyncCodex(ctx, database, []string{codexHome}, &Counters{}); err != nil {
 		t.Fatalf("SyncCodex() over an unreadable state store error = %v, want the pass to go on", err)

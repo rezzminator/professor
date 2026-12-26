@@ -48,15 +48,14 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 				}
 				config = path
 			}
-			fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0)})
+			fix.write(Scenario{SessionID: fixtureSession})
 			session := fix.startTUI(
 				"claude",
 				claudeArgs("--mcp-config", config),
 				map[string]string{"TMUX": "/fixture/cc-fixture,42,0", "TMUX_PANE": "%7"},
 			)
-			session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-			session.typeLine("violet archive fixture")
-			session.waitFrame("the seed reply", func(frame string) bool { return strings.Contains(frame, "⏺ ok") })
+			session.see("❯")
+			session.ask("violet archive fixture", "⏺ ok")
 			fix.indexedTranscripts()
 			session.typeLine(
 				fmt.Sprintf(
@@ -64,16 +63,13 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 					fixtureSession,
 				),
 			)
-			session.waitFrame(
-				"the MCP reply",
-				func(frame string) bool { return strings.Contains(frame, "⏺ MCP finished") },
-			)
+			session.see("⏺ MCP finished")
 			result := readFile(t, filepath.Join(fix.recordDir, "mcp-call-last.json"))
 			if !strings.Contains(result, fixtureSession) || !strings.Contains(result, `"text":"ok"`) {
 				t.Fatalf("pfm's tools/call answer=%s", result)
 			}
 			var uses, results int
-			for _, line := range strings.Split(strings.TrimSpace(readFile(t, fix.claudeTranscript(fixtureSession))), "\n") {
+			for _, line := range lines(readFile(t, fix.claudeTranscript(fixtureSession))) {
 				var record struct {
 					Message struct{ Content json.RawMessage }
 				}
@@ -111,7 +107,7 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 
 func TestClaudeHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 	fix := newFixture(t)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepTurn, Reply: "forty-two", Tokens: &Tokens{Input: 11, Output: 4, CacheRead: 100, CacheCreation: 9}},
 		{Type: StepTurn, Structured: json.RawMessage(`{"ok":true}`)},
 	}})
@@ -157,7 +153,7 @@ func TestClaudeHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 
 func TestClaudeHeadlessNoSessionPersistenceWritesNoTranscript(t *testing.T) {
 	fix := newFixture(t)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0)})
+	fix.write(Scenario{SessionID: fixtureSession})
 	machine := pfmconfig.Config{
 		Claude:   pfmconfig.ClaudePrefs{Binary: "claude"},
 		Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: fix.configDir}},
@@ -169,9 +165,7 @@ func TestClaudeHeadlessNoSessionPersistenceWritesNoTranscript(t *testing.T) {
 	if err != nil || result.Answer != DefaultReply {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	if _, err := os.Stat(fix.claudeTranscript(fixtureSession)); !os.IsNotExist(err) {
-		t.Fatalf("a --no-session-persistence run wrote a transcript (stat err=%v)", err)
-	}
+	wantAbsent(t, "a --no-session-persistence run wrote a transcript", fix.claudeTranscript(fixtureSession))
 }
 
 func TestClaudeInlineHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
@@ -181,7 +175,6 @@ func TestClaudeInlineHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 			fix.write(
 				Scenario{
 					SessionID: fixtureSession,
-					BusyMS:    intPtr(0),
 					Steps:     []Step{{Type: StepTurn, Reply: "positional"}},
 				},
 			)
@@ -208,9 +201,7 @@ func TestClaudeInlineHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 			} else if !strings.HasPrefix(result.Answer, "mock-engine: inline steps refused — ") {
 				t.Fatalf("refusal=%q", result.Answer)
 			}
-			if _, err := os.Stat(fix.scenario + cursorSuffix); !os.IsNotExist(err) {
-				t.Fatalf("headless inline consumed the positional cursor: %v", err)
-			}
+			wantAbsent(t, "headless inline consumed the positional cursor", fix.scenario+cursorSuffix)
 			entries := parsedEntries(t, fix.claudeTranscript(fixtureSession))
 			if len(entries) != 2 || entries[0].Text != prompt {
 				t.Fatalf("headless records=%+v", entries)
@@ -250,15 +241,10 @@ func TestClaudeMCPFailuresAreToolResultsAndKeepThePaneLive(t *testing.T) {
 				)
 			}
 			fix.write(
-				Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{{Type: StepMCP, Tool: row.tool}}},
+				Scenario{SessionID: fixtureSession, Steps: []Step{{Type: StepMCP, Tool: row.tool}}},
 			)
-			session := fix.startTUI("claude", claudeArgs("--mcp-config", config), nil)
-			session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-			session.typeLine("call the tool")
-			session.waitFrame(
-				"the turn after the failed tool",
-				func(frame string) bool { return strings.Contains(frame, "⏺ ok") },
-			)
+			session := fix.claude("--mcp-config", config)
+			session.ask("call the tool", "⏺ ok")
 			content := readFile(t, fix.claudeTranscript(fixtureSession))
 			got := strings.ReplaceAll(jsonRecords(t, content, "is_error", true, "content"), fix.root, "{root}")
 			if got != row.want {

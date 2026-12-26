@@ -3,5 +3,7 @@
   "agents",
   "Audit Desk"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

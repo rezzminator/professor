@@ -36,5 +36,4 @@ func setGatherTestEnv(t *testing.T, root, tmuxDir string) {
 	t.Setenv(paths.EnvTmuxDir, tmuxDir)
 	// A chat server loads the user's ~/.tmux.conf in real life; a fixture must
 	// not, or the machine it runs on steers the test.
-	t.Setenv(paths.EnvTmuxConf, "/dev/null")
 }

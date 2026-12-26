@@ -130,6 +130,16 @@ func (config Config) AccountOwningConfigDir(configDir string) int {
 	return 0
 }
 
+// CodexAccountOwningHome is the id of the Codex account whose home is home, 0 when none is.
+func (config Config) CodexAccountOwningHome(home string) int {
+	for _, account := range config.CodexAccounts {
+		if home != "" && filepath.Clean(account.Home) == filepath.Clean(home) {
+			return account.ID
+		}
+	}
+	return 0
+}
+
 // OpenCodeAccountIDs lists every OpenCode account id, in roster order.
 func (config Config) OpenCodeAccountIDs() []int {
 	result := make([]int, 0, len(config.OpenCodeAccounts))
@@ -175,4 +185,19 @@ func validateAccounts(values []rawAccount, home string) ([]Account, error) {
 		})
 	}
 	return accounts, nil
+}
+
+// EmojiFor returns the configured account badge or the honest unknown marker.
+func (config Config) EmojiFor(id int) string {
+	if account, ok := config.AccountByID(id); ok && account.Emoji != "" {
+		return account.Emoji
+	}
+	return "·"
+}
+
+func (config Config) CodexEmojiFor(id int) string {
+	if account, ok := config.CodexAccountByID(id); ok && account.Emoji != "" {
+		return account.Emoji
+	}
+	return "·"
 }

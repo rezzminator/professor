@@ -26,12 +26,7 @@ func herdrShellInstaller(t *testing.T, original string, present bool) (*engine, 
 	t.Helper()
 	home := t.TempDir()
 	config := filepath.Join(home, ".config", "herdr", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(config, []byte(original), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, config, original)
 	runner := &deps.FakeRunner{}
 	scriptLoginShell(runner, "/bin/zsh", nil)
 	if present {
@@ -71,17 +66,11 @@ func scriptLoginShell(runner *deps.FakeRunner, shell string, err error) {
 func TestHerdrShellUsesLoginShell(t *testing.T) {
 	installer, _, _ := herdrShellInstaller(t, "", true)
 	installer.options.Env = &paths.MapEnv{Values: map[string]string{"SHELL": "/opt/homebrew/bin/bash"}}
-	if err := installer.wireHerdrShell(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireHerdrShell(false))
 	raw, err := os.ReadFile(paths.HerdrShellWrapper(installer.options.Home))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want, err := os.ReadFile("testdata/herdr-login-shell.golden")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		if strings.HasPrefix(line, "pfm_real_shell=") {
 			if line+"\n" != string(want) {
@@ -97,18 +86,12 @@ func TestHerdrShellInspectionDetectsAndRepairsExecutableDrift(t *testing.T) {
 	for _, corrupt := range []string{"#!/bin/sh\nexit 1\n", "append", "replace"} {
 		t.Run(corrupt, func(t *testing.T) {
 			installer, config, _ := herdrShellInstaller(t, "", true)
-			if err := installer.wireHerdrShell(false); err != nil {
-				t.Fatal(err)
-			}
+			must(t, installer.wireHerdrShell(false))
 			before, err := os.ReadFile(config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			wrapper := paths.HerdrShellWrapper(installer.options.Home)
 			raw, err := os.ReadFile(wrapper)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			broken := corrupt
 			switch corrupt {
 			case "append":
@@ -116,16 +99,12 @@ func TestHerdrShellInspectionDetectsAndRepairsExecutableDrift(t *testing.T) {
 			case "replace":
 				broken = strings.Replace(string(raw), "unset PFM_AUTO_OPEN", "#unset PFM_AUTO_OPEN", 1)
 			}
-			if err := testjail.WriteExecutableNeverRun(wrapper, []byte(broken), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			must(t, testjail.WriteExecutableNeverRun(wrapper, []byte(broken), 0o755))
 			status, err := InspectHerdrShell(installer.options.Home, installer.env())
 			if err != nil || !status.Owned || status.Wired {
 				t.Errorf("corrupt executable wrapper reported healthy: status=%+v error=%v", status, err)
 			}
-			if err := installer.wireHerdrShell(false); err != nil {
-				t.Fatal(err)
-			}
+			must(t, installer.wireHerdrShell(false))
 			status, err = InspectHerdrShell(installer.options.Home, installer.env())
 			if err != nil || !status.Owned || !status.Wired {
 				t.Fatalf("repaired wrapper not healthy: status=%+v error=%v", status, err)
@@ -140,29 +119,19 @@ func TestHerdrShellInspectionDetectsAndRepairsExecutableDrift(t *testing.T) {
 
 func TestHerdrShellRefreshesOwnedWrapper(t *testing.T) {
 	installer, config, _ := herdrShellInstaller(t, "", true)
-	if err := installer.wireHerdrShell(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireHerdrShell(false))
 	before, err := os.ReadFile(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	wrapper := paths.HerdrShellWrapper(installer.options.Home)
 	raw, err := os.ReadFile(wrapper)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	stale := strings.Replace(string(raw), "pfm_real_shell='/bin/zsh'", "pfm_real_shell='/bin/sh'", 1)
 	if stale == string(raw) {
 		t.Fatal("fixture has no captured shell to replace")
 	}
-	if err := testjail.WriteExecutableNeverRun(wrapper, []byte(stale), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, testjail.WriteExecutableNeverRun(wrapper, []byte(stale), 0o755))
 	installer.options.Env = &paths.MapEnv{Values: map[string]string{"SHELL": "/bin/sh"}}
-	if err := installer.wireHerdrShell(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireHerdrShell(false))
 	after, err := os.ReadFile(wrapper)
 	if err != nil || !bytes.Equal(after, raw) {
 		t.Fatalf("owned wrapper not refreshed: %s; error=%v", after, err)
@@ -184,13 +153,9 @@ func TestHerdrShellInstall(t *testing.T) {
 	} {
 		t.Run(original, func(t *testing.T) {
 			installer, config, _ := herdrShellInstaller(t, original, true)
-			if err := installer.wireHerdrShell(false); err != nil {
-				t.Fatal(err)
-			}
+			must(t, installer.wireHerdrShell(false))
 			raw, err := os.ReadFile(config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var parsed struct {
 				Terminal struct {
 					DefaultShell string `toml:"default_shell"`
@@ -204,27 +169,17 @@ func TestHerdrShellInstall(t *testing.T) {
 				t.Fatalf("default_shell = %q, want %q; config=%s", parsed.Terminal.DefaultShell, wrapper, raw)
 			}
 			before, err := os.Stat(config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			changed := installer.report.Changed
-			if err := installer.wireHerdrShell(false); err != nil {
-				t.Fatal(err)
-			}
+			must(t, installer.wireHerdrShell(false))
 			after, err := os.Stat(config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if installer.report.Changed != changed || !os.SameFile(before, after) {
 				t.Fatal("second install rewrote wiring")
 			}
-			if err := installer.wireHerdrShell(true); err != nil {
-				t.Fatal(err)
-			}
+			must(t, installer.wireHerdrShell(true))
 			raw, err = os.ReadFile(config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if strings.Contains(string(raw), "default_shell") {
 				t.Fatalf("uninstall left wiring: %s", raw)
 			}
@@ -239,13 +194,9 @@ func TestHerdrShellUserOwnedAndAbsent(t *testing.T) {
 	for _, present := range []bool{true, false} {
 		original := "[terminal]\ndefault_shell = '/bin/fish'\n[keys]\nnew_tab = 'prefix+t'\n"
 		installer, config, output := herdrShellInstaller(t, original, present)
-		if err := installer.wireHerdrShell(false); err != nil {
-			t.Fatal(err)
-		}
+		must(t, installer.wireHerdrShell(false))
 		raw, err := os.ReadFile(config)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if string(raw) != original {
 			t.Fatalf("changed personal config: %s", raw)
 		}
@@ -283,31 +234,19 @@ func TestHerdrShellRefusesDamagedConfigAndPreservesEditedOwnership(t *testing.T)
 		t.Fatal("malformed config treated as absence")
 	}
 	installer, _, output := herdrShellInstaller(t, "[terminal]\ndefault_shell = ''\n", true)
-	if err := installer.wireHerdrShell(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireHerdrShell(false))
 	if !strings.Contains(output.String(), `user-owned default_shell=""`) {
 		t.Fatalf("empty user setting not owned: %s", output)
 	}
 	installer, config, _ := herdrShellInstaller(t, "", true)
-	if err := installer.wireHerdrShell(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireHerdrShell(false))
 	raw, err := os.ReadFile(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	edited := strings.Replace(string(raw), paths.HerdrShellWrapper(installer.options.Home), "/bin/fish", 1)
-	if err := os.WriteFile(config, []byte(edited), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := installer.wireHerdrShell(true); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, config, edited)
+	must(t, installer.wireHerdrShell(true))
 	after, err := os.ReadFile(config)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(after) != edited {
 		t.Fatalf("uninstall overwrote edited ownership: %s", after)
 	}
@@ -320,19 +259,11 @@ func TestHerdrShellPreservesSymlinkAndMode(t *testing.T) {
 	original := "[terminal]\nshell_mode = 'non_login'\n"
 	installer, config, _ := herdrShellInstaller(t, original, true)
 	target := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.Rename(config, target); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(target, 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, config); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Rename(config, target))
+	must(t, os.Chmod(target, 0o640))
+	must(t, os.Symlink(target, config))
 	for _, uninstall := range []bool{false, true} {
-		if err := installer.wireHerdrShell(uninstall); err != nil {
-			t.Fatal(err)
-		}
+		must(t, installer.wireHerdrShell(uninstall))
 		link, err := os.Readlink(config)
 		if err != nil || link != target {
 			t.Fatalf("config symlink lost: target=%q err=%v", link, err)
@@ -357,17 +288,13 @@ func TestHerdrShellMarkersInsideStringAreNotOwnership(t *testing.T) {
 	wrapper := paths.HerdrShellWrapper(installer.options.Home)
 	block := herdrShellOpen + fmt.Sprintf("default_shell = %q\n", wrapper) + herdrShellClose
 	original := "note = '''\n" + block + "'''\n[terminal]\ndefault_shell = " + fmt.Sprintf("%q\n", wrapper)
-	if err := os.WriteFile(config, []byte(original), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, config, original)
 	status, err := InspectHerdrShell(installer.options.Home, installer.env())
 	if err != nil || status.Owned {
 		t.Fatalf("literal marker claimed user key: %+v err=%v", status, err)
 	}
 	for _, uninstall := range []bool{false, true} {
-		if err := installer.wireHerdrShell(uninstall); err != nil {
-			t.Fatal(err)
-		}
+		must(t, installer.wireHerdrShell(uninstall))
 	}
 	raw, err := os.ReadFile(config)
 	if err != nil || string(raw) != original {
@@ -382,9 +309,7 @@ func TestHerdrShellHoldsThemeLockWhileWriting(t *testing.T) {
 		checked = true
 		lock := filepath.Join(themesync.DefaultStateDir(installer.options.Home), "pfm-theme.lock")
 		file, err := os.OpenFile(lock, os.O_RDWR, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		defer func() {
 			if err := file.Close(); err != nil {
 				t.Error(err)
@@ -394,20 +319,14 @@ func TestHerdrShellHoldsThemeLockWhileWriting(t *testing.T) {
 			t.Fatalf("theme writer is not excluded during config publication: %v", err)
 		}
 	}}
-	if err := installer.wireHerdrShell(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireHerdrShell(false))
 	if !checked {
 		t.Fatal("config publication was not observed")
 	}
 	// The same lock is released on return, so theme sync can proceed.
 	release, err := themesync.LockState(installer.options.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := release(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, release())
 }
 
 func TestHerdrShellLoginLookupFallback(t *testing.T) {
@@ -429,26 +348,18 @@ func TestHerdrShellLoginLookupFallback(t *testing.T) {
 				fallback = filepath.Join(t.TempDir(), "gone")
 			case "nonexecutable":
 				fallback = filepath.Join(t.TempDir(), "shell")
-				if err := os.WriteFile(fallback, []byte("not executable"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFixture(t, fallback, "not executable")
 			case "directory":
 				fallback = t.TempDir()
 			case "relative":
 				fallback = "bash"
 			case "wrapper", "wrapper symlink":
-				if err := os.MkdirAll(filepath.Dir(wrapper), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := testjail.WriteExecutableNeverRun(wrapper, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, filepath.Dir(wrapper))
+				must(t, testjail.WriteExecutableNeverRun(wrapper, []byte("#!/bin/sh\nexit 0\n"), 0o755))
 				fallback = wrapper
 				if name == "wrapper symlink" {
 					fallback = filepath.Join(t.TempDir(), "shell")
-					if err := os.Symlink(wrapper, fallback); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Symlink(wrapper, fallback))
 				}
 			case "invalid login":
 				login, lookupErr = filepath.Join(t.TempDir(), "gone"), nil
@@ -458,13 +369,9 @@ func TestHerdrShellLoginLookupFallback(t *testing.T) {
 			scriptLoginShell(runner, login, lookupErr)
 			installer.options.ProcessRunner = runner
 			installer.options.Env = &paths.MapEnv{Values: map[string]string{"SHELL": fallback}}
-			if err := installer.wireHerdrShell(false); err != nil {
-				t.Fatal(err)
-			}
+			must(t, installer.wireHerdrShell(false))
 			raw, err := os.ReadFile(wrapper)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if !strings.Contains(string(raw), "pfm_real_shell='"+want+"'\n") {
 				t.Fatalf("wrong fallback, want %q: %s", want, raw)
 			}

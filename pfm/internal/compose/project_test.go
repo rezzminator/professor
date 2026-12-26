@@ -32,8 +32,8 @@ func TestProjectNameFilesAChatUnderItsRepository(t *testing.T) {
 		{"deleted worktree", filepath.Join(fixture.Repo, ".worktrees", "gone", "pfm"), "acme"},
 		{"deleted plain dir", filepath.Join(fixture.Base, "vanished"), "vanished"},
 	} {
-		if got := projectName(testCase.cwd); got != testCase.want {
-			t.Errorf("%s: projectName(%q) = %q, want %q", testCase.name, testCase.cwd, got, testCase.want)
+		if got := resolveProject(testCase.cwd).name; got != testCase.want {
+			t.Errorf("%s: resolveProject(%q).name = %q, want %q", testCase.name, testCase.cwd, got, testCase.want)
 		}
 	}
 }

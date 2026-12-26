@@ -70,8 +70,7 @@ func printScheduleDoctor(
 	store := fleetdb.OpenSharedStateReadOnly(ctx, values)
 	defer func() {
 		if err := store.Close(); err != nil {
-			fmt.Fprintf(stdout, "doctor: schedules close state db=%s error=%v\n", values.StateDB, err)
-			warnings++
+			warnings += printRow(stdout, "doctor: schedules close state db=%s error=%v\n", values.StateDB, err)
 		}
 	}()
 	schedule := configuredScheduleTimerProbe(ctx, runner)

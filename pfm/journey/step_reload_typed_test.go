@@ -9,19 +9,19 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// reloadTyped: the owner types typed (/pfm:reload and its flags) in the branch's chat, pfm's hook answering scheduled; the chat comes back in the same pane with the same
-// seat and session under a new engine process, still the only live chat. The step ends once pfm's
-// reload run has confirmed the new engine and exited: an /exit typed while it still polls is swallowed
-// for its whole bound (product defect, phase-1 report § 7).
+// reloadTyped: the owner types typed (/pfm:reload and its flags) in the branch's chat; the chat comes back in a
+// pane in place of its own with its session under a new engine process, still the only live chat. pfm's hook
+// answers scheduled, gone from the screen as soon as the resting chat restarts: an answer that is seen must
+// be that one. The step ends once the reload run has exited.
 func reloadTyped(c *harness.Ctx, s State, typed, scheduled string) State {
 	term := c.Terminal(s.Term)
 	term.Type(typed + "\r")
-	// pfm's hook blocks the typed prompt and says why: the reboot is scheduled, not refused.
-	term.WaitScreen("the hook's scheduled-reload row", func(screen string) bool {
-		return strings.Contains(unwrapped(screen), scheduled)
-	})
 	before := s.Chat.Engine
 	c.Poll("a new engine for session "+s.Chat.Session, func() (bool, string) {
+		if screen := unwrapped(term.Screen()); strings.Contains(screen, "Blocked by hook:") &&
+			!strings.Contains(screen, scheduled) {
+			return false, "pfm's hook answered other words than " + scheduled + ":\n" + screen
+		}
 		for pid, session := range engines(processes(c)) {
 			if session == s.Chat.Session && pid != before {
 				return true, ""
@@ -29,21 +29,11 @@ func reloadTyped(c *harness.Ctx, s State, typed, scheduled string) State {
 		}
 		return false, fmt.Sprintf("engines %v", engines(processes(c)))
 	})
-	c.Poll("pfm's reload run on "+herdrSocket(s)+" done", func() (bool, string) {
-		for _, p := range processes(c) {
-			if strings.Contains(p.Args, " internal reload-run ") && strings.Contains(p.Args, herdrSocket(s)) {
-				return false, fmt.Sprintf("pid %d: %s", p.Pid, p.Args)
-			}
-		}
-		return true, ""
-	})
+	reloadRunDone(c, s)
 	term.WaitGone("/pfm:reload")
 	term.WaitFor("❯")
 	s.Chat.Engine = engineOf(c, s)
-	seats := liveSeats(c, herdrSocket(s))
-	if got, want := seats[s.Chat.Session], [2]string{s.Chat.Seat, s.Pane}; len(seats) != 1 || got != want {
-		c.Failf("live seats after the reload = %v, want only %s on seat %v", seats, s.Chat.Session, want)
-	}
+	s.Chat.Seat, s.Pane = reloadedSeat(c, s, s.Pane)
 	fleetConsistent(c, s)
 	return s
 }

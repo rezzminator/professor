@@ -90,7 +90,7 @@ A Claude started with no marker is one pfm did not launch, or a `claude -p` run:
 
 | Door | Ledger |
 | --- | --- |
-| Render doors (`PlanClaude`, `HeadlessFork`, `Synthesize`, `AgentOpen` resume, `claudeRun`, `LauncherRun`) | `Launch.Wrapper`; the marker `off` or `failed` rides `Launch.Env` when there is no wrapper |
+| Render doors (`PlanClaude`, agent-open's resume, the typed `claude`) | `Launch.Wrapper`; the marker `off` or `failed` rides `Launch.Env` when there is no wrapper |
 | Managed launcher passthrough that starts a session (`pfm internal launch`, `pfm/internal/hookentry/launch.go`) | `costsink.PrepareCurrent` before the exec; a print-mode run (`-p`, `--print`, `--output-format`) is not armed |
 | Headless (`pfm headless exec`, `pfm ask`) and `PurposeQuery` | none: no chat to meter |
 
@@ -331,7 +331,7 @@ No prompt, message, tool, path or identity field is ever written: the sink copie
 
 ## Tests and fixtures
 
-- `pfm/internal/costsink/testdata/probe-session.jsonl` is the sanitized replay of the probe's 25 OTLP POSTs (`{"t":seconds,"path":…,"body":OTLP}` per line), produced by `testdata/sanitize-otlp.py`. The sink test replays it: the first 15 calls total 1294100 micros with the agent split of the reference join (main 340251, `a…01` 78574, `a…02` 787435, `a…03` 87840), and all 21 total 1435027.
+- `pfm/internal/costsink/testdata/probe-session.jsonl` is the sanitized replay of the probe's 25 OTLP POSTs (`{"t":seconds,"path":…,"body":OTLP}` per line). The sink test replays it: the first 15 calls total 1294100 micros with the agent split of the reference join (main 340251, `a…01` 78574, `a…02` 787435, `a…03` 87840), and all 21 total 1435027.
 - `pfm/internal/costledger/testdata/sample-15.jsonl` is those 15 rows as ledger lines, the fixture the readers, the status lines and `pfm tokens` test against.
 - Real-process tests (`internal/costsink`) start a wrapper over a fake claude script and assert the pid is kept, the endpoint names the armed port, and the listener descriptor does not reach Claude.
 - `TestDecodeResourceIdentityAndResponseID` (`costsink/otlp_test.go`) pins resource-inherited attributes, record overrides, `gen_ai.response.id` and `session_id` as fallbacks.

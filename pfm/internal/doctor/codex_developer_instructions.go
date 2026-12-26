@@ -62,8 +62,7 @@ func PrintCodexDeveloperInstructions(stdout io.Writer, home string, homes []stri
 	}
 	failures := 0
 	if err != nil {
-		failures++
-		fmt.Fprintf(
+		failures += printRow(
 			stdout,
 			"doctor: codex developer_instructions=CHECK FAILED error=%v — the Codex prompt could not be "+
 				"composed, so whether any account carries it is UNKNOWN, not clean\n",

@@ -135,10 +135,7 @@ func TestHerdrOnRetiresTheThemeOffStopMarkers(t *testing.T) {
 	wantVerdict(t, offReport(t, h), "herdr", VerdictRestored, "")
 	markers := func() []string {
 		t.Helper()
-		found, err := filepath.Glob(filepath.Join(h.path(".local/state/pfm/herdr"), "indicators-*.stop"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		found := try(filepath.Glob(filepath.Join(h.path(".local/state/pfm/herdr"), "indicators-*.stop")))(t)
 		return found
 	}
 	if got := markers(); len(got) != 1 {
@@ -189,9 +186,7 @@ func TestHerdrReadReportsAManifestThatDiffers(t *testing.T) {
 	if got := h.read(herdrManifestRel); got != herdrPluginRender("/opt/bin/pfm") {
 		t.Fatalf("manifest not healed:\n%s", got)
 	}
-	if err := os.RemoveAll(h.path(".config/herdr/pfm-indicators")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.RemoveAll(h.path(".config/herdr/pfm-indicators")))
 	wantVerdict(
 		t,
 		h.status(),

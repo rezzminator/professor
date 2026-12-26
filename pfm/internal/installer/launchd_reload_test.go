@@ -321,9 +321,7 @@ func TestReloadLaunchAgentLoadedUnchangedReloadsOnlyAWedgedJob(t *testing.T) {
 			binary := filepath.Join(home, ".local", "bin", "pfm")
 			writeFixture(t, binary, "pfm\n")
 			future := time.Now().Add(time.Hour)
-			if err := os.Chtimes(binary, future, future); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Chtimes(binary, future, future))
 			runner := &printRunner{output: test.output, err: test.err}
 			var out strings.Builder
 			installer := engine{

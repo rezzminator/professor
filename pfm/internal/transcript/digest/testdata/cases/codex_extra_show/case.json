@@ -3,5 +3,8 @@
   "show",
   "02b0fff8"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "extra"
+ ]
 }

@@ -19,12 +19,8 @@ func TestPrimaryAccountNeverCreatesTheDatabase(t *testing.T) {
 		StateDB: filepath.Join(root, "state", "pfm.db"),
 		Home:    filepath.Join(root, "home"),
 	}
-	if account, found, err := ClaudePrimaryAccount(context.Background(), values); found || err != nil {
-		t.Fatalf("PrimaryAccount() = %d, %v, %v, want not found, nil", account, found, err)
-	}
-	if _, err := os.Stat(values.StateDB); !os.IsNotExist(err) {
-		t.Fatalf("reading the primary account created %s: %v", values.StateDB, err)
-	}
+	wantPrimary(t, values, 0, false)
+	wantNoFile(t, values.StateDB)
 }
 
 func TestSetPrimaryAccountKeepsDatabaseAndMirrorInLockstep(t *testing.T) {
@@ -34,16 +30,10 @@ func TestSetPrimaryAccountKeepsDatabaseAndMirrorInLockstep(t *testing.T) {
 		Home:    root,
 		StateDB: filepath.Join(root, ".local", "state", "pfm", "pfm.db"),
 	}
-	if err := SetClaudePrimaryAccount(context.Background(), values, 2, 123); err != nil {
-		t.Fatal(err)
-	}
-	if account, found, err := ClaudePrimaryAccount(context.Background(), values); !found || account != 2 || err != nil {
-		t.Fatalf("PrimaryAccount()=%d,%v,%v, want 2,true,nil", account, found, err)
-	}
+	must(t, SetClaudePrimaryAccount(context.Background(), values, 2, 123))
+	wantPrimary(t, values, 2, true)
 	content, err := os.ReadFile(filepath.Join(root, ".claude-primary"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(content) != "2\n" {
 		t.Fatalf("mirror=%q, want 2\\n", content)
 	}
@@ -70,16 +60,9 @@ func TestClaudePrimaryAccountReadsADatabaseBeingCreatedAsNothingSet(t *testing.T
 			name: "creation finished, primary set",
 			create: func(t *testing.T, values paths.Values) {
 				t.Helper()
-				state := OpenSharedState(context.Background(), values)
-				if err := state.Degraded(); err != nil {
-					t.Fatalf("OpenSharedState(%s) degraded: %v", values.StateDB, err)
-				}
-				if err := state.SetMeta(context.Background(), PrimaryAccountKey, "3", 99); err != nil {
-					t.Fatal(err)
-				}
-				if err := state.Close(); err != nil {
-					t.Fatal(err)
-				}
+				state := openState(t, values.StateDB)
+				must(t, state.SetMeta(context.Background(), PrimaryAccountKey, "3", 99))
+				must(t, state.Close())
 			},
 			account: 3,
 			found:   true,
@@ -91,12 +74,25 @@ func TestClaudePrimaryAccountReadsADatabaseBeingCreatedAsNothingSet(t *testing.T
 			root := t.TempDir()
 			values := paths.Values{StateDB: filepath.Join(root, "state", "pfm.db"), Home: filepath.Join(root, "home")}
 			tc.create(t, values)
-			account, found, err := ClaudePrimaryAccount(context.Background(), values)
-			if account != tc.account || found != tc.found || err != nil {
-				t.Fatalf("ClaudePrimaryAccount(%s) = %d, %v, %v; want %d, %v, nil",
-					values.StateDB, account, found, err, tc.account, tc.found)
-			}
+			wantPrimary(t, values, tc.account, tc.found)
 		})
+	}
+}
+
+// wantPrimary fails unless the primary account read from values is exactly this, with no error.
+func wantPrimary(t *testing.T, values paths.Values, account int, found bool) {
+	t.Helper()
+	got, ok, err := ClaudePrimaryAccount(context.Background(), values)
+	if got != account || ok != found || err != nil {
+		t.Fatalf(
+			"ClaudePrimaryAccount(%s) = %d, %v, %v; want %d, %v, nil",
+			values.StateDB,
+			got,
+			ok,
+			err,
+			account,
+			found,
+		)
 	}
 }
 
@@ -106,16 +102,9 @@ func databaseAt(ddl string) func(t *testing.T, values paths.Values) {
 	return func(t *testing.T, values paths.Values) {
 		t.Helper()
 		db, err := sqlitedb.OpenStore(context.Background(), values.StateDB)
-		if err != nil {
-			t.Fatalf("open %s: %v", values.StateDB, err)
-		}
-		if ddl != "" {
-			if _, err := db.Exec(ddl); err != nil {
-				t.Fatalf("create %s: %v", values.StateDB, err)
-			}
-		}
-		if err := db.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
+		_, err = db.Exec(ddl)
+		must(t, err)
+		must(t, db.Close())
 	}
 }

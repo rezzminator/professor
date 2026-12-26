@@ -46,17 +46,13 @@ func TestRenamedClaudePluginsMatchesTheFile(t *testing.T) {
 				t.Fatal(err)
 			}
 			content, _, err := PluginRenameMigration(path, testRenames)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var file struct {
 				Claude struct {
 					Plugins []string `json:"plugins"`
 				} `json:"claude"`
 			}
-			if err := json.Unmarshal(content, &file); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal(content, &file))
 			plugins := make([]ClaudePlugin, 0, len(tc.ids))
 			for _, id := range tc.ids {
 				plugins = append(plugins, ClaudePlugin{ID: id})

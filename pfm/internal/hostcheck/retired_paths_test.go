@@ -1,7 +1,6 @@
 package hostcheck
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -21,31 +20,19 @@ func retiredPathEnv(t *testing.T) Env {
 	}
 }
 
-func writeRetired(t *testing.T, path string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
 // TestRetiredPathsKeepLivePaths pins what is never stale: the account dir the
 // config names, a backup without pfm's marker, doctor's own move-aside dirs,
 // an unstamped file in an archive dir.
 func TestRetiredPathsKeepLivePaths(t *testing.T) {
 	env := retiredPathEnv(t)
-	writeRetired(t, filepath.Join(env.Accounts[0].ConfigDir, "settings.json"))
-	writeRetired(t, filepath.Join(env.Store, "settings.json.bak-20300101"))
+	writeFile(t, filepath.Join(env.Accounts[0].ConfigDir, "settings.json"), "x")
+	writeFile(t, filepath.Join(env.Store, "settings.json.bak-20300101"), "x")
 	state := filepath.Dir(env.StateDB)
-	writeRetired(t, filepath.Join(state, "stale-backup", "20300101-000000", ".zshrc"))
-	writeRetired(t, filepath.Join(state, "stray-claude-state", "20300101-000000", ".claude.json"))
-	writeRetired(t, filepath.Join(state, "retired-store-entries", "notes.txt"))
+	writeFile(t, filepath.Join(state, "stale-backup", "20300101-000000", ".zshrc"), "x")
+	writeFile(t, filepath.Join(state, "stray-claude-state", "20300101-000000", ".claude.json"), "x")
+	writeFile(t, filepath.Join(state, "retired-store-entries", "notes.txt"), "x")
 	env.Accounts = append(env.Accounts, config.Account{ID: 2, ConfigDir: config.DefaultAccountDir(env.Home, 2)})
-	if err := os.MkdirAll(env.Accounts[1].ConfigDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDir(t, env.Accounts[1].ConfigDir)
 
 	if rows := RetiredPaths(env); len(rows) != 0 {
 		t.Fatalf("live paths reported stale: %+v", rows)
@@ -57,9 +44,7 @@ func TestRetiredPathsKeepLivePaths(t *testing.T) {
 func TestRetiredPathsWithoutAccountsCannotJudgeAccountDirs(t *testing.T) {
 	env := retiredPathEnv(t)
 	env.Accounts = nil
-	if err := os.MkdirAll(config.DefaultAccountDir(env.Home, 3), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDir(t, config.DefaultAccountDir(env.Home, 3))
 	rows := RetiredPaths(env)
 	if len(rows) != 1 || rows[0].Severity != Block || rows[0].Check != "dead-account-dir" {
 		t.Fatalf("rows=%+v, want one dead-account-dir BLOCK", rows)

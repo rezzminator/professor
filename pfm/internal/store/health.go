@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 // RowCounts is the stable database summary used by doctor and jailed
@@ -102,7 +105,7 @@ func (s *Store) OrphanedKills(ctx context.Context) ([]Killed, error) {
 	return orphans, nil
 }
 
-func (s *Store) orphanedKillIDs(ctx context.Context) (ids []string, returnErr error) {
+func (s *Store) orphanedKillIDs(ctx context.Context) ([]string, error) {
 	rows, err := s.logged().QueryContext(
 		ctx,
 		"SELECT h.uuid "+orphanedKilledSource+" ORDER BY h.uuid",
@@ -110,21 +113,22 @@ func (s *Store) orphanedKillIDs(ctx context.Context) (ids []string, returnErr er
 	if err != nil {
 		return nil, fmt.Errorf("query orphaned killed chats: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close orphaned killed rows: %w", err))
-		}
-	}()
-
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan orphaned killed chat: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate orphaned killed chats: %w", err)
+	var ids []string
+	err = sqlitedb.Each(
+		rows,
+		"iterate orphaned killed chats",
+		"close orphaned killed rows",
+		func(rows *sql.Rows) error {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return fmt.Errorf("scan orphaned killed chat: %w", err)
+			}
+			ids = append(ids, id)
+			return nil
+		},
+	)
+	if err != nil {
+		return nil, err
 	}
 	return ids, nil
 }

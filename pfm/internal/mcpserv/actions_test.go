@@ -1,6 +1,7 @@
 package mcpserv
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,8 +16,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
@@ -48,10 +49,26 @@ type fakeChatVerbs struct {
 	captured          chat.Captured
 	captureTails      []int
 	keyed             chat.Keyed
-	inspected         headless.Status
-	inspectErr        error
-	// seats drives capture and keys through the real chat verbs over the jailed fleet's seats.
-	seats bool
+	chats             []chatrouter.Chats // answered in turn, the last one repeated
+	chatsAsked        []chatrouter.ChatsRequest
+	seat              chatrouter.Seat
+	seatErr           error
+	seatsAsked        []string
+	whoami            func(target string) (resolve.Identity, error)
+	calls             []fakeCall
+	called            chat.CallResult
+	resolves          bool // name each capture, keys and call target's chat into reached
+	reached           []string
+	targets           []string // every target reach was handed, as written
+	opened            chatrouter.Opened
+	openErr           error
+	opens             []string // `{door} {target}`
+}
+
+// Open records its door and target and answers from the fake's fields.
+func (fake *fakeChatVerbs) Open(_ context.Context, door, target string) (chatrouter.Opened, error) {
+	fake.opens = append(fake.opens, door+" "+target)
+	return fake.opened, fake.openErr
 }
 
 func (fake *fakeChatVerbs) Last(ctx context.Context, request chat.LastRequest) (chat.LastResult, error) {
@@ -91,34 +108,83 @@ func (fake *fakeChatVerbs) Exit(_ context.Context, self headless.Chat) (string, 
 	return fake.exitMessage, fake.exitErr
 }
 
-// Capture records the tail asked for and answers from the fake's fields, or with seats the real chat.Capture of
-// the jailed fleet's seat.
+// reach is the chat target names under ctx, kept in reached: its session id, or {socket}:{pane} for a raw pane.
+func (fake *fakeChatVerbs) reach(ctx context.Context, target string) error {
+	if !fake.resolves {
+		return nil
+	}
+	fake.targets = append(fake.targets, target)
+	if ref, terminal := strings.CutPrefix(target, "tmux:"); terminal {
+		at := strings.LastIndex(ref, ":")
+		fake.reached = append(fake.reached, filepath.Base(ref[:at])+ref[at:])
+		return nil
+	}
+	resolved, err := chat.Target(ctx, target, nil)
+	fake.reached = append(fake.reached, cmp.Or(resolved.ID, resolved.Socket+":"+resolved.Pane))
+	return err
+}
+
 func (fake *fakeChatVerbs) Capture(ctx context.Context, target string, tail int) (chat.Captured, error) {
 	fake.captureTails = append(fake.captureTails, tail)
-	if fake.seats {
-		return chat.Capture(ctx, nil, target, tail)
+	return fake.captured, errors.Join(fake.err, fake.reach(ctx, target))
+}
+
+func (fake *fakeChatVerbs) Keys(ctx context.Context, target string, _ chat.KeysRequest) (chat.Keyed, error) {
+	return fake.keyed, errors.Join(fake.err, fake.reach(ctx, target))
+}
+
+func (fake *fakeChatVerbs) Chats(_ context.Context, request chatrouter.ChatsRequest) (chatrouter.Chats, error) {
+	fake.listMu.Lock()
+	defer fake.listMu.Unlock()
+	fake.chatsAsked = append(fake.chatsAsked, request)
+	if len(fake.chats) == 0 {
+		return chatrouter.Chats{}, fake.err
 	}
-	return fake.captured, fake.err
+	return fake.chats[min(len(fake.chatsAsked), len(fake.chats))-1], fake.err
 }
 
-// Keys answers from the fake's fields, or with seats the real chat.PressKeys of the jailed fleet's seat.
-func (fake *fakeChatVerbs) Keys(ctx context.Context, target string, request chat.KeysRequest) (chat.Keyed, error) {
-	if fake.seats {
-		return chat.PressKeys(ctx, nil, target, request)
+func (fake *fakeChatVerbs) Resolve(ctx context.Context, target string, engine pfmengine.ID) (chatrouter.Seat, error) {
+	fake.listMu.Lock()
+	defer fake.listMu.Unlock()
+	asked := target + "/" + string(engine)
+	if self, scoped := chat.ScopedSelf(ctx); scoped {
+		asked += "@" + self.ID
 	}
-	return fake.keyed, fake.err
+	fake.seatsAsked = append(fake.seatsAsked, asked)
+	return fake.seat, fake.seatErr
 }
 
-// Inspect answers every listed row with the fake's inspected status.
-func (fake *fakeChatVerbs) Inspect(context.Context, compose.Row) (headless.Status, error) {
-	return fake.inspected, fake.inspectErr
+// Whoami answers from fake.whoami, else as the listed row of the id asked for.
+func (fake *fakeChatVerbs) Whoami(_ context.Context, target string) (resolve.Identity, string, error) {
+	if fake.whoami != nil {
+		identity, err := fake.whoami(target)
+		return identity, identity.Session, err
+	}
+	for index := range fake.listed.Rows {
+		if row := &fake.listed.Rows[index]; row.ID == target {
+			return resolve.Identity{
+				Session: row.SessionName, ID: row.ID, Engine: string(compose.EngineForKind(row.Kind)),
+				Pane: row.PaneID, SocketName: row.Socket, Source: "crosschat",
+			}, row.Name, nil
+		}
+	}
+	return resolve.Identity{}, "", resolve.ErrNotInChat
 }
 
-// CallAnswer lets the call engine's result stand, as the registry does for a live chat.
-func (fake *fakeChatVerbs) CallAnswer(
-	_ context.Context, result chat.CallResult, name string,
-) (chat.CallResult, string, bool) {
-	return result, name, false
+// Call records the request and its sender and answers from the fake's fields.
+func (fake *fakeChatVerbs) Call(
+	ctx context.Context, request chat.CallRequest, sender chat.CallSender,
+) (chat.CallResult, error) {
+	fake.listMu.Lock()
+	defer fake.listMu.Unlock()
+	fake.calls = append(fake.calls, fakeCall{request.Target, sender})
+	return fake.called, errors.Join(fake.err, fake.reach(ctx, request.Target))
+}
+
+// fakeCall is one call the fake verb layer took: its target and who it was from.
+type fakeCall struct {
+	target string
+	sender chat.CallSender
 }
 
 // TestChatLastAndStatusReachTheTypedVerbs pins the seam: last and
@@ -637,7 +703,7 @@ func TestResolvedSelfPathFallbacksAndIndexedPrecedence(t *testing.T) {
 // along, and the verb's summary comes back in the structured output.
 func TestChatStatusSummaryReachesTheVerbAndReturnsField(t *testing.T) {
 	t.Parallel()
-	for _, source := range []string{"transcript (Herdr unknown)", ""} {
+	for _, source := range []string{"transcript (Herdr unknown)"} {
 		t.Run(source, func(t *testing.T) {
 			verbs := &fakeChatVerbs{status: headless.Status{
 				Name: "seat", State: headless.StateIdle, IdleSeconds: 2, Engine: pfmengine.Claude,
@@ -655,9 +721,8 @@ func TestChatStatusSummaryReachesTheVerbAndReturnsField(t *testing.T) {
 				output["engine"] != string(pfmengine.Claude) {
 				t.Fatalf("status output=%+v", output)
 			}
-			got, present := output["state_source"]
-			if (source != "" && got != source) || (source == "" && present) {
-				t.Errorf("state_source=%v present=%v, want %q", got, present, source)
+			if _, present := output["state_source"]; present {
+				t.Errorf("state_source leaked: %+v", output)
 			}
 			if _, present := output["rest_id"]; present {
 				t.Errorf("private rest evidence leaked: %+v", output)
@@ -681,9 +746,6 @@ func TestChatStatusSummaryReachesTheVerbAndReturnsField(t *testing.T) {
 				}
 				if err := json.Unmarshal(encoded, &schema); err != nil {
 					t.Fatal(err)
-				}
-				if schema.Properties["state_source"].Type != "string" {
-					t.Errorf("state_source schema=%s", encoded)
 				}
 				if _, present := schema.Properties["rest_id"]; present {
 					t.Errorf("private rest schema leaked: %s", encoded)
@@ -749,64 +811,6 @@ func TestChatLastAndStatusRefuseWithoutAVerbLayer(t *testing.T) {
 	}
 }
 
-// TestChatOpenUnindexedTargetIsNotFoundNeverEmptySuccess pins open's failure shape: a target that is not indexed
-// comes back as the not_found receipt pfm chat open's refusal words, never an "ok" ActionOutput with nothing
-// behind it.
-func TestChatOpenUnindexedTargetIsNotFoundNeverEmptySuccess(t *testing.T) {
-	setupBackendPaths(t)
-	service := newFixtureService(t)
-	defer func() {
-		if err := service.Close(); err != nil {
-			t.Errorf("close service: %v", err)
-		}
-	}()
-	_, output, err := service.chatOpen(context.Background(), nil, TargetInput{Target: "no-such-chat"})
-	want := ActionOutput{Status: "not_found", Code: 4, Message: `no chat named "no-such-chat"`}
-	if err != nil || output != want {
-		t.Fatalf("open unindexed target = %+v, %v; want %+v, nil", output, err, want)
-	}
-}
-
-// TestChatOpenResolvesATargetByName pins the resolution the CLI has and the
-// MCP door lost: `pfm chat open` reaches its row through chat.Target (name,
-// id prefix or socket), so addressing a chat by its NAME is the ordinary
-// case. A door matching row.ID == target answers a name with "is not
-// indexed" — an absence for a chat that is right there.
-func TestChatOpenResolvesATargetByName(t *testing.T) {
-	root := setupBackendPaths(t)
-	// The fixture's own Claude chat, addressed the way a caller does.
-	rows, err := chat.Rows(context.Background(), io.Discard, nil)
-	if err != nil {
-		t.Fatalf("fleet scan failed, so the case below would pass vacuously: %v", err)
-	}
-	var name string
-	for _, row := range rows {
-		if row.ID == "alpha" {
-			name = row.Name
-		}
-	}
-	if name == "" || name == "alpha" {
-		t.Fatalf("fixture row alpha has no name distinct from its id: %+v", rows)
-	}
-	// The spawn must not reach a real tmux server: with the socket directory
-	// gone, the detached door fails loudly at its OWN step. What is pinned
-	// here is that the name got it that far at all.
-	t.Setenv(paths.EnvTmuxDir, filepath.Join(root, "no-such-tmux-dir"))
-	service := newFixtureService(t)
-	defer func() {
-		if err := service.Close(); err != nil {
-			t.Errorf("close service: %v", err)
-		}
-	}()
-	_, output, err := service.chatOpen(context.Background(), nil, TargetInput{Target: name})
-	if errors.Is(err, chat.ErrUnknownChat) || (err != nil && strings.Contains(err.Error(), "not indexed")) {
-		t.Fatalf("open %q = %v; the name never reached the open door", name, err)
-	}
-	if err != nil && !strings.Contains(err.Error(), "open detached") {
-		t.Fatalf("open %q failed before the open door: %v (output %+v)", name, err, output)
-	}
-}
-
 // TestListProjectedScopeNamesTheRepoItWasGiven pins pfm-update-6#F4: a
 // repository-scoped listing reports that repository as its scope, and only
 // an unscoped one reports every repository.
@@ -814,7 +818,7 @@ func TestListProjectedScopeNamesTheRepoItWasGiven(t *testing.T) {
 	t.Parallel()
 	current := &backend{chat: &fakeChatVerbs{}}
 	for repo, want := range map[string]string{testjail.Place("/work/one"): testjail.Place("/work/one"), "": "all repos"} {
-		output, err := current.listProjected(context.Background(), LSInput{}, true, repo, false)
+		output, err := current.listProjected(context.Background(), LSInput{}, true, repo)
 		if err != nil {
 			t.Fatalf("listProjected(%q): %v", repo, err)
 		}
@@ -947,25 +951,6 @@ func TestChatExitEndsOnlyTheRequestScopedCaller(t *testing.T) {
 				t.Fatalf("exit dispatched %q, want no CLI kill: the exit verb is its only door", dispatched)
 			}
 		})
-	}
-}
-
-// open's caller has no terminal: the message is the only place it can be
-// told how the chat opened and that the fleet prompt did not reach it.
-func TestOpenMessageCarriesEveryWarning(t *testing.T) {
-	got := openMessage(action.OpenResult{
-		Name: "scribe", Socket: "cc-1-2-3", State: "opened", Detail: "opened in /home: its own directory is gone",
-		Warnings: []string{"Claude started WITHOUT its system prompt file: no source repository recorded"},
-	})
-	want := "opened scribe on socket cc-1-2-3 — opened in /home: its own directory is gone" +
-		" — WARNING: Claude started WITHOUT its system prompt file: no source repository recorded"
-	if got != want {
-		t.Fatalf("openMessage = %q, want %q", got, want)
-	}
-	if got := openMessage(
-		action.OpenResult{Name: "scribe", Socket: "cc-1-2-3", State: "live"},
-	); got != "live scribe on socket cc-1-2-3" {
-		t.Fatalf("openMessage without warnings = %q", got)
 	}
 }
 

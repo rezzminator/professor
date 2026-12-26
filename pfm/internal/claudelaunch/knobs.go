@@ -93,6 +93,9 @@ const (
 // FlagSessionID is the Claude flag naming a new session's id, for a caller that strips it from a plan.
 const FlagSessionID = flagSessionID
 
+// FlagResume is the argument that names the conversation a Claude chat takes up again.
+const FlagResume = flagResume
+
 // statusLineDefault names pfm's own status line, run while claude.statusLine is unset.
 const statusLineDefault = "pfm-statusline"
 

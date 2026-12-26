@@ -70,13 +70,11 @@ func TestKillCLIVouchesEngineForUnindexedButVisibleRows(t *testing.T) {
 	}
 	agentPanePID := panePID("bg-agent")
 	codexPanePID := panePID("bg-codex")
-	codexSelfPanePID := panePID("bg-codex-self")
 
 	const (
-		agentID     = "b3333333-3333-4333-8333-333333333333"
-		codexID     = "c4444444-4444-4444-8444-444444444444"
-		codexSelfID = "c6666666-6666-4666-8666-666666666666"
-		unknown     = "d5555555-5555-4555-8555-555555555555"
+		agentID = "b3333333-3333-4333-8333-333333333333"
+		codexID = "c4444444-4444-4444-8444-444444444444"
+		unknown = "d5555555-5555-4555-8555-555555555555"
 	)
 	// A live agent: a Claude process on a non-primary config dir, naming
 	// itself outright in argv. Its transcript is not indexed — often not even
@@ -102,18 +100,6 @@ func TestKillCLIVouchesEngineForUnindexedButVisibleRows(t *testing.T) {
 		environ:   map[string]string{"CODEX_THREAD_ID": codexID},
 		withFD:    true,
 	})
-	// A second, SEPARATE Codex fixture for the self-kill assertion below: a
-	// real kill now really closes its pane, so the self-kill case needs a
-	// pane of its own instead of reusing codexID's — which this test's
-	// earlier loop has, by then, genuinely closed.
-	writeFakeProcess(t, jail.procRoot, fakeProcessSpec{
-		pid:       90103,
-		parentPID: codexSelfPanePID,
-		comm:      "codex",
-		cmdline:   []string{"/usr/local/bin/codex"},
-		environ:   map[string]string{"CODEX_THREAD_ID": codexSelfID},
-		withFD:    true,
-	})
 
 	// F1 regression: runChatKill now resolves EVERY target — uuid or name —
 	// through pfmchat.Resolve first, and a resolved row that is Live with a
@@ -128,7 +114,7 @@ func TestKillCLIVouchesEngineForUnindexedButVisibleRows(t *testing.T) {
 	// kill.Request, not just its id.
 	for _, id := range []string{agentID, codexID} {
 		var stdout, stderr bytes.Buffer
-		if code := run([]string{"chat", "kill", id}, &stdout, &stderr); code != 0 {
+		if code := runKill(context.Background(), []string{id}, &stdout, &stderr); code != 0 {
 			t.Fatalf(
 				"kill %s code=%d stdout=%q stderr=%q",
 				id, code, stdout.String(), stderr.String(),
@@ -144,28 +130,8 @@ func TestKillCLIVouchesEngineForUnindexedButVisibleRows(t *testing.T) {
 		}
 	}
 
-	// A Codex tool shell has the thread id but no tmux environment. It still
-	// resolves `self` to the live composed row instead of falling into the
-	// tmux-only self identifier used by Claude hooks.
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_PANE", "")
-	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
-	t.Setenv("CODEX_THREAD_ID", codexSelfID)
-	var selfOut, selfErr bytes.Buffer
-	if code := run([]string{"chat", "kill", "self"}, &selfOut, &selfErr); code != 0 {
-		t.Fatalf(
-			"Codex app-server kill self code=%d stdout=%q stderr=%q",
-			code,
-			selfOut.String(),
-			selfErr.String(),
-		)
-	}
-	if got, want := selfOut.String(), "killed "+codexSelfID+"\tclosing pane %2 on socket "+socket+"\n"; got != want {
-		t.Fatalf("Codex app-server kill self stdout=%q, want %q", got, want)
-	}
-
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"chat", "kill", unknown}, &stdout, &stderr); code != codeUnknownChat {
+	if code := runKill(context.Background(), []string{unknown}, &stdout, &stderr); code != 1 {
 		t.Fatalf(
 			"kill unknown code=%d stdout=%q stderr=%q",
 			code, stdout.String(), stderr.String(),
@@ -271,7 +237,7 @@ func newKillCLIJail(t *testing.T) *killCLIJail {
 	return &killCLIJail{root: root, home: home, procRoot: procRoot}
 }
 
-func TestKillSelfResolveAndInternalCLI(t *testing.T) {
+func TestKillSelfAndInternalCLI(t *testing.T) {
 	testjail.TmuxServer(t)
 	jailTest(t)
 	const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -304,31 +270,13 @@ func TestKillSelfResolveAndInternalCLI(t *testing.T) {
 	t.Setenv("TMUX_PANE", "%0")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", id)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"chat", "kill", "self"}, &stdout, &stderr); code != 0 {
+	if code := runKill(context.Background(), []string{"--self"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("kill --self code=%d stderr=%q", code, stderr.String())
 	}
 	// A self-kill DOES carry a tmux address, so its line names the pane it is
 	// closing rather than a de-listing.
 	if stdout.String() != "killed "+id+"\tclosing pane %0 on socket cc-1-1-1\n" {
 		t.Fatalf("kill --self stdout=%q", stdout.String())
-	}
-	stdout.Reset()
-	stderr.Reset()
-	if code := run(
-		[]string{"chat", "resolve", "missing"},
-		&stdout,
-		&stderr,
-	); code != codeUnknownChat {
-		t.Fatalf(
-			"resolve miss code=%d stdout=%q stderr=%q",
-			code,
-			stdout.String(),
-			stderr.String(),
-		)
-	}
-	if stdout.String() != "missing\tnot-found\n" ||
-		!strings.Contains(stderr.String(), "no chat named") {
-		t.Fatalf("resolve miss stdout=%q stderr=%q", stdout.String(), stderr.String())
 	}
 	stdout.Reset()
 	stderr.Reset()

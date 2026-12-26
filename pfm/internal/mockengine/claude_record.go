@@ -134,3 +134,50 @@ func (session *claudeSession) recordHistory(line string) error {
 	}
 	return appendLine(filepath.Join(session.configDir, "history.jsonl"), encoded)
 }
+
+func (session *claudeSession) recordUser(text string) error {
+	if err := session.landFork(); err != nil {
+		return err
+	}
+	return session.write(session.userRecord(text, false))
+}
+
+func (session *claudeSession) recordAssistant(reply string, usage Tokens) error {
+	session.turnUsage, session.answer = usage, reply
+	return session.write(session.assistantRecord([]contentPart{{Type: blockText, Text: reply}}, usage, false))
+}
+
+func (session *claudeSession) rename(name string) error {
+	session.title = name
+	if err := session.showStatus(claudeIdle); err != nil {
+		return err
+	}
+	return session.write(claudeRecord{Type: claudeCustomTitle, CustomTitle: name, SessionID: session.sessionID})
+}
+
+// compact writes what Claude Code leaves after /compact: the boundary record
+// internal/transcript/meta.go:161 reads for postTokens, then the summary as
+// an isCompactSummary user turn every reader skips.
+func (session *claudeSession) compact(step Step) error {
+	post := step.PostTokens
+	if post == 0 {
+		post = 1000
+	}
+	boundary := claudeRecord{
+		Type:      "system",
+		Subtype:   "compact_boundary",
+		SessionID: session.sessionID,
+		Timestamp: stamp(time.Now()),
+		CompactMetadata: &compactMetadata{
+			Trigger:    "manual",
+			PreTokens:  session.turnUsage.contextTokens(),
+			PostTokens: post,
+		},
+	}
+	if err := session.write(boundary); err != nil {
+		return err
+	}
+	summary := session.userRecord("Summary of the conversation so far (fixture).", false)
+	summary.IsCompactSummary = true
+	return session.write(summary)
+}

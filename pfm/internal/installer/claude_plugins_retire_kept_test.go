@@ -80,9 +80,7 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			home, clone := filepath.Join(root, "home"), filepath.Join(root, "clone")
 			store := filepath.Join(home, ".claude")
 			manifest := filepath.Join(
@@ -106,12 +104,8 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 			case "present":
 				writeFixture(t, manifest, "{}")
 			case "loop":
-				if err := os.MkdirAll(filepath.Dir(manifest), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(manifest, manifest); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, filepath.Dir(manifest))
+				must(t, os.Symlink(manifest, manifest))
 			}
 			settings, installs := tc.settings, tc.installs
 			if settings == "" {
@@ -162,9 +156,7 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 			}
 			if tc.doctor != nil {
 				build, err := installer.claudePluginBuild()
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				gaps, err := RetiredClaudePluginGaps(
 					home, []string{store}, lists.ClaudePluginsRetired(), lists.ClaudePlugins, build,
 				)
@@ -181,9 +173,7 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 				}
 			}
 			if !tc.kept {
-				if strings.Contains(output.String(), " kept — ") {
-					t.Fatalf("rows name a kept plugin:\n%s", output.String())
-				}
+				wantNotIn(t, output.String(), " kept — ")
 				return
 			}
 			assertRecord(t, settingsPath, settings)
@@ -207,9 +197,7 @@ func TestRetiredPluginOnHostCountsAnUnreadableLocalSettings(t *testing.T) {
 	if retiredPluginOnHost(home, []string{store}, "tinsel@professor") {
 		t.Fatal("an empty store holds tinsel@professor")
 	}
-	if err := os.MkdirAll(filepath.Join(store, "settings.local.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Join(store, "settings.local.json"))
 	if !retiredPluginOnHost(home, []string{store}, "tinsel@professor") {
 		t.Fatal("an unreadable settings.local.json reads as no trace of tinsel@professor")
 	}

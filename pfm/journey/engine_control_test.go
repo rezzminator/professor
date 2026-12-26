@@ -63,20 +63,12 @@ func nudgeEngine(c *harness.Ctx, pid int) {
 	})
 }
 
-// crashReader waits until a fake engine other than the one whose pid is previous holds fifo, and returns
-// its pid: the one reader a command sent now reaches.
-func crashReader(c *harness.Ctx, fifo, previous string) string {
-	reader := ""
-	c.Poll("a fake engine other than "+previous+" to hold "+fifo, func() (bool, string) {
+// crashReader waits until a fake engine holds fifo: the one reader a command sent now reaches.
+func crashReader(c *harness.Ctx, fifo string) {
+	c.Poll("a fake engine to hold "+fifo, func() (bool, string) {
 		r := c.Read("cat", control.ReaderPath(fifo))
-		reader = strings.TrimSpace(r.Stdout)
-		return r.Code == 0 && reader != "" &&
-				reader != previous, fmt.Sprintf(
-				"%s holds pid %q (exit %d)",
-				control.ReaderPath(fifo),
-				reader,
-				r.Code,
-			)
+		reader := strings.TrimSpace(r.Stdout)
+		return r.Code == 0 && reader != "",
+			fmt.Sprintf("%s holds pid %q (exit %d)", control.ReaderPath(fifo), reader, r.Code)
 	})
-	return reader
 }

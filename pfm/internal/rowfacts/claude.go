@@ -91,15 +91,7 @@ func scanClaude(data []byte, tail *cachedFile, decided *bool) (settled bool) {
 }
 
 // readClaudeTail reads one Claude transcript's tail facts.
-func readClaudeTail(path string) (cachedFile, error) {
-	var tail cachedFile
-	decided := false
-	err := scanTail(path, claudeScanWidths, func(data []byte) bool { return scanClaude(data, &tail, &decided) })
-	if err != nil {
-		return cachedFile{}, err
-	}
-	return tail, nil
-}
+var readClaudeTail = tailReader(claudeScanWidths, scanClaude)
 
 // claudeFacts is a Claude row's facts. The statusline's record is the live
 // model and effort when it left one; the transcript names the model otherwise.

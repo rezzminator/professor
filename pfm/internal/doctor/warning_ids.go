@@ -124,7 +124,7 @@ func (filter warningFilter) warn(stdout io.Writer, id warningID, row, fix string
 	if fix != "" {
 		row += " — " + fix
 	}
-	fmt.Fprintf(
+	return printRow(
 		stdout,
 		"%s · don't want this? add %q to %s in %s\n",
 		row,
@@ -132,7 +132,6 @@ func (filter warningFilter) warn(stdout io.Writer, id warningID, row, fix string
 		ignoreWarningsKey,
 		filter.where(),
 	)
-	return 1
 }
 
 // where names the config file a hint points at; with no resolved path it says

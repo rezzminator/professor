@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/compose"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -21,54 +23,54 @@ import (
 // callback into package main, no second implementation of the verb.
 func TestChatLSAdaptTheTypedVerbs(t *testing.T) {
 	t.Parallel()
-	verbs := &fakeChatVerbs{
-		listed: chat.ListResult{
-			Rows: []compose.Row{
-				{
-					ID:          "thread-a",
-					Kind:        compose.LiveCodex,
-					SessionName: "cx-a",
-					Socket:      "cx-a",
-					PaneID:      "%1",
-					Accounts:    []int{2},
-				},
-				{ID: "claude-b", Kind: compose.ResumeClaude, Killed: true},
-			},
-			Herdr:   []string{"w6:p2 .professor idle pfm-1", "not in herdr"},
-			Matched: 5, Truncated: true, KilledCount: 1,
-		},
-		inspected: headless.Status{State: headless.StateWorking},
+	live := chatrouter.Listed{
+		SessionID: "thread-a", Engine: pfmengine.Codex, Session: "cx-a", State: headless.StateWorking,
+		Directory: "/work/alpha", Home: "/homes/two", Presence: "w6:p2 .professor idle pfm-1",
+		Seat: chat.CallTarget{Backend: "tmux", SocketPath: "/sock/cx-a", Pane: "%1"},
 	}
-	service := newService("test", &backend{chat: verbs})
+	hidden := chatrouter.Listed{
+		ChatID: "claude-b", Engine: pfmengine.Claude, Directory: "/work/alpha", Killed: true, Presence: "not in herdr",
+	}
+	elsewhere := chatrouter.Listed{SessionID: "other", Engine: pfmengine.Claude, Directory: "/work/beta"}
+	verbs := &fakeChatVerbs{chats: []chatrouter.Chats{
+		{Rows: []chatrouter.Listed{live, elsewhere}, KilledCount: 1},
+		{Rows: []chatrouter.Listed{hidden}},
+	}}
+	service := newService(
+		"test",
+		&backend{chat: verbs, codexAccounts: []pfmconfig.CodexAccount{{ID: 2, Home: "/homes/two"}}},
+	)
 	ctx := context.Background()
 
-	_, ls, err := service.chatLS(ctx, nil, LSInput{All: true, Project: "alpha"})
+	_, ls, err := service.chatLS(ctx, nil, LSInput{All: true, Project: "alpha", Limit: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []chat.ListRequest{
-		{View: compose.AllView, Project: "alpha", Limit: defaultChatLSLimit},
-	}; !reflect.DeepEqual(
-		verbs.lists,
-		want,
-	) {
-		t.Fatalf("List calls = %+v, want %+v", verbs.lists, want)
+	if want := []chatrouter.ChatsRequest{{Ended: true}, {Killed: true}}; !reflect.DeepEqual(verbs.chatsAsked, want) {
+		t.Fatalf("Chats calls = %+v, want %+v", verbs.chatsAsked, want)
 	}
-	if ls.Count != 2 || ls.Matched != 5 || !ls.Truncated || ls.KilledCount != 1 || ls.Filter != "alpha" {
+	if ls.Count != 2 || ls.Matched != 2 || ls.Truncated || ls.KilledCount != 1 || ls.Filter != "alpha" {
 		t.Fatalf("ls counts = %+v", ls)
 	}
-	live, killed := ls.Rows[0], ls.Rows[1]
-	if live.Session != "cx-a" || live.Engine != pfmengine.Codex || live.State != "working" ||
-		live.Account != 2 || live.Pane != "%1" || live.Kind != compose.LiveCodex.String() {
-		t.Fatalf("live row = %+v", live)
+	first, second := ls.Rows[0], ls.Rows[1]
+	want := ChatRow{
+		Session: "cx-a", ID: "thread-a", Engine: pfmengine.Codex, State: "working", Dir: "/work/alpha",
+		Project: "alpha", Account: 2, Kind: compose.LiveCodex.String(), Socket: "cx-a", Pane: "%1",
+		Herdr: "w6:p2 .professor idle pfm-1",
 	}
-	if killed.Session != "claude-b" || killed.State != "resumable" || !killed.Killed {
-		t.Fatalf("killed resumable row = %+v, want its id as the session", killed)
+	if first != want {
+		t.Fatalf("live row = %+v, want %+v", first, want)
 	}
-	if live.Herdr != "w6:p2 .professor idle pfm-1" || killed.Herdr != "not in herdr" {
-		t.Fatalf("herdr presence = %q and %q, want each row's own presence string", live.Herdr, killed.Herdr)
+	if second.Session != "claude-b" || !second.Killed || second.Herdr != "not in herdr" {
+		t.Fatalf("killed row = %+v, want its chat id as the session", second)
 	}
-	encoded, err := json.Marshal(live)
+	// One row past the limit is counted and cut.
+	verbs.chatsAsked = nil
+	if _, ls, err = service.chatLS(ctx, nil, LSInput{Limit: 1}); err != nil || ls.Count != 1 || ls.Matched != 2 ||
+		!ls.Truncated {
+		t.Fatalf("limited ls = %+v, %v; want 1 of 2, truncated", ls, err)
+	}
+	encoded, err := json.Marshal(first)
 	if err != nil || !strings.Contains(string(encoded), `"herdr":"w6:p2 .professor idle pfm-1"`) {
 		t.Fatalf("live row JSON = %s, %v, want the herdr field", encoded, err)
 	}
@@ -90,7 +92,7 @@ func TestChatLSRefuseBadInputBeforeTheVerb(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if len(verbs.lists) != 0 {
+	if len(verbs.chatsAsked) != 0 {
 		t.Fatalf("a refused input reached the verb: %+v", verbs)
 	}
 	unwired := newService("test", &backend{})

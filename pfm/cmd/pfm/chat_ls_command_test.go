@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -73,6 +74,9 @@ func TestChatLSAddsEachLinksChats(t *testing.T) {
 	jailTest(t)
 	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
 	commands := useLinks(t, twoLinks, devboxUpPiDown)
+	serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{JSON: map[string]any{"chats": []any{}}}
+	})
 	repo := filepath.Join(t.TempDir(), ".professor")
 	if err := os.Mkdir(repo, 0o700); err != nil {
 		t.Fatal(err)

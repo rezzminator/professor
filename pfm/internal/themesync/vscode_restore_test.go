@@ -16,9 +16,7 @@ func TestVSCodePendingRestoresWithoutStateOrInstallation(t *testing.T) {
 	chrome := filepath.Join(dir, vscodeChromeRecordFile)
 	write := func(file, content string) {
 		t.Helper()
-		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(file, []byte(content), 0o600))
 	}
 	write(global, `{"keys":{"titleBar.activeBackground":{},"[Fixture]":{"keys":{"window.activeBorder":{}}}}}`)
 	write(
@@ -50,13 +48,11 @@ func TestVSCodePendingRestoresWithoutStateOrInstallation(t *testing.T) {
 func TestVSCodePendingRestoresListsAnUnreadableTargetBesideTheRest(t *testing.T) {
 	dir := t.TempDir()
 	chrome := filepath.Join(dir, vscodeChromeRecordFile)
-	if err := os.WriteFile(
+	noErr(t, os.WriteFile(
 		chrome,
 		[]byte(`{"/a.code-workspace":{"keys":null},"/b.code-workspace":{"keys":{"statusBar.border":{}}}}`),
 		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	pending, err := VSCodePendingRestores(dir)
 	want := []VSCodeRestore{
 		{Record: chrome, Target: "/a.code-workspace", Keys: []string{
@@ -74,9 +70,7 @@ func TestVSCodePendingRestoresRejectsUnreadableRecords(t *testing.T) {
 		t.Run(content, func(t *testing.T) {
 			dir := t.TempDir()
 			file := filepath.Join(dir, "vscode-applied.json")
-			if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(file, []byte(content), 0o600))
 			_, err := VSCodePendingRestores(dir)
 			if got := strings.ReplaceAll(fmt.Sprint(err), dir, "{dir}"); got != want {
 				t.Fatalf("VSCodePendingRestores = %q, want %q", got, want)
@@ -87,9 +81,7 @@ func TestVSCodePendingRestoresRejectsUnreadableRecords(t *testing.T) {
 		})
 	}
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "vscode-applied.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Mkdir(filepath.Join(dir, "vscode-applied.json"), 0o700))
 	_, err := VSCodePendingRestores(dir)
 	if got, want := strings.ReplaceAll(
 		fmt.Sprint(err),
@@ -103,10 +95,7 @@ func TestVSCodePendingRestoresRejectsUnreadableRecords(t *testing.T) {
 func TestOffRetainsGlobalOwnershipWithoutStateOrVSCode(t *testing.T) {
 	h := newHarness(t)
 	h.write(".local/state/pfm/theme/vscode-applied.json", `{"keys":{"window.activeBorder":{}}}`)
-	report, err := Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	report := try(Off(context.Background(), h.env))(t)
 	wantVerdict(
 		t,
 		report,

@@ -107,6 +107,8 @@ if ! mkdir -p "$fresh_home/.local/share/engine-sync/bin" ||
   fail "engine-sync: cannot link the stable path in $fresh_home"
 fi
 
+fresh bash "$root/pfm/scripts/install-crosschat.sh" "$root/plugins/crosschat" || fail "crosschat: cannot install it in $fresh_home"
+
 (cd "$fresh_home" && fresh bash -euo pipefail "$scratch/install.sh") ||
   fail "install: INSTALL.md's marked blocks failed as written (above)"
 installed=$(fresh pfm --version 2>&1) || fail "install: the installed pfm does not run: $installed"

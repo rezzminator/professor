@@ -22,16 +22,11 @@ func treeOf(t *testing.T, root string) map[string]string {
 		tree[rel] = string(content)
 		return err
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return tree
 }
 
-// TestMergePluginDir: an absent target takes the old folder whole; a present
-// one gains each entry it lacks, keeps its own on a clash, holds a *.jsonl
-// both hold as old's lines then its own, merges a folder both hold the same
-// way; the old folder goes either way.
+// Clashes keep the target's entry, except *.jsonl, which holds old's lines then its own.
 func TestMergePluginDir(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -82,10 +77,7 @@ func TestMergePluginDir(t *testing.T) {
 	}
 }
 
-// TestMergePluginDirLeavesWhatALiveChatHolds: a state file whose keeper runs
-// and a log folder whose lock a running writer holds, in the old folder or the
-// new one, stay where they are and are named; the rest moves, and once the
-// holder is gone all of it does.
+// A live keeper's state and a locked log folder stay until the holder is gone.
 func TestMergePluginDirLeavesWhatALiveChatHolds(t *testing.T) {
 	for _, locked := range []string{"old", "new"} {
 		t.Run(locked, func(t *testing.T) {

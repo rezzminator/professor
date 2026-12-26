@@ -20,7 +20,7 @@
 
 **One directory per unit of change.** A unit is what co-changes: the architecture doc's commit census (cmd/pfm+installer 45, cmd/pfm+ui 44, cmd/pfm+mcpserv 38) says the units are chat verbs, the picker, doctor, hook entries, update, installer. Under `internal/` the boundaries already hold; the defects are four packages that exist only to hold one file another package should own (`shared`, `tmuxfmt`, `engine/matchutil`, `chatkeys`), and `cmd/pfm`, where 60 files carry no unit in their names, so `ls` cannot show a unit and a reader finds the doctor's eight files by grepping `Doctor` across 18K lines. After P2c every `cmd/pfm` file's first token is its unit, and the three fold targets are the packages their importers already import.
 
-**Tests, fixtures, prompts and docs beside the package.** Go already puts `x_test.go` beside `x.go` (C13 enforces the mirror); the exceptions are a root `shim/` holding tests for `internal/installer/assets/shim/pfm.zsh` two directories away, and the root operator doc `HEADLESS.md` whose subject is `internal/headless`; Harvester documentation now lives with the standalone plugin. Root `testdata/` stays: `golden/` has three consumers (`action`, `compose`, `ui`), `codex-state-schema.sql` two (`kill`, `store`), and the `claude-store codex-store crumbs proc` corpora feed the jail through `PFM_*` overrides and `testdata/e2e.sh` — a corpus with N consumers has no single package to sit beside. Single-consumer fixtures already sit beside their consumer (`statusline/testdata`, `usagehook/testdata`, `plugins/harvester/internal/harvestpy/testdata`). `e2e/` stays at the root: it builds the binary and drives the install → update flow of the whole product, and `dev.sh iso e2e` names `./e2e/...`.
+**Tests, fixtures, prompts and docs beside the package.** Go already puts `x_test.go` beside `x.go` (C13 enforces the mirror); the exceptions are a root `shim/` holding tests for `internal/installer/assets/shim/pfm.zsh` two directories away, and the root operator doc `HEADLESS.md` whose subject is `internal/headless`; Harvester documentation now lives with the standalone plugin. Root `testdata/` stays: `golden/` has three consumers (`action`, `compose`, `ui`), `codex-state-schema.sql` two (`kill`, `store`), and the `claude-store codex-store crumbs proc` corpora feed the jail through `PFM_*` overrides — a corpus with N consumers has no single package to sit beside. Single-consumer fixtures already sit beside their consumer (`statusline/testdata`, `usagehook/testdata`, `plugins/harvester/internal/harvestpy/testdata`). `e2e/` stays at the root: it builds the binary and drives the install → update flow of the whole product, and `dev.sh iso e2e` names `./e2e/...`.
 
 **One façade per mechanism — named.** `internal/tmux` (every tmux invocation: `Command`, `Invocation`, `CouldNotRun`, and after P2c the `-F` parsing `FormatSplit`), `internal/atomicfile.Write` (whole-file replace), `internal/sqlitedb` (every SQLite open), `internal/paths` (every filesystem location and `PFM_*` read), `internal/deps` (every external binary), `internal/engine` (which engines exist; after P2c also `MatchCommand`, the one executable matcher), `internal/config` (accounts, emoji, theme, posture), `internal/chat` (the chat verbs every surface calls typed; after P2c also the tmux key-name contract `KeyValid`/`KeyNames`), `internal/fleetdb` (the operator-decision store, renamed from `shared`). No façade is created empty: each of the four folds moves an existing implementation into the façade that already owns the concept.
 
@@ -34,7 +34,7 @@ pfm/
   Makefile go.mod .golangci.yml .testcoverage.yml
   .arch/                               # C1–C21 baselines, only shrink; re-keyed by hand when a file moves (§ e)
   scripts/arch-check.sh                # the ratchet
-  testdata/                            # multi-consumer fixtures: claude-store codex-store crumbs proc golden e2e.sh codex-state-schema.sql
+  testdata/                            # multi-consumer fixtures: claude-store codex-store crumbs proc golden codex-state-schema.sql
   e2e/                                 # opt-in installer end-to-end suite (build tag e2e); builds and drives the binary
   cmd/pfm/                             # CLI shell: one file prefix per unit
     main.go runtime_config.go engines.go   # run() dispatch, Runtime loading, engine composition root
@@ -132,7 +132,7 @@ Every row is exact. "Symbol" rows name the identifier rewrite the executor perfo
 | 49–60 | `cmd/pfm/{chat_server_command,claude_version_command,clear_kill_jail,codex_launch_compat,compact_nudge_command,epic_inject_command,exit_intercept_command,launch_command,reload_intercept_command}_test.go` | `cmd/pfm/internal_{chat_server,claude_version,clear_kill_jail,codex_launch,compact_nudge,epic_inject,exit_intercept,launch,reload_intercept}_test.go` | tests follow #32–#45 |
 | 61 | `cmd/pfm/update_notice_command_test.go` | `cmd/pfm/internal_update_check_test.go` | follows #47 |
 
-`kill-exit`, `primary-get`, `primary-set`, `stale` are dispatched inline in `main.go:runInternalEntry` and `reload-run` is the reload verb's worker in the reload file — they have no file of their own and get none (no stubs).
+`kill-exit`, `primary-get`, `primary-set`, `stale` are dispatched inline in `main.go:runInternalEntry` — they have no file of their own and get none (no stubs).
 
 **`cmd/pfm` unit prefixes — picker and chat**
 
@@ -146,7 +146,7 @@ Every row is exact. "Symbol" rows name the identifier rewrite the executor perfo
 | 68 | `cmd/pfm/headless_command.go` | `cmd/pfm/chat_dispatch.go` | it is the `pfm chat <verb>` dispatcher (`runChatWithRuntime`, `headlessTarget`, `reportTargetError`) plus the `pfm headless <verb>` alias rows; "headless" today means `headless exec` (`headless_exec_command.go` keeps its name) |
 | 69 | `cmd/pfm/run_command.go` | `cmd/pfm/chat_new_command.go` | `runRun` is `pfm chat new` / its `headless run` alias; `run_command.go` collides with the `run*` entry-point prefix |
 | 70 | `cmd/pfm/ask_command.go` | `cmd/pfm/chat_ask_command.go` | `pfm chat ask` |
-| 71 | `cmd/pfm/reload_command.go` | `cmd/pfm/chat_reload_command.go` | `pfm chat reload` and its `reload-run` worker |
+| 71 | `cmd/pfm/reload_command.go` | `cmd/pfm/chat_reload_command.go` | `pfm chat reload` |
 | 72 | `cmd/pfm/call_resume.go` | `cmd/pfm/chat_call_resume.go` | the dormant half of the chat call ladder |
 | 73 | `cmd/pfm/caller_engine.go` | `cmd/pfm/chat_caller_engine.go` | caller identity for chat verbs (canonical per dup audit A3) |
 | 74–78 | `cmd/pfm/reload_{args,command,engine_roster,hide,jail}_test.go` | `cmd/pfm/chat_reload_{args,command,engine_roster,hide,jail}_test.go` | follow #71 |

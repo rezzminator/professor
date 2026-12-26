@@ -54,9 +54,7 @@ func TestHeldStoreServesOneStoreUntilAFileIsReplaced(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			testjail.Fleet(t)
 			values, err := paths.Resolve()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			ctx, recorder := obs.Test(t)
 			held := NewHeld(WithWarningWriter(io.Discard))
 			t.Cleanup(func() {
@@ -65,9 +63,7 @@ func TestHeldStoreServesOneStoreUntilAFileIsReplaced(t *testing.T) {
 				}
 			})
 			first, err := held.Store(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			putSeat(ctx, t, first.Shared(), "seat-old")
 			if again, err := held.Store(ctx); err != nil || again != first {
 				t.Fatalf("second call = %p, %v; want the held store %p", again, err, first)
@@ -77,37 +73,25 @@ func TestHeldStoreServesOneStoreUntilAFileIsReplaced(t *testing.T) {
 				// the file the way a real connection's handle does; hold it here,
 				// or the replacement could be handed the freed inode.
 				holder, err := os.Open(tc.replace(values))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				t.Cleanup(func() {
 					if err := holder.Close(); err != nil {
 						t.Errorf("close the replaced file's holder: %v", err)
 					}
 				})
-				if err := os.Remove(tc.replace(values)); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(tc.replace(values)))
 				other, err := Open(WithWarningWriter(io.Discard))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				putSeat(ctx, t, other.Shared(), "seat-new")
-				if err := other.Close(); err != nil {
-					t.Fatal(err)
-				}
+				must(t, other.Close())
 			}
 			latest, err := held.Store(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if reopened := latest != first; reopened != tc.reopened {
 				t.Fatalf("reopened = %t, want %t", reopened, tc.reopened)
 			}
 			seats, err := latest.Shared().Seats(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var ids []string
 			for _, seat := range seats {
 				ids = append(ids, seat.SeatID)
@@ -172,9 +156,7 @@ func TestHeldStoreRefusesAFileMigratedPastThisBinary(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			testjail.Fleet(t)
 			values, err := paths.Resolve()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			ctx := context.Background()
 			held := NewHeld(WithWarningWriter(io.Discard))
 			t.Cleanup(func() {
@@ -183,22 +165,16 @@ func TestHeldStoreRefusesAFileMigratedPastThisBinary(t *testing.T) {
 				}
 			})
 			first, err := held.Store(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if again, err := held.Store(ctx); err != nil || again != first {
 				t.Fatalf("second call = %p, %v; want the held store %p", again, err, first)
 			}
 			newer, err := sqlitedb.OpenStore(ctx, tc.path(values))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if _, err := newer.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", tc.version)); err != nil {
 				t.Fatal(err)
 			}
-			if err := newer.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, newer.Close())
 			latest, err := held.Store(ctx)
 			if tc.degraded && err == nil && latest != first {
 				err = latest.SharedDegraded()
@@ -222,19 +198,13 @@ func TestHeldStoreRefusesAFileMigratedPastThisBinary(t *testing.T) {
 func TestHeldStoreRetriesADegradedSharedHalf(t *testing.T) {
 	root := testjail.Fleet(t)
 	migrated, err := Open(WithWarningWriter(io.Discard))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := migrated.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, migrated.Close())
 	blocker := filepath.Join(root, "blocker")
-	if err := os.WriteFile(blocker, []byte("a file, not a directory\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(blocker, []byte("a file, not a directory\n"), 0o600))
 	t.Setenv(paths.EnvStateDB, filepath.Join(blocker, "pfm.db"))
 	clk := clock.NewFake(time.Unix(1_800_000_000, 0))
-	held := NewHeld(WithClock(clk), WithWarningWriter(io.Discard))
+	held := NewHeld(withClock(clk), WithWarningWriter(io.Discard))
 	t.Cleanup(func() {
 		if err := held.Close(); err != nil {
 			t.Errorf("close held store: %v", err)
@@ -242,9 +212,7 @@ func TestHeldStoreRetriesADegradedSharedHalf(t *testing.T) {
 	})
 	ctx := context.Background()
 	first, err := held.Store(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if first.SharedDegraded() == nil {
 		t.Fatal("the shared state under a regular file opened; the fixture does not degrade it")
 	}
@@ -252,14 +220,10 @@ func TestHeldStoreRetriesADegradedSharedHalf(t *testing.T) {
 	if again, err := held.Store(ctx); err != nil || again != first {
 		t.Fatalf("call before the retry = %p, %v; want the held store %p", again, err, first)
 	}
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(blocker))
 	clk.Advance(time.Nanosecond)
 	retried, err := held.Store(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if retried == first || retried.SharedDegraded() != nil {
 		t.Fatalf("call at the retry = %p (held %p), shared degraded %v; want a new store with its shared half open",
 			retried, first, retried.SharedDegraded())
@@ -272,7 +236,5 @@ func putSeat(ctx context.Context, t *testing.T, state *fleetdb.Store, id string)
 		SeatID: id, SessionID: id, Engine: "cc", Backend: "herdr",
 		HerdrSocket: "endpoint", HerdrPane: "w1:" + id, HerdrWorkspace: "w1", State: "live",
 	}
-	if err := state.PutSeat(ctx, seat); err != nil {
-		t.Fatal(err)
-	}
+	must(t, state.PutSeat(ctx, seat))
 }

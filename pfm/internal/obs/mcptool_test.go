@@ -31,9 +31,7 @@ func connectInProcess(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 	t.Helper()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	serverSession, err := server.Connect(context.Background(), serverTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() {
 		if err := serverSession.Close(); err != nil {
 			t.Errorf("close server session: %v", err)
@@ -41,9 +39,7 @@ func connectInProcess(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 	})
 	client := mcp.NewClient(&mcp.Implementation{Name: "fixture", Version: "test"}, nil)
 	session, err := client.Connect(context.Background(), clientTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() {
 		if err := session.Close(); err != nil {
 			t.Errorf("close client session: %v", err)
@@ -52,202 +48,121 @@ func connectInProcess(t *testing.T, server *mcp.Server) *mcp.ClientSession {
 	return session
 }
 
-func TestToolRecordsNameTargetArgumentShapeResultShapeAndDurationNeverAValue(t *testing.T) {
-	ctx, recorder := Test(t)
+// callTool serves one tool wrapped by Tool and calls it once; calls share the
+// returned session, and ctx's recorder holds what they logged.
+func callTool[In, Out any](
+	t *testing.T, ctx context.Context, name string, args map[string]any,
+	handler func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, Out, error),
+) (*mcp.ClientSession, *mcp.CallToolResult, error) {
+	t.Helper()
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "test"}, nil)
-	var seen toolInput
-	mcp.AddTool(server, &mcp.Tool{Name: "call"}, Tool("call",
-		func(_ context.Context, _ *mcp.CallToolRequest, input toolInput) (*mcp.CallToolResult, toolOutput, error) {
-			seen = input
-			return nil, toolOutput{Status: "delivered"}, nil
-		},
-	))
+	mcp.AddTool(server, &mcp.Tool{Name: name}, Tool(name, handler))
 	session := connectInProcess(t, server)
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "call",
-		Arguments: map[string]any{
-			"target": "cc-3", "message": "Bearer sk-PROMPTSECRET body", "then": []string{"/next"},
-		},
-	})
-	if err != nil || result.IsError {
-		t.Fatalf("call = %v, %v", result, err)
-	}
-	if seen.Message != "Bearer sk-PROMPTSECRET body" {
-		t.Fatalf("the wrapper changed the input: %+v", seen)
-	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	return session, result, err
+}
 
-	record := onlyRecord(t, recorder)
-	if record.Message != "mcp.call" || record.Level != slog.LevelInfo.String() {
-		t.Fatalf("record = %s %s, want INFO mcp.call", record.Level, record.Message)
-	}
-	wantField(t, record, FieldComp, "mcp")
-	wantField(t, record, "op", "call")
-	wantField(t, record, "kind", "tool")
-	wantField(t, record, "tool", "call")
-	wantField(t, record, "target", "cc-3")
-	wantField(t, record, "args", "target:4,message:27,then:9")
-	wantField(t, record, "bytes", float64(len(`{"status":"delivered"}`)))
-	if _, found := record.Field(FieldDur); !found {
-		t.Fatalf("record carries no %s: %v", FieldDur, record.Fields)
-	}
-	for _, secret := range []string{"PROMPTSECRET", "delivered", "/next"} {
-		if strings.Contains(recorder.Raw(), secret) {
-			t.Fatalf("a value (%q) reached the activity log: %s", secret, recorder.Raw())
+// answer is a handler returning these, recording the input in seen when set.
+func answer[Out any](seen *toolInput, out Out, err error) func(
+	context.Context, *mcp.CallToolRequest, toolInput,
+) (*mcp.CallToolResult, Out, error) {
+	return func(_ context.Context, _ *mcp.CallToolRequest, input toolInput) (*mcp.CallToolResult, Out, error) {
+		if seen != nil {
+			*seen = input
 		}
+		return nil, out, err
 	}
 }
 
-func TestToolRecordsAHandlerErrorAtErrorLevelCappedAtTheFieldLimit(t *testing.T) {
+// One mcp.call record: name, target, argument shape, result size, never a value.
+func TestToolRecordsNameTargetArgumentShapeResultShapeAndDurationNeverAValue(t *testing.T) {
 	ctx, recorder := Test(t)
-	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "test"}, nil)
-	long := strings.Repeat("e", MaxValueBytes+100)
-	mcp.AddTool(server, &mcp.Tool{Name: "last"}, Tool("last",
-		func(context.Context, *mcp.CallToolRequest, toolInput) (*mcp.CallToolResult, any, error) {
-			return nil, nil, errors.New(long)
-		},
-	))
-	session := connectInProcess(t, server)
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "last", Arguments: map[string]any{"target": "x", "message": ""},
-	})
-	if err != nil || !result.IsError {
-		t.Fatalf("a handler error did not become a tool error: %v, %v", result, err)
+	var seen toolInput
+	const body = "Bearer sk-PROMPTSECRET body"
+	_, result, err := callTool(t, ctx, "call",
+		map[string]any{"target": "cc-3", "message": body, "then": []string{"/next"}},
+		answer(&seen, toolOutput{Status: "delivered"}, nil))
+	if err != nil || result.IsError || seen.Message != body {
+		t.Fatalf("call = %v, %v; handler saw %+v, want the input unchanged", result, err, seen)
 	}
-	if result.StructuredContent != nil {
-		t.Fatalf("zero output gained structured content: %+v", result.StructuredContent)
+	wantRecord(t, onlyRecord(t, recorder), "mcp.call", slog.LevelInfo, fields{
+		FieldComp: "mcp", "op": "call", "kind": "tool", "tool": "call", "target": "cc-3",
+		"args": "target:4,message:27,then:9", "bytes": float64(len(`{"status":"delivered"}`)), FieldDur: logged,
+	})
+	noSecrets(t, recorder.Raw(), "PROMPTSECRET", "delivered", "/next")
+}
+
+// A failed handler is ERROR with its text capped and no result size; its typed
+// output survives beside the error; a JSON-RPC error stays a protocol error.
+func TestToolRecordsAHandlerErrorAtErrorLevelCappedAtTheFieldLimit(t *testing.T) {
+	args := map[string]any{"target": "gone", "message": ""}
+	ctx, recorder := Test(t)
+	long := strings.Repeat("e", MaxValueBytes+100)
+	_, result, err := callTool(t, ctx, "last", args, answer[any](nil, nil, errors.New(long)))
+	if err != nil || !result.IsError || result.StructuredContent != nil {
+		t.Fatalf("handler error = %+v, %v; want a tool error without structured content", result, err)
 	}
 	record := onlyRecord(t, recorder)
-	if record.Level != slog.LevelError.String() {
-		t.Fatalf("a failed tool logged at %s, want ERROR", record.Level)
+	wantRecord(t, record, "mcp.call", slog.LevelError, fields{"args": "target:4,message:0,then:4", "bytes": nil})
+	if got, _ := record.Field(FieldErr); got != long[:MaxValueBytes]+"…(truncated 100 bytes)" {
+		t.Fatalf("err was not cut at the cap: %v", got)
 	}
-	wantField(t, record, "args", "target:1,message:0,then:4")
-	got, _ := record.Field(FieldErr)
-	text, _ := got.(string)
-	if !strings.HasSuffix(text, "…(truncated 100 bytes)") {
-		t.Fatalf("err was not cut at the cap: len=%d", len(text))
+
+	ctx, recorder = Test(t)
+	_, result, err = callTool(t, ctx, "keys", args,
+		answer(nil, toolOutput{Status: "dead"}, errors.New("send failed")))
+	if err != nil || !result.IsError || len(result.Content) != 1 {
+		t.Fatalf("call = %+v, %v", result, err)
 	}
-	if _, found := record.Field("bytes"); found {
-		t.Fatalf("a failed call carries a result size: %v", record.Fields)
+	if content, ok := result.Content[0].(*mcp.TextContent); !ok || content.Text != "send failed" {
+		t.Fatalf("content = %+v", result.Content)
 	}
+	if encoded, err := json.Marshal(result.StructuredContent); err != nil || string(encoded) != `{"status":"dead"}` {
+		t.Fatalf("structuredContent = %s, %v", encoded, err)
+	}
+	wantRecord(t, onlyRecord(t, recorder), "mcp.call", slog.LevelError,
+		fields{FieldErr: "send failed", "bytes": nil})
+
+	ctx, recorder = Test(t)
+	protocol := &jsonrpc.Error{Code: -32000, Message: "protocol failed"}
+	_, result, err = callTool(t, ctx, "keys", args, answer(nil, toolOutput{Status: "dead"}, error(protocol)))
+	if err == nil || result != nil {
+		t.Fatalf("call = %+v, %v; want protocol error without result", result, err)
+	}
+	wantRecord(t, onlyRecord(t, recorder), "mcp.call", slog.LevelError,
+		fields{FieldErr: protocol.Error(), "bytes": nil})
 }
 
 func TestToolWarnsWhenTheResultItselfIsAnError(t *testing.T) {
 	ctx, recorder := Test(t)
-	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "test"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "status"}, Tool("status",
+	if _, _, err := callTool(t, ctx, "status", map[string]any{"target": "cc-9", "ask": true},
 		func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, any, error) {
 			return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: "dead"}}}, nil, nil
-		},
-	))
-	session := connectInProcess(t, server)
-	if _, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "status", Arguments: map[string]any{"target": "cc-9", "ask": true},
-	}); err != nil {
+		}); err != nil {
 		t.Fatal(err)
 	}
-	record := onlyRecord(t, recorder)
-	if record.Level != slog.LevelWarn.String() {
-		t.Fatalf("an IsError result logged at %s, want WARN", record.Level)
-	}
-	wantField(t, record, "args", "ask:4,target:4")
-	wantField(t, record, "target", "cc-9")
-	wantField(t, record, FieldErr, "tool result IsError")
+	wantRecord(t, onlyRecord(t, recorder), "mcp.call", slog.LevelWarn,
+		fields{"args": "ask:4,target:4", "target": "cc-9", FieldErr: "tool result IsError"})
 }
 
-func TestToolKeepsTypedOutputBesideAHandlerError(t *testing.T) {
-	ctx, recorder := Test(t)
-	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "test"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "keys"}, Tool("keys",
-		func(context.Context, *mcp.CallToolRequest, toolInput) (*mcp.CallToolResult, toolOutput, error) {
-			return nil, toolOutput{Status: "dead"}, errors.New("send failed")
-		},
-	))
-	result, err := connectInProcess(t, server).CallTool(ctx, &mcp.CallToolParams{
-		Name: "keys", Arguments: map[string]any{"target": "gone", "message": ""},
-	})
-	if err != nil || !result.IsError || len(result.Content) != 1 {
-		t.Fatalf("call = %+v, %v", result, err)
-	}
-	content, ok := result.Content[0].(*mcp.TextContent)
-	if !ok || content.Text != "send failed" {
-		t.Fatalf("content = %+v", result.Content)
-	}
-	encoded, err := json.Marshal(result.StructuredContent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(encoded) != `{"status":"dead"}` {
-		t.Fatalf("structuredContent = %s", encoded)
-	}
-	record := onlyRecord(t, recorder)
-	if record.Level != slog.LevelError.String() {
-		t.Fatalf("level = %s", record.Level)
-	}
-	wantField(t, record, FieldErr, "send failed")
-	if _, found := record.Field("bytes"); found {
-		t.Fatalf("failed call carries bytes: %+v", record.Fields)
-	}
-}
-
-func TestToolKeepsJSONRPCErrorAsProtocolError(t *testing.T) {
-	ctx, recorder := Test(t)
-	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "test"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "keys"}, Tool("keys",
-		func(context.Context, *mcp.CallToolRequest, toolInput) (*mcp.CallToolResult, toolOutput, error) {
-			return nil, toolOutput{Status: "dead"}, &jsonrpc.Error{Code: -32000, Message: "protocol failed"}
-		},
-	))
-	result, err := connectInProcess(t, server).CallTool(ctx, &mcp.CallToolParams{
-		Name: "keys", Arguments: map[string]any{"target": "gone", "message": ""},
-	})
-	if err == nil || result != nil {
-		t.Fatalf("call = %+v, %v; want protocol error without result", result, err)
-	}
-	record := onlyRecord(t, recorder)
-	if record.Level != slog.LevelError.String() {
-		t.Fatalf("level = %s", record.Level)
-	}
-	wantField(t, record, FieldErr, (&jsonrpc.Error{Code: -32000, Message: "protocol failed"}).Error())
-	if _, found := record.Field("bytes"); found {
-		t.Fatalf("failed call carries bytes: %+v", record.Fields)
-	}
-}
-
-// TestToolRecoversAPanicIntoAnErrorRecordAndSurvives is L2-F1: a panicking
-// handler must not kill the process that serves every chat, the mcp.call
-// record must still be written (naming the tool), and the SDK must see an
-// error rather than a dropped connection.
+// A panicking handler must not kill the process serving every chat: it is a
+// tool error and an ERROR record, and the server takes the next call.
 func TestToolRecoversAPanicIntoAnErrorRecordAndSurvives(t *testing.T) {
 	ctx, recorder := Test(t)
-	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "test"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "chat_boom"}, Tool("chat_boom",
+	session, result, err := callTool(t, ctx, "chat_boom", map[string]any{"target": "cc-3", "message": "hi"},
 		func(context.Context, *mcp.CallToolRequest, toolInput) (*mcp.CallToolResult, toolOutput, error) {
 			var nilInput *toolInput
 			return nil, toolOutput{}, errors.New(nilInput.Target) // nil pointer deref panic
-		},
-	))
-	session := connectInProcess(t, server)
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "chat_boom", Arguments: map[string]any{"target": "cc-3", "message": "hi"},
-	})
-	if err != nil {
-		t.Fatalf("the panic reached the client as a transport error instead of a tool error: %v", err)
-	}
-	if result == nil || !result.IsError {
-		t.Fatalf("a panicking handler did not become a tool error: %+v", result)
+		})
+	if err != nil || result == nil || !result.IsError {
+		t.Fatalf("a panicking handler = %+v, %v; want a tool error", result, err)
 	}
 	record := onlyRecord(t, recorder)
-	if record.Level != slog.LevelError.String() || record.Message != "mcp.call" {
-		t.Fatalf("record = %s %s, want ERROR mcp.call", record.Level, record.Message)
-	}
-	wantField(t, record, "tool", "chat_boom")
+	wantRecord(t, record, "mcp.call", slog.LevelError, fields{"tool": "chat_boom"})
 	got, _ := record.Field(FieldErr)
-	text, _ := got.(string)
-	if !strings.Contains(text, "chat_boom") || !strings.Contains(text, "nil pointer") {
+	if text, _ := got.(string); !strings.Contains(text, "chat_boom") || !strings.Contains(text, "nil pointer") {
 		t.Fatalf("panic record err = %q, want it to name the tool and the panic", text)
 	}
-	// A second, ordinary call on the SAME server proves the process — and the
-	// server — survived the panic rather than being torn down with it.
 	if _, err := session.CallTool(ctx, &mcp.CallToolParams{
 		Name: "chat_boom", Arguments: map[string]any{"target": "cc-4", "message": "still alive"},
 	}); err != nil {
@@ -255,32 +170,18 @@ func TestToolRecoversAPanicIntoAnErrorRecordAndSurvives(t *testing.T) {
 	}
 }
 
-// TestToolNeverRecordsChatSaveTargetAsAChat is L2-F26: save's Target is
-// a FILE PATH, not a chat — it must never land in the record's target field
-// (the field `pfm log --chat` filters on), only its SIZE through args' shape.
+// save's target is a FILE PATH: it never lands in the target field `pfm log
+// --chat` filters on, only its size in args.
 func TestToolNeverRecordsChatSaveTargetAsAChat(t *testing.T) {
 	ctx, recorder := Test(t)
-	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "test"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "save"}, Tool("save",
-		func(_ context.Context, _ *mcp.CallToolRequest, _ toolInput) (*mcp.CallToolResult, toolOutput, error) {
-			return nil, toolOutput{Status: "saved"}, nil
-		},
-	))
-	session := connectInProcess(t, server)
 	const path = "./notes/private-session-2026.md"
-	if _, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "save", Arguments: map[string]any{"target": path, "message": ""},
-	}); err != nil {
+	if _, _, err := callTool(t, ctx, "save", map[string]any{"target": path, "message": ""},
+		answer(nil, toolOutput{Status: "saved"}, nil)); err != nil {
 		t.Fatal(err)
 	}
-	record := onlyRecord(t, recorder)
-	if _, found := record.Field("target"); found {
-		t.Fatalf("save's file path was recorded as a target: %v", record.Fields)
-	}
-	wantField(t, record, "args", "target:"+strconv.Itoa(len(path))+",message:0,then:4")
-	if strings.Contains(recorder.Raw(), "private-session") {
-		t.Fatalf("save's file path leaked into the activity log: %s", recorder.Raw())
-	}
+	wantRecord(t, onlyRecord(t, recorder), "mcp.call", slog.LevelInfo,
+		fields{"target": nil, "args": "target:" + strconv.Itoa(len(path)) + ",message:0,then:4"})
+	noSecrets(t, recorder.Raw(), "private-session")
 }
 
 func TestArgumentShapeCoversStructsPointersMapsAndScalars(t *testing.T) {

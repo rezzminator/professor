@@ -22,13 +22,9 @@ func TestClaudeEnvReportsPreservedPluginLogConflict(t *testing.T) {
 				want["OTHER"] = "new"
 			}
 			owned, err := installer.ensureClaudeEnvFile(path, path, nil, want)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			raw, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if !bytes.Contains(raw, []byte(`"operator"`)) || owned[claudelaunch.PluginLogDirEnv] != "" {
 				t.Fatalf("operator value lost or adopted: %s, %v", raw, owned)
 			}

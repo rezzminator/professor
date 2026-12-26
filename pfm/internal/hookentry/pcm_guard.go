@@ -2,7 +2,6 @@ package hookentry
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -134,17 +133,8 @@ type pcmGuardJudge struct {
 // failure and a parser error are fail-open to stderr; a write target or a
 // part it cannot read is denied when the command names a prompt file.
 func PcmGuard(input io.Reader, stdout, stderr io.Writer) int {
-	raw, err := io.ReadAll(input)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal pcm-guard: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	if len(raw) == 0 {
-		return 0
-	}
-	var hook pcmGuardHookInput
-	if err := json.Unmarshal(raw, &hook); err != nil {
-		fmt.Fprintf(stderr, "pfm internal pcm-guard: decode hook payload (fail-open): %v\n", err)
+	hook, _, ok := readHookPayload[pcmGuardHookInput]("pfm internal pcm-guard", input, stderr, true)
+	if !ok {
 		return 0
 	}
 	editing := slices.Contains(pcmGuardEditTools, hook.ToolName)
@@ -175,11 +165,7 @@ func PcmGuard(input io.Reader, stdout, stderr io.Writer) int {
 	if len(judge.pcmOnly) == 0 && len(judge.themeOnly) == 0 && !judge.unreadable {
 		return 0
 	}
-	if err := json.NewEncoder(stdout).Encode(preToolUseDenyResponse(judge.reason())); err != nil {
-		fmt.Fprintf(stderr, "pfm internal pcm-guard: write deny: %v\n", err)
-		return 1
-	}
-	return 0
+	return writeDeny("pfm internal pcm-guard", stdout, stderr, judge.reason())
 }
 
 // pcmGuardNewScope reads home, the clone the way pfm install finds it

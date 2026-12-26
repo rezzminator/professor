@@ -37,7 +37,7 @@ var (
 
 // TranscriptMatch is one Claude transcript an excerpt was found in: how many
 // of the excerpt's needles it holds, and the first and last timestamps it
-// records.
+// records where the search read them.
 type TranscriptMatch struct {
 	ID, Path, First, Last string
 	Hits, Needles         int
@@ -104,10 +104,7 @@ func Find(ctx context.Context, runtime *pfmconfig.Runtime, request FindRequest) 
 		if hits == 0 {
 			continue
 		}
-		first, last := transcriptRange(raw)
-		matches = append(matches, TranscriptMatch{
-			ID: id, Path: path, First: first, Last: last, Hits: hits, Needles: len(needles),
-		})
+		matches = append(matches, TranscriptMatch{ID: id, Path: path, Hits: hits, Needles: len(needles)})
 	}
 	if request.Complete && skipped > 0 {
 		return nil, fmt.Errorf("%d transcript(s) or project director(ies) could not be read: "+
@@ -233,21 +230,4 @@ func listClaudeTranscripts(ctx context.Context, runtime *pfmconfig.Runtime) ([]s
 	}
 	sort.Strings(files)
 	return files, skipped, nil
-}
-
-// transcriptRange is the first and last record timestamps in a transcript.
-func transcriptRange(raw []byte) (string, string) {
-	var first, last string
-	for _, line := range bytes.Split(raw, []byte{'\n'}) {
-		var record struct {
-			Timestamp string `json:"timestamp"`
-		}
-		if json.Unmarshal(line, &record) == nil && record.Timestamp != "" {
-			if first == "" {
-				first = record.Timestamp
-			}
-			last = record.Timestamp
-		}
-	}
-	return first, last
 }

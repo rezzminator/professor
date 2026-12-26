@@ -10,12 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -669,9 +669,9 @@ func acquireUpdateOwnership(path string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open update ownership %s: %w", path, err)
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := filelock.Try(lock); err != nil {
 		closeErr := lock.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		if errors.Is(err, filelock.ErrHeld) {
 			return nil, errors.Join(fmt.Errorf("update already in progress at %s", path), closeErr)
 		}
 		return nil, errors.Join(fmt.Errorf("claim update ownership %s: %w", path, err), closeErr)
@@ -680,7 +680,7 @@ func acquireUpdateOwnership(path string) (*os.File, error) {
 }
 
 func releaseUpdateOwnership(lock *os.File) error {
-	unlockErr := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	unlockErr := filelock.Unlock(lock)
 	if err := errors.Join(unlockErr, lock.Close()); err != nil {
 		return fmt.Errorf("release update ownership %s: %w", lock.Name(), err)
 	}

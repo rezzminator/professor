@@ -16,9 +16,7 @@ func TestReadOpenCodeTextsKeepsWhoSaidWhat(t *testing.T) {
 			fixture.seed(t, root)
 			mutateOpenCodeStore(t, root, "INSERT INTO "+fixture.answer)
 			got, err := ReadOpenCodeTexts(context.Background(), root, []string{"ses_root", "ses_gone"})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			slices.SortFunc(got["ses_root"], func(a, b OpenCodeText) int { return strings.Compare(a.Text, b.Text) })
 			want := map[string][]OpenCodeText{"ses_root": {
 				{Text: "it holds"}, {User: true, Text: "now generalize"}, {User: true, Text: "prove the bound"},

@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,19 +14,12 @@ func TestDoctorMCPClientReportsOpenCodeStates(t *testing.T) {
 	root := jailTest(t)
 	home := filepath.Join(root, "home")
 	path := filepath.Join(home, ".config", "opencode", "opencode.jsonc")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Dir(path))
 	write := func(content string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(path, []byte(content), 0o600))
 	}
-	runtime, err := pfmconfig.LoadRuntime("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	runtime := mustValue(pfmconfig.LoadRuntime(""))(t)
 	runtime.Paths.Home = home
 	runtime.Config.MCP.HTTP.Port = 18377
 	bin := filepath.Join(home, ".local", "bin", "pfm")
@@ -97,27 +89,12 @@ func TestDoctorMCPClientReportsFamilyOwnership(t *testing.T) {
 				entry := map[string]any{"type": "local", "command": append([]string{bin}, args...), "enabled": true}
 				path := filepath.Join(home, ".config", "opencode", "opencode.jsonc")
 				document := map[string]any{"mcp": map[string]any{name: entry}}
-				writeJSON := func(path string, value any) {
-					t.Helper()
-					raw, err := json.Marshal(value)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(path, raw, 0o600); err != nil {
-						t.Fatal(err)
-					}
-				}
-				writeJSON(path, document)
+				writeJSON(t, path, document)
 				if tc.ledger != "" {
 					ledger := filepath.Join(home, ".local", "share", "pfm", "install", "mcp-ownership.json")
-					writeJSON(ledger, map[string]any{tc.ledger: map[string]any{path: map[string]any{name: entry}}})
+					writeJSON(t, ledger, map[string]any{tc.ledger: map[string]any{path: map[string]any{name: entry}}})
 					if tc.ledger == "unreadable" {
-						if err := os.WriteFile(ledger, []byte("{"), 0o600); err != nil {
-							t.Fatal(err)
-						}
+						must(t, os.WriteFile(ledger, []byte("{"), 0o600))
 					}
 				}
 				runtime := pfmconfig.Runtime{}
@@ -145,19 +122,12 @@ func TestDoctorOpenCodeNamesAUserOwnedEntry(t *testing.T) {
 	root := jailTest(t)
 	home := filepath.Join(root, "home")
 	path := filepath.Join(home, ".config", "opencode", "opencode.jsonc")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	runtime, err := pfmconfig.LoadRuntime("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Dir(path))
+	runtime := mustValue(pfmconfig.LoadRuntime(""))(t)
 	runtime.Paths.Home = home
 	runtime.Config.MCP.HTTP.Port = 18377
 	foreign := `{"mcp":{"chat-professor":{"type":"local","command":["uv","--directory","/srv/professor","run","chat-professor"]}}}`
-	if err := os.WriteFile(path, []byte(foreign), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(foreign), 0o600))
 	var stdout, stderr bytes.Buffer
 	code := runDoctor(nil, &stdout, &stderr, runtime)
 	out := stdout.String()
@@ -178,18 +148,12 @@ func TestDoctorOpenCodeNamesAUserOwnedEntry(t *testing.T) {
 	// rewrite: the ledger claims it, so the remediation stays the plain
 	// reinstall.
 	stale := `{"mcp":{"chat-professor":{"type":"local","command":["/old/pfm","mcp","serve","--stdio","--family","chat"],"enabled":true}}}`
-	if err := os.WriteFile(path, []byte(stale), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(stale), 0o600))
 	ledger := filepath.Join(home, ".local", "share", "pfm", "install", "mcp-ownership.json")
-	if err := os.MkdirAll(filepath.Dir(ledger), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Dir(ledger))
 	owned := `{"opencodeRegistrations":{"` + path + `":{"chat-professor":` +
 		`{"type":"local","command":["/old/pfm","mcp","serve","--stdio","--family","chat"],"enabled":true}}}}`
-	if err := os.WriteFile(ledger, []byte(owned), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(ledger, []byte(owned), 0o600))
 	stdout.Reset()
 	if code := runDoctor(nil, &stdout, &stderr, runtime); code != 1 ||
 		!strings.Contains(stdout.String(), "remediation=run pfm install --yes") ||
@@ -200,9 +164,7 @@ func TestDoctorOpenCodeNamesAUserOwnedEntry(t *testing.T) {
 
 	// An unreadable ledger reports the failure to look, a warning; it never
 	// renders as "no user-owned entry here".
-	if err := os.WriteFile(ledger, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(ledger, []byte("{"), 0o600))
 	stdout.Reset()
 	row := "doctor: mcp client=opencode config=" + path + " chat-professor=foreign-registration ownership=unreadable " +
 		"error=decode MCP ownership " + ledger + ": unexpected end of JSON input remediation=run pfm install --yes\n"
@@ -221,9 +183,7 @@ func TestDoctorMCPClientReportsCodexProfessorStates(t *testing.T) {
 	root := jailTest(t)
 	home := filepath.Join(root, "home")
 	path := filepath.Join(home, ".codex", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Dir(path))
 	bin := filepath.Join(home, ".local", "bin", "pfm")
 	professor := "[mcp_servers.chat-professor]\ncommand = \"" + bin + "\"\nargs = [\"mcp\", \"serve\", \"--stdio\", \"--family\", \"chat\"]\n"
 	fenced := "# BEGIN pfm mcp_servers — installer-owned\n" + professor +
@@ -243,13 +203,8 @@ func TestDoctorMCPClientReportsCodexProfessorStates(t *testing.T) {
 		{"unreadable", "[mcp_servers.chat-professor\n", true, "doctor: mcp client=codex config={root}/.codex/config.toml chat-professor=unreadable error=parse {root}/.codex/config.toml: toml: line 2: expected '.' or ']' to end table name, but got '\\n' instead\ndoctor: mcp client=opencode config={root}/.config/opencode/opencode.jsonc chat-professor=pfm\n", 1},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
-			if err := os.WriteFile(path, []byte(fixture.config), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			runtime, err := pfmconfig.LoadRuntime("")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, []byte(fixture.config), 0o600))
+			runtime := mustValue(pfmconfig.LoadRuntime(""))(t)
 			runtime.Paths.Home = home
 			runtime.Config.MCP.HTTP.Port = 18377
 			runtime.Config.CodexAccounts = []pfmconfig.CodexAccount{{ID: 1, Home: filepath.Dir(path)}}
@@ -258,18 +213,14 @@ func TestDoctorMCPClientReportsCodexProfessorStates(t *testing.T) {
 			}
 			if fixture.enabled {
 				opencode := filepath.Join(home, ".config", "opencode", "opencode.jsonc")
-				if err := os.MkdirAll(filepath.Dir(opencode), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(
+				mkdir(t, filepath.Dir(opencode))
+				must(t, os.WriteFile(
 					opencode,
 					[]byte(
 						`{"mcp":{"chat-professor":{"type":"local","command":["`+bin+`","mcp","serve","--stdio","--family","chat"],"enabled":true}}}`,
 					),
 					0o600,
-				); err != nil {
-					t.Fatal(err)
-				}
+				))
 			} else {
 				if err := os.Remove(
 					filepath.Join(home, ".config", "opencode", "opencode.jsonc"),

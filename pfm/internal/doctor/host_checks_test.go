@@ -70,21 +70,14 @@ func TestPrintHostChecks(t *testing.T) {
 
 			}
 			if path != "" {
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, body)
 			}
 			if scenario == "WARN" {
 				old := now.Add(-25 * time.Hour)
-				if err := os.Chtimes(path, old, old); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chtimes(path, old, old))
 			}
 			var stdout bytes.Buffer
-			warnings, failures := printHostChecks(&stdout, runtime, now)
+			warnings, failures := printHostRows(&stdout, hostcheck.EnvFor(runtime, now))
 			if stdout.String() != want || warnings != wantWarnings || failures != wantFailures {
 				t.Fatalf(
 					"output=%q warnings=%d failures=%d; want %q warnings=%d failures=%d",
@@ -125,16 +118,9 @@ func TestHostChecksDoctorTallies(t *testing.T) {
 
 			}
 			if path != "" {
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, body)
 				old := now.Add(-25 * time.Hour)
-				if err := os.Chtimes(path, old, old); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chtimes(path, old, old))
 			}
 			dependencies := testDependencies()
 			dependencies.Runner = healthyDoctorRunner(runtime.Paths.Home)

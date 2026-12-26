@@ -3,5 +3,8 @@
   "locate",
   "/root/extra_1"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "extra"
+ ]
 }

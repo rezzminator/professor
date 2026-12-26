@@ -26,9 +26,7 @@ func opencodeMachine(binary, home string) pfmconfig.Config {
 func opencodeHome(t *testing.T) string {
 	t.Helper()
 	home := filepath.Join(t.TempDir(), "opencode")
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(home, 0o700))
 	return home
 }
 
@@ -51,12 +49,8 @@ func TestArgumentsOpenCodeMapsModelEffortFormatAndNativeArgs(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			got, err := arguments(testCase.request)
-			if err != nil {
-				t.Fatalf("arguments() error = %v", err)
-			}
-			if !equalStrings(got, testCase.want) {
-				t.Fatalf("arguments() = %#v, want %#v", got, testCase.want)
-			}
+			must(t, err)
+			equal(t, "arguments()", got, testCase.want)
 		})
 	}
 }
@@ -152,27 +146,10 @@ func TestResolveOpenCodeUsesConfiguredBinaryAccountAndPrefs(t *testing.T) {
 		Config: config, Engine: pfmengine.OpenCode, ConfigDir: accountHome,
 		Native: true,
 	})
-	if err != nil {
-		t.Fatalf("Resolve() error = %v", err)
-	}
-	if resolved.Account != 7 || resolved.ConfigDir != accountHome {
-		t.Fatalf("resolved account/config dir = %d/%q, want 7/%q", resolved.Account, resolved.ConfigDir, accountHome)
-	}
-	if resolved.Model != "gpt-5.6-luna" || resolved.Effort != "high" {
-		t.Fatalf("native OpenCode prefs = %q/%q, want gpt-5.6-luna/high", resolved.Model, resolved.Effort)
-	}
-}
-
-func equalStrings(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index] != right[index] {
-			return false
-		}
-	}
-	return true
+	must(t, err)
+	equal(t, "account", resolved.Account, 7)
+	equal(t, "config dir", resolved.ConfigDir, accountHome)
+	equal(t, "native model/effort", resolved.Model+"/"+resolved.Effort, "gpt-5.6-luna/high")
 }
 
 func TestOpenCodeReadinessOfflineRecordsWarn(t *testing.T) {

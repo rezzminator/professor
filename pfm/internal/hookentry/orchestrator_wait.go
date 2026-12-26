@@ -1,8 +1,6 @@
 package hookentry
 
 import (
-	"encoding/json"
-	"fmt"
 	"io"
 	"strings"
 
@@ -49,17 +47,8 @@ var (
 // sub-agent's completion notice wakes its parent, so that loop watches for
 // nothing.
 func OrchestratorWait(input io.Reader, stdout, stderr io.Writer) int {
-	raw, err := io.ReadAll(input)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal orchestrator-wait: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	if len(raw) == 0 {
-		return 0
-	}
-	var hook orchestratorWaitHookInput
-	if err := json.Unmarshal(raw, &hook); err != nil {
-		fmt.Fprintf(stderr, "pfm internal orchestrator-wait: decode hook payload (fail-open): %v\n", err)
+	hook, _, ok := readHookPayload[orchestratorWaitHookInput]("pfm internal orchestrator-wait", input, stderr, true)
+	if !ok {
 		return 0
 	}
 	if hook.ToolName != bashTool || !orchestratorWaitAgents[hook.AgentType] {
@@ -72,10 +61,7 @@ func OrchestratorWait(input io.Reader, stdout, stderr io.Writer) int {
 	case !isNoOpWaitCommand(hook.ToolInput.Command):
 		return 0
 	}
-	if err := json.NewEncoder(stdout).Encode(preToolUseDenyResponse(reason)); err != nil {
-		return 1
-	}
-	return 0
+	return writeDeny("", stdout, stderr, reason)
 }
 
 // isReturnFileWatch reports whether the command polls a file's existence with

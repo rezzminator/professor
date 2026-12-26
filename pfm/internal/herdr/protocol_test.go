@@ -92,14 +92,9 @@ func TestServerStoppingReadsOnlyAShutdownRefusal(t *testing.T) {
 
 func TestSocketFileGoneReadsOnlyAMissingSocketFile(t *testing.T) {
 	stale := filepath.Join(t.TempDir(), "stale.sock")
-	listener, err := net.Listen("unix", stale)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := got(net.Listen("unix", stale))(t)
 	listener.(*net.UnixListener).SetUnlinkOnClose(false)
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, listener.Close())
 	refusing := serve(t, func(string) string { return `{"id":"x","error":{"code":"pane_not_found","message":"no"}}` })
 	for _, tc := range []struct {
 		name   string

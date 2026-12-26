@@ -77,16 +77,15 @@ func heldCodexRoot(links []FDLink, roots []string) (string, error) {
 	return selected, nil
 }
 
-func hasCodexAncestor(proc ProcFS, pid, panePID int, cmdlines map[int][]string, binaries []string) bool {
-	for depth := 0; depth < 4 && pid != panePID; depth++ {
-		stat, err := proc.Stat(pid)
-		if err != nil || stat.ParentPID <= 1 || stat.ParentPID == pid {
-			return false
+func hasCodexAncestor(proc ProcFS, pid, panePID int, cmdlines map[int][]string, binaries []string) (found bool) {
+	_, _ = walkLineage(proc, pid, func(depth, at int) bool {
+		if depth > 0 {
+			if at <= 1 {
+				return true
+			}
+			found = IsCodexCommand(cmdlines[at], binaries...)
 		}
-		pid = stat.ParentPID
-		if IsCodexCommand(cmdlines[pid], binaries...) {
-			return true
-		}
-	}
-	return false
+		return found || depth == 4 || at == panePID
+	})
+	return found
 }

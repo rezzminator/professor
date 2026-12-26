@@ -139,9 +139,6 @@ const (
 	// status line, `pfm tokens` and callmeter read; unset, it hangs off the
 	// pfm state directory (CostLedgerDir).
 	EnvCostLedgerDir = "PFM_COST_LEDGER_DIR"
-	// EnvWatchSnapshot names the fleet snapshot `pfm chat watch` processes
-	// share (WatchSnapshot); unset, it sits beside the fleet cache.
-	EnvWatchSnapshot = "PFM_WATCH_SNAPSHOT"
 	// EnvRealHome lets the rare test that MUST see the operator's own
 	// machine — building against the real module cache, probing a live
 	// config — opt back in by name. Everything else running under `go
@@ -173,13 +170,6 @@ const (
 	// the unit net, and only where such a binary may run at all (internal/testjail/tier.go).
 	EnvTestTier  = "PFM_TEST_TIER"
 	TestTierUnit = "unit"
-	// EnvTmuxConf pins the config a chat's tmux server is born with. Unset —
-	// the way a real chat runs — the server loads ~/.tmux.conf like every other
-	// terminal on the machine, because a chat IS a terminal the user lives in:
-	// one that ignores their config wears tmux's default green status bar at
-	// the bottom while every other window wears theirs on top. Jails set it to
-	// /dev/null so a machine's real config can never steer a fixture.
-	EnvTmuxConf = "PFM_TMUX_CONF"
 	// EnvLogLevel overrides the activity log's level for one run,
 	// EnvLogComponents (`mcp=debug,db=off`) its per-component levels, and
 	// EnvLogMirror set to "stderr" mirrors every record onto stderr for a

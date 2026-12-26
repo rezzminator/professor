@@ -64,8 +64,8 @@ func (titles TmuxTitles) Options() [][]string {
 }
 
 // ChatServerOptions is the ONE option list a chat's tmux server carries:
-// spawn.TmuxSpawner.NewSession — the one chat-server creator every door calls —
-// applies it at birth, and name-sync converges every live server onto it. The
+// spawn.TmuxAdopter.AdoptServer — the one door that makes a server a chat's —
+// applies it at the chat's start, and name-sync converges every live server onto it. The
 // title half follows the policy (nil is the default, pfm-owned); automatic-
 // rename off is never gated, because the window name is the fleet's DNS
 // record and pfm is its only writer.

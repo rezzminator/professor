@@ -3,10 +3,10 @@
 package journey
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/journey/harness"
@@ -42,7 +42,7 @@ func plainReloadTyped(c *harness.Ctx, s State) State {
 		return false, fmt.Sprintf("engines %v", engines(processes(c)))
 	})
 	c.Poll("pfm's reload run on "+socket+" done", func() (bool, string) {
-		run := reloadRun(c, socket)
+		run := reloadRun(c, s)
 		return run == "", run
 	})
 	term.WaitGone("/pfm:reload")
@@ -63,6 +63,38 @@ func plainEnd(c *harness.Ctx, s State) State {
 	socket := plainSocket(c, s)
 	term.Type("/exit\r")
 	term.WaitGone("❯")
+	plainGone(c, s, term, socket)
+	return s
+}
+
+// plainResumeTyped: in the same terminal the owner resumes the ended chat with claude itself, a variable, a flag
+// and a prompt of his own on the line. The chat comes back as the one it was, under one engine that holds each
+// word as typed; its first turn, played from the prompt, sees the variable. His /exit hands the terminal back with
+// the engine's exit code, and nothing of the chat is left.
+func plainResumeTyped(c *harness.Ctx, s State) State {
+	term := c.Terminal(s.Term)
+	reply, note := c.Unique("resumed"), ownerHome+"/"+c.Unique("note")
+	const words = "--append-system-prompt two  words"
+	term.Type("JOURNEY_NOTE='as  typed' claude --resume " + s.Chat.Session + " --append-system-prompt 'two  words' " +
+		shellQuote(directive(cli("printenv JOURNEY_NOTE >"+note), turnStep(reply))) + `; echo "resumed exit=$?"` + "\r")
+	term.WaitFor("⏺ " + reply)
+	socket := attached(c, term)
+	s = plainClaudeLive(c, s, socket)
+	args := processes(c)[s.Chat.Engine].Args
+	if !strings.Contains(args, "--resume "+s.Chat.Session+" ") || !strings.Contains(args, words) {
+		c.Failf("the resumed engine %d runs %q, want --resume %s and %s", s.Chat.Engine, args, s.Chat.Session, words)
+	}
+	if got := read(c, "cat", note); got != "as  typed\n" {
+		c.Failf("the resumed chat's JOURNEY_NOTE is %q, want %q", got, "as  typed\n")
+	}
+	if r := c.Read("rm", note); r.Code != 0 {
+		c.Logf("rm %s exited %d: %s", note, r.Code, r.Stderr)
+	}
+	s = turn(c, s)
+	term.Type("/exit\r")
+	if code := shellExit(term, "resumed"); code != 0 {
+		c.Failf("claude, ended by /exit, exited %d in its terminal, want 0", code)
+	}
 	plainGone(c, s, term, socket)
 	return s
 }
@@ -106,16 +138,23 @@ func plainResumeFromCLI(c *harness.Ctx, s State) State {
 	return s
 }
 
-// plainExitDuringReload: in the resumed chat the owner types /pfm:reload, then /exit while pfm's reload
-// run still waits for the chat's turn to end; the owner's exit wins. The box leaves the screen and the
-// terminal is back at its prompt; no reload run, live row, live seat, engine or tmux process of the chat
-// is left, so nothing was respawned.
+// plainExitDuringReload: the resumed chat is at work when the owner reloads it from a second terminal, and he
+// types /exit in it while the reload run still waits for the turn to end; the owner's exit wins. The box leaves
+// the screen and the terminal is back at its prompt; no reload run, live row, live seat, engine or tmux process
+// of the chat is left, so nothing was respawned.
 func plainExitDuringReload(c *harness.Ctx, s State) State {
 	term := c.Terminal(s.Term)
 	socket := plainSocket(c, s)
-	term.Type("/pfm:reload\r")
-	c.Poll("pfm's reload run on "+socket+" started", func() (bool, string) {
-		return reloadRun(c, socket) != "", "no reload run"
+	term.Type(`a long turn mock-engine: {"type":"turn","busy_ms":5000,"reply":"` + c.Unique("late") + `"}` + "\r")
+	term.WaitFor("✻ Thinking…")
+	cli := c.Terminal(s.Term + "-cli")
+	cli.WaitFor(prompt)
+	command := "pfm chat reload --sock " + socket
+	if code := shellRun(cli, "reload-busy", command); code != 0 {
+		c.Failf("%s exited %d, want 0", command, code)
+	}
+	c.Poll("the reload run of "+s.Chat.Session+" started", func() (bool, string) {
+		return reloadRun(c, s) != "", "no reload run"
 	})
 	term.Type("/exit\r")
 	term.WaitGone("❯")
@@ -123,12 +162,18 @@ func plainExitDuringReload(c *harness.Ctx, s State) State {
 	return s
 }
 
-// reloadRun names pfm's reload run on socket, "" when none runs. The run carries the socket as its
-// caller named it: a bare name after --sock, else its whole path.
-func reloadRun(c *harness.Ctx, socket string) string {
+// reloadRun names the reload run of s's chat, "" when none runs. The run, crosschat's own process, carries
+// the chat's crosschat id.
+func reloadRun(c *harness.Ctx, s State) string {
+	var chat struct {
+		ID string `json:"chat_id"`
+	}
+	out := read(c, s.Home+"/.local/share/crosschat/bin/crosschat", "resolve", s.Chat.Session, "--json")
+	if err := json.Unmarshal([]byte(out), &chat); err != nil || chat.ID == "" {
+		c.Failf("crosschat resolve %s --json = %q, want a chat_id (%v)", s.Chat.Session, out, err)
+	}
 	for _, p := range processes(c) {
-		if strings.Contains(p.Args, " internal reload-run ") && slices.ContainsFunc(strings.Fields(p.Args),
-			func(word string) bool { return filepath.Base(word) == socket }) {
+		if strings.Contains(p.Args, " work reload --chat "+chat.ID) {
 			return fmt.Sprintf("pid %d: %s", p.Pid, p.Args)
 		}
 	}

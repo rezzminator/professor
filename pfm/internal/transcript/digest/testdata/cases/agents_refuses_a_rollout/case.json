@@ -3,5 +3,7 @@
   "agents",
   "01a0eee7"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

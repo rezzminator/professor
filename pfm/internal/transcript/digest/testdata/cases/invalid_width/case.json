@@ -5,5 +5,7 @@
   "--width",
   "nope"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

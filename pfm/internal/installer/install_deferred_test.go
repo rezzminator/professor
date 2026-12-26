@@ -40,9 +40,18 @@ func TestInstallDeferredTrustFailureLandsLaterSteps(t *testing.T) {
 		{"herdr-state --engine codex idle", "stop/"},
 		{"herdr-state --engine codex idle", "interrupt/"},
 		{"herdr-state --engine codex end", "sessionEnd/"},
+		{"crosschat", "sessionStart/"},
+		{"crosschat", "userPromptSubmit/"},
+		{"crosschat", "permissionRequest/"},
+		{"crosschat", "stop/"},
+		{"crosschat", "sessionEnd/"},
 		{"engine-guard --engine codex", "preToolUse/Bash|apply_patch"},
 	} {
-		missing = append(missing, "hook \""+pfm+" internal "+hook[0]+"\" ("+hook[1]+") unavailable in "+account+
+		command := pfm + " internal " + hook[0]
+		if hook[0] == "crosschat" {
+			command = codexHerdrCommand(home, hook[0])
+		}
+		missing = append(missing, "hook \""+command+"\" ("+hook[1]+") unavailable in "+account+
 			"/hooks.json (found 0): check hooks feature, managed policy and hooks.json")
 	}
 	failure := "Codex hook trust for " + account + ": record Codex hook trust for " + account + ": " +
@@ -270,9 +279,7 @@ func TestInstallDeferredConfigSeedDryRunAndApply(t *testing.T) {
 				ConfigSeedContent: []byte(`{"version":2}`),
 				MCPConfigPath:     target,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if !strings.Contains(output.String(), "  change  seed "+target+" from "+example+"\n") ||
 				!strings.Contains(
 					output.String(),
@@ -393,16 +400,12 @@ func TestUninstallDeferredPrunesClaudeAndRemovesCodexHookLedger(t *testing.T) {
 	}
 	ledgerPath := settingsHookOwnershipPath(managedRootForHome(home))
 	ledger, _, err := readSettingsHookOwnership(ledgerPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	ledger[filepath.Join(home, ".claude", "settings.json")] = settingsHookCounts{
 		settingsHookKey{Event: "SessionStart", Matcher: "resume", Command: resumeUnkillCommand(home)}: 1,
 	}
 	encoded, err := encodeSettingsHookOwnership(ledger)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writeFixture(t, ledgerPath, string(encoded))
 	options.Mode = ModeUninstall
 	if _, err := Run(context.Background(), options); err != nil {
@@ -429,9 +432,7 @@ func TestInstallDeferredApplyFailuresLandLaterSteps(t *testing.T) {
 					ManagedSettingsDir:    filepath.Join(home, "managed"),
 				},
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if scenario == "managed" {
 				options.writeManaged = func(string, []byte) error { return errors.New("disk full") }
 			}
@@ -461,9 +462,7 @@ func TestUninstallPreflightRefusesOwnedHookBeforeTeardown(t *testing.T) {
 	old := filepath.Join(home, "retired", "hooks.json")
 	key := settingsHookKey{Event: "SessionStart", Matcher: "resume", Command: resumeUnkillCommand(home)}
 	raw, err := encodeSettingsHookOwnership(map[string]settingsHookCounts{old: {key: 1}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writeFixture(t, settingsHookOwnershipPath(managedRootForHome(home)), string(raw))
 	keep := filepath.Join(home, ".local", "bin", "claude")
 	symlinkFixture(t, "operator-launcher", keep)

@@ -110,22 +110,14 @@ func TestModelSegmentCarriesEffort(t *testing.T) {
 	} {
 		t.Run(testcase.name, func(t *testing.T) {
 			home := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(home, "tmux"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(filepath.Join(home, "tmux"), 0o700))
 			path := filepath.Join(home, testcase.file)
 			if testcase.file != "" {
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Dir(path), 0o700))
 				if testcase.directory {
-					if err := os.Mkdir(path, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Mkdir(path, 0o700))
 				} else if testcase.fifo {
-					if err := syscall.Mkfifo(path, 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, syscall.Mkfifo(path, 0o600))
 				} else if err := os.WriteFile(path, []byte(testcase.content), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -133,9 +125,7 @@ func TestModelSegmentCarriesEffort(t *testing.T) {
 			if testcase.unreadableArgs {
 				// A proc tree at the runtime's root whose argv entry for the pid
 				// cannot be read: the process is alive, its argv unknown.
-				if err := os.MkdirAll(filepath.Join(home, "proc", self, "cmdline"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Join(home, "proc", self, "cmdline"), 0o700))
 			}
 			l1, warn := renderEffort(t, home, testcase.payload)
 			{
@@ -172,12 +162,8 @@ func startKeeper(t *testing.T) int {
 	// when the test kills it or the test process goes (the pipe closes).
 	keeper := exec.Command("/bin/sh", "-c", `read -r _`, "thinking-harder-keeper")
 	hold, err := keeper.StdinPipe()
-	if err != nil {
-		t.Fatalf("hold the keeper's stdin: %v", err)
-	}
-	if err := keeper.Start(); err != nil {
-		t.Fatalf("start the keeper: %v", err)
-	}
+	must(t, err)
+	must(t, keeper.Start())
 	t.Cleanup(func() {
 		_ = hold.Close()
 		if err := keeper.Process.Kill(); err != nil {
@@ -199,9 +185,7 @@ func startKeeper(t *testing.T) int {
 func reapedPID(t *testing.T) int {
 	t.Helper()
 	child := exec.Command("/bin/sh", "-c", "exit 0")
-	if err := child.Run(); err != nil {
-		t.Fatalf("run a child to reap: %v", err)
-	}
+	must(t, child.Run())
 	return child.Process.Pid
 }
 

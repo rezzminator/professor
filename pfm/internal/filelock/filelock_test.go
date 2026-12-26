@@ -1,12 +1,15 @@
 package filelock
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestTakeIsHeldByOneUntilItCloses(t *testing.T) {
@@ -60,5 +63,59 @@ func TestTakeIsHeldByOneUntilItCloses(t *testing.T) {
 	if _, _, err := Take("test lock", missing); err == nil ||
 		err.Error() != "open test lock "+missing+": open "+missing+": no such file or directory" {
 		t.Fatalf("take in an absent directory: err %v", err)
+	}
+}
+
+func TestFileFormsWaitAndGiveUp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.lock")
+	open := func() *os.File {
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = file.Close() })
+		return file
+	}
+	holder, waiter := open(), open()
+	if err := ShareLock(holder); err != nil {
+		t.Fatal(err)
+	}
+	if err := ShareLock(waiter); err != nil {
+		t.Fatalf("a second shared lock: %v", err)
+	}
+	if err := Unlock(waiter); err != nil {
+		t.Fatal(err)
+	}
+	if err := Try(waiter); !errors.Is(err, ErrHeld) {
+		t.Fatalf("exclusive beside a shared holder = %v, want ErrHeld", err)
+	}
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	fake := clock.NewFake(time.Unix(0, 0))
+	if lockErr, waitErr := LockPolling(ended, fake, waiter, time.Second); lockErr != nil ||
+		!errors.Is(waitErr, context.Canceled) {
+		t.Fatalf("poll past an ended context = %v, %v", lockErr, waitErr)
+	}
+	if err := LockWithin(fake, waiter, 0, time.Second); err != ErrHeld {
+		t.Fatalf("within no time = %v, want the bare ErrHeld", err)
+	}
+	testwait.ExactBounds(t)
+	testwait.ProcessClock(t, fake)
+	awaited := make(chan error, 1)
+	go func() { awaited <- Await(waiter) }()
+	testwait.Until(t, "await to wait on the held lock", func() (bool, string) {
+		return testwait.Blocked("filelock.LockWithin", "filelock.Await")
+	})
+	fake.Advance(30 * time.Second)
+	err, _ := testwait.Receive(t, "the await to give up", awaited)
+	if err == nil || err.Error() != "still held after 30s: resource temporarily unavailable" ||
+		!errors.Is(err, ErrHeld) {
+		t.Fatalf("await of a held lock = %v", err)
+	}
+	if err := Unlock(holder); err != nil {
+		t.Fatal(err)
+	}
+	if err := Await(waiter); err != nil {
+		t.Fatalf("await of a free lock: %v", err)
 	}
 }

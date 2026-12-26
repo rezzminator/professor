@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
-	"github.com/rezzminator/professor/pfm/internal/compose"
+	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -22,68 +22,58 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
-// applyWorkbench prepares the persona before either executor door synthesizes
-// a launch, and returns what the launch dropped of it (LaunchPersona,
-// PersonaMirror): the chat opens anyway.
-func applyWorkbench(request *Request, engineSync deps.Runner) ([]string, error) {
-	// A booting row attaches to a seat already launched: nothing relaunches.
-	if request.Row.Kind.IsLiveSeat() || request.Row.Kind == compose.Booting {
-		return nil, nil
-	}
-	engine, err := compose.EngineForKindChecked(request.Row.Kind)
+// openCodeLaunch is one OpenCode seat before its command line and recipe are rendered.
+type openCodeLaunch struct {
+	// ID is the session a resume continues; empty starts a fresh one.
+	ID, CWD, Prompt, Home string
+	Machine               pfmconfig.Config
+	Persona               workbench.Persona
+	// Plugin is the staged seat plugin a persona, model, effort or prompt channel needs.
+	Plugin string
+	// HerdrPlugin is the staged Herdr reporter every launch loads, persona or not; empty loads none.
+	HerdrPlugin string
+	// FleetPrompt is the composed fleet prompt a persona launch removes, empty when no clone is recorded.
+	FleetPrompt string
+	// PromptChannel is launch policy text, never the initial user prompt.
+	PromptChannel string
+}
+
+// applyWorkbench prepares the persona and the plugins before the launch is rendered, and returns what the
+// launch dropped of it (LaunchPersona, PersonaMirror): the chat opens anyway.
+func (launch *openCodeLaunch) applyWorkbench(mode workbench.Mode) ([]string, error) {
+	persona, warnings, err := LaunchPersona(launch.CWD, launch.Home, pfmengine.OpenCode, mode)
 	if err != nil {
 		return nil, err
 	}
-	mode := workbench.Resume
-	switch request.Row.Kind {
-	case compose.NewClaude, compose.NewCodex, compose.NewOpenCode:
-		mode = workbench.New
-	}
-	persona, warnings, err := LaunchPersona(request.Row.CWD, request.Home, engine, mode)
-	if err != nil {
-		return nil, err
-	}
-	request.Persona = persona
-	request.OpenCodePlugin = ""
-	request.OpenCodeHerdrPlugin = ""
-	request.OpenCodeFleetPrompt = ""
-	if engine == pfmengine.OpenCode {
-		// The Herdr reporter is optional: a staging failure is logged and the
-		// chat launches without it, never fails.
-		path := paths.OpenCodeHerdrPlugin(request.Home)
-		if err := workbench.StageOpenCodeHerdrPlugin(
-			path,
-			filepath.Join(request.Home, ".local", "bin", "pfm"),
-		); err != nil {
-			obs.Logger(context.Background()).Error(
-				"OpenCode chat launches without the Herdr reporter plugin",
-				"path", path, obs.FieldErr, err,
-			)
-		} else {
-			request.OpenCodeHerdrPlugin = path
-		}
+	launch.Persona = persona
+	// The Herdr reporter is optional: a staging failure is logged and the
+	// chat launches without it, never fails.
+	path := paths.OpenCodeHerdrPlugin(launch.Home)
+	if err := workbench.StageOpenCodeHerdrPlugin(
+		path,
+		filepath.Join(launch.Home, ".local", "bin", "pfm"),
+	); err != nil {
+		obs.Logger(context.Background()).Error(
+			"OpenCode chat launches without the Herdr reporter plugin",
+			"path", path, obs.FieldErr, err,
+		)
+	} else {
+		launch.HerdrPlugin = path
 	}
 	if !persona.Applies() {
 		return warnings, nil
 	}
-	// A new Codex chat runs the user's own cx, whose launcher builds the mirror.
-	if request.Row.Kind == compose.ResumeCodex || engine == pfmengine.OpenCode {
-		warnings = append(warnings, PersonaMirror(persona, engine, request.Home, engineSync)...)
+	warnings = append(warnings, PersonaMirror(persona, pfmengine.OpenCode, launch.Home, nil)...)
+	if err := launch.attachSeatPlugin(); err != nil {
+		return nil, err
 	}
-	if engine == pfmengine.OpenCode {
-		if err := attachOpenCodeSeatPlugin(request); err != nil {
-			return nil, err
-		}
-		fleet, err := paths.GeneratedHarnessPrompt(request.Home, pfmengine.OpenCode)
-		if err != nil {
-			if !errors.Is(err, paths.ErrNoSourceRepoMarker) && !errors.Is(err, paths.ErrSourceRepoUnusable) {
-				wrapped := fmt.Errorf("resolve the fleet prompt an OpenCode workbench launch replaces: %w", err)
-				obs.Logger(context.Background()).Error("OpenCode workbench fleet prompt", obs.FieldErr, wrapped)
-				return nil, wrapped
-			}
-		} else {
-			request.OpenCodeFleetPrompt = fleet
-		}
+	fleet, err := paths.GeneratedHarnessPrompt(launch.Home, pfmengine.OpenCode)
+	if err == nil {
+		launch.FleetPrompt = fleet
+	} else if !errors.Is(err, paths.ErrNoSourceRepoMarker) && !errors.Is(err, paths.ErrSourceRepoUnusable) {
+		wrapped := fmt.Errorf("resolve the fleet prompt an OpenCode workbench launch replaces: %w", err)
+		obs.Logger(context.Background()).Error("OpenCode workbench fleet prompt", obs.FieldErr, wrapped)
+		return nil, wrapped
 	}
 	return warnings, nil
 }
@@ -127,17 +117,6 @@ func PersonaMirror(persona workbench.Persona, engine pfmengine.ID, home string, 
 	return nil
 }
 
-// WorkbenchPersona is workbench.ForLaunch with the persona's effort validated
-// through engine's one effort roster and carried lower-cased, so every launch
-// door accepts what chat new and reload accept.
-func WorkbenchPersona(cwd, home string, engine pfmengine.ID, mode workbench.Mode) (workbench.Persona, error) {
-	persona, err := workbench.ForLaunch(cwd, home, engine, mode)
-	if err != nil {
-		return workbench.Persona{}, err
-	}
-	return personaEffort(persona, engine)
-}
-
 // personaEffort is persona with its effort word validated through engine's
 // one effort roster and carried lower-cased.
 func personaEffort(persona workbench.Persona, engine pfmengine.ID) (workbench.Persona, error) {
@@ -158,61 +137,48 @@ func personaEffort(persona workbench.Persona, engine pfmengine.ID) (workbench.Pe
 	return persona, nil
 }
 
-// openCodePersonaEnv is the environment an OpenCode launch adds: the plugin
-// list of OPENCODE_CONFIG_CONTENT — the workbench seat plugin for a persona,
-// the Herdr reporter plugin for every chat — and, for a persona, its system
-// and fleet prompt files.
-func openCodePersonaEnv(request Request) (string, error) {
-	assignments, err := openCodePersonaAssignments(request)
-	if err != nil {
-		return "", err
-	}
-	var command strings.Builder
-	writeAssignments(&command, assignments)
-	return command.String(), nil
-}
-
-func attachOpenCodeSeatPlugin(request *Request) error {
-	path := paths.OpenCodeWorkbenchPlugin(request.Home)
+func (launch *openCodeLaunch) attachSeatPlugin() error {
+	path := paths.OpenCodeWorkbenchPlugin(launch.Home)
 	if err := workbench.StageOpenCodeSeatPlugin(path); err != nil {
 		return err
 	}
-	request.OpenCodePlugin = path
+	launch.Plugin = path
 	return nil
 }
 
-// openCodePersonaAssignments is openCodePersonaEnv's assignments behind the
-// adopter settings' envs (claudelaunch.WithEnvs).
-func openCodePersonaAssignments(request Request) ([]string, error) {
-	hasPersona := request.Persona.Prompt != ""
-	pluginLog := LaunchPluginLogEnv(normalizedMachineConfig(request.Config, request.Home), request.Persona.Envs)
+// assignments is the environment an OpenCode launch adds: the plugin list of OPENCODE_CONFIG_CONTENT — the
+// workbench seat plugin for a persona, the Herdr reporter plugin for every chat — and, for a persona, its
+// system and fleet prompt files, all behind the adopter settings' envs (claudelaunch.WithEnvs).
+func (launch openCodeLaunch) assignments() ([]string, error) {
+	hasPersona := launch.Persona.Prompt != ""
+	pluginLog := LaunchPluginLogEnv(launch.Machine, launch.Persona.Envs)
 	var plugins []string
-	if request.OpenCodePlugin != "" {
-		plugins = append(plugins, (&url.URL{Scheme: "file", Path: request.OpenCodePlugin}).String())
+	if launch.Plugin != "" {
+		plugins = append(plugins, (&url.URL{Scheme: "file", Path: launch.Plugin}).String())
 	}
-	if request.OpenCodeHerdrPlugin != "" {
-		plugins = append(plugins, (&url.URL{Scheme: "file", Path: request.OpenCodeHerdrPlugin}).String())
+	if launch.HerdrPlugin != "" {
+		plugins = append(plugins, (&url.URL{Scheme: "file", Path: launch.HerdrPlugin}).String())
 	}
-	effort, err := OpenCodeEffort(request.Persona.Effort)
+	effort, err := OpenCodeEffort(launch.Persona.Effort)
 	if err != nil {
 		return nil, err
 	}
-	model := request.Persona.Model
+	model := launch.Persona.Model
 	if model != "" {
 		provider, name, found := strings.Cut(model, "/")
 		if !found || provider == "" || name == "" || hasNUL(model) {
 			return nil, fmt.Errorf("OpenCode model %q must be provider/model", model)
 		}
 	}
-	if len(plugins) == 0 && model == "" && effort == "" && request.OpenCodePromptChannel == "" {
-		return claudelaunch.WithEnvs(request.Persona.Envs, pluginLog), nil
+	if len(plugins) == 0 && model == "" && effort == "" && launch.PromptChannel == "" {
+		return claudelaunch.WithEnvs(launch.Persona.Envs, pluginLog), nil
 	}
-	if (model != "" || effort != "" || request.OpenCodePromptChannel != "") && request.OpenCodePlugin == "" {
+	if (model != "" || effort != "" || launch.PromptChannel != "") && launch.Plugin == "" {
 		return nil, errors.New("OpenCode model, effort and prompt channel require the native seat plugin")
 	}
 	config := map[string]any{"plugin": plugins}
 	if hasPersona {
-		config["instructions"] = []string{request.Persona.Prompt}
+		config["instructions"] = []string{launch.Persona.Prompt}
 	}
 	body, err := json.Marshal(config)
 	if err != nil {
@@ -223,39 +189,62 @@ func openCodePersonaAssignments(request Request) ([]string, error) {
 	for _, pair := range [][2]string{
 		{openCodeModelEnv, model},
 		{openCodeVariantEnv, effort},
-		{openCodePolicyEnv, request.OpenCodePromptChannel},
+		{openCodePolicyEnv, launch.PromptChannel},
 	} {
 		if pair[1] != "" {
 			env = append(env, pair[0]+"="+pair[1])
 		}
 	}
 	if !hasPersona {
-		return claudelaunch.WithEnvs(request.Persona.Envs, env), nil
+		return claudelaunch.WithEnvs(launch.Persona.Envs, env), nil
 	}
-	if request.OpenCodeFleetPrompt != "" {
-		env = append(env, "PFM_OPENCODE_FLEET_FILE="+request.OpenCodeFleetPrompt)
+	if launch.FleetPrompt != "" {
+		env = append(env, "PFM_OPENCODE_FLEET_FILE="+launch.FleetPrompt)
 	}
-	env = append(env, "PFM_OPENCODE_SYSTEM_FILE="+request.Persona.Prompt)
-	return claudelaunch.WithEnvs(request.Persona.Envs, env), nil
+	env = append(env, "PFM_OPENCODE_SYSTEM_FILE="+launch.Persona.Prompt)
+	return claudelaunch.WithEnvs(launch.Persona.Envs, env), nil
 }
 
-func openCodeSeatRun(request Request, machine pfmconfig.Config, resume bool) (*fleetdb.SeatRun, error) {
-	assignments, err := openCodePersonaAssignments(request)
+// render is the launch as a shell command and as the recipe it is typed from.
+func (launch openCodeLaunch) render() (string, *fleetdb.SeatRun, error) {
+	assignments, err := launch.assignments()
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
+	var words strings.Builder
 	args := []string{}
-	if resume {
-		args = append(args, "--session", request.Row.ID)
+	add := func(flag, value string) {
+		if flag != "" {
+			args = append(args, flag)
+			words.WriteString(" " + flag)
+		}
+		args = append(args, value)
+		words.WriteString(" " + cmdparse.Quote(value))
 	}
-	args = append(args, request.Row.CWD)
-	if request.Prompt != "" {
-		args = append(args, "--prompt", request.Prompt)
+	if launch.ID != "" {
+		add("--session", launch.ID)
 	}
-	launch := claudelaunch.Launch{Env: assignments, Unset: openCodeStripNames(machine)}
-	return new(fleetdb.SeatRun{
-		Binary: binaryWord(machine.OpenCode.Binary, pfmengine.MustLookup(pfmengine.OpenCode).Binary, false),
+	add("", launch.CWD)
+	if launch.Prompt != "" {
+		add("--prompt", launch.Prompt)
+	}
+	strip := openCodeStripNames(launch.Machine)
+	fallback := pfmengine.MustLookup(pfmengine.OpenCode).Binary
+	var command strings.Builder
+	if launch.ID != "" {
+		command.WriteString(opencodeContinuityBanner(launch.ID))
+	}
+	command.WriteString(envStripWords(strip))
+	writeAssignments(&command, assignments)
+	command.WriteByte(' ')
+	command.WriteString(binaryWord(
+		launch.Machine.OpenCode.Binary, fallback, launch.Machine.Source("opencode.binary") == pfmconfig.SourceFile,
+	))
+	command.WriteString(words.String())
+	recipe := claudelaunch.Launch{Env: assignments, Unset: strip}
+	return command.String(), new(fleetdb.SeatRun{
+		Binary: binaryWord(launch.Machine.OpenCode.Binary, fallback, false),
 		Args:   args,
-		CWD:    request.Row.CWD,
-	}.WithEnvDelta(launch.Recipe(os.Environ()))), nil
+		CWD:    launch.CWD,
+	}.WithEnvDelta(recipe.Recipe(os.Environ()))), nil
 }

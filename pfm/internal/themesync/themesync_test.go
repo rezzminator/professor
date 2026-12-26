@@ -21,9 +21,7 @@ func TestSyncOnReadsTheStateFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if tc.content != "" {
-				if err := os.WriteFile(filepath.Join(dir, StateFileName), []byte(tc.content), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.WriteFile(filepath.Join(dir, StateFileName), []byte(tc.content), 0o600))
 			}
 			if got := SyncOn(dir); got != tc.want {
 				t.Fatalf("SyncOn = %v, want %v", got, tc.want)
@@ -61,9 +59,7 @@ func TestRestorePendingReadsTheStateFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if tc.content != "" {
-				if err := os.WriteFile(filepath.Join(dir, StateFileName), []byte(tc.content), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.WriteFile(filepath.Join(dir, StateFileName), []byte(tc.content), 0o600))
 			}
 			if got := RestorePending(dir); got != tc.want {
 				t.Fatalf("RestorePending = %v, want %v", got, tc.want)

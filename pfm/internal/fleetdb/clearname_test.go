@@ -12,24 +12,16 @@ func TestClearNameDurableAndErrorsVisible(t *testing.T) {
 	ctx := context.Background()
 	const id = "22222222-2222-4222-8222-222222222222"
 	fresh, err := naming.ClearSuccessorName("Desk", id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	name := naming.ClearName{Inherited: "Desk", Name: fresh}
-	if err := db.PutClearName(ctx, id, name, 1); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.PutClearName(ctx, id, name, 1))
 	got, found, err := db.ClearName(ctx, id)
 	if err != nil || !found || got != name {
 		t.Fatalf("ClearName=%+v,%v,%v", got, found, err)
 	}
 	name.Emitted = true
-	if err := db.PutClearName(ctx, id, name, 2); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SetMeta(ctx, clearNamePrefix+id, "broken-json", 3); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.PutClearName(ctx, id, name, 2))
+	must(t, db.SetMeta(ctx, clearNamePrefix+id, "broken-json", 3))
 	if _, _, err := db.ClearName(ctx, id); err == nil {
 		t.Fatal("corrupt record rendered as absence")
 	}
@@ -49,9 +41,7 @@ func TestClearNameObservationsMergeStaleWriters(t *testing.T) {
 			ctx := context.Background()
 			const id = "22222222-2222-4222-8222-222222222222"
 			initial := naming.ClearName{Inherited: "Desk", Name: "Desk #2"}
-			if err := db.PutClearName(ctx, id, initial, 1); err != nil {
-				t.Fatal(err)
-			}
+			must(t, db.PutClearName(ctx, id, initial, 1))
 			// Both actors read before either writes: the prompt marks output,
 			// while an index/reporter observation confirms the engine title.
 			prompt := initial
@@ -62,9 +52,7 @@ func TestClearNameObservationsMergeStaleWriters(t *testing.T) {
 				updates[0], updates[1] = updates[1], updates[0]
 			}
 			for _, update := range updates {
-				if err := db.PutClearName(ctx, id, update, 2); err != nil {
-					t.Fatal(err)
-				}
+				must(t, db.PutClearName(ctx, id, update, 2))
 			}
 			got, found, err := db.ClearName(ctx, id)
 			if err != nil || !found || !got.Emitted || !got.Confirmed || got.Title("Desk") != "Desk" {

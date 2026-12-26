@@ -50,11 +50,7 @@ type LaunchOptions struct {
 func Prepare(opts LaunchOptions) ([]string, string) {
 	logf := func(format string, args ...any) { appendLog(opts.Home, "cost-launch", fmt.Sprintf(format, args...)) }
 	if !opts.Enabled {
-		return paths.ApplyEnv(
-			opts.Environ,
-			claudelaunch.InheritedCostNames(opts.Environ),
-			[]string{claudelaunch.EnvCostLedger + "=" + claudelaunch.CostLedgerOff},
-		), claudelaunch.CostLedgerOff
+		return unmetered(opts.Environ, claudelaunch.InheritedCostNames(opts.Environ), claudelaunch.CostLedgerOff)
 	}
 	settingsDir := claudelaunch.ConfigDirFromEnv(opts.Environ)
 	if settingsDir == "" {
@@ -70,11 +66,7 @@ func Prepare(opts LaunchOptions) ([]string, string) {
 	}
 	if reason != "" {
 		logf("pre-empted, no cost ledger for pid %d: %s", opts.PID, reason)
-		return paths.ApplyEnv(
-			opts.Environ,
-			claudelaunch.InheritedCostNames(opts.Environ),
-			[]string{claudelaunch.EnvCostLedger + "=" + claudelaunch.CostLedgerPreempted},
-		), claudelaunch.CostLedgerPreempted
+		return unmetered(opts.Environ, claudelaunch.InheritedCostNames(opts.Environ), claudelaunch.CostLedgerPreempted)
 	}
 	if claudelaunch.CostArmedFor(opts.Environ, opts.PID) {
 		return opts.Environ, claudelaunch.CostLedgerOn
@@ -86,17 +78,18 @@ func Prepare(opts LaunchOptions) ([]string, string) {
 	armed, err := arm(ArmOptions{Self: opts.Self, PID: opts.PID, Home: opts.Home})
 	if err != nil {
 		logf("sink not armed for pid %d: %v", opts.PID, err)
-		return paths.ApplyEnv(
-			opts.Environ,
-			claudelaunch.CostEnvNames(),
-			[]string{claudelaunch.EnvCostLedger + "=" + claudelaunch.CostLedgerFailed},
-		), claudelaunch.CostLedgerFailed
+		return unmetered(opts.Environ, claudelaunch.CostEnvNames(), claudelaunch.CostLedgerFailed)
 	}
 	logf("armed a sink on 127.0.0.1:%d for pid %d", armed.Port, opts.PID)
 	return paths.ApplyEnv(
 		opts.Environ,
 		claudelaunch.CostEnvNames(),
 		claudelaunch.CostEnv(armed.Port, opts.PID)), claudelaunch.CostLedgerOn
+}
+
+// unmetered is environ without the named exporter variables, marked with the decision that arms no sink.
+func unmetered(environ, names []string, decision string) ([]string, string) {
+	return paths.ApplyEnv(environ, names, []string{claudelaunch.EnvCostLedger + "=" + decision}), decision
 }
 
 // Kept is environ for one more Claude start by process pid, whose own environment host still holds
@@ -158,12 +151,7 @@ func PrepareCurrent(environ []string, env paths.Env, enabled bool, stderr io.Wri
 	home, err := paths.HomeFrom(env)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm: no cost ledger for this chat: %v\n", err)
-		return paths.ApplyEnv(
-				environ,
-				claudelaunch.CostEnvNames(),
-				[]string{claudelaunch.EnvCostLedger + "=" + claudelaunch.CostLedgerFailed},
-			),
-			claudelaunch.CostLedgerFailed
+		return unmetered(environ, claudelaunch.CostEnvNames(), claudelaunch.CostLedgerFailed)
 	}
 	self, err := os.Executable()
 	if err != nil {

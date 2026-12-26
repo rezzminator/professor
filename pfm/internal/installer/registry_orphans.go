@@ -20,13 +20,8 @@ import (
 // emptied below a registry.
 func (installer *engine) retireDeadRegistryLinks() error {
 	storeRoot := skillStoreRoot(installer.options.Home)
-	unlock, busy, err := installer.lockSkillStore(storeRoot)
-	if err != nil {
-		installer.skip("registry-ownership check skipped: " + err.Error())
-		return nil
-	}
-	if busy {
-		installer.skip("registry-ownership check skipped: another pfm install holds " + storeRoot)
+	unlock, locked := installer.lockStoreOrSkip(storeRoot, "registry-ownership check")
+	if !locked {
 		return nil
 	}
 	defer unlock()
@@ -124,13 +119,8 @@ func (installer *engine) retireStaleLinkStages() error {
 
 func (installer *engine) retireStaleLinkStagesWithWalk(walk func(string, fs.WalkDirFunc) error) error {
 	storeRoot := skillStoreRoot(installer.options.Home)
-	unlock, busy, err := installer.lockSkillStore(storeRoot)
-	if err != nil {
-		installer.skip("stale link stage sweep skipped: " + err.Error())
-		return nil
-	}
-	if busy {
-		installer.skip("stale link stage sweep skipped: another pfm install holds " + storeRoot)
+	unlock, locked := installer.lockStoreOrSkip(storeRoot, "stale link stage sweep")
+	if !locked {
 		return nil
 	}
 	defer unlock()
@@ -192,4 +182,19 @@ func (installer *engine) retireStaleLinkStagesWithWalk(walk func(string, fs.Walk
 		}
 	}
 	return nil
+}
+
+// lockStoreOrSkip takes the skill store lock for step, reporting the skip when
+// it cannot be taken.
+func (installer *engine) lockStoreOrSkip(storeRoot, step string) (unlock func(), locked bool) {
+	unlock, busy, err := installer.lockSkillStore(storeRoot)
+	if err != nil {
+		installer.skip(step + " skipped: " + err.Error())
+		return nil, false
+	}
+	if busy {
+		installer.skip(step + " skipped: another pfm install holds " + storeRoot)
+		return nil, false
+	}
+	return unlock, true
 }

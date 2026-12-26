@@ -86,7 +86,7 @@ func TestLocalCredentialFileErrorsDoNotTriggerLiveAckRefresh(t *testing.T) {
 		"read usage credentials: input/output error",
 		"decode usage credentials: invalid character",
 	} {
-		if needsCredentialRefresh(errors.New(message)) {
+		if isCredentialRejection(errors.New(message)) {
 			t.Fatalf("local I/O error routed to live credential refresh: %q", message)
 		}
 	}

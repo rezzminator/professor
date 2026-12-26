@@ -7,17 +7,15 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -29,8 +27,7 @@ import (
 // as a substring filter over each row's Project OR its CWD.
 func TestMCPListProjectFilterIsASubstringNotAQuery(t *testing.T) {
 	root := jailTest(t)
-	indexResumableChat(t, root, "alpha-project", "11111111-1111-4111-8111-111111111112")
-	indexResumableChat(t, root, "beta-project", "22222222-2222-4222-8222-222222222223")
+	serveChatsIn(t, root, "alpha-project", "beta-project")
 
 	output := callChatTool[mcpserv.LSOutput](t, "ls", mcpserv.LSInput{All: true, Project: "ALPHA"})
 	if output.Matched != 1 || output.Count != 1 {
@@ -59,9 +56,7 @@ func TestMCPListProjectFilterIsASubstringNotAQuery(t *testing.T) {
 // Truncated says outright that Count < Matched.
 func TestMCPListLimitReportsFullMatchedCountAndTruncated(t *testing.T) {
 	root := jailTest(t)
-	indexResumableChat(t, root, "one-project", "33333333-3333-4333-8333-333333333334")
-	indexResumableChat(t, root, "two-project", "44444444-4444-4444-8444-444444444445")
-	indexResumableChat(t, root, "three-project", "55555555-5555-4555-8555-555555555556")
+	serveChatsIn(t, root, "one-project", "two-project", "three-project")
 
 	output := callChatTool[mcpserv.LSOutput](t, "ls", mcpserv.LSInput{All: true, Limit: 1})
 	if output.Matched != 3 {
@@ -80,87 +75,21 @@ func TestMCPListLimitReportsFullMatchedCountAndTruncated(t *testing.T) {
 	}
 }
 
-// TestMCPListAdmitsBootingRow is the F6 regression: the ls exclusion used
-// to drop compose.Booting alongside the picker's placeholder New* rows, so
-// ls reported a chat that had already spawned its process and its tmux
-// pane — and already answers call by name — as flatly absent for its
-// first minute of life. The fix lists it with state "booting" instead of
-// excluding it.
-func TestMCPListAdmitsBootingRow(t *testing.T) {
-	testjail.TmuxServer(t)
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux is not installed")
-	}
-	jail := newKillCLIJail(t)
-	socket := "cc-1700000000-" + strconv.Itoa(os.Getpid()) + "-9"
-	session := exec.Command(
-		"tmux", "-L", socket, "-f", "/dev/null",
-		"new-session", "-d", "-s", socket, testwait.Hold,
-	)
-	if output, err := session.CombinedOutput(); err != nil {
-		t.Fatalf("start booting pane: %v: %s", err, output)
-	}
-	t.Cleanup(func() {
-		_ = exec.Command("tmux", "-L", socket, "kill-server").Run()
-	})
-	paneOutput, err := exec.Command(
-		"tmux", "-L", socket, "list-panes", "-F", "#{pane_pid}",
-	).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	panePID, err := strconv.Atoi(strings.TrimSpace(string(paneOutput)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFakeProcess(t, jail.procRoot, fakeProcessSpec{
-		pid:       93001,
-		parentPID: panePID,
-		comm:      "claude",
-		cmdline:   []string{"/opt/claude"},
-	})
-
-	output := callChatTool[mcpserv.LSOutput](t, "ls", mcpserv.LSInput{All: true})
-	var found *mcpserv.ChatRow
-	for index := range output.Rows {
-		if output.Rows[index].Socket == socket {
-			found = &output.Rows[index]
-			break
-		}
-	}
-	if found == nil {
-		t.Fatalf("ls omitted the booting row entirely: rows=%+v", output.Rows)
-	}
-	if found.State != "booting" {
-		t.Fatalf("booting row state = %q, want %q", found.State, "booting")
-	}
-}
-
-// indexResumableChat lays down one Claude transcript under a distinct
-// project directory and indexes it, producing an ordinary resumable row with
-// Project/CWD containing projectSlug.
-func indexResumableChat(t *testing.T, root, projectSlug, id string) {
+// serveChatsIn answers crosschat's ls with one idle chat in a folder per project.
+func serveChatsIn(t *testing.T, root string, projects ...string) {
 	t.Helper()
-	project := filepath.Join(root, "work", projectSlug)
-	transcriptDir := filepath.Join(root, "claude", projectSlug)
-	for _, directory := range []string{project, transcriptDir} {
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			t.Fatal(err)
+	serveCrosschat(t, func(call chatrouter.FakeCall) chatrouter.FakeAnswer {
+		rows := []any{}
+		for _, project := range projects {
+			if !strings.Contains(call.Args, `"killed"`) {
+				rows = append(rows, map[string]any{
+					"name": project, "session_id": project, "engine": "claude", "state": "idle",
+					"directory": filepath.Join(root, "work", project),
+				})
+			}
 		}
-	}
-	content := `{"type":"user","cwd":` + strconv.Quote(project) +
-		`,"message":{"content":"prompt for ` + projectSlug + `"}}` + "\n"
-	if err := os.WriteFile(
-		filepath.Join(transcriptDir, id+".jsonl"),
-		[]byte(content),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr strings.Builder
-	if code := run([]string{"index", "--full"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("index %s code=%d stderr=%q", projectSlug, code, stderr.String())
-	}
+		return chatrouter.FakeAnswer{JSON: map[string]any{"chats": rows}}
+	})
 }
 
 // A chat's MCP server keeps the chat's working directory, often a worktree
@@ -168,7 +97,7 @@ func indexResumableChat(t *testing.T, root, projectSlug, id string) {
 // caller's repo, never the server's own directory.
 func TestMCPListAnswersFromARemovedWorkingDirectory(t *testing.T) {
 	root := jailTest(t)
-	indexResumableChat(t, root, "alpha-project", "11111111-1111-4111-8111-111111111112")
+	serveChatsIn(t, root, "alpha-project")
 	removed := filepath.Join(t.TempDir(), "worktree")
 	if err := os.Mkdir(removed, 0o700); err != nil {
 		t.Fatal(err)
@@ -179,7 +108,7 @@ func TestMCPListAnswersFromARemovedWorkingDirectory(t *testing.T) {
 	}
 	output := callChatTool[mcpserv.LSOutput](t, "ls", mcpserv.LSInput{All: true})
 	if output.Matched != 1 {
-		t.Fatalf("ls from a removed working directory = %+v, want the one indexed chat", output)
+		t.Fatalf("ls from a removed working directory = %+v, want the one chat", output)
 	}
 }
 

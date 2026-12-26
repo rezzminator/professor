@@ -10,10 +10,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// TestPluginCommandEndsAtItsDeadlineOnTheGivenTimer: a plugin command that
-// never answers runs in its own process group with the kill grace, is ended at
-// its deadline on the timer handed in and not one step before, and names the
-// deadline; a caller that stops first is named a cancellation instead.
+// A plugin command that never answers ends at its deadline, not one step before.
 func TestPluginCommandEndsAtItsDeadlineOnTheGivenTimer(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -75,10 +72,8 @@ func TestPluginCommandDeadlineTakesTheProductBound(t *testing.T) {
 		return deps.RunResult{}, nil
 	})
 	floored := time.Now().Add(clock.TestFloor)
-	if err := runPluginCommandWithin(context.Background(), nil, runner,
-		[]string{"claude", "plugin", "list"}, deps.RunOptions{}, time.Minute); err != nil {
-		t.Fatal(err)
-	}
+	must(t, runPluginCommandWithin(context.Background(), nil, runner,
+		[]string{"claude", "plugin", "list"}, deps.RunOptions{}, time.Minute))
 	if got.Before(floored) {
 		t.Fatalf("command deadline = %v, want %v or later (the test floor)", got, floored)
 	}

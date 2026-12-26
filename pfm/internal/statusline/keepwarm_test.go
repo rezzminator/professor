@@ -192,33 +192,23 @@ func TestKeepwarmShieldStatesAndFailures(t *testing.T) {
 			home := t.TempDir()
 			dir := filepath.Join(home, "state")
 			path := filepath.Join(dir, "S.json")
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(dir, 0o700))
 			proc := filepath.Join(home, "proc")
 			argv := []byte("claude\x00")
 			if tc.otherProcess {
 				argv = []byte("unrelated-server\x00")
 			}
 			procDir := filepath.Join(proc, fmt.Sprint(os.Getpid()))
-			if err := os.MkdirAll(procDir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(procDir, "cmdline"), argv, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(procDir, 0o700))
+			must(t, os.WriteFile(filepath.Join(procDir, "cmdline"), argv, 0o600))
 			btime := int64(0)
 			if tc.reborn {
 				btime = now.Unix()
 			}
 			bootStat := []byte(fmt.Sprintf("cpu 0\nbtime %d\n", btime))
-			if err := os.WriteFile(filepath.Join(proc, "stat"), bootStat, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(proc, "stat"), bootStat, 0o600))
 			stat := fmt.Sprintf("%d (claude) S%s\n", os.Getpid(), strings.Repeat(" 0", 25))
-			if err := os.WriteFile(filepath.Join(procDir, "stat"), []byte(stat), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, filepath.Join(procDir, "stat"), stat)
 			record := map[string]any{
 				"v":                  1,
 				"sessionId":          "S",
@@ -239,19 +229,13 @@ func TestKeepwarmShieldStatesAndFailures(t *testing.T) {
 				tc.change(record)
 			}
 			body, err := json.Marshal(record)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			switch {
 			case tc.absent:
 			case tc.directory:
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(path, 0o700))
 			case tc.fifo:
-				if err := syscall.Mkfifo(path, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, syscall.Mkfifo(path, 0o600))
 			default:
 				if tc.bad != "" {
 					body = []byte(tc.bad)
@@ -259,9 +243,7 @@ func TestKeepwarmShieldStatesAndFailures(t *testing.T) {
 				if tc.oversized {
 					body = []byte(strings.Repeat(" ", 65537))
 				}
-				if err := os.WriteFile(path, body, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(path, body, 0o600))
 			}
 			var warn bytes.Buffer
 			stateDir, runtimeHome := dir, home

@@ -21,7 +21,7 @@ import (
 // ConvergeHerdrNames carries in-engine /rename (which fires no title hook)
 // from the index to proved native seats: a Claude seat follows its
 // transcript's custom title, an unnamed Codex seat its thread's indexed name. name-sync
-// calls this only on --apply, through the very same naming path as DeliverName.
+// calls this only on --apply, through RenameHerdrOwned's naming path.
 func ConvergeHerdrNames(ctx context.Context, db *store.Store, values paths.Values, stderr io.Writer) (ok bool) {
 	ok = true
 	state := fleetdb.OpenSharedState(ctx, values)
@@ -146,7 +146,7 @@ func convergibleSeat(seat fleetdb.Seat) bool {
 }
 
 // convergeSeatName renames a convergible seat through the naming door
-// DeliverName uses; an empty name or the seat's own changes nothing.
+// RenameHerdrOwned uses; an empty name or the seat's own changes nothing.
 func convergeSeatName(ctx context.Context, values paths.Values, seat fleetdb.Seat, name string) error {
 	if name == "" || name == seat.Name {
 		return nil

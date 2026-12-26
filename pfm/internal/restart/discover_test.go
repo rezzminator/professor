@@ -234,13 +234,14 @@ func TestAHerdrLaunchingChatEndsLastOfTheChats(t *testing.T) {
 
 // TestExecuteRunsTheWholeRestartAndEndsTheLaunchingChatLastOfTheChats: a
 // plain restart leaves the Herdr chat for the Herdr server stop and verifies
-// it back after the server starts, ending the tmux chats with why; under
+// it back after the server starts, reloading the tmux chats then; under
 // --no-restore it ends every chat, the launching one last.
 func TestExecuteRunsTheWholeRestartAndEndsTheLaunchingChatLastOfTheChats(t *testing.T) {
 	for _, row := range []struct {
 		name      string
 		noRestore bool
 		ended     []string
+		reloaded  []string
 		order     []string
 		chats     string
 	}{
@@ -255,14 +256,14 @@ func TestExecuteRunsTheWholeRestartAndEndsTheLaunchingChatLastOfTheChats(t *test
 `,
 		},
 		{
-			name:  "restore",
-			ended: []string{"sess-build", "sess-launch"},
-			order: []string{"stop systemd pfm-schedule.timer", "start systemd pfm-schedule.timer", "back sess-oc"},
-			chats: `restart: ended 2 chat(s)
-  ended  codex    builder                  sess-build  not brought back: it runs in tmux, and only a chat in a Herdr pane comes back with Herdr's restore
-  ended  claude   launcher                 sess-launch  not brought back: it runs in tmux, and only a chat in a Herdr pane comes back with Herdr's restore
-restart: brought back 1 chat(s)
+			name:     "restore",
+			reloaded: []string{"sess-build", "sess-launch"},
+			order:    []string{"stop systemd pfm-schedule.timer", "start systemd pfm-schedule.timer", "back sess-oc"},
+			chats: `restart: ended 0 chat(s)
+restart: brought back 3 chat(s)
+  back   claude   launcher                 sess-launch
   back   opencode (unnamed)                sess-oc
+  back   codex    builder                  sess-build
 `,
 		},
 	} {
@@ -276,9 +277,12 @@ restart: brought back 1 chat(s)
 				t.Fatalf("Execute = %d:\n%s", code, out.String())
 			}
 			// The chats before the launching one end side by side, in any order.
-			slices.Sort(fleet.ended[:len(fleet.ended)-1])
-			if !slices.Equal(fleet.ended, row.ended) {
-				t.Fatalf("ended = %v, want %v, the launching chat last", fleet.ended, row.ended)
+			if len(fleet.ended) > 0 {
+				slices.Sort(fleet.ended[:len(fleet.ended)-1])
+			}
+			slices.Sort(fleet.reloaded)
+			if !slices.Equal(fleet.ended, row.ended) || !slices.Equal(fleet.reloaded, row.reloaded) {
+				t.Fatalf("ended = %v, reloaded %v; want %v, %v", fleet.ended, fleet.reloaded, row.ended, row.reloaded)
 			}
 			if !slices.Equal(order, row.order) {
 				t.Fatalf("steps = %v, want %v", order, row.order)
@@ -339,7 +343,9 @@ func TestAChatThatWillNotEndIsAFailedStep(t *testing.T) {
 		chats:  []headless.Chat{{Engine: pfmengine.Claude, Name: "a", ID: "sess-a", Socket: "pfm-cc-a"}},
 		endErr: map[string]error{"sess-a": errors.New("socket still answers")},
 	}
-	finder := &discoverer{deps: testDeps(t, &hostRunner{}, newKernel(), fleet)}
+	dependencies := testDeps(t, &hostRunner{}, newKernel(), fleet)
+	dependencies.NoRestore = true
+	finder := &discoverer{deps: dependencies}
 	finder.findChats(context.Background())
 	if _, err := finder.plan.Units[0].Stop(context.Background()); err == nil {
 		t.Fatal("a chat that did not end reported ended")

@@ -43,10 +43,7 @@ func TestOpenCodeTUIWritesTheStorePfmReads(t *testing.T) {
 				args = append(args, "--prompt", "prove the bound")
 			}
 			session := fix.startTUI("opencode", args, nil)
-			session.waitFrame(
-				"composer",
-				func(frame string) bool { return strings.Contains(frame, openCodeShapes.Composer) },
-			)
+			session.see(openCodeShapes.Composer)
 			if !launch {
 				session.typeLine("prove the bound")
 			}
@@ -92,11 +89,7 @@ func TestOpenCodeTUIWritesTheStorePfmReads(t *testing.T) {
 			if err != nil || len(live) != 1 || live[0].SessionID != fixtureOpenCodeSession {
 				t.Fatalf("pfm detector seats=%+v err=%v", live, err)
 			}
-			session.typeLine(`again mock-engine: {"type":"turn","reply":"second reply"}`)
-			session.waitFrame(
-				"second reply",
-				func(frame string) bool { return strings.Contains(frame, "⏺ second reply") },
-			)
+			session.ask(`again mock-engine: {"type":"turn","reply":"second reply"}`, "⏺ second reply")
 			rows, err = index.ReadOpenCodeSessions(context.Background(), root)
 			if err != nil || len(rows) != 1 || rows[0].PromptCount != 2 || rows[0].AssistantCount != 2 ||
 				rows[0].FirstPrompt != "prove the bound" {
@@ -110,7 +103,7 @@ func TestOpenCodeInlineMCPKeepsNamedRefusal(t *testing.T) {
 	fix := newFixture(t)
 	fix.write(Scenario{Pane: openCodeShapes})
 	session := fix.startTUI("opencode", []string{fix.work}, nil)
-	session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, openCodeShapes.Composer) })
+	session.see(openCodeShapes.Composer)
 	session.typeLine(`mock-engine: {"type":"mcp","tool":"last"}`)
 	if code := session.waitExit(); code != ExitUnpinned ||
 		session.stderr.String() != "mock-engine: mcp: opencode MCP wiring is unpinned in this mock; the step is refused, not guessed\n" {
@@ -119,13 +112,9 @@ func TestOpenCodeInlineMCPKeepsNamedRefusal(t *testing.T) {
 }
 
 func TestOpenCodeTUIRefusesToRenderByName(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureOpenCodeSession})
+	fix := play(t, Scenario{SessionID: fixtureOpenCodeSession})
 	session := fix.startTUI("opencode", nil, nil)
-	if code := session.waitExit(); code != ExitUnpinned {
-		t.Fatalf("exit = %d, want %d", code, ExitUnpinned)
-	}
+	session.wantExit(ExitUnpinned)
 	for _, want := range []string{"opencode pane shapes are unpinned", "pane.busy", "pane.compacted", "pane.composer"} {
 		if !strings.Contains(session.stderr.String(), want) {
 			t.Fatalf("stderr = %q, want it to name %q", session.stderr.String(), want)
@@ -134,9 +123,7 @@ func TestOpenCodeTUIRefusesToRenderByName(t *testing.T) {
 }
 
 func TestOpenCodeMCPStepIsRefusedByName(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureOpenCodeSession, Steps: []Step{{Type: StepMCP, Server: "chat"}}})
+	fix := play(t, Scenario{SessionID: fixtureOpenCodeSession, Steps: []Step{{Type: StepMCP, Server: "chat"}}})
 	code, _, stderr := runOnce(fix, "opencode", []string{"run", "hello"}, "")
 	if code != ExitUnpinned ||
 		stderr != "mock-engine: opencode MCP wiring is unpinned in this mock — pfm has no opencode.json writer or reader (map § 2c UNRESOLVED); the step is refused, not guessed\n" {
@@ -145,9 +132,7 @@ func TestOpenCodeMCPStepIsRefusedByName(t *testing.T) {
 }
 
 func TestOpenCodeRunWritesTheSessionStorePfmReads(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureOpenCodeSession, BusyMS: intPtr(0), Steps: []Step{
+	fix := play(t, Scenario{SessionID: fixtureOpenCodeSession, Steps: []Step{
 		{Type: StepTurn, Reply: "bounded", Tokens: &Tokens{Input: 120, Output: 30}},
 	}})
 	code, stdout, stderr := runOnce(
@@ -201,9 +186,7 @@ func TestOpenCodeRunWritesTheSessionStorePfmReads(t *testing.T) {
 // reader never meets a store holding some of them; the fake's schema is whole or absent the same way. An
 // index named part makes the part table fail after the three before it.
 func TestOpenCodeStoreSchemaAppearsWhole(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureOpenCodeSession, BusyMS: intPtr(0), Steps: []Step{
+	fix := play(t, Scenario{SessionID: fixtureOpenCodeSession, Steps: []Step{
 		{Type: StepTurn, Reply: "bounded"},
 	}})
 	path := filepath.Join(fix.home, ".local", "share", "opencode", "opencode.db")

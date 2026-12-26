@@ -20,9 +20,7 @@ func TestParityIdentityAndFailuresVisible(t *testing.T) {
 		// A socket path that is a file cannot be listed: the fleet is unknown.
 		{name: "unreadable socket directory", want: "● sol-6.1·effort unknown │ work │ git! │ fleet!\n🟢 ▱▱▱▱▱▱▱▱ ················ ?%      ?/500.0K │ ⏳ 0s │ 💾–\nChatGPT quota missing\n", tmuxDir: func(home string) string {
 			path := filepath.Join(home, "not-a-directory")
-			if err := os.WriteFile(path, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, nil, 0o600))
 			return path
 		}},
 		// No socket directory means no tmux server ever ran: an empty fleet.
@@ -34,9 +32,7 @@ func TestParityIdentityAndFailuresVisible(t *testing.T) {
 			r.Source = codexHeld(r.now(), "", 0)
 			r.TmuxDir = tc.tmuxDir(r.Home)
 			got, err := Render(context.Background(), []byte(`{"model":{"id":"gpt-6.1-sol"},"cwd":"/work"}`), r)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if plain := stripANSICodes(got); plain != tc.want {
 				t.Errorf("render = %q, want %q", plain, tc.want)
 			}

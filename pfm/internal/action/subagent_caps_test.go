@@ -3,8 +3,6 @@ package action
 import (
 	"fmt"
 	"testing"
-
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
 // Claude Code stops a sub-agent from spawning sub-agents past 3 levels and
@@ -29,8 +27,7 @@ func subagentPurposes() []Purpose {
 
 // TestClaudeSpawnCarriesSubagentCaps pins the caps through the spawn door for
 // every purpose, unconfigured (the default depth and concurrency cap) and
-// configured, and through the managed launcher, which hands the door a
-// one-account roster it assembled itself, so the caps survive that shape too.
+// configured.
 func TestClaudeSpawnCarriesSubagentCaps(t *testing.T) {
 	t.Parallel()
 	// spawnLines renders the spawn door for every purpose; caps, when given,
@@ -68,23 +65,6 @@ func TestClaudeSpawnCarriesSubagentCaps(t *testing.T) {
 			name:  "spawn door configured caps",
 			lines: spawnLines(5, 32),
 			want:  map[string]string{spawnDepthName: "5", concurrencyName: "32"},
-		},
-		{
-			name: "launcher one-account roster",
-			lines: func(t *testing.T) map[string]string {
-				run, err := LauncherRun(
-					"/opt/claude/claude",
-					[]string{"--resume", "abc"},
-					t.TempDir(),
-					t.TempDir(),
-					pfmconfig.Config{}, pfmconfig.ClaudePrefs{Settings: capsSettings(12, 40)}, "",
-				)
-				if err != nil {
-					t.Fatalf("LauncherRun: %v", err)
-				}
-				return map[string]string{"launcher": run}
-			},
-			want: map[string]string{spawnDepthName: "12", concurrencyName: "40"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

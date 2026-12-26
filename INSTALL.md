@@ -164,7 +164,7 @@ A `null` for any key in `claude.settings` removes that shipped default; `"tui": 
 
 `pfm config validate` checks the file. `pfm config claude` prints the value each launch knob resolves to and where it came from, then an `extra claude.settings:` section listing every other `claude.settings` key a launch carries. An edit reaches each chat started after it, chats started through the `chat-professor` MCP server included; a running chat keeps its launch until it is reloaded.
 
-`claude.plugins` unset is the default list: cache-live-control, handoff-compaction, thinking-harder, god-speed, engine-sync, flights and professor, each enabled. Set the key to choose another set; a default a later release adds joins your list once at the next install, and removing it again keeps it out; a plugin you disable by hand while the list names it is enabled again at the next install. Under `"claude.pluginSource": "checkout"` (default `"release"`), every other plugin in the clone's marketplace is installed and kept disabled. The full plugin rules are in the [plugins guide](docs/guide/plugins.md#plugins).
+`claude.plugins` unset is the default list: cache-live-control, handoff-compaction, thinking-harder, god-speed, engine-sync, flights, crosschat and professor, each enabled. Set the key to choose another set; a default a later release adds joins your list once at the next install, and removing it again keeps it out; a plugin you disable by hand while the list names it is enabled again at the next install. Under `"claude.pluginSource": "checkout"` (default `"release"`), every other plugin in the clone's marketplace is installed and kept disabled. The full plugin rules are in the [plugins guide](docs/guide/plugins.md#plugins).
 
 ### First install on a host that already used Claude
 
@@ -340,7 +340,7 @@ cd "$HOME/.professor"
 pfm install --yes
 ```
 
-`make -C pfm host-install` needs Go; it builds and links engine-sync from `plugins/engine-sync`, then builds, checks and swaps in pfm. After every `git pull` on `develop`, run the last four lines again, then [verify](#verify-the-install).
+`make -C pfm host-install` needs Go; it builds and links engine-sync from `plugins/engine-sync`, builds crosschat from `plugins/crosschat`, the engine every `pfm chat` verb on it needs, and builds, checks and swaps in pfm. After every `git pull` on `develop`, run the last four lines again, then [verify](#verify-the-install).
 
 ### Push
 

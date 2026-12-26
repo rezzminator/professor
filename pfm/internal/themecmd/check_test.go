@@ -185,9 +185,7 @@ func TestCheckWithoutFilesScansTheSourceClonesProfiles(t *testing.T) {
 	themes := filepath.Join(repo, "templates", "themes")
 	writeFile(t, filepath.Join(themes, "README.md"), "not a theme")
 	good := writeTheme(t, themes, "paper-day", checkGoodProfile, nil)
-	if err := os.MkdirAll(filepath.Dir(paths.SourceRepoPath(home)), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(paths.SourceRepoPath(home)), 0o700))
 	if err := paths.WriteSourceRepoMarker(home, repo); err != nil {
 		t.Fatalf("record source clone: %v", err)
 	}
@@ -197,12 +195,8 @@ func TestCheckWithoutFilesScansTheSourceClonesProfiles(t *testing.T) {
 
 	emptyHome, emptyRepo := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(emptyRepo, "templates", "themes", "README.md"), "not a theme")
-	if err := os.MkdirAll(filepath.Dir(paths.SourceRepoPath(emptyHome)), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(emptyHome, emptyRepo); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(paths.SourceRepoPath(emptyHome)), 0o700))
+	noErr(t, paths.WriteSourceRepoMarker(emptyHome, emptyRepo))
 	emptyCode, emptyOut, emptyErr := runCheck(t, checkDeps(emptyHome))
 	bare := t.TempDir()
 	bareCode, bareOut, bareErr := runCheck(t, checkDeps(bare))
@@ -226,17 +220,10 @@ func TestCheckWithoutFilesScansTheSourceClonesProfiles(t *testing.T) {
 // TestCheckPassesEveryShippedTheme is the author's gate run here: every
 // theme directory in this repo's templates/themes/ passes install's checks.
 func TestCheckPassesEveryShippedTheme(t *testing.T) {
-	repo, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := try(filepath.Abs(filepath.Join("..", "..", "..")))(t)
 	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Dir(paths.SourceRepoPath(home)), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(home, repo); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Dir(paths.SourceRepoPath(home)), 0o700))
+	noErr(t, paths.WriteSourceRepoMarker(home, repo))
 	code, stdout, stderr := runCheck(t, checkDeps(home))
 	golden(t, "check_shipped.txt", checkReport(code, stdout, stderr, repo, home))
 }

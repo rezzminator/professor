@@ -113,19 +113,14 @@ func (installer *engine) wireLaunchAgent(ctx context.Context) error {
 		installer.say("")
 		return nil
 	}
-	return installer.reloadLaunchAgent(ctx, path, plistChanged)
+	return installer.reloadLaunchAgentWithLabel(ctx, path, launchdLabel, plistChanged)
 }
 
 func (installer *engine) wireMCPLaunchAgent(ctx context.Context) error {
 	path := installer.mcpLaunchAgentPath()
 	if !installer.options.MCPEnabled[chatName] {
-		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-			return nil
-		} else if err != nil {
-			return err
-		}
 		message := fmt.Sprintf("remove %s (no MCP server is enabled in %s)", path, installer.options.MCPConfigPath)
-		return installer.retireLaunchAgent(ctx, path, mcpLaunchdLabel, message)
+		return installer.retirePresentLaunchAgent(ctx, path, mcpLaunchdLabel, message)
 	}
 	template, err := readAsset(mcpLaunchdAsset)
 	if err != nil {
@@ -168,11 +163,6 @@ func (installer *engine) writeLaunchAgent(path string, wanted []byte) (bool, err
 		return atomicfile.Write(path, wanted, 0o644)
 	})
 	return err == nil, err
-}
-
-// reloadLaunchAgent re-registers the job so an edited plist takes effect.
-func (installer *engine) reloadLaunchAgent(ctx context.Context, path string, plistChanged bool) error {
-	return installer.reloadLaunchAgentWithLabel(ctx, path, launchdLabel, plistChanged)
 }
 
 // reloadLaunchAgentWithLabel re-registers a job ONLY when re-registering can
@@ -343,12 +333,17 @@ func (installer *engine) unwireLaunchAgent(ctx context.Context) error {
 
 func (installer *engine) unwireMCPLaunchAgent(ctx context.Context) error {
 	path := installer.mcpLaunchAgentPath()
+	return installer.retirePresentLaunchAgent(ctx, path, mcpLaunchdLabel, "remove "+path)
+}
+
+// retirePresentLaunchAgent is retireLaunchAgent when a plist stands at path.
+func (installer *engine) retirePresentLaunchAgent(ctx context.Context, path, label, message string) error {
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	return installer.retireLaunchAgent(ctx, path, mcpLaunchdLabel, "remove "+path)
+	return installer.retireLaunchAgent(ctx, path, label, message)
 }
 
 // retireLaunchAgent unloads label (when applying) and removes its plist at

@@ -4,13 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
-	"github.com/rezzminator/professor/pfm/internal/cmdparse"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -173,7 +169,7 @@ func validateHeadlessRequest(request HeadlessRequest) error {
 		return errors.New("a headless chat requires a project directory")
 	}
 	if hasNUL(request.Name, request.CWD, request.Prompt, request.PromptChannel, request.Home) {
-		return errors.New("action values cannot contain NUL")
+		return errActionNUL
 	}
 	return nil
 }
@@ -266,76 +262,5 @@ func PlanCodex(request HeadlessRequest) (HeadlessPlan, error) {
 			arguments...),
 		Binary:    codexBinaryWord(machine, request.PrimaryAccount),
 		CodexHome: account.Home,
-	}, nil
-}
-
-// OpenCodeEffort shares the reasoning-effort vocabulary with Codex. The native
-// seat plugin also checks that the resolved OpenCode model provides the variant.
-func OpenCodeEffort(effort string) (string, error) {
-	if effort == "" {
-		return "", nil
-	}
-	lower := strings.ToLower(effort)
-	if _, known := codexEfforts[lower]; !known {
-		return "", fmt.Errorf("unknown OpenCode effort %q", effort)
-	}
-	return lower, nil
-}
-
-// PlanOpenCode uses the same launch producer as an interactive fresh seat.
-func PlanOpenCode(request HeadlessRequest) (HeadlessPlan, error) {
-	if hasNUL(request.PromptChannel) || !utf8.ValidString(request.PromptChannel) {
-		return HeadlessPlan{}, errors.New("OpenCode prompt channel requires UTF-8 policy text without NUL")
-	}
-	if err := validateHeadlessRequest(request); err != nil {
-		return HeadlessPlan{}, err
-	}
-	machine := normalizedMachineConfig(request.Config, request.Home)
-	row := compose.Row{Kind: compose.NewOpenCode, CWD: request.CWD}
-	if request.ResumeSessionID != "" {
-		row.Kind, row.ID = compose.ResumeOpenCode, request.ResumeSessionID
-	}
-	launch := Request{
-		Row:            row,
-		FreshSocket:    "headless-plan",
-		PrimaryAccount: request.PrimaryAccount,
-		Home:           request.Home,
-		Config:         machine,
-		Prompt:         request.Prompt,
-	}
-	personaWarnings, err := applyWorkbench(&launch, nil)
-	if err != nil {
-		return HeadlessPlan{}, err
-	}
-	launch.Persona.Model = launch.Persona.ModelOr(request.Model)
-	launch.Persona.Effort, err = OpenCodeEffort(launch.Persona.EffortOr(request.Effort))
-	if err != nil {
-		return HeadlessPlan{}, err
-	}
-	// A workbench's canonical body already travels through instructions and its
-	// seat plugin. Other composed policy is appended beside native/project policy.
-	if request.PromptChannel != launch.Persona.Body {
-		launch.OpenCodePromptChannel = request.PromptChannel
-	}
-	if launch.Persona.Model != "" || launch.Persona.Effort != "" || launch.OpenCodePromptChannel != "" {
-		if err := attachOpenCodeSeatPlugin(&launch); err != nil {
-			return HeadlessPlan{}, err
-		}
-	}
-	plan, err := Synthesize(launch)
-	if err != nil {
-		return HeadlessPlan{}, err
-	}
-	if request.Model != "" {
-		plan.SeatRun.Args = append(plan.SeatRun.Args, "--model", request.Model)
-		plan.Run += " --model " + cmdparse.Quote(request.Model)
-	}
-	return HeadlessPlan{
-		Engine:              pfmengine.OpenCode,
-		SeatRun:             plan.SeatRun,
-		Run:                 plan.Run,
-		Binary:              plan.SeatRun.Binary,
-		PromptOnCommandLine: true,
-		Warnings:            slices.Concat(personaWarnings, plan.Warnings),
 	}, nil
 }

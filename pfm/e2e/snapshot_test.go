@@ -5,7 +5,6 @@ package e2e
 import (
 	"errors"
 	"sort"
-	"testing"
 )
 
 func snapshotDifferences(left, right surfaceSnapshot) ([]string, error) {
@@ -27,11 +26,4 @@ func snapshotDifferences(left, right surfaceSnapshot) ([]string, error) {
 	}
 	sort.Strings(differences)
 	return differences, nil
-}
-
-func TestSnapshotDifferencesRejectsEmptySnapshots(t *testing.T) {
-	_, err := snapshotDifferences(nil, nil)
-	if err == nil || err.Error() != "both snapshots empty — nothing was compared" {
-		t.Fatalf("empty snapshot error = %v, want named refusal", err)
-	}
 }

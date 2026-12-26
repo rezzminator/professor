@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
@@ -26,6 +25,7 @@ func TestChatSpaceRefusesWhatItCannotMeanAndFailsNamingTheCaller(t *testing.T) {
 	} {
 		t.Setenv(name, value)
 	}
+	serveCrosschat(t, emptyCrosschat)
 	const usage = "usage: pfm chat space [name]\n"
 	for _, test := range []struct {
 		name   string
@@ -39,13 +39,13 @@ func TestChatSpaceRefusesWhatItCannotMeanAndFailsNamingTheCaller(t *testing.T) {
 			"a name from no chat",
 			[]string{"space", "glass"},
 			1,
-			"pfm chat space: identify the calling chat: " + resolve.ErrNotInChat.Error() + "\n",
+			"pfm chat space: identify the calling chat: whoami: the caller is not a chat\n",
 		},
 		{
 			"no name from no chat",
 			[]string{"space"},
 			1,
-			"pfm chat space: identify the calling chat: " + resolve.ErrNotInChat.Error() + "\n",
+			"pfm chat space: identify the calling chat: whoami: the caller is not a chat\n",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

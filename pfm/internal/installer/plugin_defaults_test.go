@@ -15,12 +15,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
-// TestOfferDefaultPlugins: an explicit claude.plugins lacking a default this
-// host was never offered gains it in pfm.config.json (backup kept), in the
-// plan and in the offered record, through change rows naming the opt-out; a
-// default the record holds stays out; a host on the default list keeps its
-// file and is recorded; a retired default is never added; a check run plans
-// the addition and writes nothing.
+// A default is offered once; a retired one never; a check run writes nothing.
 func TestOfferDefaultPlugins(t *testing.T) {
 	var defaults []string
 	for _, plugin := range pfmconfig.DefaultClaudePlugins() {
@@ -29,8 +24,9 @@ func TestOfferDefaultPlugins(t *testing.T) {
 	if len(defaults) < 2 {
 		t.Fatalf("DefaultClaudePlugins = %v, want two or more", defaults)
 	}
-	// god-speed is the default that joined after the record's baseline.
+	// god-speed and crosschat are the defaults that joined after the record's baseline; crosschat stays listed.
 	dropped := "god-speed"
+	joined := []string{dropped, "crosschat"}
 	var kept []string
 	for _, name := range defaults {
 		if name != dropped {
@@ -77,12 +73,12 @@ func TestOfferDefaultPlugins(t *testing.T) {
 	}{
 		{
 			name: "never offered", file: listed, wantFile: added, wantRecord: recordAll,
-			out: addRow + recordRow([]string{dropped}, false), wantPlan: planned,
+			out: addRow + recordRow(joined, false), wantPlan: planned,
 		},
 		{
 			name: "no record keeps a left-out baseline default out", file: listedWithoutFlights,
 			wantFile: addedWithoutFlights, wantRecord: recordAll,
-			out: addRow + recordRow([]string{dropped}, false), wantPlan: planned,
+			out: addRow + recordRow(joined, false), wantPlan: planned,
 		},
 		{
 			name: "offered and removed", file: listed, record: recordAll, wantFile: listed, wantRecord: recordAll,
@@ -98,15 +94,15 @@ func TestOfferDefaultPlugins(t *testing.T) {
 		},
 		{
 			name: "default list", file: `{"version":2}`, wantFile: `{"version":2}`, wantRecord: recordAll,
-			out: recordRow([]string{dropped}, true), wantPlan: kept,
+			out: recordRow(joined, true), wantPlan: kept,
 		},
 		{
 			name: "retired default", file: listed, wantFile: listed, removed: []string{dropped + "@professor"},
-			wantPlan: kept,
+			wantRecord: recordRest, out: recordRow(joined[1:], true), wantPlan: kept,
 		},
 		{
 			name: "check", file: listed, wantFile: listed, check: true,
-			out: addRow + recordRow([]string{dropped}, false), wantPlan: planned,
+			out: addRow + recordRow(joined, false), wantPlan: planned,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -145,19 +141,13 @@ func TestOfferDefaultPlugins(t *testing.T) {
 				Claude struct{ Plugins []string } `json:"claude"`
 			}
 			wantFile := gotFile
-			if err := json.Unmarshal([]byte(readFixture(t, config)), &gotFile); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal([]byte(tc.wantFile), &wantFile); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(readFixture(t, config)), &gotFile))
+			must(t, json.Unmarshal([]byte(tc.wantFile), &wantFile))
 			if !slices.Equal(gotFile.Claude.Plugins, wantFile.Claude.Plugins) {
 				t.Fatalf("%s claude.plugins = %v, want %v", config, gotFile.Claude.Plugins, wantFile.Claude.Plugins)
 			}
 			if tc.wantFile == added && !tc.check {
-				if got := readFixture(t, backup); got != tc.file {
-					t.Fatalf("backup %s = %q, want %q", backup, got, tc.file)
-				}
+				wantContent(t, backup, tc.file)
 			}
 			gotRecord, err := os.ReadFile(record)
 			if tc.wantRecord == "" {

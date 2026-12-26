@@ -1,5 +1,8 @@
 // Package agentopen owns the takeover/attach seam for Claude daemon agents.
 // It is intentionally internal: the picker is its only product caller.
+//
+// real.go starts what an agent resumes as and reads the process table; real_tmux.go finds and attaches the tmux
+// chat an agent already runs in.
 package agentopen
 
 import (
@@ -12,11 +15,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 var ErrBusy = errors.New("another agent open is already in flight")
@@ -235,8 +238,8 @@ func (opener *Opener) Open(ctx context.Context, request Request) error {
 			fmt.Fprintf(opener.stderr, "pfm internal agent-open: close takeover lock %s: %v\n", request.ID, err)
 		}
 	}()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+	if err := filelock.Try(lock); err != nil {
+		if errors.Is(err, filelock.ErrHeld) {
 			fmt.Fprintf(
 				opener.stderr,
 				"pfm internal agent-open: another open/takeover of %s is already in flight — let it settle, then retry (or attach its window).\n",
@@ -247,7 +250,7 @@ func (opener *Opener) Open(ctx context.Context, request Request) error {
 		return fmt.Errorf("lock agent takeover: %w", err)
 	}
 	defer func() {
-		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		if err := filelock.Unlock(lock); err != nil {
 			fmt.Fprintf(opener.stderr, "pfm internal agent-open: unlock takeover %s: %v\n", request.ID, err)
 		}
 	}()
@@ -315,7 +318,7 @@ func (opener *Opener) Open(ctx context.Context, request Request) error {
 				agentDisplayName(hit),
 				socket,
 			)
-			if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+			if err := filelock.Unlock(lock); err != nil {
 				return fmt.Errorf("release attach lock: %w", err)
 			}
 			return opener.tmux.Attach(ctx, socket)
@@ -337,7 +340,7 @@ func (opener *Opener) Open(ctx context.Context, request Request) error {
 			account,
 			agentDisplayName(hit),
 		)
-		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		if err := filelock.Unlock(lock); err != nil {
 			return fmt.Errorf("release attach lock: %w", err)
 		}
 		return opener.commands.View(ctx, hitConfig, request.CWD)

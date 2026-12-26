@@ -4,7 +4,7 @@ set -uo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 SHTEST_TAG=leak-check-test
 source "$ROOT/scripts/shtest.sh"
-mkdir -p "$T/bin" "$T/repo/.githooks" "$T/repo/fixtures/ignore"
+mkdir -p "$T/bin" "$T/fault" "$T/repo/.githooks" "$T/repo/fixtures/ignore"
 
 cat > "$T/terms" <<'EOF'
 syntheticsecret
@@ -30,7 +30,8 @@ else
   exit 3
 fi
 EOF
-cat > "$T/bin/grep" <<'EOF'
+# The grep and perl stubs sit apart: only a run that injects a fault or counts processes pays their extra shell.
+cat > "$T/fault/grep" <<'EOF'
 #!/usr/bin/env bash
 [[ -z "${CALLS:-}" ]] || echo grep >> "$CALLS"
 if [[ -n "${GREP_FAIL_STDIN:-}${GREP_MISS_STDIN:-}" && "$*" == *syntheticsecret* ]]; then
@@ -76,11 +77,11 @@ EOF
 # The perl stub breaks the escape decoder alone (the one program that calls utf8::encode): PERL_FAIL_DECODER=1
 # fails every run of it, PERL_FAIL_BATCH=1 only the --files pass over whole files, PERL_FAIL_STDIN=<text> only a
 # run whose stdin holds that text.
-cat > "$T/bin/perl" <<EOF
+cat > "$T/fault/perl" <<EOF
 #!/usr/bin/env bash
 real=$(printf '%q' "$(command -v perl)")
 EOF
-cat >> "$T/bin/perl" <<'EOF'
+cat >> "$T/fault/perl" <<'EOF'
 [[ -z "${CALLS:-}" ]] || echo perl >> "$CALLS"
 if [[ "$*" == *utf8::encode* ]]; then
   [[ -z "${PERL_FAIL_DECODER:-}" ]] || exit 5
@@ -93,7 +94,7 @@ if [[ "$*" == *utf8::encode* ]]; then
 fi
 exec "$real" "$@"
 EOF
-chmod +x "$T/bin/git" "$T/bin/grep" "$T/bin/perl"
+chmod +x "$T/bin/git" "$T/fault/grep" "$T/fault/perl"
 
 # leak_run <leak-check args>: LC_ALL=C.UTF-8 is the fence image's own locale (LEAK_LC_ALL names another
 # caller locale), and stdin is /dev/null so a grep that reads a file name as an option fails instead of hanging.
@@ -102,12 +103,13 @@ chmod +x "$T/bin/git" "$T/bin/grep" "$T/bin/perl"
 # makes the stub run every grep under LC_ALL=C (no UTF-8 locale reaches it); GREP_NOFOLD_LOCALE and
 # GREP_NOFOLD_SCOPE make it drop -i under one caller locale.
 leak_run() {
-  local terms="${TERMS:-$T/terms}"
+  local terms="${TERMS:-$T/terms}" path="$T/bin:$PATH"
+  [[ -z "${CALLS:-}${GREP_FAIL_FILE:-}${GREP_FAIL_SUFFIX:-}${GREP_FAIL_STDIN:-}${GREP_MISS_SUFFIX:-}${GREP_MISS_STDIN:-}${GREP_FORCE_C:-}${GREP_NOFOLD_LOCALE:-}${PERL_FAIL_DECODER:-}${PERL_FAIL_BATCH:-}${PERL_FAIL_STDIN:-}" ]] || path="$T/fault:$path"
   env -u PFM_DEV_REPO_GIT_DIR -u PFM_DEV_REPO_WORK_TREE \
     TEST_REPO="$T/repo" GREP_FAIL_FILE="${GREP_FAIL_FILE:-}" GREP_FAIL_SUFFIX="${GREP_FAIL_SUFFIX:-}" \
     GREP_FAIL_STDIN="${GREP_FAIL_STDIN:-}" GREP_MISS_SUFFIX="${GREP_MISS_SUFFIX:-}" GREP_MISS_STDIN="${GREP_MISS_STDIN:-}" GREP_FORCE_C="${GREP_FORCE_C:-}" GREP_NOFOLD_LOCALE="${GREP_NOFOLD_LOCALE:-}" GREP_NOFOLD_SCOPE="${GREP_NOFOLD_SCOPE:-}" \
     GIT_ENUM_FAIL="${GIT_ENUM_FAIL:-}" GIT_DIFF_FILE="$T/diff" LEAK_TERMS="$terms" LC_ALL="${LEAK_LC_ALL:-C.UTF-8}" \
-    PATH="$T/bin:$PATH" \
+    PATH="$path" \
     bash "$ROOT/scripts/leak-check.sh" "$@" > "$T/out" 2> "$T/err" < /dev/null
   rc=$?
   out="$(cat "$T/out")"

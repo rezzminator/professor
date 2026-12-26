@@ -46,8 +46,7 @@ func TestEveryStatusMapsToItsOwnIndicatorInBothPhases(t *testing.T) {
 			want map[string]string
 		}{{"on", phaseOn, tc.on}, {"off", phaseOff, tc.off}} {
 			t.Run(tc.status+"/"+phase.name, func(t *testing.T) {
-				// Every indicator token is present to start with, and another
-				// source's token sits beside them: only the four may change.
+				// All four tokens start present beside another source's: only the four may change.
 				stale := func() map[string]string {
 					return map[string]string{
 						IndicatorWorking: GlyphWorking, IndicatorBlocked: GlyphBlocked,
@@ -91,9 +90,7 @@ func TestAnUnrecognisedStatusPaintsUnknownAndIsNamedOnStderrOnce(t *testing.T) {
 	}
 	painter, _, stderr := newTestPainter(t, herdr, phaseOn)
 	for range 2 {
-		if _, _, err := painter.paint(context.Background()); err != nil {
-			t.Fatalf("paint = %v", err)
-		}
+		must(t, last3(painter.paint(context.Background())), "paint")
 	}
 	for _, target := range append(slices.Clone(herdr.panes), herdr.spaces...) {
 		if want := map[string]string{IndicatorUnknown: GlyphUnknown}; !maps.Equal(target.Tokens, want) {
@@ -108,8 +105,7 @@ func TestAnUnrecognisedStatusPaintsUnknownAndIsNamedOnStderrOnce(t *testing.T) {
 	}
 }
 
-// A pane Herdr lists without an id is named once and left unpainted; every
-// other target still paints.
+// A pane listed without an id is named once and left unpainted; other targets still paint.
 func TestAnIdlessPaneIsNamedOnceAndTheRestPaint(t *testing.T) {
 	herdr := &fakeIndicatorHerdr{
 		panes: []*fakeTarget{
@@ -119,9 +115,7 @@ func TestAnIdlessPaneIsNamedOnceAndTheRestPaint(t *testing.T) {
 	}
 	painter, _, stderr := newTestPainter(t, herdr, phaseOn)
 	for range 2 {
-		if _, _, err := painter.paint(context.Background()); err != nil {
-			t.Fatalf("paint = %v", err)
-		}
+		must(t, last3(painter.paint(context.Background())), "paint")
 	}
 	if want := map[string]string{IndicatorWorking: GlyphWorking}; !maps.Equal(herdr.panes[1].Tokens, want) {
 		t.Fatalf("w1:p2 tokens = %v, want %v", herdr.panes[1].Tokens, want)
@@ -147,9 +141,7 @@ func TestPaintWritesOnlyWhatChanged(t *testing.T) {
 		spaces: []*fakeTarget{{ID: "w1", Status: "working", Tokens: map[string]string{IndicatorWorking: GlyphWorking}}},
 	}
 	painter, _, _ := newTestPainter(t, herdr, phaseOn)
-	if _, _, err := painter.paint(context.Background()); err != nil {
-		t.Fatalf("paint = %v", err)
-	}
+	must(t, last3(painter.paint(context.Background())), "paint")
 	got := map[string]string{}
 	for _, write := range herdr.writes {
 		got[write.Target] = write.Tokens
@@ -171,9 +163,7 @@ func TestAGlyphThatDiffersFromTheTokensIsRewritten(t *testing.T) {
 		},
 	}
 	painter, _, _ := newTestPainter(t, herdr, phaseOn)
-	if _, _, err := painter.paint(context.Background()); err != nil {
-		t.Fatalf("paint = %v", err)
-	}
+	must(t, last3(painter.paint(context.Background())), "paint")
 	if got := herdr.paneWrites("w1:p1"); !slices.Equal(got, []string{`{"pfm_done":"✓"}`}) {
 		t.Fatalf("writes = %q, want the glyph restored", got)
 	}
@@ -216,8 +206,7 @@ func TestARefusedTargetIsLoggedAndThePaintGoesOn(t *testing.T) {
 			if got := stderr.String(); got != want {
 				t.Fatalf("stderr = %q, want %q", got, want)
 			}
-			// A target Herdr says is gone is a lifecycle outcome: one INFO row,
-			// never a reporter error.
+			// A target Herdr says is gone is a lifecycle outcome: one INFO row, never a reporter error.
 			path := filepath.Join(painter.lockDir, "indicators"+ErrorLogSuffix)
 			logged, err := os.ReadFile(path)
 			if _, row, _ := strings.Cut(string(logged), "\t"); err != nil || row != "INFO\t"+want {
@@ -323,16 +312,12 @@ func TestDecodeReadsPanesThenWorkspacesWithAbsentTokensEmpty(t *testing.T) {
 			`{"type":"workspace_list","workspaces":[{"workspace_id":"w1","label":"x","agent_status":"done"},{"agent_status":"working"}]}`,
 		),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	wantSkipped := []string{
 		`herdr pane.list: an entry has no pane_id (status "idle")`,
 		`herdr workspace.list: an entry has no workspace_id (status "working")`,
 	}
-	if !slices.Equal(skipped, wantSkipped) {
-		t.Fatalf("skipped = %q, want %q", skipped, wantSkipped)
-	}
+	eqSlice(t, skipped, wantSkipped, "skipped")
 	want := []indicatorTarget{
 		{kind: "pane", id: "w1:p1", status: "blocked", tokens: map[string]string{IndicatorBlocked: GlyphBlocked}},
 		{kind: "workspace", id: "w1", status: "done"},
@@ -400,8 +385,7 @@ func TestNonFleetPanesAreNotIndicatorCandidates(t *testing.T) {
 				if wantProofs := map[bool]int{true: 0, false: 1}[status == "idle"]; proofs != wantProofs {
 					t.Fatalf("status %q: proofs %d over 4 paints, want %d", status, proofs, wantProofs)
 				}
-				// A wrapper or picker that starts a chat is reconsidered, never
-				// permanently excluded by the earlier non-fleet observation.
+				// A wrapper or picker that starts a chat is reconsidered, never excluded by the earlier non-fleet read.
 				painter.provePane = allowPaneProof
 				_, wrote, err := painter.paint(context.Background())
 				want, _ := wantedIndicators(status, TabTick(stepping.now.UnixMilli())%2 == 0)
@@ -421,9 +405,7 @@ func TestNoOpPaintCachesProofButNeverAuthorizesWrites(t *testing.T) {
 	painter.provePane = func(context.Context, string, string) error { proofs++; return nil }
 	paint := func() {
 		t.Helper()
-		if _, _, err := painter.paint(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(painter.paint(context.Background())))
 	}
 	for range 4 {
 		paint()
@@ -434,14 +416,10 @@ func TestNoOpPaintCachesProofButNeverAuthorizesWrites(t *testing.T) {
 	}
 	stepping.now = stepping.now.Add(unprovedReprove)
 	paint()
-	if proofs != 2 {
-		t.Fatalf("expired classification did not reprove: %d", proofs)
-	}
+	eq(t, proofs, 2, "expired classification did not reprove")
 	server.setStatus("working")
 	paint()
-	if proofs != 3 {
-		t.Fatalf("changed status did not reprove: %d", proofs)
-	}
+	eq(t, proofs, 3, "changed status did not reprove")
 	// A token difference requires fresh proof even within the cache interval.
 	server.panes[0].Tokens = nil
 	paint()
@@ -468,9 +446,7 @@ func TestNonFleetClassificationRetainsPriorWarningWithoutSuppressingRetry(t *tes
 	painter.provePane = func(context.Context, string, string) error { proofs++; return proofErr }
 	paint := func() {
 		t.Helper()
-		if _, _, err := painter.paint(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(painter.paint(context.Background())))
 	}
 	paint()
 	stepping.now = stepping.now.Add(unprovedReprove)
@@ -541,18 +517,14 @@ func TestIndicatorProofIsFreshForPaintAndClear(t *testing.T) {
 	painter, _, stderr := newTestPainter(t, server, phaseOn)
 	proved := map[string]int{}
 	painter.provePane = func(_ context.Context, socket, pane string) error {
-		if socket != painter.socket {
-			t.Fatalf("proof socket=%s", socket)
-		}
+		eq(t, socket, painter.socket, "proof socket")
 		proved[pane]++
 		if pane == "w1:p1" && proved[pane] > 1 {
 			return errors.New("supervisor retired")
 		}
 		return nil
 	}
-	if _, _, err := painter.paint(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(painter.paint(context.Background())))
 	// A tab whose owner cannot be proved never stops the panes' clear.
 	painter.tabObservations = []TabDecoration{{
 		Tab: "w1:t9", Pane: "w1:p9", Terminal: "term9", Identity: "s9",
@@ -573,10 +545,7 @@ func TestIndicatorProofIsFreshForPaintAndClear(t *testing.T) {
 	}
 }
 
-// TestAnUnprovedPaneIsNamedOnceAndReprovedOnlyOnChange pins the hot path: a
-// blinking pane pfm cannot prove costs one proof and one diagnostic, not one
-// per half-second tick; a status change or the reprove interval proves it
-// again, and a proof that succeeds paints it at once.
+// Hot path: an unproved pane costs one proof and line, until status changes or the interval; success paints.
 func TestAnUnprovedPaneIsNamedOnceAndReprovedOnlyOnChange(t *testing.T) {
 	server := &fakeIndicatorHerdr{panes: []*fakeTarget{{ID: "w1:p1", Status: "blocked"}}}
 	painter, stepping, stderr := newTestPainter(t, server, phaseOn)
@@ -590,9 +559,7 @@ func TestAnUnprovedPaneIsNamedOnceAndReprovedOnlyOnChange(t *testing.T) {
 	}
 	paint := func() {
 		t.Helper()
-		if _, _, err := painter.paint(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(painter.paint(context.Background())))
 		stepping.now = stepping.now.Add(blinkHalfPeriod)
 	}
 	for range 4 {
@@ -619,11 +586,7 @@ func TestAnUnprovedPaneIsNamedOnceAndReprovedOnlyOnChange(t *testing.T) {
 	}
 }
 
-// TestAnUnprovedPaneIsNamedOncePerServerStart pins the naming across
-// processes: each hook-fired painter is a new process, so the memo of the
-// panes already named lives in the lock directory per socket, keyed by the
-// Herdr server's start. A later painter of the same server re-proves the pane
-// past the interval without naming it again; a restarted server names it anew.
+// Each hook painter is a new process: named-pane memo is per socket in the lock dir, keyed by server start.
 func TestAnUnprovedPaneIsNamedOncePerServerStart(t *testing.T) {
 	server := &fakeIndicatorHerdr{panes: []*fakeTarget{{ID: "w1:p1", Status: "blocked"}}}
 	first, stepping, firstErr := newTestPainter(t, server, phaseOn)
@@ -641,30 +604,22 @@ func TestAnUnprovedPaneIsNamedOncePerServerStart(t *testing.T) {
 	}
 	first.provePane = unproved
 	first.serverStart = func() (int64, error) { return 1, nil }
-	if _, _, err := first.paint(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(first.paint(context.Background())))
 	later := stepping.now.Add(unprovedReprove)
 	second, secondErr := painterOf(1, later)
-	if _, _, err := second.paint(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(second.paint(context.Background())))
 	if proofs != 2 || strings.Count(firstErr.String()+secondErr.String(), "ownership unproved") != 1 {
 		t.Fatalf("a second painter of the same server must re-prove, not re-name: proofs=%d stderr=%q+%q",
 			proofs, firstErr, secondErr)
 	}
 	// A whole period on: the blink's on-phase again, so the pane wants a write.
 	soon, soonErr := painterOf(1, later.Add(2*blinkHalfPeriod))
-	if _, _, err := soon.paint(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(soon.paint(context.Background())))
 	if proofs != 2 || soonErr.Len() != 0 {
 		t.Fatalf("within the interval another painter skips the pane: proofs=%d stderr=%q", proofs, soonErr)
 	}
 	restarted, restartedErr := painterOf(2, later.Add(2*blinkHalfPeriod))
-	if _, _, err := restarted.paint(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, last3(restarted.paint(context.Background())))
 	if proofs != 3 || strings.Count(restartedErr.String(), "ownership unproved") != 1 {
 		t.Fatalf("a restarted server names the pane anew: proofs=%d stderr=%q", proofs, restartedErr)
 	}
@@ -678,9 +633,7 @@ func TestPaneProofLifecycleOutcomesStayUnnamedUntilItsProofFails(t *testing.T) {
 	painter.provePane = func(context.Context, string, string) error { proofs++; return proofErr }
 	paint := func() {
 		t.Helper()
-		if _, _, err := painter.paint(context.Background()); err != nil {
-			t.Fatal(err)
-		}
+		must(t, last3(painter.paint(context.Background())))
 	}
 	paint()
 	if proofs != 1 || stderr.String() != "" || len(painter.unproved) != 0 || len(server.paneWrites("w1:p1")) != 0 {
@@ -692,8 +645,7 @@ func TestPaneProofLifecycleOutcomesStayUnnamedUntilItsProofFails(t *testing.T) {
 			server.writes,
 		)
 	}
-	// Herdr stalling past its deadline, or the seat's row changing under the proof, is proved afresh at
-	// the next paint: an INFO row, never a reporter error, never remembered.
+	// A deadline stall or a seat row changing mid-proof: re-proved next paint, INFO only, never remembered.
 	stall := &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded}
 	for _, step := range []struct {
 		proof error
@@ -746,7 +698,7 @@ func TestPaneProofLifecycleOutcomesStayUnnamedUntilItsProofFails(t *testing.T) {
 	if records, err := RecentErrors(painter.lockDir, time.Time{}); err != nil || len(records) != 0 {
 		t.Fatalf("reporter errors = %+v (%v), want none", records, err)
 	}
-	// Past its birth window the same pane's proof fails for real: it is named at once, its status unchanged.
+	// Past its start window the same pane's proof fails for real: it is named at once, its status unchanged.
 	proofErr = errors.New("herdr seat seat-restored ownership unproved: supervisor retired or unbound pane absent")
 	stderr.Reset()
 	paint()

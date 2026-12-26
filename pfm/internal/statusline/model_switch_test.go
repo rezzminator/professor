@@ -133,21 +133,14 @@ func TestModelBlockFollowsTheModelSwitch(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			home := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(home, "tmux"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(filepath.Join(home, "tmux"), 0o700))
 			if test.file != "" {
 				folder := filepath.Join(home, ".local", "state", "handoff-compaction", "professor", "sess-1")
 				path := filepath.Join(folder, "model-switch.json")
 				if test.state {
 					path = filepath.Join(folder, "state.json")
 				}
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(test.file), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, test.file)
 			}
 			line, warn := renderSwitchLine(t, home, `{"model":{"id":"`+test.model+`","display_name":"Opus 5.5"},`+
 				`"workspace":{"current_dir":"/work/sample"},"session_id":"sess-1"}`)
@@ -168,13 +161,9 @@ func TestGaugeFollowsTheAnsweringModel(t *testing.T) {
 	home := t.TempDir()
 	transcript := filepath.Join(home, "sess-1.jsonl")
 	body := `{"type":"assistant","message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":1000,"cache_read_input_tokens":199000}}}` + "\n"
-	if err := os.WriteFile(transcript, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, transcript, body)
 	path := filepath.Join(home, ".local", "state", "handoff-compaction", "professor", "sess-1", "model-switch.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(path), 0o700))
 	payload := `{"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"workspace":{"current_dir":"/work/sample"},` +
 		`"session_id":"sess-1","transcript_path":"` + transcript + `",` +
 		`"context_window":{"context_window_size":1000000,"used_percentage":0,"current_usage":{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}`
@@ -183,13 +172,11 @@ func TestGaugeFollowsTheAnsweringModel(t *testing.T) {
 		return strings.SplitN(out, "\n", 3)[1]
 	}
 	before := gauge()
-	if err := os.WriteFile(
+	writeFile(
+		t,
 		path,
-		[]byte(`{"active":{"model":"sonnet","from":"claude-opus-5-5","took":true,"answered":"claude-sonnet-5-5"}}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+		`{"active":{"model":"sonnet","from":"claude-opus-5-5","took":true,"answered":"claude-sonnet-5-5"}}`,
+	)
 	after := gauge()
 	const wantBefore = "🟢 ▱▱▱▱▱▱▱▱ ················ ?%      ?/1.0M │ ⏳ 0s │ Σ $? · 200.0K in · 0 out · 0 tools"
 	const wantAfter = "🟢 ▰▰▱▱▱▱▱▱ ··············· 20% 200.0K/1.0M │ ⏳ 0s │ Σ $? · 200.0K in · 0 out · 0 tools"
@@ -215,9 +202,7 @@ func renderSwitchFull(t *testing.T, home, payload string) string {
 		Env:      map[string]string{},
 		Warn:     &warn,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	renderSwitchWarn = warn.String()
 	return styleANSI.ReplaceAllString(text, "")
 }

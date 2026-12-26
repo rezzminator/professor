@@ -1,0 +1,37 @@
+usage:
+  crosschat ls [--all] [--killed] [--uncapped] [--engine E] [--directory D] [--json]
+  crosschat status CHAT [--json] [--summary] [--ask] [--engine claude|codex] [--model M]
+  crosschat last CHAT [--json]
+  crosschat call [--force-now] [--then MSG]... [--file PATH] [--wait S] [--wake] [--from CHAT] [--json] TO MESSAGE | --to TO[,TO...] MESSAGE
+  crosschat ask [--timeout S] [--settle S] [--now] [--progress] [--json] TO MESSAGE
+  crosschat watch TARGET|GLOB... [--transitions [--no-working] [--quiet-after S]] [--idle-after S] [--on-idle CMD] [--on-exit CMD] [--once] [--poll S]
+  crosschat schedule set {--every INTERVAL [--in DELAY | --at TIME] | --in DELAY | --at TIME} --prompt TEXT [--chat CHAT] [--wake] [CHAT] | ls [--fired] [--json] | rm ID
+  crosschat whoami [--chat CHAT] [--json]
+  crosschat name NAME [--chat CHAT] [--json]
+  crosschat link add NAME --host HOST [--bin PATH] | ls | test [NAME] | rename OLD NEW | rm NAME | self [NAME]
+  crosschat read CHAT|TRANSCRIPT_PATH [--tail N] [--condensed] [--json]
+  crosschat stream CHAT [--filter REGEX] [--margin N] [--from-start] [--raw] [--no-follow]
+  crosschat find EXCERPT_FILE [--json] [--also-home DIR]...
+  crosschat history SESSION_ID_PREFIX|TRANSCRIPT_PATH [MESSAGES] [--project SLUG]
+  crosschat save FILE [--chat CHAT | --transcript PATH] [--json]
+  crosschat recover THREAD_ID|ROLLOUT_PATH
+  crosschat doctor [--json]
+  crosschat version 
+  crosschat hook ENGINE
+  crosschat mcp [--engine ENGINE]
+  crosschat tool NAME --engine ENGINE --caller SESSION_ID | tool --list
+  crosschat new [--engine claude|codex|opencode] [--name N] [--directory D] [--model M] [--effort E] [--home H] [--terminal auto|tmux|herdr|none] [--here] [--space S] [--prompt-file F] [--attach] [--wait S [--settle S] [--progress]] [--env K[=V]]... [--bin PATH] [--first ENGINE_ARG]... [--json] [PROMPT] [-- ENGINE_ARGS...]
+  crosschat open CHAT [--here] [--terminal auto|tmux|herdr] [--detached] [--json]
+  crosschat switch CHAT [--terminal auto|tmux|herdr] [--json]
+  crosschat capture CHAT [--tail N] [--json]
+  crosschat keys [--delay MS] [--literal] [--capture] [--json] CHAT KEY...
+  crosschat kill CHAT [--now] [--json]
+  crosschat unkill CHAT [--json]
+  crosschat end CHAT [--json]
+  crosschat exit [--json]
+  crosschat reload [--chat CHAT] [--model M] [--effort E] [--home H] [--directory D] [--env K[=V]]... [--bin PATH] [--new [--hide]] [--then PROMPT]... [--force] [--typed] [--json] [-- ENGINE_ARGS...]
+  crosschat branch [--chat CHAT] [--name N] [--directory D] [--terminal auto|tmux|herdr|none] [--space S] [--home H] [--bin PATH] [--env K[=V]]... [--json] [PROMPT] [-- ENGINE_ARGS...]
+  crosschat join CHAT|--all [--json]
+  crosschat space [NAME] [--chat CHAT] [--json]
+  crosschat resolve ADDRESS [--json]
+  crosschat work turn|finish|reload|join --chat ID [--now] [--force] [--new ID] [--hide] [--then TEXT]... | schedule

@@ -159,6 +159,13 @@ type Sampler struct {
 	dockerIdentities map[string]dockerIdentity
 }
 
+func (sampler *Sampler) now() int64 {
+	if sampler.Clock != nil {
+		return sampler.Clock()
+	}
+	return clock.Real.Now().UnixNano()
+}
+
 func (sampler *Sampler) Sample(rows []compose.Row) (Snapshot, error) {
 	return sampler.sample(rows, true)
 }
@@ -173,10 +180,7 @@ func (sampler *Sampler) SampleResources(rows []compose.Row) (Snapshot, error) {
 // counters. Provider failures remain visible in the returned cards and
 // warnings; they do not make the snapshot unready.
 func (sampler *Sampler) SampleLimits() Snapshot {
-	now := clock.Real.Now().UnixNano()
-	if sampler.Clock != nil {
-		now = sampler.Clock()
-	}
+	now := sampler.now()
 	var limits []AccountLimits
 	var warnings []string
 	if sampler.Limits != nil {
@@ -189,10 +193,7 @@ func (sampler *Sampler) SampleLimits() Snapshot {
 // keeps stale windows visible while it refreshes due accounts asynchronously;
 // the caller's context bounds those refresh workers to its lifetime.
 func (sampler *Sampler) SampleLiveLimits(ctx context.Context) Snapshot {
-	now := clock.Real.Now().UnixNano()
-	if sampler.Clock != nil {
-		now = sampler.Clock()
-	}
+	now := sampler.now()
 	var limits []AccountLimits
 	var warnings []string
 	if sampler.Limits != nil {
@@ -202,10 +203,7 @@ func (sampler *Sampler) SampleLiveLimits(ctx context.Context) Snapshot {
 }
 
 func (sampler *Sampler) sample(rows []compose.Row, includeLimits bool) (Snapshot, error) {
-	now := clock.Real.Now().UnixNano()
-	if sampler.Clock != nil {
-		now = sampler.Clock()
-	}
+	now := sampler.now()
 	cpuCount := sampler.CPUCount
 	if cpuCount <= 0 {
 		cpuCount = runtime.NumCPU()

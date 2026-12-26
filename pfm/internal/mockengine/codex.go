@@ -14,7 +14,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/BurntSushi/toml"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
@@ -35,7 +34,7 @@ func mcpBoundedContext(parent context.Context, clk clock.Clock) (context.Context
 }
 
 // codexInvocation is the Codex command line pfm emits (internal/action for
-// the TUI, internal/reload/reload.go:638 `resume "<id>"`) plus the doors the
+// the TUI, `resume "<id>"`) plus the doors the
 // mock refuses by name.
 type codexInvocation struct {
 	subcommand string
@@ -59,7 +58,7 @@ func parseCodexArgs(args []string) codexInvocation {
 		if !strings.HasPrefix(argument, "-") {
 			switch {
 			case call.subcommand == "" && call.prompt == "" &&
-				(argument == sourceResume || argument == "exec" || argument == "app-server" || argument == "mcp-server"):
+				(argument == sourceResume || argument == codexExec || argument == "queue" || argument == "app-server" || argument == "mcp-server"):
 				call.subcommand = argument
 			case call.subcommand == sourceResume && call.threadID == "":
 				call.threadID = argument
@@ -78,6 +77,12 @@ func parseCodexArgs(args []string) codexInvocation {
 		}
 		if name == flagModel || name == "-m" {
 			call.model = value
+		}
+		switch name {
+		case "--thread":
+			call.threadID = value
+		case "--message":
+			call.prompt = value
 		}
 		if name == "--ephemeral" {
 			call.ephemeral = true
@@ -102,6 +107,8 @@ type codexSession struct {
 	environ     []string
 	seat        *seat
 	mcpError    string
+	lastAnswer  string
+	live        *codexLive // codex_live.go
 }
 
 func serveCodex(proc *process) int {
@@ -112,6 +119,9 @@ func serveCodex(proc *process) int {
 	case "mcp-server":
 		warn(proc.stderr, "codex mcp-server JSON-RPC is unpinned in this mock")
 		return ExitUnpinned
+	}
+	if call.subcommand == "queue" {
+		return codexQueue(proc, call)
 	}
 	codexHome := codexHomeDir(proc)
 	hooks, err := loadCodexHooks(codexHome)
@@ -137,7 +147,7 @@ func serveCodex(proc *process) int {
 	if session.threadID == "" {
 		session.threadID = uuid.NewV4().String()
 	}
-	if call.subcommand == "exec" {
+	if call.subcommand == codexExec {
 		return session.headless()
 	}
 	return runPane(proc, session, call.prompt, call.resumed)
@@ -441,7 +451,7 @@ func (session *codexSession) start(resumed bool) error {
 	if err != nil {
 		return err
 	}
-	return session.foldContext(answers)
+	return errors.Join(session.foldContext(answers), session.goLive())
 }
 
 // turnContext carries the model internal/transcript/meta.go:139 reads.
@@ -482,6 +492,7 @@ func (session *codexSession) recordAssistant(reply string, usage Tokens) error {
 			return err
 		}
 	}
+	session.lastAnswer = reply
 	return nil
 }
 
@@ -591,33 +602,17 @@ func (session *codexSession) callMCP(step Step) (*mcp.CallToolResult, error) {
 	if name == "" {
 		name = pfmconfig.MCPRegistrationName(pfmconfig.MCPServerChat)
 	}
-	var config struct {
-		Servers map[string]struct {
-			Command string   `toml:"command"`
-			Args    []string `toml:"args"`
-		} `toml:"mcp_servers"`
-	}
-	path := filepath.Join(session.codexHome, "config.toml")
-	if _, err := toml.DecodeFile(path, &config); err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	server, ok := config.Servers[name]
-	if !ok || server.Command == "" {
-		return nil, fmt.Errorf("%s has no [mcp_servers.%s] command", path, name)
+	server, err := session.mcpServer(name)
+	if err != nil {
+		return nil, err
 	}
 	bounded, cancel := mcpBoundedContext(session.proc.ctx, session.proc.clock())
 	defer cancel()
-	client := mcp.NewClient(&mcp.Implementation{Name: "mock-engine", Version: session.proc.script.Version}, nil)
+	client := session.proc.mcpClient()
 	launched := strings.Join(append([]string{server.Command}, server.Args...), " ")
 	command := exec.CommandContext(bounded, server.Command, server.Args...)
 	command.Dir = session.proc.cwd
-	command.Env = append(
-		append([]string(nil), session.environ...),
-		"TMUX="+session.proc.env("TMUX"),
-		"TMUX_PANE="+session.proc.env("TMUX_PANE"),
-		"CODEX_HOME="+session.codexHome,
-		"CODEX_THREAD_ID="+session.threadID,
-	)
+	command.Env = session.mcpEnviron()
 	connection, err := client.Connect(
 		bounded,
 		&mcp.CommandTransport{Command: command},
@@ -661,11 +656,12 @@ func (session *codexSession) callMCP(step Step) (*mcp.CallToolResult, error) {
 }
 
 func (session *codexSession) clear() error {
-	return errors.New("codex has no /clear in pfm's model of it (internal/reload drives resume, never clear)")
+	return errors.New("codex has no /clear in pfm's model of it (pfm drives resume, never clear)")
 }
 
 func (session *codexSession) finish(string) error {
 	var endErr, closeErr, seatErr error
+	darkErr := session.goDark()
 	if session.rolloutFile != nil {
 		// A session ends once: the pane's end and serveCodex's deferred one both land here.
 		_, endErr = session.fire(hookSessionEnd, "", nil)
@@ -678,7 +674,7 @@ func (session *codexSession) finish(string) error {
 		seatErr = session.seat.release()
 		session.seat = nil
 	}
-	return errors.Join(endErr, closeErr, seatErr)
+	return errors.Join(darkErr, endErr, closeErr, seatErr)
 }
 
 func (session *codexSession) statusRefresh() time.Duration { return 0 }

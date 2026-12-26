@@ -1,7 +1,6 @@
 package hookentry
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -121,17 +120,8 @@ func GitGuard(input io.Reader, stdout, stderr io.Writer) int {
 
 // GitGuardWith is GitGuard with the runner of the guard's git reads; nil is the real one.
 func GitGuardWith(input io.Reader, stdout, stderr io.Writer, git deps.Runner) int {
-	raw, err := io.ReadAll(input)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal git-guard: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	if len(raw) == 0 {
-		return 0
-	}
-	var hook gitGuardHookInput
-	if err := json.Unmarshal(raw, &hook); err != nil {
-		fmt.Fprintf(stderr, "pfm internal git-guard: decode hook payload (fail-open): %v\n", err)
+	hook, _, ok := readHookPayload[gitGuardHookInput]("pfm internal git-guard", input, stderr, true)
+	if !ok {
 		return 0
 	}
 	if hook.ToolName != bashTool || hook.AgentType == gitGuardExemptAgent {
@@ -141,11 +131,7 @@ func GitGuardWith(input io.Reader, stdout, stderr io.Writer, git deps.Runner) in
 	if reason == "" {
 		return 0
 	}
-	if err := json.NewEncoder(stdout).Encode(preToolUseDenyResponse(reason)); err != nil {
-		fmt.Fprintf(stderr, "pfm internal git-guard: write deny: %v\n", err)
-		return 1
-	}
-	return 0
+	return writeDeny("pfm internal git-guard", stdout, stderr, reason)
 }
 
 // gitGuardCheck judges one Bash command run in cwd and returns its deny

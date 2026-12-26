@@ -36,7 +36,9 @@ mkdir -p "$j/bin" "$j/mirror" "$HOME/.local/bin" "$HOME/.claude" || fail "setup:
 # 1. The fake engine, on PATH after ~/.local/bin, where pfm's own claude launcher lands at install.
 GOTOOLCHAIN=local go -C "$root/pfm" build -o "$j/bin/mock-engine" ./cmd/mock-engine ||
   fail "engines: cannot build the fake engine"
-for engine in claude codex opencode; do ln -sfn "$j/bin/mock-engine" "$j/bin/$engine"; done
+for engine in claude opencode; do ln -sfn "$j/bin/mock-engine" "$j/bin/$engine"; done
+# A running Codex is asked for `codex queue` by its executable's own path: a link would resolve to mock-engine.
+ln -f "$j/bin/mock-engine" "$j/bin/codex" || fail "engines: cannot install the fake Codex"
 # Claude's native install keeps its builds as regular files named by their version; pfm runs the newest.
 # The herdr-native reload stages 2.1.271 and leaves it, as Claude's updater would: a run starts without it.
 claude_builds="$HOME/.local/share/claude/versions"
@@ -54,6 +56,9 @@ else
   engine_sync="$j/bin/engine-sync"
 fi
 engine_sync_link_stable "$engine_sync" || fail "engine-sync: cannot link the stable path"
+
+# 2b. crosschat, under every chat verb that moved onto it.
+bash "$root/pfm/scripts/install-crosschat.sh" "$root/plugins/crosschat" >&2 || fail "crosschat: cannot install it"
 
 # 3. The owner's shell: PATH and a prompt the suite knows. pfm install appends its own lines.
 go_bin=$(dirname "$(command -v go)")
@@ -138,6 +143,7 @@ printf '{"fetched_at":"2026-11-12T00:00:00Z","models":[{"slug":"gpt-journey"}]}\
 install -d -m 0700 "$j/control" || fail "engines: cannot create the fake engines' control folder $j/control"
 cat >"$j/scenario.json" <<JSON
 {"control":"$j/control/{pid}",
+ "plugins":{"crosschat@professor":"$root/plugins/crosschat/plugins/crosschat"},
  "pane":{"busy":"Working (1s · esc to interrupt) · esc interrupt","compacted":"Context compacted","composer":"FIXTURE-OPENCODE-PROMPT"},
  "rate_limits":{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":4102444800},"secondary":{"usedPercent":34,"windowDurationMins":10080,"resetsAt":4102444800},"planType":"plus"}}
 JSON

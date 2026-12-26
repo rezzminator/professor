@@ -247,24 +247,18 @@ func runProjectAccept(
 		if err == nil {
 			err = errBaselineNotFound
 		}
-		fmt.Fprintf(stderr, "pfm update accept: %v\n", err)
-		return 1
+		return updateFailed(stderr, "accept", "%v", err)
 	}
 	report, err := buildProjectReport(root, runtime.Paths.Home)
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm update accept: %v\n", err)
-		return 1
+		return updateFailed(stderr, "accept", "%v", err)
 	}
 	rules := report.Baseline.RetiredAccepted
 	var hits []RetiredNameHit
 	var incomplete, failures []RetiredNameFailure
 	if !*undo {
 		if scan == nil {
-			fmt.Fprintln(
-				stderr,
-				"pfm update accept: the retired-name scan is unavailable here, so no hit can be checked",
-			)
-			return 1
+			return updateFailed(stderr, "accept", "the retired-name scan is unavailable here, so no hit can be checked")
 		}
 		result := scan(report.Root, retiredScanPinned(&report))
 		hits = result.Hits
@@ -275,8 +269,7 @@ func runProjectAccept(
 	for _, value := range paths {
 		path, err := safeProjectRelative(value)
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm update accept: %v\n", err)
-			return 1
+			return updateFailed(stderr, "accept", "%v", err)
 		}
 		if *undo {
 			kept := make([]RetiredRule, 0, len(rules))
@@ -288,8 +281,7 @@ func runProjectAccept(
 				kept = append(kept, rule)
 			}
 			if len(kept) == len(rules) {
-				fmt.Fprintf(stderr, "pfm update accept: no recorded rule for %s\n", path)
-				return 1
+				return updateFailed(stderr, "accept", "no recorded rule for %s", path)
 			}
 			rules = kept
 			continue
@@ -297,9 +289,8 @@ func runProjectAccept(
 		// Only a file under (or holding) this path that could not be scanned
 		// blocks it: accepting would cover hits nobody has seen.
 		if failure, found := unscannedUnder(failures, path); found {
-			fmt.Fprintf(stderr, "pfm update accept: %s could not be scanned (%s: %s); fix that first\n",
+			return updateFailed(stderr, "accept", "%s could not be scanned (%s: %s); fix that first",
 				path, failure.Path, failure.Error)
-			return 1
 		}
 		rule := RetiredRule{Path: path, Name: *name, Coverage: *coverage, Reason: text}
 		covered := 0
@@ -317,30 +308,29 @@ func runProjectAccept(
 			if !*coverage {
 				for _, partial := range incomplete {
 					if (RetiredRule{Path: path, Coverage: true}).Covers(partial.Path, "") {
-						fmt.Fprintf(
+						return updateFailed(
 							stderr,
-							"pfm update accept: %s has incomplete coverage, not a retired-name hit; inspect the unscanned text, then use pfm update accept %s --coverage --reason TEXT\n",
+							"accept",
+							"%s has incomplete coverage, not a retired-name hit; inspect the unscanned text, then use pfm update accept %s --coverage --reason TEXT",
 							path,
 							shellWord(path),
 						)
-						return 1
 					}
 				}
 			}
-			fmt.Fprintf(
+			return updateFailed(
 				stderr,
-				"pfm update accept: %s covers no matching retired-name hit or incomplete coverage; use --coverage for reviewed INCOMPLETE rows; nothing to accept\n",
+				"accept",
+				"%s covers no matching retired-name hit or incomplete coverage; use --coverage for reviewed INCOMPLETE rows; nothing to accept",
 				path,
 			)
-			return 1
 		}
 		rules = append(rules, rule)
 		changed++
 	}
 	report.Baseline.RetiredAccepted = rules
 	if err := Save(root, report.Baseline); err != nil {
-		fmt.Fprintf(stderr, "pfm update accept: %v\n", err)
-		return 1
+		return updateFailed(stderr, "accept", "%v", err)
 	}
 	if *undo {
 		fmt.Fprintf(stdout, "removed %d retired-name rule(s)\n", changed)
@@ -424,8 +414,7 @@ func runProjectKeep(
 		err = Save(root, report.Baseline)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-		return 1
+		return updateFailed(stderr, "pin", "%v", err)
 	}
 	fmt.Fprintf(stdout, "kept %d file(s) apart from upstream at %s: %s\n", len(kept), report.Store.SHA, reason)
 	return 0

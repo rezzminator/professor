@@ -26,9 +26,9 @@ import (
 var claudeProjectSlug = strings.NewReplacer("/", "-", ".", "-").Replace
 
 // claudeInvocation is the Claude command line the mock understands: every
-// flag pfm's spawn template, headless runner and reload path emit
-// (internal/action/claude_spawn.go, internal/headless/run/run.go:520-549,
-// internal/reload/reload.go:577), plus the positional prompt.
+// flag pfm's spawn template and headless runner emit
+// (internal/action/claude_spawn.go, internal/headless/run/run.go:520-549),
+// plus the positional prompt.
 type claudeInvocation struct {
 	headless             bool
 	outputFormat         string
@@ -60,7 +60,7 @@ const (
 var (
 	claudeValueFlags = map[string]bool{
 		flagSettings: true, flagModel: true, "--effort": true, "--system-prompt-file": true, "--system-prompt": true,
-		"--append-system-prompt": true, "--session-id": true, "--name": true, "--output-format": true,
+		"--append-system-prompt": true, "--session-id": true, "--name": true, "-n": true, "--output-format": true,
 		"--json-schema": true, "--tools": true, "--setting-sources": true, "--permission-mode": true,
 		"--add-dir": true, flagMCPConfig: true, "--agent": true, "--input-format": true,
 	}
@@ -122,7 +122,7 @@ func parseClaudeArgs(args []string) claudeInvocation {
 			}
 		case flagForkSession:
 			call.fork = true
-		case "--name":
+		case "--name", "-n":
 			call.name = value
 		case "--json-schema":
 			call.jsonSchema = value
@@ -151,12 +151,16 @@ type claudeSession struct {
 	environ     []string
 	seat        *seat
 	turnUsage   Tokens
+	answer      string // the last reply
 	// asking is the tool call whose permission dialog is open (claude_permission.go).
 	asking *permissionAsk
 	// fork is a fork's transcript still unwritten before its first prompt (claude_resume.go).
 	fork *pendingFork
 	// snapshot is the tool shells' zsh snapshot, taken at the first Bash call (claude_shell_snapshot.go).
 	snapshot string
+	// plugins are the directories of the plugins it loads, live what it shows of itself (claude_live.go).
+	plugins []string
+	live    *claudeLive
 	// job is set once the chat moved to a background job (claude_background_job.go).
 	job *claudeJob
 }
@@ -167,8 +171,15 @@ func newClaudeSession(proc *process, call claudeInvocation) (*claudeSession, err
 	if err != nil {
 		return nil, err
 	}
+	plugins, err := loadedPlugins(configDir, proc.script.Plugins)
+	if err != nil {
+		return nil, err
+	}
+	if err := hooks.mergePluginHooks(plugins); err != nil {
+		return nil, err
+	}
 	session := &claudeSession{
-		proc: proc, call: call, configDir: configDir, hooks: hooks, status: status,
+		plugins: plugins, proc: proc, call: call, configDir: configDir, hooks: hooks, status: status,
 		model: proc.script.Model, title: call.name, environ: append(os.Environ(), "CLAUDE_PROJECT_DIR="+proc.cwd),
 	}
 	if call.resumed {
@@ -281,7 +292,13 @@ func (session *claudeSession) start(resumed bool) error {
 	if resumed {
 		source = sourceResume
 	}
-	return session.begin(source)
+	if err := session.goLive(); err != nil {
+		return err
+	}
+	if err := session.begin(source); err != nil {
+		return err
+	}
+	return session.startPluginServers()
 }
 
 // begin opens (or reopens) the session: the seat bindings, the title record,
@@ -305,6 +322,9 @@ func (session *claudeSession) begin(source string) error {
 			return err
 		}
 	}
+	if err := session.showStatus(claudeIdle); err != nil {
+		return err
+	}
 	payload := session.payload(hookSessionStart)
 	payload.Source = source
 	// Claude matches a SessionStart hook against its source: startup, resume, clear or compact.
@@ -318,50 +338,6 @@ func (session *claudeSession) begin(source string) error {
 		}
 	}
 	return nil
-}
-
-func (session *claudeSession) recordUser(text string) error {
-	if err := session.landFork(); err != nil {
-		return err
-	}
-	return session.write(session.userRecord(text, false))
-}
-
-func (session *claudeSession) recordAssistant(reply string, usage Tokens) error {
-	session.turnUsage = usage
-	return session.write(session.assistantRecord([]contentPart{{Type: blockText, Text: reply}}, usage, false))
-}
-
-// compact writes what Claude Code leaves after /compact: the boundary record
-// internal/transcript/meta.go:161 reads for postTokens, then the summary as
-// an isCompactSummary user turn every reader skips.
-func (session *claudeSession) compact(step Step) error {
-	post := step.PostTokens
-	if post == 0 {
-		post = 1000
-	}
-	boundary := claudeRecord{
-		Type:      "system",
-		Subtype:   "compact_boundary",
-		SessionID: session.sessionID,
-		Timestamp: stamp(time.Now()),
-		CompactMetadata: &compactMetadata{
-			Trigger:    "manual",
-			PreTokens:  session.turnUsage.contextTokens(),
-			PostTokens: post,
-		},
-	}
-	if err := session.write(boundary); err != nil {
-		return err
-	}
-	summary := session.userRecord("Summary of the conversation so far (fixture).", false)
-	summary.IsCompactSummary = true
-	return session.write(summary)
-}
-
-func (session *claudeSession) rename(name string) error {
-	session.title = name
-	return session.write(claudeRecord{Type: claudeCustomTitle, CustomTitle: name, SessionID: session.sessionID})
 }
 
 // taskNotification submits the prompt Claude Code opens a background agent's result turn with: its
@@ -478,7 +454,7 @@ func (session *claudeSession) callMCP(step Step, input json.RawMessage) (*mcp.Ca
 	command.Env = append(append([]string(nil), session.environ...),
 		"TMUX="+session.proc.env("TMUX"), "TMUX_PANE="+session.proc.env("TMUX_PANE"),
 		"CLAUDE_CODE_SESSION_ID="+session.sessionID)
-	client := mcp.NewClient(&mcp.Implementation{Name: "mock-engine", Version: session.proc.script.Version}, nil)
+	client := session.proc.mcpClient()
 	connection, err := client.Connect(
 		bounded,
 		discoveringTransport{&mcp.CommandTransport{Command: command}},

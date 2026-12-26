@@ -20,9 +20,7 @@ func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 		t.Fatal("find test source")
 	}
 	example, err := os.ReadFile(filepath.Join(filepath.Dir(source), "..", "..", "..", "example.pfm.config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	document, claude := installSeedClaude(t, example)
 	for _, key := range []string{"remoteControl", "pluginCheckoutRoot", "pluginSource", "plugins", "costLedger", "settings", "statusLine"} {
 		if _, present := claude[key]; present {
@@ -118,8 +116,6 @@ func snapshotTree(t *testing.T, root string) map[string]string {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return snapshot
 }

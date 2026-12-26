@@ -48,38 +48,30 @@ func NewJoiner(wait time.Duration, emit func(costledger.Row)) *Joiner {
 
 // AddLog offers a log half.
 func (j *Joiner) AddLog(half LogHalf, now time.Time) {
-	row := logOnlyRow(half, now)
-	if row.Identity() == "" {
-		j.mu.Lock()
-		defer j.mu.Unlock()
-		j.emit(row)
-		return
-	}
-	j.add(row.Identity(), now, pendingLog, pendingSpan, flushedSpan, func(e *entry) { e.log = half })
+	j.add(logOnlyRow(half, now), now, pendingLog, pendingSpan, flushedSpan, func(e *entry) { e.log = half })
 }
 
-// AddSpan offers a span half. No correlation means an observation, never a guessed pair.
+// AddSpan offers a span half.
 func (j *Joiner) AddSpan(half SpanHalf, now time.Time) {
-	row := spanOnlyRow(half, now)
-	if row.Identity() == "" {
-		j.mu.Lock()
-		defer j.mu.Unlock()
-		j.emit(row)
-		return
-	}
-	j.add(row.Identity(), now, pendingSpan, pendingLog, flushedLog, func(e *entry) { e.span = half })
+	j.add(spanOnlyRow(half, now), now, pendingSpan, pendingLog, flushedLog, func(e *entry) { e.span = half })
 }
 
-// add records a half (set stores it) of request id: a first half waits in state pending; a half
-// whose partner waits or was flushed alone joins it and emits the log+span row; a repeat is dropped.
+// add records a half (set stores it), alone the given row: a first half waits in state pending; a
+// half whose partner waits or was flushed alone joins it and emits the log+span row; a repeat is
+// dropped. No correlation means an observation, emitted alone, never a guessed pair.
 func (j *Joiner) add(
-	id string,
+	alone costledger.Row,
 	now time.Time,
 	pending, partnerPending, partnerFlushed joinState,
 	set func(*entry),
 ) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	id := alone.Identity()
+	if id == "" {
+		j.emit(alone)
+		return
+	}
 	e := j.entries[id]
 	switch {
 	case e == nil:
@@ -100,9 +92,7 @@ func (j *Joiner) Flush(now time.Time) {
 	defer j.mu.Unlock()
 	for id, e := range j.entries {
 		switch {
-		case e.state == pendingLog && now.Sub(e.at) > j.wait:
-			j.flushAlone(e, now)
-		case e.state == pendingSpan && now.Sub(e.at) > j.wait:
+		case e.state <= pendingSpan && now.Sub(e.at) > j.wait:
 			j.flushAlone(e, now)
 		case e.state >= flushedLog && now.Sub(e.at) > retainFinished:
 			delete(j.entries, id)
@@ -115,7 +105,7 @@ func (j *Joiner) Drain() {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	for _, e := range j.entries {
-		if e.state == pendingLog || e.state == pendingSpan {
+		if e.state <= pendingSpan {
 			j.flushAlone(e, e.at)
 		}
 	}
@@ -158,34 +148,25 @@ func logSpanRow(l LogHalf, s SpanHalf, received time.Time) costledger.Row {
 	}
 }
 
-func logOnlyRow(l LogHalf, received time.Time) costledger.Row {
+// row is the half as a ledger row of its own, stamped ts.
+func (half Half) row(join, ts string) costledger.Row {
 	return costledger.Row{
-		RequestID: l.RequestID, TS: firstFilled(l.TS, receiptStamp(received)),
-		TraceID: l.TraceID, SpanID: l.SpanID,
-		SessionID: l.SessionID, AgentID: costledger.UnknownAgent,
-		QuerySource: l.QuerySource, Model: l.Model,
-		InputTokens: l.InputTokens, OutputTokens: l.OutputTokens,
-		CacheReadTokens: l.CacheReadTokens, CacheCreationTokens: l.CacheCreationTokens,
-		CostUSDMicros: l.CostMicros, Speed: l.Speed, Effort: l.Effort, Join: costledger.JoinLog,
+		RequestID: half.RequestID, TS: ts, SessionID: half.SessionID,
+		AgentID: half.AgentID, ParentAgentID: half.ParentAgentID,
+		QuerySource: half.QuerySource, Model: half.Model,
+		InputTokens: half.InputTokens, OutputTokens: half.OutputTokens,
+		CacheReadTokens: half.CacheReadTokens, CacheCreationTokens: half.CacheCreationTokens,
+		CostUSDMicros: half.CostMicros, Speed: half.Speed, Effort: half.Effort,
+		Join: join, TraceID: half.TraceID, SpanID: half.SpanID,
 	}
 }
 
+func logOnlyRow(l LogHalf, received time.Time) costledger.Row {
+	row := l.row(costledger.JoinLog, firstFilled(l.TS, receiptStamp(received)))
+	row.AgentID = costledger.UnknownAgent
+	return row
+}
+
 func spanOnlyRow(s SpanHalf, received time.Time) costledger.Row {
-	return costledger.Row{
-		RequestID: s.RequestID,
-		TraceID:   s.TraceID, SpanID: s.SpanID,
-		TS:                  firstFilled(s.EndTS, receiptStamp(received)),
-		SessionID:           s.SessionID,
-		AgentID:             s.AgentID,
-		ParentAgentID:       s.ParentAgentID,
-		QuerySource:         s.QuerySource,
-		Model:               s.Model,
-		InputTokens:         s.InputTokens,
-		OutputTokens:        s.OutputTokens,
-		CacheReadTokens:     s.CacheReadTokens,
-		CacheCreationTokens: s.CacheCreationTokens,
-		Speed:               s.Speed,
-		Effort:              s.Effort,
-		Join:                costledger.JoinSpan,
-	}
+	return s.row(costledger.JoinSpan, firstFilled(s.EndTS, receiptStamp(received)))
 }

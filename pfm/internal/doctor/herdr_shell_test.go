@@ -55,16 +55,9 @@ func TestHerdrShellDoctor(t *testing.T) {
 				testjail.StageHerdrShell(t, home)
 			}
 			path := filepath.Join(home, ".config", "herdr", "config.toml")
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, path, config)
 			if tc.nonExecutable {
-				if err := os.Chmod(paths.HerdrShellWrapper(home), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chmod(paths.HerdrShellWrapper(home), 0o600))
 			}
 			runner := &deps.FakeRunner{}
 			if tc.absent {

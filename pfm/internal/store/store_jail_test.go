@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,13 +27,9 @@ import (
 func TestSchema9CacheGainsTheWriteCountAndAnOlderBinarysWritesMoveIt(t *testing.T) {
 	dbPath := setStoreTestJail(t)
 	ctx := context.Background()
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(dbPath), 0o700))
 	older, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { _ = older.Close() })
 	for _, statement := range append(slices.Clone(migrations[:]), "PRAGMA user_version=9",
 		"INSERT INTO transcripts(uuid,path,cwd) VALUES('old','/p/old.jsonl','/w')") {
@@ -117,12 +114,8 @@ func TestOpenUsesConfiguredStateAndCacheDatabases(t *testing.T) {
 	t.Setenv(paths.EnvStateDB, statePath)
 	t.Setenv(paths.EnvCacheDB, cachePath)
 	seed := openFileTestStore(t)
-	if err := seed.SetMeta(context.Background(), "location", "configured"); err != nil {
-		t.Fatal(err)
-	}
-	if err := seed.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, seed.SetMeta(context.Background(), "location", "configured"))
+	must(t, seed.Close())
 	if err := fleetdb.RecordLaunch(context.Background(), paths.Values{StateDB: statePath}, fleetdb.Launch{
 		SessionID: "11111111-1111-4111-8111-111111111111", Engine: "cc", Account: 2,
 	}, 1); err != nil {
@@ -130,9 +123,7 @@ func TestOpenUsesConfiguredStateAndCacheDatabases(t *testing.T) {
 	}
 	configPath := filepath.Join(home, "pfm.config.json")
 	content := []byte(`{"version":2,"state":{"db":"` + statePath + `","cacheDb":"` + cachePath + `"}}`)
-	if err := os.WriteFile(configPath, content, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(configPath, content, 0o600))
 	t.Setenv(paths.EnvConfig, configPath)
 	t.Setenv(paths.EnvStateDB, "")
 	t.Setenv(paths.EnvCacheDB, "")
@@ -146,9 +137,7 @@ func TestOpenUsesConfiguredStateAndCacheDatabases(t *testing.T) {
 		t.Fatalf("cache row = %q, %v, %v", value, found, err)
 	}
 	launches, err := fleetdb.OpenLaunches(context.Background(), paths.Values{StateDB: statePath})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() { _ = launches.Close() }()
 	launch, err := launches.LaunchFor(context.Background(), "11111111-1111-4111-8111-111111111111")
 	if err != nil || launch.Account != 2 {
@@ -174,13 +163,9 @@ func TestOpenStatePathsPrecedenceAndErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			setStoreTestJail(t)
 			home := os.Getenv(paths.EnvHome)
-			if err := os.MkdirAll(home, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(home, 0o700))
 			configPath := filepath.Join(home, "pfm.config.json")
-			if err := os.WriteFile(configPath, []byte(tc.config), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(configPath, []byte(tc.config), 0o600))
 			t.Setenv(paths.EnvConfig, configPath)
 			stateEnv, cacheEnv := tc.stateEnv, tc.cacheEnv
 			if stateEnv != "" {
@@ -202,9 +187,7 @@ func TestOpenStatePathsPrecedenceAndErrors(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			defer func() { _ = opened.Close() }()
 			wantState, wantCache := paths.DefaultStateDB(home), paths.DefaultCacheDB(home)
 			if stateEnv != "" {
@@ -227,33 +210,10 @@ func TestOpenStatePathsPrecedenceAndErrors(t *testing.T) {
 func TestCacheV9AdoptsBeforeDroppingHiddenAndBacksUp(t *testing.T) {
 	path := setStoreTestJail(t)
 	ctx := context.Background()
-	db, err := sqlitedb.OpenStore(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for version := 1; version <= 8; version++ {
-		if _, err := db.ExecContext(ctx, migrations[version-1]); err != nil {
-			t.Fatalf("v%d: %v", version, err)
-		}
-		if _, err := db.ExecContext(ctx, "PRAGMA user_version="+string(rune('0'+version))); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := db.ExecContext(ctx, "INSERT INTO hidden(id,engine,hidden_at) VALUES('adopt-me','cc',77)"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	seedOlderCache(t, path, 8, "INSERT INTO hidden(id,engine,hidden_at) VALUES('adopt-me','cc',77)")
 	s, err := OpenContext(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := s.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
+	must(t, err)
+	defer closeAndReport(t, s)
 	assertSchemaVersion(t, s, 9)
 	assertTables(
 		t,
@@ -277,14 +237,8 @@ func TestCacheV9AdoptsBeforeDroppingHiddenAndBacksUp(t *testing.T) {
 		t.Fatalf("adopted kill=%v,%v", killed, err)
 	}
 	backup, err := sql.Open("sqlite", path+".bak-before-v9")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := backup.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
+	must(t, err)
+	defer closeAndReport(t, backup)
 	var count int
 	if err := backup.QueryRow("SELECT count(*) FROM hidden WHERE id='adopt-me'").
 		Scan(&count); err != nil ||
@@ -301,33 +255,12 @@ func TestConcurrentOpensUpgradeOnce(t *testing.T) {
 	for round := 0; round < 6; round++ {
 		path := setStoreTestJail(t)
 		ctx := context.Background()
-		db, err := sqlitedb.OpenStore(ctx, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for version := 1; version <= 7; version++ {
-			if _, err := db.ExecContext(ctx, migrations[version-1]); err != nil {
-				t.Fatalf("v%d: %v", version, err)
-			}
-			if _, err := db.ExecContext(ctx, "PRAGMA user_version="+string(rune('0'+version))); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if _, err := db.ExecContext(ctx, "INSERT INTO hidden(id,engine,hidden_at) VALUES('race','cc',9)"); err != nil {
-			t.Fatal(err)
-		}
-		if err := db.Close(); err != nil {
-			t.Fatal(err)
-		}
+		seedOlderCache(t, path, 7, "INSERT INTO hidden(id,engine,hidden_at) VALUES('race','cc',9)")
 		// The shared pfm.db already exists after an upgrade; its first-creation
 		// race is sqlitedb's, not this migration's.
 		resolved, err := paths.Resolve()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := fleetdb.OpenSharedState(ctx, resolved).Close(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
+		must(t, fleetdb.OpenSharedState(ctx, resolved).Close())
 		const openers = 8
 		start := make(chan struct{})
 		errs := make(chan error, openers)
@@ -348,9 +281,7 @@ func TestConcurrentOpensUpgradeOnce(t *testing.T) {
 			}
 		}
 		s, err := OpenContext(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		assertSchemaVersion(t, s, 9)
 		killed, err := s.state.KilledAt(ctx)
 		if closeErr := s.Close(); closeErr != nil {
@@ -365,41 +296,16 @@ func TestConcurrentOpensUpgradeOnce(t *testing.T) {
 func TestCacheV9AdoptionFailureLeavesV8(t *testing.T) {
 	path := setStoreTestJail(t)
 	ctx := context.Background()
-	db, err := sqlitedb.OpenStore(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for version := 1; version <= 8; version++ {
-		if _, err := db.ExecContext(ctx, migrations[version-1]); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.ExecContext(ctx, "PRAGMA user_version="+string(rune('0'+version))); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := db.ExecContext(ctx, "INSERT INTO hidden(id,engine,hidden_at) VALUES('keep','cc',77)"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	seedOlderCache(t, path, 8, "INSERT INTO hidden(id,engine,hidden_at) VALUES('keep','cc',77)")
 	blocker := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(blocker, []byte("x"), 0o600))
 	t.Setenv(paths.EnvStateDB, filepath.Join(blocker, "pfm.db"))
 	if _, err := OpenContext(ctx); err == nil || !strings.Contains(err.Error(), "shared") {
 		t.Fatalf("OpenContext error=%v", err)
 	}
-	db, err = sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
+	db, err := sql.Open("sqlite", path)
+	must(t, err)
+	defer closeAndReport(t, db)
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 8 {
 		t.Fatalf("after failed adoption version=%d,%v", version, err)
@@ -407,6 +313,26 @@ func TestCacheV9AdoptionFailureLeavesV8(t *testing.T) {
 	var count int
 	if err := db.QueryRow("SELECT count(*) FROM hidden WHERE id='keep'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("legacy kill=%d,%v", count, err)
+	}
+}
+
+// seedOlderCache leaves at path the cache a pfm of that schema version left:
+// its migrations, then one statement's rows.
+func seedOlderCache(t *testing.T, path string, version int, rows string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sqlitedb.OpenStore(ctx, path)
+	must(t, err)
+	defer closeAndReport(t, db)
+	for i, migration := range migrations[:version] {
+		for _, statement := range []string{migration, fmt.Sprintf("PRAGMA user_version=%d", i+1)} {
+			if _, err := db.ExecContext(ctx, statement); err != nil {
+				t.Fatalf("v%d: %v", i+1, err)
+			}
+		}
+	}
+	if _, err := db.ExecContext(ctx, rows); err != nil {
+		t.Fatalf("%s: %v", rows, err)
 	}
 }
 

@@ -36,12 +36,8 @@ func TestCodexStateIsSavedOnceSettled(t *testing.T) {
 			root := t.TempDir()
 			file := filepath.Join(root, "state_5.sqlite")
 			for path, age := range map[string]time.Duration{file: test.storeAge, file + "-wal": test.logAge} {
-				if err := os.WriteFile(path, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(path, nil, 0o600))
+				must(t, os.Chtimes(path, now.Add(-age), now.Add(-age)))
 			}
 			threads := []CodexThread{
 				{ID: "a", Name: "né", CreatedAt: 1, UserThread: true, Renamed: true, StateFile: file},

@@ -56,15 +56,21 @@ func TestDoctorBaselineUnavailableNamesCloneDirectoryAndMissingMarker(t *testing
 	check := func(home, want string) {
 		t.Helper()
 		var out bytes.Buffer
-		warnings := printModelHarnessPromptDoctor(context.Background(), &out, home, model)
+		warnings := printModelHarnessPromptDoctorWithDeps(
+			context.Background(),
+			&out,
+			home,
+			config.Config{},
+			model,
+			"",
+			normalizeDependencies(Dependencies{}),
+		)
 		if got := fmt.Sprintf("%d %s", warnings, rooted(out.String(), filepath.Dir(home))); got != want {
 			t.Errorf("warnings and output = %q, want %q", got, want)
 		}
 	}
 	home, clone := t.TempDir(), t.TempDir()
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
+	must(t, paths.WriteSourceRepoMarker(home, clone))
 	check(
 		home,
 		"1 doctor: harness-prompt requested=sonnet\ndoctor: harness-prompt: BASELINE UNAVAILABLE identity=harness-original model=\"sonnet\" dir={root}/002/pfm/harness-prompts/claude/baselines path={root}/002/pfm/harness-prompts/claude/baselines/harness-original.sha256 error=open {root}/002/pfm/harness-prompts/claude/baselines/harness-original.sha256: no such file or directory — baseline file missing; update or restore the clone at {root}/002/pfm/harness-prompts/claude/baselines\n",
@@ -73,9 +79,7 @@ func TestDoctorBaselineUnavailableNamesCloneDirectoryAndMissingMarker(t *testing
 		t.TempDir(),
 		"1 doctor: harness-prompt requested=sonnet\ndoctor: harness-prompt: BASELINE UNAVAILABLE identity=harness-original model=\"sonnet\" dir=(unresolved) — no source repo recorded, run pfm install from the clone\n",
 	)
-	if err := os.RemoveAll(clone); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.RemoveAll(clone))
 	check(
 		home,
 		"1 doctor: harness-prompt requested=sonnet\ndoctor: harness-prompt: BASELINE UNAVAILABLE identity=harness-original model=\"sonnet\" dir=(unresolved) error=resolve harness baseline directory: inspect recorded source repository {root}/002: recorded source repository is unusable: stat {root}/002: no such file or directory — the recorded clone is unusable: restore it, or run pfm install from a working clone\n",
@@ -117,10 +121,7 @@ func TestHarnessSinkCapturesOnlyMessagesRequests(t *testing.T) {
 
 	post := func(path, body string) *http.Response {
 		t.Helper()
-		response, err := http.Post(server.URL+path, "application/json", bytes.NewBufferString(body))
-		if err != nil {
-			t.Fatal(err)
-		}
+		response := mustValue(http.Post(server.URL+path, "application/json", bytes.NewBufferString(body)))(t)
 		_ = response.Body.Close()
 		return response
 	}
@@ -156,10 +157,7 @@ func TestHarnessSinkCapturesOnlyMessagesRequests(t *testing.T) {
 
 func TestJoinSystemBlocksMatchesBaselineRendering(t *testing.T) {
 	body := []byte(`{"system":[{"type":"text","text":"alpha"},{"type":"text","text":"beta"}]}`)
-	got, err := joinSystemBlocks(body)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := mustValue(joinSystemBlocks(body))(t)
 	if got != "alpha\n\n=== SYSTEM BLOCK ===\n\nbeta\n" {
 		t.Fatalf("joined = %q, want the jq-compatible join with trailing newline", got)
 	}
@@ -175,7 +173,7 @@ func TestJoinSystemBlocksMatchesBaselineRendering(t *testing.T) {
 }
 
 // TestPrintHarnessPromptDoctorHonorsCaptureOverride pins the seam
-// configuredHarnessCaptureWithDeps adds: printHarnessPromptDoctor's baseline read and
+// configuredHarnessCaptureWithDeps adds: printHarnessPromptDoctorWithDeps's baseline read and
 // verdict comparison stay real end to end, only the capture step is swapped —
 // exactly what makes the six formerly jail-broken doctor tests (main_test.go,
 // doctor_jail_test.go, launch_command_test.go, doctor_external_test.go) able
@@ -212,17 +210,9 @@ func TestPrintHarnessPromptDoctorHonorsCaptureOverride(t *testing.T) {
 			name: "malformed baseline is distinct from missing and never captures",
 			setup: func(t *testing.T, home string) {
 				stageBaseline(t, home, "captured-fixture\n", "fixture-baseline.md")
-				dir, err := paths.HarnessBaselineDir(home)
-				if err != nil {
-					t.Fatal(err)
-				}
+				dir := mustValue(paths.HarnessBaselineDir(home))(t)
 				path := filepath.Join(dir, "harness-original.sha256")
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte("not-two-fields\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, "not-two-fields\n")
 				HarnessCaptureOverride = refuseCapture(t)
 			},
 			wantWarn: true,
@@ -287,11 +277,14 @@ func TestPrintHarnessPromptDoctorHonorsCaptureOverride(t *testing.T) {
 			home := t.TempDir()
 			testCase.setup(t, home)
 			var stdout bytes.Buffer
-			code := printModelHarnessPromptDoctor(
+			code := printModelHarnessPromptDoctorWithDeps(
 				context.Background(),
 				&stdout,
 				home,
+				config.Config{},
 				harnessPromptModels[0],
+				"",
+				normalizeDependencies(Dependencies{}),
 			)
 			if warned := code != 0; warned != testCase.wantWarn {
 				t.Fatalf(
@@ -564,11 +557,14 @@ func TestPrintModelHarnessPromptDoctorPrintsDriftDetail(t *testing.T) {
 		}, nil
 	}
 	var stdout bytes.Buffer
-	if code := printModelHarnessPromptDoctor(
+	if code := printModelHarnessPromptDoctorWithDeps(
 		context.Background(),
 		&stdout,
 		home,
+		config.Config{},
 		opus,
+		"",
+		normalizeDependencies(Dependencies{}),
 	); code != 1 {
 		t.Fatalf("code=%d, want 1\n%s", code, &stdout)
 	}
@@ -587,18 +583,12 @@ func TestPrintModelHarnessPromptDoctorPrintsDriftDetail(t *testing.T) {
 // on the capture side, so the case survives a re-pin of the baseline file.
 func TestHarnessDoctorSonnetBaselineCatalogOnlyChangeIsSilent(t *testing.T) {
 	sonnet := harnessPromptModels[0]
-	pin, err := harnessprompts.ReadPart("claude/baselines/" + sonnet.Stem + ".sha256")
-	if err != nil {
-		t.Fatal(err)
-	}
+	pin := mustValue(harnessprompts.ReadPart("claude/baselines/" + sonnet.Stem + ".sha256"))(t)
 	fields := strings.Fields(string(pin))
 	if len(fields) != 2 {
 		t.Fatalf("malformed shipped pin %q", pin)
 	}
-	shipped, err := harnessprompts.ReadPart("claude/baselines/" + fields[1])
-	if err != nil {
-		t.Fatal(err)
-	}
+	shipped := mustValue(harnessprompts.ReadPart("claude/baselines/" + fields[1]))(t)
 	lines := strings.Split(string(shipped), "\n")
 	catalog := -1
 	for index, line := range lines {
@@ -622,7 +612,15 @@ func TestHarnessDoctorSonnetBaselineCatalogOnlyChangeIsSilent(t *testing.T) {
 		return HarnessCapture{Prompt: captured, ResolvedModel: "claude-sonnet-5", CLIVersion: "2.1.280"}, nil
 	}
 	var stdout bytes.Buffer
-	code := printModelHarnessPromptDoctor(context.Background(), &stdout, home, sonnet)
+	code := printModelHarnessPromptDoctorWithDeps(
+		context.Background(),
+		&stdout,
+		home,
+		config.Config{},
+		sonnet,
+		"",
+		normalizeDependencies(Dependencies{}),
+	)
 	if code != 0 || stdout.String() != `doctor: harness-prompt requested=sonnet
 doctor: harness-prompt scope=claude-model-baseline runtime=claude-code requested=sonnet resolved=claude-sonnet-5 cli="2.1.280" baseline=harness-original-v2.1.354.md baseline_model=claude-sonnet-5 unchecked=active-chat,fable,codex
 doctor: harness-prompt: matches baseline harness-original-v2.1.354.md
@@ -633,7 +631,7 @@ doctor: harness-prompt: matches baseline harness-original-v2.1.354.md
 
 // TestHarnessDottedVersionMaskKeepsOtherDottedNumbers pins the version mask to
 // its context: a dotted version after the word "version" or as a cc_version=
-// value is masked, so a CLI bump alone matches; any other dotted number — an
+// mustValue is masked, so a CLI bump alone matches; any other dotted number — an
 // address, a schema number — is instruction text, and changing it is DRIFT.
 func TestHarnessDottedVersionMaskKeepsOtherDottedNumbers(t *testing.T) {
 	for _, testCase := range []struct {

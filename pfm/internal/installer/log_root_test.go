@@ -2,7 +2,6 @@ package installer
 
 import (
 	"bytes"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,12 +20,8 @@ import (
 func TestMoveLogsToRootMovesTheStateFolderOnce(t *testing.T) {
 	for _, jailed := range []bool{false, true} {
 		home, clone := t.TempDir(), filepath.Join(t.TempDir(), "professor")
-		if err := os.Mkdir(clone, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Mkdir(clone, 0o700))
+		must(t, paths.WriteSourceRepoMarker(home, clone))
 		old := filepath.Join(home, ".local", "state", "pfm", "log")
 		restart := filepath.Join(home, ".local", "state", "pfm", "restart")
 		root := filepath.Join(clone, "tmp", "logs", "pfm")
@@ -39,9 +34,7 @@ func TestMoveLogsToRootMovesTheStateFolderOnce(t *testing.T) {
 		} {
 			writeFixture(t, filepath.Join(old, name), body)
 		}
-		if err := os.Chtimes(filepath.Join(old, "pfm.jsonl.1"), aged, aged); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Chtimes(filepath.Join(old, "pfm.jsonl.1"), aged, aged))
 		writeFixture(t, filepath.Join(restart, "restart-20261102T183630Z-1.log"), "restarted\n")
 		writeFixture(t, filepath.Join(root, "cost-sink.log"), "new sink\n")
 		env := &paths.MapEnv{}
@@ -50,9 +43,7 @@ func TestMoveLogsToRootMovesTheStateFolderOnce(t *testing.T) {
 		}
 		var output bytes.Buffer
 		installer := &engine{options: Options{Home: home, Env: env, Stdout: &output}, apply: true}
-		if err := installer.moveLogsToRoot(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, installer.moveLogsToRoot())
 		if jailed {
 			if output.Len() != 0 || readFixture(t, filepath.Join(old, "pfm.jsonl")) != "current\n" {
 				t.Fatalf("a jailed home moved its logs: %q", output.String())
@@ -65,9 +56,7 @@ func TestMoveLogsToRootMovesTheStateFolderOnce(t *testing.T) {
 			t.Fatalf("output = %q, want %q", output.String(), want)
 		}
 		for _, gone := range []string{old, restart} {
-			if _, err := os.Lstat(gone); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("%s still exists (err %v)", gone, err)
-			}
+			wantGone(t, gone)
 		}
 		segments, err := os.ReadDir(filepath.Join(root, "pfm.segments"))
 		if err != nil || len(segments) != 3 || segments[1].Name() != "2026-11-12T11-41-16.217Z.jsonl" {
@@ -98,9 +87,7 @@ func TestMoveLogsToRootMovesTheStateFolderOnce(t *testing.T) {
 func dirNames(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		names = append(names, entry.Name())

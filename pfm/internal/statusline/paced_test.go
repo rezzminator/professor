@@ -191,9 +191,7 @@ func TestPacedFailedFirstRenderStillReadsAsPending(t *testing.T) {
 	rig.output, rig.fail = "", errors.New("boom")
 	rig.writeInput(pacedTestInput, rig.now)
 	rig.stopAfter(1)
-	if err := rig.paced.Work(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rig.paced.Work())
 	var stdout strings.Builder
 	rig.paced.Front([]byte(pacedTestInput), &stdout)
 	if stdout.String() != PacedPending || rig.warn.String() != "pfm statusline: render (fail-open): boom\n" {
@@ -213,9 +211,7 @@ func TestPacedFrontSpawnsTheWorkerOnlyWhenTheLockIsFree(t *testing.T) {
 		t.Fatalf("take lock held=%v err=%v", held, err)
 	}
 	defer func() {
-		if err := lock.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, lock.Close())
 	}()
 	rig.paced.Front([]byte(pacedTestInput), &stdout)
 	if len(rig.spawned) != 1 || len(rig.renders) != 0 {
@@ -228,12 +224,8 @@ func TestPacedFrontFallsBackInlineWhenThePacerBreaks(t *testing.T) {
 	t.Run("refused directory", func(t *testing.T) {
 		rig := newPacedRig(t)
 		elsewhere := filepath.Join(t.TempDir(), "elsewhere")
-		if err := os.MkdirAll(elsewhere, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(elsewhere, filepath.Dir(rig.base())); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(elsewhere, 0o700))
+		must(t, os.Symlink(elsewhere, filepath.Dir(rig.base())))
 		var stdout strings.Builder
 		rig.paced.Front([]byte(pacedTestInput), &stdout)
 		if stdout.String() != rig.output || !strings.Contains(rig.warn.String(), "paced directory refused") {
@@ -303,9 +295,7 @@ func TestPacedWorkerWaitsTheGapAfterTheLastRenderFinished(t *testing.T) {
 	rig.writeLine(cachedline.Line{V: cachedline.Version, Output: "old\n", FinishedAt: finished.UnixNano()})
 	rig.writeInput(pacedTestInput, rig.now)
 	rig.stopAfter(2)
-	if err := rig.paced.Work(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rig.paced.Work())
 	if !slices.Equal(rig.sleeps, []time.Duration{4 * time.Second, pacedGap, pacedGap}) {
 		t.Fatalf("sleeps %v; want 4s to finished_at+5s, then a gap after each render", rig.sleeps)
 	}
@@ -328,9 +318,7 @@ func TestPacedWorkerRendersTheNewestInput(t *testing.T) {
 		rig.writeInput(newer, rig.now)
 	}
 	rig.stopAfter(1)
-	if err := rig.paced.Work(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rig.paced.Work())
 	if !slices.Equal(rig.renders, []string{newer}) {
 		t.Fatalf("rendered %q; want the input written while the worker waited", rig.renders)
 	}
@@ -356,9 +344,7 @@ func TestPacedWorkerExitsWhenAWatchedFileIsReplaced(t *testing.T) {
 	rig := newPacedRig(t)
 	rig.writeInput(pacedTestInput, rig.now)
 	binary := filepath.Join(t.TempDir(), "pfm")
-	if err := os.WriteFile(binary, []byte("v1"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, binary, "v1")
 	rig.paced.Watch = []string{binary, filepath.Join(t.TempDir(), "absent-config.json")}
 	rig.onSleep = func() {
 		rig.writeInput(pacedTestInput, rig.now)
@@ -366,12 +352,8 @@ func TestPacedWorkerExitsWhenAWatchedFileIsReplaced(t *testing.T) {
 			return
 		}
 		staged := binary + ".new"
-		if err := os.WriteFile(staged, []byte("v2"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(staged, binary); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, staged, "v2")
+		must(t, os.Rename(staged, binary))
 	}
 	if err := rig.paced.Work(); err != nil || len(rig.renders) != 1 {
 		t.Fatalf("err %v after %d renders; want one render, then an exit once the binary was replaced", err,
@@ -385,9 +367,7 @@ func TestPacedWorkerRenderErrorKeepsThePreviousOutput(t *testing.T) {
 	rig.writeLine(cachedline.Line{V: cachedline.Version, Output: "good\n", FinishedAt: rig.now.UnixNano()})
 	rig.output, rig.fail = "", errors.New("decode statusline input: boom")
 	rig.stopAfter(1)
-	if err := rig.paced.Work(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rig.paced.Work())
 	line := rig.readLine()
 	if line.Output != "good\n" || line.Error != rig.fail.Error() || line.FinishedAt != rig.renderAt[0].UnixNano() {
 		t.Fatalf("cached %+v; want the previous output, the error, the failed render's finish", line)
@@ -402,9 +382,7 @@ func TestPacedSecondWorkerExitsWhenTheLockIsHeld(t *testing.T) {
 		t.Fatalf("take lock held=%v err=%v", held, err)
 	}
 	defer func() {
-		if err := lock.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, lock.Close())
 	}()
 	if err := rig.paced.Work(); err != nil || len(rig.sleeps) != 0 || len(rig.renders) != 0 {
 		t.Fatalf("err %v, %d sleeps, %d renders; want an immediate exit", err, len(rig.sleeps), len(rig.renders))
@@ -421,9 +399,7 @@ func TestPacedWorkerRefusesAKeyThatIsNoDigest(t *testing.T) {
 
 func TestSpawnDetachedStartsEachKindAsItsOwnCommand(t *testing.T) {
 	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, tc := range []struct {
 		kind RefreshKind
 		args []string
@@ -435,9 +411,7 @@ func TestSpawnDetachedStartsEachKindAsItsOwnCommand(t *testing.T) {
 	} {
 		runner := &deps.FakeRunner{}
 		runner.ScriptStart([]string{executable}, 7, nil, nil)
-		if err := SpawnDetached(tc.kind, runner, tc.args...); err != nil {
-			t.Fatal(err)
-		}
+		must(t, SpawnDetached(tc.kind, runner, tc.args...))
 		starts := runner.Starts()
 		if len(starts) != 1 || !slices.Equal(starts[0].Argv[1:], tc.argv) || !starts[0].Opts.Detach ||
 			starts[0].Opts.Dir != tc.dir {

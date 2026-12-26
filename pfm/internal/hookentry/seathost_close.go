@@ -14,11 +14,11 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
 // seatEngineEnded decides what an engine's end does to seat, whose binding is
-// this supervisor's: a seat awaiting a reload after a clean run restarts with
-// next, a clean end no close was asked of keeps its pane as the user's shell
+// this supervisor's: a clean end no close was asked of keeps its pane as the user's shell
 // (seatEndKeepsShell, seatShell), anything else closes with closeSeat's code.
 func seatEngineEnded(
 	ctx context.Context,
@@ -28,23 +28,52 @@ func seatEngineEnded(
 	faulted bool,
 	stderr io.Writer,
 	runtime config.Runtime,
-) (next fleetdb.Seat, reloading bool, code int) {
+) (code int) {
 	next, found, err := db.Seat(ctx, seat.SeatID)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm internal seat-host: read ended seat: %v\n", err)
-		return seat, false, 1
-	}
-	if found && next.ReloadPending && !faulted {
-		return next, true, 0
+		return 1
 	}
 	if found {
 		if run, keep := seatEndKeepsShell(ctx, db, next, status, faulted, stderr, runtime.Paths.Home); keep {
 			if code, kept := seatShell(ctx, db, seat, next, run.CWD, stderr, runtime); kept {
-				return seat, false, code
+				return code
 			}
 		}
 	}
-	return seat, false, closeSeat(ctx, db, seat, status, stderr, runtime)
+	return closeSeat(ctx, db, seat, status, stderr, runtime)
+}
+
+// retireEndedSeat removes the durable state of ended's seat under its conversation's lock, while it is still
+// host's and no end is in flight, and reports whether it did.
+func retireEndedSeat(
+	ctx context.Context,
+	db *fleetdb.Store,
+	host, ended fleetdb.Seat,
+	stderr io.Writer,
+	runtime config.Runtime,
+) (retired bool) {
+	unlock, err := fleetdb.LockSeat(ctx, runtime.Paths, fleetdb.ConversationIdentity(ended.SessionID, ended.SeatID))
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm internal seat-host: lock ended seat %s: %v\n", ended.SeatID, err)
+		return false
+	}
+	current, found, err := db.Seat(ctx, ended.SeatID)
+	switch {
+	case err != nil:
+		fmt.Fprintf(stderr, "pfm internal seat-host: read ended seat: %v\n", err)
+	case !found || current.EndPending || !sameSeatHost(current, host):
+	default:
+		if err := spawn.RetireHerdrSeatRecords(ctx, db, runtime.Paths.SIDDir, current.SeatID); err != nil {
+			fmt.Fprintf(stderr, "pfm internal seat-host: retire ended seat %s: %v\n", current.SeatID, err)
+		} else {
+			retired = true
+		}
+	}
+	if err := unlock(); err != nil {
+		fmt.Fprintf(stderr, "pfm internal seat-host: unlock ended seat %s: %v\n", ended.SeatID, err)
+	}
+	return retired
 }
 
 // sameSeatHost reports whether stored is still bound to host's supervisor.
@@ -133,8 +162,8 @@ func failedSeatStart(
 	stderr io.Writer,
 ) int {
 	fmt.Fprintf(stderr, "pfm internal seat-host: seat %s: %v\n", seat.SeatID, cause)
-	// Reload retains conversation exclusion while awaiting this report. Publish
-	// through UpdateSeat's binding-guarded lifecycle CAS, never wait on its lock.
+	// Publish through UpdateSeat's binding-guarded lifecycle CAS, never wait on
+	// the conversation lock.
 	current, found, err := db.Seat(ctx, seat.SeatID)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm internal seat-host: read failed seat: %v\n", err)

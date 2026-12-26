@@ -2,7 +2,6 @@ package installer
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"maps"
 	"os"
@@ -15,8 +14,8 @@ import (
 
 func TestVSCodeTerminalProfileIsPreviewedMergedIdempotentAndReversed(t *testing.T) {
 	t.Parallel()
-	home := vscodeLawHome(t)
-	settings := filepath.Join(home, ".config", "Code", "User", "settings.json")
+	host := vscodeHost(t)
+	settings := host.path(".config", "Code", "User", "settings.json")
 	original := `{
   // operator comment must survive PFM's merge
   "editor.fontSize": 16,
@@ -28,121 +27,59 @@ func TestVSCodeTerminalProfileIsPreviewedMergedIdempotentAndReversed(t *testing.
 }
 `
 	writeFixture(t, settings, original)
-
-	options := Options{
-		MCPConfigPath: testConfigPath(t), Home: home, Runner: &fakeRunner{}, VSCode: true,
-		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
-	}
-	var preview bytes.Buffer
-	options.Mode, options.Stdout = ModeDryRun, &preview
-	if report, err := Run(context.Background(), options); err != nil || report.Changed == 0 {
-		t.Fatalf("preview report=%#v err=%v\n%s", report, err, preview.String())
-	}
-	if !strings.Contains(preview.String(), "merge VS Code PFM terminal profile "+settings) {
-		t.Fatalf("preview did not name the exact VS Code settings mutation:\n%s", preview.String())
-	}
-	if got := readFixture(t, settings); got != original {
-		t.Fatalf("preview changed settings.json:\n%s", got)
-	}
-
-	options.Mode, options.Stdout = ModeApply, &bytes.Buffer{}
-	if _, err := Run(context.Background(), options); err != nil {
-		t.Fatal(err)
-	}
-	merged := readFixture(t, settings)
-	for _, want := range []string{
-		"// operator comment must survive PFM's merge",
-		"// existing profiles belong to the operator",
+	operator := []string{
+		"// operator comment must survive PFM's merge", "// existing profiles belong to the operator",
 		`"zsh": {"path": "/bin/zsh"}`,
-		`"PFM":`,
-		`"PFM_AUTO_OPEN": "pfm"`,
-		`"terminal.integrated.defaultProfile.linux": "PFM"`,
-		// The terminal-persistence keys: tmux is the chat's survival layer,
-		// the tab only a view — persistence reconnects the view across a
-		// reload, revive stays "never" so a dead server does not spawn one
-		// live picker per tab, and the exit alert / port-forward keys stay
-		// off (see vscodeOwnershipRecord.ScalarOwned).
+	}
+
+	report, preview, err := host.run(ModeDryRun, vscodeOn(settings))
+	if err != nil || report.Changed == 0 {
+		t.Fatalf("preview report=%#v err=%v\n%s", report, err, preview)
+	}
+	wantContains(t, preview, "merge VS Code PFM terminal profile "+settings)
+	wantContent(t, settings, original)
+
+	host.mustRun(ModeApply, vscodeOn(settings))
+	merged := readFixture(t, settings)
+	wantContains(t, merged, operator...)
+	// The terminal-persistence keys: tmux is the chat's survival layer, the tab only a view — persistence
+	// reconnects the view across a reload, revive stays "never" so a dead server does not spawn one live picker
+	// per tab, and the exit alert / port-forward keys stay off (see vscodeOwnershipRecord.ScalarOwned).
+	wantContains(t, merged, `"PFM":`, `"PFM_AUTO_OPEN": "pfm"`, `"terminal.integrated.defaultProfile.linux": "PFM"`,
 		`"terminal.integrated.enablePersistentSessions": true`,
 		`"terminal.integrated.persistentSessionReviveProcess": "never"`,
-		`"terminal.integrated.showExitAlert": false`,
-		`"remote.autoForwardPorts": false`,
-	} {
-		if !strings.Contains(merged, want) {
-			t.Errorf("merged settings missing %q:\n%s", want, merged)
-		}
-	}
-	if _, err := decodeJSONCObject([]byte(merged)); err != nil {
-		t.Fatalf("merged settings are not valid JSONC: %v\n%s", err, merged)
-	}
+		`"terminal.integrated.showExitAlert": false`, `"remote.autoForwardPorts": false`)
+	decodeSettings(t, settings)
 
-	beforeSecond := merged
-	options.VSCode = false // the ownership ledger keeps updates reconciled.
-	if report, err := Run(context.Background(), options); err != nil || report.Changed != 0 {
+	// The ownership ledger keeps updates reconciled without --vscode.
+	report, _, err = host.run(ModeApply, vscodeOn(settings), noOptIn)
+	if err != nil || report.Changed != 0 {
 		t.Fatalf("second apply report=%#v err=%v", report, err)
 	}
-	if got := readFixture(t, settings); got != beforeSecond {
-		t.Fatalf("idempotent apply rewrote settings.json:\n%s", got)
-	}
+	wantContent(t, settings, merged)
 
-	options.Mode = ModeUninstall
-	if _, err := Run(context.Background(), options); err != nil {
-		t.Fatal(err)
-	}
+	host.mustRun(ModeUninstall, vscodeOn(settings), noOptIn)
 	restored := readFixture(t, settings)
-	for _, want := range []string{
-		"// operator comment must survive PFM's merge",
-		"// existing profiles belong to the operator",
-		`"zsh": {"path": "/bin/zsh"}`,
-		`"terminal.integrated.defaultProfile.linux": "zsh"`,
-	} {
-		if !strings.Contains(restored, want) {
-			t.Errorf("restored settings missing %q:\n%s", want, restored)
-		}
-	}
-	if strings.Contains(restored, `"PFM"`) || strings.Contains(restored, "PFM_AUTO_OPEN") {
-		t.Fatalf("uninstall retained the PFM profile:\n%s", restored)
-	}
-	for _, gone := range []string{
-		"enablePersistentSessions",
-		"persistentSessionReviveProcess",
-		"terminal.integrated.showExitAlert",
-		"remote.autoForwardPorts",
-	} {
-		if strings.Contains(restored, gone) {
-			t.Fatalf("uninstall retained %q (settings.json had no such key before install):\n%s", gone, restored)
-		}
-	}
-	if _, err := os.Stat(
-		filepath.Join(home, ".local", "share", "pfm", "install", vscodeOwnershipName),
-	); !os.IsNotExist(
-		err,
-	) {
-		t.Fatalf("uninstall retained VS Code ownership ledger: %v", err)
-	}
+	wantContains(t, restored, operator...)
+	wantContains(t, restored, `"terminal.integrated.defaultProfile.linux": "zsh"`)
+	wantLacks(t, restored, `"PFM"`, "PFM_AUTO_OPEN", "enablePersistentSessions", "persistentSessionReviveProcess",
+		"terminal.integrated.showExitAlert", "remote.autoForwardPorts")
+	wantGone(t, host.path(".local", "share", "pfm", "install", vscodeOwnershipName))
 }
 
 func TestVSCodeTerminalProfileRefusesAnOperatorProfileWithTheSameName(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	settings := filepath.Join(home, "settings.json")
+	host := newInstallHost(t)
+	settings := host.path("settings.json")
 	original := `{"terminal.integrated.profiles.linux":{"PFM":{"path":"/operator/shell"}}}`
 	writeFixture(t, settings, original)
-
-	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeDryRun, Home: home, Runner: &fakeRunner{}, VSCode: true,
-		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
-	})
+	_, _, err := host.run(ModeDryRun, vscodeOn(settings))
 	if err == nil || !strings.Contains(err.Error(), `profile "PFM" already exists and is not PFM-owned`) {
 		t.Fatalf("error=%v, want an exact-name profile conflict", err)
 	}
-	if got := readFixture(t, settings); got != original {
-		t.Fatalf("conflict changed settings.json: %q", got)
-	}
+	wantContent(t, settings, original)
 }
 
-// TestVSCodeUninstallPreservesAnOperatorOverrideAfterInstall: a key the install set and the operator
-// changed afterwards (an object key or a scalar) is the operator's; uninstall leaves it as they set it.
 func TestVSCodeUninstallPreservesAnOperatorOverrideAfterInstall(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -152,45 +89,21 @@ func TestVSCodeUninstallPreservesAnOperatorOverrideAfterInstall(t *testing.T) {
 		{"terminal.integrated.defaultProfile.linux", "PFM", "bash"},
 		{"terminal.integrated.showExitAlert", false, true},
 	} {
-		home := vscodeLawHome(t)
-		settings := filepath.Join(home, "settings.json")
+		host := vscodeHost(t)
+		settings := host.path("settings.json")
 		writeFixture(t, settings, `{}`)
-		options := Options{
-			MCPConfigPath: testConfigPath(t),
-			Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true,
-			vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
-		}
-		if _, err := Run(context.Background(), options); err != nil {
-			t.Fatal(err)
-		}
-		raw := []byte(readFixture(t, settings))
+		host.mustRun(ModeApply, vscodeOn(settings))
 		if got := decodeSettings(t, settings)[tc.key]; got != tc.installed {
 			t.Fatalf("install set %s = %v, want %v", tc.key, got, tc.installed)
 		}
 		value, err := json.Marshal(tc.override)
-		if err != nil {
-			t.Fatal(err)
-		}
-		overridden, err := setJSONCProperty(raw, 0, tc.key, value)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(settings, overridden, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		options.Mode, options.VSCode = ModeUninstall, false
-		if _, err := Run(context.Background(), options); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := decodeSettings(
-			t,
-			settings,
-		), map[string]any{
-			tc.key: tc.override,
-		}; !reflect.DeepEqual(
-			got,
-			want,
-		) {
+		must(t, err)
+		overridden, err := setJSONCProperty([]byte(readFixture(t, settings)), 0, tc.key, value)
+		must(t, err)
+		writeFixture(t, settings, string(overridden))
+		host.mustRun(ModeUninstall, vscodeOn(settings), noOptIn)
+		got, want := decodeSettings(t, settings), map[string]any{tc.key: tc.override}
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("uninstall left %v, want the operator's %v", got, want)
 		}
 	}
@@ -208,26 +121,12 @@ func decodeSettings(t *testing.T, path string) map[string]any {
 
 func TestVSCodeUninstallRemovesASettingsFilePFMCreated(t *testing.T) {
 	t.Parallel()
-	home := vscodeLawHome(t)
-	settings := filepath.Join(home, ".config", "Code", "User", "settings.json")
-	options := Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true,
-		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
-	}
-	if _, err := Run(context.Background(), options); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(settings); err != nil {
-		t.Fatalf("install did not create settings: %v", err)
-	}
-	options.Mode, options.VSCode = ModeUninstall, false
-	if _, err := Run(context.Background(), options); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(settings); !os.IsNotExist(err) {
-		t.Fatalf("uninstall retained the settings file PFM created: %v", err)
-	}
+	host := vscodeHost(t)
+	settings := host.path(".config", "Code", "User", "settings.json")
+	host.mustRun(ModeApply, vscodeOn(settings))
+	wantPresent(t, settings)
+	host.mustRun(ModeUninstall, vscodeOn(settings), noOptIn)
+	wantGone(t, settings)
 	if backups, _ := filepath.Glob(settings + ".pre-professor-*"); len(backups) != 0 {
 		t.Fatalf("uninstall backed up an installer-created settings file: %v", backups)
 	}
@@ -235,31 +134,16 @@ func TestVSCodeUninstallRemovesASettingsFilePFMCreated(t *testing.T) {
 
 func TestVSCodeDarwinUsesTheOSXTerminalKeysAndUserSettingsPath(t *testing.T) {
 	t.Parallel()
-	home := vscodeLawHome(t)
-	settings := filepath.Join(home, "Library", "Application Support", "Code", "User", "settings.json")
-	paths := (&engine{options: Options{Home: home, vscodePlatform: vscodePlatformOSX}}).vscodeSettingsPaths()
+	host := vscodeHost(t)
+	settings := host.path("Library", "Application Support", "Code", "User", "settings.json")
+	paths := (&engine{options: Options{Home: host.Home, vscodePlatform: vscodePlatformOSX}}).vscodeSettingsPaths()
 	if len(paths) != 1 || paths[0] != settings {
 		t.Fatalf("darwin settings paths=%q, want %q", paths, settings)
 	}
-	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true,
-		vscodePlatform: vscodePlatformOSX, vscodeSettingsPaths: []string{settings},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	host.mustRun(ModeApply, vscodeOn(settings), func(o *Options) { o.vscodePlatform = vscodePlatformOSX })
 	got := readFixture(t, settings)
-	for _, want := range []string{
-		`"terminal.integrated.profiles.osx"`,
-		`"terminal.integrated.defaultProfile.osx": "PFM"`,
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("darwin settings missing %q:\n%s", want, got)
-		}
-	}
-	if strings.Contains(got, "profiles.linux") || strings.Contains(got, "defaultProfile.linux") {
-		t.Fatalf("darwin settings contain Linux keys:\n%s", got)
-	}
+	wantContains(t, got, `"terminal.integrated.profiles.osx"`, `"terminal.integrated.defaultProfile.osx": "PFM"`)
+	wantLacks(t, got, "profiles.linux", "defaultProfile.linux")
 }
 
 func TestVSCodeNewPathUsesLivePlatformNotAnOlderRecordsPlatform(t *testing.T) {
@@ -269,84 +153,47 @@ func TestVSCodeNewPathUsesLivePlatformNotAnOlderRecordsPlatform(t *testing.T) {
 	oldPath := filepath.Join(home, "a-old-settings.json")
 	newPath := filepath.Join(home, "z-new-settings.json")
 	profile, err := json.Marshal(vscodeProfile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(
-		t,
-		oldPath,
-		`{"terminal.integrated.profiles.osx":{"PFM":`+string(
-			profile,
-		)+`},"terminal.integrated.defaultProfile.osx":"PFM"}`,
-	)
-	record := vscodeOwnershipDocument{Version: vscodeOwnershipVersion, Files: []vscodeOwnershipRecord{{
-		Path: oldPath, Platform: "osx", ProfileOwned: true, DefaultOwned: true,
-	}}}
-	ledger, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, filepath.Join(managed, vscodeOwnershipName), string(ledger))
+	must(t, err)
+	writeFixture(t, oldPath, `{"terminal.integrated.profiles.osx":{"PFM":`+string(profile)+
+		`},"terminal.integrated.defaultProfile.osx":"PFM"}`)
+	writeJSONFile(t, filepath.Join(managed, vscodeOwnershipName), vscodeOwnershipDocument{
+		Version: vscodeOwnershipVersion, Files: []vscodeOwnershipRecord{{
+			Path: oldPath, Platform: "osx", ProfileOwned: true, DefaultOwned: true,
+		}},
+	})
 	writeFixture(t, newPath, `{}`)
 	installer := engine{
 		options: Options{
-			MCPConfigPath: testConfigPath(t),
-			Mode:          ModeApply, Home: home, VSCode: true, Stdout: &bytes.Buffer{},
+			MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, VSCode: true, Stdout: &bytes.Buffer{},
 			vscodePlatform: "linux", vscodeSettingsPaths: []string{newPath},
 		},
 		apply: true, managedRoot: managed, stamp: "fixture",
 	}
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := slices.Sorted(maps.Keys(decodeSettings(t, newPath))), []string{
+	must(t, installer.wireVSCode())
+	got, want := slices.Sorted(maps.Keys(decodeSettings(t, newPath))), []string{
 		"remote.autoForwardPorts", "terminal.integrated.defaultProfile.linux",
 		"terminal.integrated.enablePersistentSessions", "terminal.integrated.persistentSessionReviveProcess",
 		"terminal.integrated.profiles.linux", "terminal.integrated.showExitAlert",
-	}; !slices.Equal(got, want) {
+	}
+	if !slices.Equal(got, want) {
 		t.Fatalf("new VS Code path keys = %q\nwant %q", got, want)
 	}
 }
 
 func TestVSCodeEditedProfileSurvivesUninstallAndDoesNotBlockReinstall(t *testing.T) {
 	t.Parallel()
-	home := vscodeLawHome(t)
-	settings := filepath.Join(home, "settings.json")
+	host := vscodeHost(t)
+	settings := host.path("settings.json")
 	writeFixture(t, settings, `{}`)
-	options := Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true,
-		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
-	}
-	if _, err := Run(context.Background(), options); err != nil {
-		t.Fatal(err)
-	}
-	edited := strings.Replace(readFixture(t, settings), `"path": "/bin/zsh"`, `"path": "/operator/zsh"`, 1)
-	if err := os.WriteFile(settings, []byte(edited), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	options.Mode, options.VSCode = ModeUninstall, false
-	var removed bytes.Buffer
-	options.Stdout = &removed
-	if _, err := Run(context.Background(), options); err != nil {
-		t.Fatal(err)
-	}
-	wantOutputLines(
-		t,
-		readFixture(t, settings),
-		[]string{`      "path": "/operator/zsh"`},
-		"/operator/zsh",
-		"defaultProfile",
-	)
-	ownership := filepath.Join(home, ".local", "share", "pfm", "install", vscodeOwnershipName)
-	if _, err := os.Stat(ownership); err != nil {
-		t.Fatalf("uninstall dropped recovery ownership for edited profile: %v\n%s", err, removed.String())
-	}
-
-	options.Mode, options.VSCode = ModeApply, true
-	if _, err := Run(context.Background(), options); err != nil {
-		t.Fatalf("reinstall after edited-profile refusal: %v", err)
-	}
+	host.mustRun(ModeApply, vscodeOn(settings))
+	writeFixture(t, settings,
+		strings.Replace(readFixture(t, settings), `"path": "/bin/zsh"`, `"path": "/operator/zsh"`, 1))
+	host.mustRun(ModeUninstall, vscodeOn(settings), noOptIn)
+	wantOutputLines(t, readFixture(t, settings), []string{`      "path": "/operator/zsh"`},
+		"/operator/zsh", "defaultProfile")
+	// The recovery ownership stays for the edited profile, and a reinstall goes through.
+	wantPresent(t, host.path(".local", "share", "pfm", "install", vscodeOwnershipName))
+	host.mustRun(ModeApply, vscodeOn(settings))
 	wantOutputLines(t, readFixture(t, settings), []string{
 		`      "path": "/operator/zsh"`, `  "terminal.integrated.defaultProfile.linux": "PFM"`,
 	}, "/operator/zsh", "defaultProfile")
@@ -354,39 +201,18 @@ func TestVSCodeEditedProfileSurvivesUninstallAndDoesNotBlockReinstall(t *testing
 
 func TestMalformedVSCodeSettingsSkipsVisiblyWithoutBlockingInstall(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	recordFixtureSourceRepo(t, home, writeVSCodeLawFixture(t, t.TempDir()))
-	settings := filepath.Join(home, "settings.json")
+	host := newInstallHost(t)
+	recordFixtureSourceRepo(t, host.Home, writeVSCodeLawFixture(t, t.TempDir()))
+	settings := host.path("settings.json")
 	writeFixture(t, settings, "{broken\n")
-	var output bytes.Buffer
-	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true, Stdout: &output,
-		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
-	})
-	if err != nil {
-		t.Fatalf("malformed VS Code settings blocked unrelated install steps: %v\n%s", err, output.String())
-	}
-	if !strings.Contains(output.String(), "skip") || !strings.Contains(output.String(), "VS Code") ||
-		!strings.Contains(output.String(), "decode") {
-		t.Fatalf("malformed VS Code settings were not reported visibly:\n%s", output.String())
-	}
-	if _, err := os.Stat(filepath.Join(home, ".zshrc")); err != nil {
-		t.Fatalf("install did not complete shell wiring after VS Code skip: %v", err)
-	}
-	if got := readFixture(t, settings); got != "{broken\n" {
-		t.Fatalf("malformed settings were rewritten: %q", got)
-	}
+	output := host.mustRun(ModeApply, vscodeOn(settings))
+	wantContains(t, output, "skip", "VS Code", "decode")
+	wantPresent(t, host.path(".zshrc"))
+	wantContent(t, settings, "{broken\n")
 }
 
-// realMalformedVSCodeSettings is a byte-for-byte copy of the live
-// ~/.vscode-server/data/Machine/settings.json backup taken on devbox
-// 2026-09-03 (settings.json.bak-20260903, 1733 bytes): a hand-inserted PFM
-// block left the "devbox (zsh)" profile's closing brace followed by a
-// comma on its own line (an orphaned separator, harmless) and then
-// terminal.integrated.profiles.linux itself closing with `},\n  },` — a
-// trailing comma before ITS OWN closing brace. errors.Is(err,
-// errMalformedVSCodeSettings) is what this used to trip.
+// realMalformedVSCodeSettings is a byte-for-byte copy of the live ~/.vscode-server/data/Machine/settings.json backup
+// taken on devbox 2026-09-03 (settings.json.bak-20260903, 1733 bytes).
 const realMalformedVSCodeSettings = `{
   "terminal.integrated.profiles.linux": {
     "bash": {
@@ -468,38 +294,15 @@ const realMalformedVSCodeSettings = `{
 }
 `
 
-// TestVSCodeMergeToleratesTheRealMalformedTrailingCommaFile proves
-// decodeJSONCObject/parseJSONCObject's trailing-comma tolerance against the
-// actual file that tripped errMalformedVSCodeSettings on devbox, not a
-// synthetic stand-in: the merge must proceed (no skip, no error). The PFM
-// profile, the "PFM" default, and all four ScalarOwned keys already match
-// what pfm would write (an "ok", not a "change" — same law as every other
-// already-correct settings file) —
-// TestVSCodeMergeWritesStrictJSONIntoTheMalformedProfilesObject is the
-// sibling fixture that forces an actual write to the PROFILE object and
-// proves THAT output is strict-JSON-clean. What this test proves is
-// JSONC tolerance: the merge reads the malformed file successfully
-// (decodeJSONCObject, the same tolerant parser wireVSCode uses), and the PFM
-// profile, all four ScalarOwned keys, and everything the operator's file
-// already carried — the other profiles, the automation profile, the tab
-// title — read back correctly.
+// The trailing-comma tolerance of decodeJSONCObject against the actual file that tripped
+// errMalformedVSCodeSettings, not a synthetic stand-in.
 func TestVSCodeMergeToleratesTheRealMalformedTrailingCommaFile(t *testing.T) {
 	t.Parallel()
-	home := vscodeLawHome(t)
-	settings := filepath.Join(home, "settings.json")
+	host := vscodeHost(t)
+	settings := host.path("settings.json")
 	writeFixture(t, settings, realMalformedVSCodeSettings)
-
-	var output bytes.Buffer
-	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true, Stdout: &output,
-		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
-	}); err != nil {
-		t.Fatalf("merge refused the real malformed file: %v\n%s", err, output.String())
-	}
-	wantOutputLines(t, output.String(), nil, "VS Code settings skipped")
-	// The merge adds pfm's keys and keeps the operator's own (bash, vsct, the automation profile, the tab
-	// title, the scrollback) untouched.
+	wantOutputLines(t, host.mustRun(ModeApply, vscodeOn(settings)), nil, "VS Code settings skipped")
+	// The merge adds pfm's keys and keeps the operator's own untouched.
 	settingsKeys := []string{
 		"remote.autoForwardPorts", "terminal.integrated.automationProfile.linux",
 		"terminal.integrated.defaultProfile.linux", "terminal.integrated.enablePersistentSessions",
@@ -530,18 +333,11 @@ func TestVSCodeMergeToleratesTheRealMalformedTrailingCommaFile(t *testing.T) {
 	}
 }
 
-// TestVSCodeMergeWritesStrictJSONIntoTheMalformedProfilesObject is the
-// insert-shaped twin of the fixture above: strip the PFM profile out of the
-// same real malformed file, leaving profiles.linux malformed with no PFM
-// entry to converge on — exactly the state a broken hand-edit that never
-// successfully added PFM would leave, and the one shape that forces pfm to
-// actually parse into and WRITE a new property inside the malformed nested
-// object (setJSONCProperty's insert path), not just decide nothing had
-// changed. The result must still be valid strict JSON at that object.
+// The insert-shaped twin of the fixture above.
 func TestVSCodeMergeWritesStrictJSONIntoTheMalformedProfilesObject(t *testing.T) {
 	t.Parallel()
-	home := vscodeLawHome(t)
-	settings := filepath.Join(home, "settings.json")
+	host := vscodeHost(t)
+	settings := host.path("settings.json")
 	withoutPFM := strings.Replace(realMalformedVSCodeSettings, `    "PFM": {
       "args": [
         "-l"
@@ -556,55 +352,24 @@ func TestVSCodeMergeWritesStrictJSONIntoTheMalformedProfilesObject(t *testing.T)
 		t.Fatal("fixture setup did not find the PFM block to strip — the constant above drifted")
 	}
 	writeFixture(t, settings, withoutPFM)
-
-	var output bytes.Buffer
-	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true, Stdout: &output,
-		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
-	}); err != nil {
-		t.Fatalf("merge refused the malformed file: %v\n%s", err, output.String())
-	}
-	if strings.Contains(output.String(), "VS Code settings skipped") {
-		t.Fatalf("merge skipped the malformed file instead of tolerating it:\n%s", output.String())
-	}
-
+	wantLacks(t, host.mustRun(ModeApply, vscodeOn(settings)), "VS Code settings skipped")
 	got := readFixture(t, settings)
 	var strict map[string]any
 	if err := json.Unmarshal([]byte(got), &strict); err != nil {
 		t.Fatalf("result is not valid strict JSON: %v\n%s", err, got)
 	}
-	for _, want := range []string{
-		`"PFM":`,
-		`"PFM_AUTO_OPEN": "pfm"`,
-		`"bash": {`,
-		`"devbox (zsh)": {`,
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("result missing %q:\n%s", want, got)
-		}
-	}
+	wantContains(t, got, `"PFM":`, `"PFM_AUTO_OPEN": "pfm"`, `"bash": {`, `"devbox (zsh)": {`)
 }
 
 func TestVSCodeMergePreservesExistingSettingsMode(t *testing.T) {
 	t.Parallel()
-	home := vscodeLawHome(t)
-	settings := filepath.Join(home, "settings.json")
+	host := vscodeHost(t)
+	settings := host.path("settings.json")
 	writeFixture(t, settings, `{}`)
-	if err := os.Chmod(settings, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true,
-		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(settings, 0o644))
+	host.mustRun(ModeApply, vscodeOn(settings))
 	info, err := os.Stat(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := info.Mode().Perm(); got != 0o644 {
 		t.Fatalf("VS Code merge changed settings mode to %o, want 644", got)
 	}
@@ -622,14 +387,10 @@ func TestVSCodeClaudeEnvironmentOwnership(t *testing.T) {
 			for _, path := range inst.options.vscodeSettingsPaths {
 				writeFixture(t, path, initial)
 			}
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, inst.wireVSCode())
 			for _, path := range inst.options.vscodeSettingsPaths {
 				doc, err := decodeJSONCObject([]byte(readFixture(t, path)))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				env, ok := doc["claudeCode.environmentVariables"].([]any)
 				if !ok {
 					t.Fatalf("environment missing: %v", doc)
@@ -654,21 +415,15 @@ func TestVSCodeClaudeEnvironmentOwnership(t *testing.T) {
 			}
 			inst.options.PrimaryConfigDir = filepath.Join(home, "next")
 			inst.options.VSCode = false
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, inst.wireVSCode())
 			if !strings.Contains(readFixture(t, settings), inst.options.PrimaryConfigDir) {
 				t.Fatal("primary not updated")
 			}
 			inst.options.Mode = ModeUninstall
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, inst.wireVSCode())
 			for _, path := range []string{settings, machine} {
 				got, err := decodeJSONCObject([]byte(readFixture(t, path)))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				want, _ := decodeJSONCObject([]byte(initial))
 				if !reflect.DeepEqual(got, want) {
 					t.Fatalf("restored=%v want %v", got, want)
@@ -681,26 +436,16 @@ func TestVSCodeClaudeEnvironmentOwnership(t *testing.T) {
 func TestVSCodeClaudeEnvironmentOperatorEdit(t *testing.T) {
 	for _, edit := range []string{`[{"name":"CLAUDE_CONFIG_DIR","value":"operator"}]`, `[]`} {
 		t.Run(edit, func(t *testing.T) {
-			home := t.TempDir()
-			settings := filepath.Join(home, "settings.json")
-			inst := newVSCodeExtensionEngine(t, home, nil, true)
-			inst.options.PrimaryConfigDir = filepath.Join(home, "primary")
-			inst.options.vscodeSettingsPaths = []string{settings}
-			writeFixture(t, settings, `{}`)
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			inst, settings := envEngine(t, `{}`, true)
+			home := inst.options.Home
+			must(t, inst.wireVSCode())
 			raw, err := setJSONCProperty([]byte(readFixture(t, settings)), 0, vscodeEnvironmentKey, []byte(edit))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			writeFixture(t, settings, string(raw))
 			inst.options.PrimaryConfigDir = filepath.Join(home, "next")
 			inst.options.VSCode = false
 			for i := 0; i < 2; i++ {
-				if err := inst.wireVSCode(); err != nil {
-					t.Fatal(err)
-				}
+				must(t, inst.wireVSCode())
 				if got := readFixture(t, settings); got != string(raw) {
 					t.Fatalf("operator edit changed on run %d: %s", i, got)
 				}
@@ -712,9 +457,7 @@ func TestVSCodeClaudeEnvironmentOperatorEdit(t *testing.T) {
 				}
 			}
 			inst.options.Mode = ModeUninstall
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, inst.wireVSCode())
 			doc, _ := decodeJSONCObject([]byte(readFixture(t, settings)))
 			var want any
 			_ = json.Unmarshal([]byte(edit), &want)
@@ -728,21 +471,11 @@ func TestVSCodeClaudeEnvironmentOperatorEdit(t *testing.T) {
 func TestVSCodeClaudeEnvironmentMalformed(t *testing.T) {
 	for _, env := range []string{`{}`, `null`, `[1]`, `[{"name":"OTHER"}]`, `[{"name":3,"value":"x"}]`, `[{"name":"OTHER","value":3}]`} {
 		t.Run(env, func(t *testing.T) {
-			home := t.TempDir()
-			settings := filepath.Join(home, "settings.json")
-			initial := `{"claudeCode.environmentVariables":` + env + `}`
-			writeFixture(t, settings, initial)
-			inst := newVSCodeExtensionEngine(t, home, nil, true)
-			inst.options.PrimaryConfigDir = filepath.Join(home, "primary")
-			inst.options.vscodeSettingsPaths = []string{settings}
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			inst, settings := envEngine(t, `{"claudeCode.environmentVariables":`+env+`}`, true)
+			must(t, inst.wireVSCode())
 			doc, err := decodeJSONCObject([]byte(readFixture(t, settings)))
 			var want any
-			if err := json.Unmarshal([]byte(env), &want); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(env), &want))
 			if err != nil || !reflect.DeepEqual(doc[vscodeEnvironmentKey], want) {
 				t.Fatalf("env=%#v want %#v err=%v", doc[vscodeEnvironmentKey], want, err)
 			}
@@ -786,18 +519,13 @@ func TestVSCodeClaudeEnvironmentReclaim(t *testing.T) {
 		{"owned edited --vscode", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home := t.TempDir()
-			settings := filepath.Join(home, "settings.json")
-			inst := newVSCodeExtensionEngine(t, home, nil, tc.optIn)
-			inst.options.PrimaryConfigDir = filepath.Join(home, "primary")
-			inst.options.vscodeSettingsPaths = []string{settings}
+			inst, settings := envEngine(t, "", tc.optIn)
+			home := inst.options.Home
 			record := vscodeOwnershipRecord{Path: settings, Platform: "linux", EnvValue: "/old"}
 			value := "/op"
 			if tc.owned {
 				writeFixture(t, settings, `{}`)
-				if err := inst.wireVSCode(); err != nil {
-					t.Fatal(err)
-				}
+				must(t, inst.wireVSCode())
 				record = readVSCodeLedgerFixture(t, inst.managedRoot).Files[0]
 				inst.options.PrimaryConfigDir = filepath.Join(home, "next")
 				value = "operator"
@@ -806,16 +534,12 @@ func TestVSCodeClaudeEnvironmentReclaim(t *testing.T) {
 			if tc.owned {
 				env := []byte(`[{"name":"CLAUDE_CONFIG_DIR","value":"operator"}]`)
 				raw, err := setJSONCProperty([]byte(readFixture(t, settings)), 0, vscodeEnvironmentKey, env)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				initial = string(raw)
 			}
 			writeFixture(t, settings, initial)
 			writeVSCodeOwnershipFixture(t, home, record)
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, inst.wireVSCode())
 			ledger := readVSCodeLedgerFixture(t, inst.managedRoot)
 			if len(ledger.Files) != 1 {
 				t.Fatalf("ledger=%+v", ledger)
@@ -839,9 +563,7 @@ func TestVSCodeClaudeEnvironmentReclaim(t *testing.T) {
 				t.Fatalf("reclaimed inspection=%+v err=%v", report, err)
 			}
 			inst.options.Mode = ModeUninstall
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, inst.wireVSCode())
 			doc, err := decodeJSONCObject([]byte(readFixture(t, settings)))
 			want := []any{map[string]any{"name": claudeConfigDirEnv, "value": value}}
 			if err != nil || !reflect.DeepEqual(doc[vscodeEnvironmentKey], want) {
@@ -867,9 +589,7 @@ func TestVSCodeClaudeEnvironmentDuplicates(t *testing.T) {
 			}
 			initial := `{"claudeCode.environmentVariables":[{"name":"CLAUDE_CONFIG_DIR","value":"` + first + `"},{"name":"CLAUDE_CONFIG_DIR","value":"` + second + `"}]}`
 			writeFixture(t, settings, initial)
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, inst.wireVSCode())
 			if owned {
 				second = inst.options.PrimaryConfigDir
 			} else {
@@ -889,9 +609,7 @@ func TestVSCodeClaudeEnvironmentDuplicates(t *testing.T) {
 			}
 			if owned {
 				inst.options.Mode = ModeUninstall
-				if err := inst.wireVSCode(); err != nil {
-					t.Fatal(err)
-				}
+				must(t, inst.wireVSCode())
 				doc, err = decodeJSONCObject([]byte(readFixture(t, settings)))
 				if err != nil || !reflect.DeepEqual(doc[vscodeEnvironmentKey], want[:1]) {
 					t.Fatalf("duplicate uninstall=%#v want %#v err=%v", doc[vscodeEnvironmentKey], want[:1], err)
@@ -915,13 +633,9 @@ func TestVSCodeMalformedEnvironmentProfileUpgrade(t *testing.T) {
 			writeVSCodeOwnershipFixture(t, home, record)
 			initial := `{"claudeCode.environmentVariables":{},"terminal.integrated.profiles.linux":{"PFM":{"path":"/bin/zsh","args":["-l"],"env":{"PFM_AUTO_OPEN":"pfm","TMUX":null,"TMUX_PANE":null,"CLAUDE_CODE_SESSION_ID":null,"CLAUDECODE":null,"CLAUDE_CODE_CHILD_SESSION":null}}}}`
 			writeFixture(t, settings, initial)
-			if err := inst.wireVSCode(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, inst.wireVSCode())
 			doc, err := decodeJSONCObject([]byte(readFixture(t, settings)))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if !reflect.DeepEqual(doc[vscodeEnvironmentKey], map[string]any{}) ||
 				!reflect.DeepEqual(doc["terminal.integrated.profiles.linux"].(map[string]any)["PFM"], vscodeProfile()) {
 				t.Fatalf("malformed env stopped profile upgrade or changed: %#v", doc)
@@ -941,16 +655,7 @@ func TestVSCodeMalformedEnvironmentProfileUpgrade(t *testing.T) {
 }
 
 func TestVSCodeClaudeEnvironmentRequiresOptInOrOwnership(t *testing.T) {
-	home := t.TempDir()
-	settings := filepath.Join(home, "settings.json")
-	writeFixture(t, settings, `{"editor.fontSize":17}`)
-	inst := newVSCodeExtensionEngine(t, home, nil, false)
-	inst.options.PrimaryConfigDir = filepath.Join(home, "primary")
-	inst.options.vscodeSettingsPaths = []string{settings}
-	if err := inst.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
-	if readFixture(t, settings) != `{"editor.fontSize":17}` {
-		t.Fatal("unmanaged settings rewritten")
-	}
+	inst, settings := envEngine(t, `{"editor.fontSize":17}`, false)
+	must(t, inst.wireVSCode())
+	wantContent(t, settings, `{"editor.fontSize":17}`)
 }

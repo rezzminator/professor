@@ -7,9 +7,7 @@ import (
 	"testing"
 )
 
-// resolveFake is a Resolver's seams over a fixed Herdr: the environ of each
-// pid, the listed panes and each pane's foreground pids, recording the order
-// the panes were asked about.
+// resolveFake: a fixed Herdr's environs, panes and foreground pids, recording the order panes were asked.
 type resolveFake struct {
 	environ    map[int]map[string]string
 	environErr error
@@ -75,9 +73,7 @@ func TestResolveFindsTheClientsOwnPane(t *testing.T) {
 			if err != nil || !found {
 				t.Fatalf("Resolve = %+v, %v, %v; want found, no error", location, found, err)
 			}
-			if location != tc.want {
-				t.Fatalf("Resolve = %+v, want %+v", location, tc.want)
-			}
+			eq(t, location, tc.want, "Resolve")
 			if strings.Join(fake.asked, ",") != tc.want.Pane {
 				t.Fatalf("panes asked = %v, want only the env pane %s", fake.asked, tc.want.Pane)
 			}
@@ -87,8 +83,7 @@ func TestResolveFindsTheClientsOwnPane(t *testing.T) {
 
 func TestResolveFallsBackToAPaneWalk(t *testing.T) {
 	fake := &resolveFake{
-		// The env pane is the one the pane's shell started with: dead after a
-		// Herdr restart, while the client now runs in w1:p3.
+		// The env pane (the shell's start) is dead after a Herdr restart while the client runs in w1:p3.
 		environ:    map[int]map[string]string{4101: inHerdr("w9:p1")},
 		panes:      resolvePanes,
 		foreground: map[string][]int{"w1:p2": {4100}, "w1:p3": {4101}},

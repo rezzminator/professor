@@ -1,10 +1,6 @@
 package config
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"reflect"
 	"testing"
 )
 
@@ -43,24 +39,8 @@ func TestHerdrKeysLoadAndSummary(t *testing.T) {
 			want: &HerdrKeys{Actions: map[string]*HerdrKeyBinding{}}, summary: "config herdr.keys={} (file)\nconfig herdr.settings=none (default)\n",
 		},
 	} {
-		path := filepath.Join(t.TempDir(), "pfm.config.json")
-		if err := os.WriteFile(path, []byte(tc.json), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		loaded, err := Load(path, filepath.Join(t.TempDir(), "home"), nil)
-		if err != nil {
-			t.Fatalf("%s: Load: %v", tc.name, err)
-		}
-		if !reflect.DeepEqual(loaded.Herdr.Keys, tc.want) {
-			t.Errorf(
-				"%s: herdr.keys = %s, want %s",
-				tc.name,
-				fmt.Sprintf("%+v", loaded.Herdr.Keys),
-				fmt.Sprintf("%+v", tc.want),
-			)
-		}
-		if summary := loaded.HerdrSummary(); summary != tc.summary {
-			t.Errorf("%s: HerdrSummary = %q, want %q", tc.name, summary, tc.summary)
-		}
+		loaded := loadBody(t, t.TempDir(), tc.json)
+		wantEqual(t, tc.name+" herdr.keys", loaded.Herdr.Keys, tc.want)
+		wantEqual(t, tc.name+" HerdrSummary", loaded.HerdrSummary(), tc.summary)
 	}
 }

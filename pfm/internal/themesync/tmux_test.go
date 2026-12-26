@@ -148,22 +148,16 @@ func TestTmuxRestoreEveryPrefixIsRetrySafe(t *testing.T) {
 				if name == "@p_fg" {
 					want[name] = ""
 				}
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(want[name]), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.WriteFile(filepath.Join(dir, name), []byte(want[name]), 0o600))
 			}
 			applied := tokyoNightApplied(t)
 			s := &session{servers: f, state: themeState{Applied: &applied, Appearance: Dark, Generation: 1}}
-			if err := s.tmuxApplySocket(ctx, "fixture"); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, s.tmuxApplySocket(ctx, "fixture"))
 			f.commands, f.remaining = 0, prefix
 			if err := s.tmuxRestoreSocket(ctx, "fixture"); err == nil {
 				t.Fatalf("prefix %d did not reach injected failure (%d vectors)", prefix, f.commands)
 			}
-			if err := s.tmuxRestoreSocket(ctx, "fixture"); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, s.tmuxRestoreSocket(ctx, "fixture"))
 			for name, expected := range want {
 				got, err := f.Show(ctx, "fixture", name)
 				if err != nil || got != expected {
@@ -173,10 +167,7 @@ func TestTmuxRestoreEveryPrefixIsRetrySafe(t *testing.T) {
 			if _, err := f.Show(ctx, "fixture", "@p_red"); !errors.Is(err, ErrTmuxOptionUnset) {
 				t.Errorf("unset chip not restored: %v", err)
 			}
-			entries, err := os.ReadDir(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			entries := try(os.ReadDir(dir))(t)
 			for _, entry := range entries {
 				if strings.HasPrefix(entry.Name(), "@pfm-") {
 					t.Errorf("cleanup left %s", entry.Name())

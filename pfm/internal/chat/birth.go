@@ -2,18 +2,9 @@ package chat
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"io"
 
-	"github.com/rezzminator/professor/pfm/internal/action"
-	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
-	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/fleetdb"
-	"github.com/rezzminator/professor/pfm/internal/headless"
-	"github.com/rezzminator/professor/pfm/internal/launchnotice"
+	"github.com/rezzminator/professor/pfm/internal/herdr/paint"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
@@ -39,6 +30,17 @@ func WithCaller(ctx context.Context, door string, identity resolve.Identity, err
 // BirthBackend places a birth that has no recorded host (placeChat).
 func BirthBackend(ctx context.Context, door, requested string) (spawn.BackendChoice, error) {
 	return placeChat(ctx, door, requested, "", false, nil)
+}
+
+// RevivePlace places a stored chat opened again through door; recorded is the Herdr server that last held it.
+// The person's own terminal is door "picker"; any other is placed by the chat's host unless ctx carries a caller.
+func RevivePlace(
+	ctx context.Context, door, recorded string, runtime *pfmconfig.Runtime,
+) (spawn.BackendChoice, error) {
+	if door != "picker" {
+		ctx = withoutCaller(ctx, door)
+	}
+	return placeChat(ctx, door, runtime.Config.Chat.Backend, recorded, true, runtime)
 }
 
 // placeChat is the one placement of every birth and revive: a placement the
@@ -71,128 +73,7 @@ func placeChat(
 	}
 	choice, err := spawn.Place(ctx, door, requested, recorded, revive, caller.identity, caller.err, server)
 	if choice.Backend == spawn.BackendHerdr {
-		choice.Places = herdrPlacesFor(ctx, runtime)
+		choice.Places = paint.PlacesFor(ctx, runtime)
 	}
 	return choice, err
-}
-
-// BirthHerdr creates and reports a native seat without fabricating a tmux handle.
-// The seat it returns, its SeatID set when a pane exists or may exist, preserves launch prompt state
-// and is the chat a launch switches to.
-func BirthHerdr(ctx context.Context, choice spawn.BackendChoice, plan action.HeadlessPlan, runtime *pfmconfig.Runtime,
-	name, prompt string, await, attach bool, stdout, stderr io.Writer, awaitOptions ...headless.AwaitOptions,
-) (fleetdb.Seat, int) {
-	if plan.SeatRun == nil {
-		fmt.Fprintln(stderr, "pfm chat new: native birth has no structured recipe")
-		return fleetdb.Seat{}, 1
-	}
-	engineID := plan.Engine
-	id := ""
-	if plan.Record != nil {
-		id = plan.Record.SessionID
-		if engineID == "" {
-			engineID = plan.Record.Engine
-		}
-	}
-	if _, err := pfmengine.Lookup(engineID); err != nil {
-		fmt.Fprintf(stderr, "pfm chat new: native engine: %v\n", err)
-		return fleetdb.Seat{}, 1
-	}
-	if id == "" {
-		var err error
-		id, err = claudelaunch.NewSessionID()
-		if err != nil {
-			fmt.Fprintf(stderr, "pfm chat new: native session identity: %v\n", err)
-			return fleetdb.Seat{}, 1
-		}
-	}
-
-	recipe := *plan.SeatRun
-	// Tmux birth submits Codex's prompt after launch; a native seat has no
-	// tmux submission phase, so carry it in the engine's positional argv.
-	if engineID == pfmengine.Codex && !plan.PromptOnCommandLine && prompt != "" {
-		recipe.Args = append(append([]string(nil), recipe.Args...), "--", prompt)
-	}
-	if _, err := spawn.BirthSpace(ctx, runtime.Paths, &choice, id, ""); err != nil {
-		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
-	}
-	result, err := spawn.SpawnHerdr(ctx, spawn.HerdrRequest{
-		Choice: choice,
-		Paths:  runtime.Paths,
-		Run:    recipe,
-		Seat:   fleetdb.Seat{SessionID: id, Engine: string(engineID), Name: name},
-		Launch: plan.Record,
-		Comms: &fleetdb.CommsEvent{
-			AtNS:    clock.Real.Now().UnixNano(),
-			Kind:    fleetdb.KindSpawn,
-			Target:  name,
-			Message: prompt,
-		},
-	})
-	born := result.Seat.SeatID != ""
-	launchnotice.Print(stderr, "pfm chat new", result.Warnings)
-	if err = CommitWorkbenchLaunch(ctx, born, name, err); err != nil {
-		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
-		return result.Seat, 1
-	}
-	plan.Report(stderr, "pfm chat new")
-	report := stdout
-	if await {
-		report = stderr
-	}
-	fmt.Fprintf(
-		report,
-		"%s\t%s\therdr\t%s\t%s\tstarting\n",
-		engineID,
-		name,
-		result.Seat.HerdrSocket,
-		result.Seat.HerdrPane,
-	)
-	if await {
-		options := headless.AwaitOptions{}
-		if len(awaitOptions) > 0 {
-			options = awaitOptions[0]
-		}
-		options.OpenCodeRoots, options.Look = runtime.Paths.Roots[pfmengine.OpenCode], LookAtStart(runtime)
-		turn, err := headless.Await(ctx, func(ctx context.Context) (headless.Chat, bool, error) {
-			return nativeBirthTarget(ctx, result.Seat, runtime)
-		}, options)
-		if err != nil {
-			fmt.Fprintf(stderr, "pfm chat new: native await: %v\n", err)
-			switch {
-			case errors.Is(err, headless.ErrTrustDialog), errors.Is(err, headless.ErrStartHeld):
-				return result.Seat, 6
-			case errors.Is(err, headless.ErrChatGone):
-				return result.Seat, 3
-			case errors.Is(err, headless.ErrAwaitTimeout):
-				return result.Seat, 5
-			default:
-				return result.Seat, 1
-			}
-		}
-		if turn.Error != "" {
-			fmt.Fprintf(stderr, "pfm chat new: native turn: %s\n", turn.Error)
-			return result.Seat, 1
-		}
-		if _, err := fmt.Fprintln(stdout, turn.Answer); err != nil {
-			fmt.Fprintf(stderr, "pfm chat new: print native answer: %v\n", err)
-			return result.Seat, 1
-		}
-	}
-	if attach {
-		if err := viewNative(ctx, result.Seat, stdout, stderr); err != nil {
-			fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
-			return result.Seat, 1
-		}
-	}
-	RecordVerb(ctx, "new", 0)
-	return result.Seat, 0
-}
-
-// LaunchSessionID preserves engines whose planner has no launch record.
-func LaunchSessionID(record *fleetdb.Launch) string {
-	if record == nil {
-		return ""
-	}
-	return record.SessionID
 }

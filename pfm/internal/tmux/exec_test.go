@@ -16,27 +16,29 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// fakeTmux is a deps.FakeRunner playing tmux: found on the runner's PATH, it
-// prints its arguments and exits with the code the test names.
-func fakeTmux(exit int) *deps.FakeRunner {
+// answeringTmux is a deps.FakeRunner playing tmux, found on the runner's PATH,
+// that answers every call as answer says.
+func answeringTmux(answer func(context.Context, deps.RunCall) (deps.RunResult, error)) *deps.FakeRunner {
 	fake := &deps.FakeRunner{}
 	fake.ScriptLookPath(Binary, "/usr/bin/tmux", nil)
-	fake.Handle([]string{Binary}, func(_ context.Context, call deps.RunCall) (deps.RunResult, error) {
-		return deps.RunResult{Stdout: []byte(strings.Join(call.Argv[1:], " ") + " "), ExitCode: exit}, nil
-	})
+	fake.Handle([]string{Binary}, answer)
 	return fake
 }
 
-// hangingTmux is a tmux that never answers, as a client of a stopped server
-// waits: only its caller's deadline ends it.
+// fakeTmux prints its arguments and exits with the code the test names.
+func fakeTmux(exit int) *deps.FakeRunner {
+	return answeringTmux(func(_ context.Context, call deps.RunCall) (deps.RunResult, error) {
+		return deps.RunResult{Stdout: []byte(strings.Join(call.Argv[1:], " ") + " "), ExitCode: exit}, nil
+	})
+}
+
+// hangingTmux never answers, as a client of a stopped server waits: only its
+// caller's deadline ends it.
 func hangingTmux() *deps.FakeRunner {
-	fake := &deps.FakeRunner{}
-	fake.ScriptLookPath(Binary, "/usr/bin/tmux", nil)
-	fake.Handle([]string{Binary}, func(ctx context.Context, _ deps.RunCall) (deps.RunResult, error) {
+	return answeringTmux(func(ctx context.Context, _ deps.RunCall) (deps.RunResult, error) {
 		<-ctx.Done()
 		return deps.RunResult{ExitCode: -1}, ctx.Err()
 	})
-	return fake
 }
 
 // panes is the output a list-panes client printed before it exited.
@@ -46,20 +48,9 @@ const panes = "%0\n%1\n"
 // its server kept the client's output pipe open past the wait delay.
 var errHeldPipe = fmt.Errorf("run %q: %w", Binary, exec.ErrWaitDelay)
 
-// answeringTmux is a deps.FakeRunner playing tmux, found on the runner's PATH,
-// that answers every call as answer says.
-func answeringTmux(answer func(ctx context.Context) (deps.RunResult, error)) *deps.FakeRunner {
-	fake := &deps.FakeRunner{}
-	fake.ScriptLookPath(Binary, "/usr/bin/tmux", nil)
-	fake.Handle([]string{Binary}, func(ctx context.Context, _ deps.RunCall) (deps.RunResult, error) {
-		return answer(ctx)
-	})
-	return fake
-}
-
 // heldPipe answers as a client that printed panes and exited 0 while its
 // server held the pipe: the output, exit -1 and the error as RealRunner reads them.
-func heldPipe(context.Context) (deps.RunResult, error) {
+func heldPipe(context.Context, deps.RunCall) (deps.RunResult, error) {
 	return deps.RunResult{Stdout: []byte(panes), ExitCode: -1}, errHeldPipe
 }
 
@@ -81,26 +72,14 @@ func oneRecord(t *testing.T, recorder *obs.Recorder) obs.Record {
 	return records[0]
 }
 
-// TestExecOutputRecordsSubcommandTargetExitOnce: Output completes the
-// command and writes ONE comp=tmux record — subcmd, target, exit, dur_ms —
-// while the arguments (a send-keys body is a prompt) never reach the file.
-// The record's clock is pinned with obs.WithTestClock so dur_ms is asserted
-// on an EXACT value, not merely checked present: Cmd reads its clock through
-// ctx (obs.Clock) at both begin() and finish(), and a fake that never
-// advances between the two proves that — the previous "found" check would
-// have passed identically whether the wrapper read the fake clock or the
-// wall clock underneath it.
+// TestExecOutputRecordsSubcommandTargetExitOnce: Output completes the command
+// and writes ONE comp=tmux record — subcmd, target, exit, dur_ms — while the
+// arguments (a send-keys body is a prompt) never reach the file. The clock is
+// pinned, so dur_ms is an exact value read on ctx's clock, not the wall's.
 func TestExecOutputRecordsSubcommandTargetExitOnce(t *testing.T) {
 	ctx, recorder := obs.Test(t, obs.WithTestClock(clock.NewFake(time.Unix(1700000000, 0))))
-	output, err := Exec(
-		WithClientRunner(ctx, fakeTmux(0)),
-		Binary,
-		"/sockets/cc-1",
-		"send-keys",
-		"-t",
-		"%7",
-		"PLANTED prompt body",
-	).Output()
+	output, err := Exec(WithClientRunner(ctx, fakeTmux(0)),
+		Binary, "/sockets/cc-1", "send-keys", "-t", "%7", "PLANTED prompt body").Output()
 	if err != nil || !strings.Contains(string(output), "PLANTED") {
 		t.Fatalf("Output = %q, %v — the wrapper changed the command's result", output, err)
 	}
@@ -122,16 +101,16 @@ func TestExecOutputRecordsSubcommandTargetExitOnce(t *testing.T) {
 	}
 }
 
-// TestExecRecordsAtTheLevelOfItsOutcome: a clean, fast tmux call is DEBUG (it
-// was the bulk of every log line); one that took obs.SlowCall or longer, and
-// a tmux that answered with a non-zero exit, are INFO; a tmux that never
-// started is ERROR; a call its deadline ended — a stopped or wedged server
-// that never answered, whichever way exec reports it — is WARN, the server's
-// fault its caller classifies (gather.ErrServerUnresponsive), never pfm's.
+// TestExecRecordsAtTheLevelOfItsOutcome: a clean, fast tmux call is DEBUG; one
+// that took obs.SlowCall or longer, and a non-zero exit, are INFO; a tmux that
+// never started is ERROR; a call its deadline ended — a stopped or wedged
+// server, whichever way exec reports it — is WARN, the server's fault its
+// caller classifies (gather.ErrServerUnresponsive), never pfm's.
 func TestExecRecordsAtTheLevelOfItsOutcome(t *testing.T) {
+	const ms = time.Millisecond
 	for _, tc := range []struct {
 		name      string
-		runner    func() *deps.FakeRunner
+		runner    *deps.FakeRunner
 		elapsed   time.Duration
 		cancelled bool
 		// deadline bounds the call: 0 none, negative already past at Start, positive the length the
@@ -139,19 +118,19 @@ func TestExecRecordsAtTheLevelOfItsOutcome(t *testing.T) {
 		deadline time.Duration
 		want     string
 	}{
-		{"fast success", func() *deps.FakeRunner { return fakeTmux(0) }, time.Millisecond, false, 0, "DEBUG"},
-		{"slow success", func() *deps.FakeRunner { return fakeTmux(0) }, obs.SlowCall, false, 0, "INFO"},
-		{"tmux answers non-zero", func() *deps.FakeRunner { return fakeTmux(1) }, time.Millisecond, false, 0, "INFO"},
+		{"fast success", fakeTmux(0), ms, false, 0, "DEBUG"},
+		{"slow success", fakeTmux(0), obs.SlowCall, false, 0, "INFO"},
+		{"tmux answers non-zero", fakeTmux(1), ms, false, 0, "INFO"},
 		// Nothing on the runner's PATH: Start's lookup fails, as exec's does.
-		{"never started", func() *deps.FakeRunner { return &deps.FakeRunner{} }, time.Millisecond, false, 0, "ERROR"},
+		{"never started", &deps.FakeRunner{}, ms, false, 0, "ERROR"},
 		// The caller ended the call on purpose, as a closing picker cancels its refresh.
-		{"caller cancelled", func() *deps.FakeRunner { return fakeTmux(0) }, time.Millisecond, true, 0, "INFO"},
+		{"caller cancelled", fakeTmux(0), ms, true, 0, "INFO"},
 		// A stopped server: the deadline passed before the client could start (exec reports
 		// "context deadline exceeded"), or cut off a client left waiting ("signal: killed").
-		{"deadline passed before start", func() *deps.FakeRunner { return fakeTmux(0) }, time.Millisecond, false, -time.Second, "WARN"},
-		{"deadline cut off a waiting client", hangingTmux, time.Millisecond, false, time.Millisecond, "WARN"},
+		{"deadline passed before start", fakeTmux(0), ms, false, -time.Second, "WARN"},
+		{"deadline cut off a waiting client", hangingTmux(), ms, false, ms, "WARN"},
 		// The client exited 0; its server let go of the client's output pipe only past the wait delay.
-		{"server held a finished client's pipe", func() *deps.FakeRunner { return answeringTmux(heldPipe) }, time.Millisecond, false, 0, "WARN"},
+		{"server held a finished client's pipe", answeringTmux(heldPipe), ms, false, 0, "WARN"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := clock.NewFake(time.Unix(1700000000, 0))
@@ -168,11 +147,10 @@ func TestExecRecordsAtTheLevelOfItsOutcome(t *testing.T) {
 				ctx, cancel = clock.WithTimeout(ctx, fake, tc.deadline)
 				defer cancel()
 			}
-			runner := tc.runner()
-			command := Exec(WithClientRunner(ctx, runner), Binary, "/sockets/cc-1", "list-panes", "-a")
+			command := Exec(WithClientRunner(ctx, tc.runner), Binary, "/sockets/cc-1", "list-panes", "-a")
 			if err := command.Start(); err == nil {
 				if tc.deadline > 0 {
-					reached(t, runner)
+					reached(t, tc.runner)
 				}
 				fake.Advance(tc.elapsed)
 				_ = command.Wait() // a non-zero exit is the case under test, recorded by Wait
@@ -185,11 +163,10 @@ func TestExecRecordsAtTheLevelOfItsOutcome(t *testing.T) {
 }
 
 // TestExecRunAndCombinedOutputCarryTheExitCode: what every completing method
-// hands its caller, and the exit and err its one record carries. A tmux that
-// exits non-zero is the command answering, its error untouched; a client that
-// exited 0 while its server held the output pipe past the wait delay
-// succeeded: its output whole, a nil error, exit 0 with the hold named; the
-// same hold met by the call's deadline stays the deadline's failed call.
+// hands its caller, and its one record carries. A non-zero exit is the command
+// answering, its error untouched; a client that exited 0 while its server held
+// the output pipe past the wait delay succeeded (output whole, nil error, exit
+// 0, the hold named); the same hold met by the deadline stays a failed call.
 func TestExecRunAndCombinedOutputCarryTheExitCode(t *testing.T) {
 	const heldText = `run "tmux": exec: WaitDelay expired before I/O complete`
 	completions := map[string]func(*Cmd) ([]byte, error){
@@ -213,20 +190,20 @@ func TestExecRunAndCombinedOutputCarryTheExitCode(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name         string
-		answer       func(ctx context.Context) (deps.RunResult, error)
+		answer       func(context.Context, deps.RunCall) (deps.RunResult, error)
 		deadline     bool
 		wantErr      string // "" is a nil error
 		wantExit     float64
 		wantErrField string
 		wantTimedOut bool
 	}{
-		{"tmux exits 3", func(context.Context) (deps.RunResult, error) {
+		{"tmux exits 3", func(context.Context, deps.RunCall) (deps.RunResult, error) {
 			return deps.RunResult{Stdout: []byte(panes), ExitCode: 3}, nil
 		}, false, "exit status 3", 3, "exit status 3", false},
 		{"server held a finished client's pipe", heldPipe, false, "", 0, heldText, false},
-		{"deadline fired while the server held the pipe", func(ctx context.Context) (deps.RunResult, error) {
+		{"deadline fired while the server held the pipe", func(ctx context.Context, call deps.RunCall) (deps.RunResult, error) {
 			<-ctx.Done()
-			return heldPipe(ctx)
+			return heldPipe(ctx, call)
 		}, true, heldText, -1, heldText, true},
 	} {
 		for method, complete := range completions {

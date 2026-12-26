@@ -49,13 +49,11 @@ func printMCPServeProcessesDoctorWithProbeAndUID(
 	binary := agentlauncher.ExecTarget(runtime.Paths.Home)
 	snapshot, candidates, probeFailures, err := snapshotMCPServeProcesses(table, effectiveUID)
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: mcp-serve UNREAD — %v\n", err)
-		return 1
+		return printRow(stdout, "doctor: mcp-serve UNREAD — %v\n", err)
 	}
 	scan, err := stale.Find(snapshot, binary, probe)
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: mcp-serve UNREAD — %v\n", err)
-		return 1
+		return printRow(stdout, "doctor: mcp-serve UNREAD — %v\n", err)
 	}
 
 	obsolete, compatible, classifyErr := stale.ClassifyCompatibleProxies(
@@ -69,8 +67,7 @@ func printMCPServeProcessesDoctorWithProbeAndUID(
 	if classifyErr != nil {
 		// Classification only tells a compatible proxy from an obsolete one;
 		// failing it never hides that each candidate runs a replaced image.
-		fmt.Fprintf(stdout, "doctor: mcp-serve UNREAD — %v\n", classifyErr)
-		warnings++
+		warnings += printRow(stdout, "doctor: mcp-serve UNREAD — %v\n", classifyErr)
 		for _, process := range scan.Stale {
 			if !candidates[process.PID] {
 				continue
@@ -99,8 +96,7 @@ func printMCPServeProcessesDoctorWithProbeAndUID(
 	for _, unreadable := range scan.Unreadable {
 		for pid := range candidates {
 			if strings.HasPrefix(unreadable, "pid="+strconv.Itoa(pid)+"  ") {
-				fmt.Fprintf(stdout, "doctor: mcp-serve UNREAD — %s\n", unreadable)
-				warnings++
+				warnings += printRow(stdout, "doctor: mcp-serve UNREAD — %s\n", unreadable)
 				break
 			}
 		}

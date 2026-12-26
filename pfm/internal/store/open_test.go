@@ -16,9 +16,7 @@ func TestOpenMemoryReadsNoEnvironmentAndWritesNoFile(t *testing.T) {
 	t.Chdir(dir)
 	home := filepath.Join(dir, "home")
 	config := filepath.Join(dir, "broken.json")
-	if err := os.WriteFile(config, []byte("not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(config, []byte("not json"), 0o600))
 	t.Setenv(paths.EnvHome, home)
 	t.Setenv(paths.EnvConfig, config)
 	t.Setenv(paths.EnvStateDB, "")
@@ -31,9 +29,7 @@ func TestOpenMemoryReadsNoEnvironmentAndWritesNoFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenMemory() = %v, want no environment read", err)
 	}
-	if err := memory.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, memory.Close())
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 1 || entries[0].Name() != "broken.json" {
 		t.Fatalf("working directory %s holds %v (%v), want only broken.json", dir, entries, err)

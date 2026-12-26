@@ -45,53 +45,28 @@ func decodeClaudePrefs(raw rawClaude, path, scope string, index int) (ClaudePref
 		}
 		prefs.Binary = *raw.Binary
 	}
-	if raw.PluginCheckoutRoot != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.pluginCheckoutRoot is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudePluginCheckoutRoot,
-		)
-	}
-	if raw.PluginSource != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.pluginSource is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudePluginSource,
-		)
-	}
-	if raw.Plugins != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.plugins is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudePlugins,
-		)
-	}
-	if claudeEnvSet(raw.Env) && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.env is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudeEnv,
-		)
-	}
-	if raw.GptAgents != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.gptAgents is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudeGptAgents,
-		)
-	}
-	if raw.CostLedger != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.costLedger is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudeCostLedger,
-		)
+	if index >= 0 {
+		for _, machine := range []struct {
+			set       bool
+			name, key string
+		}{
+			{raw.PluginCheckoutRoot != nil, "pluginCheckoutRoot", KeyClaudePluginCheckoutRoot},
+			{raw.PluginSource != nil, "pluginSource", KeyClaudePluginSource},
+			{raw.Plugins != nil, "plugins", KeyClaudePlugins},
+			{claudeEnvSet(raw.Env), keyClaudeEnv, KeyClaudeEnv},
+			{raw.GptAgents != nil, "gptAgents", KeyClaudeGptAgents},
+			{raw.CostLedger != nil, "costLedger", KeyClaudeCostLedger},
+		} {
+			if machine.set {
+				return ClaudePrefs{}, fmt.Errorf(
+					"config %s: %s.%s is machine-wide: set %s",
+					path,
+					configScope(scope, index),
+					machine.name,
+					machine.key,
+				)
+			}
+		}
 	}
 	if err := checkClaudeStatusLine(raw.StatusLine, path, scope, index); err != nil {
 		return ClaudePrefs{}, err

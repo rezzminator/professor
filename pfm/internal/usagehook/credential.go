@@ -98,13 +98,6 @@ func IsCredentialUnavailable(err error) bool {
 	return errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrSignedOut)
 }
 
-// CredentialAvailable reports whether an account has a usable credential in
-// either source, returning the same distinguishable error loadCredential does.
-func CredentialAvailable(ctx context.Context, configDir string) error {
-	_, err := loadCredential(ctx, configDir)
-	return err
-}
-
 // CredentialExpired reports whether the account's access token is past the
 // expiresAt Claude Code stamped on it. The usage endpoint refuses an expired
 // token — as a 401, or as a 429 whose Retry-After every wait renews — and only
@@ -124,13 +117,25 @@ func CredentialExpired(ctx context.Context, configDir string, now time.Time) (bo
 	return expiresAt > 0 && !now.Before(time.UnixMilli(expiresAt)), nil
 }
 
+// credential is the account's credential: the one Evaluate already read for
+// this run (on macOS a read is a Keychain child process), else a fresh read.
+func (options Options) credential(ctx context.Context) (credentials, error) {
+	if options.loaded != nil {
+		return *options.loaded, nil
+	}
+	return loadCredential(ctx, options.ConfigDir)
+}
+
 // CredentialFingerprint names the credential an account holds without
 // carrying it: the first 16 hex digits of the SHA-256 of its access token,
 // "signed-out" for a credential with no token, "absent" when neither the file
 // nor the keychain holds one. The raw token is never stored; an unreadable
 // credential is an error, never absence.
 func CredentialFingerprint(ctx context.Context, configDir string) (string, error) {
-	credential, err := loadCredential(ctx, configDir)
+	return fingerprintOf(loadCredential(ctx, configDir))
+}
+
+func fingerprintOf(credential credentials, err error) (string, error) {
 	switch {
 	case err == nil:
 		return tokenFingerprint(credential.OAuth.AccessToken), nil

@@ -16,32 +16,13 @@ func TestPrimaryAccountPrefersTheDatabaseOverTheMirror(t *testing.T) {
 	state, values := openFileTestStore(t)
 	ctx := context.Background()
 
-	if account, found, err := ClaudePrimaryAccount(ctx, values); found || err != nil {
-		t.Fatalf("PrimaryAccount() with nothing recorded = %d, %v, %v", account, found, err)
-	}
-
+	wantPrimary(t, values, 0, false)
 	mirror := filepath.Join(values.Home, ".claude-primary")
-	if err := os.MkdirAll(filepath.Dir(mirror), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(mirror, []byte("1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if account, found, err := ClaudePrimaryAccount(ctx, values); !found || account != 1 || err != nil {
-		t.Fatalf("PrimaryAccount() from the mirror = %d, %v, %v", account, found, err)
-	}
-
-	if err := state.SetMeta(ctx, PrimaryAccountKey, "2", 99); err != nil {
-		t.Fatal(err)
-	}
-	if account, found, err := ClaudePrimaryAccount(ctx, values); !found || account != 2 || err != nil {
-		t.Fatalf(
-			"PrimaryAccount() = %d, %v, %v; want 2,true,nil — the database outranks a stale mirror",
-			account,
-			found,
-			err,
-		)
-	}
+	must(t, os.MkdirAll(filepath.Dir(mirror), 0o700))
+	must(t, os.WriteFile(mirror, []byte("1\n"), 0o600))
+	wantPrimary(t, values, 1, true)
+	must(t, state.SetMeta(ctx, PrimaryAccountKey, "2", 99))
+	wantPrimary(t, values, 2, true) // the database outranks a stale mirror
 }
 
 // TestClaudePrimaryAccountSurfacesAQueryFailureNotNotFound is item 4's
@@ -56,15 +37,9 @@ func TestClaudePrimaryAccountSurfacesAQueryFailureNotNotFound(t *testing.T) {
 	t.Parallel()
 	state, values := openFileTestStore(t)
 	ctx := context.Background()
-	if err := state.SetMeta(ctx, PrimaryAccountKey, "2", 99); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.db.ExecContext(ctx, "DROP TABLE meta"); err != nil {
-		t.Fatalf("corrupt fixture schema: %v", err)
-	}
-	if err := state.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, state.SetMeta(ctx, PrimaryAccountKey, "2", 99))
+	run(t, state, "DROP TABLE meta")
+	must(t, state.Close())
 	account, found, err := ClaudePrimaryAccount(ctx, values)
 	if err == nil {
 		t.Fatalf("ClaudePrimaryAccount() over a broken schema returned no error (account=%d, found=%v)", account, found)

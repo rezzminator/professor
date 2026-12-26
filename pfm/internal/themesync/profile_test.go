@@ -33,25 +33,15 @@ const pinnedSurfaces = `{"tmux":{"@host_accent":"#ff2e93","status-style":"bg=#11
 func (h *harness) writeProfile(content string) string {
 	h.t.Helper()
 	path := ProfilePath(h.home, tokyoNightName)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		h.t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		h.t.Fatal(err)
-	}
+	writeFile(h.t, path, content)
 	return path
 }
 
 func (h *harness) contract() vscodeContract {
 	h.t.Helper()
-	raw, err := os.ReadFile(filepath.Join(h.stateDir, vscodeContractFile))
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	raw := try(os.ReadFile(filepath.Join(h.stateDir, vscodeContractFile)))(h.t)
 	var contract vscodeContract
-	if err := json.Unmarshal(raw, &contract); err != nil {
-		h.t.Fatal(err)
-	}
+	noErr(h.t, json.Unmarshal(raw, &contract))
 	return contract
 }
 
@@ -119,10 +109,7 @@ func TestReadBackJudgesTheSurfacesAgainstThePinnedRender(t *testing.T) {
 	}
 
 	contractPath := filepath.Join(h.stateDir, vscodeContractFile)
-	raw, err := os.ReadFile(contractPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := try(os.ReadFile(contractPath))(t)
 	h.write(".local/state/pfm/theme/current.json", strings.Replace(string(raw), "#2a0a1a", "#221634", 1))
 	wantVerdict(t, h.status(), "vscode", VerdictDrift, "current.json differs from the render")
 	h.sync(false)
@@ -146,9 +133,7 @@ func TestAPinChangeIsAChangedThemeAndAnUnchangedPinIsNot(t *testing.T) {
 
 	path := h.writeProfile(profileJSON(`{"tmux":{"@host_accent":"#00ffaa"}}`))
 	later := time.Now().Add(time.Minute)
-	if err := os.Chtimes(path, later, later); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Chtimes(path, later, later))
 	report := h.sync(false)
 	if report.Generation != 2 || !report.Changed {
 		t.Fatalf("a sync after a pin change = generation %d changed %v, want generation 2 applied",
@@ -180,9 +165,7 @@ func TestAServerBornLaterRendersThePins(t *testing.T) {
 	h.writeProfile(profileJSON(pinnedSurfaces))
 	h.on()
 	h.tmux.addServer("cc-late")
-	if err := ApplyTmuxServer(context.Background(), h.tmux, h.stateDir, "cc-late"); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, ApplyTmuxServer(context.Background(), h.tmux, h.stateDir, "cc-late"))
 	wantValues(t, "cc-late", h.tmux.servers["cc-late"], map[string]string{
 		"@host_accent": "#ff2e93", "status-style": "bg=#111111,fg=#eeeeee", "@p_g0": "#221634",
 	})
@@ -211,9 +194,7 @@ func TestAnUnreadableProfileIsASourceErrorNamingTheFile(t *testing.T) {
 		},
 		{"a directory", func(t *testing.T, path string) {
 			t.Helper()
-			if err := os.MkdirAll(path, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.MkdirAll(path, 0o755))
 		}, "{home}/.claude/settings.json: theme profile {home}/.local/share/pfm/install/themes/tokyo-night.json: not a regular file (d---------)"},
 	}
 	for _, tc := range cases {
@@ -264,12 +245,7 @@ func TestAPinForAKeyNoRendererEmitsIsDroppedAndTheRunGoesOn(t *testing.T) {
 func writeFileAt(content string) func(t *testing.T, path string) {
 	return func(t *testing.T, path string) {
 		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, path, content)
 	}
 }
 
@@ -315,10 +291,7 @@ func TestNoProfileFileRendersTheUnpinnedTheme(t *testing.T) {
 }
 
 func TestPinsApplyToBothSidesOfAnAutoTheme(t *testing.T) {
-	auto, err := resolveValue("auto", t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	auto := try(resolveValue("auto", t.TempDir()))(t)
 	applied := auto.Applied
 	applied.Pins = &SurfacePins{
 		Tmux:   map[string]string{"@host_accent": "#ff2e93"},
@@ -358,10 +331,7 @@ func TestPinsApplyToBothSidesOfAnAutoTheme(t *testing.T) {
 }
 
 func TestParseProfileIsStrictAndChecksItsPins(t *testing.T) {
-	profile, err := ParseProfile([]byte(profileJSON(pinnedSurfaces)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	profile := try(ParseProfile([]byte(profileJSON(pinnedSurfaces))))(t)
 	if profile.Name != "Tokyo Night · neon pink" || profile.Base != "dark" || profile.Surfaces == nil ||
 		profile.Surfaces.Tmux["@host_accent"] != "#ff2e93" ||
 		profile.Surfaces.VSCode.Chrome["titleBar.activeBackground"] != "#2a0a1a" {
@@ -420,10 +390,7 @@ func TestClaudeTokenRegistryParsesAndCoversEveryShippedProfile(t *testing.T) {
 
 func TestClaudeFileIsThePaletteAlone(t *testing.T) {
 	palette := `{"name":"Tokyo Night · neon pink","base":"dark","overrides":{"claude":"#ff2e93"}}` + "\n"
-	profile, err := ParseProfile([]byte(palette))
-	if err != nil {
-		t.Fatal(err)
-	}
+	profile := try(ParseProfile([]byte(palette)))(t)
 	got, err := profile.ClaudeFile([]byte(palette))
 	if err != nil || string(got) != palette {
 		t.Errorf("a palette-only file = %q, %v, want its bytes verbatim", got, err)
@@ -431,10 +398,7 @@ func TestClaudeFileIsThePaletteAlone(t *testing.T) {
 
 	pinned := `{"name":"Tokyo Night · neon pink","base":"dark","overrides":{"claude":"#ff2e93"},` +
 		`"surfaces":{"tmux":{"@host_accent":"#ff2e93"}}}`
-	profile, err = ParseProfile([]byte(pinned))
-	if err != nil {
-		t.Fatal(err)
-	}
+	profile = try(ParseProfile([]byte(pinned)))(t)
 	got, err = profile.ClaudeFile([]byte(pinned))
 	want := "{\n  \"name\": \"Tokyo Night · neon pink\",\n  \"base\": \"dark\",\n  \"overrides\": {\n    \"claude\": \"#ff2e93\"\n  }\n}\n"
 	if err != nil || string(got) != want {

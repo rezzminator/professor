@@ -12,7 +12,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/compose"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -64,25 +63,6 @@ func TestInternalSeatHostDispatch(t *testing.T) {
 	code := run([]string{"internal", "seat-host"}, &stdout, &stderr)
 	if want := "pfm internal seat-host: expected one seat id\n"; code != 1 || stderr.String() != want {
 		t.Fatalf("seat-host code=%d stdout=%q stderr = %q, want %q", code, stdout.String(), stderr.String(), want)
-	}
-}
-
-func TestChatNameNativeDeliveryConvergesWithoutTmuxWindow(t *testing.T) {
-	jailTest(t)
-	var stderr bytes.Buffer
-	delivered := false
-	code := applyChatName(
-		context.Background(),
-		headless.Chat{Backend: "herdr", Socket: "/not-a-tmux-socket", Pane: "w6:p3", Engine: pfmengine.Claude},
-		"INTEGRATION",
-		func(_ context.Context, target headless.Chat, name string) (int, string, error) {
-			delivered = target.Backend == "herdr" && name == "INTEGRATION"
-			return 0, "", nil
-		},
-		&stderr,
-	)
-	if code != 0 || !delivered {
-		t.Fatalf("native name code=%d delivered=%t stderr=%q", code, delivered, stderr.String())
 	}
 }
 

@@ -5,18 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
-const (
-	// BatchSize is the maximum number of records handled by one index batch.
-	BatchSize = 500
-
-	rollbackTimeout = time.Second
-)
+// BatchSize is the maximum number of records handled by one index batch.
+const BatchSize = 500
 
 type rowQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -29,48 +24,12 @@ type queryExecer interface {
 }
 
 // ImmediateTx is a transaction begun with SQLite's BEGIN IMMEDIATE.
-// Commit and rollback are owned by Store.WithImmediateTx.
+// Commit and rollback are owned by Store.WithImmediateTx; its statements are
+// the store's other statement door, recorded as Store.logged's are.
 type ImmediateTx struct {
+	loggedDB
 	conn       *sql.Conn
 	statements map[string]*sql.Stmt
-}
-
-// ExecContext executes a statement within the immediate transaction. Every
-// ImmediateTx statement writes one comp=db record (obs.SQL) around the
-// driver call — the transaction is the store's other statement door.
-func (tx *ImmediateTx) ExecContext(
-	ctx context.Context,
-	query string,
-	args ...any,
-) (sql.Result, error) {
-	op := obs.SQL(ctx, storeKind, query)
-	result, err := tx.conn.ExecContext(ctx, query, args...)
-	op.End(affectedRows(result, err), err)
-	return result, err
-}
-
-// QueryContext queries rows within the immediate transaction.
-func (tx *ImmediateTx) QueryContext(
-	ctx context.Context,
-	query string,
-	args ...any,
-) (*sql.Rows, error) {
-	op := obs.SQL(ctx, storeKind, query)
-	rows, err := tx.conn.QueryContext(ctx, query, args...)
-	op.End(-1, err)
-	return rows, err
-}
-
-// QueryRowContext queries one row within the immediate transaction.
-func (tx *ImmediateTx) QueryRowContext(
-	ctx context.Context,
-	query string,
-	args ...any,
-) *sql.Row {
-	op := obs.SQL(ctx, storeKind, query)
-	row := tx.conn.QueryRowContext(ctx, query, args...)
-	op.End(-1, row.Err())
-	return row
 }
 
 func (tx *ImmediateTx) execCachedContext(
@@ -90,7 +49,7 @@ func (tx *ImmediateTx) execCachedContext(
 		tx.statements[query] = statement
 	}
 	result, err := statement.ExecContext(ctx, args...)
-	op.End(affectedRows(result, err), err)
+	op.End(sqlitedb.RowsAffected(result, err), err)
 	return result, err
 }
 
@@ -121,59 +80,37 @@ func execWrite(
 func (s *Store) WithImmediateTx(
 	ctx context.Context,
 	fn func(*ImmediateTx) error,
-) (err error) {
+) error {
 	if fn == nil {
 		return errors.New("immediate transaction callback is nil")
 	}
 
-	conn, err := s.db.Conn(ctx)
-	if err != nil {
-		return fmt.Errorf("acquire sqlite connection: %w", err)
-	}
-	defer func() {
-		if closeErr := conn.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("close sqlite connection: %w", closeErr))
-		}
-	}()
-
 	// One record spans the transaction: op=begin, ended with the commit's
 	// result or the failure that rolled it back.
-	transaction := obs.SQL(ctx, storeKind, "BEGIN IMMEDIATE")
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		transaction.End(-1, err)
-		return fmt.Errorf("begin immediate transaction: %w", err)
-	}
-
-	committed := false
-	defer func() {
-		if committed {
-			transaction.End(-1, err)
-			return
+	return sqlitedb.Immediate(ctx, s.db, sqlitedb.ImmediateLabels{
+		Conn:    "acquire sqlite connection",
+		Lock:    "begin immediate transaction",
+		Release: "rollback immediate transaction",
+		Close:   "close sqlite connection",
+		Record:  storeKind,
+	}, func(conn *sql.Conn) (bool, error) {
+		tx := &ImmediateTx{
+			loggedDB:   loggedDB{DB: conn, Kind: storeKind},
+			conn:       conn,
+			statements: make(map[string]*sql.Stmt),
 		}
-		rollbackCtx, cancel := context.WithTimeout(context.Background(), clock.Bound(rollbackTimeout))
-		defer cancel()
-		if _, rollbackErr := conn.ExecContext(rollbackCtx, "ROLLBACK"); rollbackErr != nil {
-			err = errors.Join(err, fmt.Errorf("rollback immediate transaction: %w", rollbackErr))
+		if err := fn(tx); err != nil {
+			_ = tx.closeStatements()
+			return false, err
 		}
-		transaction.End(-1, err)
-	}()
-
-	tx := &ImmediateTx{
-		conn:       conn,
-		statements: make(map[string]*sql.Stmt),
-	}
-	if err := fn(tx); err != nil {
-		_ = tx.closeStatements()
-		return err
-	}
-	if err := tx.closeStatements(); err != nil {
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return fmt.Errorf("commit immediate transaction: %w", err)
-	}
-	committed = true
-	return nil
+		if err := tx.closeStatements(); err != nil {
+			return false, err
+		}
+		if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+			return false, fmt.Errorf("commit immediate transaction: %w", err)
+		}
+		return true, nil
+	})
 }
 
 // Batch invokes fn for ranges of at most BatchSize records. Every range gets

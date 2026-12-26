@@ -322,7 +322,8 @@ def _call(chat, text):
         raise _refused("call", chat, code, out, err)
     if not out.strip():
         raise PfmFailed("pfm chat call reported no delivery", chat, err, code)
-    live = not out.startswith("called RESUME")
+    # "called RESUME" is an older linked pfm's report: it resumes a dead chat instead of queueing for it.
+    live = not (out.startswith("called RESUME") or "the receiver is not running" in out.partition("\n")[0])
     if not live:
         print(f"pfm.call: {chat} is dead: it reads the message only when somebody reopens it", file=sys.stderr)
     return Receipt(out.strip(), live)

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,12 +10,11 @@ import (
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/cli"
-	"github.com/rezzminator/professor/pfm/internal/clock"
 )
 
 const chatKeysUsage = "usage: pfm chat keys [--delay ms] [--literal] [--capture] <target> <key>..."
 
-func runChatKeys(args []string, stdout, stderr io.Writer, clk clock.Clock, runtimes ...commandRuntime) int {
+func runChatKeys(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
 	flags := cli.NewFlagSet("chat keys", chatKeysUsage, stderr)
 	delay := flags.Duration(
 		"delay", pfmchat.KeysDefaultDelay, "pause between keys (e.g. 250ms)",
@@ -37,14 +35,14 @@ func runChatKeys(args []string, stdout, stderr io.Writer, clk clock.Clock, runti
 	}
 	target := rest[0]
 	keys := pfmchat.KeysRequest{
-		Keys: rest[1:], Literal: *literal, Delay: *delay, Capture: *capture, Clock: defaultClock(clk),
+		Keys: rest[1:], Literal: *literal, Delay: *delay, Capture: *capture,
 	}
 	if err := keys.Validate(); err != nil {
 		fmt.Fprintf(stderr, "pfm chat keys: %v\n", err)
 		return 2
 	}
 
-	keyed, err := pfmchat.PressKeys(context.Background(), firstRuntime(runtimes), target, keys)
+	keyed, err := chatVerbs(firstRuntime(runtimes)).Keys(context.Background(), target, keys)
 	if !keyed.Landed {
 		return reportChatRefusal("keys", err, target, stdout, stderr)
 	}
@@ -76,9 +74,4 @@ func reportChatRefusal(verb string, err error, name string, stdout, stderr io.Wr
 	}
 	fmt.Fprintf(stderr, "pfm chat %s: %v\n", verb, err)
 	return 1
-}
-
-// chatPaneTarget picks the most specific tmux address a resolved chat carries.
-func chatPaneTarget(pane, session, socket string) string {
-	return cmp.Or(pane, session, socket)
 }

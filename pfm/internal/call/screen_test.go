@@ -53,7 +53,7 @@ type exitCaptureTmux struct {
 	stderr string
 }
 
-func (fake exitCaptureTmux) Capture(context.Context, string, string, bool, int) (string, error) {
+func (fake exitCaptureTmux) Capture(context.Context, string, string, bool) (string, error) {
 	return "", &exec.ExitError{Stderr: []byte(fake.stderr)}
 }
 
@@ -88,42 +88,5 @@ func TestCaptureScreenNamesAGoneServer(t *testing.T) {
 					err, errors.Is(err, gather.ErrServerGone), tc.want, tc.gone)
 			}
 		})
-	}
-}
-
-// TestLeaveCopyModeIsTheOneExit: a pane in copy mode is cancelled out of it, a
-// pane outside it is left alone, a failed mode read is an error and nothing is
-// sent, and a Herdr pane has no copy mode to leave.
-func TestLeaveCopyModeIsTheOneExit(t *testing.T) {
-	ctx := context.Background()
-	target := Target{SocketPath: "/sockets/cc-1", Pane: "%4"}
-	door := func(fake *fakeTmux) *Engine {
-		engine, err := New(Dependencies{Tmux: fake})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return engine
-	}
-	inMode := &fakeTmux{inMode: true}
-	if left, err := door(inMode).LeaveCopyMode(ctx, target); err != nil || !left || inMode.cancelModes != 1 {
-		t.Fatalf("LeaveCopyMode() in copy mode = %t, %v, cancels %d; want true, nil, 1", left, err, inMode.cancelModes)
-	}
-	outside := &fakeTmux{}
-	if left, err := door(outside).LeaveCopyMode(ctx, target); err != nil || left || outside.cancelModes != 0 {
-		t.Fatalf(
-			"LeaveCopyMode() outside copy mode = %t, %v, cancels %d; want false, nil, 0",
-			left,
-			err,
-			outside.cancelModes,
-		)
-	}
-	unread := &fakeTmux{inMode: true, modeErr: errors.New("server not answering")}
-	if left, err := door(unread).LeaveCopyMode(ctx, target); err == nil || left || unread.cancelModes != 0 {
-		t.Fatalf("LeaveCopyMode() over a failed mode read = %t, %v, cancels %d; want an error and no cancel",
-			left, err, unread.cancelModes)
-	}
-	herdr := Target{Backend: backendHerdr, SocketPath: "/sockets/herdr.sock", Pane: "w1:p1"}
-	if left, err := door(&fakeTmux{inMode: true}).LeaveCopyMode(ctx, herdr); err != nil || left {
-		t.Fatalf("LeaveCopyMode() on Herdr = %t, %v; want false, nil", left, err)
 	}
 }

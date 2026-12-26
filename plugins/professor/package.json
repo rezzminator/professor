@@ -10,7 +10,7 @@
   },
   "scripts": {
     "test": "vitest run --dir tests",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.hooks.json",
+    "typecheck": "node scripts/claude-types.mjs && tsc --noEmit && tsc -p tsconfig.hooks.json",
     "validate:plugin": "claude plugin validate --strict plugins/professor"
   },
   "devDependencies": {

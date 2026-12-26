@@ -10,37 +10,30 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// TestSeatEngineEnded pins what an engine's end does to its seat: a reload
-// awaited after a clean run restarts with the stored seat, anything else goes
-// to closeSeat, a hangup keeping the seat for restoration.
+// TestSeatEngineEnded pins what an engine's end does to its seat: it goes to
+// closeSeat, a hangup keeping the seat for restoration, or to the user's shell.
 func TestSeatEngineEnded(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		stored        bool
-		reloadPending bool
-		status        int
-		faulted       bool
-		wantReloading bool
-		wantCode      int
-		otherHost     bool
-		wantStderr    string
+		name       string
+		stored     bool
+		status     int
+		faulted    bool
+		wantCode   int
+		otherHost  bool
+		wantStderr string
 		// leads plays a seat host leading its session; wantRetired a seat whose
 		// row, recipe and reload record are gone while its pane stays.
 		leads       bool
 		wantRetired bool
 		wantExec    []string
 	}{
-		{name: "reload after a clean run restarts", stored: true, reloadPending: true, wantReloading: true},
-		{
-			name: "reload after a faulted run closes", stored: true, reloadPending: true, status: 129, faulted: true,
-			wantCode: 129,
-		},
 		{name: "hangup keeps the seat", stored: true, status: 129, wantCode: 129},
 		{name: "absent seat ends with the engine's status", status: 7, wantCode: 7},
 		{
@@ -72,6 +65,9 @@ func TestSeatEngineEnded(t *testing.T) {
 				[]byte(seatHistoryLine("/exit", "session")), 0o600); err != nil {
 				t.Fatal(err)
 			}
+			fakeSeatCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+				return chatrouter.FakeAnswer{Exit: 4, Text: "crosschat: no chat session"}
+			})
 			t.Chdir(root)
 			previousLeads, previousShell, previousExec := seatHostLeadsSession, seatAccountShell, LaunchExec
 			t.Cleanup(func() {
@@ -101,7 +97,7 @@ func TestSeatEngineEnded(t *testing.T) {
 			}()
 			seat := fleetdb.Seat{
 				SeatID: "ended", SessionID: "session", Backend: "herdr", State: "live",
-				HerdrSocket: "/fixture/owner.sock", HerdrPane: "w6:p3", ReloadPending: tc.reloadPending,
+				HerdrSocket: "/fixture/owner.sock", HerdrPane: "w6:p3",
 				SeatHostPID: 4242, SeatHostStart: 7, Engine: string(pfmengine.Claude),
 			}
 			stored := seat
@@ -119,7 +115,7 @@ func TestSeatEngineEnded(t *testing.T) {
 				}
 			}
 			var stderr bytes.Buffer
-			next, reloading, code := seatEngineEnded(ctx, db, seat, tc.status, tc.faulted, &stderr,
+			code := seatEngineEnded(ctx, db, seat, tc.status, tc.faulted, &stderr,
 				config.Runtime{Paths: values})
 			read, found, err := db.Seat(ctx, seat.SeatID)
 			if err != nil {
@@ -146,18 +142,14 @@ func TestSeatEngineEnded(t *testing.T) {
 					)
 				}
 			}
-			if reloading != tc.wantReloading || code != tc.wantCode || stderr.String() != tc.wantStderr ||
-				found != (tc.stored && !tc.wantRetired) || (found && read != stored) || (tc.wantReloading && next != read) ||
-				(!tc.wantReloading && next != seat) {
+			if code != tc.wantCode || stderr.String() != tc.wantStderr ||
+				found != (tc.stored && !tc.wantRetired) || (found && read != stored) {
 				t.Fatalf(
-					"seatEngineEnded = %+v %t %d, stderr %q, stored %+v found=%t; want reloading %t code %d, stderr %q, seat %+v kept=%t",
-					next,
-					reloading,
+					"seatEngineEnded = %d, stderr %q, stored %+v found=%t; want code %d, stderr %q, seat %+v kept=%t",
 					code,
 					&stderr,
 					read,
 					found,
-					tc.wantReloading,
 					tc.wantCode,
 					tc.wantStderr,
 					stored,

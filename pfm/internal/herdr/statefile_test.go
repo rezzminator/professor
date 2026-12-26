@@ -9,11 +9,7 @@ import (
 	"testing"
 )
 
-// OpenStateFile opens only a regular file of the effective user in a
-// protected directory of the effective user, through no symlink and without
-// blocking: every other thing at the path is a named error, never a hang. A
-// foreign owner needs a second user, so lockNativeReload's safety test
-// (reload TestLockNativeReloadSafety) is its home.
+// Only the user's own regular file in their protected dir, no symlink or block; foreign owner: reload's test.
 func TestOpenStateFile(t *testing.T) {
 	const name = "state.lock"
 	for _, test := range []struct {
@@ -26,37 +22,27 @@ func TestOpenStateFile(t *testing.T) {
 		{"a missing file without O_CREATE is absent", os.O_RDONLY, protected, "no such file or directory"},
 		{"a FIFO is no regular file", os.O_CREATE | os.O_RDWR, func(t *testing.T, dir string) string {
 			dir = protected(t, dir)
-			if err := syscall.Mkfifo(filepath.Join(dir, name), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, syscall.Mkfifo(filepath.Join(dir, name), 0o600))
 			return dir
 		}, "test file is not a regular file"},
 		{"a directory is refused", os.O_CREATE | os.O_RDWR, func(t *testing.T, dir string) string {
 			dir = protected(t, dir)
-			if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Mkdir(filepath.Join(dir, name), 0o700))
 			return dir
 		}, "open test file:"},
 		{"a symlinked file is refused", os.O_CREATE | os.O_RDWR, func(t *testing.T, dir string) string {
 			dir = protected(t, dir)
-			if err := os.Symlink(filepath.Join(dir, "elsewhere"), filepath.Join(dir, name)); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(filepath.Join(dir, "elsewhere"), filepath.Join(dir, name)))
 			return dir
 		}, "open test file:"},
 		{"a symlinked directory is refused", os.O_CREATE | os.O_RDWR, func(t *testing.T, dir string) string {
 			link := filepath.Join(dir, "link")
-			if err := os.Symlink(protected(t, filepath.Join(dir, "real")), link); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(protected(t, filepath.Join(dir, "real")), link))
 			return link
 		}, "open test file directory:"},
 		{"a directory others can write is refused", os.O_CREATE | os.O_RDWR, func(t *testing.T, dir string) string {
 			dir = protected(t, dir)
-			if err := os.Chmod(dir, 0o770); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Chmod(dir, 0o770))
 			return dir
 		}, "test file directory is not a protected directory"},
 	} {
@@ -76,18 +62,13 @@ func TestOpenStateFile(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			defer func() {
 				if err := file.Close(); err != nil {
 					t.Error(err)
 				}
 			}()
-			info, err := os.Lstat(filepath.Join(dir, name))
-			if err != nil {
-				t.Fatal(err)
-			}
+			info := got(os.Lstat(filepath.Join(dir, name)))(t)
 			if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
 				t.Fatalf("created %s mode %v, want a regular file 0600", name, info.Mode())
 			}
@@ -95,9 +76,7 @@ func TestOpenStateFile(t *testing.T) {
 	}
 }
 
-// A creating open that loses a same-moment create to another process answers
-// "no such file" once and is asked again; an open that creates nothing, a
-// directory that stays gone and any other error end where they stand.
+// Only a creating open that lost a same-moment create ("no such file") is asked again, once.
 func TestOpenCreating(t *testing.T) {
 	for _, test := range []struct {
 		name      string
@@ -141,11 +120,7 @@ func TestOpenCreating(t *testing.T) {
 // protected makes dir (created when missing) a directory only its owner can write.
 func protected(t *testing.T, dir string) string {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(dir, 0o700))
+	must(t, os.Chmod(dir, 0o700))
 	return dir
 }

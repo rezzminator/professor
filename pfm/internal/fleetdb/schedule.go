@@ -2,10 +2,13 @@ package fleetdb
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 // MinScheduleInterval is the shortest recurrence a schedule may carry; the
@@ -142,7 +145,7 @@ func (s *Store) selectSchedules(
 	skipUnreadable bool,
 	what, clause string,
 	args ...any,
-) (result []Schedule, returnErr error) {
+) ([]Schedule, error) {
 	if s.db == nil {
 		return nil, fmt.Errorf("%s: %w", what, s.degraded)
 	}
@@ -150,12 +153,8 @@ func (s *Store) selectSchedules(
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("%s: close rows: %w", what, err))
-		}
-	}()
-	for rows.Next() {
+	var result []Schedule
+	err = sqlitedb.Each(rows, what, what+": close rows", func(rows *sql.Rows) error {
 		var schedule Schedule
 		var interval, next, created, fired, errorAt int64
 		var unseen, once int
@@ -166,10 +165,10 @@ func (s *Store) selectSchedules(
 		); err != nil {
 			err = fmt.Errorf("%s: scan: %w", what, err)
 			if !skipUnreadable {
-				return nil, err
+				return err
 			}
 			skipRow(ctx, "schedules", err)
-			continue
+			return nil
 		}
 		schedule.Interval = time.Duration(interval)
 		schedule.NextFire = time.Unix(0, next)
@@ -179,9 +178,10 @@ func (s *Store) selectSchedules(
 		schedule.Unseen = unseen == 1
 		schedule.Once = once == 1
 		result = append(result, schedule)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }
@@ -262,7 +262,7 @@ func (s *Store) changeSchedules(ctx context.Context, what, statement string, arg
 
 // UnseenScheduleSessionIDs is the set of chats with a fired schedule nobody
 // has looked at yet.
-func (s *Store) UnseenScheduleSessionIDs(ctx context.Context) (result map[string]bool, returnErr error) {
+func (s *Store) UnseenScheduleSessionIDs(ctx context.Context) (map[string]bool, error) {
 	if s.db == nil {
 		return nil, fmt.Errorf("list unseen schedule chats: %w", s.degraded)
 	}
@@ -270,21 +270,18 @@ func (s *Store) UnseenScheduleSessionIDs(ctx context.Context) (result map[string
 	if err != nil {
 		return nil, fmt.Errorf("list unseen schedule chats: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("list unseen schedule chats: close rows: %w", err))
-		}
-	}()
-	result = map[string]bool{}
-	for rows.Next() {
+	result := map[string]bool{}
+	const what = "list unseen schedule chats"
+	err = sqlitedb.Each(rows, what, what+": close rows", func(rows *sql.Rows) error {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("list unseen schedule chats: scan: %w", err)
+			return fmt.Errorf("%s: scan: %w", what, err)
 		}
 		result[id] = true
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list unseen schedule chats: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }

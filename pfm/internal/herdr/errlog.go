@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 // A reporter run from a tmux hook (`run-shell -b`) has its stderr discarded
@@ -72,20 +72,15 @@ func AppendInfo(dir, session string, at time.Time, message string) error {
 	return appendReporterLog(dir, session, at, "INFO\t", message)
 }
 
-func lockReporterLogs(dir string, mode int) (*os.File, error) {
+func lockReporterLogs(dir string, take func(*os.File) error) (*os.File, error) {
 	lock, err := os.Open(dir)
 	if err != nil {
 		return nil, fmt.Errorf("herdr error log: open %s to lock it: %w", dir, err)
 	}
-	for {
-		err := syscall.Flock(int(lock.Fd()), mode)
-		if err == nil {
-			return lock, nil
-		}
-		if !errors.Is(err, syscall.EINTR) {
-			return nil, errors.Join(fmt.Errorf("herdr error log: lock %s: %w", dir, err), lock.Close())
-		}
+	if err := take(lock); err != nil {
+		return nil, errors.Join(fmt.Errorf("herdr error log: lock %s: %w", dir, err), lock.Close())
 	}
+	return lock, nil
 }
 
 func appendReporterLog(dir, session string, at time.Time, level, message string) (returnErr error) {
@@ -95,7 +90,7 @@ func appendReporterLog(dir, session string, at time.Time, level, message string)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("herdr error log: create %s: %w", dir, err)
 	}
-	lock, err := lockReporterLogs(dir, syscall.LOCK_EX)
+	lock, err := lockReporterLogs(dir, filelock.Lock)
 	if err != nil {
 		return err
 	}
@@ -199,7 +194,7 @@ func recordDiscardedErrors(dir, name string) error {
 // proves the requested window lost errors. Loss predating these watermarks
 // (written by older versions) cannot be reconstructed.
 func RecentErrors(dir string, since time.Time) (records []ErrorRecord, returnErr error) {
-	lock, err := lockReporterLogs(dir, syscall.LOCK_SH)
+	lock, err := lockReporterLogs(dir, filelock.ShareLock)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

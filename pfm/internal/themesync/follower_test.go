@@ -18,10 +18,7 @@ import (
 
 func TestFollowerPlistIsTheWholeDocument(t *testing.T) {
 	for bin, escaped := range map[string]string{"/opt/pfm": "/opt/pfm", "/opt/p&fm<x>": "/opt/p&amp;fm&lt;x&gt;"} {
-		plist, err := followerPlist(bin, "/h", "/h/.local/state/pfm/theme", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		plist := try(followerPlist(bin, "/h", "/h/.local/state/pfm/theme", nil))(t)
 		got := strings.NewReplacer(paths.ServicePath("/h"), "{path}", paths.InstallMark("/h"), "{mark}", escaped, "{bin}").
 			Replace(plist)
 		golden(t, "follower.plist", got)
@@ -39,10 +36,7 @@ func TestFollowerNeverBootsOutItsOwnJob(t *testing.T) {
 	h.write(plist, "<plist>stale render</plist>\n")
 	h.env.LaunchdJob = "com.professor.pfm.theme"
 	calls := len(h.runner.Calls())
-	report, err := Sync(context.Background(), h.env, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	report := try(Sync(context.Background(), h.env, false))(t)
 	wantVerdict(
 		t,
 		report,
@@ -50,10 +44,7 @@ func TestFollowerNeverBootsOutItsOwnJob(t *testing.T) {
 		VerdictError,
 		"themesync: launch agent plist rewritten; the agent cannot reload itself from inside launchd: run `pfm theme sync` in a shell",
 	)
-	want, err := followerPlist(agentlauncher.Program(h.home), h.home, h.stateDir, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	want := try(followerPlist(agentlauncher.Program(h.home), h.home, h.stateDir, nil))(t)
 	if got := h.read(plist); got != want {
 		t.Errorf("plist not rewritten:\n%s", got)
 	}
@@ -63,10 +54,7 @@ func TestFollowerNeverBootsOutItsOwnJob(t *testing.T) {
 			t.Errorf("the follower's own job ran %q", joined)
 		}
 	}
-	status, err := ReadBack(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	status := try(ReadBack(context.Background(), h.env))(t)
 	wantVerdict(
 		t,
 		status,
@@ -77,10 +65,7 @@ func TestFollowerNeverBootsOutItsOwnJob(t *testing.T) {
 
 	h.env.LaunchdJob = ""
 	calls = len(h.runner.Calls())
-	report, err = Sync(context.Background(), h.env, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	report = try(Sync(context.Background(), h.env, false))(t)
 	wantVerdict(t, report, "follower", VerdictInSync, "")
 	var ran []string
 	for _, call := range h.runner.Calls()[calls:] {
@@ -120,16 +105,10 @@ func TestFollowerReloadOwedUntilABootstrapSucceeds(t *testing.T) {
 			deps.RunResult{ExitCode: 5, Stderr: []byte("Boot-out failed: 5: Input/output error")},
 			nil,
 		)
-		report, err := Sync(context.Background(), h.env, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		report := try(Sync(context.Background(), h.env, false))(t)
 		wantVerdict(t, report, "follower", VerdictError, "themesync: launchctl bootout "+target+
 			" failed and the job is still loaded after 20 checks: launchctl exited 5: Boot-out failed: 5: Input/output error")
-		status, err := ReadBack(context.Background(), h.env)
-		if err != nil {
-			t.Fatal(err)
-		}
+		status := try(ReadBack(context.Background(), h.env))(t)
 		wantVerdict(
 			t,
 			status,
@@ -139,10 +118,7 @@ func TestFollowerReloadOwedUntilABootstrapSucceeds(t *testing.T) {
 		)
 		h.rearm()
 		calls := len(h.runner.Calls())
-		report, err = Sync(context.Background(), h.env, false)
-		if err != nil {
-			t.Fatal(err)
-		}
+		report = try(Sync(context.Background(), h.env, false))(t)
 		wantVerdict(t, report, "follower", VerdictInSync, "")
 		if got := launchctlVerbs(h, calls); got != "bootout bootstrap" {
 			t.Errorf("the retry ran launchctl %q, want bootout then bootstrap", got)
@@ -156,9 +132,7 @@ func TestFollowerReloadOwedUntilABootstrapSucceeds(t *testing.T) {
 		h.rearm()
 		h.env.LaunchdJob = followerLabel
 		calls := len(h.runner.Calls())
-		if _, err := Sync(context.Background(), h.env, false); err != nil {
-			t.Fatal(err)
-		}
+		try(Sync(context.Background(), h.env, false))(t)
 		if got := launchctlVerbs(h, calls); got != "bootstrap" {
 			t.Errorf("an unloaded agent inside its job ran launchctl %q, want bootstrap alone", got)
 		}
@@ -185,13 +159,8 @@ func TestFollowerRunsThroughTheStableLauncher(t *testing.T) {
 	if current, err := agentlauncher.UpToDate(h.home); err != nil || !current {
 		t.Fatalf("launcher after turning the sync on: current=%v err=%v", current, err)
 	}
-	if err := os.Remove(launcher); err != nil {
-		t.Fatal(err)
-	}
-	status, err := ReadBack(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(launcher))
+	status := try(ReadBack(context.Background(), h.env))(t)
 	wantVerdict(
 		t,
 		status,
@@ -213,17 +182,10 @@ func TestFollowerDiscoveryFailureKeepsLastValidWatches(t *testing.T) {
 			if profile == linuxPlatform {
 				path = s.systemdFollowerPath()
 			}
-			before, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			before := try(os.ReadFile(path))(t)
 			settings := filepath.Join(h.home, settingsRel)
-			if err := os.Remove(settings); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink("settings.json", settings); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Remove(settings))
+			noErr(t, os.Symlink("settings.json", settings))
 			for attempt := 0; attempt < 2; attempt++ {
 				for _, result := range []SurfaceResult{s.applyFollower(context.Background()), s.readFollower(context.Background())} {
 					if result.Verdict != VerdictError || !strings.Contains(result.Detail, "settings.json") {
@@ -235,9 +197,7 @@ func TestFollowerDiscoveryFailureKeepsLastValidWatches(t *testing.T) {
 					t.Errorf("discovery error replaced valid watches: %v", err)
 				}
 			}
-			if err := os.Remove(settings); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Remove(settings))
 			h.write(settingsRel, `{"theme":"dark"}`)
 			if result := s.applyFollower(context.Background()); result.Verdict != VerdictApplied {
 				t.Errorf("recovery: %+v", result)

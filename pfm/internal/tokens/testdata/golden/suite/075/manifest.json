@@ -10,13 +10,5 @@
  "env": {
   "TOKEN_AUDIT_PRICES": "{TMP}/override-table.json",
   "HOME": "{TMP}/override-SZ2ntP"
- },
- "exit": 0,
- "signal": null,
- "inputs": [
-  "override-SZ2ntP",
-  "override-table.json",
-  "pfm-KaeWoJ"
- ],
- "outputs": {}
+ }
 }

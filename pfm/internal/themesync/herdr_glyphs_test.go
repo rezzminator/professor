@@ -20,16 +20,10 @@ import (
 // side; its canonical pins survive a state.json round trip unchanged, so a
 // glyph pin never reads as a changed theme on every sync.
 func TestHerdrPinsCarryTokensAndTabGlyphsThroughTheStateRoundTrip(t *testing.T) {
-	profile, err := ParseProfile([]byte(profileJSON(
+	profile := try(ParseProfile([]byte(profileJSON(
 		`{"herdr":{"accent":"#FF2E93","tabGlyphs":{"blocked":["🟣","🔘"],"idle":"🌿"}}}`,
-	)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pins, err := canonicalPins(profile.Surfaces)
-	if err != nil {
-		t.Fatal(err)
-	}
+	))))(t)
+	pins := try(canonicalPins(profile.Surfaces))(t)
 	want := &HerdrPins{
 		Tokens:    map[string]string{"accent": "#ff2e93"},
 		TabGlyphs: map[string]herdr.TabFrames{"blocked": {"🟣", "🔘"}, "idle": {"🌿"}},
@@ -37,14 +31,9 @@ func TestHerdrPinsCarryTokensAndTabGlyphsThroughTheStateRoundTrip(t *testing.T) 
 	if pins == nil || !reflect.DeepEqual(pins.Herdr, want) {
 		t.Fatalf("canonical herdr pins = %+v, want %+v", pins, want)
 	}
-	content, err := json.Marshal(Applied{Value: "custom:x", Pins: pins})
-	if err != nil {
-		t.Fatal(err)
-	}
+	content := try(json.Marshal(Applied{Value: "custom:x", Pins: pins}))(t)
 	var back Applied
-	if err := json.Unmarshal(content, &back); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(content, &back))
 	if !reflect.DeepEqual(back.Pins, pins) {
 		t.Errorf("state round trip = %+v, want %+v (%s)", back.Pins, pins, content)
 	}
@@ -97,9 +86,7 @@ func TestHerdrTabGlyphsFollowTheAppliedTheme(t *testing.T) {
 
 	path := h.writeProfile(profileJSON(`{"herdr":{"tabGlyphs":{"blocked":"⚪"}}}`))
 	later := time.Now().Add(time.Minute)
-	if err := os.Chtimes(path, later, later); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Chtimes(path, later, later))
 	if report := h.sync(false); !report.Changed {
 		t.Fatalf("a glyph change is no changed theme: %+v", report)
 	}
@@ -128,9 +115,7 @@ func TestHerdrTabGlyphsNamesAnUnreadableState(t *testing.T) {
 		"fifo":        {func(path string) error { return syscall.Mkfifo(path, 0o600) }, "themesync: {dir}/state.json is not a regular file (p---------)"},
 	} {
 		dir := t.TempDir()
-		if err := tc.write(filepath.Join(dir, StateFileName)); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, tc.write(filepath.Join(dir, StateFileName)))
 		_, err := HerdrTabGlyphs(dir)
 		if got := strings.ReplaceAll(fmt.Sprint(err), dir, "{dir}"); got != tc.want {
 			t.Errorf("%s: err = %q, want %q", name, got, tc.want)
@@ -152,9 +137,7 @@ func TestHerdrTabGlyphsUnchangedStateAvoidsBodyWork(t *testing.T) {
 		t.Fatalf("caller corrupted cached glyphs: %+v, %v", next, err)
 	}
 	allocations := testing.AllocsPerRun(10, func() {
-		if _, err := HerdrTabGlyphs(h.stateDir); err != nil {
-			t.Fatal(err)
-		}
+		try(HerdrTabGlyphs(h.stateDir))(t)
 	})
 	if allocations > 30 {
 		t.Errorf("unchanged theme state decoded on paint: %.0f allocations; want <=30", allocations)

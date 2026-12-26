@@ -104,7 +104,7 @@ func (index Index) PlaceOf(position int) Place {
 }
 
 // BirthSpace is the space a new chat is born in, the one inheritance decision
-// every birth door asks (spawn.BirthSpace): chosen, the space the user started
+// every door that starts a chat asks (spawn.InheritedSpace): chosen, the space the user started
 // it under (the picker's new-chat row of a space's group); else the space of
 // parent, the chat that started it, none when parent has none; else, started
 // from no chat, workspace when that Herdr workspace's label is a space's. ""

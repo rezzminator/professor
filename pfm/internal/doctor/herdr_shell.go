@@ -26,18 +26,16 @@ func printHerdrShellDoctor(stdout io.Writer, home string, dependencies Dependenc
 	}
 	status, err := installer.InspectHerdrShell(home, dependencies.Env)
 	if err != nil {
-		fmt.Fprintf(stdout, "%s WARN %v\n", row, err)
-		return 1
+		return printRow(stdout, "%s WARN %v\n", row, err)
 	}
 	switch {
 	case !status.Owned && status.Value == paths.HerdrShellWrapper(home) && !status.Wired:
-		fmt.Fprintf(
+		return printRow(
 			stdout,
 			"%s WARN user-owned default_shell points to a missing or non-executable pfm wrapper in %s — restore pfm's marker block or choose an executable shell\n",
 			row,
 			status.Path,
 		)
-		return 1
 	case status.Owned && status.Wired:
 		fmt.Fprintf(stdout, "%s ok wired %s\n", row, status.Path)
 	case status.Present && !status.Owned:
@@ -49,13 +47,12 @@ func printHerdrShellDoctor(stdout io.Writer, home string, dependencies Dependenc
 			status.Path,
 		)
 	default:
-		fmt.Fprintf(
+		return printRow(
 			stdout,
 			"%s WARN picker wiring missing or wrapper not executable in %s — run pfm install --yes\n",
 			row,
 			status.Path,
 		)
-		return 1
 	}
 	return 0
 }

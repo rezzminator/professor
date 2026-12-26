@@ -5,50 +5,42 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 )
 
-// TestSQLRecordsShapeNeverText: one comp=db record per statement carrying
-// the verb, the table, the kind, rows, retries and dur_ms — while the SQL
-// text and every literal in it stay out of the file.
+// One comp=db record per statement and per open: its shape, never the SQL text
+// or a literal in it; unknown rows and zero retries are omitted.
 func TestSQLRecordsShapeNeverText(t *testing.T) {
 	ctx, recorder := Test(t)
-	op := SQL(
-		ctx,
-		"fleet",
-		"INSERT INTO hidden(uuid,hidden_at) VALUES(?, 'sk-PLANTED-literal') ON CONFLICT(uuid) DO UPDATE SET hidden_at=excluded.hidden_at",
-	)
+	op := SQL(ctx, "fleet", "INSERT INTO hidden(uuid,hidden_at) VALUES(?, 'sk-PLANTED-literal') "+
+		"ON CONFLICT(uuid) DO UPDATE SET hidden_at=excluded.hidden_at")
 	op.Retries = 2
 	op.End(1, nil)
-	records := recorder.Records()
-	if len(records) != 1 {
-		t.Fatalf("records = %d, want 1: %s", len(records), recorder.Raw())
+	SQL(ctx, "store", "SELECT 1 FROM transcripts").End(-1, errors.New("database is locked"))
+	SQLOpen(ctx, "store", "/home/x/.pfm/pfm.db")(nil)
+	SQLOpen(ctx, "readonly", "/state.sqlite")(errors.New("unable to open"))
+
+	held := records(t, recorder, 4)
+	wantRecord(t, held[0], "db.statement", slog.LevelInfo, fields{
+		FieldComp: "db", "op": "insert", "table": "hidden", "kind": "fleet",
+		"rows": float64(1), "retries": float64(2), FieldDur: logged,
+	})
+	wantRecord(t, held[1], "db.statement", slog.LevelError,
+		fields{"rows": nil, "retries": nil, FieldErr: "database is locked"})
+	wantFields(t, held[2], fields{FieldComp: "db", "kind": "store", "path": "/home/x/.pfm/pfm.db", FieldDur: logged})
+	if held[2].Message != "db.open" {
+		t.Fatalf("record = %s, want db.open", held[2].Message)
 	}
-	record := records[0]
-	if record.Message != "db.statement" || record.Level != slog.LevelInfo.String() {
-		t.Fatalf("record = %s at %s", record.Message, record.Level)
-	}
-	requireField(t, record, FieldComp, "db")
-	requireField(t, record, "op", "insert")
-	requireField(t, record, "table", "hidden")
-	requireField(t, record, "kind", "fleet")
-	requireField(t, record, "rows", float64(1))
-	requireField(t, record, "retries", float64(2))
-	requireDur(t, record)
-	if raw := recorder.Raw(); strings.Contains(raw, "PLANTED") || strings.Contains(raw, "VALUES") ||
-		strings.Contains(raw, "excluded") {
-		t.Fatalf("SQL text reached the file: %s", raw)
-	}
+	wantRecord(t, held[3], "db.open", slog.LevelError, nil)
+	noSecrets(t, recorder.Raw(), "PLANTED", "VALUES", "excluded")
 }
 
-// TestSQLShapeOfEveryStatementKind pins the verb/table reading for the
-// statement shapes the access layers write.
+// The verb/table reading for the statement shapes the access layers write.
 func TestSQLShapeOfEveryStatementKind(t *testing.T) {
-	for _, tc := range []struct{ query, op, table string }{
+	for _, row := range []struct{ query, op, table string }{
 		{"SELECT value FROM meta WHERE key=?", "select", "meta"},
 		{"\n\tSELECT t.uuid, t.name\n\tFROM transcripts t LEFT JOIN hidden h ON h.uuid=t.uuid", "select", "transcripts"},
 		{"DELETE FROM transcripts WHERE uuid=?", "delete", "transcripts"},
@@ -63,96 +55,46 @@ func TestSQLShapeOfEveryStatementKind(t *testing.T) {
 		{"WITH recent AS (SELECT id FROM rollouts) SELECT * FROM recent", "with", "rollouts"},
 		{"", "", ""},
 	} {
-		op, table := statementShape(tc.query)
-		if op != tc.op || table != tc.table {
-			t.Errorf("%q -> %s %s, want %s %s", tc.query, op, table, tc.op, tc.table)
+		if op, table := statementShape(row.query); op != row.op || table != row.table {
+			t.Errorf("%q -> %s %s, want %s %s", row.query, op, table, row.op, row.table)
 		}
 	}
 }
 
-// TestSQLFailureIsAnErrorRecordWithoutRows: a failed statement is ERROR with
-// err; unknown rows (a read) omit the field rather than claiming zero.
-func TestSQLFailureIsAnErrorRecordWithoutRows(t *testing.T) {
-	ctx, recorder := Test(t)
-	SQL(ctx, "store", "SELECT 1 FROM transcripts").End(-1, errors.New("database is locked"))
-	records := recorder.Records()
-	if len(records) != 1 || records[0].Level != slog.LevelError.String() {
-		t.Fatalf("want one ERROR record: %s", recorder.Raw())
-	}
-	if _, found := records[0].Field("rows"); found {
-		t.Fatalf("unknown rows were recorded: %v", records[0].Fields)
-	}
-	if _, found := records[0].Field("retries"); found {
-		t.Fatalf("zero retries were recorded as a field: %v", records[0].Fields)
-	}
-	requireField(t, records[0], FieldErr, "database is locked")
-}
-
-// TestSQLOpenRecordsKindPathAndResult: the sqlitedb openers write db.open
-// with the database kind and its path, ERROR when the open failed.
-func TestSQLOpenRecordsKindPathAndResult(t *testing.T) {
-	ctx, recorder := Test(t)
-	SQLOpen(ctx, "store", "/home/x/.pfm/pfm.db")(nil)
-	SQLOpen(ctx, "readonly", "/state.sqlite")(errors.New("unable to open"))
-	records := recorder.Records()
-	if len(records) != 2 || records[0].Message != "db.open" {
-		t.Fatalf("want two db.open records: %s", recorder.Raw())
-	}
-	requireField(t, records[0], FieldComp, "db")
-	requireField(t, records[0], "kind", "store")
-	requireField(t, records[0], "path", "/home/x/.pfm/pfm.db")
-	requireDur(t, records[0])
-	if records[1].Level != slog.LevelError.String() {
-		t.Fatalf("failed open at %s, want ERROR", records[1].Level)
-	}
-}
-
-// TestDatabaseRecordsLevelByOutcome pins which db.statement and db.open
-// records reach INFO: a fast, first-try success is DEBUG (it was ~half of
-// every log line), while a failure, a retried statement and a call that took
-// SlowCall or longer stay visible at the levels that explain them.
+// A fast first-try success is DEBUG (it was ~half of every log line); a
+// failure, a retry and a SlowCall stay visible.
 func TestDatabaseRecordsLevelByOutcome(t *testing.T) {
-	for _, tc := range []struct {
+	for _, row := range []struct {
 		name    string
 		elapsed time.Duration
 		retries int
 		err     error
-		want    string // db.statement
-		open    string // db.open: an open has no retry count
+		want    slog.Level // db.statement
+		open    slog.Level // db.open: an open has no retry count
 	}{
-		{"fast success", 3 * time.Millisecond, 0, nil, "DEBUG", "DEBUG"},
-		{"slow success", SlowCall, 0, nil, "INFO", "INFO"},
-		{"retried success", time.Millisecond, 1, nil, "INFO", "DEBUG"},
-		{"failure", time.Millisecond, 0, errors.New("database is locked"), "ERROR", "ERROR"},
+		{"fast success", 3 * time.Millisecond, 0, nil, slog.LevelDebug, slog.LevelDebug},
+		{"slow success", SlowCall, 0, nil, slog.LevelInfo, slog.LevelInfo},
+		{"retried success", time.Millisecond, 1, nil, slog.LevelInfo, slog.LevelDebug},
+		{"failure", time.Millisecond, 0, errors.New("database is locked"), slog.LevelError, slog.LevelError},
 		// A picker the user dismissed cancels its query: the caller ended it on purpose.
-		{"cancelled by its caller", time.Millisecond, 0, fmt.Errorf("query comms: %w", context.Canceled), "INFO", "INFO"},
+		{
+			"cancelled by its caller", time.Millisecond, 0, fmt.Errorf("query comms: %w", context.Canceled),
+			slog.LevelInfo, slog.LevelInfo,
+		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(row.name, func(t *testing.T) {
 			fake := clock.NewFake(time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC))
 			ctx, recorder := Test(t, WithTestClock(fake))
 			statement := SQL(ctx, "fleet", "SELECT value FROM meta WHERE key=?")
-			statement.Retries = tc.retries
-			fake.Advance(tc.elapsed)
-			statement.End(1, tc.err)
+			statement.Retries = row.retries
+			fake.Advance(row.elapsed)
+			statement.End(1, row.err)
 			finish := SQLOpen(ctx, "store", "/state/pfm.db")
-			fake.Advance(tc.elapsed)
-			finish(tc.err)
-			records := recorder.Records()
-			if len(records) != 2 {
-				t.Fatalf("records = %d, want db.statement and db.open: %s", len(records), recorder.Raw())
-			}
-			for index, message := range []string{"db.statement", "db.open"} {
-				if records[index].Message != message {
-					t.Fatalf("record %d = %s, want %s", index, records[index].Message, message)
-				}
-				wantLevel := tc.want
-				if message == "db.open" {
-					wantLevel = tc.open
-				}
-				if records[index].Level != wantLevel {
-					t.Errorf("%s at %s, want %s: %s", message, records[index].Level, wantLevel, recorder.Raw())
-				}
-			}
+			fake.Advance(row.elapsed)
+			finish(row.err)
+			held := records(t, recorder, 2)
+			wantRecord(t, held[0], "db.statement", row.want, nil)
+			wantRecord(t, held[1], "db.open", row.open, nil)
 		})
 	}
 }

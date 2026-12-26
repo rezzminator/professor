@@ -17,13 +17,9 @@ func TestRemoteControlConfigInheritanceAndRoundTrip(t *testing.T) {
 				{"id":5,"configDir":"~/five","claude":{"binary":"claude-five"}},
 				{"id":7,"configDir":"~/seven","claude":{"remoteControl":true}}
 			]}`, machineValue)
-			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, []byte(content), 0o600))
 			loaded, err := Load(path, home, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			wantMachine := machineValue != `"remoteControl":false,`
 			for _, cfg := range []Config{loaded, roundTripRemoteConfig(t, loaded, path, home)} {
 				if cfg.Claude.RemoteControl != wantMachine || cfg.EffectiveClaude(5).RemoteControl != wantMachine {
@@ -56,15 +52,9 @@ func TestRemoteControlConfigInheritanceAndRoundTrip(t *testing.T) {
 func roundTripRemoteConfig(t *testing.T, cfg Config, path, home string) Config {
 	t.Helper()
 	encoded, err := Marshal(cfg, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, encoded, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.WriteFile(path, encoded, 0o600))
 	reloaded, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return reloaded
 }

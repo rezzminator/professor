@@ -6,13 +6,11 @@ package ui
 // only here never reaches the other tests' shipped engines.
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"slices"
 	"testing"
 
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -40,18 +38,8 @@ func TestNewChatPickerOffersALauncherRegisteredOnlyInItsOwnPackage(t *testing.T)
 		return
 	}
 	id := pfmengine.ID("zz")
-	spawn.RegisterLauncher(id, ownLauncher{})
+	spawn.RegisterLauncher(id)
 	if got := workbenchGoldenModel(80).newChatEngines(); !slices.Contains(got, id) {
 		t.Fatalf("new-chat engines = %v, want the launcher registered as %s", got, id)
 	}
-}
-
-type ownLauncher struct{}
-
-func (ownLauncher) ComposerReady(string) bool { return true }
-
-func (ownLauncher) Rename(
-	context.Context, pfmcall.Screen, pfmcall.Target, string, spawn.Timings, spawn.Trace,
-) (string, error) {
-	return "", nil
 }

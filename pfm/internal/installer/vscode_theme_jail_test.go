@@ -14,26 +14,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// vscodeThemeDriverJS stubs the 'vscode' module and fs.watchFile, activates
-// the real embedded extension.js, and walks the `pfm theme` contract
-// (themesync's {stateDir}/current.json) through every state the extension
-// meets: absent, set, the same generation again, a new generation dropping a
-// key, a user edit, off, a null and an array contract, a malformed file and a
-// refused settings write. After
-// each step it prints the user's global workbench.colorCustomizations, the
-// ack the extension wrote, how many settings writes it made so far and
-// whether its applied-keys record exists. Mode "default-dir" prints only the
-// path the extension watches when professor.theme.stateDir is empty. Mode
-// "scenario" is one window described by the JSON in PFM_THEME_SCENARIO: its
-// remote name and workspace file, the colours its Global and Workspace
-// settings already hold, Peacock's presence and excludedSettings, an ack an
-// earlier window left, and the steps to walk (a contract to write, a
-// peacock.excludedSettings edit, a configuration change to fire, a refused
-// Workspace write); after each step it prints what both settings layers, the
-// ack and the chrome record hold, and how many Workspace-target updates were
-// attempted.
+// vscodeThemeDriverJS stubs the 'vscode' module and fs.watchFile, activates the real embedded extension.js, and
+// walks the `pfm theme` contract (themesync's {stateDir}/current.json) through every state the extension meets.
 const vscodeThemeDriverJS = `
 const Module = require('module');
 const fs = require('fs');
@@ -229,12 +215,7 @@ type vscodeThemeStep struct {
 	Record bool              `json:"record"`
 }
 
-// TestVSCodeExtensionFollowsThePfmThemeContract: the extension merges the
-// contract's colours into the user's global colorCustomizations, touching no
-// other key; drops a key a newer generation no longer carries; writes nothing
-// when nothing changed; on off restores each key's prior value unless the user
-// changed it since; acks every generation it applied and names every failure
-// in the ack rather than going silent; and with no contract does nothing.
+// TestVSCodeExtensionFollowsThePfmThemeContract.
 func TestVSCodeExtensionFollowsThePfmThemeContract(t *testing.T) {
 	t.Parallel()
 	stateDir := t.TempDir()
@@ -278,8 +259,7 @@ func TestVSCodeExtensionFollowsThePfmThemeContract(t *testing.T) {
 		{step: "off", colors: map[string]string{
 			"editor.background": "#000000", "terminal.background": "#abcdef", "terminal.foreground": "#999999",
 		}, generation: gen(3), keys: []string{}, writes: 3},
-		// JSON that parses to no contract object is a broken contract, acked as
-		// one: never a crash that leaves the last ack standing, never an off.
+		// JSON that parses to no contract object is a broken contract, acked as one.
 		{step: "null", colors: map[string]string{
 			"editor.background": "#000000", "terminal.background": "#abcdef", "terminal.foreground": "#999999",
 		}, keys: []string{}, errorPart: "current.json", writes: 3},
@@ -338,8 +318,7 @@ func TestVSCodeExtensionFollowsThePfmThemeContract(t *testing.T) {
 	}
 }
 
-// chromeWanted is the chrome a contract carries for the tests below: invented
-// hex values under the eight prefixes the extension accepts.
+// chromeWanted is the chrome a contract carries for the tests below.
 var chromeWanted = map[string]string{
 	"statusBar.debuggingBorder":      "#2aa198",
 	"window.activeBorder":            "#2aa198",
@@ -355,17 +334,14 @@ var chromeWanted = map[string]string{
 	"statusBarItem.remoteBackground": "#1e5a68",
 }
 
-// chromeJunk is what the extension drops from a contract's chrome: a key
-// outside the eight prefixes and a value that is not a hex colour.
+// chromeJunk is what the extension drops from a contract's chrome.
 var chromeJunk = map[string]string{
 	"editor.background": "#ff0000", "statusBar.border": "red; url(x)", "window.invalidBorder": "#12345",
 }
 
 var terminalWanted = map[string]string{"terminal.background": "#111111", "terminal.foreground": "#eeeeee"}
 
-// vscodePainted is a workspace file's colorCustomizations as Peacock leaves
-// them: its cyan on some chrome keys, a key of the user's own and a
-// per-theme block.
+// vscodePainted is a workspace file's colorCustomizations as Peacock leaves them.
 func vscodePainted() map[string]any {
 	return map[string]any{
 		"titleBar.activeBackground":      "#15c2cb",
@@ -392,8 +368,7 @@ type vscodeChromeStepSpec struct {
 // vscodeScenario is one window: PFM_THEME_SCENARIO for the "scenario" driver mode.
 type vscodeScenario struct {
 	RemoteName string `json:"remoteName,omitempty"`
-	// ExtensionKind is where the extension host runs (1 UI, 2 Workspace:
-	// vscode.ExtensionKind), 0 left unset as in a local window.
+	// ExtensionKind is where the extension host runs (1 UI, 2 Workspace.
 	ExtensionKind   int                    `json:"extensionKind,omitempty"`
 	WorkspaceFile   string                 `json:"workspaceFile,omitempty"`
 	WorkspaceScheme string                 `json:"workspaceScheme,omitempty"`
@@ -470,9 +445,7 @@ func sortedKeys(maps ...map[string]string) []string {
 func runVSCodeScenario(t *testing.T, stateDir string, scenario vscodeScenario) []vscodeScenarioStep {
 	t.Helper()
 	encoded, err := json.Marshal(scenario)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var run struct {
 		Steps []vscodeScenarioStep `json:"steps"`
 	}
@@ -551,18 +524,13 @@ func TestVSCodeEveryWindowFollowsTheFrameContract(t *testing.T) {
 		}
 	}
 	raw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var manifest struct {
 		ExtensionKind []string `json:"extensionKind"`
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
-	// VS Code takes the client copy's extensionKind when Professor is on both sides
-	// (extensionHostKind.ts ExtensionInfo.kind): any "ui" there lets a Remote-SSH window
-	// run Professor on the client, against the client's contract and the client's pfm.
+	must(t, json.Unmarshal(raw, &manifest))
+	// VS Code takes the client copy's extensionKind when Professor is on both sides (extensionHostKind.ts
+	// ExtensionInfo.kind).
 	if !slices.Equal(manifest.ExtensionKind, []string{"workspace"}) {
 		t.Errorf(
 			"extensionKind = %v, want [workspace]: a Remote-SSH window runs Professor on the remote host, where its pfm, contract and Claude chats are, or not at all",
@@ -571,11 +539,7 @@ func TestVSCodeEveryWindowFollowsTheFrameContract(t *testing.T) {
 	}
 }
 
-// TestVSCodeExtensionPaintsALocalWindowsChromeIntoItsWorkspace: a local window
-// on a saved workspace takes the contract's chrome colours into that
-// workspace's colorCustomizations over what Peacock left there, touching no
-// other workspace key and no Global key; a repeated generation writes nothing;
-// a newer one restores each key it drops; off puts the workspace back exactly.
+// TestVSCodeExtensionPaintsALocalWindowsChromeIntoItsWorkspace.
 func TestVSCodeExtensionPaintsALocalWindowsChromeIntoItsWorkspace(t *testing.T) {
 	t.Parallel()
 	const workspace = "/w/mac.code-workspace"
@@ -607,8 +571,7 @@ func TestVSCodeExtensionPaintsALocalWindowsChromeIntoItsWorkspace(t *testing.T) 
 	}{
 		{"set", frameMerged(original, chromeWanted), globalSet, 1, 1, sortedKeys(chromeWanted), true},
 		{"same-generation", frameMerged(original, chromeWanted), globalSet, 1, 1, sortedKeys(chromeWanted), true},
-		// Keys the new generation drops go back to what the workspace held before: Peacock's cyan,
-		// or nothing for a key it never held.
+		// Keys the new generation drops go back to what the workspace held before.
 		{
 			"new-generation",
 			frameMerged(original, subset),
@@ -746,12 +709,7 @@ func frameMerged(base map[string]any, over map[string]string) map[string]any {
 	return out
 }
 
-// TestVSCodeExtensionWithholdsChromePeacockWouldRepaint: Peacock rewrites a
-// workspace's colorCustomizations at every window start except the keys in
-// peacock.excludedSettings, so with Peacock installed and a wanted key missing
-// from that list nothing is written and the workspace's ack entry says so; the
-// next sync, fired by an edit of that setting, paints once the list covers
-// every key; and putting the workspace back is never withheld.
+// TestVSCodeExtensionWithholdsChromePeacockWouldRepaint.
 func TestVSCodeExtensionWithholdsChromePeacockWouldRepaint(t *testing.T) {
 	t.Parallel()
 	const workspace = "/w/mac.code-workspace"
@@ -807,11 +765,7 @@ func TestVSCodeExtensionWithholdsChromePeacockWouldRepaint(t *testing.T) {
 	assertChromeEntry(t, off, workspace, 2, []string{})
 }
 
-// TestVSCodeExtensionKeepsEachWorkspaceAndTheGlobalRecordIndependent: a window
-// on a workspace not yet painted at the current generation paints it even when
-// the Global colours are done, and its ack keeps the entry the earlier window
-// wrote; a refused Workspace write is that entry's error, leaves the Global
-// result standing, and is retried by the next sync.
+// TestVSCodeExtensionKeepsEachWorkspaceAndTheGlobalRecordIndependent.
 func TestVSCodeExtensionKeepsEachWorkspaceAndTheGlobalRecordIndependent(t *testing.T) {
 	t.Parallel()
 	const workspaceA, workspaceB = "/w/a.code-workspace", "/w/b.code-workspace"
@@ -839,8 +793,8 @@ func TestVSCodeExtensionKeepsEachWorkspaceAndTheGlobalRecordIndependent(t *testi
 	if failed.Writes != 0 || retried.Writes != 0 {
 		t.Errorf("global writes = %d, %d, want none: the Global record was done", failed.Writes, retried.Writes)
 	}
-	// The extension's own start-up sync tries the refused write too, so the attempts are counted
-	// relative to each other, not absolutely.
+	// The extension's own start-up sync tries the refused write too, so the attempts are counted relative to each
+	// other, not absolutely.
 	if failed.WorkspaceUpdates < 1 || !reflect.DeepEqual(failed.Workspace, vscodePainted()) {
 		t.Errorf("refused: updates=%d workspace=%v, want a refused write", failed.WorkspaceUpdates, failed.Workspace)
 	}
@@ -866,11 +820,7 @@ func TestVSCodeExtensionKeepsEachWorkspaceAndTheGlobalRecordIndependent(t *testi
 	}
 }
 
-// TestVSCodeExtensionThemeStateDirDefaultsToPfmsAndActivatesAtStartup: an
-// empty professor.theme.stateDir, or one only a workspace sets, watches
-// themesync.DefaultStateDir(home); the setting is machine-scoped, so no
-// workspace can point it elsewhere; and the manifest activates at startup so a
-// window follows without a terminal.
+// TestVSCodeExtensionThemeStateDirDefaultsToPfmsAndActivatesAtStartup.
 func TestVSCodeExtensionThemeStateDirDefaultsToPfmsAndActivatesAtStartup(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -888,9 +838,7 @@ func TestVSCodeExtensionThemeStateDirDefaultsToPfmsAndActivatesAtStartup(t *test
 		}
 	}
 	raw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var manifest struct {
 		ActivationEvents []string `json:"activationEvents"`
 		Contributes      struct {
@@ -899,9 +847,7 @@ func TestVSCodeExtensionThemeStateDirDefaultsToPfmsAndActivatesAtStartup(t *test
 			} `json:"configuration"`
 		} `json:"contributes"`
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(raw, &manifest))
 	if !slices.Contains(manifest.ActivationEvents, "onStartupFinished") {
 		t.Fatalf("activationEvents %v missing onStartupFinished", manifest.ActivationEvents)
 	}
@@ -917,8 +863,7 @@ func TestVSCodeExtensionThemeStateDirDefaultsToPfmsAndActivatesAtStartup(t *test
 	}
 }
 
-// runVSCodeThemeDriver runs vscodeThemeDriverJS under Node over the embedded
-// extension.js and returns its stdout.
+// runVSCodeThemeDriver runs vscodeThemeDriverJS under Node over the embedded extension.js and returns its stdout.
 func runVSCodeThemeDriver(t *testing.T, mode, stateDir string, env []string) []byte {
 	t.Helper()
 	node, err := exec.LookPath("node")
@@ -926,14 +871,10 @@ func runVSCodeThemeDriver(t *testing.T, mode, stateDir string, env []string) []b
 		t.Skip("named gap: node unavailable; extension.js theme sync not exercised")
 	}
 	extensionPath, err := filepath.Abs(filepath.Join("assets", "vscode", "professor", "extension.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	driverPath := filepath.Join(t.TempDir(), "theme-driver.js")
-	if err := os.WriteFile(driverPath, []byte(vscodeThemeDriverJS), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	command := exec.Command(node, driverPath, extensionPath, mode, stateDir)
+	writeFixture(t, driverPath, vscodeThemeDriverJS)
+	command := exec.CommandContext(testwait.Context(t), node, driverPath, extensionPath, mode, stateDir)
 	command.Env = append(os.Environ(), env...)
 	output, err := command.Output()
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
+	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/ui"
 )
 
@@ -32,9 +33,25 @@ func enrichFacts(request scanRequest, rows []compose.Row, nowNS int64) ([]compos
 // pass's own. It costs a stat per transcript and reads no store.
 func rereadFacts(ctx context.Context, environment fleet.Env, request scanRequest, last sentRefresh) ui.Snapshot {
 	rows := slices.Clone(last.output.Rows)
+	live, liveError, asked := request.live, "", false
+	if request.LiveStates != nil && hasLiveRow(rows) {
+		read, err := request.LiveStates(ctx)
+		if err != nil {
+			liveError = "crosschat: " + err.Error()
+		}
+		// A half read keeps what the last pass read.
+		live, asked = read, err == nil
+		if err != nil && len(read.States) == 0 {
+			live = request.live
+		}
+	}
 	if len(last.snapshot.Rows) == len(rows) {
 		for index := range rows {
 			rows[index].ScheduleFired = last.snapshot.Rows[index].ScheduleFired
+			// A tmux row's waiting mark is crosschat's: kept only while crosschat is not read again.
+			if rows[index].Backend != spawn.BackendHerdr && !asked {
+				rows[index].Blocked = last.snapshot.Rows[index].Blocked
+			}
 		}
 	}
 	snapshot := last.snapshot
@@ -42,8 +59,9 @@ func rereadFacts(ctx context.Context, environment fleet.Env, request scanRequest
 		snapshot.Rows, snapshot.FactsError = enrichFacts(request, rows, environment.NowNS)
 		var blockedError string
 		snapshot.Rows, blockedError = rereadBlocked(ctx, request, snapshot.Rows)
+		snapshot.Rows = overlayLive(snapshot.Rows, live)
 		snapshot.FactsError = strings.Join(
-			slices.DeleteFunc([]string{snapshot.FactsError, blockedError}, func(text string) bool {
+			slices.DeleteFunc([]string{snapshot.FactsError, blockedError, liveError}, func(text string) bool {
 				return text == ""
 			}),
 			"; ",

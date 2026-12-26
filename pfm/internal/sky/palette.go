@@ -68,12 +68,6 @@ func bodyCls(id pfmengine.ID, lvl int) styleClass {
 	return base + styleClass(lvl)
 }
 
-// StarClass renders one cell with an engine's star style. Unknown engines use
-// the explicit fallback class rather than inheriting a built-in's identity.
-func StarClass(id pfmengine.ID) string {
-	return styleTab[bodyCls(id, 1)].Render("·")
-}
-
 // styleTab pre-renders one lipgloss style per class. 16-color ANSI only,
 // same VGA-homage discipline as the sword prototype.
 var styleTab = func() [numClasses]lipgloss.Style {

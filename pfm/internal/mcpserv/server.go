@@ -14,8 +14,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
@@ -69,27 +69,22 @@ type Service struct {
 // Runtime is the already-loaded machine policy the stdio server shares with
 // the command that started it. The server never re-reads machine config.
 type Runtime struct {
-	Clock        clock.Clock
-	Paths        paths.Values
-	Accounts     []pfmconfig.Account
-	ConfigPath   string
-	ClaudeBinary string
-	CodexBinary  string
+	Clock    clock.Clock
+	Paths    paths.Values
+	Accounts []pfmconfig.Account
+	// CodexAccounts name the account a Codex row's home belongs to.
+	CodexAccounts []pfmconfig.CodexAccount
+	ConfigPath    string
+	ClaudeBinary  string
+	CodexBinary   string
 	// OpenCodeBinary is the configured OpenCode launch command; empty means
 	// the registered OpenCode descriptor's default binary.
 	OpenCodeBinary string
 	DaemonAddress  string
-	// Chat is the typed verb layer (production: chat.Verbs over the command's
+	// Chat is the typed verb layer (production: chatrouter.Verbs over the command's
 	// runtime). Verbs not yet on it still reach package main through Dispatch.
-	Chat ChatVerbs
-	// Names is call's fleet roster rung (production: chat.NameResolver over
-	// the command's runtime). Nil leaves call to its raw pane fallbacks.
-	Names    chat.CallNameResolver
+	Chat     ChatVerbs
 	Dispatch Dispatch
-	// CallRoute, when set, delivers a local call before pfm's call engine (production: the chat
-	// router, handing it to crosschat); handled false runs pfm's call engine. caller is the calling
-	// chat's session id, "" when unknown.
-	CallRoute CallRoute
 	// Links, SelfName and RemoteChats are the machine's SSH links: Links decides which targets are
 	// {link}:{chat} (those run through Dispatch on the remote machine), SelfName is the machine
 	// column of local ls rows, RemoteChats lists each link's chats (all, or those of a repository
@@ -109,7 +104,7 @@ type Runtime struct {
 }
 
 // ChatVerbs is the slice of the chat verb layer this server calls typed. Its
-// production value is chat.Verbs; tests substitute a recorder. MCP owns only
+// production value is chatrouter.Verbs; tests substitute a recorder. MCP owns only
 // the adaptation — input validation, payload bounds, the wire shape — never a
 // second implementation of a verb.
 type ChatVerbs interface {
@@ -119,8 +114,11 @@ type ChatVerbs interface {
 	Exit(ctx context.Context, self headless.Chat) (string, error)
 	Capture(ctx context.Context, target string, tail int) (chat.Captured, error)
 	Keys(ctx context.Context, target string, request chat.KeysRequest) (chat.Keyed, error)
-	Inspect(ctx context.Context, row compose.Row) (headless.Status, error)
-	CallAnswer(ctx context.Context, result chat.CallResult, name string) (chat.CallResult, string, bool)
+	Chats(context.Context, chatrouter.ChatsRequest) (chatrouter.Chats, error)
+	Resolve(ctx context.Context, target string, engine pfmengine.ID) (chatrouter.Seat, error)
+	Whoami(ctx context.Context, target string) (resolve.Identity, string, error)
+	Call(ctx context.Context, request chat.CallRequest, sender chat.CallSender) (chat.CallResult, error)
+	Open(ctx context.Context, door, target string) (chatrouter.Opened, error)
 }
 
 // Dispatch is the in-process command dispatcher used by stateful chat tools.
@@ -179,7 +177,7 @@ func (service *Service) registerTools(server *mcp.Server) {
 	}, obs.Tool("resolve", service.chatResolve))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "call",
-		Description: "Types and submits a message into another live chat — every \"send / tell / message / reply to / call into chat X\" ask. Call call{target:\"my-chat\", message:\"…\"}; a broadcast passes targets:[\"a\",\"b\"], delivered in parallel; follow-up steers go in then. Cross-chat only — one independent chat addressing another; a sub-agent reports to its parent by returning its result and never calls this. Returns status delivered with proof; queued = target mid-turn, submits after; refused or undelivered = not sent, message says why; not_found (4) = no such chat; dead (3) = the chat is not running, message says how to revive it; a tool error = delivery itself broke. A broadcast returns results, one per target, and status delivered only when all took it, else partial or undelivered; a target whose delivery itself broke reports status error in results, never a tool error.",
+		Description: "Types and submits a message into another live chat — every \"send / tell / message / reply to / call into chat X\" ask. Call call{target:\"my-chat\", message:\"…\"}; a broadcast passes targets:[\"a\",\"b\"], delivered in parallel; follow-up steers go in then. Cross-chat only — one independent chat addressing another; a sub-agent reports to its parent by returning its result and never calls this. Returns status delivered with proof; queued = target mid-turn, submits after, or not running, gets it when resumed; refused or undelivered = not sent, message says why; not_found (4) = no such chat; a tool error = delivery itself broke. A broadcast returns results, one per target, and status delivered only when all took it, else partial or undelivered; a target whose delivery itself broke reports status error in results, never a tool error.",
 		Annotations: mutating,
 	}, obs.Tool("call", service.chatCall))
 	mcp.AddTool(server, &mcp.Tool{
@@ -250,10 +248,6 @@ func (service *Service) registerTools(server *mcp.Server) {
 	}, obs.Tool(saveToolName, service.chatSave))
 }
 
-type requestScopedCallEngine interface {
-	WithIdentity(resolve.Identity, string) *chat.CallEngine
-}
-
 func requestMeta(request *mcp.CallToolRequest) mcp.Meta {
 	if request == nil || request.Params == nil {
 		return nil
@@ -309,27 +303,6 @@ func (service *Service) selfCallerRefusal(caller callerIdentity) (string, string
 	return "", ""
 }
 
-// callerForRequest binds a valid Codex _meta.threadId to a fresh call
-// engine. A malformed or unknown metadata value remains usable only for an
-// explicit target; self is refused by each stateful handler below.
-func (service *Service) callEngineForRequest(
-	ctx context.Context,
-	request *mcp.CallToolRequest,
-) (callService, callerIdentity, error) {
-	caller, err := service.backend.callerForRequest(ctx, requestMeta(request))
-	if err != nil {
-		return nil, caller, err
-	}
-	if !caller.valid {
-		return service.backend.callEngine, caller, nil
-	}
-	scoped, ok := service.backend.callEngine.(requestScopedCallEngine)
-	if !ok {
-		return nil, caller, fmt.Errorf("request-scoped MCP caller identity is unsupported by the call engine")
-	}
-	return scoped.WithIdentity(caller.identity, caller.row.Name), caller, nil
-}
-
 func (service *Service) chatLS(
 	ctx context.Context,
 	request *mcp.CallToolRequest,
@@ -339,7 +312,7 @@ func (service *Service) chatLS(
 	if err != nil {
 		return nil, LSOutput{}, err
 	}
-	output, err := service.backend.listProjected(ctx, input, true, repo, true)
+	output, err := service.backend.lsChats(ctx, input, repo)
 	output.Scope = scope
 	if err == nil {
 		output = service.withMachines(ctx, input, repo, output)
@@ -363,125 +336,65 @@ func (service *Service) chatResolve(
 		name = strings.TrimSpace(name[1 : len(name)-1])
 	}
 	relative := relativeResolveTarget(name)
-	requiredEngine := ""
+	var requiredEngine pfmengine.ID
 	if kind == resolve.CxWindow && !relative {
-		requiredEngine = string(pfmengine.Codex)
+		requiredEngine = pfmengine.Codex
 	}
-	callEngine, caller, err := service.callEngineForRequest(ctx, request)
-	if err != nil {
-		return nil, ResolveOutput{}, err
+	if service.backend.chat == nil {
+		return nil, ResolveOutput{}, fmt.Errorf("resolve verb is not configured")
 	}
-	if refusal, detail := service.selfCallerRefusal(caller); relative && refusal != "" {
-		return nil, ResolveOutput{Status: refusal, Code: 1, Candidates: detail}, nil
+	if relative {
+		// "self" and a raw pane are the caller's own place: bound, or refused as the other self doors refuse.
+		caller, err := service.backend.callerForRequest(ctx, requestMeta(request))
+		if err != nil {
+			return nil, ResolveOutput{}, err
+		}
+		if refusal, detail := service.selfCallerRefusal(caller); refusal != "" {
+			return nil, ResolveOutput{Status: refusal, Code: 1, Candidates: detail}, nil
+		}
+		if caller.valid && resolve.IsRawPane(name) {
+			return service.callerPane(ctx, caller, name)
+		}
+		if ctx, name, err = service.cliTargetForRequest(ctx, request, name); err != nil {
+			return nil, ResolveOutput{}, err
+		}
 	}
-	type kindResolver interface {
-		ResolveKind(context.Context, string, resolve.Kind, string) (chat.CallTarget, int, string, error)
-	}
-	var target chat.CallTarget
-	var code int
-	var detail string
-	if resolver, ok := callEngine.(kindResolver); ok {
-		target, code, detail, err = resolver.ResolveKind(ctx, name, kind, requiredEngine)
-	} else if requiredEngine != "" {
-		target, code, detail, err = callEngine.ResolveEngine(ctx, name, requiredEngine)
-	} else {
-		target, code, detail, err = callEngine.Resolve(ctx, name)
-	}
-	if err == nil {
-		err = chat.ResolveRefusal(code, detail, name)
-	}
-	status, message := "ok", ""
+	seat, err := service.backend.chat.Resolve(ctx, name, requiredEngine)
+	status, code, message, detail := "ok", 0, "", ""
 	if refusal, ok := asRefusal(err); ok {
 		status, code, message = refusal.Status, refusal.Code, refusal.Message
+		switch status {
+		case statusNotFound:
+			detail = fmt.Sprintf("target %q matched no live chat", name)
+		case chat.StatusAmbiguous:
+			detail = message
+		}
 	} else if err != nil {
 		return nil, ResolveOutput{}, err
 	}
 	return nil, ResolveOutput{
-		Status: status, Code: code, SocketPath: target.SocketPath,
-		Pane: target.Pane, Candidates: detail, Message: message,
+		Status: status, Code: code, SocketPath: seat.Target.SocketPath,
+		Pane: seat.Target.Pane, Candidates: detail, Message: message,
 	}, nil
 }
 
-// chatWhoami answers with the requesting chat's identity. Codex sends its
-// thread id in reserved protocol metadata. Only the per-chat stdio transport
-// may use environment/ancestry; a shared daemon has no ambient caller identity.
-func (service *Service) chatWhoami(
-	ctx context.Context,
-	request *mcp.CallToolRequest,
-	_ WhoamiInput,
-) (*mcp.CallToolResult, WhoamiOutput, error) {
-	caller, err := service.backend.callerForRequest(ctx, requestMeta(request))
+// callerPane resolves a raw pane id on the caller's own tmux server. crosschat is this server's child and
+// would read the id against the server's environment, never the requesting chat's.
+func (service *Service) callerPane(
+	ctx context.Context, caller callerIdentity, pane string,
+) (*mcp.CallToolResult, ResolveOutput, error) {
+	seat, code, detail, err := resolve.Ladder{RequestIdentity: &caller.identity, Env: paths.OSEnv{}}.
+		Resolve(ctx, pane, resolve.LadderOptions{})
 	if err != nil {
-		return nil, whoamiFailure(resolve.Identity{}, err, err.Error()), nil
+		return nil, ResolveOutput{}, err
 	}
-	if caller.present {
-		if !caller.valid {
-			return nil, whoamiFailure(caller.identity, caller.err, caller.detail), nil
-		}
-		identity := caller.identity
-		return nil, WhoamiOutput{
-			Status:     "ok",
-			Session:    identity.Session,
-			SocketPath: identity.SocketPath,
-			SocketName: identity.SocketName,
-			Pane:       identity.Pane,
-			Engine:     identity.Engine,
-			ID:         identity.ID,
-			Source:     identity.Source,
-			Recovered:  identity.Recovered,
-		}, nil
+	status := "ok"
+	if code != 0 {
+		status = statusNotFound
 	}
-	if !service.backend.allowAmbientIdentity {
-		return nil, WhoamiOutput{
-			Status:  statusNotFound,
-			Message: noAmbientCallerRemedy,
-		}, nil
-	}
-	identifier, err := resolve.NewWhoami(resolve.WhoamiDependencies{CodexSeats: service.backend.codexSeats})
-	if err != nil {
-		return nil, whoamiFailure(resolve.Identity{}, err, err.Error()), nil
-	}
-	identity, err := identifier.Identify(ctx)
-	if err != nil {
-		return nil, whoamiFailure(identity, err, err.Error()), nil
-	}
-	return nil, WhoamiOutput{
-		Status:     "ok",
-		Session:    identity.Session,
-		SocketPath: identity.SocketPath,
-		SocketName: identity.SocketName,
-		Pane:       identity.Pane,
-		Engine:     identity.Engine,
-		ID:         identity.ID,
-		Source:     identity.Source,
-		Recovered:  identity.Recovered,
+	return nil, ResolveOutput{
+		Status: status, Code: code, SocketPath: seat.SocketPath, Pane: seat.Pane, Candidates: detail,
 	}, nil
-}
-
-func identityFailureStatus(err error) string {
-	switch {
-	case errors.Is(err, resolve.ErrNotRegistered):
-		return statusNotRegistered
-	case errors.Is(err, resolve.ErrAmbiguous):
-		return chat.StatusAmbiguous
-	case err == nil || errors.Is(err, resolve.ErrNotInChat):
-		return statusNotFound
-	default:
-		return statusError
-	}
-}
-
-func whoamiFailure(identity resolve.Identity, err error, message string) WhoamiOutput {
-	return WhoamiOutput{
-		Status:     identityFailureStatus(err),
-		SocketPath: identity.SocketPath,
-		SocketName: identity.SocketName,
-		Pane:       identity.Pane,
-		Engine:     identity.Engine,
-		ID:         identity.ID,
-		Source:     identity.Source,
-		Message:    message,
-	}
 }
 
 // callerRefusal refuses a target this request's caller could not bind: message names the step, detail is the
@@ -526,7 +439,7 @@ func (service *Service) chatKeys(
 	}
 	keys := chat.KeysRequest{
 		Keys: input.Keys, Literal: input.Literal, Delay: chat.KeysDefaultDelay,
-		Capture: input.Capture, Clock: service.backend.clock,
+		Capture: input.Capture,
 	}
 	if err := keys.Validate(); err != nil {
 		return nil, KeysOutput{}, err
@@ -538,7 +451,7 @@ func (service *Service) chatKeys(
 		keys.Delay = time.Duration(input.DelayMS) * time.Millisecond
 	}
 	output := KeysOutput{Status: "ok", Keys: append([]string(nil), input.Keys...)}
-	ctx, target, err := service.cliTargetForRequest(ctx, request, input.Target)
+	ctx, target, err := service.paneTargetForRequest(ctx, request, input.Target)
 	if refusal, ok := selfRefusalOf(err); ok {
 		output.Status, output.Code, output.Message = refusal.Status, refusal.Code, refusal.Message
 		return nil, output, nil
@@ -581,7 +494,7 @@ func (service *Service) chatCapture(
 	if maxBytes < 1 || maxBytes > maxCaptureBytes {
 		return nil, CaptureOutput{}, fmt.Errorf("max_bytes must be between 1 and %d", maxCaptureBytes)
 	}
-	ctx, target, err := service.cliTargetForRequest(ctx, request, input.Target)
+	ctx, target, err := service.paneTargetForRequest(ctx, request, input.Target)
 	if refusal, ok := selfRefusalOf(err); ok {
 		return nil, CaptureOutput{Status: refusal.Status, Code: refusal.Code, Message: refusal.Message}, nil
 	}

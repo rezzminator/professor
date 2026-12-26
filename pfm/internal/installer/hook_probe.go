@@ -281,7 +281,7 @@ func probeCodexHooks(home string, config pfmconfig.Config, pfmBinary string, lis
 				}
 			}
 		}
-		drifts := codexHerdrTimeoutDrifts(document, home)
+		drifts := codexEventTimeoutDrifts(document, home)
 		for index := range drifts {
 			results = append(results, HookProbeResult{
 				Hook: located(drifts[index].hook), State: stateHookDrift,

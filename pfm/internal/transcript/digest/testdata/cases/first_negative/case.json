@@ -5,5 +5,7 @@
   "--first",
   "-1"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

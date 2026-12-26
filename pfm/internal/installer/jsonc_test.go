@@ -5,11 +5,7 @@ import (
 	"testing"
 )
 
-// TestJSONCReadsAndEditsWhatVSCodeAccepts covers the JSONC a hand-edited
-// settings file carries: two (or more) trailing commas in a row — two edits
-// landing on the same spot, or a block moved and re-punctuated — comments,
-// and commas or brackets inside strings, which must come back verbatim from
-// a read and from a read after an edit or a removal, because uninstall restores them.
+// TestJSONCReadsAndEditsWhatVSCodeAccepts covers the JSONC a hand-edited settings file carries.
 func TestJSONCReadsAndEditsWhatVSCodeAccepts(t *testing.T) {
 	t.Parallel()
 	for name, row := range map[string]struct {

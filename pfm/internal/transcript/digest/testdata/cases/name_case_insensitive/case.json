@@ -3,5 +3,8 @@
   "locate",
   "audit desk"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "two_named_sessions"
+ ]
 }

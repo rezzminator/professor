@@ -15,12 +15,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
-// TestRetireClaudePlugins is install's removal of a plugin retired with no
-// successor over two accounts whose settings.json and plugins/ link into the
-// store: each row seeds the store's records, Claude's copies and the plugin log
-// folder, asserts the gaps doctor reads before the step, runs the step, asserts
-// its rows, every record after it, which paths remain and the gaps after it,
-// then runs it again and asserts it changes nothing more.
+// Each row also checks doctor's gaps around the step and that a second run changes nothing.
 func TestRetireClaudePlugins(t *testing.T) {
 	const (
 		otherInstalls = `"tinsel@other":[{"scope":"user","installPath":"{cc1}/plugins/cache/other/tinsel/2.0"}]`
@@ -277,9 +272,7 @@ func TestRetireClaudePlugins(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			home := filepath.Join(root, "home")
 			store := filepath.Join(home, ".claude")
 			cc1, cc2 := filepath.Join(home, ".cc", "1"), filepath.Join(home, ".cc", "2")
@@ -330,13 +323,9 @@ func TestRetireClaudePlugins(t *testing.T) {
 				}
 			}
 			if tc.dangling {
-				if err := os.Remove(filepath.Join(cc2, "settings.json")); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(filepath.Join(cc2, "settings.json")))
 				dangling := filepath.Join(cc2, "settings.json")
-				if err := os.Symlink(filepath.Join(root, "missing.json"), dangling); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(filepath.Join(root, "missing.json"), dangling))
 			}
 			fillGaps := func(gaps []ClaudePluginGap) []ClaudePluginGap {
 				var filled []ClaudePluginGap

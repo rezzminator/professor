@@ -41,9 +41,7 @@ func TestTabGlyphDefaultsOnlyNeedsYouMoves(t *testing.T) {
 func TestParseTabGlyphsDoneFrames(t *testing.T) {
 	for _, content := range []string{`{"done":"⭐"}`, `{"done":"🟡"}`} {
 		var values map[string]TabFrames
-		if err := json.Unmarshal([]byte(content), &values); err != nil {
-			t.Fatal(err)
-		}
+		must(t, json.Unmarshal([]byte(content), &values))
 		glyphs, err := ParseTabGlyphs(values)
 		if err != nil {
 			t.Fatalf("parse %s: %v", content, err)
@@ -51,17 +49,12 @@ func TestParseTabGlyphsDoneFrames(t *testing.T) {
 		if !slices.Equal(glyphs.frames("done"), values["done"]) {
 			t.Errorf("done frames = %q, want %q", glyphs.frames("done"), values["done"])
 		}
-		encoded, err := json.Marshal(glyphs)
-		if err != nil {
-			t.Fatal(err)
-		}
+		encoded := got(json.Marshal(glyphs))(t)
 		if string(encoded) != content {
 			t.Errorf("done frames encoded as %s, want %s", encoded, content)
 		}
 		var decoded TabGlyphs
-		if err := json.Unmarshal(encoded, &decoded); err != nil {
-			t.Fatal(err)
-		}
+		must(t, json.Unmarshal(encoded, &decoded))
 		if !slices.Equal(decoded.frames("done"), values["done"]) {
 			t.Errorf("decoded done frames = %q, want %q", decoded.frames("done"), values["done"])
 		}
@@ -83,8 +76,7 @@ func TestParseTabGlyphsOnlyBlockedAndErrorMayAnimate(t *testing.T) {
 	}
 }
 
-// The blocked and error pulse defaults stay in their own red: a hollow or
-// lighter glyph for the off frame, never the white square of old.
+// Blocked and error pulses stay red: a hollow or lighter off frame, never the old white square.
 func TestTabGlyphDefaultsPulseInTheirOwnColour(t *testing.T) {
 	for state, want := range map[string][2]string{"blocked": {"🔴", "⭕"}, "error": {"🟥", "❌"}} {
 		on := DecoratedTabLabel("Chat", state, "emoji", 0, TabGlyphs{})
@@ -95,15 +87,11 @@ func TestTabGlyphDefaultsPulseInTheirOwnColour(t *testing.T) {
 	}
 }
 
-// A theme's frames draw every frame of every state; a state it leaves out
-// keeps its default, and text mode ignores them all.
+// A theme's frames draw each state's frames; a state left out keeps its default; text mode ignores them.
 func TestTabGlyphsFromTheThemeDrawEveryFrame(t *testing.T) {
-	glyphs, err := ParseTabGlyphs(map[string]TabFrames{
+	glyphs := got(ParseTabGlyphs(map[string]TabFrames{
 		TabGlyphBlocked: {"🟣", "🔘"}, TabGlyphWorking: {"⏳"}, TabGlyphError: {"🟥", "⛔", "💥"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	for _, tc := range []struct {
 		state string
 		frame int
@@ -136,8 +124,7 @@ func TestTabGlyphsFromTheThemeDrawEveryFrame(t *testing.T) {
 	}
 }
 
-// The frame is the wall clock's half-second count modulo the frame count, so
-// two painters reading the same moment draw the same frame.
+// The frame is the half-second count modulo the frames, so two painters at one moment draw the same.
 func TestTabFrameFollowsTheWallClock(t *testing.T) {
 	glyphs := TabGlyphs{Blocked: TabFrames{"🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"}}
 	for _, tc := range []struct {
@@ -150,22 +137,16 @@ func TestTabFrameFollowsTheWallClock(t *testing.T) {
 	}
 }
 
-// A state's frames read from JSON as a string (one still frame) or an array,
-// and one frame writes back as a string, so either spelling round-trips equal.
+// Frames read as a string or array, and one frame writes back as a string: both spellings round-trip.
 func TestTabFramesReadAStringOrAnArray(t *testing.T) {
 	var glyphs TabGlyphs
-	if err := json.Unmarshal([]byte(`{"idle":"🌿","blocked":["🔴","⭕"],"dead":["⬛"]}`), &glyphs); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal([]byte(`{"idle":"🌿","blocked":["🔴","⭕"],"dead":["⬛"]}`), &glyphs))
 	want := TabGlyphs{Idle: TabFrames{"🌿"}, Blocked: TabFrames{"🔴", "⭕"}, Dead: TabFrames{"⬛"}}
 	if !slices.Equal(glyphs.Idle, want.Idle) || !slices.Equal(glyphs.Blocked, want.Blocked) ||
 		!slices.Equal(glyphs.Dead, want.Dead) {
 		t.Fatalf("decoded %+v, want %+v", glyphs, want)
 	}
-	content, err := json.Marshal(glyphs)
-	if err != nil {
-		t.Fatal(err)
-	}
+	content := got(json.Marshal(glyphs))(t)
 	if string(content) != `{"idle":"🌿","blocked":["🔴","⭕"],"dead":"⬛"}` {
 		t.Errorf("encoded %s", content)
 	}
@@ -182,9 +163,7 @@ func TestTabFramesReadAStringOrAnArray(t *testing.T) {
 	}
 }
 
-// A glyph of several runes takes its whole width from the base: the label
-// still ends at MaxTitleRunes with the glyph intact, and survives the tab
-// label cleaning unchanged, so the painter never renames it again.
+// A multi-rune glyph takes its width from the base, survives cleaning, and is never renamed again.
 func TestTabGlyphOfManyRunesKeepsTheLabelInsideTheCap(t *testing.T) {
 	for _, glyph := range []string{"👩‍💻", "🏳️‍🌈", "‼️", strings.Repeat("x", MaxTabGlyphRunes)} {
 		glyphs, err := ParseTabGlyphs(map[string]TabFrames{TabGlyphBlocked: {glyph}})
@@ -201,14 +180,10 @@ func TestTabGlyphOfManyRunesKeepsTheLabelInsideTheCap(t *testing.T) {
 	}
 }
 
-// Frames of different widths truncate the base against the widest one, so
-// the name does not jitter between frames and every frame stays in the cap.
+// The base is cut against the widest frame, so the name does not jitter and every frame fits the cap.
 func TestTabFramesOfMixedWidthsKeepOneBase(t *testing.T) {
 	frames := TabFrames{"🔴", strings.Repeat("x", MaxTabGlyphRunes), "‼️"}
-	glyphs, err := ParseTabGlyphs(map[string]TabFrames{TabGlyphBlocked: frames})
-	if err != nil {
-		t.Fatal(err)
-	}
+	glyphs := got(ParseTabGlyphs(map[string]TabFrames{TabGlyphBlocked: frames}))(t)
 	var bases []string
 	for frame, glyph := range frames {
 		label := DecoratedTabLabel(strings.Repeat("界", 100), "blocked", "emoji", frame, glyphs)
@@ -223,10 +198,7 @@ func TestTabFramesOfMixedWidthsKeepOneBase(t *testing.T) {
 	}
 }
 
-// A base whose cut lands on a space never leaves a trailing space, whichever
-// frame is drawn: the label Herdr shows after cleaning must equal the one pfm
-// rendered, or the next tick reads pfm's own label as the user's and stacks a
-// second prefix.
+// No trailing space after the cut: Herdr's cleaned label must equal pfm's, or it reads as the user's.
 func TestTabLabelCutOnASpaceSurvivesCleaning(t *testing.T) {
 	for _, frames := range []TabFrames{
 		{"🔴"},
@@ -286,8 +258,7 @@ func TestParseTabGlyphsRefusesWhatTheLabelCannotCarry(t *testing.T) {
 	}
 }
 
-// The painter draws a tab with the tick's theme frame and records it, so a
-// name writer's rename between ticks keeps the theme's prefix.
+// The painter records the tick's theme frame, so a name writer's rename keeps the theme's prefix.
 func TestTabStatusPaintsAndRenamesWithTheThemeGlyphs(t *testing.T) {
 	f := newTabStatusFixture()
 	dir := t.TempDir()
@@ -297,27 +268,15 @@ func TestTabStatusPaintsAndRenamesWithTheThemeGlyphs(t *testing.T) {
 		tick int64
 		want string
 	}{{0, "🟣 Chat"}, {1, "🔘 Chat"}} {
-		if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, phase.tick, f.call); err != nil {
-			t.Fatal(err)
-		}
-		if f.label != phase.want {
-			t.Fatalf("tick %d: tab reads %q, want %q", phase.tick, f.label, phase.want)
-		}
+		must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, phase.tick, f.call)))
+		eq(t, f.label, phase.want, "tick %d: tab reads", phase.tick)
 	}
-	if err := writeSoleTabLabel(
+	must(t, writeSoleTabLabel(
 		context.Background(), "endpoint", dir, d.Tab, "Named", true, func() uint64 { return 1 }, f.call,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if f.label != "🔘 Named" {
-		t.Fatalf("a name writer's rename reads %q, want the theme's off frame kept: %q", f.label, "🔘 Named")
-	}
+	))
+	eq(t, f.label, "🔘 Named", "a name writer's rename reads")
 	// A theme switch shows on the next paint.
 	d.Name, d.Glyphs = "Named", TabGlyphs{}
-	if _, _, err := reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call); err != nil {
-		t.Fatal(err)
-	}
-	if f.label != "🔴 Named" {
-		t.Fatalf("after the theme dropped its glyphs the tab reads %q, want the default %q", f.label, "🔴 Named")
-	}
+	must(t, last3(reconcileTab(context.Background(), "endpoint", dir, d, 0, f.call)))
+	eq(t, f.label, "🔴 Named", "after the theme dropped its glyphs the tab reads")
 }

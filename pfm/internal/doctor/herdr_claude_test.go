@@ -120,10 +120,7 @@ func TestHerdrClaudeStoresDoctor(t *testing.T) {
 		{name: "store on a host without herdr", settings: `{"theme":"dark"}`, noHerdr: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			root, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			root := mustValue(filepath.EvalSymlinks(t.TempDir()))(t)
 			first, second := filepath.Join(root, "cc1"), filepath.Join(root, "cc2")
 			settings := filepath.Join(root, "store", "settings.json")
 			binary := filepath.Join(root, "bin", "my herdr")
@@ -133,26 +130,18 @@ func TestHerdrClaudeStoresDoctor(t *testing.T) {
 				"{config}", herdrConfig,
 			)
 			for _, dir := range []string{first, second, filepath.Dir(settings), filepath.Dir(herdrConfig)} {
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, dir)
 			}
-			if err := os.WriteFile(settings, []byte(placeholders.Replace(scenario.settings)), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(settings, []byte(placeholders.Replace(scenario.settings)), 0o600))
 			for _, dir := range []string{first, second} {
-				if err := os.Symlink(settings, filepath.Join(dir, "settings.json")); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(settings, filepath.Join(dir, "settings.json")))
 			}
 			runner := &deps.FakeRunner{}
 			if !scenario.noHerdr {
 				runner.ScriptLookPath("herdr", "/opt/herdr/bin/herdr", nil)
 			}
 			if scenario.herdrConfig != "" {
-				if err := os.WriteFile(herdrConfig, []byte(scenario.herdrConfig), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(herdrConfig, []byte(scenario.herdrConfig), 0o600))
 			}
 			env := &paths.MapEnv{Values: map[string]string{"HERDR_CONFIG_PATH": herdrConfig}}
 			if scenario.binEnv != "" {

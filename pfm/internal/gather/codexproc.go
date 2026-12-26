@@ -7,9 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
@@ -169,31 +167,6 @@ func detectCodexThreadsInRootsFrom(
 	return live, nil
 }
 
-// CodexRolloutID returns the conversation id carried by a rollout path.
-// Empty means the process holds no recognisable Codex rollout. The name rule
-// is codexmeta's; gather keeps the held-rollout reading, so the live-process
-// observation is the single source used by both composition and persistent
-// pane rebinding.
-func CodexRolloutID(path string) string {
-	base := filepath.Base(path)
-	if !heldRolloutName(base) {
-		return ""
-	}
-	if id, _, _, ok := codexmeta.ParseRolloutName(base, time.UTC); ok {
-		threadID, _, _ := strings.Cut(id, "_")
-		return threadID
-	}
-	return codexmeta.RolloutID(base)
-}
-
-// heldRolloutName reports whether name is a rollout a live Codex process
-// holds: a plain one (codexmeta.IsRolloutName). Codex writes only the plain
-// file; a compressed one it opens is being decompressed for a resume and is
-// gone once that ends, so it names no rollout the process holds.
-func heldRolloutName(name string) bool {
-	return codexmeta.IsRolloutName(name) && !codexmeta.Compressed(name)
-}
-
 // CodexThreadID names the live conversation a detected Codex process owns.
 // A current rollout always wins; ThreadID is the rollout-less resolver rung.
 func LiveCodexThreadID(process LiveCodex) string {
@@ -290,20 +263,29 @@ func panesByPID(panes []ProbePane) map[int]ProbePane {
 	return paneByPID
 }
 
-func paneForProcess(proc ProcFS, pid int, paneByPID map[int]ProbePane) (ProbePane, bool) {
-	current := pid
-	for depth := 0; depth <= 4; depth++ {
-		if pane, found := paneByPID[current]; found {
-			return pane, true
+// walkLineage visits pid, then each parent, until visit stops it, the parent is
+// not a new process, or a Stat fails; it returns that failure and its pid.
+func walkLineage(proc ProcFS, pid int, visit func(depth, pid int) (stop bool)) (int, error) {
+	seen := map[int]bool{}
+	for depth := 0; pid > 0 && !seen[pid] && !visit(depth, pid); depth++ {
+		seen[pid] = true
+		stat, err := proc.Stat(pid)
+		if err != nil {
+			return pid, err
 		}
-		if depth == 4 {
-			break
-		}
-		stat, err := proc.Stat(current)
-		if err != nil || stat.ParentPID <= 1 || stat.ParentPID == current {
-			break
-		}
-		current = stat.ParentPID
+		pid = stat.ParentPID
 	}
-	return ProbePane{}, false
+	return 0, nil
+}
+
+func paneForProcess(proc ProcFS, pid int, paneByPID map[int]ProbePane) (pane ProbePane, found bool) {
+	// An unreadable ancestor ends the search like the top of the tree.
+	_, _ = walkLineage(proc, pid, func(depth, at int) bool {
+		if depth > 0 && at <= 1 {
+			return true
+		}
+		pane, found = paneByPID[at]
+		return found || depth == 4
+	})
+	return pane, found
 }

@@ -65,7 +65,7 @@ func TestCodexFiresItsTrustedHooksAtEachBeat(t *testing.T) {
 				`{"permissionDecision":"deny","permissionDecisionReason":"no git writes"}}';; esac`
 			handlers = append(handlers, codexHandler{hookPreToolUse, "Bash", deny})
 			writeCodexHooks(t, fix, handlers, row.trust)
-			fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, BusyMS: intPtr(0), Steps: []Step{
+			fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, Steps: []Step{
 				{
 					Type:    StepToolCall,
 					Tool:    "Bash",
@@ -80,17 +80,12 @@ func TestCodexFiresItsTrustedHooksAtEachBeat(t *testing.T) {
 				},
 				{Type: StepTurn, Reply: "finished"},
 			}})
-			session := fix.startTUI("codex", codexArgs(), nil)
-			session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "›") })
-			session.typeLine("go")
-			session.waitFrame("finished", func(frame string) bool { return strings.Contains(frame, "finished") })
+			session := fix.codex()
+			session.ask("go", "finished")
 			if frame := session.out.frame(); !strings.Contains(frame, row.want.row) {
 				t.Fatalf("pane shows no row %q:\n%s", row.want.row, frame)
 			}
-			session.typeLine("/exit")
-			if code := session.waitExit(); code != 0 {
-				t.Fatalf("exit=%d stderr=%s", code, session.stderr.String())
-			}
+			session.quit()
 			events := ""
 			if content, err := os.ReadFile(record); err == nil {
 				events = string(content)

@@ -186,9 +186,7 @@ func TestPulseReadingsKeepOneReadingAStepAndOnlyWhatTheStripNeeds(t *testing.T) 
 			t.Fatalf("%s: readings = %v, want %v", step.name, got, step.want)
 		}
 		body, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if string(body) != step.file {
 			t.Fatalf("%s: %s holds %s, want %s", step.name, path, body, step.file)
 		}
@@ -197,9 +195,7 @@ func TestPulseReadingsKeepOneReadingAStepAndOnlyWhatTheStripNeeds(t *testing.T) 
 		t.Fatalf("warned %q, want nothing", warn.String())
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("%s has mode %o, want 600", path, got)
 	}
@@ -221,9 +217,7 @@ func TestPulseReadingsNameAFileTheyCannotUse(t *testing.T) {
 			name: "a file that does not parse starts again", session: "session-1",
 			plant: func(t *testing.T, path string) {
 				t.Helper()
-				if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, "{")
 			},
 			want:    []pulseReading{{At: 1_790_000_000_000, Tokens: 500}},
 			warn:    "statusline: parse pulse readings {path}: unexpected end of JSON input\n",
@@ -233,9 +227,7 @@ func TestPulseReadingsNameAFileTheyCannotUse(t *testing.T) {
 			name: "a path that cannot be read has no trace", session: "session-1",
 			plant: func(t *testing.T, path string) {
 				t.Helper()
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(path, 0o700))
 			},
 			warn:    "statusline: read pulse readings {path}: read {path}: is a directory\n",
 			entries: []string{locks, "cc-sl-pulse-session-1"},
@@ -258,9 +250,7 @@ func TestPulseReadingsNameAFileTheyCannotUse(t *testing.T) {
 			}
 			var entries []string
 			listed, err := os.ReadDir(runtime.CacheDir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			for _, entry := range listed {
 				entries = append(entries, entry.Name())
 			}
@@ -279,9 +269,7 @@ func TestPulseReadingsOfTwoRendersAreBothKept(t *testing.T) {
 	var warn bytes.Buffer
 	runtime := Runtime{CacheDir: t.TempDir(), Warn: &warn}
 	dir, err := cachedline.Dir(runtime.CacheDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	lock, held, err := filelock.Take("pulse lock", filepath.Join(dir, "pulse-session-1.lock"))
 	if err != nil || !held {
 		t.Fatalf("take lock held=%v err=%v", held, err)
@@ -296,12 +284,8 @@ func TestPulseReadingsOfTwoRendersAreBothKept(t *testing.T) {
 	})
 	// The first render writes while it holds the session.
 	path := filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1")
-	if err := os.WriteFile(path, []byte(`[{"at":1790000000000,"tokens":1000}]`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := lock.Close(); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, `[{"at":1790000000000,"tokens":1000}]`)
+	must(t, lock.Close())
 	testwait.Drive(t, "the second render", fake, func() { <-done })
 	body, err := os.ReadFile(path)
 	if want := `[{"at":1790000000000,"tokens":1000},{"at":1790000005000,"tokens":1500}]`; err != nil ||
@@ -320,14 +304,10 @@ func TestPulseReadingsNeverStallAStatusLine(t *testing.T) {
 	var warn bytes.Buffer
 	runtime := Runtime{CacheDir: t.TempDir(), Warn: &warn}
 	dir, err := cachedline.Dir(runtime.CacheDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	path := filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1")
 	const kept = `[{"at":1790000000000,"tokens":1000}]`
-	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, kept)
 	lockPath := filepath.Join(dir, "pulse-session-1.lock")
 	lock, held, err := filelock.Take("pulse lock", lockPath)
 	if err != nil || !held {

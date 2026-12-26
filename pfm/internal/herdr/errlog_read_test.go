@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// A torn line ages out with the record after it: it counts only while that
-// record is inside the window, or when no record follows it.
+// A torn line counts only while the record after it is inside the window, or none follows it.
 func TestErrorLogTornLineCountsWhileTheRecordAfterItIsInTheWindow(t *testing.T) {
 	since := time.Date(2026, 10, 16, 1, 0, 0, 0, time.UTC)
 	old := since.Add(-time.Second).Format(time.RFC3339) + "\tERR\told\n"
@@ -33,17 +32,11 @@ func TestErrorLogTornLineCountsWhileTheRecordAfterItIsInTheWindow(t *testing.T) 
 			dir := t.TempDir()
 			path := filepath.Join(dir, "cc-1"+ErrorLogSuffix)
 			if test.rotated != "" {
-				if err := os.WriteFile(path+".1", []byte(test.rotated), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(path+".1", []byte(test.rotated), 0o600))
 				mtime := since.Add(test.rotatedAge)
-				if err := os.Chtimes(path+".1", mtime, mtime); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chtimes(path+".1", mtime, mtime))
 			}
-			if err := os.WriteFile(path, []byte(test.current), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, []byte(test.current), 0o600))
 			_, err := RecentErrors(dir, since)
 			var want []string
 			if test.unread != "" {
@@ -79,12 +72,8 @@ func TestErrorLogCurrentTornTailAgesOutWithTheFile(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "cc-1"+ErrorLogSuffix)
 			old := since.Add(-time.Hour).Format(time.RFC3339) + "\tERR\told\n"
-			if err := os.WriteFile(path, []byte(old+"torn\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chtimes(path, test.mtime, test.mtime); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, []byte(old+"torn\n"), 0o600))
+			must(t, os.Chtimes(path, test.mtime, test.mtime))
 			_, err := RecentErrors(dir, since)
 			var gap *ErrorLogIncompleteError
 			var got []string

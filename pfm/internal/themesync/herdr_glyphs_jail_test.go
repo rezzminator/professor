@@ -32,22 +32,13 @@ func TestHerdrTabGlyphsRecoversAfterTransientBodyReadFailure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, StateFileName)
 	content := `{"enabled":true,"applied":{"pins":{"herdr":{"tabGlyphs":{"blocked":["X","Y"]}}}}}`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(path, []byte(content), 0o600))
+	before := try(os.Stat(path))(t)
 	var limit syscall.Rlimit
-	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit))
 	limited := limit
 	limited.Cur = 128
-	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limited); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limited))
 	var files []*os.File
 	for {
 		file, err := os.Open(os.DevNull)
@@ -61,13 +52,9 @@ func TestHerdrTabGlyphsRecoversAfterTransientBodyReadFailure(t *testing.T) {
 	}
 	_, readErr := HerdrTabGlyphs(dir)
 	for _, file := range files {
-		if err := file.Close(); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, file.Close())
 	}
-	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limit); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limit))
 	if !errors.Is(readErr, syscall.EMFILE) {
 		t.Fatalf("body open = %v, want EMFILE", readErr)
 	}

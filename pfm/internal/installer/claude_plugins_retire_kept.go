@@ -4,8 +4,6 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-
-	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 )
 
 // retiredPluginPlanned and retiredPluginPlannedFix are why install keeps a
@@ -132,7 +130,7 @@ func (installer *engine) withoutWaitingSuccessors(
 // record that cannot be read proves nothing.
 func pluginRuns(dirs []string, target ClaudePluginTarget) bool {
 	return slices.ContainsFunc(dirs, func(dir string) bool {
-		document, err := claudeplugin.ReadSettings(filepath.Join(dir, claudeSettingsName))
+		document, err := readClaudeSettings(filepath.Join(dir, claudeSettingsName))
 		if err != nil || !pluginEnabled(document, target.ID) {
 			return false
 		}

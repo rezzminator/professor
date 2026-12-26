@@ -8,9 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -62,25 +60,6 @@ func New(database *store.Store, dependencies Dependencies) (*Manager, error) {
 	} else {
 		codexHomes = append([]string{}, codexHomes...)
 	}
-	confirmEvery := dependencies.ConfirmEvery
-	if confirmEvery == 0 {
-		confirmEvery = defaultConfirmEvery
-		if value := (paths.OSEnv{}).Get(TestConfirmEveryMSEnv); value != "" {
-			ms, err := strconv.ParseInt(value, 10, 64)
-			if err != nil || ms <= 0 || ms > int64((1<<63-1)/time.Millisecond) {
-				return nil, fmt.Errorf(
-					"%s=%q: want a positive whole number of milliseconds",
-					TestConfirmEveryMSEnv,
-					value,
-				)
-			}
-			confirmEvery = time.Duration(ms) * time.Millisecond
-		}
-	}
-	confirmAttempts := dependencies.ConfirmAttempts
-	if confirmAttempts == 0 {
-		confirmAttempts = defaultConfirmAttempts
-	}
 	log := dependencies.Log
 	if log == nil {
 		log = os.Stderr
@@ -108,110 +87,8 @@ func New(database *store.Store, dependencies Dependencies) (*Manager, error) {
 			codexHomes: codexHomes,
 			tmuxDir:    resolved.TmuxDir,
 		},
-		confirmEvery:    confirmEvery,
-		confirmAttempts: confirmAttempts,
-		clock:           dependencies.Clock,
+		clock: dependencies.Clock,
 	}, nil
-}
-
-// ConfirmExit must never race the detached finisher it verifies: that process
-// waits defaultExitDelay, then up to defaultIdleAttempts x defaultPollEvery for
-// the chat's running turn to end, types the engine's exit command, then gives
-// the chat defaultPollAttempts x defaultPollEvery to save its session and
-// close before its own fallback kill. The first confirm stage therefore outlasts that whole
-// window (it returns the moment the pane is gone, so a healthy kill is still
-// prompt); only a pane that outlived the finisher is escalated, and each
-// escalation stage then waits defaultEscalateAttempts polls.
-const (
-	// TestConfirmEveryMSEnv shortens confirmation polling for in-process tests.
-	// defaultConfirmAttempts stays, so the whole confirm window shrinks with it
-	// (10 ms: ~0.5 s, under the finisher's defaultExitDelay): a pane that would
-	// close gracefully is force-closed instead. Only for jails whose panes never
-	// answer the finisher (a `sleep` pane), which escalate either way.
-	TestConfirmEveryMSEnv = "PFM_TEST_KILL_CONFIRM_EVERY_MS"
-
-	defaultConfirmEvery    = 500 * time.Millisecond
-	defaultConfirmAttempts = int(
-		(defaultExitDelay+(defaultIdleAttempts+defaultPollAttempts)*defaultPollEvery)/defaultConfirmEvery,
-	) + 6
-	defaultEscalateAttempts = 6
-)
-
-// ConfirmExit verifies a killed live target's pane is actually gone within a
-// bounded wait instead of trusting that the detached finisher landed it.
-//
-// The detached finisher starts in a session of its own and
-// CommandSpawner.Spawn returns as soon as it started, releasing it — it never
-// observes the finisher's real completion, so nothing upstream of this call
-// has ever verified the pane actually closed. That is the defect this method exists to end: a caller
-// that reports "killed" the instant Kill() returns is reporting the spawn of
-// a detached process, not the state of the pane.
-//
-// When the pane is still there after the bounded wait, ConfirmExit escalates
-// exactly the way Finisher.Run's own fallback does — kill-pane, then (one
-// rung further, since the finisher's own kill-pane may itself be the thing
-// that never landed) kill-server only if THIS target is the socket's sole
-// pane. A shared server is never killed. Only once every escalation has also failed to clear the pane does
-// it return a named error; a caller must never print success past that
-// point.
-func (manager *Manager) ConfirmExit(ctx context.Context, target Target) error {
-	if target.SocketPath == "" || target.PaneID == "" {
-		return nil
-	}
-	client, native, err := targetClient(
-		ctx,
-		manager.database,
-		manager.tmux,
-		manager.paths.tmuxDir,
-		manager.paths.sidDir,
-		target,
-		manager.log,
-	)
-	if err != nil {
-		return err
-	}
-	wake, wakeErr := paneGoneWake(ctx, client, manager.proc, target.SocketPath, target.PaneID)
-	landed, probeErr, err := pollPaneGone(
-		ctx, client, target.SocketPath, target.PaneID,
-		manager.confirmAttempts, manager.confirmEvery, manager.clock, wake, nil,
-	)
-	if err != nil {
-		return err
-	}
-	probeErr = errors.Join(wakeErr, probeErr)
-	escalations := []func() error{
-		func() error { return client.KillPane(ctx, target.SocketPath, target.PaneID) },
-	}
-	if !native {
-		escalations = append(escalations, func() error {
-			return client.KillServerIfSolePane(ctx, target.SocketPath, target.PaneID)
-		})
-	}
-	for _, escalate := range escalations {
-		if landed {
-			break
-		}
-		if killErr := escalate(); killErr != nil {
-			probeErr = errors.Join(probeErr, killErr)
-		}
-		var stageErr error
-		var pollErr error
-		landed, pollErr, stageErr = pollPaneGone(
-			ctx, client, target.SocketPath, target.PaneID,
-			min(manager.confirmAttempts, defaultEscalateAttempts), manager.confirmEvery, manager.clock, nil, nil,
-		)
-		probeErr = errors.Join(probeErr, pollErr)
-		if stageErr != nil {
-			return stageErr
-		}
-	}
-	if landed {
-		return nil
-	}
-	if probeErr != nil {
-		return fmt.Errorf("pane %s still alive after kill: %w", target.PaneID, probeErr)
-	}
-	return fmt.Errorf("pane %s still alive after kill", target.PaneID)
 }
 
 // Kill records a permanent kill and starts the detached exit finisher

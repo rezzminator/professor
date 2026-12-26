@@ -25,10 +25,7 @@ import (
 func serveHerdrDoctor(t *testing.T, result string) string {
 	t.Helper()
 	socket := filepath.Join(testjail.ShortRoot(t), "h.sock")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := mustValue(net.Listen("unix", socket))(t)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -108,13 +105,9 @@ func TestHerdrBackendDoctor(t *testing.T) {
 			}
 			config := filepath.Join(t.TempDir(), "config.toml")
 			if scenario.directory {
-				if err := os.Mkdir(config, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(config, 0o700))
 			} else if scenario.config != "" {
-				if err := os.WriteFile(config, []byte(scenario.config), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(config, []byte(scenario.config), 0o600))
 			}
 			t.Setenv("HERDR_CONFIG_PATH", config)
 			t.Setenv(herdr.EnvSocket, socket)

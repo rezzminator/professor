@@ -14,9 +14,7 @@ func loadTmuxConfig(t *testing.T, body string) (Config, error) {
 	home := filepath.Join(t.TempDir(), "home")
 	path := filepath.Join(t.TempDir(), "config.json")
 	content := `{"version": 2` + body + `}`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(content), 0o600))
 	return Load(path, home, nil)
 }
 
@@ -25,9 +23,7 @@ func loadTmuxConfig(t *testing.T, body string) (Config, error) {
 // already has. Both are the same assertion: the default is today's behaviour.
 func TestTmuxTitlesDefaultsToPfmOwningTheTitle(t *testing.T) {
 	got, err := loadTmuxConfig(t, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !got.Tmux.Titles.Enabled {
 		t.Fatalf("Tmux.Titles = %+v, want enabled by default", got.Tmux.Titles)
 	}
@@ -51,9 +47,7 @@ func TestTmuxTitlesDefaultsToPfmOwningTheTitle(t *testing.T) {
 
 func TestTmuxTitlesDisabledSetsNeitherOption(t *testing.T) {
 	got, err := loadTmuxConfig(t, `, "tmux": {"titles": {"enabled": false}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got.Tmux.Titles.Enabled {
 		t.Fatalf("Tmux.Titles = %+v, want disabled", got.Tmux.Titles)
 	}

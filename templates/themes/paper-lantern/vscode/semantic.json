@@ -1,7 +1,4 @@
 {
-  "*.deprecated": {
-    "strikethrough": true
-  },
   "*.unsafe": {
     "bold": true
   },
@@ -54,7 +51,6 @@
     "foreground": "#785603",
     "italic": true
   },
-  "keyword": "#b43026",
   "keyword.controlFlow": "#b43026",
   "label": {
     "foreground": "#9f5401",
@@ -123,7 +119,6 @@
     "foreground": "#a8182c",
     "underline": true
   },
-  "variable": "#2a241f",
   "variable.constant": "#853a93",
   "variable.defaultLibrary": {
     "foreground": "#2a241f",

@@ -1483,7 +1483,7 @@ func TestLimitsSamplerReadsFableWrittenByStatuslineRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, _ := os.ReadDir(runtime.RateLimitDir)
+	entries, _ := filepath.Glob(filepath.Join(runtime.RateLimitDir, "acct-*.json"))
 	if len(entries) != 1 {
 		t.Fatalf(
 			"statusline did not write its Fable snapshot: entries=%v dir=%s render=%q",

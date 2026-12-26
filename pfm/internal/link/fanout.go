@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
-	"github.com/rezzminator/professor/pfm/internal/gitroot"
 )
 
 // ListTimeout bounds one link's answer to a listing, so a dead link never holds the others.
@@ -76,12 +74,6 @@ func (c *Client) ListChats(
 		}
 	}
 	return Listing{Chats: response.Chats, Stderr: response.Stderr}, nil
-}
-
-// RepoName is the directory name of the repository holding dir, its main checkout for a worktree:
-// how a plain listing matches a link's chats to this repo, the two machines' paths being unrelated.
-func RepoName(dir string) string {
-	return filepath.Base(gitroot.RepoRoot(dir))
 }
 
 // Failure is a link a listing could not read — unreachable, timed out or refusing — never "no chats".

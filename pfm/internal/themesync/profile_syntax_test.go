@@ -67,14 +67,8 @@ func TestSyntaxFamiliesClaimEachRootOnceAndEveryFamilyIsUsed(t *testing.T) {
 	}
 	used := map[string]bool{}
 	for _, meta := range themes {
-		content, err := ReadProfileDir(filepath.Dir(meta))
-		if err != nil {
-			t.Fatal(err)
-		}
-		profile, err := ParseProfile(content)
-		if err != nil {
-			t.Fatal(err)
-		}
+		content := try(ReadProfileDir(filepath.Dir(meta)))(t)
+		profile := try(ParseProfile(content))(t)
 		if profile.Surfaces == nil || profile.Surfaces.VSCode == nil || profile.Surfaces.VSCode.Theme == nil {
 			continue // a profile that pins no VS Code theme holds no rule
 		}
@@ -98,10 +92,7 @@ func TestSplitSyntaxKeysRulesByOrdinalAndJoinsThemBack(t *testing.T) {
 		{Scope: []string{"meta.b"}},
 		{Scope: []string{"tag.x"}},
 	}
-	families, err := splitSyntax(rules)
-	if err != nil {
-		t.Fatal(err)
-	}
+	families := try(splitSyntax(rules))(t)
 	if got := slices.Sorted(maps.Keys(families["meta"])); !slices.Equal(got, []string{"0000", "0002"}) {
 		t.Errorf("meta ordinals = %v, want [0000 0002]", got)
 	}

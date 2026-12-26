@@ -2,9 +2,6 @@ package installer
 
 import (
 	"bytes"
-	"errors"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -13,18 +10,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
-// TestRetireClaudePluginsDevMarketplace is install's removal of a plugin the
-// retired lists retire for a successor, on a checkout host: its store records
-// and cache copy, its entry and copy in the local professor marketplace, and
-// its log folder with the library's archive/{date}/ under an operator's
-// PLUGIN_LOG_DIR all go; another plugin's entry, copy and logs stay. Doctor
-// names every trace before the step and none after it, and a second run
-// changes nothing.
+// Doctor names every trace of a renamed plugin before the step and none after it.
 func TestRetireClaudePluginsDevMarketplace(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	home := filepath.Join(root, "home")
 	store := filepath.Join(home, ".claude")
 	dev := filepath.Join(home, ".local", "share", "professor-dev")
@@ -99,14 +88,10 @@ func TestRetireClaudePluginsDevMarketplace(t *testing.T) {
 	assertRecord(t, installsPath, `{"version":2,"plugins":{}}`)
 	assertRecord(t, manifestPath, `{"name":"professor","plugins":[{"name":"flights","source":"./plugins/flights"}]}`)
 	for _, path := range gone {
-		if _, err := os.Lstat(fill.Replace(path)); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("%s after the step: %v, want gone", fill.Replace(path), err)
-		}
+		wantGone(t, fill.Replace(path))
 	}
 	for _, path := range kept {
-		if _, err := os.Lstat(fill.Replace(path)); err != nil {
-			t.Fatalf("%s after the step: %v, want kept", fill.Replace(path), err)
-		}
+		wantPresent(t, fill.Replace(path))
 	}
 	if got := gaps(); len(got) != 0 {
 		t.Fatalf("gaps after the step = %#v, want none", got)

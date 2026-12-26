@@ -30,8 +30,7 @@ const compRunner = "runner"
 // to scope its runner.lookpath records to a chat — they always land on the
 // process logger's scope. The 22 construction sites across the tree
 // (`obs.Runner(deps.RealRunner{})`, one free function per name — C17) build
-// with no ctx in hand and stay exactly as they are; ScopedRunner is the door
-// for the caller that DOES have one.
+// with no ctx in hand and stay exactly as they are.
 func Runner(next deps.Runner) deps.Runner {
 	if next == nil {
 		next = deps.RealRunner{}
@@ -39,25 +38,8 @@ func Runner(next deps.Runner) deps.Runner {
 	return loggedRunner{next: next}
 }
 
-// ScopedRunner is Runner with LookPath's scope bound at construction: every
-// runner.lookpath record it writes carries the fields ctx scoped in (chat,
-// seat, …) instead of falling back to the process logger. Run and Start
-// already take a ctx per call and stay scoped either way; only LookPath
-// needed this door. Named apart from internal/ask.RunnerFor (C17: one free
-// function per name across packages) — an unrelated ask-engine lookup.
-func ScopedRunner(ctx context.Context, next deps.Runner) deps.Runner {
-	if next == nil {
-		next = deps.RealRunner{}
-	}
-	return loggedRunner{next: next, lookupCtx: ctx}
-}
-
 type loggedRunner struct {
 	next deps.Runner
-	// lookupCtx is the ctx LookPath scopes its record to when the caller used
-	// ScopedRunner; nil (the Runner(next) default) falls back to
-	// context.Background(), which reads the unscoped process logger.
-	lookupCtx context.Context
 }
 
 // Run records runner.run: INFO with the exit code when the command ran

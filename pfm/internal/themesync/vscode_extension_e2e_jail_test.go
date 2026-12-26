@@ -98,14 +98,9 @@ type vscodeWindowLayers struct {
 // extension, carrying the window's settings layers in layersPath.
 func runRemoteWindow(t *testing.T, h *harness, node, layersPath string) vscodeWindowLayers {
 	t.Helper()
-	extension, err := filepath.Abs(filepath.Join("..", "installer", "assets", "vscode", "professor", "extension.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	extension := try(filepath.Abs(filepath.Join("..", "installer", "assets", "vscode", "professor", "extension.js")))(t)
 	driver := filepath.Join(t.TempDir(), "remote-window.js")
-	if err := os.WriteFile(driver, []byte(vscodeRemoteWindowJS), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(driver, []byte(vscodeRemoteWindowJS), 0o600))
 	command := exec.Command(node, driver, extension, layersPath)
 	command.Env = append(os.Environ(), "HOME="+h.home)
 	if output, err := command.CombinedOutput(); err != nil {
@@ -115,10 +110,7 @@ func runRemoteWindow(t *testing.T, h *harness, node, layersPath string) vscodeWi
 		}
 		t.Fatalf("extension run failed: %v: %s", err, output)
 	}
-	raw, err := os.ReadFile(layersPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := try(os.ReadFile(layersPath))(t)
 	var layers vscodeWindowLayers
 	if err := json.Unmarshal(raw, &layers); err != nil {
 		t.Fatalf("decode window layers %s: %v", raw, err)
@@ -139,14 +131,10 @@ func TestVSCodeExtensionAcksEveryFlipAndPfmThemeReadsInSync(t *testing.T) {
 	}
 	h := newHarness(t)
 	layersPath := filepath.Join(t.TempDir(), "layers.json")
-	if err := os.WriteFile(layersPath, []byte(`{"global":{"editor.background":"#000000"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(layersPath, []byte(`{"global":{"editor.background":"#000000"}}`), 0o600))
 	chromeOf := func() map[string]string {
 		var contract vscodeContract
-		if err := json.Unmarshal([]byte(h.read(".local/state/pfm/theme/current.json")), &contract); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal([]byte(h.read(".local/state/pfm/theme/current.json")), &contract))
 		for key, value := range contract.Colors {
 			contract.Chrome[key] = value
 		}

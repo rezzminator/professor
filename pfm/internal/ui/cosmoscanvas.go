@@ -101,15 +101,6 @@ func acquireCanvas(cols, rows int) *Canvas {
 
 func releaseCanvas(c *Canvas) { canvasPool.Put(c) }
 
-func (c *Canvas) Clear() {
-	for i := range c.cells {
-		c.cells[i] = cell{}
-		c.dots[i] = 0
-		c.dotColor[i] = RGB{}
-		c.dotLuma[i] = 0
-	}
-}
-
 func (c *Canvas) PW() int { return c.Cols * 2 }
 func (c *Canvas) PH() int { return c.Rows * 4 }
 

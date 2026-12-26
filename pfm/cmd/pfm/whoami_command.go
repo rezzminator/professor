@@ -6,11 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/cli"
-	"github.com/rezzminator/professor/pfm/internal/naming"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
 )
 
 // runWhoami prints THIS chat's own tmux session name — its identity, and the
@@ -29,15 +25,7 @@ func runWhoami(args []string, stdout, stderr io.Writer, runtimes ...commandRunti
 		flags.Usage()
 		return 2
 	}
-	identifier, err := resolve.NewWhoami(
-		resolve.WhoamiDependencies{CodexSeats: pfmchat.CodexSeats(firstRuntime(runtimes))},
-	)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm whoami: %v\n", err)
-		return 1
-	}
-	ctx := context.Background()
-	identity, err := identifier.Identify(ctx)
+	identity, name, err := chatVerbs(firstRuntime(runtimes)).Whoami(context.Background(), "")
 	if err != nil {
 		fmt.Fprintf(stderr, "%v\n", err)
 		return 1
@@ -51,29 +39,9 @@ func runWhoami(args []string, stdout, stderr io.Writer, runtimes ...commandRunti
 		fmt.Fprintf(stdout, "%s\n", encoded)
 		return 0
 	}
-	if *asLabel && identity.SocketPath != "" {
-		transport, transportErr := pfmcall.New(pfmcall.Dependencies{})
-		if transportErr != nil {
-			fmt.Fprintf(stderr, "pfm whoami: %v\n", transportErr)
-			return 1
-		}
-		target := pfmcall.Target{Backend: identity.Backend, SocketPath: identity.SocketPath}
-		target.Pane = chatPaneTarget(identity.Pane, identity.Session, "")
-		capture, captureErr := transport.CaptureTarget(ctx, target, pfmcall.FullScrollback)
-		if captureErr == nil {
-			emojis := []string(nil)
-			if len(runtimes) != 0 {
-				for _, account := range runtimes[0].Config.Accounts {
-					if emoji := runtimes[0].Config.EmojiFor(account.ID); emoji != "" && emoji != "·" {
-						emojis = append(emojis, emoji)
-					}
-				}
-			}
-			if label := naming.BookmarkLabelFor(capture, emojis); label != "" {
-				fmt.Fprintln(stdout, label)
-				return 0
-			}
-		}
+	if *asLabel && name != "" {
+		fmt.Fprintln(stdout, name)
+		return 0
 	}
 	fmt.Fprintf(stdout, "%s\n", identity.Session)
 	return 0

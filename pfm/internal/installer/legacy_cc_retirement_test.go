@@ -75,19 +75,13 @@ func TestApplyQuarantinesExactNamedOperatorFilesBeforeRetirement(t *testing.T) {
 	account := filepath.Join(config, "bin", "cc-open.sh")
 	writeFixture(t, public, "operator public bytes\n")
 	writeFixture(t, account, "operator account bytes\n")
-	if err := os.Chmod(public, 0o751); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(account, 0o640); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(public, 0o751))
+	must(t, os.Chmod(account, 0o640))
 
 	target := filepath.Join(home, "operator", "real-cc-ls")
 	writeFixture(t, target, "symlink target survives\n")
 	link := filepath.Join(home, ".local", "bin", "cc-ls")
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(target, link))
 
 	if _, err := Run(context.Background(), Options{
 		MCPConfigPath:  testConfigPath(t),
@@ -104,9 +98,7 @@ func TestApplyQuarantinesExactNamedOperatorFilesBeforeRetirement(t *testing.T) {
 			t.Errorf("retired collision remains at %s: %v", path, err)
 		}
 	}
-	if got := readFixture(t, target); got != "symlink target survives\n" {
-		t.Fatalf("retiring symlink touched its target: %q", got)
-	}
+	wantContent(t, target, "symlink target survives\n")
 
 	root := filepath.Join(home, ".local", "state", "pfm", "retired-commands")
 	for content, mode := range map[string]fs.FileMode{
@@ -115,9 +107,7 @@ func TestApplyQuarantinesExactNamedOperatorFilesBeforeRetirement(t *testing.T) {
 	} {
 		path := findRetiredFixtureByContent(t, root, content)
 		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if got := info.Mode().Perm(); got != mode {
 			t.Errorf("quarantined %s mode = %o, want %o", path, got, mode)
 		}

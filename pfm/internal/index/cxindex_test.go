@@ -33,19 +33,13 @@ func TestCodexNamesSurviveAnUnreadableSessionIndex(t *testing.T) {
 				t.Fatalf("unparsed line warnings for %s = %v, want [2]", indexPath, got)
 			}
 
-			if err := os.Remove(indexPath); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Mkdir(indexPath, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Remove(indexPath))
+			must(t, os.Mkdir(indexPath, 0o700))
 			if err := pass(); err != nil {
 				t.Fatalf("SyncCodex() over an unreadable session index error = %v, want the pass to go on", err)
 			}
 			names, err := database.CxNames(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if len(names) != 1 || names["named"] != "KEPT" {
 				t.Fatalf("Codex names = %v, want named=KEPT kept", names)
 			}

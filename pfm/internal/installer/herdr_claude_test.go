@@ -293,31 +293,21 @@ func TestInstallHerdrClaudeIntegration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			home := filepath.Join(root, "home")
 			cc1, cc2 := filepath.Join(home, ".cc", "1"), filepath.Join(home, ".cc", "2")
 			store := filepath.Join(home, ".claude", "settings.json")
 			herdrConfig := filepath.Join(root, "herdr", "config.toml")
 			fill := strings.NewReplacer("{store}", store, "{cc1}", cc1, "{cc2}", cc2, "{config}", herdrConfig)
 			for _, dir := range []string{cc1, cc2, filepath.Dir(store), filepath.Dir(herdrConfig)} {
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, dir)
 			}
-			if err := os.WriteFile(store, []byte(fill.Replace(tc.shared)), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFixture(t, store, fill.Replace(tc.shared))
 			if tc.herdrConfig != "" {
-				if err := os.WriteFile(herdrConfig, []byte(tc.herdrConfig), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFixture(t, herdrConfig, tc.herdrConfig)
 			}
 			for _, dir := range []string{cc1, cc2} {
-				if err := os.Symlink(store, filepath.Join(dir, "settings.json")); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(store, filepath.Join(dir, "settings.json")))
 			}
 			for index, want := range tc.passes {
 				runner := fakeHerdr{FakeRunner: &deps.FakeRunner{}, t: t}
@@ -348,10 +338,7 @@ func TestInstallHerdrClaudeIntegration(t *testing.T) {
 				if got, wantText := strings.TrimRight(
 					output.String(),
 					"\n",
-				), strings.Join(
-					rows,
-					"\n",
-				); got != wantText {
+				), strings.Join(rows, "\n"); got != wantText {
 					t.Fatalf("pass %d rows:\n%s\nwant:\n%s", index, got, wantText)
 				}
 				var runDirs []string
@@ -389,9 +376,7 @@ func TestInstallHerdrClaudeIntegration(t *testing.T) {
 					}
 				}
 				for _, dir := range []string{cc1, cc2} {
-					if target, linkErr := os.Readlink(
-						filepath.Join(dir, "settings.json"),
-					); linkErr != nil ||
+					if target, linkErr := os.Readlink(filepath.Join(dir, "settings.json")); linkErr != nil ||
 						target != store {
 						t.Fatalf(
 							"pass %d: %s/settings.json -> %q (err %v), want a link to %s",
@@ -412,13 +397,9 @@ func TestInstallHerdrClaudeIntegration(t *testing.T) {
 // integration is in place.
 func TestInstallHerdrClaudeIntegrationReleaseFailure(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	settings := []byte(testjail.HerdrClaudeSettings(dir))
-	if err := os.WriteFile(filepath.Join(dir, "settings.json"), settings, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(dir, "settings.json"), settings, 0o600))
 	runner := fakeHerdr{FakeRunner: &deps.FakeRunner{}, t: t}
 	runner.ScriptLookPath("herdr", fakeHerdrBinary, nil)
 	runner.Script(herdr.ClaudeIntegrationArgv(fakeHerdrBinary), deps.RunResult{}, nil)
@@ -434,9 +415,7 @@ func TestInstallHerdrClaudeIntegrationReleaseFailure(t *testing.T) {
 	want := "  ok      herdr claude integration in " + filepath.Join(
 		dir,
 		"settings.json",
-	) + ": " + testjail.HerdrClaudeHook(
-		dir,
-	) + "\n" +
+	) + ": " + testjail.HerdrClaudeHook(dir) + "\n" +
 		"  FAIL    herdr claude integration: release pfm's native Claude reports: report lock held\n"
 	if output.String() != want {
 		t.Fatalf("rows:\n%s\nwant:\n%s", output.String(), want)
@@ -449,16 +428,12 @@ func TestInstallHerdrClaudeIntegrationReleaseFailure(t *testing.T) {
 func TestInstallHerdrReloadRule(t *testing.T) {
 	const remote = "id = \"claude\"\n\n[[rules]]\nid = \"a\"\nstate = \"idle\"\nregex = ['x']\n"
 	built, err := herdr.BuildReloadOverride([]byte(remote))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	const foreign = "[[rules]]\nid = \"mine\"\n"
 	stale, err := herdr.BuildReloadOverride(
 		[]byte("id = \"old\"\n\n[[rules]]\nid = \"b\"\nstate = \"idle\"\nregex = ['y']\n"),
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, tc := range []struct {
 		name         string
 		mode         Mode
@@ -520,20 +495,12 @@ func TestInstallHerdrReloadRule(t *testing.T) {
 			override := filepath.Join(home, "config", "herdr", "agent-detection", "claude.toml")
 			if tc.remote != "" {
 				path := filepath.Join(home, "state", "herdr", "agent-detection", "remote", "claude.toml")
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(tc.remote), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				must(t, os.WriteFile(path, []byte(tc.remote), 0o644))
 			}
 			if tc.override != "" {
-				if err := os.MkdirAll(filepath.Dir(override), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(override, []byte(tc.override), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Dir(override), 0o755))
+				must(t, os.WriteFile(override, []byte(tc.override), 0o644))
 			}
 			runner := &deps.FakeRunner{}
 			if !tc.absent {
@@ -547,10 +514,7 @@ func TestInstallHerdrReloadRule(t *testing.T) {
 				}},
 			}}
 			installer.wireHerdrReloadRule(context.Background())
-			if got, want := strings.TrimRight(
-				output.String(),
-				"\n",
-			), strings.ReplaceAll(
+			if got, want := strings.TrimRight(output.String(), "\n"), strings.ReplaceAll(
 				tc.wantRow,
 				"{override}",
 				override,
@@ -569,9 +533,7 @@ func TestInstallHerdrReloadRule(t *testing.T) {
 func TestInstallHerdrReloadRuleRefusedReloadWarns(t *testing.T) {
 	const remote = "id = \"claude\"\n\n[[rules]]\nid = \"a\"\nstate = \"idle\"\nregex = ['x']\n"
 	built, err := herdr.BuildReloadOverride([]byte(remote))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, tc := range []struct {
 		name         string
 		mode         Mode
@@ -592,18 +554,12 @@ func TestInstallHerdrReloadRuleRefusedReloadWarns(t *testing.T) {
 				if content == "" {
 					continue
 				}
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				must(t, os.WriteFile(path, []byte(content), 0o644))
 			}
 			// A short directory keeps the socket path inside macOS's 104 bytes.
 			dir, err := os.MkdirTemp(paths.TempRoot(), "h")
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			t.Cleanup(func() {
 				if err := os.RemoveAll(dir); err != nil {
 					t.Errorf("remove %s: %v", dir, err)
@@ -611,9 +567,7 @@ func TestInstallHerdrReloadRuleRefusedReloadWarns(t *testing.T) {
 			})
 			socket := filepath.Join(dir, "h.sock")
 			listener, err := net.Listen("unix", socket)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			t.Cleanup(func() { _ = listener.Close() })
 			go func() {
 				for {
@@ -664,15 +618,9 @@ func TestInstallHerdrReloadRuleUnreadableOverrideWarns(t *testing.T) {
 			home := t.TempDir()
 			override := filepath.Join(home, "config", "herdr", "agent-detection", "claude.toml")
 			remote := filepath.Join(home, "state", "herdr", "agent-detection", "remote", "claude.toml")
-			if err := os.MkdirAll(override, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.MkdirAll(filepath.Dir(remote), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(remote, []byte("[[rules]]\nid = \"a\"\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(override, 0o755))
+			must(t, os.MkdirAll(filepath.Dir(remote), 0o755))
+			must(t, os.WriteFile(remote, []byte("[[rules]]\nid = \"a\"\n"), 0o644))
 			runner := &deps.FakeRunner{}
 			runner.ScriptLookPath("herdr", fakeHerdrBinary, nil)
 			var output bytes.Buffer

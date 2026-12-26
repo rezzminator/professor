@@ -26,9 +26,7 @@ func TestCodexStateFilesOrderNewestGenerationFirst(t *testing.T) {
 		"state_9.sqlite-wal",
 		"state_x.sqlite",
 	} {
-		if err := os.WriteFile(filepath.Join(root, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(root, name), nil, 0o600))
 	}
 	files, err := CodexStateFiles(root)
 	if err != nil {
@@ -71,9 +69,7 @@ func TestCodexThreadResolverNamesUnreadableThreads(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			home := t.TempDir()
-			if err := os.WriteFile(filepath.Join(home, "state_5.sqlite"), []byte("not a database"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(home, "state_5.sqlite"), []byte("not a database"), 0o600))
 			ctx, recorder := obs.Test(t)
 			if test.cancelled {
 				ctx = &cancelledAfterFirstCheck{Context: ctx}
@@ -224,9 +220,7 @@ func TestReadCodexThreadIdentity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "state_5.sqlite")
 			db, err := sqlitedb.OpenReadWrite(file, time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			_, err = db.Exec("CREATE TABLE threads (" + tc.schema + "); INSERT INTO threads VALUES (" + tc.values + ")")
 			if err = errors.Join(err, db.Close()); err != nil {
 				t.Fatal(err)
@@ -244,9 +238,7 @@ func TestReadCodexThreadIdentityReadFailureIsNotAbsence(t *testing.T) {
 	for raw, want := range map[string]string{"not sqlite": "open Codex thread identity root in {dir}/state_5.sqlite: sqlite database {dir}/state_5.sqlite is a file this test process did not write; a test that needs SQLite's own file calls testjail.DatabaseFiles", "": "read Codex thread identity schema {dir}/state_5.sqlite: unable to open database file (14)"} {
 		file := filepath.Join(t.TempDir(), "state_5.sqlite")
 		if raw != "" {
-			if err := os.WriteFile(file, []byte(raw), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(file, []byte(raw), 0o600))
 		}
 		_, found, err := ReadCodexThreadIdentity(context.Background(), file, "root")
 		if got := strings.ReplaceAll(fmt.Sprint(err), filepath.Dir(file), "{dir}"); found || got != want {

@@ -12,113 +12,81 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// TestAmbientClaudeConfigDirCleansOrReportsUnset pins the one rule the
-// launcher shim and the Claude registry resolver both read through: unset or
-// blank is "", and a set value comes back Cleaned so a trailing slash or a
-// "./" segment never makes an otherwise-identical directory compare unequal
-// to the physical path a registry write resolves.
+// Unset or blank is "", and a set value comes back Cleaned so a trailing slash never
+// makes an otherwise-identical directory compare unequal.
 func TestAmbientClaudeConfigDirCleansOrReportsUnset(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	if got := AmbientClaudeConfigDir(); got != "" {
-		t.Fatalf("AmbientClaudeConfigDir()=%q, want empty when unset", got)
-	}
-
-	t.Setenv("CLAUDE_CONFIG_DIR", "  ")
-	if got := AmbientClaudeConfigDir(); got != "" {
-		t.Fatalf("AmbientClaudeConfigDir()=%q, want empty when blank", got)
-	}
-
 	want := filepath.Join(t.TempDir(), ".cc", "2")
-	t.Setenv("CLAUDE_CONFIG_DIR", want+string(filepath.Separator))
-	if got := AmbientClaudeConfigDir(); got != want {
-		t.Fatalf("AmbientClaudeConfigDir()=%q, want cleaned %q", got, want)
+	for _, row := range [][2]string{{"", ""}, {"  ", ""}, {want + string(filepath.Separator), want}} {
+		t.Setenv("CLAUDE_CONFIG_DIR", row[0])
+		wantEqual(t, fmt.Sprintf("AmbientClaudeConfigDir() of %q", row[0]), AmbientClaudeConfigDir(), row[1])
 	}
+}
+
+// markedHome records repo as the source repository of a new home.
+func markedHome(t *testing.T, repo string) string {
+	t.Helper()
+	home := t.TempDir()
+	must(t, paths.WriteSourceRepoMarker(home, repo))
+	return home
+}
+
+// physicalCwd is the current checkout, as the two spellings the guard must see through.
+func physicalCwd(t *testing.T) (string, string) {
+	t.Helper()
+	cwd, err := os.Getwd()
+	must(t, err)
+	physical, err := filepath.EvalSymlinks(cwd)
+	must(t, err)
+	return cwd, physical
 }
 
 // A test must refuse the current checkout if a marker would point there.
 func TestRefuseAmbientConfigHomeFromRefusesCurrentClone(t *testing.T) {
-	home := t.TempDir()
-	repo, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(home, repo); err != nil {
-		t.Fatal(err)
-	}
+	repo, _ := physicalCwd(t)
+	home := markedHome(t, repo)
 	env := &paths.MapEnv{Values: map[string]string{}}
 	clean := strings.NewReplacer(home, "{home}", repo, "{repo}")
-	if got, want := clean.Replace(
-		fmt.Sprint(RefuseAmbientConfigHomeFrom(env, home)),
-	), "refusing ambient config in real clone {repo} inside a test: set PFM_CONFIG to a jailed file"; got != want {
-		t.Fatalf("current-clone marker error = %q, want %q", got, want)
-	}
-	env.Values[paths.EnvConfig] = "  "
-	if got, want := clean.Replace(
-		fmt.Sprint(RefuseAmbientConfigHomeFrom(env, home)),
-	), "refusing ambient config in real clone {repo} inside a test: set PFM_CONFIG to a jailed file"; got != want {
-		t.Fatalf("blank override guard = %q, want %q", got, want)
+	for _, override := range []string{"", "  "} {
+		if override != "" {
+			env.Values[paths.EnvConfig] = override
+		}
+		wantEqual(t, fmt.Sprintf("guard error under override %q", override),
+			clean.Replace(fmt.Sprint(RefuseAmbientConfigHomeFrom(env, home))),
+			"refusing ambient config in real clone {repo} inside a test: set PFM_CONFIG to a jailed file")
 	}
 	env.Values[paths.EnvConfig] = filepath.Join(home, "pfm.config.json")
-	if err := RefuseAmbientConfigHomeFrom(env, home); err != nil {
-		t.Fatalf("jailed override refused: %v", err)
-	}
+	must(t, RefuseAmbientConfigHomeFrom(env, home))
 }
 
 func TestConfigMarkerErrorUnreadable(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv(paths.EnvConfig, "")
-	marker := paths.SourceRepoPath(home)
-	if err := os.MkdirAll(marker, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, paths.SourceRepoPath(home))
 	_, err := Load("", home, nil)
-	if got, want := strings.ReplaceAll(
-		fmt.Sprint(err),
-		home,
-		"{home}",
-	), "no config path: read source repository marker {home}/.local/share/pfm/install/source-repo: read {home}/.local/share/pfm/install/source-repo: is a directory — run pfm install from the clone, or set PFM_CONFIG"; !errors.Is(err, syscall.EISDIR) ||
-		got != want {
-		t.Fatalf("unreadable marker load = %q, want %q", got, want)
+	const marker = "{home}/.local/share/pfm/install/source-repo"
+	wantEqual(t, "unreadable marker load", strings.ReplaceAll(fmt.Sprint(err), home, "{home}"),
+		"no config path: read source repository marker "+marker+": read "+marker+
+			": is a directory — run pfm install from the clone, or set PFM_CONFIG")
+	if !errors.Is(err, syscall.EISDIR) {
+		t.Fatalf("error %v does not wrap EISDIR", err)
 	}
 }
 
 func TestRefuseAmbientConfigHomeFromAllowsNoMarkerAndRealHomeOptOut(t *testing.T) {
 	home := t.TempDir()
 	env := &paths.MapEnv{Values: map[string]string{}}
-	if err := RefuseAmbientConfigHomeFrom(env, home); err != nil {
-		t.Fatal(err)
-	}
-	repo, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(home, repo); err != nil {
-		t.Fatal(err)
-	}
+	must(t, RefuseAmbientConfigHomeFrom(env, home))
+	repo, _ := physicalCwd(t)
+	must(t, paths.WriteSourceRepoMarker(home, repo))
 	env.Values[paths.EnvRealHome] = "1"
-	if err := RefuseAmbientConfigHomeFrom(env, home); err != nil {
-		t.Fatal(err)
-	}
+	must(t, RefuseAmbientConfigHomeFrom(env, home))
 }
 
 func TestRefuseAmbientConfigHomeFromAlias(t *testing.T) {
-	home := t.TempDir()
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	physical, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parent := filepath.Dir(physical)
+	_, physical := physicalCwd(t)
 	alias := filepath.Join(t.TempDir(), "alias")
-	if err := os.Symlink(parent, alias); err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(home, filepath.Join(alias, filepath.Base(physical))); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(filepath.Dir(physical), alias))
+	home := markedHome(t, filepath.Join(alias, filepath.Base(physical)))
 	if err := RefuseAmbientConfigHomeFrom(&paths.MapEnv{Values: map[string]string{}}, home); err == nil {
 		t.Fatal("alias marker allowed ambient config")
 	}

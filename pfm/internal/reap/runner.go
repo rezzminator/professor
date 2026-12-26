@@ -158,9 +158,8 @@ func New(dependencies Dependencies) (*Runner, error) {
 	if proc == nil {
 		proc = gather.NewProcFS(resolved.ProcRoot)
 	}
-	busy := dependencies.Busy
-	if busy == nil {
-		busy = NewClaudeAgents(resolved, dependencies.Config)
+	if dependencies.Busy == nil {
+		return nil, errors.New("reap needs a busy probe")
 	}
 	if dependencies.KillServer == nil {
 		return nil, errors.New("reap needs a kill-server implementation")
@@ -169,7 +168,7 @@ func New(dependencies Dependencies) (*Runner, error) {
 		paths:          resolved,
 		tmux:           tmux,
 		proc:           proc,
-		busy:           busy,
+		busy:           dependencies.Busy,
 		claudeBinary:   dependencies.ClaudeBinary,
 		codexBinary:    dependencies.CodexBinary,
 		openCodeBinary: dependencies.OpenCodeBinary,

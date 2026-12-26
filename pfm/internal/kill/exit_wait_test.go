@@ -65,8 +65,7 @@ func (tmux *endingTmux) KillPane(ctx context.Context, socket, pane string) error
 	return tmux.fakeTmux.KillPane(ctx, socket, pane)
 }
 
-// TestTheExitWaitEndsWithTheChatsProcess: both exit waits, the detached
-// finisher's and ConfirmExit's, return as the chat's process ends, wait a slow
+// TestTheExitWaitEndsWithTheChatsProcess: the detached finisher's exit wait returns as the chat's process ends, wait a slow
 // one out, and give a pane that never closes no less than its whole poll budget
 // before they kill it. The finisher probes the pane no more often than a flat poll
 // did, and reads no dialog once the process ended.
@@ -96,7 +95,6 @@ func TestTheExitWaitEndsWithTheChatsProcess(t *testing.T) {
 				Clock: step, Paths: jail.resolved(), ProcFS: tmux, Tmux: tmux, Screen: tmux,
 				Spawner: &captureSpawner{}, Refresher: refreshFunc(func(context.Context) error { return nil }),
 				Delay: 1500 * time.Millisecond, PollEvery: time.Second, PollAttempts: attempts,
-				ConfirmEvery: time.Second,
 			}
 		}
 		t.Run("finisher/"+row.name, func(t *testing.T) {
@@ -131,32 +129,6 @@ func TestTheExitWaitEndsWithTheChatsProcess(t *testing.T) {
 					tmux.looks,
 					row.asks,
 					row.looks,
-				)
-			}
-		})
-		t.Run("confirm/"+row.name, func(t *testing.T) {
-			jail := newKillJail(t)
-			tmux, dependencies := newTmux(jail)
-			manager, err := New(jail.open(t), dependencies)
-			if err != nil {
-				t.Fatal(err)
-			}
-			manager.confirmAttempts = attempts
-			tmux.exited = tmux.start
-			err = manager.ConfirmExit(context.Background(), Target{
-				Engine: pfmengine.Claude, ID: "77777777-7777-4777-8777-777777777777",
-				SocketPath: filepath.Join(jail.tmuxDir, "cc-ends"), PaneID: "%4",
-			})
-			end := tmux.step.Now()
-			if row.closes == 0 {
-				end = tmux.killed
-			}
-			if got := end.Sub(tmux.start); got != row.want || (err == nil) != (row.closes > 0) {
-				t.Fatalf(
-					"ConfirmExit = %v after %v, want an error only for a pane that stays, after %v",
-					err,
-					got,
-					row.want,
 				)
 			}
 		})

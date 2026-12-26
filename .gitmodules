@@ -53,3 +53,13 @@
 	url = https://github.com/rezzminator/fix-your-prompt-files.git
 	branch = develop
 	ignore = dirty
+[submodule "crosschat"]
+	path = plugins/crosschat
+	url = https://github.com/rezzminator/crosschat.git
+	branch = develop
+	ignore = dirty
+[submodule "citadel"]
+	path = plugins/citadel
+	url = https://github.com/rezzminator/citadel.git
+	branch = develop
+	ignore = dirty

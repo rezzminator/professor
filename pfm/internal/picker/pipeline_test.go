@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -890,5 +891,50 @@ func TestIsDirectorySeparatesNoPlaceFromAFailedLook(t *testing.T) {
 		if got != test.want || (err != nil) != test.wantErr {
 			t.Errorf("%s: isDirectory = %t, %v; want %t, error %t", test.name, got, err, test.want, test.wantErr)
 		}
+	}
+}
+
+// The first refresh pass composes from the load the first frame handed it: the
+// handed chat is in the opening snapshot though the index never held it.
+func TestPickerFirstPassComposesFromTheHandedLoad(t *testing.T) {
+	root := jailTest(t)
+	database, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	}()
+	ctx, cancel := context.WithCancel(testwait.Context(t))
+	defer cancel()
+	updates := make(chan ui.Snapshot, 1)
+	var stderr bytes.Buffer
+	go streamFleetRefreshesWith(ctx, database, scanRequest{
+		View: compose.AllView,
+		indexed: &fleet.Data{Transcripts: []store.Transcript{{
+			UUID: "handed", Path: filepath.Join(root, "handed.jsonl"), Size: 1, PromptCount: 1, CustomTitle: "HANDED",
+		}}},
+	}, fleet.PrintWarn(&stderr), &stderr, updates, refreshDependencies{
+		newIndexer: func(*store.Store) (indexRunner, error) { return &immediateIndexRunner{}, nil },
+		clock:      clock.NewFake(time.Unix(1_800_000_000, 0)),
+	})
+	var names []string
+	select {
+	case snapshot := <-updates:
+		for _, row := range snapshot.Rows {
+			if row.ID == "handed" {
+				names = append(names, row.Name)
+			}
+		}
+	case <-ctx.Done():
+		t.Fatalf("no opening snapshot: %s", stderr.String())
+	}
+	cancel()
+	for range updates {
+	}
+	if want := []string{"HANDED"}; !slices.Equal(names, want) {
+		t.Fatalf("opening snapshot names %q for the handed chat, want %q (%s)", names, want, stderr.String())
 	}
 }

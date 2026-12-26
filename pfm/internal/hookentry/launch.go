@@ -5,44 +5,32 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
-
-	"github.com/charmbracelet/x/term"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/cli"
-	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/costsink"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/fleet"
-	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/launchnotice"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/store"
-	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
 // LaunchExec is the process-replacing seam used by launch and codex-launch.
 var LaunchExec = syscall.Exec
-
-const launcherWaitTimeout = 7 * 24 * time.Hour
 
 // claudeLaunchPIDEnv carries the pid of the launcher that exec'd the real
 // Claude path. exec keeps the pid, so a launcher -> shim -> launcher exec chain
@@ -88,6 +76,13 @@ func launchRunsNonInteractive(arguments []string) bool {
 		return nonInteractiveClaudeSubcommands[argument]
 	}
 	return false
+}
+
+// launchNeedsCaller reports a launch whose caller decides something. A run that makes no chat passes
+// through whoever asks, and the caller then only says whether its Herdr pane names stay: with none
+// in environ, the lookup, which can ask every tmux server on the box, is skipped.
+func launchNeedsCaller(arguments, environ []string) bool {
+	return !launchRunsNonInteractive(arguments) || len(herdr.StripPane(environ)) != len(environ)
 }
 
 func launchStartsSession(arguments []string) bool {
@@ -160,7 +155,7 @@ func LaunchWith(
 	ctx := launchContext()
 	var caller resolve.Identity
 	var callerErr error
-	if !forcedPassThrough {
+	if !forcedPassThrough && launchNeedsCaller(arguments, os.Environ()) {
 		environment := resolve.CallerEnvironmentFrom(env)
 		identifier, err := resolve.NewWhoami(
 			resolve.WhoamiDependencies{Environment: &environment, CodexSeats: chat.CodexSeats(&runtime)},
@@ -289,7 +284,6 @@ func LaunchWith(
 			fmt.Fprintf(stderr, "pfm internal launch: new session id: %v\n", idErr)
 			return 1
 		}
-		identity = freshID
 	}
 	// A forked chat keeps its parent's pfm label as Claude's --name, so Remote
 	// Control shows the name the picker shows. A fresh launch has none, and so
@@ -309,204 +303,19 @@ func LaunchWith(
 			name = label
 		}
 	}
-	if choice.Backend == spawn.BackendHerdr {
-		return launchNative(
-			choice,
-			claudelaunch.Request{
-				Purpose:    claudelaunch.PurposeLauncher,
-				Home:       runtime.Paths.Home,
-				Account:    accountID,
-				Binary:     *realBinary,
-				ConfigDir:  configDir,
-				Args:       arguments,
-				SessionID:  freshID,
-				Name:       name,
-				PromptFile: persona.Prompt,
-				Effort:     persona.Effort,
-				Model:      persona.Model,
-				Envs:       persona.Envs,
-				Settings:   persona.ClaudeSettings,
-			},
-			workingDir,
-			stdout,
-			stderr,
-			runtime,
-		)
-	}
-	realRun, promptWarning, err := action.LauncherLaunchAs(
-		persona,
-		*realBinary,
-		arguments,
-		configDir,
-		runtime.Paths.Home,
-		runtime.Config,
-		launcherPrefs(runtime.Config, accountID, configDir),
-		name,
-		freshID,
-	)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal launch: build Claude command: %v\n", err)
-		return 1
-	}
-	tmuxBinary, err := obs.Runner(runner).LookPath(pfmtmux.Binary)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal launch: find tmux: %v\n", err)
-		return 1
-	}
-	socket := spawn.FreshSocket(pfmengine.Claude)
-	session := socket
-	socketPath := filepath.Join(runtime.Paths.TmuxDir, socket)
-	startChannel := "pfm-launch-start-" + socket
-	doneChannel := "pfm-launch-done-" + socket
-	startWait := "TMUX= " + cmdparse.Quote(tmuxBinary) + " -S " + cmdparse.Quote(socketPath) +
-		" wait-for " + cmdparse.Quote(startChannel)
-	interactive := term.IsTerminal(os.Stdin.Fd())
-	gateRun := startWait + " && exec " + realRun
-	statusPath := ""
-	if !interactive {
-		if err := os.MkdirAll(runtime.Paths.SIDDir, 0o700); err != nil {
-			fmt.Fprintf(stderr, "pfm internal launch: create status directory: %v\n", err)
-			return 1
-		}
-		statusFile, err := os.CreateTemp(runtime.Paths.SIDDir, ".launch-status-")
-		if err != nil {
-			fmt.Fprintf(stderr, "pfm internal launch: create launcher status file: %v\n", err)
-			return 1
-		}
-		statusPath = statusFile.Name()
-		if err := statusFile.Close(); err != nil {
-			_ = os.Remove(statusPath)
-			fmt.Fprintf(stderr, "pfm internal launch: close launcher status file: %v\n", err)
-			return 1
-		}
-		defer func() {
-			if err := os.Remove(statusPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				fmt.Fprintf(stderr, "pfm internal launch: remove status file %s: %v\n", statusPath, err)
-			}
-		}()
-		gateRun = launcherStatusRun(startWait, realRun, tmuxBinary, socketPath, doneChannel, statusPath)
-	}
-	titles := runtime.Config.Tmux.Titles
-	client := spawn.TmuxSpawner{Binary: tmuxBinary, TmuxDir: runtime.Paths.TmuxDir, Titles: &titles}
-	if identity != "" {
-		cache := runtime.Config.EffectiveClaude(accountID).Cache1H
-		if recordErr := fleetdb.RecordLaunch(ctx, runtime.Paths, fleetdb.Launch{
-			SessionID: identity, Engine: pfmengine.Claude, Account: accountID, Cache1H: cache,
-		}, clock.Real.Now().Unix()); recordErr != nil {
-			fmt.Fprintf(stderr, "pfm: record launch %s: %v\n", identity, recordErr)
-		}
-	}
-	if err := client.NewSession(ctx, spawn.SessionSpec{
-		Socket: socket, Session: session, Window: spawn.WindowName(""), CWD: workingDir, Run: gateRun,
-		Width: action.HeadlessWidth, Height: action.HeadlessHeight,
-	}); err != nil {
-		fmt.Fprintf(stderr, "pfm internal launch: %v\n", err)
-		return 1
-	}
-	if err := recordLauncherTmuxSeat(ctx, runtime, socket, identity, name); err != nil {
-		fmt.Fprintf(stderr, "pfm internal launch: persist tmux seat: %v\n", err)
-		_ = launchTmuxCommand(ctx, tmuxBinary, socketPath, "kill-server").Run()
-		return 1
-	}
-	defer cleanupLauncherTmuxSeat(ctx, runtime, socket, stderr)
-	failed := true
-	defer func() {
-		if failed {
-			_ = launchTmuxCommand(ctx, tmuxBinary, socketPath, "kill-server").Run()
-		}
-	}()
-	if promptWarning != "" && launchnotice.HoldCancellable(stderr, "pfm internal launch", []string{promptWarning}) {
-		fmt.Fprintln(stderr, "pfm internal launch: cancelled at the warning — the chat was not started")
-		return 130
-	}
-	if interactive {
-		failed = false
-		arguments := attachArguments(socketPath, startChannel, session, resolve.CallerEnvironmentFrom(env).TMUX != "")
-		if err := LaunchExec(tmuxBinary, arguments, pfmtmux.Environment()); err != nil {
-			fmt.Fprintf(stderr, "pfm internal launch: attach tmux session: %v\n", err)
-			return 1
-		}
-		return 0
-	}
-	if _, err := fmt.Fprintf(stdout, "pfm launch: %s %s\n", socket, session); err != nil {
-		fmt.Fprintf(stderr, "pfm internal launch: print socket: %v\n", err)
-		return 1
-	}
-	waitCtx, cancelWait := context.WithTimeout(ctx, clock.Bound(launcherWaitTimeout))
-	defer cancelWait()
-	// One client releases the pane and then waits for done: tmux runs both in
-	// one pass, so the wait is registered before the pane can signal. A done
-	// signal sent before a separate waiter connected is dropped when the last
-	// pane's exit tears the server down, and that waiter then hangs for good.
-	output, waitErr := launchTmuxCommand(
-		waitCtx,
-		tmuxBinary,
-		socketPath,
-		"wait-for",
-		"-S",
-		startChannel,
-		";",
-		"wait-for",
-		doneChannel,
-	).CombinedOutput()
-	if waitCtx.Err() == context.DeadlineExceeded {
-		fmt.Fprintf(stderr, "pfm internal launch: launcher wait-for timeout after %s\n", launcherWaitTimeout)
-		return 1
-	}
-	// The durable status is authoritative once the bounded wait ended: a
-	// server that exits as the pane closes fails the wait beside a valid
-	// status, so the failure is reported only when the status cannot vouch
-	// for the run; absent or invalid status never succeeds.
-	status, err := readLaunchStatus(statusPath)
-	if err != nil {
-		if waitErr != nil {
-			fmt.Fprintf(
-				stderr,
-				"pfm internal launch: release Claude pane and wait for its status signal: %v: %s\n",
-				waitErr,
-				strings.TrimSpace(string(output)),
-			)
-		}
-		fmt.Fprintf(stderr, "pfm internal launch: %v\n", err)
-		return 1
-	}
-	failed = false
-	return status
-}
-
-func launcherStatusRun(startWait, realRun, tmuxBinary, socketPath, doneChannel, statusPath string) string {
-	signalDone := "TMUX= " + cmdparse.Quote(tmuxBinary) + " -S " + cmdparse.Quote(socketPath) +
-		" wait-for -S " + cmdparse.Quote(doneChannel)
-	return startWait + " || exit $?; " + realRun + "; rc=$?; umask 077; " +
-		"printf '%s\\n' \"$rc\" > " + cmdparse.Quote(statusPath) + "; write_rc=$?; " +
-		signalDone + "; signal_rc=$?; " +
-		"if [ \"$write_rc\" -ne 0 ]; then exit \"$write_rc\"; fi; " +
-		"if [ \"$signal_rc\" -ne 0 ]; then exit \"$signal_rc\"; fi; exit \"$rc\""
-}
-
-func readLaunchStatus(path string) (int, error) {
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return 0, fmt.Errorf("launcher status file missing: %w", err)
-	}
-	value := strings.TrimSpace(string(content))
-	status, err := strconv.Atoi(value)
-	if err != nil || status < 0 || status > 255 {
-		return 0, fmt.Errorf("launcher status file invalid: parse=%v value=%q", err, value)
-	}
-	return status, nil
-}
-
-func launchTmuxCommand(ctx context.Context, binary, socketPath string, args ...string) *pfmtmux.Cmd {
-	return pfmtmux.Exec(ctx, binary, socketPath, args...)
-}
-
-// launchPrimaryAccount is the launchers' primary-account read: an unreadable
-// store launches on the implicit account with a warning, as pfm install does.
-func launchPrimaryAccount(runtime config.Runtime, stderr io.Writer) int {
-	primary, err := fleet.PrimaryAccountOrImplicit(runtime.Paths, runtime.Config)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm: primary account unreadable (%v); launching on account %d\n", err, primary)
-	}
-	return primary
+	return launchTyped(ctx, choice, claudelaunch.Request{
+		Purpose:    claudelaunch.PurposeLauncher,
+		Home:       runtime.Paths.Home,
+		Account:    accountID,
+		Binary:     *realBinary,
+		ConfigDir:  configDir,
+		Args:       arguments,
+		SessionID:  freshID,
+		Name:       name,
+		PromptFile: persona.Prompt,
+		Effort:     persona.Effort,
+		Model:      persona.Model,
+		Envs:       persona.Envs,
+		Settings:   persona.ClaudeSettings,
+	}, workingDir, stdout, stderr, runtime, env, runner)
 }

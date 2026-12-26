@@ -22,32 +22,25 @@ import (
 // row, which is a different failure than the one under test.
 func installedCodexConfig(t *testing.T, rest string) string {
 	t.Helper()
-	prompt, err := codexprompt.FleetPrompt(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	prompt := mustValue(codexprompt.FleetPrompt(t.TempDir()))(t)
 	return "developer_instructions = '''\n" + prompt + "'''\n" + rest
 }
 
 func writeDoctorCodexAuth(t *testing.T, home string) {
 	t.Helper()
 	path := filepath.Join(home, ".codex", "auth.json")
-	if err := os.WriteFile(
+	must(t, os.WriteFile(
 		path,
 		[]byte(`{"tokens":{"access_token":"fixture-access-token","account_id":"fixture-account-id"}}`),
 		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 }
 
 // stageExternalDoctorAccount keeps fleet scratch files outside the account scanned by host checks.
 func stageExternalDoctorAccount(t *testing.T, home string) string {
 	t.Helper()
 	account := pfmconfig.DefaultAccountDir(home, 42)
-	if err := os.MkdirAll(account, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, account)
 	testjail.StageGlobalAgents(t, home)
 	dirs, files := storeLayout()
 	testjail.StageAccountLinks(t, home, account, dirs, files)
@@ -57,10 +50,7 @@ func stageExternalDoctorAccount(t *testing.T, home string) string {
 
 func TestDoctorEnumeratesExternalDependencies(t *testing.T) {
 	jailTest(t)
-	runtime, err := pfmconfig.LoadRuntime("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	runtime := mustValue(pfmconfig.LoadRuntime(""))(t)
 	account := stageExternalDoctorAccount(t, runtime.Paths.Home)
 	runtime.Config.Accounts = []pfmconfig.Account{{ID: 1, ConfigDir: account}}
 	var stdout, stderr bytes.Buffer

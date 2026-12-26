@@ -103,9 +103,7 @@ func TestDefaultCandidatesListEveryEligibleChatAndCountsStayHonest(t *testing.T)
 	// more than any old cap held; cc-killed and cx-killed stay out, bg-* and
 	// empty-* are suppressed.
 	view, err := database.DefaultCandidates(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	counts := view.Hidden.Counts(LiveClaims{})
 	gotTranscripts := make([]string, 0, len(view.Transcripts))
 	for _, transcript := range view.Transcripts {
@@ -197,14 +195,10 @@ func TestDefaultRolloutsKilledOnAnyLineageMember(t *testing.T) {
 	ctx := context.Background()
 
 	for _, rollout := range lineageFixtureRollouts() {
-		if err := database.UpsertRollout(ctx, rollout); err != nil {
-			t.Fatal(err)
-		}
+		must(t, database.UpsertRollout(ctx, rollout))
 	}
 	view, err := database.DefaultCandidates(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	counts := view.Hidden.Counts(LiveClaims{})
 	if len(view.Rollouts) != 1 || view.Rollouts[0].LineageRoot != "root" {
 		t.Fatalf("unkilled lineage = %#v, want exactly the root-lineage row", view.Rollouts)
@@ -213,13 +207,9 @@ func TestDefaultRolloutsKilledOnAnyLineageMember(t *testing.T) {
 		t.Fatalf("counts before kill = %+v, want zero killed", counts)
 	}
 
-	if err := database.Kill(ctx, Killed{ID: "child-old", Engine: "cx"}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Kill(ctx, Killed{ID: "child-old", Engine: "cx"}))
 	view, err = database.DefaultCandidates(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	counts = view.Hidden.Counts(LiveClaims{})
 	if len(view.Rollouts) != 0 {
 		t.Fatalf(
@@ -235,9 +225,7 @@ func TestDefaultRolloutsKilledOnAnyLineageMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	view, err = database.DefaultCandidates(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(view.Rollouts) != 1 || view.Rollouts[0].LineageRoot != "root" {
 		t.Fatalf("unkill did not bring the lineage back: %#v", view.Rollouts)
 	}

@@ -5,5 +5,7 @@
   "--only",
   "prompt,final"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

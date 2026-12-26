@@ -15,33 +15,25 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/gitroot"
-	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
-type callService interface {
-	Resolve(context.Context, string) (chat.CallTarget, int, string, error)
-	ResolveEngine(context.Context, string, string) (chat.CallTarget, int, string, error)
-	Capture(context.Context, string, int) (chat.CallTarget, string, int, string, error)
-	Call(context.Context, chat.CallRequest) (chat.CallResult, error)
-}
-
 type backend struct {
 	clock                clock.Clock
 	database             *store.Store
 	sharedState          *fleetdb.Store
-	callEngine           callService
+	accounts             []pfmconfig.Account
+	codexAccounts        []pfmconfig.CodexAccount
 	resolver             resolve.Resolver
 	chat                 ChatVerbs
 	dispatch             Dispatch
-	callRoute            CallRoute
 	links                pfmconfig.LinkConfig
 	selfName             string
 	remoteChats          RemoteChats
@@ -103,30 +95,15 @@ func newBackendConfigured(warnings io.Writer, runtime Runtime) (*backend, error)
 		closeOwned()
 		return nil, err
 	}
-	caller, err := chat.NewCallEngineWith(chat.CallDependencies{
-		Resolver:       resolver,
-		Names:          runtime.Names,
-		Spawner:        chat.CommandThenSpawner{ConfigPath: runtime.ConfigPath},
-		ClaudeBinary:   runtime.ClaudeBinary,
-		CodexBinary:    runtime.CodexBinary,
-		OpenCodeBinary: runtime.OpenCodeBinary,
-		AccountEmojis:  accountEmojis(runtime.Accounts),
-		Recorder:       sharedState.RecordComms,
-		WarningWriter:  warnings,
-	})
-	if err != nil {
-		closeOwned()
-		return nil, err
-	}
 	return &backend{
 		clock:                runtime.Clock,
 		database:             database,
 		sharedState:          sharedState,
-		callEngine:           caller,
+		accounts:             runtime.Accounts,
+		codexAccounts:        runtime.CodexAccounts,
 		resolver:             *resolver,
 		chat:                 runtime.Chat,
 		dispatch:             runtime.Dispatch,
-		callRoute:            runtime.CallRoute,
 		links:                runtime.Links,
 		selfName:             runtime.SelfName,
 		remoteChats:          runtime.RemoteChats,
@@ -177,12 +154,6 @@ const (
 	maxChatLSLimit     = 1000
 )
 
-// list is ls: chat.List under the tool's payload contract, projected
-// onto the wire row.
-func (current *backend) list(ctx context.Context, input LSInput) (LSOutput, error) {
-	return current.listProjected(ctx, input, true, "", false)
-}
-
 // lsScope is public ls's repository scope: the repository of the caller
 // _meta resolves, else none — and the scope line says which, and why.
 func (current *backend) lsScope(
@@ -191,7 +162,7 @@ func (current *backend) lsScope(
 	input LSInput,
 ) (repo, scope string, err error) {
 	if input.All {
-		return "", "all repos", nil
+		return "", allRepos, nil
 	}
 	caller, err := current.callerForRequest(ctx, meta)
 	if err != nil {
@@ -212,7 +183,7 @@ func (current *backend) lsScope(
 // ls keeps its payload cap; resolving a caller must not turn a row beyond
 // that presentation boundary into an absence.
 func (current *backend) listUnbounded(ctx context.Context, input LSInput) (LSOutput, error) {
-	return current.listProjected(ctx, input, false, "", false)
+	return current.listProjected(ctx, input, false, "")
 }
 
 func (current *backend) listProjected(
@@ -220,7 +191,6 @@ func (current *backend) listProjected(
 	input LSInput,
 	defaultLimit bool,
 	repo string,
-	inspect bool,
 ) (LSOutput, error) {
 	if current.chat == nil {
 		return LSOutput{}, fmt.Errorf("ls verb is not configured")
@@ -268,10 +238,10 @@ func (current *backend) listProjected(
 			Session:        session,
 			ID:             row.ID,
 			Engine:         compose.EngineForKind(row.Kind),
-			State:          projectedState(ctx, current.chat, *row, inspect),
+			State:          chat.RowState(*row),
 			Dir:            row.CWD,
 			Project:        row.Project,
-			Name:           projectedName(row, inspect),
+			Name:           row.Name,
 			Account:        account,
 			Kind:           row.Kind.String(),
 			Killed:         row.Killed,
@@ -281,7 +251,7 @@ func (current *backend) listProjected(
 			transcriptPath: row.Path,
 		})
 	}
-	scope := "all repos"
+	scope := allRepos
 	if repo != "" {
 		scope = repo
 	}
@@ -291,15 +261,6 @@ func (current *backend) listProjected(
 		Truncated: listed.Truncated, KilledCount: listed.KilledCount,
 		Filter: input.Project, Scope: scope, Elsewhere: listed.Elsewhere,
 	}, nil
-}
-
-// projectedState is a projected row's state: with inspect, what the chat listing shows its reader at both ls doors
-// (chat.ListedState); without, the row's liveness word alone (chat.RowState), what caller matching reads.
-func projectedState(ctx context.Context, verbs ChatVerbs, row compose.Row, inspect bool) string {
-	if !inspect {
-		return chat.RowState(row)
-	}
-	return chat.ListedState(row, func() (headless.Status, error) { return verbs.Inspect(ctx, row) })
 }
 
 type callerIdentity struct {
@@ -571,13 +532,13 @@ func (current *backend) callerForRequest(
 					proxy.Pane,
 				)), nil
 			}
-			boundID, _, bindErr := reload.SessionFromPaneCrumb(
+			boundID, _, bindErr := gather.SessionFromPaneCrumb(
 				current.paths.SIDDir,
 				caller.row.Socket,
 				proxy.Pane,
 			)
 			if bindErr != nil {
-				if errors.Is(bindErr, reload.ErrInvalidPaneCrumb) {
+				if errors.Is(bindErr, gather.ErrInvalidPaneCrumb) {
 					caller.row = ChatRow{}
 					caller.detail = fmt.Sprintf(
 						"MCP _meta.pfmProxy split pane %q has an invalid exact breadcrumb binding",
@@ -725,14 +686,6 @@ func (current *backend) identityFromRow(row ChatRow) (resolve.Identity, error) {
 		Engine:         string(row.Engine),
 		ID:             row.ID,
 	}, nil
-}
-
-func (current *backend) codexSeats(ctx context.Context) ([]resolve.CodexSeat, error) {
-	listed, err := current.listUnbounded(ctx, LSInput{All: true})
-	if err != nil {
-		return nil, fmt.Errorf("list live Codex seats: %w", err)
-	}
-	return current.codexSeatsFromRows(listed.Rows), nil
 }
 
 func (current *backend) codexSeatsFromRows(rows []ChatRow) []resolve.CodexSeat {

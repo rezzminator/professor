@@ -242,9 +242,7 @@ func TestReadOpenCodeSessionsCompactsNativeModelID(t *testing.T) {
 	seedOpenCodeStore(t, root)
 
 	db, err := sqlitedb.OpenReadWrite(filepath.Join(root, "opencode.db"), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := db.Exec(`
 UPDATE message
    SET data = json_object(
@@ -257,9 +255,7 @@ UPDATE message
 		}
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.Close())
 
 	sessions, err := ReadOpenCodeSessions(context.Background(), root)
 	if err != nil {
@@ -293,18 +289,14 @@ func TestReadOpenCodeSessionsMissingStoreIsQuietlyEmpty(t *testing.T) {
 func mutateOpenCodeStore(t *testing.T, root, statement string) {
 	t.Helper()
 	db, err := sqlitedb.OpenReadWrite(filepath.Join(root, "opencode.db"), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := db.Exec(statement); err != nil {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Fatalf("mutate fixture: %v; close database: %v", err, closeErr)
 		}
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.Close())
 }
 
 // TestReadOpenCodeSessionsKeepsSessionsPastMalformedRows: a malformed message
@@ -395,18 +387,14 @@ func TestReadOpenCodeSessionsAcceptsACompletelyEmptyNativeStore(t *testing.T) {
 	root := t.TempDir()
 	seedOpenCodeStore(t, root)
 	db, err := sqlitedb.OpenReadWrite(filepath.Join(root, "opencode.db"), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := db.Exec(`DELETE FROM part; DELETE FROM message; DELETE FROM session;`); err != nil {
 		if closeErr := db.Close(); closeErr != nil {
 			t.Fatalf("empty fixture: %v; close database: %v", err, closeErr)
 		}
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.Close())
 
 	sessions, err := ReadOpenCodeSessions(context.Background(), root)
 	if err != nil {

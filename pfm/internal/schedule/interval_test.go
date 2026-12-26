@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 )
 
 func TestParseInterval(t *testing.T) {
@@ -53,33 +51,6 @@ func TestParseInterval(t *testing.T) {
 	}
 }
 
-func TestFormatInterval(t *testing.T) {
-	t.Parallel()
-	cases := map[time.Duration]string{
-		7 * 24 * time.Hour:  "7d",
-		15 * 24 * time.Hour: "15d",
-		24 * time.Hour:      "1d",
-		90 * time.Minute:    "1h30m0s",
-		time.Minute:         "1m0s",
-		36 * time.Hour:      "36h0m0s",
-	}
-	for duration, want := range cases {
-		if got := FormatInterval(duration); got != want {
-			t.Errorf("FormatInterval(%v) = %q, want %q", duration, got, want)
-		}
-	}
-}
-
-func TestMessageNamesIdIntervalAndPrompt(t *testing.T) {
-	t.Parallel()
-	got := Message(fleetdb.Schedule{ID: 12, Interval: 15 * 24 * time.Hour, Prompt: "check the nightly build"})
-	const want = "⏰ pfm schedule 12 (every 15d): check the nightly build\n\n" +
-		"[pfm-schedule id=12 fire=0001-01-01T00:00:00Z]"
-	if got != want {
-		t.Fatalf("Message = %q, want %q", got, want)
-	}
-}
-
 func TestParseAt(t *testing.T) {
 	t.Parallel()
 	zone := time.FixedZone("test", 2*3600)
@@ -118,24 +89,24 @@ func TestScheduleWhenNamesExactlyOneTiming(t *testing.T) {
 	now := time.Date(2026, 10, 11, 14, 30, 0, 0, time.UTC)
 	for _, test := range []struct {
 		name     string
-		when     scheduleWhen
+		when     When
 		once     bool
 		interval time.Duration
 		next     time.Time
 		err      string
 	}{
-		{name: "every", when: scheduleWhen{every: "2h"}, interval: 2 * time.Hour},
-		{name: "in", when: scheduleWhen{in: "90m"}, once: true, interval: 90 * time.Minute},
+		{name: "every", when: When{Every: "2h"}, interval: 2 * time.Hour},
+		{name: "in", when: When{In: "90m"}, once: true, interval: 90 * time.Minute},
 		{
-			name: "at", when: scheduleWhen{at: "16:00"}, once: true, interval: 90 * time.Minute,
+			name: "at", when: When{At: "16:00"}, once: true, interval: 90 * time.Minute,
 			next: time.Date(2026, 10, 11, 16, 0, 0, 0, time.UTC),
 		},
 		{name: "none", err: "exactly one"},
-		{name: "two", when: scheduleWhen{every: "2h", in: "1h"}, err: "exactly one"},
-		{name: "in too short", when: scheduleWhen{in: "30s"}, err: "--in"},
-		{name: "at unreadable", when: scheduleWhen{at: "noon"}, err: "--at"},
+		{name: "two", when: When{Every: "2h", In: "1h"}, err: "exactly one"},
+		{name: "in too short", when: When{In: "30s"}, err: "--in"},
+		{name: "at unreadable", when: When{At: "noon"}, err: "--at"},
 	} {
-		got, err := test.when.schedule(now)
+		got, err := test.when.Schedule(now)
 		if test.err != "" {
 			if err == nil || !strings.Contains(err.Error(), test.err) {
 				t.Errorf("%s: %+v, %v; want an error naming %q", test.name, got, err, test.err)
@@ -154,13 +125,5 @@ func TestScheduleWhenNamesExactlyOneTiming(t *testing.T) {
 				test.next,
 			)
 		}
-	}
-}
-
-func TestMessageNamesAOneTimeSchedule(t *testing.T) {
-	t.Parallel()
-	got := Message(fleetdb.Schedule{ID: 4, Once: true, Interval: time.Hour, Prompt: "check it"})
-	if want := "⏰ pfm schedule 4 (once): check it\n\n[pfm-schedule id=4 fire=0001-01-01T00:00:00Z]"; got != want {
-		t.Fatalf("Message = %q, want %q", got, want)
 	}
 }

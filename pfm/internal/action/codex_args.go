@@ -14,11 +14,8 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// The two thread verbs a Codex launch can carry after the override words.
-const (
-	CodexResume = "resume"
-	CodexFork   = "fork"
-)
+// CodexResume is the thread verb a Codex launch can carry after the override words.
+const CodexResume = "resume"
 
 // CodexInstructions is the instructions argument of a door where an empty text
 // means no override: nil for "", else a pointer to text.
@@ -33,7 +30,7 @@ func CodexInstructions(text string) *string {
 // order: `--model M`, the reasoning-effort override, the developer-instructions
 // override, then `verb thread`. Each empty string adds no words; effort arrives
 // as the caller resolved it; a non-nil instructions emits the override even for
-// an empty body; a thread names CodexResume or CodexFork and carries no line
+// an empty body; a thread names CodexResume and carries no line
 // break or NUL.
 func CodexArgs(model, home, effort string, instructions *string, verb, thread string) ([]string, error) {
 	words, err := codexModelArgs(model, home)
@@ -47,8 +44,8 @@ func CodexArgs(model, home, effort string, instructions *string, verb, thread st
 		words = append(words, CodexDeveloperInstructionsArg(*instructions)...)
 	}
 	if thread != "" {
-		if verb != CodexResume && verb != CodexFork {
-			return nil, fmt.Errorf("codex thread verb %q is neither %s nor %s", verb, CodexResume, CodexFork)
+		if verb != CodexResume {
+			return nil, fmt.Errorf("codex thread verb %q is not %s", verb, CodexResume)
 		}
 		if hasUnsafeCodexID(thread) {
 			return nil, errors.New("codex " + verb + " requires one safe session id")

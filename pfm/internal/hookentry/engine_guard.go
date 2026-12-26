@@ -3,7 +3,6 @@ package hookentry
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -144,17 +143,8 @@ func EngineGuardWith(args []string, input io.Reader, stdout, stderr io.Writer, g
 		)
 		return 2
 	}
-	raw, err := io.ReadAll(input)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal engine-guard: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	if len(raw) == 0 {
-		return 0
-	}
-	var hook engineGuardHookInput
-	if err := json.Unmarshal(raw, &hook); err != nil {
-		fmt.Fprintf(stderr, "pfm internal engine-guard: decode hook payload (fail-open): %v\n", err)
+	hook, raw, ok := readHookPayload[engineGuardHookInput]("pfm internal engine-guard", input, stderr, true)
+	if !ok {
 		return 0
 	}
 	kind := engineGuardTools[id][hook.ToolName]
@@ -198,11 +188,7 @@ func EngineGuardWith(args []string, input io.Reader, stdout, stderr io.Writer, g
 	if reason == "" {
 		return 0
 	}
-	if err := json.NewEncoder(stdout).Encode(preToolUseDenyResponse(reason)); err != nil {
-		fmt.Fprintf(stderr, "pfm internal engine-guard: write deny: %v\n", err)
-		return 1
-	}
-	return 0
+	return writeDeny("pfm internal engine-guard", stdout, stderr, reason)
 }
 
 // engineGuardEngine reads `--engine codex|opencode`, the only engines the

@@ -115,21 +115,15 @@ func TestLedgerViewIsKeptOnlyWhileTheLedgerStandsUnchanged(t *testing.T) {
 	root := t.TempDir()
 	dir, scans := filepath.Join(root, "ledger"), filepath.Join(root, "scans")
 	for _, made := range []string{dir, scans} {
-		if err := os.MkdirAll(made, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(made, 0o700))
 	}
 	path, err := costledger.Path(dir, session)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	line := func(id, agent string, cost int64) string {
 		row := ledgerRow(id, agent, "", cost)
 		row.SessionID, row.Model = session, "gpt-5.5"
 		encoded, err := json.Marshal(row)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		return string(encoded) + "\n"
 	}
 	var warned strings.Builder
@@ -161,9 +155,7 @@ func TestLedgerViewIsKeptOnlyWhileTheLedgerStandsUnchanged(t *testing.T) {
 	}
 	write := func(name, body string) {
 		t.Helper()
-		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, name, body)
 	}
 	if got := micros(); got != -1 {
 		t.Fatalf("no ledger: $%d, want none", got)
@@ -173,9 +165,7 @@ func TestLedgerViewIsKeptOnlyWhileTheLedgerStandsUnchanged(t *testing.T) {
 		t.Fatalf("first read: %d micros, want 11", got)
 	}
 	kept, err := os.ReadFile(keptFile())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	// A view of the same ledger that says otherwise proves the kept one answers.
 	write(keptFile(), strings.Replace(string(kept), `"Micros":11`, `"Micros":12`, 1))
 	if view := loadLedgerView(runtime, session); view.ByAgent["a"].Total.Micros != 12 {
@@ -187,15 +177,11 @@ func TestLedgerViewIsKeptOnlyWhileTheLedgerStandsUnchanged(t *testing.T) {
 	}
 	replaced := filepath.Join(root, "replaced")
 	write(replaced, line("r1", "a", 11)+line("r2", "a", 7))
-	if err := os.Rename(replaced, path); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Rename(replaced, path))
 	if got := micros(); got != 18 {
 		t.Fatalf("the ledger replaced: %d micros, want 18", got)
 	}
-	if err := os.MkdirAll(costledger.ObservationsDir(dir), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(costledger.ObservationsDir(dir), 0o700))
 	write(filepath.Join(costledger.ObservationsDir(dir), session+".jsonl"), line("r3", "a", 2))
 	if got := micros(); got != 20 {
 		t.Fatalf("an observation added: %d micros, want 20", got)

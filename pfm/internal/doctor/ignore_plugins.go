@@ -82,3 +82,9 @@ type doctorTally struct {
 
 func (t *doctorTally) warn() { t.warnings++ }
 func (t *doctorTally) fail() { t.failures++ }
+
+// printRow prints one row and returns the 1 it adds to a tally.
+func printRow(stdout io.Writer, format string, args ...any) int {
+	fmt.Fprintf(stdout, format, args...)
+	return 1
+}

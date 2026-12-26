@@ -56,12 +56,20 @@ func TestCallOriginsNamedOriginElseFirstUnmarkedElseNone(t *testing.T) {
 		line = strings.Replace(line, `"sessionId":"s1"`, `"sessionId":"`+session+`"`, 1)
 		return strings.Replace(line, `{"type":"assistant"`, `{"type":"assistant"`+extra, 1)
 	}
-	a, _, _ := testAuditor(t)
+	owners := func(files []string) map[string]string {
+		index := callIndex{}
+		for _, file := range files {
+			if err := index.read(file); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return index.owners()
+	}
 	named := []string{
 		writeTranscript(t, filepath.Join(dir, "named", "a.jsonl"), call("sa", `,"session_id":"sb"`)),
 		writeTranscript(t, filepath.Join(dir, "named", "b.jsonl"), call("sb", "")),
 	}
-	if got := a.callOrigins(named); got["message:m1"] != named[1] {
+	if got := owners(named); got["message:m1"] != named[1] {
 		t.Errorf("named origin owner = %q, want %s: another copy names it", got["message:m1"], named[1])
 	}
 	first := []string{
@@ -69,17 +77,17 @@ func TestCallOriginsNamedOriginElseFirstUnmarkedElseNone(t *testing.T) {
 		writeTranscript(t, filepath.Join(dir, "first", "b.jsonl"), call("sb", "")),
 		writeTranscript(t, filepath.Join(dir, "first", "c.jsonl"), call("sc", "")),
 	}
-	if got := a.callOrigins(first); got["message:m1"] != first[1] {
+	if got := owners(first); got["message:m1"] != first[1] {
 		t.Errorf("unmarked owner = %q, want the first unmarked holder %s", got["message:m1"], first[1])
 	}
 	forks := []string{
 		writeTranscript(t, filepath.Join(dir, "forks", "a.jsonl"), call("sa", `,"forkedFrom":{"sessionId":"zz"}`)),
 		writeTranscript(t, filepath.Join(dir, "forks", "b.jsonl"), call("sb", `,"forkedFrom":{"sessionId":"zz"}`)),
 	}
-	if got, found := a.callOrigins(forks)["message:m1"]; !found || got != "" {
+	if got, found := owners(forks)["message:m1"]; !found || got != "" {
 		t.Errorf("all-fork owner = %q (found %v), want \"\": the origin lies outside the scan", got, found)
 	}
-	if got := a.callOrigins(named[:1]); len(got) != 0 {
+	if got := owners(named[:1]); len(got) != 0 {
 		t.Errorf("a call one transcript holds has no owner entry: %v", got)
 	}
 }

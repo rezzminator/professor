@@ -494,14 +494,14 @@ func (model Model) renderCompactCosmos(width, innerWidth, innerHeight int) strin
 	visible := cosmosNodeMap(model.cosmosVisibleNodes())
 	lines := make([]string, 0, innerHeight)
 	dim := func(text string) string {
-		return dimStyle.Render(fillLine(ansiTruncateRunes(text, innerWidth), innerWidth))
+		return dimStyle.Render(fillLine(ellipsizeRunes(text, innerWidth), innerWidth))
 	}
 	if chip := model.cosmosModeChip(); chip != "" {
-		lines = append(lines, warnStyle.Render(fillLine(ansiTruncateRunes(chip, innerWidth), innerWidth)))
+		lines = append(lines, warnStyle.Render(fillLine(ellipsizeRunes(chip, innerWidth), innerWidth)))
 	}
 	if model.cosmos.Err != "" {
 		lines = append(lines, warnStyle.Render(fillLine(
-			ansiTruncateRunes("⚠ comms ledger unreachable: "+model.cosmos.Err, innerWidth), innerWidth,
+			ellipsizeRunes("⚠ comms ledger unreachable: "+model.cosmos.Err, innerWidth), innerWidth,
 		)))
 	} else if primary, secondary, empty := model.cosmosEmptyState(graph, len(visible)); empty {
 		lines = append(lines, dim(primary))
@@ -530,17 +530,17 @@ func (model Model) renderCompactCosmos(width, innerWidth, innerHeight int) strin
 				to.Label.String(),
 				labelWidth,
 			)
-			lines = append(lines, fillLine(ansiTruncateRunes(identity, innerWidth), innerWidth))
+			lines = append(lines, fillLine(ellipsizeRunes(identity, innerWidth), innerWidth))
 			if edge.LastMessage != "" && len(lines) < innerHeight {
 				lines = append(lines, dimStyle.Render(fillLine(
-					ansiTruncateRunes(edge.LastMessage, innerWidth), innerWidth,
+					ellipsizeRunes(edge.LastMessage, innerWidth), innerWidth,
 				)))
 			}
 		}
 	}
 	if len(graph.Warnings) > 0 && len(lines) < innerHeight {
 		lines = append(lines, dimStyle.Render(fillLine(
-			ansiTruncateRunes("⚠ "+graph.Warnings[0], innerWidth), innerWidth,
+			ellipsizeRunes("⚠ "+graph.Warnings[0], innerWidth), innerWidth,
 		)))
 	}
 	if len(lines) > innerHeight {
@@ -1493,8 +1493,6 @@ func ellipsizeRunes(value string, maximum int) string {
 	}
 	return string(runes[:maximum-1]) + "…"
 }
-
-func ansiTruncateRunes(value string, maximum int) string { return ellipsizeRunes(value, maximum) }
 
 func cosmosNodeMap(nodes []compose.CosmosNode) map[string]compose.CosmosNode {
 	result := make(map[string]compose.CosmosNode, len(nodes))

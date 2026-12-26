@@ -88,7 +88,7 @@ func TestCodexDefaultsNamesYieldedMCPTables(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	want := "  change  merge Professor defaults into " + config + "; remove pfm's MCP tables: mcp_servers.chat-professor\n"
+	want := "  change  merge Professor defaults into " + config + "; remove pfm's MCP tables: mcp_servers.chat-professor, mcp_servers.crosschat\n"
 	wantOutputLines(t, output.String(), []string{strings.TrimSuffix(want, "\n")}, "merge Professor defaults")
 }
 

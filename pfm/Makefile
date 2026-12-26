@@ -35,6 +35,7 @@ LOCAL   := $(REPO)/tmp/bin/pfm.dev
 # The plugin submodule host-install builds unstamped, installing under its
 # own reported version in {engine-sync home} (scripts/install-engine-sync.sh).
 ENGINE_SYNC_SRC := $(REPO)/plugins/engine-sync
+CROSSCHAT_SRC := $(REPO)/plugins/crosschat
 UNIT    := pfm-mcp.service
 # The macOS twin of UNIT: the launch agent pfm install wires for the daemon.
 AGENT   := com.professor.pfm.mcp
@@ -196,7 +197,7 @@ install: ## Swap in a new build, restart the daemon, sweep obsolete processes, a
 	@# successful install sweeps, so a failure never leaves the host with the
 	@# old processes gone and no working replacement.
 
-host-install: ## Build engine-sync from plugins/engine-sync unstamped, install into {engine-sync home}/versions/{reported version} and link bin/engine-sync; build + smoke-test a new pfm beside ~/.local/bin/pfm, preview its install (pfm install --check), then swap it in atomically (previous kept as pfm.prev); refuses a downgrade unless FORCE=1, and a refusing check unless SKIP_INSTALL_CHECK=1
+host-install: ## Build engine-sync from plugins/engine-sync unstamped, install into {engine-sync home}/versions/{reported version} and link bin/engine-sync; build + smoke-test a new pfm beside ~/.local/bin/pfm, preview its install (pfm install --check), build crosschat from plugins/crosschat into {crosschat home}/bin/{version} and link bin/crosschat, then swap pfm in atomically (previous kept as pfm.prev); refuses a downgrade unless FORCE=1, and a refusing check unless SKIP_INSTALL_CHECK=1
 	@bash "$(REPO)/pfm/scripts/install-downgrade-guard.sh" "$(BIN)" "$(REPO)"
 	@# A refusal above (exit 1) or an ERROR (exit 2) stops here, before the
 	@# build even starts — $(BIN) is never touched. FORCE=1 in the
@@ -231,11 +232,14 @@ host-install: ## Build engine-sync from plugins/engine-sync unstamped, install i
 	    exit 1; \
 	  fi; \
 	fi; \
+	bash "$(REPO)/pfm/scripts/install-crosschat.sh" "$(CROSSCHAT_SRC)" || { echo "host-install: the crosschat install FAILED — $(BIN) untouched" >&2; exit 1; }; \
 	kept=""; if [ -x "$(BIN)" ]; then cp -f "$(BIN)" "$(BIN).prev" && kept="; previous kept at $(BIN).prev"; fi; \
 	mv -f "$$tmp" "$(BIN)"; completed=1; \
 	echo "installed: $(BIN) ($$reported$$kept)"
 	@# The new binary answers `pfm install --check` before the swap. Any
 	@# refusal keeps $(BIN) untouched and prints the check's own answer.
+	@# crosschat goes in last before the swap: this pfm runs no chat verb without it, and
+	@# nothing after it can refuse, so no rollback ever has to put an older one back.
 	@# SKIP_INSTALL_CHECK=1 skips the check; FORCE=1 is the downgrade guard's.
 	@# Never write onto the running path directly: an executing binary gives
 	@# ETXTBSY. The build lands BESIDE the target — same directory, same

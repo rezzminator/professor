@@ -30,25 +30,11 @@ func TestHandlerRecordsMethodRouteStatusBytesAndDurationNeverTheQueryOrHeaders(t
 		t.Fatalf("the wrapper changed the response: %d %q", response.Code, response.Body.String())
 	}
 
-	record := onlyRecord(t, recorder)
-	if record.Message != "http.in.request" || record.Level != slog.LevelInfo.String() {
-		t.Fatalf("record = %s %s, want INFO http.in.request", record.Level, record.Message)
-	}
-	wantField(t, record, FieldComp, "http.in")
-	wantField(t, record, "op", "request")
-	wantField(t, record, "method", http.MethodPost)
-	wantField(t, record, "route", "chat-mcp")
-	wantField(t, record, "path", "/mcp")
-	wantField(t, record, "status", float64(http.StatusAccepted))
-	wantField(t, record, "bytes", float64(len("seven b")))
-	if _, found := record.Field(FieldDur); !found {
-		t.Fatalf("record carries no %s: %v", FieldDur, record.Fields)
-	}
-	for _, secret := range []string{"INBOUNDSECRET", "INHEADER9", "INBODY", "token="} {
-		if strings.Contains(recorder.Raw(), secret) {
-			t.Fatalf("%q reached the activity log: %s", secret, recorder.Raw())
-		}
-	}
+	wantRecord(t, onlyRecord(t, recorder), "http.in.request", slog.LevelInfo, fields{
+		FieldComp: "http.in", "op": "request", "method": http.MethodPost, "route": "chat-mcp", "path": "/mcp",
+		"status": float64(http.StatusAccepted), "bytes": float64(len("seven b")), FieldDur: logged,
+	})
+	noSecrets(t, recorder.Raw(), "INBOUNDSECRET", "INHEADER9", "INBODY", "token=")
 }
 
 func TestHandlerLevelsFollowTheStatusAndAnUnwrittenResponseIs200(t *testing.T) {
@@ -76,19 +62,14 @@ func TestHandlerLevelsFollowTheStatusAndAnUnwrittenResponseIs200(t *testing.T) {
 			response := httptest.NewRecorder()
 			request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/status", http.NoBody)
 			Handler("probe", tc.inner).ServeHTTP(response, request)
-			record := onlyRecord(t, recorder)
-			wantField(t, record, "status", float64(tc.status))
-			if record.Level != tc.level.String() {
-				t.Fatalf("status %d logged at %s, want %s", tc.status, record.Level, tc.level)
-			}
+			wantRecord(t, onlyRecord(t, recorder), "http.in.request", tc.level,
+				fields{"status": float64(tc.status)})
 		})
 	}
 }
 
-// TestHandlerKeepsFlushAndUnwrapForStreamingResponses pins what the MCP
-// streamable transport needs: it type-asserts http.Flusher on the writer it
-// is handed and flushes every SSE event, so a wrapper without Flush would
-// silently turn streaming into buffering.
+// The MCP streamable transport flushes every SSE event: a wrapper without Flush
+// would turn streaming into buffering.
 func TestHandlerKeepsFlushAndUnwrapForStreamingResponses(t *testing.T) {
 	ctx, recorder := Test(t)
 	flushed := false
@@ -111,5 +92,5 @@ func TestHandlerKeepsFlushAndUnwrapForStreamingResponses(t *testing.T) {
 	if !flushed || !response.Flushed {
 		t.Fatalf("flush did not reach the writer: handler ran %t, recorder flushed %t", flushed, response.Flushed)
 	}
-	wantField(t, onlyRecord(t, recorder), "bytes", float64(len("event: ping\n\n")))
+	wantFields(t, onlyRecord(t, recorder), fields{"bytes": float64(len("event: ping\n\n"))})
 }

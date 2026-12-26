@@ -422,7 +422,7 @@ func (tmux TmuxProbe) ShowGlobalOption(
 
 // ApplyGlobalOptions runs each `set-option -g` argument vector against socket
 // — the exact argv shape config.TmuxTitles.Options() returns, and the same
-// shape action.TmuxExecutor and spawn.TmuxSpawner apply at server creation.
+// shape spawn.TmuxAdopter applies as a chat starts in its server.
 // Reusing that shape here means an EXISTING server converges onto the same
 // policy a fresh one is created with, through one option-setting mechanism
 // rather than a second one (K3).

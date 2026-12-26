@@ -16,10 +16,7 @@ import (
 // different lines, and only the installed prompt earns "ok". A check that
 // answered the same way for all of them would be a coincidence detector.
 func TestCodexDeveloperInstructionsNameEveryBrokenState(t *testing.T) {
-	prompt, err := codexprompt.FleetPrompt(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	prompt := mustValue(codexprompt.FleetPrompt(t.TempDir()))(t)
 	cases := []struct {
 		name         string
 		config       string
@@ -104,20 +101,14 @@ func TestCodexDeveloperInstructionsNameEveryBrokenState(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			home := t.TempDir()
 			if testCase.directory {
-				if err := os.Mkdir(filepath.Join(home, "config.toml"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(filepath.Join(home, "config.toml"), 0o700))
 			} else if !testCase.absent {
-				if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(testCase.config), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(testCase.config), 0o600))
 			}
 			pfmHome := t.TempDir()
 			if testCase.uncomposable {
 				// A directory where the source-repo marker belongs: the clone is unreadable.
-				if err := os.MkdirAll(paths.SourceRepoPath(pfmHome), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, paths.SourceRepoPath(pfmHome))
 			}
 			var out bytes.Buffer
 			if failures := PrintCodexDeveloperInstructions(

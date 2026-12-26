@@ -55,8 +55,7 @@ func TestSeatRequest(t *testing.T) {
 }
 
 func TestSeatWaitUsesCallerDeadline(t *testing.T) {
-	// The reporter's I/O timeout, built an hour back, is already past for the
-	// kernel: only the caller's deadline lets the wait through.
+	// The reporter's I/O timeout, built an hour back, is past: only the caller's deadline lets the wait through.
 	shiftWall(t, -time.Hour)
 	socket := serve(t, func(string) string {
 		return `{"result":{"type":"agent_waited","agent_status":"idle"}}`
@@ -96,10 +95,7 @@ func TestSeatWaitUsesCallerDeadline(t *testing.T) {
 
 func TestSeatRecentReadDeadline(t *testing.T) {
 	testwait.ExactBounds(t)
-	// The wall clock the default bounds are built from sits a second past the
-	// reporter's I/O timeout: that timeout is already past for the kernel, the
-	// 21 s history bound still ahead, so the bound a read got shows in whether
-	// a server that answers at once is heard.
+	// Wall clock past the I/O timeout, history bound ahead: an immediate answer shows which bound a read got.
 	for _, tc := range []struct {
 		name, source string
 		ok           bool
@@ -122,8 +118,7 @@ func TestSeatRecentReadDeadline(t *testing.T) {
 		})
 	}
 	t.Run("caller-bound", func(t *testing.T) {
-		// The history bound is an hour off: only the caller's deadline can end
-		// a read the server holds.
+		// The history bound is an hour off: only the caller's deadline can end a held read.
 		shiftWall(t, time.Hour)
 		accepted, release := make(chan struct{}), make(chan struct{})
 		defer close(release)
@@ -147,20 +142,34 @@ func TestSeatRecentReadDeadline(t *testing.T) {
 	})
 }
 
+// A loaded Herdr takes seconds to make a workspace: giving up on it early leaves a chat out of its place.
+func TestAWorkspaceIsWaitedForThroughItsLimit(t *testing.T) {
+	testwait.ExactBounds(t)
+	for _, tc := range []struct {
+		name string
+		late time.Duration
+		ok   bool
+	}{{"slow", ioTimeout + time.Second, true}, {"past-the-limit", createLimit + time.Second, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			shiftWall(t, -tc.late)
+			socket := serve(t, func(string) string { return `{"result":{"type":"made"}}` })
+			made, err := SeatRequest(testwait.Context(t), socket, "workspace.create", struct{}{})
+			if tc.ok && (err != nil || string(made) != `{"type":"made"}`) ||
+				!tc.ok && !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("workspace.create answered after %s = %s, %v; want ok=%t", tc.late, made, err, tc.ok)
+			}
+		})
+	}
+}
+
 func TestSeatEncodedRequestLimit(t *testing.T) {
 	const limit = 1024 * 1024
 	for _, unit := range []string{"x", "\x00", "界", "<&\""} {
 		for _, extra := range []int{0, 1} {
 			t.Run(fmt.Sprintf("%x/%d", unit, extra), func(t *testing.T) {
 				params := map[string]string{"target": "w1:p1", "text": ""}
-				prefix, err := json.Marshal(request{ID: "pfm-seat", Method: "agent.prompt", Params: params})
-				if err != nil {
-					t.Fatal(err)
-				}
-				encoded, err := json.Marshal(unit)
-				if err != nil {
-					t.Fatal(err)
-				}
+				prefix := got(json.Marshal(request{ID: "pfm-seat", Method: "agent.prompt", Params: params}))(t)
+				encoded := got(json.Marshal(unit))(t)
 				width := len(encoded) - 2
 				room := limit - len(prefix)
 				params["text"] = strings.Repeat(unit, room/width) + strings.Repeat("x", room%width+extra)
@@ -172,7 +181,7 @@ func TestSeatEncodedRequestLimit(t *testing.T) {
 					}
 					return `{"result":{"type":"ok"}}`
 				})
-				_, err = SeatRequest(context.Background(), socket, "agent.prompt", params)
+				_, err := SeatRequest(context.Background(), socket, "agent.prompt", params)
 				if extra == 0 {
 					if err != nil || calls.Load() != 1 {
 						t.Fatalf("exact limit refused: calls=%d err=%v", calls.Load(), err)

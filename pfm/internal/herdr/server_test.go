@@ -9,22 +9,16 @@ import (
 	"testing"
 )
 
-// ServerUp tells a running server, a socket nothing listens at and a socket
-// that gives no usable answer apart: only the second reads as down.
+// A running server, no listener and an unusable answer are told apart: only no listener reads as down.
 func TestServerUp(t *testing.T) {
 	answering := func(result string) string {
 		return serve(t, func(string) string { return `{"result":` + result + `}` })
 	}
 	absent := filepath.Join(t.TempDir(), "herdr.sock")
 	stale := filepath.Join(t.TempDir(), "herdr.sock")
-	listener, err := net.Listen("unix", stale)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := got(net.Listen("unix", stale))(t)
 	listener.(*net.UnixListener).SetUnlinkOnClose(false)
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, listener.Close())
 	for _, tc := range []struct {
 		name, socket string
 		want         string // the whole error, or its prefix when down is false and the cause is the wire's

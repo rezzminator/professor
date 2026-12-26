@@ -42,18 +42,20 @@ type mcpClientRegistration struct {
 	Env     map[string]string `json:"env" toml:"env"`
 }
 
-// InspectOpenCodeServers classifies machine-scope OpenCode MCP registrations.
-// Malformed JSONC is unreadable rather than absent.
-func InspectOpenCodeServers(path, home string, names ...string) []MCPClientCutover {
-	base := func(name string) MCPClientCutover {
+// mcpCutoverReports builds one client's reports on path: base is one name's
+// report, absent until classified; uniform is every name's in one state.
+func mcpCutoverReports(client pfmengine.ID, path string, names []string) (
+	base func(name string) MCPClientCutover, uniform func(state string, err error) []MCPClientCutover,
+) {
+	base = func(name string) MCPClientCutover {
 		return MCPClientCutover{
-			Client: pfmengine.MustLookup(pfmengine.OpenCode).LongName,
+			Client: pfmengine.MustLookup(client).LongName,
 			Name:   name,
 			Path:   path,
 			State:  MCPClientAbsent,
 		}
 	}
-	uniform := func(state string, err error) []MCPClientCutover {
+	uniform = func(state string, err error) []MCPClientCutover {
 		reports := make([]MCPClientCutover, len(names))
 		for index, name := range names {
 			report := base(name)
@@ -62,6 +64,13 @@ func InspectOpenCodeServers(path, home string, names ...string) []MCPClientCutov
 		}
 		return reports
 	}
+	return base, uniform
+}
+
+// InspectOpenCodeServers classifies machine-scope OpenCode MCP registrations.
+// Malformed JSONC is unreadable rather than absent.
+func InspectOpenCodeServers(path, home string, names ...string) []MCPClientCutover {
+	base, uniform := mcpCutoverReports(pfmengine.OpenCode, path, names)
 	servers, err := openCodeServers(path)
 	if err != nil {
 		return uniform(MCPClientUnreadable, err)
@@ -182,23 +191,7 @@ func classifyOpenCodeRegistration(name string, registration map[string]any, home
 // nothing else). pfm prescribes `pfm install --yes`, so a table install's own
 // strip keeps (stripPFMCodexLines) is not pfm's to reinstall away: foreign.
 func InspectCodexServers(path, home string, names ...string) []MCPClientCutover {
-	base := func(name string) MCPClientCutover {
-		return MCPClientCutover{
-			Client: pfmengine.MustLookup(pfmengine.Codex).LongName,
-			Name:   name,
-			Path:   path,
-			State:  MCPClientAbsent,
-		}
-	}
-	uniform := func(state string, err error) []MCPClientCutover {
-		reports := make([]MCPClientCutover, len(names))
-		for index, name := range names {
-			report := base(name)
-			report.State, report.Error = state, err
-			reports[index] = report
-		}
-		return reports
-	}
+	base, uniform := mcpCutoverReports(pfmengine.Codex, path, names)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return uniform(MCPClientAbsent, nil)

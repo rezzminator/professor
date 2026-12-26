@@ -24,7 +24,6 @@ suites:
       github.com/rezzminator/professor/pfm/internal/agentopen: 2
       github.com/rezzminator/professor/pfm/internal/agentrole: 2
       github.com/rezzminator/professor/pfm/internal/archive: 2
-      github.com/rezzminator/professor/pfm/internal/ask: 2
       github.com/rezzminator/professor/pfm/internal/atomicfile: 2
       github.com/rezzminator/professor/pfm/internal/binwatch: 4
       github.com/rezzminator/professor/pfm/internal/cachedline: 2
@@ -65,6 +64,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/headless/run: 8
       github.com/rezzminator/professor/pfm/internal/heal: 12
       github.com/rezzminator/professor/pfm/internal/herdr: 2
+      github.com/rezzminator/professor/pfm/internal/herdr/paint: 4
       github.com/rezzminator/professor/pfm/internal/hookentry: 90
       github.com/rezzminator/professor/pfm/internal/hostfixture: 2
       github.com/rezzminator/professor/pfm/internal/hostcheck: 2
@@ -95,13 +95,12 @@ suites:
       github.com/rezzminator/professor/pfm/internal/professor: 4
       github.com/rezzminator/professor/pfm/internal/pyvalue: 2
       github.com/rezzminator/professor/pfm/internal/reap: 2
-      github.com/rezzminator/professor/pfm/internal/recovery: 2
-      github.com/rezzminator/professor/pfm/internal/reload: 8
       github.com/rezzminator/professor/pfm/internal/schedule: 2
       github.com/rezzminator/professor/pfm/internal/resolve: 16
       github.com/rezzminator/professor/pfm/internal/restart: 4
       github.com/rezzminator/professor/pfm/internal/retired: 2
       github.com/rezzminator/professor/pfm/internal/rowfacts: 2
+      github.com/rezzminator/professor/pfm/internal/seatrecipe: 2
       github.com/rezzminator/professor/pfm/internal/semver: 2
       github.com/rezzminator/professor/pfm/internal/servicemanager: 2
       github.com/rezzminator/professor/pfm/internal/sessiontier: 2

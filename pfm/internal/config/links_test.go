@@ -81,9 +81,7 @@ func TestLoadLinks(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), FileName)
-			if err := os.WriteFile(path, []byte(row.body), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, []byte(row.body), 0o600))
 			loaded, err := Load(path, t.TempDir(), nil)
 			if row.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), row.wantErr) {
@@ -91,9 +89,7 @@ func TestLoadLinks(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if loaded.Self != row.wantSelf || !reflect.DeepEqual(loaded.Links, row.wantLinks) {
 				t.Fatalf(
 					"Load(%s) = self %q links %#v, want %q %#v",
@@ -115,17 +111,11 @@ func TestWriteLinksKeepsOtherKeysAndRoundTrips(t *testing.T) {
 	}
 	home := t.TempDir()
 	loaded, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	links := map[string]Link{"devbox": {Host: "devbox", PFM: "/opt/pfm", Self: "dev", Protocol: 1, Version: "1.0.0"}}
-	if err := WriteLinks(loaded, "mac", links); err != nil {
-		t.Fatal(err)
-	}
+	must(t, WriteLinks(loaded, "mac", links))
 	again, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if again.Self != "mac" || !reflect.DeepEqual(again.Links, links) || again.Theme != "mono" || again.InstallPing {
 		t.Fatalf(
 			"after WriteLinks %s: self %q links %#v theme %q ping %t",
@@ -136,17 +126,11 @@ func TestWriteLinksKeepsOtherKeysAndRoundTrips(t *testing.T) {
 			again.InstallPing,
 		)
 	}
-	if err := WriteLinks(again, "", nil); err != nil {
-		t.Fatal(err)
-	}
+	must(t, WriteLinks(again, "", nil))
 	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var top map[string]json.RawMessage
-	if err := json.Unmarshal(content, &top); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(content, &top))
 	_, hasSelf := top[KeySelf]
 	_, hasLinks := top[KeyLinks]
 	if hasSelf || hasLinks || len(top) == 0 {

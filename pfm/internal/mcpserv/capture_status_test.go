@@ -10,33 +10,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/chat"
 )
 
-// captureCodeCaller answers the call engine's resolve and capture with one pinned code and detail, for a tool
-// whose request is refused before any chat verb runs.
-type captureCodeCaller struct {
-	code   int
-	detail string
-}
-
-func (fake captureCodeCaller) Resolve(context.Context, string) (pfmcall.Target, int, string, error) {
-	return pfmcall.Target{SocketPath: "cc-fixture", Pane: "%0"}, fake.code, fake.detail, nil
-}
-
-func (fake captureCodeCaller) ResolveEngine(
-	context.Context, string, string,
-) (pfmcall.Target, int, string, error) {
-	return pfmcall.Target{SocketPath: "cc-fixture", Pane: "%0"}, fake.code, fake.detail, nil
-}
-
-func (fake captureCodeCaller) Capture(
-	context.Context, string, int,
-) (pfmcall.Target, string, int, string, error) {
-	return pfmcall.Target{SocketPath: "cc-fixture", Pane: "%0"}, "", fake.code, fake.detail, nil
-}
-
-func (captureCodeCaller) Call(context.Context, pfmcall.Request) (pfmcall.Result, error) {
-	return pfmcall.Result{}, nil
-}
-
 // TestChatCaptureAndKeysAnswerTheChatVerbsRefusalsAsReceipts pins this door's half of capture and keys: every
 // refusal the chat verb answers (the one `pfm chat capture` and `pfm chat keys` print) comes back as a receipt of
 // its exact status, code and message, never a tool error; an ok capture keeps the verb's tail and its truncation,

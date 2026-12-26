@@ -3,7 +3,9 @@
   "locate",
   "Linked Desk"
  ],
- "dirs": [],
+ "homes": [
+  "base"
+ ],
  "links": {
   ".claude/projects/alias": "../../linked-project",
   ".claude/projects/linked": "../../linked-project",

@@ -41,9 +41,7 @@ func TestReadCodexThreadsErrorsWhenEveryGenerationIsUnreadable(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			for _, name := range []string{"state_1.sqlite", "state_2.sqlite"} {
-				if err := os.WriteFile(filepath.Join(root, name), []byte("not a database"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(filepath.Join(root, name), []byte("not a database"), 0o600))
 			}
 			files, err := CodexStateFiles(root)
 			if err != nil {
@@ -54,23 +52,17 @@ func TestReadCodexThreadsErrorsWhenEveryGenerationIsUnreadable(t *testing.T) {
 			}
 
 			reader, writer, err := os.Pipe()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			previousStderr := os.Stderr
 			os.Stderr = writer
 			threads, err := ReadCodexThreads(test.ctx, files)
 			os.Stderr = previousStderr
-			if err := writer.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, writer.Close())
 			logged, readErr := io.ReadAll(reader)
 			if readErr != nil {
 				t.Fatal(readErr)
 			}
-			if err := reader.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, reader.Close())
 			if cancelled, ok := test.ctx.(*cancelledAfterFirstCheck); ok && !errors.Is(err, context.Canceled) {
 				t.Fatalf("error = %v (context checked %d times), want context.Canceled", err, cancelled.checks)
 			}

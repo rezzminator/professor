@@ -181,11 +181,11 @@ func TestLoadCredentialRereadsTheKeychainSoARotatedTokenIsPickedUp(t *testing.T)
 	}
 }
 
-// TestCredentialAvailableForwardsTheCallerContext pins cancellation ownership
-// at the public credential probe seam. The prompt hook and sampler pass their
+// TestLoadCredentialForwardsTheCallerContext pins cancellation ownership
+// at the credential read. The prompt hook and sampler pass their
 // request context here so a blocked keychain lookup cannot outlive the work
 // that asked for it.
-func TestCredentialAvailableForwardsTheCallerContext(t *testing.T) {
+func TestLoadCredentialForwardsTheCallerContext(t *testing.T) {
 	configDir := t.TempDir()
 	type contextKey struct{}
 	wantValue := "caller-context"
@@ -202,8 +202,8 @@ func TestCredentialAvailableForwardsTheCallerContext(t *testing.T) {
 	}
 	t.Cleanup(func() { keychainReader = previous })
 
-	err := CredentialAvailable(ctx, configDir)
+	_, err := loadCredential(ctx, configDir)
 	if !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("CredentialAvailable() error = %v, want wrapped os.ErrNotExist", err)
+		t.Fatalf("loadCredential() error = %v, want wrapped os.ErrNotExist", err)
 	}
 }

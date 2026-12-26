@@ -142,8 +142,7 @@ var codexBindingsClean = regexp.MustCompile(
 	`^doctor: codex_pane_bindings total=\d+ live=\d+ stale=\d+ contested=0 retired=\d+ undecodable=0$`)
 
 // emptyTmuxReaped: a tmux server is left on a pfm chat socket with no session (exit-empty off, its
-// only session killed); `pfm chat ls --all` names it abandoned with its fix, `pfm chat ls --reap` ends
-// it by SIGTERM, and no tmux process names the socket after.
+// only session killed); `pfm chat ls --reap` ends it by SIGTERM, and no tmux process names the socket after.
 func emptyTmuxReaped(c *harness.Ctx, term *harness.Terminal) {
 	socket := "cc-" + c.Unique("empty")
 	if r := c.Read("sh", "-c", `tmux -L "$1" new-session -d -s held '`+testwait.Hold+`' && `+
@@ -151,12 +150,6 @@ func emptyTmuxReaped(c *harness.Ctx, term *harness.Terminal) {
 		c.Failf("leaving an empty tmux server on %s exited %d: %s%s", socket, r.Code, r.Stdout, r.Stderr)
 	}
 	c.Cleanup(func() { c.Read("tmux", "-L", socket, "kill-server") })
-	_, errs, code := typedRun(c, term, "ls-empty", "pfm chat ls --all")
-	warning := socket + ": abandoned empty tmux server — it runs with no session and no pane yet holds this " +
-		"pfm chat socket; reap it: pfm chat ls --reap"
-	if code != 0 || !slices.Contains(strings.Split(errs, "\n"), "pfm: tmux probe warning: "+warning) {
-		c.Failf("pfm chat ls --all exited %d, stderr %q; want exit 0 and the warning %q", code, errs, warning)
-	}
 	out, errs, code := typedRun(c, term, "reap", "pfm chat ls --reap")
 	ended := regexp.MustCompile(`^` + regexp.QuoteMeta(socket) + ` \(pid \d+\): ended by SIGTERM\n$`)
 	if code != 0 || errs != "" || !ended.MatchString(out) {

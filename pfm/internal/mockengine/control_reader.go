@@ -6,8 +6,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"syscall"
 
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/mockengine/control"
 )
 
@@ -22,10 +22,10 @@ func (channel *controlChannel) claim(pid int) error {
 	if err != nil {
 		return fmt.Errorf("open the control FIFO's reader lock %s: %w", path, err)
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := filelock.Try(lock); err != nil {
 		holder, readErr := os.ReadFile(path)
 		_ = lock.Close()
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
+		if !errors.Is(err, filelock.ErrHeld) {
 			return fmt.Errorf("lock the control FIFO's reader lock %s: %w", path, err)
 		}
 		if readErr != nil {

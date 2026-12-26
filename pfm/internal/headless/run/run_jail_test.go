@@ -50,18 +50,14 @@ func TestRunNativeStreamsStdinAndPreservesUnknownArgs(t *testing.T) {
 	headlessJail(t)
 	capture := t.TempDir()
 	userSchema := filepath.Join(capture, "user-schema.json")
-	if err := os.WriteFile(userSchema, []byte(`{"type":"object"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(userSchema, []byte(`{"type":"object"}`), 0o600))
 	binary := writeEngineStub(t, `cat > "$CAPTURE_DIR/stdin"
 printf '%s\n' "$@" > "$CAPTURE_DIR/args"
 printf 'first\n'
 read -r _ < "$CAPTURE_DIR/release"
 printf 'second\n'`)
 	release := filepath.Join(capture, "release")
-	if err := syscall.Mkfifo(release, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, syscall.Mkfifo(release, 0o600))
 	writer := &observedWriter{first: make(chan struct{})}
 	request := Request{
 		Config: claudeMachine(binary, filepath.Join(t.TempDir(), "cc")), Engine: pfmengine.Claude,
@@ -85,15 +81,9 @@ printf 'second\n'`)
 		t.Fatalf("release the engine stub: %v", err)
 	}
 	testwait.Receive(t, "the native runner to complete once the stub was released", done)
-	if runErr != nil {
-		t.Fatalf("Run() error = %v", runErr)
-	}
-	if got := writer.String(); got != "first\nsecond\n" {
-		t.Fatalf("streamed output = %q", got)
-	}
-	if got := string(mustRead(t, filepath.Join(capture, "stdin"))); got != "streamed input\n" {
-		t.Fatalf("stdin = %q", got)
-	}
+	must(t, runErr)
+	equal(t, "streamed output", writer.String(), "first\nsecond\n")
+	equal(t, "stdin", string(mustRead(t, filepath.Join(capture, "stdin"))), "streamed input\n")
 	args := capturedLines(t, filepath.Join(capture, "args"))
 	if !containsPair(args, "--future-flag", "value with spaces") {
 		t.Fatalf("unknown native args were not preserved: %#v", args)
@@ -104,9 +94,7 @@ printf 'second\n'`)
 	if _, err := os.Stat(userSchema); err != nil {
 		t.Fatalf("native user schema was removed: %v", err)
 	}
-	if result.Answer != "first\nsecond\n" {
-		t.Fatalf("native answer = %q", result.Answer)
-	}
+	equal(t, "native answer", result.Answer, "first\nsecond\n")
 }
 
 // waitForFile waits for path to exist AND be non-empty. Existence alone is
@@ -125,40 +113,39 @@ func waitForFile(t *testing.T, path string) {
 	})
 }
 
+// killsProcessGroup runs request until its child recorded a descendant's pid, fires the deadline
+// and waits for the run to report the timeout and the descendant to be gone.
+func killsProcessGroup(t *testing.T, request Request, pidPath string) {
+	t.Helper()
+	ctx := newArmedDeadlineContext()
+	done := make(chan struct{})
+	var result Result
+	var err error
+	go func() {
+		result, err = Run(ctx, request)
+		close(done)
+	}()
+	waitForFile(t, pidPath)
+	ctx.arm()
+	testwait.Receive(t, "Run() to return after the deadline was armed", done)
+	if err == nil || !errors.Is(err, context.DeadlineExceeded) || !result.TimedOut {
+		t.Fatalf("timeout err/result = %v/%#v", err, result)
+	}
+	var pid int
+	if _, scanErr := fmt.Sscanf(captured(t, pidPath), "%d", &pid); scanErr != nil {
+		t.Fatalf("child pid: %v", scanErr)
+	}
+	waitForProcessExit(t, pid)
+}
+
 func TestRunTimeoutKillsProcessGroup(t *testing.T) {
 	headlessJail(t)
 	capture := t.TempDir()
 	binary := writeEngineStub(t, `(`+testwait.Hold+` >/dev/null) &
 echo "$!" > "$CAPTURE_DIR/child-pid"
 `+testwait.Hold)
-	request := Request{
+	killsProcessGroup(t, Request{
 		Config: claudeMachine(binary, filepath.Join(t.TempDir(), "cc")), Engine: pfmengine.Claude, Prompt: "hello",
 		Env: testEnv(capture),
-	}
-	ctx := newArmedDeadlineContext()
-	type outcome struct {
-		result Result
-		err    error
-	}
-	done := make(chan outcome, 1)
-	go func() {
-		result, err := Run(ctx, request)
-		done <- outcome{result, err}
-	}()
-	pidPath := filepath.Join(capture, "child-pid")
-	waitForFile(t, pidPath)
-	ctx.arm()
-	out, _ := testwait.Receive(t, "Run() to return after the deadline was armed", done)
-	if out.err == nil || !errors.Is(out.err, context.DeadlineExceeded) {
-		t.Fatalf("timeout err = %v, result=%#v", out.err, out.result)
-	}
-	if !out.result.TimedOut {
-		t.Fatal("timeout result did not mark timeout")
-	}
-	pidText := strings.TrimSpace(string(mustRead(t, pidPath)))
-	var pid int
-	if _, scanErr := fmt.Sscanf(pidText, "%d", &pid); scanErr != nil {
-		t.Fatalf("child pid %q: %v", pidText, scanErr)
-	}
-	waitForProcessExit(t, pid)
+	}, filepath.Join(capture, "child-pid"))
 }

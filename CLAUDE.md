@@ -31,7 +31,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - engine mirrors: `AGENTS.md`, `.codex/**`, `.opencode/**`, untracked, so a fresh clone generates before it checks · generated from `CLAUDE.md` and `.claude/` by engine-sync
 - Codex keeper: the one hand-written, tracked file under `.codex/` · `.codex/config.toml`
 - marketplace: the plugin listing · `.claude-plugin/marketplace.json`
-- plugins: each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, shipped in Professor's own release, all but gpt-gateway listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
+- plugins: each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, shipped in Professor's own release, not every one listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
 - professor plugin: Professor's own plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents` · `plugins/professor/plugins/professor/`
 - CI: GitHub Actions; `ci.yml`, the one check; `publish.yml` publishes the release merge; `make release-check` runs the release checks locally · `.github/workflows/`, `.claude/rules/ci-workflows.md`, `Makefile`
 

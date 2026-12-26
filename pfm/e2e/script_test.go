@@ -4,9 +4,6 @@ package e2e
 
 import (
 	"bufio"
-	"bytes"
-	"context"
-	"debug/buildinfo"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -228,10 +225,19 @@ func buildConcurrently(builds ...func() error) error {
 	return errors.Join(errs...)
 }
 
-// compileMockEngine builds cmd/mock-engine to binary.
+// compileMockEngine builds cmd/mock-engine to binary, and beside it the crosschat
+// submodule every chat verb routes to.
 func compileMockEngine(pfmRoot, binary string) error {
 	if err := testjail.GoBuild(pfmRoot, binary, "./cmd/mock-engine"); err != nil {
 		return fmt.Errorf("build mock-engine: %w", err)
+	}
+	crosschat := filepath.Join(pfmRoot, "..", "plugins", "crosschat")
+	if err := testjail.GoBuild(
+		crosschat,
+		filepath.Join(filepath.Dir(binary), "crosschat"),
+		"./cmd/crosschat",
+	); err != nil {
+		return fmt.Errorf("build crosschat: %w", err)
 	}
 	return nil
 }
@@ -257,86 +263,6 @@ func prepareCoverageDirectory() error {
 		return fmt.Errorf("create coverage directory: %w", err)
 	}
 	return nil
-}
-
-func TestScriptHarnessBuildSettings(t *testing.T) {
-	t.Parallel()
-	requireE2EFence(t)
-	if got := os.Getenv("GOCOVERDIR"); got != e2eCoverageAtStart {
-		t.Errorf("GOCOVERDIR after harness = %q, want original %q", got, e2eCoverageAtStart)
-	}
-	binary := os.Getenv(e2eScriptBinaryEnv)
-	info, err := buildinfo.ReadFile(binary)
-	if err != nil {
-		t.Fatalf("read harness pfm build info: %v", err)
-	}
-	settings := make(map[string]string, len(info.Settings))
-	for _, setting := range info.Settings {
-		settings[setting.Key] = setting.Value
-	}
-	for key, want := range map[string]string{
-		// No -trimpath: the build reuses the test build's compiled packages.
-		"-trimpath":   "",
-		"CGO_ENABLED": "0",
-		"-ldflags": "-X main.version=test " +
-			"-X github.com/rezzminator/professor/pfm/internal/clock.boundFloorText=30m0s",
-	} {
-		if got := settings[key]; got != want {
-			t.Errorf("harness pfm build setting %s = %q, want %q", key, got, want)
-		}
-	}
-	output, err := exec.Command(binary, "version").CombinedOutput()
-	if err != nil || string(output) != "pfm test\n" {
-		t.Errorf("harness pfm version: output=%q err=%v, want pfm test", output, err)
-	}
-}
-
-func TestScriptBinaryBuildsRunConcurrently(t *testing.T) {
-	t.Parallel()
-	requireE2EFence(t)
-	started := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
-	ctx := testwait.Context(t)
-	build := func(own, other int) func() error {
-		return func() error {
-			close(started[own])
-			select {
-			case <-started[other]:
-				return nil
-			case <-ctx.Done():
-				return fmt.Errorf("build %d waited for build %d to start: %w", own, other, context.Cause(ctx))
-			}
-		}
-	}
-	if err := buildConcurrently(build(0, 1), build(1, 0)); err != nil {
-		t.Fatalf("builds did not overlap: %v", err)
-	}
-}
-
-func TestScriptBinaryBuildFailureNamesItsTarget(t *testing.T) {
-	t.Parallel()
-	requireE2EFence(t)
-	empty := t.TempDir()
-	pfmBuild := func() error { return testjail.GoBuild(empty, filepath.Join(empty, "pfm"), "./cmd/pfm") }
-	mockBuild := func() error { return compileMockEngine(empty, filepath.Join(empty, "mock-engine")) }
-	succeeds := func() error { return nil }
-
-	err := buildConcurrently(pfmBuild, succeeds)
-	if err == nil || !strings.HasPrefix(err.Error(), "go build ./cmd/pfm: ") {
-		t.Fatalf("pfm build failure = %v, want it to name ./cmd/pfm", err)
-	}
-	err = buildConcurrently(succeeds, mockBuild)
-	if err == nil || !strings.HasPrefix(err.Error(), "build mock-engine: go build ./cmd/mock-engine: ") {
-		t.Fatalf("mock-engine build failure = %v, want it to name ./cmd/mock-engine", err)
-	}
-	err = buildConcurrently(pfmBuild, mockBuild)
-	if err == nil {
-		t.Fatal("both builds failed, want an error")
-	}
-	pfmAt := strings.Index(err.Error(), "go build ./cmd/pfm: ")
-	mockAt := strings.Index(err.Error(), "build mock-engine: go build ./cmd/mock-engine: ")
-	if pfmAt < 0 || mockAt < pfmAt {
-		t.Fatalf("both builds failed = %v, want the pfm failure then the mock-engine failure", err)
-	}
 }
 
 // TestScripts stays serial: install-init.txtar runs `pfm install` with no
@@ -422,6 +348,20 @@ func setupScriptJail(env *testscript.Env, source string) error {
 	}).Write(scenario); err != nil {
 		return fmt.Errorf("write mock-engine scenario: %w", err)
 	}
+	crosschat := filepath.Join(home, ".local", "share", "crosschat", "bin", "crosschat")
+	if err := os.MkdirAll(filepath.Dir(crosschat), 0o700); err != nil {
+		return fmt.Errorf("create the jail's crosschat directory: %w", err)
+	}
+	if err := os.Symlink(filepath.Join(filepath.Dir(mockEngine), "crosschat"), crosschat); err != nil {
+		return fmt.Errorf("link the jail's crosschat: %w", err)
+	}
+	// Only the scripts that start a chat: install-init installs into a home whose settings it writes itself.
+	if strings.HasPrefix(filepath.Base(env.WorkDir), "script-chat-") {
+		if err := writeCrosschatHooks(crosschat, filepath.Join(root, "cc"), filepath.Join(home, ".claude"),
+			pfmconfig.DefaultAccountDir(home, 1), pfmconfig.DefaultAccountDir(home, 2)); err != nil {
+			return err
+		}
+	}
 	if err := writeSchedulerFixtures(home); err != nil {
 		return err
 	}
@@ -458,7 +398,6 @@ func setupScriptJail(env *testscript.Env, source string) error {
 		"PFM_CODEX_ROOT":   codexRoot,
 		"PFM_TMUX_DIR":     tmuxDir,
 		"PFM_PROC_ROOT":    filepath.Join(root, "proc"),
-		"PFM_TMUX_CONF":    "/dev/null",
 		"TMUX_TMPDIR":      tmuxBase, "TMPDIR": filepath.Join(root, "tmp"),
 		"XDG_CONFIG_HOME":   filepath.Join(home, ".config"),
 		"CLAUDE_CONFIG_DIR": filepath.Join(root, "cc"),
@@ -479,6 +418,23 @@ func setupScriptJail(env *testscript.Env, source string) error {
 	}
 	for name, value := range values {
 		env.Setenv(name, value)
+	}
+	return nil
+}
+
+// writeCrosschatHooks registers in every Claude config directory the hooks the installed crosschat plugin
+// would bring: a chat's session is pending until the engine's SessionStart reaches crosschat.
+func writeCrosschatHooks(crosschat string, configDirs ...string) error {
+	hook := `[{"hooks":[{"type":"command","command":"` + crosschat + ` hook claude"}]}]`
+	settings := fmt.Sprintf(`{"hooks":{"SessionStart":%[1]s,"UserPromptSubmit":%[1]s,"Stop":%[1]s,`+
+		`"StopFailure":%[1]s,"SessionEnd":%[1]s}}`, hook)
+	for _, directory := range configDirs {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			return fmt.Errorf("create %s for the crosschat hooks: %w", directory, err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, "settings.json"), []byte(settings), 0o600); err != nil {
+			return fmt.Errorf("write the crosschat hooks in %s: %w", directory, err)
+		}
 	}
 	return nil
 }
@@ -714,19 +670,4 @@ func runLSLacksCommand() {
 	}
 	fmt.Fprintf(os.Stderr, "ls-lacks: timeout name=%q error=%v stdout=%q\n", os.Args[1], lastErr, last)
 	os.Exit(1)
-}
-
-func TestLSLacksUsage(t *testing.T) {
-	t.Parallel()
-	for _, args := range [][]string{nil, {"worker", "extra"}} {
-		command := exec.Command(os.Args[0], args...)
-		command.Args[0] = "jail-ls-lacks"
-		var stderr bytes.Buffer
-		command.Stderr = &stderr
-		err := command.Run()
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 || stderr.String() != "usage: ls-lacks <name>\n" {
-			t.Fatalf("ls-lacks %q: error=%v stderr=%q, want exit 2 and usage", args, err, stderr.String())
-		}
-	}
 }

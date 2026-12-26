@@ -146,96 +146,13 @@ func TestClaudeSpawnFoldsTheCallerSettingsIntoItsOwn(t *testing.T) {
 	}
 }
 
-// A launch that already staged the professor prompt but somehow lost the
-// settings flag would double-apply a persona; the launcher-run door
-// (action.LauncherRun, the argv-preserving shim spawn) must carry the flag
-// too, since it is a distinct constructor from ClaudeSpawn's exported fields.
-func TestLauncherRunCarriesDefaultOutputStyle(t *testing.T) {
-	home := t.TempDir()
-	shell, err := LauncherRun(
-		"/opt/claude/real",
-		nil,
-		t.TempDir(),
-		home,
-		pfmconfig.Config{},
-		pfmconfig.ClaudePrefs{},
-		"",
-	)
-	if err != nil {
-		t.Fatalf("LauncherRun() error = %v", err)
-	}
-	if got := parsedShell(t, shell).Settings["outputStyle"]; got != "default" {
-		t.Fatalf("launcher output style = %#v", got)
-	}
-}
-
-func TestLauncherRunSessionRouting(t *testing.T) {
-	for _, scenario := range []struct {
-		name, wantSession, wantResume string
-		args                          []string
-		fresh                         bool
-	}{
-		{name: "fresh", fresh: true},
-		{name: "resume", args: []string{"--resume", "R"}, wantResume: "R"},
-		{name: "explicit", args: []string{"--session-id", "S"}, wantSession: "S"},
-		{name: "continue", args: []string{"--continue"}},
-		{name: "short continue", args: []string{"-c"}},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			run, err := LauncherRun("/bin/claude", scenario.args, "", t.TempDir(),
-				pfmconfig.Config{}, pfmconfig.ClaudePrefs{PermissionMode: pfmconfig.PermissionBypass}, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			parsed := parsedShell(t, run)
-			if parsed.Autonomy || parsed.Resume != scenario.wantResume ||
-				(!scenario.fresh && parsed.SessionID != scenario.wantSession) ||
-				(scenario.fresh && parsed.SessionID == "") {
-				t.Fatalf("session=%q resume=%q autonomy=%t", parsed.SessionID, parsed.Resume, parsed.Autonomy)
-			}
-			if scenario.wantSession != "" && strings.Count(run, "'--session-id'") != 1 {
-				t.Fatalf("duplicate session flag: %q", run)
-			}
-		})
-	}
-}
-
 func shellWords(t *testing.T, run string) []string {
 	t.Helper()
-	words, err := cmdparse.SplitShellWords(launchHead(run))
+	words, err := cmdparse.SplitShellWords(run)
 	if err != nil {
 		t.Fatalf("parse shell launch %q: %v", run, err)
 	}
 	return words
-}
-
-// launchHead is a launch line up to its fallback tail, the first " || " outside
-// quotes: a quoted " || ", as in a hook command inside the --settings JSON, is
-// part of a word.
-func launchHead(run string) string {
-	var quote rune
-	escaped := false
-	for index, character := range run {
-		switch {
-		case escaped:
-			escaped = false
-		case quote == '\'':
-			if character == '\'' {
-				quote = 0
-			}
-		case character == '\\':
-			escaped = true
-		case quote == '"':
-			if character == '"' {
-				quote = 0
-			}
-		case character == '\'' || character == '"':
-			quote = character
-		case strings.HasPrefix(run[index:], " || "):
-			return run[:index]
-		}
-	}
-	return run
 }
 
 func parsedShell(t *testing.T, run string) claudelaunch.Parsed {

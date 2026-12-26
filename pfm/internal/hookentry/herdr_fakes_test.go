@@ -584,8 +584,6 @@ type herdrJail struct {
 	// stateDir is the `pfm theme` state directory the reporter reads; empty
 	// leaves the theme door out of the run.
 	stateDir string
-	// sidDir holds the reload pane mutexes the end event probes.
-	sidDir string
 	// spawn records the detached watch a blocked event starts; nil leaves the
 	// watch door out of the run.
 	spawn func(argv []string) error
@@ -612,7 +610,6 @@ func newHerdrJail(t *testing.T) *herdrJail {
 	t.Helper()
 	return &herdrJail{
 		lockDir: filepath.Join(testjail.ShortRoot(t), "lock"),
-		sidDir:  t.TempDir(),
 		hookPID: 100,
 		procs:   map[int]fakeProc{100: {50, "pfm"}, 50: {1, "claude"}},
 		// A deadline nobody advances: a test that wants one to pass takes fakeClock. It starts HungLimit
@@ -652,7 +649,6 @@ func (jail *herdrJail) deps(env map[string]string, clock *int64) herdrDeps {
 		},
 		lockDir:  jail.lockDir,
 		stateDir: jail.stateDir,
-		sidDir:   jail.sidDir,
 		spawn:    jail.spawn,
 		logError: func(session string, at time.Time, message string) error {
 			if jail.logFails != nil {

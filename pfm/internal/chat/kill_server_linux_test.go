@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -48,7 +49,7 @@ func init() {
 		Pane:    seat.HerdrPane,
 	}
 	if len(os.Args) > 3 && os.Args[len(os.Args)-2] == "--native-end-worker" {
-		if err := endHerdr(context.Background(), target, values); err != nil {
+		if err := endHerdrSteps(context.Background(), target, values, io.Discard); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -68,9 +69,9 @@ func init() {
 		panic(err)
 	}
 	os.Args[0] = "shadow-pfm" // argv0 is not the executable image.
-	code := EndResolved(context.Background(), target, os.Stdout, os.Stderr, &config.Runtime{Paths: values})
-	if code != 0 {
-		os.Exit(code)
+	if err := ScheduleHerdrEnd(context.Background(), target, config.Runtime{Paths: values}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	// Keep the initiating session alive until Herdr closes it, even when scheduling returns:
 	// this read ends only when the process is killed, the write end held open below it.

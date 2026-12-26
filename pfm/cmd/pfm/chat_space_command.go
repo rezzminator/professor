@@ -6,14 +6,14 @@ import (
 	"io"
 	"strings"
 
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 )
 
 // runChatSpace is `pfm chat space [name]`: the calling chat moves into the
-// named space, or with no name back to its folder's place (chat.Space).
+// named space, or with no name back to its folder's place (chatrouter.Verbs.Space).
 func runChatSpace(ctx context.Context, args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
-	flags := cli.NewFlagSet("chat space", pfmchat.SpaceUsage, stderr)
+	flags := cli.NewFlagSet("chat space", chatrouter.SpaceUsage, stderr)
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code
 	}
@@ -21,7 +21,7 @@ func runChatSpace(ctx context.Context, args []string, stdout, stderr io.Writer, 
 		flags.Usage()
 		return 2
 	}
-	line, err := pfmchat.Space(ctx, &runtime, flags.Arg(0))
+	line, err := chatVerbs(&runtime).Space(ctx, flags.Arg(0))
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat space: %v\n", err)
 		return 1

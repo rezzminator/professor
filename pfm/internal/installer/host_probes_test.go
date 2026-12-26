@@ -19,14 +19,10 @@ func TestHostSettingsProbe(t *testing.T) {
 	raw, owned := accountSettingsFixture(home)
 	writeFixture(t, path, string(raw))
 	link := filepath.Join(home, "settings.json")
-	if err := os.Symlink(path, link); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(path, link))
 	ledger := settingsHookOwnershipPath(ManagedRoot(home))
 	encoded, err := encodeSettingsHookOwnership(map[string]settingsHookCounts{physicalSettingsPath(link): owned})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writeFixture(t, ledger, string(encoded))
 	names, err := PFMSettingsLeftovers(fixtureRetiredHooks, home, link)
 	if err != nil ||
@@ -70,9 +66,7 @@ func TestHostProbesAbsenceAndUnreadable(t *testing.T) {
 	if _, err := PFMSettingsLeftovers(fixtureRetiredHooks, home, path); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(home, "settings.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(filepath.Join(home, "settings.json"), 0o700))
 	_, err := PFMSettingsLeftovers(fixtureRetiredHooks, home, filepath.Join(home, "settings.json"))
 	assertProbePath(t, err, filepath.Join(home, "settings.json"))
 }

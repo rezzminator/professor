@@ -17,9 +17,6 @@ ignore_paths = [
   "pfm/internal/mockengine/claude_api.go",
   # Display-token interpolation in a theme fixture, not an authentication token.
   "pfm/internal/themesync/herdr_test.go",
-  # Claude Code's published type declarations, vendored for the professor plugin's
-  # type-check: a doc comment names a notification's "source token" values.
-  "plugins/professor/types/claude-code.d.ts",
   # Synthetic, unpublished plugins use the repository's license and security policy.
   "infra/plugin-lab/fixtures/lab-agents/LICENSE",
   "infra/plugin-lab/fixtures/lab-agents/SECURITY.md",

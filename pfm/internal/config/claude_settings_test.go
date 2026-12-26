@@ -1,7 +1,7 @@
 package config
 
 import (
-	"os"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -19,9 +19,7 @@ func TestEffectiveClaudeLaysTheAccountsSettingsOverTheMachines(t *testing.T) {
 		`"outputStyle":"account","env":{"MODEL":"account","OFF":null,"ANTHROPIC_BASE_URL":"https://gateway.example.test"},` +
 		`"permissions":{"deny":["Bash"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"account"}]}]}}}},` +
 		`{"id":2,"configDir":"~/two"},{"id":3,"configDir":"~/three","claude":{"permissionMode":"auto"}}]}`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, content)
 	stop := func(commands ...string) map[string]any {
 		var groups []any
 		for _, command := range commands {
@@ -48,43 +46,27 @@ func TestEffectiveClaudeLaysTheAccountsSettingsOverTheMachines(t *testing.T) {
 		},
 	}
 	loaded, err := Load(path, t.TempDir(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for round := range 2 {
 		for _, row := range []struct {
 			id               int
 			effective, layer map[string]any
 		}{{1, merged, overlay}, {2, machine, nil}, {3, machine, nil}, {9, machine, nil}} {
-			if got := loaded.EffectiveClaude(row.id).Settings; !reflect.DeepEqual(got, row.effective) {
-				t.Errorf("round %d: EffectiveClaude(%d).Settings = %#v, want %#v (%s)",
-					round, row.id, got, row.effective, path)
-			}
-			if got := loaded.AccountClaudeSettings(row.id); !reflect.DeepEqual(got, row.layer) {
-				t.Errorf("round %d: AccountClaudeSettings(%d) = %#v, want %#v (%s)",
-					round, row.id, got, row.layer, path)
-			}
+			name := fmt.Sprintf("round %d account %d", round, row.id)
+			wantEqual(t, name+" effective settings", loaded.EffectiveClaude(row.id).Settings, row.effective)
+			wantEqual(t, name+" own settings", loaded.AccountClaudeSettings(row.id), row.layer)
 		}
-		if !reflect.DeepEqual(loaded.Claude.Settings, machine) {
-			t.Fatalf("round %d: machine claude.settings = %#v, want %#v untouched (%s)",
-				round, loaded.Claude.Settings, machine, path)
-		}
+		wantEqual(t, fmt.Sprintf("round %d machine claude.settings", round), loaded.Claude.Settings, machine)
 		encoded, err := Marshal(loaded, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, encoded, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
+		writeFile(t, path, string(encoded))
 		if loaded, err = Load(path, t.TempDir(), nil); err != nil {
 			t.Fatalf("reload of the written file %s: %v", path, err)
 		}
 	}
 	names := []string{"ANTHROPIC_BASE_URL", "MODEL", "OFF"}
 	for id, want := range map[int][]string{0: names, 1: nil, 2: names} {
-		if got := loaded.ForeignAccountEnv(id); !reflect.DeepEqual(got, want) {
-			t.Errorf("ForeignAccountEnv(%d) = %q, want %q", id, got, want)
-		}
+		wantEqual(t, fmt.Sprintf("ForeignAccountEnv(%d)", id), loaded.ForeignAccountEnv(id), want)
 	}
 	for _, row := range []struct {
 		dir     string

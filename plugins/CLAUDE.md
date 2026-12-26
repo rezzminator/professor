@@ -1,4 +1,4 @@
-# plugins — the Claude Code plugins professor tracks, each a git submodule except the in-tree `professor/`, all but gpt-gateway listed in its marketplace
+# plugins — the Claude Code plugins professor tracks, each a git submodule except the in-tree `professor/`, all but citadel, crosschat and gpt-gateway listed in its marketplace
 
 Professor tracks only each submodule plugin's commit: an edit under `{name}/` belongs to that plugin's public repository, and a professor gitlink to a commit the plugin's remote lacks breaks every other clone.
 
@@ -15,6 +15,8 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 - engine-sync: the Codex and OpenCode mirror writer pfm execs · `engine-sync/`
 - harvester: shared engine MCP daemon and one-shot web/document CLI; its own plugin registers the MCP server `harvester` (`mcp__plugin_harvester_harvester__*` in Claude Code), pfm none · `harvester/`
 - gpt-gateway: a local passthrough between Claude Code and the Anthropic API, with a middleware hook API and an opt-in ChatGPT route · `gpt-gateway/`
+- crosschat: one record of every Claude Code, Codex and OpenCode chat, and messages between them, in tmux, Herdr or headless · `crosschat/`
+- citadel: a voice command center over a fleet of chats, a Python engine and a browser page; it needs `pfm` on PATH · `citadel/`
 - professor: Professor's own plugin, with no submodule or repo and shipped in Professor's release; a `visibility` field in agent, skill and command frontmatter, plus a scope file, decides per loop which agents, skills and tools it sees and may invoke, `visible-to` in a rule file which loops receive it; its gate is `make -C professor check` · `professor/`
 - installable plugin: the directory Claude Code installs, inside each checkout · `{name}/plugins/{name}/`
 - gitlink: professor's pin of one plugin commit, registered with `branch = develop` and `ignore = dirty` · `../.gitmodules`
@@ -25,22 +27,18 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 
 - Under `{name}/`, Claude Code loads this file and that plugin's own `CLAUDE.md`; the plugin's file governs its layout, gates, branches and releases.
 
-## Codex
-
-- `AGENTS.md` here is generated from this file by engine-sync (`engine-sync codex build`).
-
 ## Host
 
 - Users install each submodule plugin from its repository's `main`, and professor with Professor's release.
 - `claude.pluginSource`, a machine `pfm.config.json` key no project file sets, picks where `pfm install` takes every `{name}@professor` from; the build version (`-alpha` or not) picks none: `"release"`, the default when absent, installs released versions from the GitHub marketplace `rezzminator/professor`, updating installed ones; `"checkout"` is the rest of this section. A switch either way rewrites Claude's `extraKnownMarketplaces.professor` settings entry, then runs `claude plugin marketplace add`; `claude plugin marketplace remove` uninstalls the plugins and deletes their data, so pfm never runs it.
-- A `"checkout"` `pfm install` installs every plugin `.claude-plugin/marketplace.json` lists, except a `{name}@professor` id `templates/global/retired.json` retires (a rename shim with no checkout here, which install retires instead), as `{name}@professor`, copied from `{name}/plugins/{name}` here (or under `claude.pluginCheckoutRoot` when set) into `~/.local/share/professor-dev/plugins/{name}`, a directory marketplace also named `professor`, and moves its older `{name}@{name}` and `{name}@{name}-dev` ids to it. It installs each checkout's working tree as it sits on disk, released or not — unpushed commits, uncommitted edits, no alpha tag — and no plugin's local state stops `/pfm:update`, which moves a gitlink only by a clean fast-forward of a clean checkout.
+- A `"checkout"` `pfm install` installs every plugin `.claude-plugin/marketplace.json` lists, except a `{name}@professor` id `templates/global/retired.json` retires (a rename shim with no checkout here, which install retires instead), as `{name}@professor`, copied from `{name}/plugins/{name}` here (or under `claude.pluginCheckoutRoot` when set) into `~/.local/share/professor-dev/plugins/{name}`, a directory marketplace also named `professor`, and moves its older `{name}@{name}` and `{name}@{name}-dev` ids to it. It installs each checkout's working tree as it sits on disk, unpushed and uncommitted edits included, and no plugin's local state stops `/pfm:update`, which moves a gitlink only by a clean fast-forward of a clean checkout.
 - Under `"checkout"`, `claude.plugins` in `pfm.config.json` is the enabled set, `DefaultClaudePlugins` (`pfm/internal/config/claude_plugins.go`) when unset; a plugin it leaves out installs disabled; a full `name@marketplace` id there is installed as named, never copied.
 - A plugin option is also an environment variable `{PLUGIN}_{OPTION}`, both names upper snake (`THINKING_HARDER_FLOOR`): variable > the plugin's own option (`pluginConfigs`, `/config`, callmeter's `config.json`) > default; each plugin's README lists its settings.
 - handoff-compaction declares no `userConfig`: it takes its options only from its `HANDOFF_COMPACTION_*` variables, set from `claude.env`.
 - `pfm install` writes `claude.env` from `pfm.config.json` into the primary seat's `settings.json` `env`, which every seat shares, owning only the keys it wrote (ledger `~/.local/share/pfm/install/claude-env-ownership.json`); `pfm doctor` reports a key changed or dropped by hand.
 - Under `"checkout"`, `pfm install` builds an enabled callmeter and harvester from source into their versioned binary homes before refreshing their copies; under either setting it then hot-swaps harvester's running daemon onto the installed binary.
 - `pfm install` copies no engine-sync binary, its plugin copy carrying only the wrapper: `make -C pfm host-install` builds one from `engine-sync/` on disk into `{engine-sync home}/versions/{version}/engine-sync` and points the stable link `bin/engine-sync`, which pfm execs, at it (`pfm/scripts/install-engine-sync.sh`); the wrapper the hooks run downloads its plugin version's checksum-verified release binary on first run, runs that, and links the stable path only when no newer version holds it; `ENGINE_SYNC_BIN` points pfm and the hooks at a local build; the fence builds its own from `engine-sync/`.
-- Under `"checkout"`, chats run each `{name}@professor` plugin from its folder, the copy `~/.local/share/professor-dev/plugins/{name}` (a `directory` marketplace), never from `{config}/plugins/cache/`: a copy refresh reaches a new chat or an open chat's `/reload-plugins` with no version bump, and a running chat's next hook call can already run the new files.
+- Under `"checkout"`, chats run each `{name}@professor` plugin from that copy, never from `{config}/plugins/cache/`: a copy refresh reaches a new chat or an open chat's `/reload-plugins` with no version bump, and a running chat's next hook call can already run the new files.
 - Under `"release"`, each `{name}@professor` runs from Claude Code's versioned cache `{config}/plugins/cache/professor/{name}/{version}`.
 
 # Rules
@@ -71,7 +69,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 
 ## Logging
 
-- Each plugin owns its logging module, held to the rules below.
+- Each plugin owns its logging module.
 - Directory: every plugin MUST write its logs under `$PLUGIN_LOG_DIR/{plugin}` when `PLUGIN_LOG_DIR` is set, and no plugin-specific log variable or path overrides it; else `~/.local/state/{plugin}/logs`; with no directory resolvable, logging is off.
 - Level files `errors.jsonl`, `warnings.jsonl`, `info.jsonl`, `debug.jsonl`, directory 0700, files 0600.
 - Row: one JSON line, keys in order `ts`, `plugin`, `version`, `level`, `event`, `msg`, `where`, `session` when known, `detail`; at most 4096 bytes with its newline, shortened to fit; `version` is the plugin's release version as its running code knows it (its manifest `version`; gpt-gateway's `VERSION` file), `unknown` when it cannot tell, and a plugin's other JSON operation logs (a decision log) carry it right after `ts`.
@@ -81,7 +79,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 ## Git
 
 - Git inside a plugin goes through gitter, by `{name}/.claude/agents/gitter.md` where it exists, and by `../.claude/agents/gitter.md` § Submodules for setup, gitlink bumps, push order, pull and worktree removal.
-- Read a plugin's state with `git -C plugins/{name} status`: `ignore = dirty` keeps plugin edits out of professor's `git status`.
+- Read a plugin's state with `git -C plugins/{name} status`.
 
 ## Testing
 

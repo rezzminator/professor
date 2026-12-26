@@ -54,13 +54,13 @@ func proveOpenCodeWindow(ctx context.Context, target Target) error {
 // that has not said what it shows, and one whose chat no store pfm reads holds
 // in a window proved to show none have nothing to compare; any other target
 // passes only where the window shows its chat.
-func proveOpenCodeSession(ctx context.Context, target Target) (Target, error) {
+func proveOpenCodeSession(ctx context.Context, target Target) error {
 	if target.Engine != string(pfmengine.OpenCode) || target.ID == "" {
-		return target, nil
+		return nil
 	}
 	values, err := paths.Resolve()
 	if err != nil {
-		return target, fmt.Errorf("prove OpenCode window %s: resolve paths: %w", target.Pane, err)
+		return fmt.Errorf("prove OpenCode window %s: resolve paths: %w", target.Pane, err)
 	}
 	windows, err := OpenCodeWindows(
 		ctx,
@@ -70,46 +70,46 @@ func proveOpenCodeSession(ctx context.Context, target Target) (Target, error) {
 	)
 	var incomplete *herdr.IncompleteTabPanesError
 	if err != nil && !errors.As(err, &incomplete) {
-		return target, fmt.Errorf("prove OpenCode window %s: %w", target.Pane, err)
+		return fmt.Errorf("prove OpenCode window %s: %w", target.Pane, err)
 	}
 	if incomplete != nil && slices.Contains(incomplete.Skipped, target.Pane) {
-		return target, fmt.Errorf("prove OpenCode window %s: %w", target.Pane, incomplete)
+		return fmt.Errorf("prove OpenCode window %s: %w", target.Pane, incomplete)
 	}
 	if len(windows) == 0 {
 		if target.SeatID != "" {
-			return target, nil
+			return nil
 		}
-		return target, errors.Join(fmt.Errorf("prove OpenCode window %s: it shows no OpenCode chat", target.Pane), err)
+		return errors.Join(fmt.Errorf("prove OpenCode window %s: it shows no OpenCode chat", target.Pane), err)
 	}
 	window := windows[0]
 	if window.Session.ID == target.ID {
-		return target, nil
+		return nil
 	}
 	if target.SeatID != "" {
 		store, err := readOpenCodeLineages(ctx, values.Roots[pfmengine.OpenCode])
 		if err != nil {
-			return target, fmt.Errorf("prove OpenCode window %s: %w", target.Pane, err)
+			return fmt.Errorf("prove OpenCode window %s: %w", target.Pane, err)
 		}
 		_, held := store.sessions[target.ID]
 		if !held && window.Session.ID == "" {
-			return target, nil // the seat still bears pfm's own id: OpenCode has not reported its chat's
+			return nil // the seat still bears pfm's own id: OpenCode has not reported its chat's
 		}
 		if held && window.Home {
 			texts, err := store.texts(ctx, []string{target.ID})
 			if err != nil {
-				return target, fmt.Errorf("prove OpenCode window %s: %w", target.Pane, err)
+				return fmt.Errorf("prove OpenCode window %s: %w", target.Pane, err)
 			}
 			if len(texts[target.ID]) == 0 {
-				return target, nil // nothing was said in it yet: the home screen is all it can show
+				return nil // nothing was said in it yet: the home screen is all it can show
 			}
 		}
 	}
 	name := cmp.Or(target.Name, target.ID)
 	if slices.Contains(window.Could, target.ID) {
-		return target, &UnprovedOpenCodeWindow{
+		return &UnprovedOpenCodeWindow{
 			Name: name, Pane: target.Pane, Title: window.Pane.Title, Could: len(window.Could),
 		}
 	}
-	return target, fmt.Errorf("prove OpenCode window %s: it shows %q, not %q",
+	return fmt.Errorf("prove OpenCode window %s: it shows %q, not %q",
 		target.Pane, cmp.Or(window.Session.Title, window.Pane.Title), name)
 }

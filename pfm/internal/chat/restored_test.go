@@ -13,11 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rezzminator/professor/pfm/internal/action"
-	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/config"
-	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -26,14 +23,14 @@ import (
 
 func TestOpenRestoredIDRejectsMissingSession(t *testing.T) {
 	var stderr bytes.Buffer
-	code := OpenRestoredID(context.Background(), "", io.Discard, &stderr, nil)
+	code := OpenRestoredID(context.Background(), "", nil, io.Discard, &stderr, nil)
 	if code != 2 || stderr.String() != "pfm chat open: restored session ID is required\n" {
 		t.Fatalf("OpenRestoredID empty session = %d, %q, want explicit usage error", code, stderr.String())
 	}
 }
 
 func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
-	for _, history := range []string{"never-bound absent", "unanswered", "answered", "malformed", "protocol mismatch", "unsafe live owner", "unsafe old probe", "agent missing", "agent denied", "pane agent missing", "unknown legacy", "same address legacy", "same address never-bound", "same address live legacy", "same address older conversation", "same address live older conversation", "same address refused", "unlearned restore", "unrelated caller", "unnamed", "never prompted", "same address account gone", "same address broken config", "same address dead live seat"} {
+	for _, history := range []string{"never-bound absent", "unanswered", "answered", "malformed", "protocol mismatch", "unsafe live owner", "unsafe old probe", "agent missing", "agent denied", "pane agent missing", "unknown legacy", "same address legacy", "same address never-bound", "same address live legacy", "same address older conversation", "same address live older conversation", "same address refused", "unlearned restore", "unrelated caller", "unnamed", "never prompted", "same address start refused", "same address dead live seat"} {
 		t.Run(history, func(t *testing.T) {
 			testjail.Fleet(t)
 			notices := make(chan string, 4)
@@ -160,16 +157,6 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 				"--session-id", seat.SessionID, "--name", "old name", "PRIVATE PROMPT",
 				"--model", "fixture-model", "--effort", "high")
 			run.Env = append(run.Env, "HERDR_SOCKET_PATH=/old/socket", "HERDR_PANE_ID=w6:p3", "TMUX=old")
-			cause := ""
-			switch history {
-			case "same address account gone":
-				gone := filepath.Join(runtime.Paths.Home, "account-gone")
-				run.Env = append(run.Env, "CLAUDE_CONFIG_DIR="+gone)
-				cause = "its saved launch runs on " + gone + ", which no single configured claude account owns"
-			case "same address broken config":
-				runtime.ConfigError = errors.New("parse fixture.config.json: unexpected EOF")
-				cause = runtime.ConfigError.Error()
-			}
 			if err := db.WriteSeatRun(seat.SeatID, run); err != nil {
 				t.Fatal(err)
 			}
@@ -229,7 +216,13 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 			if strings.HasSuffix(history, "older conversation") {
 				target = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 			}
-			code := OpenRestoredID(context.Background(), target, &stdout, &stderr, &runtime)
+			var starts []string
+			var refusal error
+			if history == "same address start refused" {
+				refusal = errors.New("no account to run it on")
+			}
+			code := OpenRestoredID(context.Background(), target, restoredStart(&starts, refusal),
+				&stdout, &stderr, &runtime)
 			if history == "unsafe live owner" || history == "unsafe old probe" || history == "unknown legacy" ||
 				history == "same address live legacy" || history == "same address live older conversation" ||
 				history == "unrelated caller" {
@@ -273,20 +266,20 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 				}
 				return
 			}
-			if cause != "" {
-				// Named with its cause, and never started on the stale recipe, which stays for the next try.
+			if refusal != nil {
+				// Named with its cause and never started; the recipe stays for the next try.
 				current, _, err := db.Seat(context.Background(), seat.SeatID)
 				recipe, recipeErr := db.ReadSeatRun(seat.SeatID)
-				want := `chat "INTEGRATION": its launch cannot be rendered from the current config: ` + cause
 				if code != 1 || stdout.Len() != 0 ||
-					stderr.String() != "pfm chat open: restored recovery: "+want+"\n" ||
-					err != nil ||
-					current.State != "failed" ||
-					current.LostNote != "restore refused: "+want ||
-					recipeErr != nil ||
-					!slices.Equal(recipe.Args, run.Args) {
-					t.Fatalf("unrenderable restore code=%d out=%q err=%q seat=%+v recipe=%+v (%v/%v), want %q",
-						code, stdout.String(), stderr.String(), current, recipe, err, recipeErr, want)
+					!strings.HasSuffix(
+						stderr.String(),
+						"pfm chat open: restored recovery: no account to run it on\n",
+					) ||
+					err != nil || current.State != "failed" ||
+					current.LostNote != "restore refused: no account to run it on; your last message was not answered — re-send it" ||
+					recipeErr != nil || !slices.Equal(recipe.Args, run.Args) {
+					t.Fatalf("refused start code=%d out=%q err=%q seat=%+v (%v/%v)",
+						code, stdout.String(), stderr.String(), current, err, recipeErr)
 				}
 				return
 			}
@@ -342,8 +335,11 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("restored code=%d out=%q err=%q", code, stdout.String(), stderr.String())
 			}
-			if stdout.String() != "exec command pfm internal seat-host restore-seat\n" {
+			if stdout.String() != "exec restored "+seat.SessionID+"\n" && history != "unlearned restore" {
 				t.Fatalf("restored eval=%q", stdout.String())
+			}
+			if len(starts) != 1 {
+				t.Fatalf("restored starts=%q, want one", starts)
 			}
 			current, found, err := db.Seat(context.Background(), seat.SeatID)
 			if err != nil || !found || current.SessionID != seat.SessionID || current.HerdrPane != "w9:p2" ||
@@ -354,36 +350,14 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 			}
 			if current.UpdatedAt <= seat.UpdatedAt {
 				t.Fatalf(
-					"rebound seat written at %d, want after %d: the restored launch's birth window counts from the rebind",
+					"rebound seat written at %d, want after %d: the restored launch's start window counts from the rebind",
 					current.UpdatedAt,
 					seat.UpdatedAt,
 				)
 			}
-			recipe, err := db.ReadSeatRun(seat.SeatID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			parsed := assertCurrentClaude(t, recipe, runtime.Paths.Home)
-			if recipe.CWD != run.CWD || !slices.Contains(recipe.Env, "HERDR_PANE_ID=w9:p2") ||
-				parsed.Model != "fixture-model" || parsed.Effort != "high" ||
-				slices.Contains(recipe.Args, "PRIVATE PROMPT") {
-				t.Fatalf("lost the chat's own launch choices, or resent its prompt: %+v", recipe)
-			}
-			wantResume, wantSession, wantName := seat.SessionID, "", ""
-			switch history {
-			case "unlearned restore":
-				wantName = seat.Name
-			case "never prompted":
-				// It starts again under its own session id, a resume refused by Claude Code.
-				wantResume, wantSession, wantName = "", seat.SessionID, seat.Name
-				if current.LostNote != "" || len(notices) != 0 {
-					t.Fatalf("never-prompted loss note=%q notices=%d, want none; stderr=%q",
-						current.LostNote, len(notices), stderr.String())
-				}
-			}
-			if parsed.Resume != wantResume || parsed.SessionID != wantSession || parsed.Name != wantName {
-				t.Fatalf("restored argv=%q, want resume %q, session %q, name %q",
-					recipe.Args, wantResume, wantSession, wantName)
+			if history == "never prompted" && (current.LostNote != "" || len(notices) != 0) {
+				t.Fatalf("never-prompted loss note=%q notices=%d, want none; stderr=%q",
+					current.LostNote, len(notices), stderr.String())
 			}
 			switch history {
 			case "same address older conversation":
@@ -412,42 +386,6 @@ func TestOpenRestoredIDRebindsRecipeWithoutKeys(t *testing.T) {
 				t.Fatal("recovery quoted private prompt")
 			}
 		})
-	}
-}
-
-func TestRestoredOpenKeepsTmuxBirthEnvironmentWithoutPrompt(t *testing.T) {
-	testjail.Fleet(t)
-	old := newOpenExecutor
-	t.Cleanup(func() { newOpenExecutor = old })
-	newOpenExecutor = func(deps action.Dependencies) (*action.Executor, error) {
-		if deps.Gate == nil {
-			t.Fatal("restored open did not provide a noninteractive gate")
-		}
-		reboot, err := deps.Gate.Confirm(
-			context.Background(),
-			action.GateRequest{Name: "INTEGRATION", BirthAccount: 2, PrimaryAccount: 1},
-		)
-		if err != nil || reboot {
-			t.Fatalf("restored gate reboot=%t err=%v", reboot, err)
-		}
-		return old(deps)
-	}
-	values, err := paths.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.WithValue(context.Background(), restoredOpenKey{}, true)
-	_, _, _, err = prepareOpen(
-		ctx,
-		compose.Row{Kind: compose.LiveClaude, Name: "INTEGRATION"},
-		1,
-		false,
-		"",
-		io.Discard,
-		config.Runtime{Paths: values},
-	)
-	if err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -496,56 +434,11 @@ func TestOpenRestoredIDWithoutSeatUsesCurrentHerdrPane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary := filepath.Join(runtime.Paths.Home, "native-engine")
-	if err := testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	runtime.Config.Claude.Binary = binary
-	// The restore lands in the fleet home; as a managed root its settings envs ride the seat.
-	for path, body := range map[string]string{
-		filepath.Join(runtime.Paths.Home, ".professor", "baseline.json"): "{}",
-		config.PathIn(runtime.Paths.Home):                                `{"envs":{"TEAM_MODE":"strict"}}`,
-	} {
-		if err := atomicfile.Write(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fake := &fakeOpenTmux{alive: map[string]bool{}}
-	stubOpenExecutor(t, fake)
 	var stdout, stderr bytes.Buffer
-	code := OpenRestoredID(context.Background(), id, &stdout, &stderr, &runtime)
-	if code != 0 || !strings.HasPrefix(stdout.String(), "exec command pfm internal seat-host ") {
+	var starts []string
+	code := OpenRestoredID(context.Background(), id, restoredStart(&starts, nil), &stdout, &stderr, &runtime)
+	if code != 0 || stdout.String() != "exec restored "+id+"\n" || !slices.Equal(starts, []string{id}) {
 		t.Fatalf("missing-seat recovery code=%d out=%q err=%q", code, stdout.String(), stderr.String())
-	}
-	db := fleetdb.OpenSharedState(context.Background(), runtime.Paths)
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	seat, found, err := db.SeatBySession(context.Background(), id)
-	if err != nil || !found || seat.HerdrPane != "w9:p2" {
-		t.Fatalf("missing-seat recovery seat=%+v found=%t err=%v", seat, found, err)
-	}
-	// The chat's recorded directory is gone: it restores in the fleet home
-	// and says so, the one missing-directory rule every door shares.
-	run, err := db.ReadSeatRun(seat.SeatID)
-	want := "opened in " + runtime.Paths.Home + ": its own directory /work/project is gone"
-	if err != nil || run.CWD != runtime.Paths.Home || !strings.Contains(stderr.String(), want) {
-		t.Fatalf(
-			"restored cwd=%q err=%v stderr=%q, want the fleet home and %q",
-			run.CWD,
-			err,
-			stderr.String(),
-			want,
-		)
-	}
-	if !slices.Contains(run.Env, "TEAM_MODE=strict") {
-		t.Fatalf(
-			"restored seat env = %q, want TEAM_MODE=strict from %s",
-			run.Env,
-			config.PathIn(runtime.Paths.Home),
-		)
 	}
 }
 
@@ -603,15 +496,10 @@ func TestOpenRestoredTitlelessCodexWithoutSeat(t *testing.T) {
 	t.Setenv("HERDR_PANE_ID", "w9:p2")
 	t.Setenv("TMUX", "")
 	nativeChatRestoredCaller(t, true)
-	codex := filepath.Join(t.TempDir(), "codex")
-	if err := testjail.WriteExecutableNeverRun(codex, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	runtime, err := config.LoadRuntime("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime.Config.Codex.Binary = codex
 	rows, err := Rows(context.Background(), io.Discard, &runtime)
 	if err != nil {
 		t.Fatal(err)
@@ -628,42 +516,22 @@ func TestOpenRestoredTitlelessCodexWithoutSeat(t *testing.T) {
 	if !found {
 		t.Fatal("canonical rollout was not indexed")
 	}
-	db := fleetdb.OpenSharedState(context.Background(), runtime.Paths)
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if _, found, err := db.SeatBySession(context.Background(), id); err != nil || found {
-		t.Fatalf("fixture already has seat: %t %v", found, err)
-	}
+	var starts []string
 	var stdout, stderr bytes.Buffer
-	code := OpenRestoredID(context.Background(), id, &stdout, &stderr, &runtime)
-	if code != 0 || !strings.HasPrefix(stdout.String(), "exec command pfm internal seat-host ") {
-		t.Fatalf("titleless recovery code=%d out=%q err=%q", code, stdout.String(), stderr.String())
+	code := OpenRestoredID(context.Background(), id, restoredStart(&starts, nil), &stdout, &stderr, &runtime)
+	if code != 0 || stdout.String() != "exec restored "+id+"\n" || !slices.Equal(starts, []string{id}) {
+		t.Fatalf("titleless recovery code=%d out=%q err=%q starts=%q", code, stdout.String(), stderr.String(), starts)
 	}
-	seat, found, err := db.SeatBySession(context.Background(), id)
-	if err != nil || !found || seat.Name != id || seat.HerdrPane != "w9:p2" {
-		t.Fatalf("recovered seat=%+v found=%t err=%v", seat, found, err)
-	}
-	run, err := db.ReadSeatRun(seat.SeatID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	count := 0
-	for i, arg := range run.Args {
-		if arg == "resume" {
-			count++
-			if i+1 >= len(run.Args) || run.Args[i+1] != id {
-				t.Fatalf("resume identity=%q", run.Args)
-			}
+}
+
+// restoredStart stands for crosschat's resume in the restored pane: it records each session asked for.
+func restoredStart(starts *[]string, refusal error) RestoredStart {
+	return func(_ context.Context, session string, _ spawn.BackendChoice) (string, error) {
+		*starts = append(*starts, session)
+		if refusal != nil {
+			return "", refusal
 		}
-		if arg == "--model" || strings.Contains(arg, "resume me") {
-			t.Fatalf("invented model or prompt replay: %q", run.Args)
-		}
-	}
-	if count != 1 {
-		t.Fatalf("resume argv=%q", run.Args)
+		return "exec restored " + session, nil
 	}
 }
 
@@ -783,7 +651,7 @@ func TestRestoreNativeTakesAPaneOnlyFromADeadSupervisor(t *testing.T) {
 				"nothing was rebound",
 		},
 		// Past the host check the rebind reads the wanted seat's recipe, which this fixture lacks.
-		{name: "a dead supervisor's pane is taken", wantHost: "lost", wantErr: "read restored recipe: "},
+		{name: "a dead supervisor's pane is taken", wantHost: "lost", wantErr: "started"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			testjail.Fleet(t)
@@ -810,7 +678,7 @@ func TestRestoreNativeTakesAPaneOnlyFromADeadSupervisor(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			err := restoreNative(context.Background(), runtime, wanted, spawn.BackendChoice{
 				Backend: "herdr", HerdrSocket: socket, HerdrPane: "w6:p3", HerdrWorkspace: "w6",
-			}, true, &stdout, &stderr)
+			}, false, restoredStart(new([]string), errors.New("started")), &stdout, &stderr)
 			if err == nil || !strings.HasPrefix(err.Error(), test.wantErr) {
 				t.Fatalf("restoreNative = %v, want %q", err, test.wantErr)
 			}

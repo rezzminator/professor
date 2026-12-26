@@ -99,15 +99,12 @@ func callAcross(c *harness.Ctx, s State) State {
 	term.TypeDrawn(callAsk+"\r", composerEnds)
 	term.WaitFor("⏺ " + called)
 	receipt := mcpReceipt(c, s.Name, s.Chat.Session)
-	if want := fmt.Sprintf(
-		"called LIVE into %q — typed inline and submitted (Enter confirmed, input cleared)",
-		panes[0],
-	); receipt.Status != "delivered" || receipt.Code != 0 ||
+	if want := "delivered to " + s.Mesh.PeerName; receipt.Status != "delivered" || receipt.Code != 0 ||
 		receipt.Message != want {
 		c.Failf("%s's MCP call into %s = %+v, want status delivered, code 0, message %q",
 			s.Name, s.Mesh.PeerName, receipt, want)
 	}
-	signedByParent := peerAsk + "  — sid " + s.Chat.Session[:8] + " · to reply: call " + s.Name + " <message>"
+	signedByParent := peerAsk + crosschatSignature(s.Name, s.Project)
 	c.Poll(s.Mesh.PeerName+"'s transcript holding the one signed call", func() (bool, string) {
 		got := entries(c, s.Mesh.PeerName)
 		return slices.Equal(got, []entry{{"user", signedByParent}}), fmt.Sprintf("%+v", got)
@@ -133,10 +130,7 @@ func callAcross(c *harness.Ctx, s State) State {
 		entry{"user", callAsk},
 		entry{"tool", ""},
 		entry{"assistant", called},
-		entry{
-			"user",
-			backAsk + "  — sid " + s.Mesh.Peer.Session[:8] + " · to reply: call " + s.Mesh.PeerName + " <message>",
-		},
+		entry{"user", backAsk + crosschatSignature(s.Mesh.PeerName, s.Project)},
 		entry{"assistant", back},
 	)
 	c.Poll("both transcripts settled", func() (bool, string) {
@@ -152,12 +146,9 @@ func callAcross(c *harness.Ctx, s State) State {
 				parentWant,
 			)
 	})
-	delivered := herdrDelivered(parentPane)
+	delivered := callReceipt(s.Name)
 	receipt = mcpReceipt(c, s.Mesh.PeerName, s.Mesh.Peer.Session)
-	status := "delivered_unproven" // the receipt says the delivery stands though its turn went unproven
-	if strings.HasSuffix(receipt.Message, " — Herdr turn confirmed") {
-		status = "delivered"
-	}
+	status, _, _ := strings.Cut(receipt.Message, " ")
 	if receipt.Status != status || receipt.Code != 0 || !delivered.MatchString(receipt.Message) {
 		c.Failf("%s's MCP call back into %s = %+v, want status %s, code 0, message matching %s",
 			s.Mesh.PeerName, s.Name, receipt, status, delivered)
@@ -190,10 +181,7 @@ func peerRows(c *harness.Ctx, s *State) {
 		}
 		return entry{"user", message + unsignedFooter}
 	}
-	live := func(receipt string) *regexp.Regexp {
-		return regexp.MustCompile("^" + regexp.QuoteMeta(fmt.Sprintf(receipt, pane)) + "\n" + proofOf(`(?s:.*)`) + "$")
-	}
-	inline := "called LIVE into %q — typed inline and submitted (Enter confirmed, input cleared)"
+	receipt := regexp.MustCompile("^(?:" + strings.Trim(callReceipt(peer).String(), "^$") + ")\n$")
 	settled := func(what string, want []entry) {
 		c.Poll(peer+"'s transcript "+what, func() (bool, string) {
 			got := entries(c, peer)
@@ -232,7 +220,7 @@ func peerRows(c *harness.Ctx, s *State) {
 	}
 	composer("❯ " + draft)
 	kept := c.Unique("kept")
-	want = append(want, calls("draft-call", live(inline), turnStep(kept)), entry{"assistant", kept})
+	want = append(want, calls("draft-call", receipt, turnStep(kept)), entry{"assistant", kept})
 	settled("holding the call over the draft and no draft", want)
 	composer("❯ " + draft)
 	erase := append([]string{"tmux", "-L", s.Mesh.PeerSock, "send-keys", "-t", pane}, slices.Repeat([]string{"BSpace"},
@@ -243,12 +231,10 @@ func peerRows(c *harness.Ctx, s *State) {
 	composer("❯")
 
 	idle()
-	want = panelCall(c, s, pane, want, calls, live(inline), settled)
+	want = panelCall(c, s, pane, want, calls, receipt, settled)
 	idle()
 	long := c.Unique("long") + " " + strings.Repeat("ж", 740)
-	want = append(want, calls("long-call",
-		live("called LIVE PASTE into %q — bracketed-paste body submitted (Enter confirmed, input cleared)"),
-		turnStep(long)), entry{"assistant", long})
+	want = append(want, calls("long-call", receipt, turnStep(long)), entry{"assistant", long})
 	settled("holding the long call whole", want)
 
 	hold := s.Home + "/" + c.Unique("hold")
@@ -262,12 +248,9 @@ func peerRows(c *harness.Ctx, s *State) {
 	})
 	held, behind := c.Unique("held"), c.Unique("behind")
 	idle()
-	first := calls("hold-call", live(inline), map[string]any{"type": "hold", "until_gone": hold}, turnStep(held))
+	first := calls("hold-call", receipt, map[string]any{"type": "hold", "until_gone": hold}, turnStep(held))
 	settled("holding the held call", append(slices.Clone(want), first))
-	queued := live(
-		"queued into %q — busy Claude accepted the turn without interruption (Enter confirmed, input cleared)",
-	)
-	second := calls("queued-call", queued, turnStep(behind))
+	second := calls("queued-call", receipt, turnStep(behind))
 	if r := c.Read("rm", hold); r.Code != 0 {
 		c.Failf("rm %s exited %d: %s", hold, r.Code, r.Stderr)
 	}
@@ -277,8 +260,8 @@ func peerRows(c *harness.Ctx, s *State) {
 }
 
 // panelCall: the owner calls the peer with a turn that starts a background agent, focuses its agents panel
-// with the left arrow and calls again: pfm hands the keyboard back with one Escape and the call lands
-// (escape chat-mesh/call-over-agents-panel); the agent's end reports in its own turn. It returns the
+// with the left arrow and calls again: the call lands and leaves him in the panel
+// (escape chat-mesh/call-over-agents-panel), which he leaves with Escape; the agent's end reports in its own turn. It returns the
 // peer's entries after.
 func panelCall(
 	c *harness.Ctx, s *State, pane string, want []entry, calls func(string, *regexp.Regexp, ...map[string]any) entry,
@@ -313,9 +296,14 @@ func panelCall(
 	})
 	want = append(want, calls("panel-call", inline, turnStep(over)), entry{"assistant", over})
 	settled("holding the call over the focused agents panel", want)
-	if screen := capture(); strings.Contains(screen, "↑/↓ to select") {
-		c.Failf("%s's agents panel still holds the keyboard after the call:\n%s", peer, screen)
+	if screen := capture(); !strings.Contains(screen, "↑/↓ to select") {
+		c.Failf("the call took %s's agents panel from the owner:\n%s", peer, screen)
 	}
+	read(c, "tmux", "-L", s.Mesh.PeerSock, "send-keys", "-t", pane, "Escape")
+	c.Poll(peer+"'s message box focused again", func() (bool, string) {
+		screen := capture()
+		return !strings.Contains(screen, "↑/↓ to select"), screen
+	})
 	if r := c.Read("rm", gate); r.Code != 0 {
 		c.Failf("rm %s exited %d: %s", gate, r.Code, r.Stderr)
 	}
@@ -323,10 +311,4 @@ func panelCall(
 	want = append(want, entry{"assistant", `Agent "` + agent + `" finished`})
 	settled("holding the agent's result", want)
 	return want
-}
-
-// proofOf is the pattern of the delivery proof pfm prints under a live call's receipt: the target
-// pane's tail, its lines matching tail.
-func proofOf(tail string) string {
-	return "--- delivery proof: target pane tail ---\n" + tail + "--- end delivery proof ---\n"
 }

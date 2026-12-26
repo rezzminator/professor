@@ -432,11 +432,8 @@ func disableInstallOnly(document map[string]any, target *ClaudePluginTarget) boo
 	return true
 }
 
-// readSettingsForEdit reads path as an edit's base: its bytes, which the edit
-// compares again before its rename, and its document; nil for both when the
-// file is absent.
-func readSettingsForEdit(path string) ([]byte, map[string]any, error) {
-	raw, _, err := atomicfile.ReadRegular(path) // never blocks on a FIFO
+// decodeSettingsForEdit is readSettingsForEdit's answer from the bytes it read.
+func decodeSettingsForEdit(path string, raw []byte, err error) ([]byte, map[string]any, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, nil
 	}
@@ -608,4 +605,20 @@ func settingsEditTarget(path string) (string, fs.FileMode, error) {
 		return "", 0, err
 	}
 	return resolved, info.Mode().Perm(), nil
+}
+
+// claudePluginBuild is the build the plugin step plans from: claude.plugins
+// plus, on a checkout host, every plugin the marketplace lists.
+func (installer *engine) claudePluginBuild() (ClaudePluginBuild, error) {
+	// The clone the global links anchor on is the one whose plugins/ a
+	// checkout host copies from when claude.pluginCheckoutRoot is unset.
+	sourceRepo, sourceRepoErr := installer.globalSourceRepoRoot()
+	return ClaudePluginBuild{
+		FromCheckout:  installer.options.ClaudePluginsFromCheckout,
+		Home:          installer.options.Home,
+		CheckoutRoot:  installer.options.ClaudePluginCheckoutRoot,
+		SourceRepo:    sourceRepo,
+		SourceRepoErr: sourceRepoErr,
+		Plugins:       installer.options.ClaudePlugins,
+	}.WithMarketplacePlugins()
 }

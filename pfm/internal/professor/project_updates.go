@@ -2,7 +2,6 @@ package professor
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -165,7 +164,7 @@ func captureProjectDiffs(report *projectReport) (anyFailed bool) {
 				pinErr.Error()
 			continue
 		}
-		if missing || fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) != item.Pin.TemplateHash {
+		if missing || hashBytes(raw) != item.Pin.TemplateHash {
 			item.DiffSkipped = "pin was taken from uncommitted or untracked template bytes; committed history cannot show its exact change"
 			continue
 		}
@@ -226,32 +225,37 @@ var gitObjectName = lazyregexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
 // item. The user's gitconfig never shapes it (--no-ext-diff, --no-textconv,
 // --no-color: the report and the JSON carry git's plain unified diff). In the dev
 // fence it reaches the store's git through the same GIT_DIR contract
-// storeSHAWithRunner resolves the store SHA by.
+// storeSHAWithContext resolves the store SHA by.
 func diffUpdatedTemplate(store Store, item projectReportItem) (string, error) {
-	if store.runner == nil {
-		return "", errors.New("git diff: runner is nil")
-	}
 	if !gitObjectName.MatchString(item.Pin.PinnedSHA) {
 		return "", fmt.Errorf(
 			"git diff: pinned SHA %q in .professor/baseline.json is not a git object name",
 			item.Pin.PinnedSHA,
 		)
 	}
+	return storeGitOutput(store, "git diff", "diff", "--no-ext-diff", "--no-textconv", "--no-color",
+		item.Pin.PinnedSHA, "--", "templates/"+item.Template)
+}
+
+// storeGitOutput runs one git command in the store and returns its stdout;
+// action names the command in every error.
+func storeGitOutput(store Store, action string, args ...string) (string, error) {
+	if store.runner == nil {
+		return "", errors.New(action + ": runner is nil")
+	}
 	git, err := store.runner.LookPath("git")
 	if err != nil {
-		return "", fmt.Errorf("git diff: git not found: %w", err)
+		return "", fmt.Errorf("%s: git not found: %w", action, err)
 	}
-	argv := []string{
-		git, "diff", "--no-ext-diff", "--no-textconv", "--no-color",
-		item.Pin.PinnedSHA, "--", "templates/" + item.Template,
-	}
-	env := storeGitEnv(store.Root)
-	result, err := store.runner.Run(context.Background(), argv, deps.RunOptions{Dir: store.Root, Env: env})
+	result, err := store.runner.Run(
+		context.Background(), append([]string{git}, args...),
+		deps.RunOptions{Dir: store.Root, Env: storeGitEnv(store.Root)},
+	)
 	if err == nil && result.ExitCode != 0 {
 		err = gitExitError{code: result.ExitCode}
 	}
 	if err != nil {
-		return "", adoptGitFailure("git diff", err, string(result.Stderr))
+		return "", adoptGitFailure(action, err, string(result.Stderr))
 	}
 	return string(result.Stdout), nil
 }
@@ -264,28 +268,13 @@ const updatedCommitCap = 40
 // commit, never as one diff applied whole. At most updatedCommitCap are
 // returned plus a final line counting the newer ones when more exist.
 func commitsSincePin(store Store, item projectReportItem) ([]string, error) {
-	if store.runner == nil {
-		return nil, errors.New("git log: runner is nil")
-	}
-	git, err := store.runner.LookPath("git")
+	output, err := storeGitOutput(store, "git log", "log", "--no-color", "--no-show-signature", "--reverse",
+		"--format=%h %s", item.Pin.PinnedSHA+"..HEAD", "--", "templates/"+item.Template)
 	if err != nil {
-		return nil, fmt.Errorf("git log: git not found: %w", err)
-	}
-	argv := []string{
-		git, "log", "--no-color", "--no-show-signature", "--reverse", "--format=%h %s",
-		item.Pin.PinnedSHA + "..HEAD", "--", "templates/" + item.Template,
-	}
-	result, err := store.runner.Run(
-		context.Background(), argv, deps.RunOptions{Dir: store.Root, Env: storeGitEnv(store.Root)},
-	)
-	if err == nil && result.ExitCode != 0 {
-		err = gitExitError{code: result.ExitCode}
-	}
-	if err != nil {
-		return nil, adoptGitFailure("git log", err, string(result.Stderr))
+		return nil, err
 	}
 	var commits []string
-	for _, line := range strings.Split(strings.TrimSpace(string(result.Stdout)), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(output), "\n") {
 		if line != "" {
 			commits = append(commits, line)
 		}

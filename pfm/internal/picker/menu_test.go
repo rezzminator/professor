@@ -26,7 +26,7 @@ func TestMenuRefusesEveryOtherListing(t *testing.T) {
 		{"--menu", "11111111-2222-4333-8444-555555555555"},
 	} {
 		var stdout, stderr bytes.Buffer
-		code := Run(args, &stdout, &stderr, pfmconfig.Runtime{})
+		code := Run(args, &stdout, &stderr, pfmconfig.Runtime{}, nil)
 		if code != 2 || stdout.String() != "" || stderr.String() != menuUsage {
 			t.Errorf("Run(%q) = %d, stdout %q, stderr %q; want 2, nothing, %q",
 				args, code, stdout.String(), stderr.String(), menuUsage)

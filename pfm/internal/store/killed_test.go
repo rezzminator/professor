@@ -50,9 +50,7 @@ func TestPromptBaselineKillAutoUnkillsAfterTranscriptGrowth(t *testing.T) {
 		t.Fatalf("grown baseline kill = %#v found=%v error=%v", killed, found, err)
 	}
 	raw, err := database.state.KilledAt(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, found := raw[id]; found {
 		t.Fatalf("expired baseline kill remains in shared state: %#v", raw)
 	}
@@ -85,18 +83,12 @@ func TestOpenCodeKillBecomesPrunableOnlyAfterMirrorRemoval(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 	ctx := context.Background()
 	const id = "ses-opencode-prunable"
-	if err := database.ReplaceOpenCodeSessions(ctx, []OpenCodeSession{{ID: id, Title: "fixture"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Kill(ctx, Killed{ID: id, Engine: pfmengine.OpenCode, KilledAt: 1}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.ReplaceOpenCodeSessions(ctx, []OpenCodeSession{{ID: id, Title: "fixture"}}))
+	must(t, database.Kill(ctx, Killed{ID: id, Engine: pfmengine.OpenCode, KilledAt: 1}))
 	if counts, err := database.Counts(ctx); err != nil || counts.OrphanedKills != 0 {
 		t.Fatalf("mirrored OpenCode kill counts=%+v err=%v, want non-orphan", counts, err)
 	}
-	if err := database.ReplaceOpenCodeSessions(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.ReplaceOpenCodeSessions(ctx, nil))
 	counts, err := database.Counts(ctx)
 	if err != nil || counts.OrphanedKills != 1 {
 		t.Fatalf("unmirrored OpenCode kill counts=%+v err=%v, want one orphan", counts, err)
@@ -155,13 +147,9 @@ func TestOrphanedKillsListMatchesCountsAndPrunes(t *testing.T) {
 	}
 
 	counts, err := database.Counts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	orphans, err := database.OrphanedKills(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(orphans) != counts.OrphanedKills {
 		t.Fatalf(
 			"OrphanedKills() = %d rows, Counts().OrphanedKills = %d; want the same predicate",
@@ -201,16 +189,12 @@ func TestOrphanedKillsListMatchesCountsAndPrunes(t *testing.T) {
 	}
 
 	deleted, err := database.DeleteOrphanedKills(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if deleted != len(want)-1 {
 		t.Fatalf("DeleteOrphanedKills() = %d, want %d: dead-cc went by the per-id door", deleted, len(want)-1)
 	}
 	remaining, err := database.KilledChats(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	survivors := make([]string, 0, len(remaining))
 	for _, killed := range remaining {
 		survivors = append(survivors, killed.ID)
@@ -221,9 +205,7 @@ func TestOrphanedKillsListMatchesCountsAndPrunes(t *testing.T) {
 	}
 
 	counts, err = database.Counts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if counts.OrphanedKills != 0 {
 		t.Fatalf("Counts().OrphanedKills after prune = %d, want 0", counts.OrphanedKills)
 	}

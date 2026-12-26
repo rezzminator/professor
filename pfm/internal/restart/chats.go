@@ -19,7 +19,7 @@ import (
 // so a seat host born by the 90 s mark gets that window on top.
 const chatBackWithin = 90*time.Second + pfmchat.SeatStartWindow
 
-// Fleet is the chat roster the restart ends or brings back: every live chat,
+// Fleet is the chat roster the restart reloads, ends or leaves to Herdr: every live chat,
 // the sockets the scan could not read (with why), the end of one chat,
 // confirmed, why a Herdr chat's seat could not resume after its server
 // restarts ("" when it can) with the seat host its seat names now, and
@@ -28,6 +28,9 @@ const chatBackWithin = 90*time.Second + pfmchat.SeatStartWindow
 type Fleet interface {
 	Live(ctx context.Context) (chats []headless.Chat, unreadable map[string]string, err error)
 	End(ctx context.Context, chat headless.Chat) error
+	// Reload restarts chat in its pane, at once; PanePID is the process its tmux pane runs.
+	Reload(ctx context.Context, chat headless.Chat) error
+	PanePID(ctx context.Context, chat headless.Chat) (int, error)
 	Restorable(ctx context.Context, chat headless.Chat) (why string, host pfmchat.RestartSeatHost, err error)
 	Back(ctx context.Context, chat headless.Chat, socket string, before pfmchat.RestartSeatHost) (
 		back bool, seen string, err error)
@@ -72,12 +75,14 @@ func (finder *discoverer) findChats(ctx context.Context) {
 	}
 }
 
-// chatUnit is one chat's step. Unless the restart runs --no-restore, a chat
-// Herdr can restore is left running: the Herdr server stop hangs up its pane,
-// which Herdr keeps in its saved session with its resume, the line pfm
-// registered or Herdr's own Claude resume, whose launch pfm's launcher turns
-// into the same restored open; its start verifies the restored pane resumed it. Every other chat is ended,
-// named with why it does not come back.
+// chatUnit is one chat's step. Unless the restart runs --no-restore: a chat
+// the Herdr server stop does not hang up (tmux, another Herdr server, none
+// restarting) is reloaded in its pane once the services are back; a chat Herdr
+// can restore is left running, since Herdr keeps the pane in its saved session
+// with its resume (the line pfm registered or Herdr's own Claude resume, which
+// pfm's launcher turns into the same restored open), and its start verifies the
+// restored pane resumed it. Every other chat is ended, named with why it does
+// not come back.
 func (finder *discoverer) chatUnit(ctx context.Context, chat headless.Chat, wait *chatWait) Unit {
 	engine := string(chat.Engine)
 	if descriptor, err := pfmengine.Lookup(chat.Engine); err == nil {
@@ -100,7 +105,7 @@ func (finder *discoverer) chatUnit(ctx context.Context, chat headless.Chat, wait
 		Family:  FamilyChats,
 		Name:    fmt.Sprintf("%s %s session %s", engine, name, chat.ID),
 		FoundBy: found,
-		StopHow: pfmchat.EndHow(chat) + "; not brought back",
+		StopHow: "crosschat end: closes it and confirms it is gone; not brought back",
 		Stop: func(ctx context.Context) (string, error) {
 			if err := fleet.End(ctx, chat); err != nil {
 				return "", err
@@ -114,9 +119,20 @@ func (finder *discoverer) chatUnit(ctx context.Context, chat headless.Chat, wait
 	if finder.deps.NoRestore {
 		return unit
 	}
-	var before pfmchat.RestartSeatHost
-	if report.NotBack, before = finder.notBack(ctx, chat); report.NotBack != "" {
-		unit.StopHow += ": " + report.NotBack
+	why, untouched, before := finder.notBack(ctx, chat)
+	if untouched {
+		unit.StopHow = "left running until the restart's starts, which reload it"
+		unit.Stop = func(context.Context) (string, error) { return "left running for its reload", nil }
+		unit.StartHow = "crosschat reload --force restarts it in its pane; verified: the pane runs a new process"
+		if chat.Backend == spawn.BackendHerdr {
+			unit.StartHow = "crosschat reload --force restarts it in its pane; scheduled, not verified"
+		}
+		unit.Start = func(ctx context.Context) (string, error) { return wait.reload(ctx, chat) }
+		unit.StartsTogether = !unit.StopsAlone
+		return unit
+	}
+	if report.NotBack = why; why != "" {
+		unit.StopHow += ": " + why
 		return unit
 	}
 	socket := chat.Socket
@@ -130,35 +146,33 @@ func (finder *discoverer) chatUnit(ctx context.Context, chat headless.Chat, wait
 	return unit
 }
 
-// notBack is why chat would not come back with Herdr's restore, "" when it
-// would, with the seat host its seat names now: the one the Herdr server stop
-// ends. A read that failed is named as the reason: the chat is then ended,
-// never left to a restore no one proved.
-func (finder *discoverer) notBack(ctx context.Context, chat headless.Chat) (string, pfmchat.RestartSeatHost) {
+// notBack is why the Herdr server stop would not bring chat back, "" when it
+// would, with the seat host its seat names now: the one that stop ends.
+// untouched says the stop does not reach the chat at all, so it is reloaded. A
+// read that failed is named as the reason: the chat is then ended, never left
+// to a restore no one proved.
+func (finder *discoverer) notBack(ctx context.Context, chat headless.Chat) (
+	why string, untouched bool, host pfmchat.RestartSeatHost,
+) {
 	none := pfmchat.RestartSeatHost{}
 	if chat.Backend != spawn.BackendHerdr {
-		return "it runs in tmux, and only a chat in a Herdr pane comes back with Herdr's restore", none
+		return "", true, none
 	}
 	look := finder.lookHerdr(ctx)
 	switch {
 	case look.err != nil:
-		return "the Herdr server could not be read: " + stepLine(look.err.Error()), none
-	case look.binary == "":
-		return look.name + " is not on PATH, so no Herdr server restarts", none
-	case !look.status.Running:
-		return "no Herdr server is running, so none restarts", none
-	case chat.Socket != look.status.Socket:
-		return "it runs on Herdr server " + chat.Socket + ", not " + look.status.Socket +
-			", the one this restart restarts", none
+		return "the Herdr server could not be read: " + stepLine(look.err.Error()), false, none
+	case look.binary == "" || !look.status.Running || chat.Socket != look.status.Socket:
+		return "", true, none
 	}
 	if why := finder.resumeWhy(); why != "" {
-		return why, none
+		return why, false, none
 	}
 	why, host, err := finder.deps.Fleet.Restorable(ctx, chat)
 	if err != nil {
-		return "whether its seat can resume could not be read: " + stepLine(err.Error()), none
+		return "whether its seat can resume could not be read: " + stepLine(err.Error()), false, none
 	}
-	return why, host
+	return why, false, host
 }
 
 // resumeWhy reads Herdr's resume_agents_on_restore once per plan: why no

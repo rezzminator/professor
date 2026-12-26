@@ -2,6 +2,7 @@ package mcpserv
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -24,84 +25,64 @@ func TestChatCallRefusesWithoutTarget(t *testing.T) {
 	}
 }
 
-// pfmCallEngine is pfm's own call engine, recording whether a call reached it.
-type pfmCallEngine struct {
-	fakeUnsignedCaller
-	reached *[]string
-}
-
-func (engine pfmCallEngine) Call(_ context.Context, request pfmcall.Request) (pfmcall.Result, error) {
-	*engine.reached = append(*engine.reached, request.Target)
-	return pfmcall.Result{Status: "delivered", Code: 0, Message: "pfm delivered"}, nil
-}
-
-// A local call goes to the call route first (the chat router); what the route handles never reaches
-// pfm's call engine, a refusal becomes the receipt, and an unhandled call, an unsigned caller or a
-// self target is pfm's.
-func TestChatCallAsksTheCallRouteBeforePfm(t *testing.T) {
-	routed := pfmcall.Result{Status: "delivered", Code: 0, Message: "crosschat delivered"}
+// A local call reaches the verb layer signed by the request's own caller, a self target included; one
+// whose caller did not bind is signed by nobody, but on the stdio server, whose process is the caller's.
+func TestChatCallHandsTheVerbLayerItsSender(t *testing.T) {
+	delivered := pfmcall.Result{Status: "delivered", Message: "delivered to w1"}
+	signed := chat.CallSender{Session: "s-caller"}
 	for _, test := range []struct {
-		name        string
-		target      string
-		handled     bool
-		err         error
-		want        CallDelivery
-		wantRouted  []string
-		wantReached []string
-		unsigned    bool // the caller's identity did not bind
+		name     string
+		target   string
+		unbound  bool // the caller's identity did not bind
+		ambient  bool
+		err      error
+		want     CallDelivery
+		wantErr  string
+		wantCall []fakeCall
 	}{
 		{
-			name: "handled", target: "w1", handled: true,
-			want:       CallDelivery{Status: "delivered", Message: "crosschat delivered"},
-			wantRouted: []string{"w1|s-caller"},
+			name: "signed", target: "w1", want: CallDelivery{Status: "delivered", Message: "delivered to w1"},
+			wantCall: []fakeCall{{"w1", signed}},
 		},
 		{
-			name: "refused", target: "w1", handled: true,
-			err:        pfmcall.Refusal{Status: pfmcall.StatusNotFound, Code: 4, Message: "no chat w1"},
-			want:       CallDelivery{Status: pfmcall.StatusNotFound, Code: 4, Message: "no chat w1"},
-			wantRouted: []string{"w1|s-caller"},
+			name: "self", target: "self", want: CallDelivery{Status: "delivered", Message: "delivered to w1"},
+			wantCall: []fakeCall{{"self", signed}},
 		},
 		{
-			name: "fell through", target: "w1",
-			want:        CallDelivery{Status: "delivered", Message: "pfm delivered"},
-			wantRouted:  []string{"w1|s-caller"},
-			wantReached: []string{"w1"},
+			name: "refused", target: "w1", err: pfmcall.UnknownChat("w1"),
+			want:     CallDelivery{Status: "not_found", Code: 4, Message: `no chat named "w1"`},
+			wantCall: []fakeCall{{"w1", signed}},
 		},
 		{
-			name: "unsigned", target: "w1", handled: true, unsigned: true,
-			want:        CallDelivery{Status: "delivered", Message: "pfm delivered"},
-			wantReached: []string{"w1"},
+			name: "broken crosschat", target: "w1", err: errors.New("crosschat is not usable"),
+			wantErr: "crosschat is not usable", wantCall: []fakeCall{{"w1", signed}},
 		},
 		{
-			name: "self", target: "self", handled: true,
-			want:        CallDelivery{Status: "delivered", Message: "pfm delivered"},
-			wantReached: []string{"self"},
+			name: "daemon with no caller", target: "w1", unbound: true,
+			want:     CallDelivery{Status: "delivered", Message: "delivered to w1"},
+			wantCall: []fakeCall{{"w1", chat.CallSender{}}},
+		},
+		{
+			name: "stdio with no caller", target: "w1", unbound: true, ambient: true,
+			want:     CallDelivery{Status: "delivered", Message: "delivered to w1"},
+			wantCall: []fakeCall{{"w1", chat.CallSender{Ambient: true}}},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var asked, reached []string
-			service := &Service{backend: &backend{callRoute: func(
-				_ context.Context, request chat.CallRequest, caller string,
-			) (chat.CallResult, bool, error) {
-				asked = append(asked, request.Target+"|"+caller)
-				return routed, test.handled, test.err
-			}}}
-			caller := callerIdentity{valid: !test.unsigned, present: true, identity: resolve.Identity{ID: "s-caller"}}
-			got, err := service.callOne(
-				context.Background(), pfmCallEngine{reached: &reached}, caller, test.target,
-				CallInput{Message: "hello"},
-			)
-			if err != nil || got != test.want {
-				t.Fatalf("callOne(%q) = %+v, %v; want %+v, nil", test.target, got, err, test.want)
+			verbs := &fakeChatVerbs{err: test.err}
+			if test.err == nil {
+				verbs.called = delivered
 			}
-			if !reflect.DeepEqual(asked, test.wantRouted) || !reflect.DeepEqual(reached, test.wantReached) {
-				t.Fatalf(
-					"route asked %q, pfm reached %q; want %q, %q",
-					asked,
-					reached,
-					test.wantRouted,
-					test.wantReached,
-				)
+			service := &Service{backend: &backend{chat: verbs, allowAmbientIdentity: test.ambient}}
+			caller := callerIdentity{valid: !test.unbound, present: true, identity: resolve.Identity{ID: "s-caller"}}
+			got, err := service.callOne(context.Background(), caller, test.target, CallInput{Message: "hello"})
+			gotErr := ""
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if gotErr != test.wantErr || got != test.want || !reflect.DeepEqual(verbs.calls, test.wantCall) {
+				t.Fatalf("callOne(%q) = %+v, %q, calls %+v; want %+v, %q, %+v",
+					test.target, got, gotErr, verbs.calls, test.want, test.wantErr, test.wantCall)
 			}
 		})
 	}

@@ -56,8 +56,7 @@ func printMCPDaemonDoctor(stdout io.Writer, runtime config.Runtime) (warnings in
 		)
 		warnings += printMCPDaemonFamiliesDoctor(stdout, runtime, status)
 		if status.PFMVersion != runtime.Version {
-			warnings++
-			fmt.Fprintf(
+			warnings += printRow(
 				stdout,
 				"doctor: mcp daemon=version-skew daemon=%s client=%s\n",
 				status.PFMVersion,
@@ -65,18 +64,15 @@ func printMCPDaemonDoctor(stdout io.Writer, runtime config.Runtime) (warnings in
 			)
 		}
 	case errors.Is(daemonErr, mcpserv.ErrDaemonUnresponsive):
-		warnings++
-		fmt.Fprintf(stdout, "doctor: mcp daemon=unresponsive error=%v\n", daemonErr)
+		warnings += printRow(stdout, "doctor: mcp daemon=unresponsive error=%v\n", daemonErr)
 	case errors.Is(daemonErr, mcpserv.ErrDaemonAbsent):
 		if !mcpConfigured(runtime) {
 			fmt.Fprintf(stdout, "doctor: mcp daemon=unreachable disabled-in-config error=%v\n", daemonErr)
 			break
 		}
-		warnings++
-		fmt.Fprintf(stdout, "doctor: mcp daemon=unreachable error=%v\n", daemonErr)
+		warnings += printRow(stdout, "doctor: mcp daemon=unreachable error=%v\n", daemonErr)
 	default:
-		warnings++
-		fmt.Fprintf(stdout, "doctor: mcp daemon=foreign-service error=%v\n", daemonErr)
+		warnings += printRow(stdout, "doctor: mcp daemon=foreign-service error=%v\n", daemonErr)
 	}
 	return warnings
 }
@@ -94,11 +90,10 @@ func printMCPDaemonFamiliesDoctor(stdout io.Writer, runtime config.Runtime, stat
 	if slices.Equal(mounted, enabled) {
 		return 0
 	}
-	fmt.Fprintf(
+	return printRow(
 		stdout,
 		"doctor: mcp daemon families mounted=%s enabled=%s — the daemon predates the config; restart it: pfm install --yes\n",
 		strings.Join(mounted, ","),
 		strings.Join(enabled, ","),
 	)
-	return 1
 }

@@ -292,8 +292,8 @@ func (h *e2eHarness) newHome(binary string) string {
 		githubPluginsEnv + "=" + shellQuoteFixture(githubPlugins) + " " + shellQuoteFixture(testBinary) +
 		" -test.run '^TestClaudePluginInstallFixture$' -- \"$@\"; fi\n" +
 		"if [ \"${1-}\" = --version ]; then printf '2.1.238 (Claude Code)\\n'; exit 0; fi\n" +
-		"printf '%s\\n' \"${TMUX%%,*}\" > " + shellQuoteFixture(launcherEvidence) + "\n" +
-		"exit 0\n"
+		"printf '%s\\n' \"${TMUX%%,*}\" \"$@\" > " + shellQuoteFixture(launcherEvidence) + "\n" +
+		"exit 5\n"
 	if err := os.MkdirAll(filepath.Dir(native), 0o700); err != nil {
 		h.t.Fatal(err)
 	}
@@ -309,6 +309,7 @@ func (h *e2eHarness) newHome(binary string) string {
 if [ "${1-}" = --version ]; then printf 'codex-cli 0.149.0\n'; exit 0; fi
 if [ "${1-}" = doctor ] && [ "${2-}" = --help ]; then printf 'usage: codex doctor\n'; exit 0; fi
 if [ "${1-}" = doctor ]; then printf 'healthy\n'; exit 0; fi
+if [ "${1-}" = queue ] && [ "${2-}" = --help ]; then printf 'usage: codex queue\n'; exit 0; fi
 exit 2
 `
 	if err := testjail.WriteExecutable(codex, []byte(codexBody), 0o700); err != nil {

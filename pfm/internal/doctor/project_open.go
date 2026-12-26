@@ -55,8 +55,7 @@ func printOpenProjectsDoctor(
 	var cwds []string
 	cwd, cwdErr := os.Getwd()
 	if cwdErr != nil {
-		warnings++
-		fmt.Fprintf(stdout, "doctor: warning project_updates current directory UNREADABLE: %v\n", cwdErr)
+		warnings += printRow(stdout, "doctor: warning project_updates current directory UNREADABLE: %v\n", cwdErr)
 	} else {
 		cwds = append(cwds, cwd)
 	}
@@ -124,6 +123,8 @@ func buildOpenProjectRows(roots []string, home string) []string {
 	results := make([]string, len(roots))
 	finished := make([]bool, len(roots))
 	done := make(chan built, len(roots))
+	scan := update.RetiredNameScanner(ctx, home) // one load of the retired lists
+	ctx = professor.WithStoreSHAMemo(ctx)
 	go func() {
 		slots := make(chan struct{}, openProjectWorkers)
 		for index, root := range roots {
@@ -137,7 +138,7 @@ func buildOpenProjectRows(roots []string, home string) []string {
 				if ctx.Err() != nil {
 					return
 				}
-				row := openProjectRow(ctx, root, home)
+				row := openProjectRow(ctx, root, home, scan)
 				// A row whose build the deadline cut reports the cancelled git, not the project.
 				if ctx.Err() == nil {
 					done <- built{index: index, row: row}
@@ -171,8 +172,8 @@ func buildOpenProjectRows(roots []string, home string) []string {
 }
 
 // openProjectRow is one project's warning row, or "" when every row is closed.
-func openProjectRow(ctx context.Context, root, home string) string {
-	rows, err := professor.OpenProjectRowsWithContext(ctx, root, home, update.RetiredNameScanner(ctx, home))
+func openProjectRow(ctx context.Context, root, home string, scan professor.RetiredNameScanner) string {
+	rows, err := professor.OpenProjectRowsWithContext(ctx, root, home, scan)
 	if err != nil {
 		return fmt.Sprintf("doctor: warning project_updates root=%s UNREADABLE: %v\n", root, err)
 	}

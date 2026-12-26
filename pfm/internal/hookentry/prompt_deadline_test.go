@@ -47,7 +47,7 @@ func TestPromptHooksAnswerWithinTheirDeadline(t *testing.T) {
 		{
 			name: "command-intercept blocks the prompt while the reload is scheduled",
 			wantStderr: "pfm internal command-intercept: schedule reload (it may still be scheduled: " +
-				"its worker logs to reload-*.log in /jail/sid) timed out after 100ms\n",
+				"check `pfm chat ls` before typing it again) timed out after 100ms\n",
 			wantCode: 2,
 			call: func(block func(), stdout, stderr io.Writer) int {
 				front := func(context.Context, []string, io.Writer, io.Writer, config.Runtime) int { block(); return 0 }

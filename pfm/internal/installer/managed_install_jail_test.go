@@ -32,9 +32,7 @@ func TestInstallManagedCommandsQuoteSpacedPath(t *testing.T) {
 			writeManaged:          func(string, []byte) error { return os.ErrPermission },
 		},
 	}
-	if err := installer.installManagedCleanup(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.installManagedCleanup(context.Background()))
 	var echoed, advisory string
 	for _, line := range strings.Split(output.String(), "\n") {
 		if echoed == "" && strings.HasPrefix(line, "sudo -n ") {
@@ -81,9 +79,7 @@ func TestInstallManagedArgsWriteSpacedDestination(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "source.json")
 	want := "{\"cleanupPeriodDays\":36500}\n"
-	if err := os.WriteFile(source, []byte(want), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, source, want)
 	destination := filepath.Join(root, "Application Support", "ClaudeCode", "managed-settings.d", "pfm.json")
 	for _, args := range managedInstallArgs(source, destination) {
 		if out, err := exec.Command(args[0], args[1:]...).CombinedOutput(); err != nil {
@@ -91,9 +87,7 @@ func TestInstallManagedArgsWriteSpacedDestination(t *testing.T) {
 		}
 	}
 	info, err := os.Stat(destination)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got, err := os.ReadFile(destination); err != nil || string(got) != want || info.Mode().Perm() != 0o644 {
 		t.Fatalf("installed %q mode %v (err %v), want %q mode 0644", got, info.Mode().Perm(), err, want)
 	}

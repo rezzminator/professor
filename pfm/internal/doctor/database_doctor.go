@@ -34,8 +34,7 @@ func printDatabaseDoctor(
 		state := fleetdb.OpenSharedStateReadOnly(ctx, values)
 		printSharedStoreDoctor(stdout, state.Path(), state.Degraded(), tally)
 		if err := state.Close(); err != nil {
-			tally.warn()
-			fmt.Fprintf(stdout, "doctor: warning close state db=%s error=%v\n", values.StateDB, err)
+			tally.warnings += printRow(stdout, "doctor: warning close state db=%s error=%v\n", values.StateDB, err)
 		}
 		if unread != "" {
 			fmt.Fprintf(stdout, "doctor: rows %s\n", unread)
@@ -48,13 +47,11 @@ func printDatabaseDoctor(
 
 	version, versionErr := database.UserVersion(ctx)
 	if versionErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: unhealthy user_version: %v\n", versionErr)
+		tally.failures += printRow(stdout, "doctor: unhealthy user_version: %v\n", versionErr)
 	}
 	check, checkErr := database.QuickCheck(ctx)
 	if checkErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: unhealthy integrity: %v\n", checkErr)
+		tally.failures += printRow(stdout, "doctor: unhealthy integrity: %v\n", checkErr)
 	}
 	if versionErr == nil && checkErr == nil {
 		if version != store.SchemaVersion || check != "ok" {
@@ -82,8 +79,7 @@ func printDatabaseDoctor(
 	if info, err := os.Stat(database.Path() + "-wal"); err == nil {
 		walBytes = info.Size()
 	} else if !os.IsNotExist(err) {
-		tally.warn()
-		fmt.Fprintf(stdout, "doctor: warning WAL stat: %v\n", err)
+		tally.warnings += printRow(stdout, "doctor: warning WAL stat: %v\n", err)
 	}
 	fmt.Fprintf(stdout, "doctor: wal_bytes=%d\n", walBytes)
 
@@ -92,8 +88,7 @@ func printDatabaseDoctor(
 	killWarnings, killErr := metaCounter(ctx, database, "busy_kill_warnings")
 	unkillWarnings, unkillErr := metaCounter(ctx, database, "busy_unkill_warnings")
 	if err := errors.Join(killErr, unkillErr); err != nil {
-		tally.warn()
-		fmt.Fprintf(
+		tally.warnings += printRow(
 			stdout,
 			"doctor: warning busy_warnings unreadable: %s\n",
 			strings.ReplaceAll(err.Error(), "\n", "; "),
@@ -116,8 +111,7 @@ func printDatabaseDoctor(
 func printRowCensus(ctx context.Context, stdout io.Writer, database *store.Store, tally *doctorTally) {
 	counts, err := database.Counts(ctx)
 	if err != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: unhealthy row counts: %v\n", err)
+		tally.failures += printRow(stdout, "doctor: unhealthy row counts: %v\n", err)
 		return
 	}
 	fmt.Fprintf(
@@ -134,8 +128,7 @@ func printRowCensus(ctx context.Context, stdout io.Writer, database *store.Store
 	// inflates `doctor: warnings=N` past every line the reader can point at —
 	// so the counted state names itself here.
 	if counts.OrphanedKills != 0 {
-		tally.warn()
-		fmt.Fprintf(
+		tally.warnings += printRow(
 			stdout,
 			"doctor: warning orphaned_killed=%d kills whose chat resolves to no transcript, rollout, or OpenCode session\n",
 			counts.OrphanedKills,
@@ -162,8 +155,7 @@ func printUnreadCache(stdout io.Writer, openErr error, path string, tally *docto
 		fmt.Fprintf(stdout, "doctor: database %s absent — the first pfm command that needs it creates it\n", path)
 		return ""
 	default:
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: unhealthy database: %v\n", openErr)
+		tally.failures += printRow(stdout, "doctor: unhealthy database: %v\n", openErr)
 		return "could not look: " + openErr.Error()
 	}
 }
@@ -216,8 +208,7 @@ func printSharedStoreDoctor(stdout io.Writer, path string, degraded error, tally
 	case errors.As(degraded, &mismatch):
 		printSchemaWarning(stdout, degraded, mismatch, tally)
 	default:
-		tally.warn()
-		fmt.Fprintf(stdout, "doctor: shared store=%s state=%s\n", path, degraded.Error())
+		tally.warnings += printRow(stdout, "doctor: shared store=%s state=%s\n", path, degraded.Error())
 	}
 }
 

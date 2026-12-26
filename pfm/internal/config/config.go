@@ -2,6 +2,7 @@
 // set and, at a managed root, a project's, which sets only the scope keys (scope.go).
 //
 // projects.go: projects.searchDirs, the extra directories pfm install searches for adopted projects.
+// account_home.go: a roster number's engine home, for crosschat's --home.
 // name_sync.go: nameSync.interval, the window-name convergence schedule.
 // herdr.go: herdr.keys, the user's Herdr keymap pfm install merges over its own.
 // herdr_settings.go: herdr.settings, Herdr config.toml values pfm install adds where the file lacks them; the herdr block's marshal and `pfm config show` lines.
@@ -518,8 +519,6 @@ func defaultsWithMCPServers(
 		"ask.engine":                                         SourceDefault,
 		"chat.backend":                                       SourceDefault,
 		"chat.herdrTabStatus":                                SourceDefault,
-		"chat.router":                                        SourceDefault,
-		"chat.crosschat_bin":                                 SourceDefault,
 		KeyHerdrKeys:                                         SourceDefault,
 		KeyHerdrSettings:                                     SourceDefault,
 		"tmux.titles.enabled":                                SourceDefault,
@@ -770,14 +769,18 @@ func loadWithMCPServers(
 			result.Sources[engineConfigKey(pfmengine.Claude, "permissionMode")] = SourceFile
 			result.Claude.PermissionMode = prefs.PermissionMode
 		}
-		if raw.Claude.Binary != nil {
-			result.Sources[engineConfigKey(pfmengine.Claude, engineKeyBinary)] = SourceFile
-			result.Claude.Binary = prefs.Binary
-		}
-		if raw.Claude.Cache1H != nil {
-			result.Sources[engineConfigKey(pfmengine.Claude, "cache1h")] = SourceFile
-			result.Claude.Cache1H = prefs.Cache1H
-		}
+		fromFile(
+			result.Sources,
+			engineConfigKey(pfmengine.Claude, engineKeyBinary),
+			&result.Claude.Binary,
+			raw.Claude.Binary,
+		)
+		fromFile(
+			result.Sources,
+			engineConfigKey(pfmengine.Claude, "cache1h"),
+			&result.Claude.Cache1H,
+			raw.Claude.Cache1H,
+		)
 		applyClaudeLaunchPrefs(&result.Claude, *raw.Claude, result.Sources, name, -1)
 		if err := applyTheme(&result.Claude, raw.Claude.Theme, name, -1, result.Sources); err != nil {
 			return Config{}, fmt.Errorf("config %s: %w", result.Path, err)
@@ -854,18 +857,17 @@ func loadWithMCPServers(
 		}
 	}
 	if raw.Codex != nil {
-		prefs, err := decodeCodexPrefs(*raw.Codex, result.Path, pfmengine.MustLookup(pfmengine.Codex).LongName, -1)
+		_, err := decodeCodexPrefs(*raw.Codex, result.Path, pfmengine.MustLookup(pfmengine.Codex).LongName, -1)
 		if err != nil {
 			return Config{}, err
 		}
-		if raw.Codex.Yolo != nil {
-			result.Codex.Yolo = prefs.Yolo
-			result.Sources[engineConfigKey(pfmengine.Codex, engineKeyYolo)] = SourceFile
-		}
-		if raw.Codex.Binary != nil {
-			result.Codex.Binary = prefs.Binary
-			result.Sources[engineConfigKey(pfmengine.Codex, engineKeyBinary)] = SourceFile
-		}
+		fromFile(result.Sources, engineConfigKey(pfmengine.Codex, engineKeyYolo), &result.Codex.Yolo, raw.Codex.Yolo)
+		fromFile(
+			result.Sources,
+			engineConfigKey(pfmengine.Codex, engineKeyBinary),
+			&result.Codex.Binary,
+			raw.Codex.Binary,
+		)
 		if raw.Codex.Homes != nil {
 			accounts, err := validateCodexHomes(*raw.Codex.Homes, home, result.CodexAccounts, result.Path)
 			if err != nil {
@@ -886,9 +888,8 @@ func loadWithMCPServers(
 		}
 	}
 
-	if raw.Tmux != nil && raw.Tmux.Titles != nil && raw.Tmux.Titles.Enabled != nil {
-		result.Tmux.Titles.Enabled = *raw.Tmux.Titles.Enabled
-		result.Sources["tmux.titles.enabled"] = SourceFile
+	if raw.Tmux != nil && raw.Tmux.Titles != nil {
+		fromFile(result.Sources, "tmux.titles.enabled", &result.Tmux.Titles.Enabled, raw.Tmux.Titles.Enabled)
 	}
 	if raw.NameSync != nil && raw.NameSync.Interval != nil {
 		interval, err := parseNameSyncInterval(*raw.NameSync.Interval, result.Path)
@@ -972,6 +973,13 @@ func loadWithMCPServers(
 		}
 	}
 	return result, nil
+}
+
+// fromFile takes a key the file set and records the file as its source.
+func fromFile[T any](sources map[string]Source, key string, target, value *T) {
+	if value != nil {
+		*target, sources[key] = *value, SourceFile
+	}
 }
 
 // multipleJSONValues is the machine config's refusal of a second value.
@@ -1233,14 +1241,6 @@ func (config Config) EffectiveCodex(id int) CodexPrefs {
 	return result
 }
 
-// EmojiFor returns the configured account badge or the honest unknown marker.
-func (config Config) EmojiFor(id int) string {
-	if account, ok := config.AccountByID(id); ok && account.Emoji != "" {
-		return account.Emoji
-	}
-	return "·"
-}
-
 func (config Config) AccountIDs() []int {
 	ids := make([]int, 0, len(config.Accounts))
 	for _, account := range config.Accounts {
@@ -1255,13 +1255,6 @@ func (config Config) CodexAccountIDs() []int {
 		ids = append(ids, account.ID)
 	}
 	return ids
-}
-
-func (config Config) CodexEmojiFor(id int) string {
-	if account, ok := config.CodexAccountByID(id); ok && account.Emoji != "" {
-		return account.Emoji
-	}
-	return "·"
 }
 
 func (config Config) Engines() EngineCounts {

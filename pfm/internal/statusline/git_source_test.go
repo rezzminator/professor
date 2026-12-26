@@ -93,9 +93,7 @@ func TestGitSourceReadsPorcelainV2(t *testing.T) {
 func TestGitSegmentDrawsWhatTheDaemonHolds(t *testing.T) {
 	repo := testRepository(t, filepath.Join(t.TempDir(), "repo"))
 	inside := filepath.Join(repo, "pkg")
-	if err := os.Mkdir(inside, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(inside, 0o700))
 	outside := t.TempDir()
 	missing := filepath.Join(outside, "gone")
 	for _, tc := range []struct {
@@ -141,16 +139,10 @@ func TestGitSegmentDrawsWhatTheDaemonHolds(t *testing.T) {
 // testRepository makes top a directory gitroot.Checkout reads as a checkout.
 func testRepository(t *testing.T, top string) string {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(top, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(top, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(top, ".git"), 0o700))
+	writeFile(t, filepath.Join(top, ".git", "HEAD"), "ref: refs/heads/main\n")
 	resolved, err := filepath.EvalSymlinks(top)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return resolved
 }
 

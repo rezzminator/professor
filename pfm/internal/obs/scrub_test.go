@@ -8,10 +8,7 @@ import (
 	"testing"
 )
 
-// TestScrubRefusesCredentialsTokensPromptsAndTranscriptLines is THE redaction
-// test the wave-6 spec pins: "Never a credential, a token, a prompt body, or a
-// transcript line". Each is built into a record through the same handler the
-// home's pfm.jsonl uses, and none of them may appear in what was written.
+// Never a credential, a token, a prompt body or a transcript line in the log.
 func TestScrubRefusesCredentialsTokensPromptsAndTranscriptLines(t *testing.T) {
 	ctx, recorder := Test(t)
 	const (
@@ -31,36 +28,17 @@ func TestScrubRefusesCredentialsTokensPromptsAndTranscriptLines(t *testing.T) {
 		"transcript", transcript,
 	)
 
-	written := recorder.Raw()
-	for name, leaked := range map[string]string{
-		"credential": credential,
-		"token":      token,
-		"oauth":      oauth,
-		"prompt":     "prompt-body",
-		"transcript": "private transcript line",
-	} {
-		if strings.Contains(written, leaked) {
-			t.Fatalf("%s leaked into the activity log: %s", name, written)
-		}
-	}
-	records := recorder.Records()
-	if len(records) != 1 {
-		t.Fatalf("records = %d, want 1: %s", len(records), written)
-	}
-	// The refused fields are still THERE, marked refused: a redacted field that
-	// vanished would read as a call site that never logged it.
+	noSecrets(t, recorder.Raw(), credential, token, oauth, "prompt-body", "private transcript line")
+	record := onlyRecord(t, recorder)
+	// A refused field is still THERE, marked: a vanished one would read as a call
+	// site that never logged it.
 	for _, key := range []string{"secret", "authorization", "prompt", "transcript", FieldErr} {
-		value, found := records[0].Field(key)
-		if !found {
-			t.Fatalf("field %q disappeared instead of being refused: %s", key, written)
-		}
-		if text, _ := value.(string); !strings.HasPrefix(text, "<redacted") {
-			t.Fatalf("field %q = %v, want a <redacted...> marker", key, value)
+		value, _ := record.Field(key)
+		if value != redactedValue {
+			t.Fatalf("field %q = %v, want %s; fields %v", key, value, redactedValue, record.Fields)
 		}
 	}
-	if chat, _ := records[0].Field(FieldChat); chat != "cc-7" {
-		t.Fatalf("declared field chat = %v, want cc-7", chat)
-	}
+	wantFields(t, record, fields{FieldChat: "cc-7"})
 }
 
 func TestScrubRefusesUndeclaredKeysAndCapsOversizeValues(t *testing.T) {
@@ -85,155 +63,80 @@ func TestScrubRefusesUndeclaredKeysAndCapsOversizeValues(t *testing.T) {
 	}
 }
 
-// TestScrubRefusesCredentialShapedTextRegardlessOfSpelling is the F4 table:
-// a credential planted in a declared key is refused whatever the scheme
-// spelling, or a bare JWT — the second gate is not just sk-/bearer-/oauth-
-// shaped.
+// The second gate refuses a credential whatever the scheme spelling, a bare JWT
+// or a key= query parameter, but not a value merely holding a marker's word.
 func TestScrubRefusesCredentialShapedTextRegardlessOfSpelling(t *testing.T) {
-	tests := []struct {
-		name  string
-		key   string
-		value string
-	}{
-		{"password=", "reason", "password=hunter2"},
-		{"passwd=", "path", "passwd=hunter2"},
-		{"token=", "argv", "token=abc123"},
-		{"secret=", "reason", "secret=abc123"},
-		{"api_key=", "path", "api_key=abc123"},
-		{"apikey=", "argv", "apikey=abc123"},
-		{"api-key", "reason", "the api-key rotated last night"},
-		{"cookie:", "path", "cookie: sessionid=abc123"},
-		{"set-cookie", "argv", "set-cookie: sessionid=abc123"},
-		{"x-api-key", "reason", "x-api-key: abc123"},
-		{
-			"jwt shape", "path",
-			"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
-		},
+	jwt := "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+	for name, row := range map[string]struct{ key, value string }{
+		"password=":                   {"reason", "password=hunter2"},
+		"passwd=":                     {"path", "passwd=hunter2"},
+		"token=":                      {"argv", "token=abc123"},
+		"secret=":                     {"reason", "secret=abc123"},
+		"api_key=":                    {"path", "api_key=abc123"},
+		"apikey=":                     {"argv", "apikey=abc123"},
+		"api-key":                     {"reason", "the api-key rotated last night"},
+		"cookie:":                     {"path", "cookie: sessionid=abc123"},
+		"set-cookie":                  {"argv", "set-cookie: sessionid=abc123"},
+		"x-api-key":                   {"reason", "x-api-key: abc123"},
+		"jwt shape":                   {"path", jwt},
+		"leading ?key=":               {"path", "https://www.googleapis.com/books/v1/volumes?q=x&key=AIzaPLANTEDKEY"},
+		"case-insensitive Key=":       {"path", "https://example.test/?Key=PLANTEDKEY"},
+		"x-subscription-token header": {"path", "X-Subscription-Token: brave-planted-token"},
+	} {
+		if got := Scrub(nil, slog.String(row.key, row.value)).Value.String(); got != redactedValue {
+			t.Errorf("%s: Scrub(%s=%q) = %q, want refused", name, row.key, row.value, got)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Scrub(nil, slog.String(tt.key, tt.value))
-			if got.Value.String() != redactedValue {
-				t.Fatalf("Scrub(%s=%q) = %v, want refused", tt.key, tt.value, got.Value.String())
-			}
-		})
-	}
-}
-
-// TestScrubKeepsOrdinaryTextThatOnlyResemblesAMarker is F4's negative
-// control: the widened gate must not refuse a value merely for containing a
-// marker's bare word — token= needs the =, not the bare word.
-func TestScrubKeepsOrdinaryTextThatOnlyResemblesAMarker(t *testing.T) {
-	tests := []struct {
-		name  string
-		key   string
-		value string
-	}{
-		{"tokenizer word", "reason", "the tokenizer split the input"},
-		{"secretary word", "path", "ask the secretary for the file"},
-		{"cookies filename", "path", "/var/lib/pfm/cache/cookies.txt"},
-		{"plain file path", "path", "/var/lib/pfm/internal/obs/scrub.go"},
-		{"normal argv", "argv", "git status --short"},
-		{"monkey= is not key=", "path", "https://zoo.example/animals?monkey=1&turkey=roast"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Scrub(nil, slog.String(tt.key, tt.value))
-			if got.Value.String() != tt.value {
-				t.Fatalf("Scrub(%s=%q) = %v, want kept whole", tt.key, tt.value, got.Value.String())
-			}
-		})
+	for name, row := range map[string]struct{ key, value string }{
+		"tokenizer word":      {"reason", "the tokenizer split the input"},
+		"secretary word":      {"path", "ask the secretary for the file"},
+		"cookies filename":    {"path", "/var/lib/pfm/cache/cookies.txt"},
+		"plain file path":     {"path", "/var/lib/pfm/internal/obs/scrub.go"},
+		"normal argv":         {"argv", "git status --short"},
+		"monkey= is not key=": {"path", "https://zoo.example/animals?monkey=1&turkey=roast"},
+	} {
+		if got := Scrub(nil, slog.String(row.key, row.value)).Value.String(); got != row.value {
+			t.Errorf("%s: Scrub(%s=%q) = %q, want kept whole", name, row.key, row.value, got)
+		}
 	}
 }
 
-// TestScrubRefusesAnAnchoredAPIKeyQueryParameter is L2-F15's marker half: the
-// Google Books API key shape (books.go:249, "...&key="+url.QueryEscape(...))
-// is refused even though it carries none of the other marker substrings.
-func TestScrubRefusesAnAnchoredAPIKeyQueryParameter(t *testing.T) {
-	tests := []struct {
-		name  string
-		value string
-		want  string
-	}{
-		{"leading ?key=", "https://www.googleapis.com/books/v1/volumes?q=x&key=AIzaPLANTEDKEY", redactedValue},
-		{"case-insensitive Key=", "https://example.test/?Key=PLANTEDKEY", redactedValue},
-		{"x-subscription-token header", "X-Subscription-Token: brave-planted-token", redactedValue},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := Scrub(nil, slog.String("path", tt.value))
-			if got.Value.String() != tt.want {
-				t.Fatalf("Scrub(path=%q) = %v, want %s", tt.value, got.Value.String(), tt.want)
-			}
-		})
-	}
-}
-
-// TestScrubWalksNestedAnyValues is L1-F20/T-2: fmt.Sprint on a whole Any-kind
-// value never re-walks nested keys on its own, so scrubValue must — a
-// planted secret inside a []string, a map keyed by a secret-shaped name (not
-// a "key=value" shaped value), or a wrapped error must never survive.
+// Nested values are walked: a secret inside a slice, a wrapped error or a map
+// keyed by a secret-shaped name (the whole field refused) never survives.
 func TestScrubWalksNestedAnyValues(t *testing.T) {
-	t.Run("slice of strings", func(t *testing.T) {
-		ctx, recorder := Test(t)
-		Logger(ctx).Info("probe", "argv", []string{"ok", "Bearer sk-PLANTEDSLICE"})
-		if strings.Contains(recorder.Raw(), "PLANTEDSLICE") {
-			t.Fatalf("a secret inside a []string leaked: %s", recorder.Raw())
-		}
-	})
-	t.Run("map keyed by a secret-shaped name refuses the whole field", func(t *testing.T) {
-		ctx, recorder := Test(t)
-		// The value itself carries no "=" shape at all — only the key name
-		// "password" marks it: fmt.Sprint of the map renders
-		// "map[password:PLANTEDMAPVALUE]", never "password=PLANTEDMAPVALUE".
-		// The whole field is refused, the same all-or-nothing rule a planted
-		// secret inside a plain string already gets.
-		Logger(ctx).Info("probe", "argv", map[string]string{"password": "PLANTEDMAPVALUE", "region": "us-east"})
-		record := onlyRecord(t, recorder)
-		wantField(t, record, "argv", redactedValue)
-	})
-	t.Run("a map with nothing secret-shaped survives whole", func(t *testing.T) {
-		ctx, recorder := Test(t)
-		Logger(ctx).Info("probe", "argv", map[string]string{"region": "us-east"})
-		record := onlyRecord(t, recorder)
-		wantField(t, record, "argv", "map[region:us-east]")
-	})
-	t.Run("wrapped error", func(t *testing.T) {
-		ctx, recorder := Test(t)
-		inner := errors.New("token=PLANTEDWRAPPED")
-		wrapped := fmt.Errorf("document search failed: %w", inner)
-		Logger(ctx).Info("probe", "argv", wrapped)
-		if strings.Contains(recorder.Raw(), "PLANTEDWRAPPED") {
-			t.Fatalf("a secret inside a wrapped error leaked: %s", recorder.Raw())
-		}
-	})
-	t.Run("plain slice with nothing secret survives", func(t *testing.T) {
-		ctx, recorder := Test(t)
-		Logger(ctx).Info("probe", "argv", []string{"one", "two"})
-		record := onlyRecord(t, recorder)
-		wantField(t, record, "argv", "[one two]")
-	})
+	for _, row := range []struct {
+		name  string
+		value any
+		want  string // what argv holds
+	}{
+		{"slice of strings", []string{"ok", "Bearer sk-PLANTEDSLICE"}, redactedValue},
+		{
+			"map keyed by a secret-shaped name",
+			map[string]string{"password": "PLANTEDMAPVALUE", "region": "us-east"},
+			redactedValue,
+		},
+		{"a map with nothing secret-shaped", map[string]string{"region": "us-east"}, "map[region:us-east]"},
+		{"wrapped error", fmt.Errorf("document search failed: %w", errors.New("token=PLANTEDWRAPPED")), redactedValue},
+		{"plain slice", []string{"one", "two"}, "[one two]"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			ctx, recorder := Test(t)
+			Logger(ctx).Info("probe", "argv", row.value)
+			noSecrets(t, recorder.Raw(), "PLANTED")
+			if got, _ := onlyRecord(t, recorder).Field("argv"); got != row.want {
+				t.Fatalf("argv = %v, want %s", got, row.want)
+			}
+		})
+	}
 }
 
 func TestScrubRenamesTimeToTS(t *testing.T) {
 	ctx, recorder := Test(t)
 	Logger(ctx).Info("probe")
-	records := recorder.Records()
-	if len(records) != 1 {
-		t.Fatalf("records = %d, want 1", len(records))
-	}
-	if _, found := records[0].Field(FieldTime); !found {
-		t.Fatalf("record carries no %s field: %s", FieldTime, recorder.Raw())
-	}
-	if _, found := records[0].Field(slog.TimeKey); found {
-		t.Fatalf("record still carries slog's %q key: %s", slog.TimeKey, recorder.Raw())
-	}
+	wantFields(t, onlyRecord(t, recorder), fields{FieldTime: logged, slog.TimeKey: nil})
 }
 
-// TestScrubAtDebugWithTheShapeFields re-runs the redaction law at DEBUG with
-// every field a middleware reports (spec § Middleware, brief A5): the planted
-// secrets never land, whichever declared key carries them, and every shape key
-// Lanes B and C use is declared.
+// The same law at DEBUG with every shape field a middleware reports, each declared.
 func TestScrubAtDebugWithTheShapeFields(t *testing.T) {
 	ctx, recorder := Test(t)
 	shape := []string{
@@ -260,27 +163,9 @@ func TestScrubAtDebugWithTheShapeFields(t *testing.T) {
 		"body", prompt,
 		"argc", 3,
 	)
-	written := recorder.Raw()
-	for name, leaked := range map[string]string{
-		"key": "PLANTEDKEY", "bearer": "PLANTEDTOKEN", "header": "UExBTlRFRA", "prompt": "planted prompt body",
-	} {
-		if strings.Contains(written, leaked) {
-			t.Fatalf("%s leaked at DEBUG: %s", name, written)
-		}
-	}
-	records := recorder.Records()
-	if len(records) != 1 || records[0].Level != "DEBUG" {
-		t.Fatalf("records = %+v, want one DEBUG record", records)
-	}
-	for _, refused := range []string{"authorization", "prompt", "body"} {
-		if value, _ := records[0].Field(refused); value != redactedValue {
-			t.Fatalf("undeclared %q = %v, want %s", refused, value, redactedValue)
-		}
-	}
-	if argc, _ := records[0].Field("argc"); argc != float64(3) {
-		t.Fatalf("argc = %v, want the shape to survive", argc)
-	}
-	if comp, _ := records[0].Field(FieldComp); comp != "http.out" {
-		t.Fatalf("comp = %v, want http.out", comp)
-	}
+	noSecrets(t, recorder.Raw(), "PLANTEDKEY", "PLANTEDTOKEN", "UExBTlRFRA", "planted prompt body")
+	wantRecord(t, onlyRecord(t, recorder), "http.out.request", slog.LevelDebug, fields{
+		"authorization": redactedValue, "prompt": redactedValue, "body": redactedValue,
+		"argc": float64(3), FieldComp: "http.out",
+	})
 }

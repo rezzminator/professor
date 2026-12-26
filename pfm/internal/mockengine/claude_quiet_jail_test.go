@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 )
 
 func TestClaudeQuietKeepsThePaneAndTranscriptWithoutAnnouncingTheSeat(t *testing.T) {
@@ -21,7 +20,7 @@ func TestClaudeQuietKeepsThePaneAndTranscriptWithoutAnnouncingTheSeat(t *testing
 		"PreToolUse": commandHook(`cat >> "` + fix.recordDir + `/project-pre.jsonl"`),
 	})
 	fix.write(
-		Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{{Type: StepToolCall, Tool: "Agent"}}},
+		Scenario{SessionID: fixtureSession, Steps: []Step{{Type: StepToolCall, Tool: "Agent"}}},
 	)
 	setScenarioField(t, fix, "quiet", true)
 	if code, _, stderr := runOnce(fix, "claude", []string{"--version"}, ""); code != 0 {
@@ -32,16 +31,13 @@ func TestClaudeQuietKeepsThePaneAndTranscriptWithoutAnnouncingTheSeat(t *testing
 		claudeArgs(),
 		map[string]string{"TMUX": "/fixture/quiet-seat,42,0", "TMUX_PANE": "%0"},
 	)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session.see("❯")
 	session.typeLine("quiet prompt")
 	session.waitFrame(
 		"the quiet reply",
 		func(frame string) bool { return strings.Contains(frame, "⏺ ok") && !pfmcall.IsBusy(frame) },
 	)
-	session.typeLine("/exit")
-	if code := session.waitExit(); code != 0 {
-		t.Fatalf("quiet exit=%d", code)
-	}
+	session.quit()
 	if meta := readMeta(t, fix.claudeTranscript(fixtureSession)); meta.HumanPrompts != 1 {
 		t.Fatalf("quiet transcript=%+v", meta)
 	}
@@ -63,7 +59,7 @@ func TestClaudeNoTranscriptAnnouncesItsPathWithoutCreatingIt(t *testing.T) {
 	fix := newFixture(t)
 	t.Chdir(fix.work)
 	fix.installHooks()
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0)})
+	fix.write(Scenario{SessionID: fixtureSession})
 	setScenarioField(t, fix, "no_transcript", true)
 	if code, _, stderr := runOnce(fix, "claude", []string{"--version"}, ""); code != 0 {
 		t.Fatalf("no_transcript launch=%d stderr=%q", code, stderr)
@@ -73,30 +69,23 @@ func TestClaudeNoTranscriptAnnouncesItsPathWithoutCreatingIt(t *testing.T) {
 		claudeArgs(),
 		map[string]string{"TMUX": "/fixture/missing-seat,42,0", "TMUX_PANE": "%0"},
 	)
-	session.waitFrame(
-		"the announced composer",
-		func(frame string) bool { return strings.Contains(frame, "SL-FIXTURE") },
-	)
+	session.see("SL-FIXTURE")
 	path := fix.claudeTranscript(fixtureSession)
-	id, announced, err := reload.SessionFromCrumb(fix.sidDir, "missing-seat", "%0")
-	if err != nil || id != fixtureSession || announced != path {
-		t.Fatalf("crumb=(%q, %q, %v)", id, announced, err)
+	crumb, err := os.ReadFile(filepath.Join(fix.sidDir, "missing-seat.%0"))
+	if err != nil || strings.TrimSpace(string(crumb)) != path {
+		t.Fatalf("crumb=(%q, %v), want %q", crumb, err, path)
 	}
 	for _, event := range []string{"SessionStart", "statusline"} {
 		if !strings.Contains(strings.Join(fix.recorded(event), "\n"), path) {
 			t.Fatalf("%s did not announce %s", event, path)
 		}
 	}
-	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
-		t.Fatalf("transcript directory exists before a prompt: %v", err)
-	}
+	wantAbsent(t, "transcript directory exists before a prompt", filepath.Dir(path))
 	session.typeLine(
 		`hi mock-engine: [{"type":"background_agent","name":"a"},{"type":"compact"},{"type":"turn","reply":"still live"}]`,
 	)
-	session.waitFrame("the completed turn", func(frame string) bool { return strings.Contains(frame, "⏺ still live") })
-	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
-		t.Fatalf("transcript directory exists after a prompt: %v", err)
-	}
+	session.see("⏺ still live")
+	wantAbsent(t, "transcript directory exists after a prompt", filepath.Dir(path))
 	if len(fix.recorded("UserPromptSubmit")) != 1 {
 		t.Fatal("no_transcript suppressed the prompt hook")
 	}
@@ -104,7 +93,5 @@ func TestClaudeNoTranscriptAnnouncesItsPathWithoutCreatingIt(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout, `"result":"ok"`) {
 		t.Fatalf("headless exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
-		t.Fatalf("headless created the transcript directory: %v", err)
-	}
+	wantAbsent(t, "headless created the transcript directory", filepath.Dir(path))
 }

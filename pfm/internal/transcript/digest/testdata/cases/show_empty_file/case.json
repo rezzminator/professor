@@ -3,5 +3,7 @@
   "show",
   "{HOME}/empty.jsonl"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

@@ -49,6 +49,9 @@ func (follower *Follower) ForSession(dir, sessionID string) (ledger Ledger, chan
 	}
 	if called || observed {
 		calls, observations := follower.calls.ledger, follower.observations.ledger
+		if len(calls.Rows) == 0 {
+			calls.Rows, observations.Rows = observations.Rows, nil // no copy of the one file there is
+		}
 		follower.ledger = Ledger{
 			Present: calls.Present || observations.Present,
 			Faults:  calls.Faults + observations.Faults,

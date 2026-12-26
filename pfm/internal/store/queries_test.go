@@ -199,9 +199,7 @@ func TestRolloutUpsertRepairsCollapsedIdentityPathConflict(t *testing.T) {
 func hasOpenCodeSessionsAssistantCount(t *testing.T, db *sql.DB) bool {
 	t.Helper()
 	rows, err := db.Query("PRAGMA table_info(oc_sessions)")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() {
 		if err := rows.Close(); err != nil {
 			t.Errorf("close rows: %v", err)
@@ -211,9 +209,7 @@ func hasOpenCodeSessionsAssistantCount(t *testing.T, db *sql.DB) bool {
 		var cid, notNull, pk int
 		var name, colType string
 		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
-			t.Fatal(err)
-		}
+		must(t, rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk))
 		if name == "assistant_count" {
 			return true
 		}
@@ -229,9 +225,7 @@ func TestFreshStoreEnsuresAssistantCountAtSchema9(t *testing.T) {
 	fresh := openTestStore(t)
 	t.Cleanup(func() { _ = fresh.Close() })
 	got, err := fresh.UserVersion(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got != 9 {
 		t.Fatalf(
 			"UserVersion() = %d, want the hardcoded 9 for the derived cache",

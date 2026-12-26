@@ -15,7 +15,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/index"
-	"github.com/rezzminator/professor/pfm/internal/reload"
+	"github.com/rezzminator/professor/pfm/internal/seatrecipe"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
@@ -38,7 +38,7 @@ func NeverPrompted(
 	}
 	switch engine {
 	case pfmengine.Codex:
-		homes := reload.CodexSeatHomes(runtime, env)
+		homes := seatrecipe.CodexSeatHomes(runtime, env)
 		if len(homes) == 0 {
 			return false
 		}

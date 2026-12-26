@@ -30,9 +30,6 @@ JUDGE=$T/tree/pfm/scripts/test-contention.sh
 GO=github.com/rezzminator/professor/pfm
 T0=1700000000
 
-eq() { # eq <name> <expected> <actual>
-  if [[ $3 == "$2" ]]; then ok "$1"; else bad "$1" "expected: $2" "actual:   $3"; fi
-}
 has() { # has <name> <needle> <haystack>
   if [[ $3 == *"$2"* ]]; then ok "$1"; else bad "$1" "missing: $2" "in: $3"; fi
 }

@@ -100,9 +100,7 @@ func TestClaudeHeadlessAsksItsBaseURL(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fix := newFixture(t)
-			t.Chdir(fix.work)
-			fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{{Type: StepTurn, Reply: "scripted"}}})
+			fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{{Type: StepTurn, Reply: "scripted"}}})
 			for path, content := range map[string]string{"settings.json": tc.project, "settings.local.json": tc.local} {
 				if content == "" {
 					continue
@@ -173,9 +171,7 @@ func (apiHang) RoundTrip(request *http.Request) (*http.Response, error) {
 // TestClaudeHeadlessAPITimeoutPassesOnTheMocksClock: an endpoint that never answers is Claude's connection
 // error once claudeAPITimeout passes on the mock's clock, and not before.
 func TestClaudeHeadlessAPITimeoutPassesOnTheMocksClock(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession})
+	fix := play(t, Scenario{SessionID: fixtureSession})
 	previous := claudeAPITransport
 	claudeAPITransport = apiHang{}
 	t.Cleanup(func() { claudeAPITransport = previous })
@@ -201,9 +197,7 @@ func TestClaudeHeadlessAPITimeoutPassesOnTheMocksClock(t *testing.T) {
 // fresh config dirs differ in their experiment line, and agree once the flags are off.
 func TestClaudeRemoteFlagsBucketPerConfigDir(t *testing.T) {
 	for _, noFlags := range []string{"", "1"} {
-		fix := newFixture(t)
-		t.Chdir(fix.work)
-		fix.write(Scenario{SessionID: fixtureSession})
+		fix := play(t, Scenario{SessionID: fixtureSession})
 		catch := &apiCatch{status: http.StatusBadRequest}
 		previous := claudeAPITransport
 		claudeAPITransport = catch

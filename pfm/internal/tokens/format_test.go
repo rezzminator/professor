@@ -109,9 +109,6 @@ func TestJavaScriptWhitespace(t *testing.T) {
 	if got := collapseSpaces("a \v\u00a0\u2003 b\n\tc"); got != "a b c" {
 		t.Errorf("collapseSpaces = %q, want %q: \\v and the Unicode spaces are JavaScript's \\s", got, "a b c")
 	}
-	if got := jsTrim("\u3000 x y \ufeff\u2028"); got != "x y" {
-		t.Errorf("jsTrim = %q, want %q", got, "x y")
-	}
 	nonSpace := jsRegexp(`^\S+$`)
 	if !nonSpace.MatchString("ab") || nonSpace.MatchString("a\u00a0b") {
 		t.Errorf("jsRegexp \\S must match ab and refuse a no-break space")

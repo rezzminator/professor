@@ -10,33 +10,14 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/naming"
 )
 
-type Launcher interface {
-	ComposerReady(capture string) bool
-	Rename(
-		ctx context.Context,
-		door pfmcall.Screen,
-		target pfmcall.Target,
-		name string,
-		timings Timings,
-		trace Trace,
-	) (warning string, err error)
-}
+// launchers are the engines pfm offers a new chat of wherever its own rows do not.
+var launchers = map[pfmengine.ID]bool{}
 
-var launchers = map[pfmengine.ID]Launcher{}
-
-func RegisterLauncher(id pfmengine.ID, launcher Launcher) {
-	if _, duplicate := launchers[id]; duplicate {
+func RegisterLauncher(id pfmengine.ID) {
+	if launchers[id] {
 		panic(fmt.Sprintf("spawn: launcher for engine %q registered twice", id))
 	}
-	launchers[id] = launcher
-}
-
-func LauncherFor(id pfmengine.ID) (Launcher, error) {
-	launcher, ok := launchers[id]
-	if !ok {
-		return nil, fmt.Errorf("engine %s: no launcher registered", id)
-	}
-	return launcher, nil
+	launchers[id] = true
 }
 
 func RegisteredLaunchers() []pfmengine.ID {
@@ -47,8 +28,6 @@ func RegisteredLaunchers() []pfmengine.ID {
 	sort.Slice(ids, func(left, right int) bool { return ids[left] < ids[right] })
 	return ids
 }
-
-func CodexComposerReady(capture string) bool { return composerReady(capture) }
 
 func RenameCodex(
 	ctx context.Context,
@@ -61,7 +40,7 @@ func RenameCodex(
 	if err := naming.ValidateLabel(name); err != nil {
 		return "", err
 	}
-	door = guardStartKeys(door, pfmengine.Codex)
+	door = startKeyGuard{door}
 	named, warning, blocked := nameCodexThread(ctx, door, target, name, timings, trace, codexRenameProof())
 	if blocked && warning == "" {
 		warning = "composer unavailable; thread was not renamed"

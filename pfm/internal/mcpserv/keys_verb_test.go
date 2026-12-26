@@ -13,7 +13,7 @@ import (
 // not a second wording that drifts from it.
 func TestChatKeysMCPRefusesANameInTheChatVerbsWords(t *testing.T) {
 	t.Parallel()
-	service := newService("test", &backend{callEngine: captureCodeCaller{}, allowAmbientIdentity: true})
+	service := newService("test", &backend{allowAmbientIdentity: true})
 	protocol := connectInMemory(t, service.Server())
 	result, err := protocol.clientSession.CallTool(context.Background(), &mcp.CallToolParams{
 		Name:      "keys",

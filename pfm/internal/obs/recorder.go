@@ -83,8 +83,7 @@ type TestOption func(*scope)
 // every middleware built on top of it, the tmux door among them: exec.go's
 // `clock: obs.Clock(ctx)`) advances on the test's own schedule instead of
 // the wall clock. Without this obs.Test hardcoded clock.Real, so no test
-// could ever tell the two apart. Named apart from store.WithClock (C17: one
-// free function per name across packages) — an unrelated sqlitedb.OpenOption.
+// could ever tell the two apart.
 func WithTestClock(timing clock.Clock) TestOption {
 	return func(installed *scope) { installed.timing = timing }
 }

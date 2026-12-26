@@ -330,93 +330,171 @@ func runOnce(fix *fixture, engine string, args []string, stdin string) (code int
 	return code, out.String(), errs.String()
 }
 
-func TestMainRefusesAnArgv0ThatNamesNoEngine(t *testing.T) {
+// play is a fixture standing in its work directory with scenario written.
+func play(t *testing.T, scenario Scenario) *fixture {
+	t.Helper()
 	fix := newFixture(t)
-	code, stdout, stderr := runOnce(fix, "/opt/tools/2.1.238", []string{"--version"}, "")
-	if code != ExitUsage {
-		t.Fatalf("exit=%d stdout=%q stderr=%q, want %d", code, stdout, stderr, ExitUsage)
-	}
-	if !strings.Contains(stderr, "2.1.238") || !strings.Contains(stderr, EnvEngine) {
-		t.Fatalf("refusal must name the basename and the override: %q", stderr)
-	}
+	t.Chdir(fix.work)
+	fix.write(scenario)
+	return fix
 }
 
-func TestEngineEnvSelectsTheEngineForAVersionedPath(t *testing.T) {
-	fix := newFixture(t)
-	var out, errs bytes.Buffer
-	code := Main(
-		context.Background(), "/opt/tools/versions/2.1.238", []string{"--version"},
-		strings.NewReader(""), &out, &errs, fix.env(map[string]string{EnvEngine: "claude"}),
-	)
-	if code != 0 || strings.TrimSpace(out.String()) != DefaultClaudeVersion {
-		t.Fatalf("exit=%d stdout=%q stderr=%q", code, out.String(), errs.String())
+// open starts engine with args and waits for its composer.
+func (fix *fixture) open(engine string, args []string) *tui {
+	fix.t.Helper()
+	session := fix.startTUI(engine, args, nil)
+	composer := "❯"
+	if engine == engineCodex {
+		composer = "›"
 	}
+	session.see(composer)
+	return session
 }
 
-func TestVersionIsPinnedPerEngineAndOverridable(t *testing.T) {
-	fix := newFixture(t)
-	for engine, want := range map[string]string{
-		"claude": DefaultClaudeVersion, "codex": DefaultCodexVersion, "opencode": DefaultOpenCodeVersion,
-	} {
-		code, stdout, stderr := runOnce(fix, engine, []string{"--version"}, "")
-		if code != 0 || strings.TrimSpace(stdout) != want {
-			t.Fatalf("%s --version exit=%d stdout=%q stderr=%q, want %q", engine, code, stdout, stderr, want)
+// claude is open("claude") under pfm's launch argv after extra.
+func (fix *fixture) claude(extra ...string) *tui {
+	fix.t.Helper()
+	return fix.open(engineClaude, claudeArgs(extra...))
+}
+
+func (fix *fixture) codex() *tui {
+	fix.t.Helper()
+	return fix.open(engineCodex, codexArgs())
+}
+
+// see waits for the pane to hold every part.
+func (session *tui) see(parts ...string) string {
+	session.t.Helper()
+	return session.waitFrame(fmt.Sprintf("%q", parts), func(frame string) bool {
+		for _, part := range parts {
+			if !strings.Contains(frame, part) {
+				return false
+			}
 		}
-	}
-	fix.write(Scenario{Version: "2.1.238 (Claude Code)"})
-	code, stdout, _ := runOnce(fix, "claude", []string{"--version"}, "")
-	if code != 0 || strings.TrimSpace(stdout) != "2.1.238 (Claude Code)" {
-		t.Fatalf("scenario version exit=%d stdout=%q", code, stdout)
+		return true
+	})
+}
+
+// ask types line and waits for the pane to hold want.
+func (session *tui) ask(line, want string) string {
+	session.t.Helper()
+	session.typeLine(line)
+	return session.see(want)
+}
+
+func (session *tui) wantExit(want int) {
+	session.t.Helper()
+	if code := session.waitExit(); code != want {
+		session.t.Fatalf("exit = %d, want %d; stderr=%q frame:\n%s", code, want, session.stderr.String(),
+			session.out.frame())
 	}
 }
 
-func TestVersionAmongFlagsExitsWithoutStartingAnEngine(t *testing.T) {
+func (session *tui) quit() {
+	session.t.Helper()
+	session.typeLine("/exit")
+	session.wantExit(0)
+}
+
+// writeFile writes content at path, making its directory.
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantAbsent(t *testing.T, why, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("%s: stat %s: %v, want it absent", why, path, err)
+	}
+}
+
+// decode unmarshals one JSON document.
+func decode[T any](t *testing.T, content string) T {
+	t.Helper()
+	var value T
+	if err := json.Unmarshal([]byte(content), &value); err != nil {
+		t.Fatalf("decode %q: %v", content, err)
+	}
+	return value
+}
+
+func lines(content string) []string { return strings.Split(strings.TrimSpace(content), "\n") }
+
+// rooted is content with the fixture's temporary root spelled {root}.
+func (fix *fixture) rooted(content string) string {
+	return strings.ReplaceAll(content, fix.root, "{root}")
+}
+
+// refuses runs engine once and wants the exit code and the whole stderr, the root spelled {root}.
+func (fix *fixture) refuses(engine string, args []string, code int, stderr string) {
+	fix.t.Helper()
+	got, _, errs := runOnce(fix, engine, args, "")
+	if got != code || fix.rooted(errs) != stderr {
+		fix.t.Fatalf("%s %q: exit %d stderr = %q, want exit %d %q", engine, args, got, fix.rooted(errs), code, stderr)
+	}
+}
+
+// A run that only answers: its stdout, no session state, and the refusals before any scenario is read.
+func TestMainAnswersWithoutStartingAnEngine(t *testing.T) {
+	const versioned = "/opt/tools/versions/2.1.238"
 	for _, tc := range []struct {
-		engine string
-		args   []string
-		want   string
+		name, engine string
+		args         []string
+		env          map[string]string
+		version      string
+		want         string
 	}{
-		{"codex", []string{"--dangerously-bypass-approvals-and-sandbox", "--version"}, DefaultCodexVersion},
-		{"codex", []string{"-c", "k=v", "--version"}, DefaultCodexVersion},
-		{"claude", []string{"--settings", "x", "--version"}, DefaultClaudeVersion},
+		{"claude version", "claude", []string{"--version"}, nil, "", DefaultClaudeVersion},
+		{"codex version", "codex", []string{"--version"}, nil, "", DefaultCodexVersion},
+		{"opencode version", "opencode", []string{"--version"}, nil, "", DefaultOpenCodeVersion},
+		{"scripted version", "claude", []string{"--version"}, nil, "2.1.238 (Claude Code)", "2.1.238 (Claude Code)"},
+		{
+			"codex bypass flag", "codex",
+			[]string{"--dangerously-bypass-approvals-and-sandbox", "--version"},
+			nil, "",
+			DefaultCodexVersion,
+		},
+		{"codex config flag", "codex", []string{"-c", "k=v", "--version"}, nil, "", DefaultCodexVersion},
+		{"claude settings flag", "claude", []string{"--settings", "x", "--version"}, nil, "", DefaultClaudeVersion},
+		{
+			"engine env names a versioned path", versioned,
+			[]string{"--version"},
+			map[string]string{EnvEngine: "claude"},
+			"", DefaultClaudeVersion,
+		},
+		{"agents listing", "claude", []string{"agents", "--json"}, nil, "", "[]"},
 	} {
-		t.Run(tc.engine+strings.Join(tc.args, "_"), func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			fix := newFixture(t)
-			code, stdout, stderr := runOnce(fix, tc.engine, tc.args, "")
-			if code != 0 || strings.TrimSpace(stdout) != tc.want || stderr != "" {
-				t.Fatalf("version exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+			fix.write(Scenario{Version: tc.version})
+			var out, errs bytes.Buffer
+			code := Main(context.Background(), tc.engine, tc.args, strings.NewReader(""), &out, &errs, fix.env(tc.env))
+			if code != 0 || strings.TrimSpace(out.String()) != tc.want || errs.Len() != 0 {
+				t.Fatalf("exit=%d stdout=%q stderr=%q, want %q", code, out.String(), errs.String(), tc.want)
 			}
-			for _, path := range []string{filepath.Join(fix.codexHome, "sessions"), filepath.Join(fix.configDir, "projects")} {
-				if _, err := os.Stat(path); !os.IsNotExist(err) {
-					t.Fatalf("version created session state %s: %v", path, err)
-				}
-			}
+			wantAbsent(t, "a run that only answers", filepath.Join(fix.codexHome, "sessions"))
+			wantAbsent(t, "a run that only answers", filepath.Join(fix.configDir, "projects"))
 		})
 	}
 }
 
-func TestAMissingScenarioFileIsAnErrorNotTheDefault(t *testing.T) {
+func TestMainRefusesBeforeAnyEngine(t *testing.T) {
 	fix := newFixture(t)
+	fix.refuses("/opt/tools/2.1.238", []string{"--version"}, ExitUsage, fmt.Sprintf(
+		"mock-engine: argv[0] \"2.1.238\" names no engine (claude|codex|opencode) and %s=\"\" selects none\n",
+		EnvEngine,
+	))
 	if err := os.Remove(fix.scenario); err != nil {
 		t.Fatal(err)
 	}
-	code, _, stderr := runOnce(fix, "claude", []string{"--version"}, "")
-	if got, want := strings.ReplaceAll(
-		stderr,
-		fix.root,
-		"{root}",
-	), "mock-engine: read scenario {root}/scenario.json: open {root}/scenario.json: no such file or directory\n"; code != ExitUsage ||
-		got != want {
-		t.Fatalf("exit %d stderr = %q, want %q", code, got, want)
-	}
-}
-
-func TestClaudeAgentsListsNoAgents(t *testing.T) {
-	fix := newFixture(t)
-	code, stdout, stderr := runOnce(fix, "claude", []string{"agents", "--json"}, "")
-	if code != 0 || strings.TrimSpace(stdout) != "[]" {
-		t.Fatalf("agents --json exit=%d stdout=%q stderr=%q", code, stdout, stderr)
-	}
+	fix.refuses("claude", []string{"--version"}, ExitUsage,
+		"mock-engine: read scenario {root}/scenario.json: open {root}/scenario.json: no such file or directory\n")
 }
 
 // jsonRecords returns, one per line, every object at any depth of the JSONL content whose field
@@ -448,12 +526,8 @@ func jsonRecords(t *testing.T, content, field string, value any, pick string) st
 			}
 		}
 	}
-	for _, line := range strings.Split(strings.TrimSpace(content), "\n") {
-		var node any
-		if err := json.Unmarshal([]byte(line), &node); err != nil {
-			t.Fatalf("record %q: %v", line, err)
-		}
-		walk(node)
+	for _, line := range lines(content) {
+		walk(decode[any](t, line))
 	}
 	return strings.Join(found, "\n")
 }
@@ -462,16 +536,13 @@ func jsonRecords(t *testing.T, content, field string, value any, pick string) st
 func recordTypes(t *testing.T, content string) string {
 	t.Helper()
 	var types []string
-	for _, line := range strings.Split(strings.TrimSpace(content), "\n") {
-		var record struct {
+	for _, line := range lines(content) {
+		record := decode[struct {
 			Type    string `json:"type"`
 			Payload struct {
 				Type string `json:"type"`
 			} `json:"payload"`
-		}
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
-			t.Fatalf("record %q: %v", line, err)
-		}
+		}](t, line)
 		types = append(types, strings.TrimSuffix(record.Type+"/"+record.Payload.Type, "/"))
 	}
 	return strings.Join(types, " ")

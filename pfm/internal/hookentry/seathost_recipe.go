@@ -11,7 +11,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/obs"
-	"github.com/rezzminator/professor/pfm/internal/reload"
+	"github.com/rezzminator/professor/pfm/internal/seatrecipe"
 )
 
 // currentMachine is the machine config as it stands now: a supervisor outlives
@@ -29,7 +29,7 @@ func currentMachine(runtime config.Runtime) (config.Config, error) {
 }
 
 // seatStartRun is the recipe this engine start of seat runs. The door that
-// opened, restored or reloaded the chat rendered it just before; a retry of a
+// opened or restored the chat rendered it just before; a retry of a
 // failed start may come long after, so a resume is rendered from the current
 // config again and saved, and one that cannot be is refused.
 func seatStartRun(
@@ -43,7 +43,7 @@ func seatStartRun(
 	if err != nil {
 		return run, err
 	}
-	if seat.State == seatStateFailed && !seat.ReloadPending {
+	if seat.State == seatStateFailed {
 		current := runtime
 		if current.Config, current.ConfigError = currentMachine(runtime); current.ConfigError != nil {
 			current.Config = runtime.Config
@@ -59,7 +59,7 @@ func seatStartRun(
 }
 
 // refreshSeatRun is a seat's recorded recipe as this engine start runs it.
-// Every start of a Herdr native seat (the first, a restore, a retry, a reload)
+// Every start of a Herdr native seat (the first, a restore, a retry)
 // passes here: the supervisor can outlive a preference change and restart
 // without the restore door, so the pinned config is read again, Remote Control
 // reapplied, the launch MCP file rewritten and a pruned Claude build replaced.
@@ -78,14 +78,14 @@ func refreshSeatRun(
 	rendering := machine
 	if policyErr != nil {
 		rendering = runtime.Config
-		run = reload.DisableRecipeRemoteControl(
+		run = seatrecipe.DisableRecipeRemoteControl(
 			run,
 			seat.Name,
 			fmt.Sprintf("refresh seat launch preferences: %v", policyErr),
 			stderr,
 		)
 	} else {
-		run = reload.RefreshRecipeRemoteControl(run, engine, machine, seat.Name, stderr)
+		run = seatrecipe.RefreshRecipeRemoteControl(run, engine, machine, seat.Name, stderr)
 	}
 	if engine != pfmengine.Claude {
 		return run, nil

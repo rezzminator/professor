@@ -2,7 +2,6 @@ package tokens
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -48,14 +47,6 @@ type agentLine struct {
 	unknown   int
 }
 
-// sourceLine is one row of the per-query_source split.
-type sourceLine struct {
-	source  string
-	micros  int64
-	rows    int
-	unknown int
-}
-
 // sessionLedger is one chat's ledger set against its transcripts.
 type sessionLedger struct {
 	chat         ledgerChat
@@ -83,7 +74,7 @@ type ledgerReport struct {
 // measureLedgers reads the ledger of every chat, once per run.
 func (a *auditor) measureLedgers(chats []ledgerChat) *ledgerReport {
 	report := &ledgerReport{chats: len(chats)}
-	chats = a.includeTelemetryChats(chats, report)
+	telemetry, telemetryErrors := a.telemetrySessions(chats, report)
 	for _, chat := range chats {
 		if a.ledgerDir == "" || !costledger.ValidSessionID(chat.sid) {
 			report.unmeasured++
@@ -101,15 +92,21 @@ func (a *auditor) measureLedgers(chats []ledgerChat) *ledgerReport {
 		}
 		report.measured = append(report.measured, a.measureSession(chat, ledger))
 	}
+	report.measured = append(report.measured, telemetry...)
+	a.scan.readErrors = append(a.scan.readErrors, telemetryErrors...)
 	a.ledgers = report
 	return report
 }
 
-// includeTelemetryChats finds sessions with calls but no selected transcript. Filters that
-// need transcript metadata cannot attribute these sessions, so they remain outside that selection.
-func (a *auditor) includeTelemetryChats(chats []ledgerChat, report *ledgerReport) []ledgerChat {
+// telemetrySessions measures the sessions with calls but no selected transcript, each as its
+// ledger is read, and hands back the read errors that met, which the report lists after the
+// chats' own. Filters that need transcript metadata cannot attribute these sessions, so they
+// remain outside that selection.
+func (a *auditor) telemetrySessions(
+	chats []ledgerChat, report *ledgerReport,
+) (sessions []*sessionLedger, readErrors []string) {
 	if a.ledgerDir == "" {
-		return chats
+		return nil, nil
 	}
 	fail := func(label string, err error) {
 		message := label + ": " + err.Error()
@@ -120,16 +117,21 @@ func (a *auditor) includeTelemetryChats(chats []ledgerChat, report *ledgerReport
 	if err != nil {
 		fail("unattributed telemetry unreadable", err)
 	} else {
-		unattributed.Rows = a.ledgerWindow(unattributed.Rows)
 		report.unattributed = unattributed
+		report.unattributed.Rows = nil
+		for index := range unattributed.Rows {
+			if row := &unattributed.Rows[index]; a.inWindow(row) {
+				report.unattributed.Rows = append(report.unattributed.Rows, *row)
+			}
+		}
 	}
 	if a.opts.project != "" || a.opts.family != "" || (a.opts.familyRxSource != "" && a.opts.familyRxSource != ".") {
-		return chats
+		return nil, nil
 	}
 	ids, skipped, err := costledger.SessionIDs(a.ledgerDir)
 	if err != nil {
 		fail("cost ledger directory unreadable", err)
-		return chats
+		return nil, nil
 	}
 	if len(skipped) != 0 {
 		a.scan.noteOnce(fmt.Sprintf("%d cost ledger files left out, their names are no session id: %s",
@@ -149,7 +151,11 @@ func (a *auditor) includeTelemetryChats(chats []ledgerChat, report *ledgerReport
 			fail("cost ledger of "+sid, err)
 			continue
 		}
-		if len(a.ledgerWindow(ledger.Rows)) == 0 {
+		dated := false
+		for index := range ledger.Rows {
+			dated = a.inWindow(&ledger.Rows[index]) || dated // each undated row is reported
+		}
+		if !dated {
 			if ledger.Faults > 0 {
 				fail(
 					"cost ledger of "+sid,
@@ -158,47 +164,48 @@ func (a *auditor) includeTelemetryChats(chats []ledgerChat, report *ledgerReport
 			}
 			continue
 		}
-		chats = append(chats, ledgerChat{sid: sid, title: "telemetry only (no selected transcript)"})
+		before := a.scan.readErrors
+		a.scan.readErrors = nil
+		chat := ledgerChat{sid: sid, title: "telemetry only (no selected transcript)"}
+		sessions = append(sessions, a.measureSession(chat, ledger))
+		readErrors = append(readErrors, a.scan.readErrors...)
+		a.scan.readErrors = before
 		report.chats++
 	}
-	return chats
+	return sessions, readErrors
 }
 
-func (a *auditor) ledgerWindow(rows []costledger.Row) []costledger.Row {
-	var selected []costledger.Row
-	for index := range rows {
-		row := &rows[index]
-		at, ok := dateParse(row.TS, a.loc)
-		if !ok {
-			message := fmt.Sprintf(
-				"telemetry timestamp %q for session %q is invalid; observation excluded from the selected window",
-				row.TS,
-				row.SessionID,
-			)
-			if !slices.Contains(a.scan.readErrors, message) {
-				a.scan.readErrors = append(a.scan.readErrors, message)
-			}
-			continue
-		}
-		if at >= a.since && at <= a.now {
-			selected = append(selected, *row)
+// inWindow reports whether row is dated in the selected window; an unreadable date is a read error.
+func (a *auditor) inWindow(row *costledger.Row) bool {
+	at, ok := dateParse(row.TS, a.loc)
+	if !ok {
+		message := fmt.Sprintf(
+			"telemetry timestamp %q for session %q is invalid; observation excluded from the selected window",
+			row.TS,
+			row.SessionID,
+		)
+		if !slices.Contains(a.scan.readErrors, message) {
+			a.scan.readErrors = append(a.scan.readErrors, message)
 		}
 	}
-	return selected
+	return ok && at >= a.since && at <= a.now
 }
 
 // measureSession joins one chat's ledger to its transcripts.
 func (a *auditor) measureSession(chat ledgerChat, ledger costledger.Ledger) *sessionLedger {
 	held, problems := a.heldRequests(chat.sid)
-	side := ledger.Side(func(requestID string) bool { return held[requestID] })
 	session := &sessionLedger{
-		chat: chat, faults: ledger.Faults, total: costledger.Sum(ledger.Rows), side: costledger.Sum(side),
+		chat: chat, faults: ledger.Faults, total: costledger.Sum(ledger.Rows),
 		unreliable: problems,
 	}
 	missingRequest := 0
 	for index := range ledger.Rows {
-		if ledger.Rows[index].RequestID == "" {
+		id := ledger.Rows[index].RequestID
+		if id == "" {
 			missingRequest++
+		}
+		if !held[id] { // no transcript records it: a web search or fetch helper, a summary, a suggestion
+			session.side = addTotals(session.side, costledger.Sum(ledger.Rows[index:index+1]))
 		}
 	}
 	if missingRequest != 0 {
@@ -220,6 +227,11 @@ func (a *auditor) measureSession(chat ledgerChat, ledger costledger.Ledger) *ses
 	session.unreliable = append(session.unreliable, problems...)
 	session.agents = agentLines(ledger.Rows, types, parents)
 	session.sources = sourceLines(ledger.Rows)
+	for _, file := range a.transcripts {
+		if transcript.TranscriptSession(file) == chat.sid {
+			delete(a.facts, file)
+		}
+	}
 	return session
 }
 
@@ -237,24 +249,68 @@ func (a *auditor) mainCostStates(sid string) (anchors costledger.Anchors, found 
 		if transcript.IsSubagentTranscript(file) || transcript.TranscriptSession(file) != sid {
 			continue
 		}
-		err := eachLine(file, func(raw []byte) {
-			line, decoded := transcript.DecodeClaudeRecord(raw)
-			if !decoded {
-				return
-			}
-			if truthy(line.Timestamp) {
-				anchors.Stamp(keyString(line.Timestamp))
-			}
-			if kind, _ := line.Kind(); kind == "cost-state" {
-				costState(&anchors, &line)
-			}
-		})
-		if err != nil {
-			a.scan.readErrors = append(a.scan.readErrors, file+": "+describe(err))
+		facts := a.factsOf(file)
+		if facts.err != nil {
+			a.scan.readErrors = append(a.scan.readErrors, file+": "+describe(facts.err))
 		}
-		return anchors, true
+		return facts.anchors, true
 	}
 	return anchors, false
+}
+
+// ledgerFacts is what a ledger is set against of one transcript.
+type ledgerFacts struct {
+	requestIDs []string
+	torn       int                // lines that may hide a held request
+	anchors    costledger.Anchors // a main transcript's
+	err        error              // why it was not read to its end
+	meta       transcript.SubagentMeta
+	metaErr    error
+}
+
+// request notes the requestId a line records.
+func (facts *ledgerFacts) request(raw []byte, line *transcript.ClaudeRecord, decoded bool) {
+	if !decoded {
+		if bytes.Contains(raw, requestIDKey) {
+			facts.torn++
+		}
+		return
+	}
+	id, n := jsString(line.RequestID), len(facts.requestIDs)
+	if id != "" && (n == 0 || facts.requestIDs[n-1] != id) {
+		facts.requestIDs = append(facts.requestIDs, id)
+	}
+}
+
+// factsOf is file's ledger facts: collect's, else (a transcript outside the
+// window or the selection) read here, once, until its session is measured.
+func (a *auditor) factsOf(file string) *ledgerFacts {
+	if facts := a.facts[file]; facts != nil {
+		return facts
+	}
+	facts := &ledgerFacts{}
+	isSub := transcript.IsSubagentTranscript(file)
+	if isSub {
+		facts.meta, facts.metaErr = transcript.ReadSubagentMeta(transcript.SubagentMetaPath(file))
+	}
+	facts.err = eachLine(file, func(raw []byte) {
+		if isSub && !bytes.Contains(raw, requestIDKey) {
+			return
+		}
+		line, decoded := transcript.DecodeClaudeRecord(raw)
+		facts.request(raw, &line, decoded)
+		if isSub || !decoded {
+			return
+		}
+		if truthy(line.Timestamp) {
+			facts.anchors.Stamp(keyString(line.Timestamp))
+		}
+		if kind, _ := line.Kind(); kind == "cost-state" {
+			costState(&facts.anchors, &line)
+		}
+	})
+	a.facts[file] = facts
+	return facts
 }
 
 // heldRequests is every requestId a transcript of the session records, the
@@ -268,28 +324,15 @@ func (a *auditor) heldRequests(sid string) (map[string]bool, []string) {
 		if transcript.TranscriptSession(file) != sid {
 			continue
 		}
-		torn := 0
-		err := eachLine(file, func(line []byte) {
-			if !bytes.Contains(line, requestIDKey) {
-				return
-			}
-			var record struct {
-				RequestID json.RawMessage `json:"requestId"`
-			}
-			if json.Unmarshal(line, &record) != nil {
-				torn++
-				return
-			}
-			var id string
-			if json.Unmarshal(record.RequestID, &id) == nil && id != "" {
-				held[id] = true
-			}
-		})
-		if err != nil {
+		facts := a.factsOf(file)
+		for _, id := range facts.requestIDs {
+			held[id] = true
+		}
+		if err := facts.err; err != nil {
 			a.scan.readErrors = append(a.scan.readErrors, file+": "+describe(err))
 			problems = append(problems, "transcript "+file+" unreadable: "+describe(err))
 		}
-		if torn != 0 {
+		if torn := facts.torn; torn != 0 {
 			problems = append(problems, num(float64(torn))+" undecodable "+countWord(torn, "line", "lines")+" in "+file)
 		}
 	}
@@ -309,7 +352,8 @@ func (a *auditor) agentMeta(sid string) (types, parents map[string]string, probl
 		if !ok {
 			continue
 		}
-		meta, err := transcript.ReadSubagentMeta(transcript.SubagentMetaPath(file))
+		facts := a.factsOf(file)
+		meta, err := facts.meta, facts.metaErr
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -336,17 +380,17 @@ func agentLines(rows []costledger.Row, types, metaParents map[string]string) []a
 		children   []*node
 		tree       costledger.Totals
 	}
-	var mainRows, unknownRows []costledger.Row
+	var mainTotals, unnamed costledger.Totals
 	nodes := map[string]*node{}
 	var order []*node
 	for index := range rows {
-		row := &rows[index]
+		row, own := &rows[index], costledger.Sum(rows[index:index+1])
 		switch row.AgentID {
 		case "":
-			mainRows = append(mainRows, *row)
+			mainTotals = addTotals(mainTotals, own)
 			continue
 		case costledger.UnknownAgent:
-			unknownRows = append(unknownRows, *row)
+			unnamed = addTotals(unnamed, own)
 			continue
 		}
 		n := nodes[row.AgentID]
@@ -357,7 +401,7 @@ func agentLines(rows []costledger.Row, types, metaParents map[string]string) []a
 		} else if n.parent == "" {
 			n.parent = firstText(row.ParentAgentID, metaParents[row.AgentID])
 		}
-		n.own = addTotals(n.own, costledger.Sum(rows[index:index+1]))
+		n.own = addTotals(n.own, own)
 	}
 	for _, n := range order {
 		if nodes[n.parent] == nil || n.parent == n.id {
@@ -398,7 +442,6 @@ func agentLines(rows []costledger.Row, types, metaParents map[string]string) []a
 		stableSort(list, func(left, right *node) float64 { return float64(right.tree.Micros - left.tree.Micros) })
 	}
 	byTree(top)
-	mainTotals := costledger.Sum(mainRows)
 	lines := []agentLine{{
 		label: mainThreadLabel, micros: mainTotals.Micros, rows: mainTotals.Rows, unknown: mainTotals.UnknownCost,
 	}}
@@ -419,8 +462,7 @@ func agentLines(rows []costledger.Row, types, metaParents map[string]string) []a
 	for _, n := range top {
 		walk(n, 0)
 	}
-	if len(unknownRows) != 0 {
-		unnamed := costledger.Sum(unknownRows)
+	if unnamed.Rows != 0 {
 		lines = append(lines, agentLine{
 			id:      costledger.UnknownAgent,
 			label:   "agent not named in the log (?)",
@@ -430,54 +472,6 @@ func agentLines(rows []costledger.Row, types, metaParents map[string]string) []a
 		})
 	}
 	return lines
-}
-
-func addTotals(left, right costledger.Totals) costledger.Totals {
-	return costledger.Totals{
-		Micros:      left.Micros + right.Micros,
-		UnknownCost: left.UnknownCost + right.UnknownCost,
-		Rows:        left.Rows + right.Rows,
-	}
-}
-
-// sourceLines is the per-query_source split, dearest first.
-func sourceLines(rows []costledger.Row) []sourceLine {
-	var lines []sourceLine
-	at := map[string]int{}
-	for index := range rows {
-		source := firstText(rows[index].QuerySource, noModel)
-		i, seen := at[source]
-		if !seen {
-			i = len(lines)
-			at[source] = i
-			lines = append(lines, sourceLine{source: source})
-		}
-		sum := costledger.Sum(rows[index : index+1])
-		lines[i].micros += sum.Micros
-		lines[i].rows += sum.Rows
-		lines[i].unknown += sum.UnknownCost
-	}
-	stableSort(lines, func(left, right sourceLine) float64 { return float64(right.micros - left.micros) })
-	return lines
-}
-
-func countWord(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
-// microsDollars is a ledger amount as the report's $ column writes it; a cost
-// under a cent is named, never rendered $0.00.
-func microsDollars(micros int64) string {
-	switch {
-	case micros < 0:
-		return "-" + microsDollars(-micros)
-	case micros > 0 && micros < 5000:
-		return "<$0.01"
-	}
-	return dollars(float64(micros) / 1e6)
 }
 
 // ccMicros is Claude Code's own total in micro-dollars.

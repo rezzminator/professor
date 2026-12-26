@@ -8,9 +8,9 @@
   launchd refuses a symlinked plist. __PFM_HOME__ is substituted at install
   time — launchd has no %h.
 
-  The fire exits 1 while a schedule stays due, so the job may read "failed"
-  between ticks; the next tick still starts it, and an overlapping tick is a
-  no-op under the fire's flock.
+  The fire exits 1 while a stored schedule cannot move to crosschat, so the job
+  may read "failed" between ticks; the next tick still starts it.
+  AbandonProcessGroup keeps the detached turn runners it starts alive.
 
   RunAtLoad stays false: the first tick lands within 5 minutes, and a fire
   racing login would call a fleet that has not started.
@@ -47,6 +47,8 @@
 	</dict>
 	<key>StartInterval</key>
 	<integer>300</integer>
+	<key>AbandonProcessGroup</key>
+	<true/>
 	<key>RunAtLoad</key>
 	<false/>
 	<key>ProcessType</key>

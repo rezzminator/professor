@@ -69,14 +69,10 @@ func TestDoctorPrePushWrapsHooksPathRunError(t *testing.T) {
 func TestDoctorPrePushAcceptsEquivalentHooksPaths(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
-	if err := os.Mkdir(filepath.Join(root, ".githooks"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := testjail.WriteExecutableNeverRun(
+	must(t, os.Mkdir(filepath.Join(root, ".githooks"), 0o700))
+	must(t, testjail.WriteExecutableNeverRun(
 		filepath.Join(root, ".githooks", "pre-push"),
-		[]byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+		[]byte("#!/bin/sh\nexit 0\n"), 0o700))
 	for _, tc := range []struct{ path, state string }{
 		{".githooks", "armed"}, {filepath.Join(root, ".githooks"), "armed"}, {"./child/../.githooks", "armed"}, {filepath.Join(root, "elsewhere"), "unwired"},
 	} {
@@ -93,28 +89,20 @@ func TestDoctorPrePushAcceptsEquivalentHooksPaths(t *testing.T) {
 func TestDoctorPluginPrePushRowsPerRepository(t *testing.T) {
 	git := &fakegit.Runner{}
 	home, clone := t.TempDir(), t.TempDir()
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
+	must(t, paths.WriteSourceRepoMarker(home, clone))
 	mk := func(name string) string {
 		dir := filepath.Join(clone, "plugins", name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(dir, 0o755))
 		git.Must(t, dir, "init", "-q")
 		return filepath.Join(dir, ".git", "hooks")
 	}
 	write := func(hooks, content string) {
-		if err := os.MkdirAll(hooks, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := testjail.WriteExecutableNeverRun(
+		must(t, os.MkdirAll(hooks, 0o755))
+		must(t, testjail.WriteExecutableNeverRun(
 			filepath.Join(hooks, "pre-push"),
 			[]byte(content),
 			0o755,
-		); err != nil {
-			t.Fatal(err)
-		}
+		))
 	}
 	armedHooks := mk("armed")
 	write(armedHooks, string(installer.PluginPrePushHook(clone)))

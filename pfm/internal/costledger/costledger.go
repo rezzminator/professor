@@ -15,8 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 const (
@@ -202,7 +203,7 @@ func Append(dir string, row Row) error {
 	}
 	// The last byte is read under an exclusive flock: unlocked, it can fall inside another appender's row,
 	// which the file size shows before its bytes are all there.
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Await(file); err != nil {
 		return errors.Join(fmt.Errorf("cost ledger: lock %s: %w", path, err), file.Close())
 	}
 	// A short write during a full disk leaves a row without its newline; this row must not glue onto it.
@@ -276,18 +277,6 @@ func Sum(rows []Row) Totals {
 		total.CacheCreationTokens += row.CacheCreationTokens
 	}
 	return total
-}
-
-// Side returns, in order, the rows whose request_id held does not report: calls no transcript of
-// the session records (web search and fetch helpers, summaries, suggestions).
-func (l Ledger) Side(held func(requestID string) bool) []Row {
-	var side []Row
-	for index := range l.Rows {
-		if !held(l.Rows[index].RequestID) {
-			side = append(side, l.Rows[index])
-		}
-	}
-	return side
 }
 
 // Prune removes the *.jsonl files under dir whose mtime is older than maxAge before now and

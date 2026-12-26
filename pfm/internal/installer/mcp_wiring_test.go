@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
 
@@ -225,18 +227,51 @@ func TestMCPInstallRegistersTheStdioChatFamilyInAFreshCodexHome(t *testing.T) {
 	home := t.TempDir()
 	applyChatMCP(t, home)
 	codexConfig := readFixture(t, filepath.Join(home, ".codex", "config.toml"))
-	want := []string{
-		mcpFenceBegin,
-		"[mcp_servers.chat-professor]",
-		`command = "` + home + `/.local/bin/pfm"`,
-		`args = ["mcp", "serve", "--stdio", "--family", "chat"]`,
-		mcpFenceEnd,
-	}
+	want := strings.Split(strings.TrimSuffix(codexChatFence(home), "\n"), "\n")
 	lines := strings.Split(strings.TrimSuffix(codexConfig, "\n"), "\n")
 	if !slices.Equal(lines[max(len(lines)-len(want), 0):], want) {
 		t.Fatalf("Codex config does not end in the professor fence %q:\n%s", want, codexConfig)
 	}
-	wantOutputLines(t, codexConfig, want, "pfm mcp_servers", "chat-professor", "/.local/bin/pfm", "args = ", "url = ")
+	wantOutputLines(
+		t,
+		codexConfig,
+		want,
+		"pfm mcp_servers",
+		"chat-professor",
+		"crosschat",
+		"/.local/bin/pfm",
+		"args = ",
+		"env_vars = ",
+		"url = ",
+	)
+}
+
+// With pfm's own chat server off a Codex home still gets crosschat's, the one its messages arrive through.
+func TestInstallRegistersCrosschatInCodexWithTheChatFamilyOff(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	canonical := filepath.Join(home, ".claude")
+	writeFixture(t, filepath.Join(canonical, "settings.json"), `{}`)
+	if _, err := Run(context.Background(), Options{
+		Mode: ModeApply, Home: home, ConfigDir: canonical, MCPEnabled: map[string]bool{"chat": false},
+		Runner: &fakeRunner{}, Stdout: io.Discard, MCPConfigPath: testConfigPath(t),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		Servers map[string]struct{ Args []string } `toml:"mcp_servers"`
+	}
+	raw := readFixture(t, filepath.Join(home, ".codex", "config.toml"))
+	if _, err := toml.Decode(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(
+		config.Servers["crosschat"].Args,
+		" ",
+	); len(config.Servers) != 1 ||
+		got != "mcp --engine codex" {
+		t.Fatalf("Codex servers = %v, want crosschat's alone", config.Servers)
+	}
 }
 
 // An OpenCode config with no "mcp" key gains one "mcp" object holding the

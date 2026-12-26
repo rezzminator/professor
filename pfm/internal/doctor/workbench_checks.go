@@ -40,8 +40,7 @@ func printWorkbenchDoctor(stdout io.Writer, start, home string, runner deps.Runn
 	for i := range benches {
 		bench := &benches[i]
 		if bench.Err != nil {
-			fmt.Fprintf(stdout, "doctor: workbench %s FAILED: %v\n", bench.Dir, bench.Err)
-			failures++
+			failures += printRow(stdout, "doctor: workbench %s FAILED: %v\n", bench.Dir, bench.Err)
 			continue
 		}
 		engines := make([]string, 0, len(bench.Engines))
@@ -55,19 +54,18 @@ func printWorkbenchDoctor(stdout io.Writer, start, home string, runner deps.Runn
 			}
 			check, err := workbench.CheckMirror(*bench, engine, home, runner)
 			if err != nil {
-				fmt.Fprintf(
+				failures += printRow(
 					stdout,
 					"doctor: workbench %s %s mirror BROKEN: %v\n",
 					bench.Dir,
 					pfmengine.MustLookup(engine).LongName,
 					err,
 				)
-				failures++
 				continue
 			}
 			name := pfmengine.MustLookup(engine).LongName
 			for _, problem := range check.Failing {
-				fmt.Fprintf(
+				failures += printRow(
 					stdout,
 					"doctor: workbench %s %s mirror FAILED: %s — the next launch there fails; fix it, then run engine-sync %s build %s\n",
 					bench.Dir,
@@ -76,7 +74,6 @@ func printWorkbenchDoctor(stdout io.Writer, start, home string, runner deps.Runn
 					name,
 					bench.Dir,
 				)
-				failures++
 			}
 			if len(check.Rebuildable) != 0 {
 				repair := "the next launch there rebuilds it"
@@ -87,9 +84,8 @@ func printWorkbenchDoctor(stdout io.Writer, start, home string, runner deps.Runn
 						bench.Dir,
 					)
 				}
-				fmt.Fprintf(stdout, "doctor: workbench %s %s mirror STALE: %s — %s\n",
+				warnings += printRow(stdout, "doctor: workbench %s %s mirror STALE: %s — %s\n",
 					bench.Dir, name, strings.Join(check.Rebuildable, "; "), repair)
-				warnings++
 			}
 		}
 		if failures == beforeFailures {
@@ -103,12 +99,11 @@ func printWorkbenchDoctor(stdout io.Writer, start, home string, runner deps.Runn
 		}
 	}
 	for _, walkError := range walkErrors {
-		fmt.Fprintf(
+		failures += printRow(
 			stdout,
 			"doctor: workbench discovery FAILED: %s — whether more workbenches exist there is UNKNOWN\n",
 			walkError.Error(),
 		)
-		failures++
 	}
 	return warnings, failures
 }
@@ -124,13 +119,11 @@ func printProjectConfigRows(stdout io.Writer, start, machinePath string) (warnin
 	}
 	scope, notes, err := config.ReadProjectScope(root, machinePath)
 	for _, note := range notes {
-		fmt.Fprintf(stdout, "doctor: config: %s\n", note)
-		warnings++
+		warnings += printRow(stdout, "doctor: config: %s\n", note)
 	}
 	switch {
 	case err != nil:
-		fmt.Fprintf(stdout, "doctor: config: %v — every launch under %s goes without that file\n", err, root)
-		warnings++
+		warnings += printRow(stdout, "doctor: config: %v — every launch under %s goes without that file\n", err, root)
 	case warnings == 0 && (scope.Envs != nil || scope.HarnessPrompt != nil || scope.ClaudeSettings != nil):
 		fmt.Fprintf(stdout, "doctor: config: project %s ok\n", scope.Path)
 	}

@@ -236,7 +236,7 @@ func TestRenderFreshInteractive(t *testing.T) {
 		mcpPayload(t, again.Argv[at]) != mcpPayload(t, launch.Argv[at]) {
 		t.Fatalf("second render's mcp file = %q, want a fresh file with the first's bytes", again.Argv)
 	}
-	again.Argv[at] = launch.Argv[at]
+	again.Argv[at], again.Own[at] = launch.Argv[at], launch.Own[at]
 	if !reflect.DeepEqual(launch, again) {
 		t.Errorf("render is not byte-stable beyond the mcp file: second=%#v", again)
 	}

@@ -1,7 +1,6 @@
 package agentrole
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +9,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
-func TestHarnessPromptRecordLifecycleFallsBackToSocketAndIsRemovedWithTheSeat(t *testing.T) {
+func TestHarnessPromptRecordIsRemovedWithTheSeat(t *testing.T) {
 	sidDir := filepath.Join(t.TempDir(), "sid")
 	prompt := filepath.Join(t.TempDir(), "alt.md")
 	if err := os.WriteFile(prompt, []byte("ALT PROMPT"), 0o600); err != nil {
@@ -26,42 +25,16 @@ func TestHarnessPromptRecordLifecycleFallsBackToSocketAndIsRemovedWithTheSeat(t 
 	if !IsHarnessPromptRecordPath(filepath.Base(record)) || IsHarnessPromptRecordPath("harness-prompt-.path") {
 		t.Fatal("IsHarnessPromptRecordPath misclassifies the canonical name or the empty identity")
 	}
-	got, found, err := ReadHarnessPromptRecord(sidDir, "cc-10", "%3")
-	if err != nil || !found || got != prompt {
-		t.Fatalf("pane read = %q found %v error %v, want the bare-socket record %q", got, found, err, prompt)
-	}
 	if err := RemoveSeatPrompt(sidDir, "cc-10", "%3"); err != nil {
 		t.Fatalf("RemoveSeatPrompt() error = %v", err)
 	}
-	if _, found, err := ReadHarnessPromptRecord(sidDir, "cc-10", ""); err != nil || found {
-		t.Fatalf("removed record read = found %v error %v", found, err)
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Fatalf("removal left the record %s: %v", record, err)
 	}
 }
 
-func TestHarnessPromptRecordRejectsARelativeOrEmptyPath(t *testing.T) {
+func TestHarnessPromptRecordRejectsARelativePath(t *testing.T) {
 	sidDir := t.TempDir()
-	if err := os.WriteFile(
-		filepath.Join(sidDir, "harness-prompt-cc-bad.path"),
-		[]byte("relative.md\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := ReadHarnessPromptRecord(
-		sidDir,
-		"cc-bad",
-		"",
-	); strings.ReplaceAll(
-		fmt.Sprint(err),
-		sidDir,
-		"{sid}",
-	) != "harness prompt record {sid}/harness-prompt-cc-bad.path: \"relative.md\" is not an absolute path" {
-		t.Fatalf(
-			"relative record error = %q, want %q",
-			strings.ReplaceAll(fmt.Sprint(err), sidDir, "{sid}"),
-			"harness prompt record {sid}/harness-prompt-cc-bad.path: \"relative.md\" is not an absolute path",
-		)
-	}
 	if err := WriteHarnessPromptRecord(sidDir, "cc-x", "", "relative.md"); err == nil {
 		t.Fatal("WriteHarnessPromptRecord accepted a relative path")
 	}

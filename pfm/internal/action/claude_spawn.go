@@ -16,7 +16,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/obs"
-	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
 type Purpose = claudelaunch.Purpose
@@ -35,7 +34,6 @@ type ClaudeSpawn struct {
 	Cache1H           *bool
 	SessionID         string
 	Resume            string
-	Fork              bool
 	Name              string
 	RemoteControlName string
 	Model             string
@@ -57,7 +55,7 @@ type ClaudeSpawn struct {
 func (spawn ClaudeSpawn) request() claudelaunch.Request {
 	return claudelaunch.Request{
 		Purpose: spawn.Purpose, Account: spawn.Account, Cache1H: spawn.Cache1H,
-		SessionID: spawn.SessionID, Resume: spawn.Resume, Fork: spawn.Fork,
+		SessionID: spawn.SessionID, Resume: spawn.Resume,
 		Name: spawn.Name, RemoteControlName: spawn.RemoteControlName, Model: spawn.Model, Effort: spawn.Effort,
 		PromptFile: spawn.PromptFile, Envs: spawn.Envs, Settings: spawn.ClaudeSettings, Args: spawn.Args,
 		Home: spawn.Home, Binary: spawn.binary, Dir: spawn.Dir, ConfigDir: spawn.ConfigDir, Runner: spawn.launchRunner,
@@ -251,16 +249,4 @@ func hasNUL(values ...string) bool {
 		}
 	}
 	return false
-}
-
-func claudePersonaSpawn(
-	purpose Purpose, home string, account int, cache1H bool,
-	machine pfmconfig.Config, persona workbench.Persona, name string, args ...string,
-) ClaudeSpawn {
-	return ClaudeSpawn{
-		Purpose: purpose, Home: home, Account: account, Cache1H: &cache1H,
-		Machine: machine, Name: name, Args: args,
-		PromptFile: persona.Prompt, Effort: persona.Effort, Model: persona.Model, Envs: persona.Envs,
-		ClaudeSettings: persona.ClaudeSettings,
-	}
 }

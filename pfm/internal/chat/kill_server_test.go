@@ -3,17 +3,15 @@ package chat
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
-	"github.com/rezzminator/professor/pfm/internal/kill"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
@@ -72,7 +70,7 @@ func TestEndHerdrClosesOnlyItsSeat(t *testing.T) {
 				}
 			}
 			code := 0
-			if err := endHerdr(
+			if err := endHerdrSteps(
 				context.Background(),
 				headless.Chat{
 					Backend: "herdr",
@@ -82,6 +80,7 @@ func TestEndHerdrClosesOnlyItsSeat(t *testing.T) {
 					Pane:    seat.HerdrPane,
 				},
 				runtime.Paths,
+				io.Discard,
 			); err != nil {
 				code = 1
 			}
@@ -159,7 +158,7 @@ func TestNativeEndRefusesRecycledOwnerAndKeepsRecoverableIntent(t *testing.T) {
 			if err := db.PutSeat(context.Background(), seat); err != nil {
 				t.Fatal(err)
 			}
-			err := endHerdr(
+			err := endHerdrSteps(
 				context.Background(),
 				headless.Chat{
 					Backend: "herdr",
@@ -169,6 +168,7 @@ func TestNativeEndRefusesRecycledOwnerAndKeepsRecoverableIntent(t *testing.T) {
 					Pane:    seat.HerdrPane,
 				},
 				runtime.Paths,
+				io.Discard,
 			)
 			current, found, readErr := db.Seat(context.Background(), seat.SeatID)
 			if mode == "moved" {
@@ -210,10 +210,11 @@ func TestNativePendingEndReconcilesOnlyConfirmedDisappearance(t *testing.T) {
 			if err := db.PutSeat(context.Background(), seat); err != nil {
 				t.Fatal(err)
 			}
-			err := endHerdr(
+			err := endHerdrSteps(
 				context.Background(),
 				headless.Chat{Backend: "herdr", SeatID: seat.SeatID, ID: seat.SessionID},
 				runtime.Paths,
+				io.Discard,
 			)
 			current, found, readErr := db.Seat(context.Background(), seat.SeatID)
 			if reply == "absent" {
@@ -233,43 +234,34 @@ func TestNativePendingEndReconcilesOnlyConfirmedDisappearance(t *testing.T) {
 	}
 }
 
-func TestNativePendingEndReprovesDowngradedBinding(t *testing.T) {
-	for _, entry := range []string{"lookup", "schedule"} {
-		t.Run(entry, func(t *testing.T) {
-			testjail.Fleet(t)
-			socket := nativeChatSocket(t, func(req nativeChatRequest) (any, string) {
-				if req.Method == "pane.list" {
-					return map[string]any{
-						"type":  "pane_list",
-						"panes": []any{testjail.HerdrPaneInfo("w9:p8")["pane"]},
-					}, ""
-				}
-				return nil, "unexpected_method"
-			})
-			runtime, db, seat := nativeChatSeat(t, socket, "live")
-			seat = nativeChatHost(t, db, seat, true)
-			seat.EndPending = true
-			if err := db.PutSeat(context.Background(), seat); err != nil {
-				t.Fatal(err)
-			}
-			var err error
-			if entry == "lookup" {
-				_, _, err = PendingNativeEnd(context.Background(), seat.SeatID, runtime.Paths)
-			} else {
-				err = ScheduleHerdrEnd(
-					context.Background(),
-					headless.Chat{ID: seat.SessionID, SeatID: seat.SeatID},
-					runtime,
-				)
-			}
-			if err == nil {
-				t.Fatalf("stale end_pending binding authorized %s", entry)
-			}
-			current, found, readErr := db.Seat(context.Background(), seat.SeatID)
-			if readErr != nil || !found || current != seat {
-				t.Fatalf("stale owner not retained: %+v %v", current, readErr)
-			}
-		})
+func TestNativeEndScheduleReprovesDowngradedBinding(t *testing.T) {
+	testjail.Fleet(t)
+	socket := nativeChatSocket(t, func(req nativeChatRequest) (any, string) {
+		if req.Method == "pane.list" {
+			return map[string]any{
+				"type":  "pane_list",
+				"panes": []any{testjail.HerdrPaneInfo("w9:p8")["pane"]},
+			}, ""
+		}
+		return nil, "unexpected_method"
+	})
+	runtime, db, seat := nativeChatSeat(t, socket, "live")
+	seat = nativeChatHost(t, db, seat, true)
+	seat.EndPending = true
+	if err := db.PutSeat(context.Background(), seat); err != nil {
+		t.Fatal(err)
+	}
+	err := ScheduleHerdrEnd(
+		context.Background(),
+		headless.Chat{ID: seat.SessionID, SeatID: seat.SeatID},
+		runtime,
+	)
+	if err == nil {
+		t.Fatalf("stale end_pending binding authorized the schedule")
+	}
+	current, found, readErr := db.Seat(context.Background(), seat.SeatID)
+	if readErr != nil || !found || current != seat {
+		t.Fatalf("stale owner not retained: %+v %v", current, readErr)
 	}
 }
 
@@ -350,7 +342,6 @@ func TestEndHerdrStepsLogEachStepAndTheFailure(t *testing.T) {
 				},
 				runtime.Paths,
 				&steps,
-				false,
 			)
 			if (err != nil) != (scenario.refusal != "") {
 				t.Fatalf("endHerdrSteps err=%v refusal=%q", err, scenario.refusal)
@@ -374,86 +365,11 @@ func TestEndHerdrStepsLogEachStepAndTheFailure(t *testing.T) {
 				// The retained intent makes the end worker's door retry the
 				// close; its log names the failure once.
 				var workerLog bytes.Buffer
-				code := EndTarget(context.Background(), seat.SeatID, true, &bytes.Buffer{}, &workerLog, &runtime, nil)
-				if code != 1 || strings.Count(workerLog.String(), "(intent retained)") != 1 {
-					t.Fatalf("end worker code=%d, want 1 and one failure line:\n%s", code, &workerLog)
+				err := EndNativeWorker(context.Background(), seat.SeatID, runtime.Paths, &workerLog)
+				if err == nil || strings.Count(workerLog.String(), "(intent retained)") != 1 {
+					t.Fatalf("end worker err=%v, want a failure and one failure line:\n%s", err, &workerLog)
 				}
 			}
 		})
 	}
-}
-
-// TestEndNowRefusesAChatWithNoAddress: a row with neither a Herdr seat nor a
-// socket is an error, never a silent "ended".
-func TestEndNowRefusesAChatWithNoAddress(t *testing.T) {
-	err := EndNow(context.Background(), headless.Chat{ID: "sid-x"}, paths.Values{})
-	if err == nil || err.Error() != "chat sid-x has neither a Herdr seat nor a tmux socket to end" {
-		t.Fatalf("EndNow on an addressless chat = %v", err)
-	}
-}
-
-func TestResolvedNativeKillSurvivesSessionReplacement(t *testing.T) {
-	for _, engine := range []pfmengine.ID{pfmengine.Claude, pfmengine.Codex} {
-		t.Run(string(engine), func(t *testing.T) {
-			testjail.Fleet(t)
-			t.Setenv("TMUX_TMPDIR", t.TempDir())
-			socket := nativeChatSocket(t, func(req nativeChatRequest) (any, string) {
-				if value, code, ok := nativeChatProof(req, "w6:p3"); ok {
-					return value, code
-				}
-				t.Errorf("unexpected native mutation: %s", req.Method)
-				return nil, "unexpected_method"
-			})
-			runtime, seats, seat := nativeChatSeat(t, socket, "live")
-			seat.Engine = string(engine)
-			seat = nativeChatHost(t, seats, seat, true)
-			// Resolve happened before the reporter replaced this provisional identity.
-			initial := headless.Chat{
-				Backend: "herdr", SeatID: seat.SeatID, ID: "provisional-session",
-				Engine: engine, Socket: socket, Pane: seat.HerdrPane, Live: true,
-			}
-			database, err := store.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() {
-				if err := database.Close(); err != nil {
-					t.Error(err)
-				}
-			}()
-			finisher := &birthKillSpawner{}
-			manager, err := kill.New(database, kill.Dependencies{Paths: runtime.Paths, Spawner: finisher})
-			if err != nil {
-				t.Fatal(err)
-			}
-			target, err := manager.Kill(context.Background(), resolvedKillRequest(initial, true))
-			if err != nil || target.ID != seat.SessionID || len(finisher.calls) != 1 {
-				t.Fatalf("kill after session swap: target=%+v finishers=%+v err=%v", target, finisher.calls, err)
-			}
-			if _, found, err := database.Killed(context.Background(), seat.SessionID); err != nil || !found {
-				t.Fatalf("current conversation kill missing: found=%t err=%v", found, err)
-			}
-			// Reuse of the exact pane by a different seat must not redirect this kill.
-			if err := seats.DeleteSeat(context.Background(), seat.SeatID); err != nil {
-				t.Fatal(err)
-			}
-			seat.SeatID, seat.SessionID = "replacement-seat", "replacement-session"
-			nativeChatHost(t, seats, seat, true)
-			if _, err := manager.Kill(
-				context.Background(),
-				resolvedKillRequest(initial, true),
-			); err == nil ||
-				len(finisher.calls) != 1 {
-				t.Fatalf("gone durable seat redirected: finishers=%+v err=%v", finisher.calls, err)
-			}
-		})
-	}
-}
-
-type birthKillSpawner struct{ calls []kill.ExitArgs }
-
-func (*birthKillSpawner) Prepare(kill.ExitArgs) error { return nil }
-func (s *birthKillSpawner) Spawn(_ context.Context, args kill.ExitArgs) error {
-	s.calls = append(s.calls, args)
-	return nil
 }

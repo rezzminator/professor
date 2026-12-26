@@ -48,32 +48,21 @@ func tokyoNightApplied(t *testing.T) Applied {
 	t.Helper()
 	dir := t.TempDir()
 	themes := filepath.Join(dir, "themes")
-	if err := os.MkdirAll(themes, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(themes, 0o755))
 	theme := []byte(shippedClaudeTheme(t, tokyoNightName))
-	if err := os.WriteFile(filepath.Join(themes, tokyoNightName+".json"), theme, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got, err := resolveValue("custom:"+tokyoNightName, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(themes, tokyoNightName+".json"), theme, 0o644))
+	got := try(resolveValue("custom:"+tokyoNightName, dir))(t)
 	return got.Applied
 }
 
 func TestResolveValueReadsTheThemeSettingLikeClaudeDoes(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
+	noErr(t, os.MkdirAll(filepath.Join(dir, "themes"), 0o755))
+	noErr(t, os.WriteFile(
 		filepath.Join(dir, "themes", "tokyo-night.json"),
 		[]byte(shippedClaudeTheme(t, tokyoNightName)),
 		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	cases := []struct {
 		name, value               string
 		title, accent, background string
@@ -99,10 +88,7 @@ func TestResolveValueReadsTheThemeSettingLikeClaudeDoes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := resolveValue(tc.value, dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := try(resolveValue(tc.value, dir))(t)
 			applied := got.Applied
 			if applied.Title != tc.title || applied.Primary.Accent != tc.accent ||
 				applied.Primary.Background != tc.background || applied.Side != tc.side || applied.Auto != tc.auto {
@@ -128,20 +114,14 @@ func TestResolveValueErrorsNameTheFile(t *testing.T) {
 		err.Error() != "custom theme missing: open "+dir+"/themes/missing.json: no such file or directory" {
 		t.Fatalf("missing theme error = %v", err)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(dir, "themes"), 0o755))
 	bad := filepath.Join(dir, "themes", "bad.json")
-	if err := os.WriteFile(bad, []byte("{not json"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(bad, []byte("{not json"), 0o644))
 	if _, err := resolveValue("custom:bad", dir); err == nil || !containsAll(err.Error(), "custom theme bad", bad) {
 		t.Fatalf("unparsable theme error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "themes", "badcolour.json"),
-		[]byte(`{"name":"x","base":"dark","overrides":{"claude":"purple"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(dir, "themes", "badcolour.json"),
+		[]byte(`{"name":"x","base":"dark","overrides":{"claude":"purple"}}`), 0o644))
 	// An override colour that cannot be read costs only itself: the base's value
 	// stays and the note names the token and the colour.
 	badColour, err := resolveValue("custom:badcolour", dir)
@@ -154,10 +134,8 @@ func TestResolveValueErrorsNameTheFile(t *testing.T) {
 	}
 	// A name is a file directly in themes/: one holding a path separator names
 	// no theme, even when the file it points at parses.
-	if err := os.WriteFile(filepath.Join(dir, "escape.json"),
-		[]byte(`{"name":"x","base":"dark","overrides":{}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(dir, "escape.json"),
+		[]byte(`{"name":"x","base":"dark","overrides":{}}`), 0o644))
 	if _, err := resolveValue("custom:../escape", dir); err == nil ||
 		!containsAll(err.Error(), "custom theme ../escape", "path separator") {
 		t.Fatalf("a theme name outside themes/ = %v, want an error naming the separator", err)
@@ -165,9 +143,7 @@ func TestResolveValueErrorsNameTheFile(t *testing.T) {
 	// A FIFO in place of a theme file is an error, never a read that blocks the
 	// follower under the theme lock.
 	fifo := filepath.Join(dir, "themes", "pipe.json")
-	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, syscall.Mkfifo(fifo, 0o644))
 	done := make(chan error, 1)
 	go func() {
 		_, err := resolveValue("custom:pipe", dir)
@@ -197,32 +173,18 @@ func containsAll(text string, parts ...string) bool {
 func TestAccountSettingsDedupesASymlinkedAccountByRealPath(t *testing.T) {
 	home := t.TempDir()
 	for _, rel := range []string{".claude", ".claude2"} {
-		if err := os.MkdirAll(filepath.Join(home, rel), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(
+		noErr(t, os.MkdirAll(filepath.Join(home, rel), 0o755))
+		noErr(t, os.WriteFile(
 			filepath.Join(home, rel, "settings.json"),
 			[]byte(`{"theme":"dark"}`),
 			0o644,
-		); err != nil {
-			t.Fatal(err)
-		}
+		))
 	}
-	if err := os.MkdirAll(filepath.Join(home, ".cc"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(home, ".claude2"), filepath.Join(home, ".cc", "2")); err != nil {
-		t.Fatal(err)
-	}
-	got, err := accountSettings(home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(filepath.Join(home, ".cc"), 0o755))
+	noErr(t, os.Symlink(filepath.Join(home, ".claude2"), filepath.Join(home, ".cc", "2")))
+	got := try(accountSettings(home))(t)
 	canonical := func(rel string) string {
-		resolved, err := filepath.EvalSymlinks(filepath.Join(home, rel, "settings.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		resolved := try(filepath.EvalSymlinks(filepath.Join(home, rel, "settings.json")))(t)
 		return resolved
 	}
 	want := []string{canonical(".claude"), canonical(".claude2")}

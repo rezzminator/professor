@@ -13,8 +13,8 @@ import (
 	"sync"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/obs"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 )
 
 var parseErrorFrame = []byte(
@@ -218,7 +218,7 @@ func (proxy *stdioProxy) attachCaller(ctx context.Context, raw []byte) ([]byte, 
 		refreshErr := fmt.Errorf("breadcrumb directory %q is not absolute", proxy.sidDir)
 		identity.ID = ""
 		if filepath.IsAbs(proxy.sidDir) {
-			identity.ID, _, refreshErr = reload.SessionFromCrumb(proxy.sidDir, identity.SocketName, identity.Pane)
+			identity.ID, _, refreshErr = gather.SessionFromCrumb(proxy.sidDir, identity.SocketName, identity.Pane)
 		}
 		if refreshErr != nil {
 			proxy.warn("refresh Claude caller transcript: %v; forwarding without a transcript id", refreshErr)

@@ -101,7 +101,13 @@ func proveHerdrSeatSnapshot(
 			if err := herdrReservationErr(seat); err != nil {
 				return seat, false, err
 			}
-			retired, err := HerdrSeatRetired(ctx, proc, seat)
+			// A shared snapshot may predate the pane: only the proof's own listing is judged as is.
+			var retired bool
+			if snapshot != nil {
+				retired, err = HerdrSeatRetired(ctx, proc, seat)
+			} else {
+				retired, err = herdrPaneRetired(ctx, proc, seat, panes)
+			}
 			if err != nil {
 				return seat, false, err
 			}
@@ -335,23 +341,15 @@ func exactSeatHost(argv []string, id string) bool {
 	return len(args) == 3 && args[0] == "internal" && args[1] == "seat-host" && args[2] == id
 }
 
-func belowHerdrShell(proc ProcFS, pid, shell int) (bool, error) {
-	seen := map[int]bool{}
-	for pid > 0 && !seen[pid] {
-		if pid == shell {
-			return true, nil
-		}
-		seen[pid] = true
-		stat, err := proc.Stat(pid)
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		}
-		if err != nil {
-			return false, fmt.Errorf("read supervisor ancestry %d: %w", pid, err)
-		}
-		pid = stat.ParentPID
+func belowHerdrShell(proc ProcFS, pid, shell int) (member bool, _ error) {
+	failed, err := walkLineage(proc, pid, func(_, at int) bool {
+		member = at == shell
+		return member
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("read supervisor ancestry %d: %w", failed, err)
 	}
-	return false, nil
+	return member, nil
 }
 
 func legacyHerdrLauncher(argv []string) bool {

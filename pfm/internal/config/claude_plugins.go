@@ -40,6 +40,7 @@ func DefaultClaudePlugins() []ClaudePlugin {
 		{ID: "god-speed"},
 		{ID: "engine-sync"},
 		{ID: "flights"},
+		{ID: "crosschat"},
 		{ID: "professor"},
 	}
 }

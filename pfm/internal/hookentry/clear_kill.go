@@ -2,7 +2,6 @@ package hookentry
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -27,19 +26,13 @@ func ClearKill(args []string, stdin io.Reader, stderr io.Writer, runtimes ...con
 		flags.Usage()
 		return 2
 	}
-	payload, err := io.ReadAll(stdin)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal clear-kill: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	var hook struct {
+	hook, _, ok := readHookPayload[struct {
 		Event     string `json:"hook_event_name"`
 		Reason    string `json:"reason"`
 		SessionID string `json:"session_id"`
 		CWD       string `json:"cwd"`
-	}
-	if err := json.Unmarshal(payload, &hook); err != nil {
-		fmt.Fprintf(stderr, "pfm internal clear-kill: decode hook payload (fail-open): %v\n", err)
+	}]("pfm internal clear-kill", stdin, stderr, false)
+	if !ok {
 		return 0
 	}
 	if hook.SessionID == "" {

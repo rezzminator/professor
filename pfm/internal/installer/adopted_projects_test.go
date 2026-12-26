@@ -50,16 +50,10 @@ func TestSpliceAdoptedProjectsKeepsEveryByteOutsideTheMarkers(t *testing.T) {
 // in sync, an unreadable index keeps it, uninstall takes it back.
 func TestWireAdoptedProjectsWritesKeepsAndRemovesTheRule(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	project := filepath.Join(home, "code", "alpha")
-	if err := os.MkdirAll(filepath.Join(project, ".professor"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(project, ".professor", "baseline.json"), []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(project, ".professor"), 0o755))
+	must(t, os.WriteFile(filepath.Join(project, ".professor", "baseline.json"), []byte("{}\n"), 0o644))
 	configDir := filepath.Join(home, ".claude")
 	rule := filepath.Join(configDir, "rules", "pfm-adopted-projects.md")
 	run := func(mode Mode, input AdoptedProjectsInput) string {
@@ -126,22 +120,14 @@ func TestWireAdoptedProjectsWritesKeepsAndRemovesTheRule(t *testing.T) {
 // marker is gone leaves.
 func TestPlanAdoptedProjectsKeepsWhatAPartialLookCannotDisprove(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	kept, unread, gone := filepath.Join(home, "kept"), filepath.Join(home, "un`read"), filepath.Join(home, "gone")
 	for _, dir := range []string{filepath.Join(kept, ".professor"), filepath.Join(unread, ".professor"), gone} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(dir, 0o755))
 	}
-	if err := os.WriteFile(filepath.Join(kept, ".professor", "baseline.json"), []byte("{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(kept, ".professor", "baseline.json"), []byte("{}\n"), 0o644))
 	loop := filepath.Join(unread, ".professor", "baseline.json")
-	if err := os.Symlink(loop, loop); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(loop, loop))
 	listed := []professor.Adopted{
 		{Name: "gone", Root: gone},
 		{Name: "kept", Root: kept},
@@ -149,16 +135,10 @@ func TestPlanAdoptedProjectsKeepsWhatAPartialLookCannotDisprove(t *testing.T) {
 	}
 	configDir := filepath.Join(home, ".claude")
 	rule := AdoptedProjectsRulePath(configDir)
-	if err := os.MkdirAll(filepath.Dir(rule), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(rule, []byte("# mine\n\n"+renderAdoptedProjects(listed)), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(rule), 0o755))
+	must(t, os.WriteFile(rule, []byte("# mine\n\n"+renderAdoptedProjects(listed)), 0o644))
 	plan, err := PlanAdoptedProjects(home, configDir, AdoptedProjectsInput{ChatCwds: []string{unread}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	wantNext := "# mine\n\n" + adoptedProjectsBegin + "\n# Professor-adopted projects on this host\n\n" +
 		"- kept — `" + kept + "`\n- \"un`read\" — \"" + unread + "\"\n" + adoptedProjectsEnd + "\n"
 	if plan.Partial == nil || plan.State != "STALE" || plan.Next != wantNext {

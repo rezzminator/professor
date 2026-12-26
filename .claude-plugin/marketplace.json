@@ -124,6 +124,19 @@
       "keywords": ["claude-code", "codebase-map", "subagents", "context-engineering", "hooks", "professor"]
     },
     {
+      "name": "crosschat",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/rezzminator/crosschat.git",
+        "path": "./plugins/crosschat",
+        "ref": "main"
+      },
+      "description": "One record of every chat across Claude Code, Codex and OpenCode, and messages between chats of different engines, with no terminal multiplexer.",
+      "homepage": "https://github.com/rezzminator/crosschat",
+      "license": "MIT",
+      "keywords": ["claude-code", "codex", "opencode", "mcp", "chat", "professor"]
+    },
+    {
       "name": "callmeter",
       "source": {
         "source": "git-subdir",

@@ -262,77 +262,6 @@ func assertTail(t *testing.T, path string, entries []Entry, truncated bool, want
 	}
 }
 
-func TestLastFindsTheNewestAssistantTurn(t *testing.T) {
-	path := writeTranscript(t, "chat.jsonl", claudeLines)
-	entries, _, err := Tail(context.Background(), path, "cc", 100, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	entry, found := Last(entries, RoleAssistant)
-	if !found || entry.Text != "tests are green" {
-		t.Fatalf("last assistant = %#v found=%t", entry, found)
-	}
-}
-
-func TestLastExchangeIsEngineAgnosticAndKeepsTools(t *testing.T) {
-	tests := []struct {
-		engine  string
-		content string
-	}{
-		{
-			engine: "cc",
-			content: `{"type":"user","message":{"role":"user","content":"older question"}}
-{"type":"assistant","message":{"role":"assistant","content":"older answer"}}
-{"type":"user","message":{"role":"user","content":"latest question"}}
-{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Read","input":{"file_path":"prepared.md"}}]}}
-{"type":"assistant","message":{"role":"assistant","content":"latest answer"}}
-`,
-		},
-		{
-			engine: "cx",
-			content: `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"older question"}]}}
-{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"older answer"}]}}
-{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"latest question"}]}}
-{"type":"response_item","payload":{"type":"function_call","name":"read_file","arguments":"{\"path\":\"prepared.md\"}"}}
-{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"latest answer"}]}}
-`,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.engine, func(t *testing.T) {
-			entries, err := All(context.Background(), writeTranscript(t, "exchange.jsonl", test.content), test.engine)
-			if err != nil {
-				t.Fatal(err)
-			}
-			prompt, response, ok := LastExchange(entries)
-			if !ok || len(prompt) != 1 || Condensed(prompt[0]) != "U latest question" {
-				t.Fatalf("prompt=%#v ok=%t", prompt, ok)
-			}
-			if len(response) != 2 || !strings.HasPrefix(Condensed(response[0]), "T ") ||
-				Condensed(response[1]) != "A latest answer" {
-				t.Fatalf("response=%#v", response)
-			}
-		})
-	}
-}
-
-func TestLastExchangeNamesPartialAndMissingShapesWithoutGuessing(t *testing.T) {
-	prompt, response, ok := LastExchange([]Entry{
-		{Role: RoleAssistant, Text: "orphan answer"},
-		{Role: RoleUser, Text: "new question"},
-		{Role: RoleTool, Tool: "Bash", Input: "go test ./..."},
-	})
-	if !ok || len(prompt) != 1 || len(response) != 1 || response[0].Role != RoleTool {
-		t.Fatalf("partial prompt=%#v response=%#v ok=%t", prompt, response, ok)
-	}
-	if prompt, response, ok := LastExchange(
-		[]Entry{{Role: RoleAssistant, Text: "orphan"}},
-	); ok || prompt != nil ||
-		response != nil {
-		t.Fatalf("missing prompt=%#v response=%#v ok=%t", prompt, response, ok)
-	}
-}
-
 // A rollout Codex compressed reads through every reader as its plain form.
 func TestACompressedRolloutReadsAsItsLines(t *testing.T) {
 	compressed, err := codexmeta.CompressRollout(writeTranscript(t, "rollout-2026-09-23T12-07-24-t1.jsonl", codexLines))
@@ -356,18 +285,6 @@ func TestACompressedRolloutReadsAsItsLines(t *testing.T) {
 	meta, err := ReadMeta(compressed, "cx")
 	if err != nil || meta.ContextWindow != 272000 {
 		t.Fatalf("ReadMeta(%s) = %#v, %v; want window 272000", compressed, meta, err)
-	}
-	if size, err := Size(compressed); err != nil || size != int64(len(codexLines)) {
-		t.Fatalf("Size(%s) = %d, %v; want its lines' %d bytes", compressed, size, err, len(codexLines))
-	}
-	firstLine := int64(strings.Index(codexLines, "\n") + 1)
-	for _, offset := range []int64{0, firstLine} {
-		entries, consumed, err := From(context.Background(), compressed, "cx", offset)
-		if got, wantFrom := condensedAll(entries), want[min(offset, 1):]; err != nil ||
-			consumed != int64(len(codexLines)) || !slices.Equal(got, wantFrom) {
-			t.Fatalf("From(%s, %d) = %q, consumed %d, %v; want %q, consumed %d",
-				compressed, offset, got, consumed, err, wantFrom, len(codexLines))
-		}
 	}
 	reading, err := new(Reader).Read(context.Background(), compressed, "cx", TextCap)
 	if err != nil || !reading.HasLast || Condensed(reading.Last) != want[3] || reading.Meta.ContextWindow != 272000 {
@@ -649,10 +566,6 @@ func TestAMalformedCompleteLineIsLoggedAndTheLinesAroundItRead(t *testing.T) {
 		"All": func() ([]Entry, error) { return All(context.Background(), path, "cc") },
 		"Tail": func() ([]Entry, error) {
 			entries, _, err := Tail(context.Background(), path, "cc", 10, 0)
-			return entries, err
-		},
-		"From": func() ([]Entry, error) {
-			entries, _, err := From(context.Background(), path, "cc", 0)
 			return entries, err
 		},
 	}

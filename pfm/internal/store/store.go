@@ -17,7 +17,7 @@
 // label.go: Label, the chat's pfm label by the one naming precedence.
 // lineage.go: CodexLineage, one user-visible Codex conversation across its threads.
 // lineage_cached.go: the indexed conversations, resolved once per write to the index.
-// logged.go: loggedDB, the wrapper every cache statement is logged through.
+// logged.go: the db door every cache statement is logged through.
 // models.go: Transcript, Rollout, CxName, OpenCodeSession and Killed, the row types.
 // ocsessions.go: the oc_sessions mirror of OpenCode's sessions.
 // open.go: Open, OpenContext and OpenMemory, the doors a Store is built through, and their options.
@@ -42,6 +42,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 const (
@@ -265,7 +266,8 @@ func (s *Store) adoptLocalKills(ctx context.Context) error {
 		return fmt.Errorf("read kills awaiting adoption: %w", err)
 	}
 	adopted := make(map[string]int64)
-	for rows.Next() {
+	const read = "read kills awaiting adoption"
+	if err := sqlitedb.Each(rows, read, read, func(rows *sql.Rows) error {
 		var id string
 		var killedAt int64
 		if err := rows.Scan(&id, &killedAt); err != nil {
@@ -274,18 +276,15 @@ func (s *Store) adoptLocalKills(ctx context.Context) error {
 			var at any
 			if rows.Scan(&id, &at) != nil || id == "" {
 				s.warningf("WARNING: pfm skipped a kill with no readable chat id in %s: %v\n", s.path, err)
-				continue
+				return nil
 			}
 			s.warningf("WARNING: pfm adopted the kill of %q from %s with its time unknown: %v\n", id, s.path, err)
 			killedAt = 0
 		}
 		adopted[id] = killedAt
-	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("read kills awaiting adoption: %w", err)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read kills awaiting adoption: %w", err)
+		return nil
+	}); err != nil {
+		return err
 	}
 
 	existing, err := s.state.KilledAt(ctx)

@@ -1,6 +1,7 @@
 package tokens
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -271,24 +273,27 @@ func depthUnder(
 	}
 }
 
-// firstCWD is the first cwd a transcript records, "" when it records none or
-// cannot be read.
+// firstCWD is the first cwd a transcript records, read no further than it; ""
+// when it records none or cannot be read.
 func firstCWD(file string) string {
-	cwd := ""
-	_ = eachLine(file, func(raw []byte) {
-		if cwd != "" {
-			return
+	source, err := codexmeta.OpenRollout(file)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = source.Close() }()
+	for reader := bufio.NewReader(source); err == nil; {
+		var raw []byte
+		raw, err = reader.ReadBytes('\n')
+		if line, ok := transcript.DecodeClaudeRecord(raw); ok && jsString(line.CWD) != "" {
+			return jsString(line.CWD)
 		}
-		if line, ok := transcript.DecodeClaudeRecord(raw); ok {
-			cwd = jsString(line.CWD)
-		}
-	})
-	return cwd
+	}
+	return ""
 }
 
 // measure reads one agent's transcript: its replayed tokens, dollars and
 // model, then its written and read bytes.
-func (a *auditor) measure(node *treeAgent, scope string) {
+func (a *auditor) measure(node *treeAgent) {
 	if node.unreadable != "" {
 		return
 	}
@@ -310,45 +315,36 @@ func (a *auditor) measure(node *treeAgent, scope string) {
 			node.usd = &usd
 		}
 	}
-	if node.written, node.read, node.undecodable, err = toolBytes(node.file, scope); err != nil {
-		node.unreadable = describe(err)
-	}
+	node.written, node.read, node.undecodable = c.bytes.written, c.bytes.read, c.bytes.undecodable
 }
 
 // toolBytes sums the bytes an agent wrote under scope through its own tool
 // calls and the text bytes of every tool result it received, each tool_use
 // and tool_result counted once however many lines repeat it.
-func toolBytes(file, scope string) (written, read int64, undecodable int, err error) {
-	uses, results := map[string]bool{}, map[string]bool{}
-	err = eachLine(file, func(raw []byte) {
-		line, ok := transcript.DecodeClaudeRecord(raw)
-		if !ok {
-			undecodable++
-			return
-		}
-		kind, _ := line.Kind()
-		message := line.DecodeMessage()
-		if message == nil {
-			return
-		}
-		list, _ := transcript.DecodeContent(message.Content)
-		for k := range list {
-			block := &list[k]
-			switch {
-			case kind == transcript.RoleAssistant && block.Kind() == "tool_use":
-				if id := jsString(block.ID); id == "" || !uses[id] {
-					uses[id] = id != ""
-					written += writtenBytes(jsString(block.Name), block.Input, scope)
-				}
-			case kind == "user" && block.Kind() == "tool_result":
-				if id := jsString(block.ToolUseID); id == "" || !results[id] {
-					results[id] = id != ""
-					read += resultBytes(block.Content)
-				}
+type toolBytes struct {
+	scope         string
+	written, read int64
+	undecodable   int
+	uses, results map[string]bool
+}
+
+// add counts the content blocks of one record.
+func (b *toolBytes) add(kind string, list []transcript.ContentBlock) {
+	for k := range list {
+		block := &list[k]
+		switch {
+		case kind == transcript.RoleAssistant && block.Kind() == "tool_use":
+			if id := jsString(block.ID); id == "" || !b.uses[id] {
+				b.uses[id] = id != ""
+				b.written += writtenBytes(jsString(block.Name), block.Input, b.scope)
+			}
+		case kind == transcript.RoleUser && block.Kind() == "tool_result":
+			if id := jsString(block.ToolUseID); id == "" || !b.results[id] {
+				b.results[id] = id != ""
+				b.read += resultBytes(block.Content)
 			}
 		}
-	})
-	return written, read, undecodable, err
+	}
 }
 
 // writeInput is the members of a file-writing tool's input the count reads.
@@ -447,8 +443,9 @@ func (a *auditor) runTree(ctx context.Context) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	a.writeScope = tree.scope
 	for _, node := range tree.agents {
-		a.measure(node, tree.scope)
+		a.measure(node)
 	}
 	var landed *landedLines
 	landedFailure := ""

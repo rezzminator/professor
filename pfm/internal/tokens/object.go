@@ -1,6 +1,9 @@
 package tokens
 
 import (
+	"encoding/json"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/jsvalue"
@@ -174,4 +177,58 @@ func writeList(out *strings.Builder, length int, item func(int) any, indent, pre
 	jsvalue.WriteContainer(out, '[', ']', length, indent, prefix, func(i int, inner string) {
 		writeValue(out, item(i), indent, inner)
 	})
+}
+
+// jsString is raw's string value, "" for any other form.
+func jsString(raw json.RawMessage) string {
+	var text string
+	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &text) != nil {
+		return ""
+	}
+	return text
+}
+
+// truthy is JavaScript truthiness of a decoded value; an absent one is false.
+func truthy(raw json.RawMessage) bool {
+	switch text := string(raw); {
+	case text == "", text == jsNull, text == "false", text == `""`:
+		return false
+	case raw[0] == '-' || (raw[0] >= '0' && raw[0] <= '9'):
+		value, err := strconv.ParseFloat(text, 64)
+		return err != nil || (value != 0 && !math.IsNaN(value))
+	}
+	return true
+}
+
+// keyString is String(value) for a value used as an object key or printed: a
+// string as itself, a number in JavaScript form, an object as "[object Object]".
+func keyString(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return jsUndefined
+	}
+	switch raw[0] {
+	case '"':
+		return jsString(raw)
+	case '{':
+		return "[object Object]"
+	case '[':
+		var items []json.RawMessage
+		if json.Unmarshal(raw, &items) != nil {
+			return ""
+		}
+		parts := make([]string, len(items))
+		for i, item := range items {
+			if string(item) != jsNull {
+				parts[i] = keyString(item)
+			}
+		}
+		return strings.Join(parts, ",")
+	case 't', 'f', 'n':
+		return string(raw)
+	}
+	value, err := strconv.ParseFloat(string(raw), 64)
+	if err != nil {
+		return string(raw)
+	}
+	return num(value)
 }

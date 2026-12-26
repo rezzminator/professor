@@ -1,6 +1,4 @@
 internal/action/dispatch.go
 internal/doctor/herdr_check.go
-internal/hookentry/launch.go
-internal/hookentry/launch_native.go
 internal/themesync/herdr.go
 internal/themesync/herdr_plugin.go

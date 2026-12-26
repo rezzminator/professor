@@ -1,8 +1,6 @@
 {
   "pickerGroup.border": "#310429",
   "pickerGroup.foreground": "#ff9ed6",
-  "quickInput.background": "#3f0535",
-  "quickInput.foreground": "#ff9ed6",
   "quickInput.list.focusBackground": "#ff3ddc33",
   "quickInputList.focusBackground": "#ff3ddc59",
   "quickInputList.focusForeground": "#ffe0f4",

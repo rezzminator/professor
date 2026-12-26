@@ -156,22 +156,6 @@ func openCodeDialogOpen(styled string) bool {
 	return false
 }
 
-// openCodeRefusal says why a projected screen takes no message, and what the
-// caller can do about it.
-func openCodeRefusal(screen string) string {
-	switch lastNonEmptyLines(screen, 1) {
-	case openCodeMenuRow:
-		return "ABORT: a menu, dialog or question is open in this OpenCode chat; nothing was typed and it was left open. " +
-			"Whoever is at that window has to answer or close it; then call again"
-	case openCodeNoBoxRow:
-		return "ABORT: this OpenCode chat shows no message box (still starting, in shell mode, or showing a sub-agent); " +
-			"nothing was typed. Call again in a few seconds, or look at its window: pfm chat capture"
-	default:
-		return "ABORT: an unsent draft is in this OpenCode chat's message box; nothing was typed and the draft was kept. " +
-			"Call again once whoever is at that window has sent or cleared it"
-	}
-}
-
 // Read only the explicitly rendered foreground of every nonspace rune in
 // word. Unsupported or mixed styling is not evidence of a placeholder.
 func openCodeWordColor(styled, word string) string {

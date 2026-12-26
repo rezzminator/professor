@@ -3,5 +3,7 @@
   "show",
   "Nobody Here"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

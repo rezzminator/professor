@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
@@ -63,11 +62,11 @@ func (installer *engine) refreshPluginService(
 			nil,
 		)
 	}
-	document, err := claudeplugin.ReadSettings(run.settingsPath)
+	document, err := readClaudeSettings(run.settingsPath)
 	if err != nil {
 		return err
 	}
-	installs, err := claudeplugin.ReadInstalls(run.dir)
+	installs, err := readClaudeInstalls(run.dir)
 	if err != nil {
 		return err
 	}

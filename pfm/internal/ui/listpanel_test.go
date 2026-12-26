@@ -117,7 +117,7 @@ func TestNameGroupsSharingAPrefixKeepTheirOwnBanners(t *testing.T) {
 		{
 			Kind:      compose.ResumeClaude,
 			ID:        "scribe1",
-			Name:      "_SCRIBE:1",
+			Name:      "_SCRIBE.1",
 			Project:   "acme › Scribe",
 			CWD:       "/work/acme/docs/scribe",
 			Workbench: "/work/acme/docs/scribe",
@@ -134,7 +134,7 @@ func TestNameGroupsSharingAPrefixKeepTheirOwnBanners(t *testing.T) {
 		{
 			Kind:      compose.ResumeCodex,
 			ID:        "notes1",
-			Name:      "_SCRIBE:1",
+			Name:      "_SCRIBE.1",
 			Project:   "acme › Notes",
 			CWD:       "/work/acme/docs/notes",
 			Workbench: "/work/acme/docs/notes",

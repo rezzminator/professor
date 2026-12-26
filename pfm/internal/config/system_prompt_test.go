@@ -18,9 +18,7 @@ func loadSystemPromptConfig(t *testing.T, claudeJSON string) (Config, error) {
   ],
   "claude": ` + claudeJSON + `
 }`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(content), 0o600))
 	return Load(path, home, nil)
 }
 

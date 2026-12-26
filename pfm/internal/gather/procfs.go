@@ -127,12 +127,6 @@ var ErrForeignProcess = errors.New(
 	"gather: process environment withheld: another uid's, non-dumpable or privileged",
 )
 
-// ProcTerminals is the optional ProcFS extension that maps each pid to the
-// terminal its standard input names, "/dev/" trimmed.
-type ProcTerminals interface {
-	Terminals() (map[int]string, error)
-}
-
 // ProcFDNames is the optional ProcFS extension that lists every descriptor
 // entry of a process, readable or not: the census FDLinks is checked against.
 type ProcFDNames interface {
@@ -359,22 +353,6 @@ func (proc RealProcFS) effectiveCapabilities(pid int) (uint64, error) {
 		}
 	}
 	return 0, fmt.Errorf("no CapEff line in %s", path)
-}
-
-// Terminals maps each pid to the target of its fd 0, "/dev/" trimmed: the
-// pts a pane's process reads. A pid whose fd 0 cannot be read has no entry.
-func (proc RealProcFS) Terminals() (map[int]string, error) {
-	pids, err := proc.PIDs()
-	if err != nil {
-		return nil, err
-	}
-	terminals := make(map[int]string, len(pids))
-	for _, pid := range pids {
-		if target, err := os.Readlink(filepath.Join(proc.path(pid, "fd"), "0")); err == nil {
-			terminals[pid] = strings.TrimPrefix(target, "/dev/")
-		}
-	}
-	return terminals, nil
 }
 
 // FDNames lists every entry of /proc/<pid>/fd, readable link or not.

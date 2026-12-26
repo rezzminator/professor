@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +81,7 @@ func TestInstallWritesTheLoginDefaultOnceAndUninstallRemovesIt(t *testing.T) {
 		claudeConfigDirEnv + "=${" + claudeConfigDirEnv + ":-" + account + "}",
 		claudelaunch.ConfigDirDefaultEnv + "=" + account,
 	} {
-		if !containsLine(lines, want) {
+		if !slices.Contains(lines, want) {
 			t.Fatalf("%s lacks %q: %q", environment, want, lines)
 		}
 	}
@@ -207,9 +208,7 @@ func TestLoginDefaultRemovesDefaultsWithoutRosterOrPrimary(t *testing.T) {
 				}
 				if test.explicit {
 					options.ConfigDir = filepath.Join(home, "target")
-					if err := os.Mkdir(options.ConfigDir, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Mkdir(options.ConfigDir, 0o700))
 				}
 			})
 			if want := "  skip    login default: " + test.reason + "\n"; !strings.Contains(output, want) {
@@ -245,9 +244,7 @@ func TestLoginDefaultExplicitConfigDirPreservesDefaults(t *testing.T) {
 		before[path] = readSkillFile(t, path)
 	}
 	target := filepath.Join(home, "target")
-	if err := os.Mkdir(target, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(target, 0o700))
 	output := runSkillInstall(t, home, ModeApply, roster, func(options *Options) {
 		options.ClaudeAccounts = nil
 		options.PrimaryConfigDir = ""
@@ -289,15 +286,11 @@ func TestLoginDefaultSymlinkedStartupFiles(t *testing.T) {
 				content = loginDefaultShellBlock(primary)
 			}
 			if test.directory {
-				if err := os.MkdirAll(target, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, target)
 			} else if !test.missing {
 				writeFixture(t, target, content)
 			}
-			if err := os.Symlink(target, zshenv); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(target, zshenv))
 			output := runSkillInstall(t, home, test.mode, roster)
 			if got, err := os.Readlink(zshenv); err != nil || got != target {
 				t.Errorf("startup link = %q, %v, want %s", got, err, target)
@@ -313,9 +306,7 @@ func TestLoginDefaultSymlinkedStartupFiles(t *testing.T) {
 			}
 			if !test.missing {
 				entries, err := os.ReadDir(filepath.Dir(target))
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				if len(entries) != 1 || entries[0].Name() != "zshenv" {
 					t.Errorf("install wrote beside target: %v", entries)
 				}
@@ -356,9 +347,7 @@ func TestLoginDefaultSymlinkedDamagedFence(t *testing.T) {
 			target := filepath.Join(home, "dotfiles", "zshenv")
 			damaged := loginDefaultFenceBegin + "\nexport A=1\n"
 			writeFixture(t, target, damaged)
-			if err := os.Symlink(target, zshenv); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(target, zshenv))
 			var output strings.Builder
 			options := Options{
 				MCPConfigPath: testConfigPath(t), Mode: mode, Home: home,
@@ -384,12 +373,8 @@ func TestLoginDefaultRemovalFailures(t *testing.T) {
 			runSkillInstall(t, home, ModeApply, roster)
 			_, zshenv, environment := loginDefaultFiles(home)
 			for _, path := range []string{zshenv, environment} {
-				if err := os.Rename(path, path+".saved"); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Rename(path, path+".saved"))
+				must(t, os.Mkdir(path, 0o700))
 			}
 			var output strings.Builder
 			options := Options{
@@ -442,9 +427,7 @@ func TestLoginDefaultRemovalWriteFailures(t *testing.T) {
 					cause = "back up " + path + " to " + path + ".pre-professor-19700101-000000"
 				}
 				writer := &storeMutationWriter{match: match, mutate: func() {
-					if err := os.Rename(path, path+".saved"); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Rename(path, path+".saved"))
 					writeFixture(t, filepath.Join(path, "kept"), "kept\n")
 				}}
 				options := Options{
@@ -521,13 +504,4 @@ func TestSpliceLoginDefaultMarkerErrors(t *testing.T) {
 			}
 		})
 	}
-}
-
-func containsLine(lines []string, want string) bool {
-	for _, line := range lines {
-		if line == want {
-			return true
-		}
-	}
-	return false
 }

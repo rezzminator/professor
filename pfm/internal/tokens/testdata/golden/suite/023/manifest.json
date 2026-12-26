@@ -12,8 +12,5 @@
  "env": {
   "TOKEN_AUDIT_PRICES": "{FIX}/model-cost.json"
  },
- "exit": 2,
- "signal": null,
- "inputs": [],
- "outputs": {}
+ "exit": 2
 }

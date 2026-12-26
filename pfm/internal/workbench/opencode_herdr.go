@@ -22,6 +22,9 @@ var openCodeEngineGuardPlugin string
 //go:embed opencode_plugin_log_dir_plugin.js
 var openCodePluginLogDirPlugin string
 
+//go:embed opencode_crosschat_plugin.js
+var openCodeCrosschatPlugin string
+
 // herdrPluginBinaryToken is the placeholder an embedded plugin holds where
 // the staged copy carries the pfm binary's absolute path.
 const herdrPluginBinaryToken = `"__PFM_BINARY__"`
@@ -41,6 +44,9 @@ var (
 	}
 	pluginLogDirPluginTemplate = openCodePluginTemplate{
 		"OpenCode plugin-log-dir plugin", openCodePluginLogDirPlugin, "plugin log folder", `"__PLUGIN_LOG_DIR__"`,
+	}
+	crosschatPluginTemplate = openCodePluginTemplate{
+		"OpenCode crosschat plugin", openCodeCrosschatPlugin, "installed-plugins record", `"__INSTALLED_PLUGINS__"`,
 	}
 )
 
@@ -81,6 +87,19 @@ func StageOpenCodePluginLogDirPlugin(path, logDir string) error {
 // logDir, for a caller judging whether a staged copy is current.
 func OpenCodePluginLogDirPluginBody(logDir string) (string, error) {
 	return pluginLogDirPluginTemplate.render(logDir)
+}
+
+// StageOpenCodeCrosschatPlugin atomically replaces an absent or stale loader of
+// crosschat's OpenCode plugin, carrying record, the Claude account's
+// installed_plugins.json it finds crosschat's copy in.
+func StageOpenCodeCrosschatPlugin(path, record string) error {
+	return crosschatPluginTemplate.stage(path, record)
+}
+
+// OpenCodeCrosschatPluginBody is the crosschat loader as staged with record,
+// for a caller judging whether a staged copy is current.
+func OpenCodeCrosschatPluginBody(record string) (string, error) {
+	return crosschatPluginTemplate.render(record)
 }
 
 func (template openCodePluginTemplate) stage(path, carried string) error {

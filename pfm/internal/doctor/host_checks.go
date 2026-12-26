@@ -3,15 +3,14 @@ package doctor
 import (
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/diskspace"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
 )
 
-func printHostChecks(stdout io.Writer, runtime config.Runtime, now time.Time) (warnings, failures int) {
-	rows := hostcheck.RunAll(hostcheck.EnvFor(runtime, now))
+func printHostRows(stdout io.Writer, env hostcheck.Env) (warnings, failures int) {
+	rows := hostcheck.RunAll(env)
 	if len(rows) == 0 {
 		fmt.Fprintf(stdout, "host-check: ok (%d checks)\n", len(hostcheck.Detectors()))
 	}

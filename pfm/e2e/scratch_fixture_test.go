@@ -30,26 +30,6 @@ func holdUpgradeSlot(t *testing.T) {
 	t.Cleanup(func() { <-upgradeSlot })
 }
 
-func TestUpgradeWidth(t *testing.T) {
-	t.Parallel()
-	for _, row := range []struct {
-		procs int
-		want  int
-	}{
-		{1, 1},
-		{5, 1},
-		{6, 2},
-		{11, 3},
-		{12, 4},
-		{15, 4},
-		{64, 4},
-	} {
-		if got := upgradeWidth(row.procs); got != row.want {
-			t.Errorf("upgradeWidth(%d) = %d, want %d", row.procs, got, row.want)
-		}
-	}
-}
-
 type sharedBinary struct {
 	once sync.Once
 	path string

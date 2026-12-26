@@ -59,20 +59,30 @@ func (installer *engine) themeSyncOff(ctx context.Context) error {
 	return nil
 }
 
-// themeSyncOffReal is themesync.Off over the installer's process runner and pfm's tmux
-// servers; a surface it could not restore is its error.
-func (installer *engine) themeSyncOffReal(ctx context.Context, home string) error {
+// themeSyncEnv is the theme sync over the installer's process runner and pfm's
+// tmux servers.
+func (installer *engine) themeSyncEnv(home string) (themesync.Env, error) {
 	values, err := paths.Resolve()
 	if err != nil {
-		return fmt.Errorf("resolve the tmux directory: %w", err)
+		return themesync.Env{}, fmt.Errorf("resolve the tmux directory: %w", err)
 	}
-	report, err := themesync.Off(ctx, themesync.Env{
+	return themesync.Env{
 		Home:      home,
 		StateDir:  themesync.DefaultStateDir(home),
 		PfmBinary: filepath.Join(home, ".local", "bin", "pfm"),
 		Runner:    installer.processRunner(),
 		Tmux:      themetmux.AtDir(values.TmuxDir),
-	})
+	}, nil
+}
+
+// themeSyncOffReal is themesync.Off over the installer's process runner and pfm's tmux
+// servers; a surface it could not restore is its error.
+func (installer *engine) themeSyncOffReal(ctx context.Context, home string) error {
+	env, err := installer.themeSyncEnv(home)
+	if err != nil {
+		return err
+	}
+	report, err := themesync.Off(ctx, env)
 	if err != nil {
 		return err
 	}
@@ -156,17 +166,11 @@ func themeFollowerOutcome(report themesync.Report) error {
 // themeFollowerRefreshReal is themesync.Sync over the installer's process runner and pfm's
 // tmux servers, judged by themeFollowerOutcome.
 func (installer *engine) themeFollowerRefreshReal(ctx context.Context, home string) error {
-	values, err := paths.Resolve()
+	env, err := installer.themeSyncEnv(home)
 	if err != nil {
-		return fmt.Errorf("resolve the tmux directory: %w", err)
+		return err
 	}
-	report, err := themesync.Sync(ctx, themesync.Env{
-		Home:      home,
-		StateDir:  themesync.DefaultStateDir(home),
-		PfmBinary: filepath.Join(home, ".local", "bin", "pfm"),
-		Runner:    installer.processRunner(),
-		Tmux:      themetmux.AtDir(values.TmuxDir),
-	}, false)
+	report, err := themesync.Sync(ctx, env, false)
 	if err != nil {
 		return err
 	}

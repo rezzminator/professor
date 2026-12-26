@@ -3,8 +3,9 @@ package doctor
 import (
 	"bytes"
 	"errors"
-	"os"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -16,69 +17,72 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/stale"
 )
 
-type mcpServeProcTable struct {
-	pids       []int
-	pidsErr    error
-	cmdlines   map[int][]string
-	cmdlineErr map[int]error
-	environs   map[int]map[string]string
-	environErr map[int]error
-	images     map[int]gather.FileID
-	imageErr   map[int]error
-	fdLinks    map[int][]gather.FDLink
-	fdLinkErr  map[int]error
+// mcpProc is one fixture process: what each probe of it answers.
+type mcpProc struct {
+	argv       []string
+	argvErr    error
+	env        map[string]string
+	envErr     error
+	image      gather.FileID
+	imageErr   error
+	links      []gather.FDLink
+	linkErr    error
+	identity   gather.ProcessIdentity
+	identErr   error
+	aliveErr   error // what signal 0 answers
+	wantReads  int
+	wantProbes int
 }
 
-func (table mcpServeProcTable) PIDs() ([]int, error) { return table.pids, table.pidsErr }
-
-func (table mcpServeProcTable) Cmdline(pid int) ([]string, error) {
-	return table.cmdlines[pid], table.cmdlineErr[pid]
+type mcpTable struct {
+	procs         map[int]mcpProc
+	pidsErr       error
+	reads, probes map[int]int
+	failRereads   bool // a second command read of a process fails
 }
 
-func (table mcpServeProcTable) Environ(pid int) (map[string]string, error) {
-	return table.environs[pid], table.environErr[pid]
+func (table *mcpTable) PIDs() ([]int, error) {
+	return slices.Sorted(maps.Keys(table.procs)), table.pidsErr
 }
 
-func (table mcpServeProcTable) FDLinks(pid int) ([]gather.FDLink, error) {
-	return table.fdLinks[pid], table.fdLinkErr[pid]
-}
-
-func (mcpServeProcTable) Stat(int) (gather.ProcStat, error) { return gather.ProcStat{}, nil }
-
-func (table mcpServeProcTable) Image(pid int) (gather.FileID, error) {
-	return table.images[pid], table.imageErr[pid]
-}
-
-type mcpServeImagelessTable struct{ gather.ProcFS }
-
-type mcpServeIdentityTable struct {
-	mcpServeProcTable
-	identities   map[int]gather.ProcessIdentity
-	identityErr  map[int]error
-	commandReads map[int]int
-}
-
-func (table *mcpServeIdentityTable) ProcessIdentity(pid int) (gather.ProcessIdentity, error) {
-	return table.identities[pid], table.identityErr[pid]
-}
-
-func (table *mcpServeIdentityTable) Cmdline(pid int) ([]string, error) {
-	table.commandReads[pid]++
-	return table.mcpServeProcTable.Cmdline(pid)
-}
-
-type mcpServeChangingCmdlineTable struct {
-	mcpServeProcTable
-	reads int
-}
-
-func (table *mcpServeChangingCmdlineTable) Cmdline(pid int) ([]string, error) {
-	table.reads++
-	if table.reads > 1 {
+func (table *mcpTable) Cmdline(pid int) ([]string, error) {
+	table.reads[pid]++
+	if table.failRereads && table.reads[pid] > 1 {
 		return nil, errors.New("command probe failed")
 	}
-	return table.mcpServeProcTable.Cmdline(pid)
+	return table.procs[pid].argv, table.procs[pid].argvErr
 }
+
+func (table *mcpTable) Environ(pid int) (map[string]string, error) {
+	return table.procs[pid].env, table.procs[pid].envErr
+}
+
+func (table *mcpTable) FDLinks(pid int) ([]gather.FDLink, error) {
+	return table.procs[pid].links, table.procs[pid].linkErr
+}
+
+func (*mcpTable) Stat(int) (gather.ProcStat, error) { return gather.ProcStat{}, nil }
+
+func (table *mcpTable) Image(pid int) (gather.FileID, error) {
+	return table.procs[pid].image, table.procs[pid].imageErr
+}
+
+// mcpIdentityTable also answers who a process is.
+type mcpIdentityTable struct{ *mcpTable }
+
+func (table mcpIdentityTable) ProcessIdentity(pid int) (gather.ProcessIdentity, error) {
+	return table.procs[pid].identity, table.procs[pid].identErr
+}
+
+type mcpImagelessTable struct{ gather.ProcFS }
+
+const mcpUID = uint32(1200)
+
+var (
+	mcpBare  = []string{"pfm", "mcp", "serve"}
+	mcpStdio = []string{"pfm", "mcp", "serve", "--stdio"}
+	mcpChat  = []string{"pfm", "mcp", "serve", "--stdio", "--family", "chat"}
+)
 
 // Every fixture pid in this file sits above any kernel's pid ceiling (Linux
 // PID_MAX_LIMIT is 4194304): stale.Find skips the scanning process's own pid,
@@ -87,224 +91,168 @@ func (table *mcpServeChangingCmdlineTable) Cmdline(pid int) ([]string, error) {
 func newMCPServeDoctorFixture(t *testing.T) (config.Runtime, gather.FileID, gather.FileID) {
 	t.Helper()
 	home := t.TempDir()
+	// The pfm binary whose file identity the check compares; nothing stats its mode or runs it.
 	binary := filepath.Join(home, ".local", "bin", "pfm")
-	if err := writePFMBinary(binary); err != nil {
-		t.Fatal(err)
-	}
-	fresh, err := gather.FileIDOf(binary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	staleImage := fresh
-	staleImage.Inode++
-	return config.Runtime{Paths: paths.Values{Home: home}}, fresh, staleImage
+	writeFile(t, binary, "fixture")
+	fresh := mustValue(gather.FileIDOf(binary))(t)
+	replaced := fresh
+	replaced.Inode++
+	return config.Runtime{Paths: paths.Values{Home: home}}, fresh, replaced
 }
 
-// writePFMBinary writes the pfm binary whose file identity the check compares;
-// nothing stats its mode or runs it.
-func writePFMBinary(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+// checkMCPServe runs the section over procs and compares its warning count and
+// which lines it holds and lacks; identities picks the table that names owners.
+func checkMCPServe(
+	t *testing.T, runtime config.Runtime, table *mcpTable, identities, imageless bool,
+	warnings int, want, lacks []string,
+) {
+	t.Helper()
+	table.reads, table.probes = map[int]int{}, map[int]int{}
+	alive := func(pid int) error {
+		table.probes[pid]++
+		return table.procs[pid].aliveErr
 	}
-	return os.WriteFile(path, []byte("fixture"), 0o600)
+	var output bytes.Buffer
+	var got int
+	switch {
+	case identities:
+		got = printMCPServeProcessesDoctorWithProbeAndUID(&output, runtime, mcpIdentityTable{table}, alive, mcpUID)
+	case imageless:
+		got = printMCPServeProcessesDoctorWithProbe(&output, runtime, mcpImagelessTable{table}, alive)
+	default:
+		got = printMCPServeProcessesDoctorWithProbe(&output, runtime, table, alive)
+	}
+	if got != warnings {
+		t.Fatalf("warnings=%d, want %d\n%s", got, warnings, output.String())
+	}
+	for _, line := range want {
+		if !strings.Contains(output.String(), line) {
+			t.Fatalf("output missing %q:\n%s", line, output.String())
+		}
+	}
+	for _, line := range lacks {
+		if strings.Contains(output.String(), line) {
+			t.Fatalf("output unexpectedly contains %q:\n%s", line, output.String())
+		}
+	}
 }
+
+var mcpNotClean = []string{"clean"}
 
 func TestMCPServeProcessesDoctorReportsFreshAndStaleRows(t *testing.T) {
 	runtime, fresh, replaced := newMCPServeDoctorFixture(t)
-	tests := []struct {
-		name         string
-		table        mcpServeProcTable
-		wantWarnings int
-		want         []string
-		notWant      []string
+	old := func(argv []string, env map[string]string) mcpProc {
+		return mcpProc{argv: argv, env: env, image: replaced}
+	}
+	denied := errors.New("permission denied")
+	for _, test := range []struct {
+		name        string
+		procs       map[int]mcpProc
+		warnings    int
+		want, lacks []string
 	}{
 		{
-			name: "all fresh",
-			table: mcpServeProcTable{
-				pids:     []int{50000101},
-				cmdlines: map[int][]string{50000101: {"pfm", "mcp", "serve", "--stdio"}},
-				images:   map[int]gather.FileID{50000101: fresh},
-			},
-			want:    []string{"doctor: mcp-serve clean checked=1"},
-			notWant: []string{"STALE", "UNREAD"},
+			name:  "all fresh",
+			procs: map[int]mcpProc{50000101: {argv: mcpStdio, image: fresh}},
+			want:  []string{"doctor: mcp-serve clean checked=1"}, lacks: []string{"STALE", "UNREAD"},
 		},
 		{
-			name: "one replaced with session identity",
-			table: mcpServeProcTable{
-				pids:       []int{50000201},
-				cmdlines:   map[int][]string{50000201: {"pfm", "mcp", "serve", "--stdio"}},
-				environs:   map[int]map[string]string{50000201: {resolve.ClaudeSessionEnv: "claude-session"}},
-				images:     map[int]gather.FileID{50000201: replaced},
-				imageErr:   map[int]error{},
-				environErr: map[int]error{},
-			},
-			wantWarnings: 1,
-			want: []string{
-				"doctor: mcp-serve STALE pid=50000201 chat=claude-session command=pfm mcp serve --stdio",
-			},
-			notWant: []string{"clean"},
+			name:     "one replaced with session identity",
+			procs:    map[int]mcpProc{50000201: old(mcpStdio, map[string]string{resolve.ClaudeSessionEnv: "claude-session"})},
+			warnings: 1,
+			want:     []string{"doctor: mcp-serve STALE pid=50000201 chat=claude-session command=pfm mcp serve --stdio"},
+			lacks:    mcpNotClean,
 		},
 		{
 			name: "three replaced",
-			table: mcpServeProcTable{
-				pids: []int{50000301, 50000302, 50000303},
-				cmdlines: map[int][]string{
-					50000301: {"pfm", "mcp", "serve", "--stdio"},
-					50000302: {"pfm", "mcp", "serve", "--stdio"},
-					50000303: {"pfm", "mcp", "serve", "--stdio"},
-				},
-				environs: map[int]map[string]string{
-					50000301: {resolve.CodexThreadEnv: "codex-thread"},
-					50000302: {"TMUX_PANE": "%2"},
-					50000303: {"TMUX": "/tmp/tmux-user/cx-chat,42,0"},
-				},
-				images: map[int]gather.FileID{50000301: replaced, 50000302: replaced, 50000303: replaced},
+			procs: map[int]mcpProc{
+				50000301: old(mcpStdio, map[string]string{resolve.CodexThreadEnv: "codex-thread"}),
+				50000302: old(mcpStdio, map[string]string{"TMUX_PANE": "%2"}),
+				50000303: old(mcpStdio, map[string]string{"TMUX": "/tmp/tmux-user/cx-chat,42,0"}),
 			},
-			wantWarnings: 3,
+			warnings: 3,
 			want: []string{
 				"pid=50000301 chat=codex-thread",
 				"pid=50000302 chat=%2",
 				"pid=50000303 chat=/tmp/tmux-user/cx-chat",
 			},
-			notWant: []string{"clean"},
+			lacks: mcpNotClean,
 		},
 		{
 			name: "same pane on different sockets",
-			table: mcpServeProcTable{
-				pids: []int{50000304, 50000305},
-				cmdlines: map[int][]string{
-					50000304: {"pfm", "mcp", "serve", "--stdio"},
-					50000305: {"pfm", "mcp", "serve", "--stdio"},
-				},
-				environs: map[int]map[string]string{
-					50000304: {"TMUX": "/tmp/tmux-user/cc-first,42,0", "TMUX_PANE": "%0"},
-					50000305: {"TMUX": "/tmp/tmux-user/cc-second,43,0", "TMUX_PANE": "%0"},
-				},
-				images: map[int]gather.FileID{50000304: replaced, 50000305: replaced},
+			procs: map[int]mcpProc{
+				50000304: old(mcpStdio, map[string]string{"TMUX": "/tmp/tmux-user/cc-first,42,0", "TMUX_PANE": "%0"}),
+				50000305: old(mcpStdio, map[string]string{"TMUX": "/tmp/tmux-user/cc-second,43,0", "TMUX_PANE": "%0"}),
 			},
-			wantWarnings: 2,
+			warnings: 2,
 			want: []string{
 				"pid=50000304 chat=/tmp/tmux-user/cc-first:%0",
 				"pid=50000305 chat=/tmp/tmux-user/cc-second:%0",
 			},
-			notWant: []string{"clean"},
+			lacks: mcpNotClean,
 		},
 		{
 			name: "configured servers",
-			table: mcpServeProcTable{
-				pids: []int{50000351, 50000352},
-				cmdlines: map[int][]string{
-					50000351: {"pfm", "--config", "/config/pfm.json", "mcp", "serve", "--stdio"},
-					50000352: {"pfm", "--config=/config/pfm.json", "mcp", "serve", "--stdio"},
-				},
-				images: map[int]gather.FileID{50000351: replaced, 50000352: replaced},
+			procs: map[int]mcpProc{
+				50000351: old([]string{"pfm", "--config", "/config/pfm.json", "mcp", "serve", "--stdio"}, nil),
+				50000352: old([]string{"pfm", "--config=/config/pfm.json", "mcp", "serve", "--stdio"}, nil),
 			},
-			wantWarnings: 2,
-			want: []string{
-				"pid=50000351 chat=UNRESOLVED",
-				"pid=50000352 chat=UNRESOLVED",
-			},
-			notWant: []string{"clean"},
+			warnings: 2,
+			want:     []string{"pid=50000351 chat=UNRESOLVED", "pid=50000352 chat=UNRESOLVED"},
+			lacks:    mcpNotClean,
 		},
 		{
 			// The upgrade that brings the professor server replaces the binary
 			// under stdio servers a chat launched with the retired argv; they
 			// are exactly the stale processes this check exists to name.
 			name: "pre-professor stdio servers still running",
-			table: mcpServeProcTable{
-				pids: []int{50000361, 50000362},
-				cmdlines: map[int][]string{
-					50000361: {"pfm", "mcp"},
-					50000362: {"pfm", "mcp", "chat", "serve"},
-				},
-				images: map[int]gather.FileID{50000361: replaced, 50000362: replaced},
+			procs: map[int]mcpProc{
+				50000361: old([]string{"pfm", "mcp"}, nil),
+				50000362: old([]string{"pfm", "mcp", "chat", "serve"}, nil),
 			},
-			wantWarnings: 2,
-			want: []string{
-				"pid=50000361 chat=UNRESOLVED",
-				"pid=50000362 chat=UNRESOLVED",
-			},
-			notWant: []string{"clean"},
+			warnings: 2,
+			want:     []string{"pid=50000361 chat=UNRESOLVED", "pid=50000362 chat=UNRESOLVED"},
+			lacks:    mcpNotClean,
 		},
 		{
-			name: "unresolved chat",
-			table: mcpServeProcTable{
-				pids:       []int{50000401},
-				cmdlines:   map[int][]string{50000401: {"pfm", "mcp", "serve"}},
-				environErr: map[int]error{50000401: errors.New("permission denied")},
-				images:     map[int]gather.FileID{50000401: replaced},
-			},
-			wantWarnings: 1,
-			want:         []string{"pid=50000401 chat=UNRESOLVED"},
+			name:     "unresolved chat",
+			procs:    map[int]mcpProc{50000401: {argv: mcpBare, envErr: denied, image: replaced}},
+			warnings: 1,
+			want:     []string{"pid=50000401 chat=UNRESOLVED"},
 		},
 		{
 			name: "non mcp serve is excluded",
-			table: mcpServeProcTable{
-				pids: []int{50000501, 50000502},
-				cmdlines: map[int][]string{
-					50000501: {"pfm", "ls"},
-					50000502: {"other", "mcp", "serve"},
-				},
-				images: map[int]gather.FileID{50000501: replaced, 50000502: replaced},
+			procs: map[int]mcpProc{
+				50000501: old([]string{"pfm", "ls"}, nil),
+				50000502: old([]string{"other", "mcp", "serve"}, nil),
 			},
-			want:    []string{"doctor: mcp-serve clean checked=0"},
-			notWant: []string{"pid=50000501", "STALE", "UNREAD"},
+			want: []string{"doctor: mcp-serve clean checked=0"}, lacks: []string{"pid=50000501", "STALE", "UNREAD"},
 		},
 		{
-			name: "unreadable non mcp process is excluded",
-			table: mcpServeProcTable{
-				pids:     []int{50000551},
-				cmdlines: map[int][]string{50000551: {"pfm", "ls"}},
-				imageErr: map[int]error{50000551: errors.New("readlink denied")},
-			},
-			want:    []string{"doctor: mcp-serve clean checked=0"},
-			notWant: []string{"pid=50000551", "STALE", "UNREAD"},
+			name:  "unreadable non mcp process is excluded",
+			procs: map[int]mcpProc{50000551: {argv: []string{"pfm", "ls"}, imageErr: errors.New("readlink denied")}},
+			want:  []string{"doctor: mcp-serve clean checked=0"}, lacks: []string{"pid=50000551", "STALE", "UNREAD"},
 		},
 		{
-			name: "unreadable unclassified process is reported",
-			table: mcpServeProcTable{
-				pids:       []int{50000552},
-				cmdlineErr: map[int]error{50000552: errors.New("permission denied")},
-			},
-			wantWarnings: 1,
-			want:         []string{"doctor: mcp-serve UNREAD — pid=50000552  read command: permission denied"},
-			notWant:      []string{"clean"},
+			name:     "unreadable unclassified process is reported",
+			procs:    map[int]mcpProc{50000552: {argvErr: denied}},
+			warnings: 1,
+			want:     []string{"doctor: mcp-serve UNREAD — pid=50000552  read command: permission denied"},
+			lacks:    mcpNotClean,
 		},
 		{
 			name: "fresh server does not hide unreadable unclassified process",
-			table: mcpServeProcTable{
-				pids:       []int{50000553, 50000554},
-				cmdlines:   map[int][]string{50000553: {"pfm", "mcp", "serve", "--stdio"}},
-				cmdlineErr: map[int]error{50000554: errors.New("permission denied")},
-				images:     map[int]gather.FileID{50000553: fresh},
+			procs: map[int]mcpProc{
+				50000553: {argv: mcpStdio, image: fresh},
+				50000554: {argvErr: denied},
 			},
-			wantWarnings: 1,
-			want:         []string{"doctor: mcp-serve UNREAD — pid=50000554  read command: permission denied"},
-			notWant:      []string{"clean"},
+			warnings: 1,
+			want:     []string{"doctor: mcp-serve UNREAD — pid=50000554  read command: permission denied"},
+			lacks:    mcpNotClean,
 		},
-	}
-	for _, test := range tests {
+	} {
 		t.Run(test.name, func(t *testing.T) {
-			var output bytes.Buffer
-			warnings := printMCPServeProcessesDoctorWithProbe(
-				&output,
-				runtime,
-				test.table,
-				func(int) error { return nil },
-			)
-			if warnings != test.wantWarnings {
-				t.Fatalf("warnings=%d, want %d\n%s", warnings, test.wantWarnings, output.String())
-			}
-			for _, want := range test.want {
-				if !strings.Contains(output.String(), want) {
-					t.Fatalf("output missing %q:\n%s", want, output.String())
-				}
-			}
-			for _, notWant := range test.notWant {
-				if strings.Contains(output.String(), notWant) {
-					t.Fatalf("output unexpectedly contains %q:\n%s", notWant, output.String())
-				}
-			}
+			checkMCPServe(t, runtime, &mcpTable{procs: test.procs}, false, false, test.warnings, test.want, test.lacks)
 		})
 	}
 }
@@ -314,266 +262,190 @@ func TestMCPServeProcessesDoctorClassifiesCompatibleProxies(t *testing.T) {
 	// A jail proc root that does not exist: the descriptor census has no table
 	// and the fixture's links alone decide, so the host's /proc is never read.
 	runtime.Paths.ProcRoot = filepath.Join(t.TempDir(), "proc")
-	handle, err := stale.HoldCompatibleProxy(runtime.Paths.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	handle := mustValue(stale.HoldCompatibleProxy(runtime.Paths.Home))(t)
 	t.Cleanup(func() {
 		if closeErr := handle.Close(); closeErr != nil {
 			t.Errorf("close compatibility marker: %v", closeErr)
 		}
 	})
-	marker, err := filepath.EvalSymlinks(handle.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	tests := []struct {
-		name         string
-		table        mcpServeProcTable
-		probeErr     map[int]error
-		wantWarnings int
-		want         []string
-		notWant      []string
+	marker := mustValue(filepath.EvalSymlinks(handle.Name()))(t)
+	proxy := mcpProc{argv: mcpChat, image: replaced}
+	held, unlisted, vanished := proxy, proxy, proxy
+	held.links = []gather.FDLink{{FD: 9, Target: marker}}
+	unlisted.linkErr = errors.New("descriptor denied")
+	vanished.linkErr, vanished.aliveErr = errors.New("process vanished"), syscall.ESRCH
+	const staleRow = " chat=UNRESOLVED command=pfm mcp serve --stdio --family chat"
+	for _, test := range []struct {
+		name        string
+		procs       map[int]mcpProc
+		warnings    int
+		want, lacks []string
 	}{
 		{
-			name: "compatible only",
-			table: mcpServeProcTable{
-				pids:     []int{50000211},
-				cmdlines: map[int][]string{50000211: {"pfm", "mcp", "serve", "--stdio", "--family", "chat"}},
-				images:   map[int]gather.FileID{50000211: replaced},
-				fdLinks:  map[int][]gather.FDLink{50000211: {{FD: 9, Target: marker}}},
-			},
-			want: []string{
-				"doctor: mcp-serve COMPATIBLE pid=50000211 chat=UNRESOLVED command=pfm mcp serve --stdio --family chat",
-			},
-			notWant: []string{"STALE", "clean"},
+			name:  "compatible only",
+			procs: map[int]mcpProc{50000211: held},
+			want:  []string{"doctor: mcp-serve COMPATIBLE pid=50000211" + staleRow},
+			lacks: []string{"STALE", "clean"},
 		},
 		{
-			name: "mixed compatible and obsolete",
-			table: mcpServeProcTable{
-				pids: []int{50000212, 50000213},
-				cmdlines: map[int][]string{
-					50000212: {"pfm", "mcp", "serve", "--stdio", "--family", "chat"},
-					50000213: {"pfm", "mcp", "serve", "--stdio", "--family", "chat"},
-				},
-				images:  map[int]gather.FileID{50000212: replaced, 50000213: replaced},
-				fdLinks: map[int][]gather.FDLink{50000212: {{FD: 9, Target: marker}}},
-			},
-			wantWarnings: 1,
-			want:         []string{"COMPATIBLE pid=50000212", "STALE pid=50000213"},
-			notWant:      []string{"clean"},
+			name:     "mixed compatible and obsolete",
+			procs:    map[int]mcpProc{50000212: held, 50000213: proxy},
+			warnings: 1,
+			want:     []string{"COMPATIBLE pid=50000212", "STALE pid=50000213"},
+			lacks:    mcpNotClean,
 		},
 		{
-			name: "descriptor unreadable",
-			table: mcpServeProcTable{
-				pids:      []int{50000214},
-				cmdlines:  map[int][]string{50000214: {"pfm", "mcp", "serve", "--stdio", "--family", "chat"}},
-				images:    map[int]gather.FileID{50000214: replaced},
-				fdLinkErr: map[int]error{50000214: errors.New("descriptor denied")},
-			},
-			wantWarnings: 2,
+			name:     "descriptor unreadable",
+			procs:    map[int]mcpProc{50000214: unlisted},
+			warnings: 2,
 			want: []string{
-				"doctor: mcp-serve UNREAD — inspect descriptors for pid=50000214",
-				marker,
-				"descriptor denied",
-				"doctor: mcp-serve STALE pid=50000214 chat=UNRESOLVED command=pfm mcp serve --stdio --family chat",
+				"doctor: mcp-serve UNREAD — inspect descriptors for pid=50000214", marker, "descriptor denied",
+				"doctor: mcp-serve STALE pid=50000214" + staleRow,
 			},
-			notWant: []string{"COMPATIBLE", "clean"},
+			lacks: []string{"COMPATIBLE", "clean"},
 		},
 		{
 			name: "classification failure keeps every stale row",
-			table: mcpServeProcTable{
-				pids: []int{50000216, 50000217, 50000218},
-				cmdlines: map[int][]string{
-					50000216: {"pfm", "mcp", "serve", "--stdio", "--family", "chat"},
-					50000217: {"pfm", "mcp", "serve"},
-					50000218: {"pfm", "mcp", "chat", "serve"},
-				},
-				images: map[int]gather.FileID{
-					50000216: replaced, 50000217: replaced, 50000218: replaced,
-				},
-				fdLinkErr: map[int]error{50000216: errors.New("descriptor denied")},
+			procs: map[int]mcpProc{
+				50000216: unlisted,
+				50000217: {argv: mcpBare, image: replaced},
+				50000218: {argv: []string{"pfm", "mcp", "chat", "serve"}, image: replaced},
 			},
-			wantWarnings: 4,
+			warnings: 4,
 			want: []string{
 				"doctor: mcp-serve UNREAD — inspect descriptors for pid=50000216",
-				"doctor: mcp-serve STALE pid=50000216 chat=UNRESOLVED command=pfm mcp serve --stdio --family chat",
+				"doctor: mcp-serve STALE pid=50000216" + staleRow,
 				"doctor: mcp-serve STALE pid=50000217 chat=UNRESOLVED command=pfm mcp serve",
 				"doctor: mcp-serve STALE pid=50000218 chat=UNRESOLVED command=pfm mcp chat serve",
 			},
-			notWant: []string{"COMPATIBLE", "clean"},
+			lacks: []string{"COMPATIBLE", "clean"},
 		},
 		{
-			name: "candidate exits during classification",
-			table: mcpServeProcTable{
-				pids:      []int{50000215},
-				cmdlines:  map[int][]string{50000215: {"pfm", "mcp", "serve", "--stdio", "--family", "chat"}},
-				images:    map[int]gather.FileID{50000215: replaced},
-				fdLinkErr: map[int]error{50000215: errors.New("process vanished")},
-			},
-			probeErr: map[int]error{50000215: syscall.ESRCH},
-			want:     []string{"doctor: mcp-serve clean checked=1"},
-			notWant:  []string{"pid=50000215", "STALE", "COMPATIBLE", "UNREAD"},
+			name:  "candidate exits during classification",
+			procs: map[int]mcpProc{50000215: vanished},
+			want:  []string{"doctor: mcp-serve clean checked=1"},
+			lacks: []string{"pid=50000215", "STALE", "COMPATIBLE", "UNREAD"},
 		},
-	}
-	for _, test := range tests {
+	} {
 		t.Run(test.name, func(t *testing.T) {
-			var output bytes.Buffer
-			warnings := printMCPServeProcessesDoctorWithProbe(
-				&output,
-				runtime,
-				test.table,
-				func(pid int) error { return test.probeErr[pid] },
-			)
-			if warnings != test.wantWarnings {
-				t.Fatalf("warnings=%d, want %d\n%s", warnings, test.wantWarnings, output.String())
-			}
-			for _, want := range test.want {
-				if !strings.Contains(output.String(), want) {
-					t.Fatalf("output missing %q:\n%s", want, output.String())
-				}
-			}
-			for _, notWant := range test.notWant {
-				if strings.Contains(output.String(), notWant) {
-					t.Fatalf("output unexpectedly contains %q:\n%s", notWant, output.String())
-				}
-			}
+			checkMCPServe(t, runtime, &mcpTable{procs: test.procs}, false, false, test.warnings, test.want, test.lacks)
 		})
 	}
 }
 
+// Rows with identities: a process's owner and command name decide before its command is read.
 func TestMCPServeProcessesDoctorScopesCommandReadsByIdentity(t *testing.T) {
-	runtime, _, _ := newMCPServeDoctorFixture(t)
-	const currentUID = uint32(1200)
-	tests := []struct {
-		name         string
-		pid          int
-		identity     gather.ProcessIdentity
-		identityErr  error
-		cmdline      []string
-		commandErr   error
-		wantReads    int
-		wantWarnings int
-		want         []string
-		notWant      string
+	runtime, fresh, _ := newMCPServeDoctorFixture(t)
+	mine := gather.ProcessIdentity{EffectiveUID: mcpUID, Command: "pfm"}
+	other := gather.ProcessIdentity{EffectiveUID: mcpUID + 1, Command: "pfm"}
+	statusDenied := errors.New("status denied")
+	denied := errors.New("permission denied")
+	excluded := []string{"doctor: mcp-serve clean checked=0"}
+	// liveness is a server whose identity probe failed: signal 0 decides its row.
+	liveness := func(argvErr, aliveErr error) mcpProc {
+		return mcpProc{
+			argv: mcpBare, argvErr: argvErr, image: fresh, identErr: statusDenied, aliveErr: aliveErr,
+			wantReads: 1, wantProbes: 1,
+		}
+	}
+	for _, test := range []struct {
+		name        string
+		pid         int
+		proc        mcpProc
+		warnings    int
+		want, lacks []string
 	}{
 		{
-			name:         "confirmed zombie cannot serve MCP",
-			pid:          50000700,
-			identity:     gather.ProcessIdentity{EffectiveUID: currentUID, Command: "pfm", Zombie: true},
-			commandErr:   syscall.EINVAL,
-			wantWarnings: 0,
-			want:         []string{"doctor: mcp-serve clean checked=0"},
-			notWant:      "UNREAD",
+			name: "confirmed zombie cannot serve MCP", pid: 50000700,
+			proc: mcpProc{
+				identity: gather.ProcessIdentity{EffectiveUID: mcpUID, Command: "pfm", Zombie: true},
+				argvErr:  syscall.EINVAL,
+			},
+			want: excluded, lacks: []string{"UNREAD"},
 		},
 		{
-			name:         "live EINVAL is unreadable",
-			pid:          50000709,
-			identity:     gather.ProcessIdentity{EffectiveUID: currentUID, Command: "pfm"},
-			commandErr:   syscall.EINVAL,
-			wantReads:    1,
-			wantWarnings: 1,
-			want:         []string{"doctor: mcp-serve UNREAD"},
-			notWant:      "clean",
+			name: "live EINVAL is unreadable", pid: 50000709,
+			proc:     mcpProc{identity: mine, argvErr: syscall.EINVAL, wantReads: 1, wantProbes: 1},
+			warnings: 1, want: []string{"doctor: mcp-serve UNREAD"}, lacks: mcpNotClean,
 		},
 		{
-			name:         "other owner is excluded before command read",
-			pid:          50000701,
-			identity:     gather.ProcessIdentity{EffectiveUID: currentUID + 1, Command: "pfm"},
-			commandErr:   errors.New("permission denied"),
-			wantWarnings: 0,
-			want:         []string{"doctor: mcp-serve clean checked=0"},
-			notWant:      "pid=50000701",
+			name: "other owner is excluded before command read", pid: 50000701,
+			proc: mcpProc{identity: other, argvErr: denied},
+			want: excluded, lacks: []string{"pid=50000701"},
 		},
 		{
-			name:         "same owner other command is excluded before command read",
-			pid:          50000702,
-			identity:     gather.ProcessIdentity{EffectiveUID: currentUID, Command: "sleep"},
-			commandErr:   errors.New("operation not permitted"),
-			wantWarnings: 0,
-			want:         []string{"doctor: mcp-serve clean checked=0"},
-			notWant:      "pid=50000702",
+			name: "same owner other command is excluded before command read", pid: 50000702,
+			proc: mcpProc{
+				identity: gather.ProcessIdentity{EffectiveUID: mcpUID, Command: "sleep"},
+				argvErr:  errors.New("operation not permitted"),
+			},
+			want: excluded, lacks: []string{"pid=50000702"},
 		},
 		{
-			name:         "same owner pfm command failure remains unread",
-			pid:          50000703,
-			identity:     gather.ProcessIdentity{EffectiveUID: currentUID, Command: "pfm"},
-			commandErr:   errors.New("permission denied"),
-			wantReads:    1,
-			wantWarnings: 1,
-			want:         []string{"doctor: mcp-serve UNREAD — pid=50000703  read command: permission denied"},
-			notWant:      "clean",
+			name: "same owner pfm command failure remains unread", pid: 50000703,
+			proc:     mcpProc{identity: mine, argvErr: denied, wantReads: 1, wantProbes: 1},
+			warnings: 1,
+			want:     []string{"doctor: mcp-serve UNREAD — pid=50000703  read command: permission denied"},
+			lacks:    mcpNotClean,
 		},
 		{
-			name:         "identity failure with another pfm subcommand is dropped",
-			pid:          50000704,
-			identityErr:  errors.New("status denied"),
-			cmdline:      []string{"pfm", "ls"},
-			wantReads:    1,
-			wantWarnings: 0,
-			want:         []string{"doctor: mcp-serve clean checked=0"},
-			notWant:      "pid=50000704",
+			name: "identity failure with another pfm subcommand is dropped", pid: 50000704,
+			proc: mcpProc{identErr: statusDenied, argv: []string{"pfm", "ls"}, wantReads: 1},
+			want: excluded, lacks: []string{"pid=50000704"},
 		},
 		{
-			name:         "identity failure with an mcp serve command is checked as a candidate",
-			pid:          50000706,
-			identityErr:  errors.New("status denied"),
-			cmdline:      []string{"pfm", "mcp", "serve", "--stdio"},
-			wantReads:    1,
-			wantWarnings: 2,
+			name: "identity failure with an mcp serve command is checked as a candidate", pid: 50000706,
+			proc:     mcpProc{identErr: statusDenied, argv: mcpStdio, wantReads: 1, wantProbes: 1},
+			warnings: 2,
 			want: []string{
 				"doctor: mcp-serve STALE pid=50000706 chat=UNRESOLVED command=pfm mcp serve --stdio",
 				"doctor: mcp-serve UNREAD — pid=50000706  read process identity: status denied",
 			},
-			notWant: "clean",
+			lacks: mcpNotClean,
 		},
 		{
-			name:         "empty command identity of a candidate remains unread",
-			pid:          50000705,
-			identity:     gather.ProcessIdentity{EffectiveUID: currentUID},
-			cmdline:      []string{"pfm", "mcp", "serve"},
-			wantReads:    1,
-			wantWarnings: 2,
+			name: "empty command identity of a candidate remains unread", pid: 50000705,
+			proc: mcpProc{
+				identity: gather.ProcessIdentity{EffectiveUID: mcpUID}, argv: mcpBare, wantReads: 1, wantProbes: 1,
+			},
+			warnings: 2,
 			want: []string{
 				"doctor: mcp-serve STALE pid=50000705",
 				"doctor: mcp-serve UNREAD — pid=50000705  read process identity: empty command name",
 			},
-			notWant: "clean",
+			lacks: mcpNotClean,
 		},
-	}
-	for _, test := range tests {
+		{
+			name: "process exits after identity failure", pid: 50000557,
+			proc: liveness(nil, syscall.ESRCH),
+			want: []string{"doctor: mcp-serve clean checked=1"}, lacks: []string{"pid=50000557", "UNREAD"},
+		},
+		{
+			name: "identity liveness is indeterminate", pid: 50000558,
+			proc: liveness(nil, syscall.EPERM), warnings: 1,
+			want: []string{"doctor: mcp-serve UNREAD — pid=50000558  read process identity: status denied; " +
+				"probe liveness with signal 0: operation not permitted"},
+			lacks: mcpNotClean,
+		},
+		{
+			name: "both failed probes share one row", pid: 50000559,
+			proc: liveness(errors.New("command denied"), nil), warnings: 1,
+			want: []string{"doctor: mcp-serve UNREAD — pid=50000559  read process identity: status denied; " +
+				"read command: command denied\n"},
+			lacks: mcpNotClean,
+		},
+	} {
 		t.Run(test.name, func(t *testing.T) {
-			table := &mcpServeIdentityTable{
-				mcpServeProcTable: mcpServeProcTable{
-					pids:       []int{test.pid},
-					cmdlines:   map[int][]string{test.pid: test.cmdline},
-					cmdlineErr: map[int]error{test.pid: test.commandErr},
-				},
-				identities:   map[int]gather.ProcessIdentity{test.pid: test.identity},
-				identityErr:  map[int]error{test.pid: test.identityErr},
-				commandReads: make(map[int]int),
+			table := &mcpTable{procs: map[int]mcpProc{test.pid: test.proc}}
+			checkMCPServe(t, runtime, table, true, false, test.warnings, test.want, test.lacks)
+			if reads := table.reads[test.pid]; reads != test.proc.wantReads {
+				t.Errorf("Cmdline(%d) reads=%d, want %d", test.pid, reads, test.proc.wantReads)
 			}
-			var output bytes.Buffer
-			warnings := printMCPServeProcessesDoctorWithProbeAndUID(
-				&output,
-				runtime,
-				table,
-				func(int) error { return nil },
-				currentUID,
-			)
-			if warnings != test.wantWarnings {
-				t.Fatalf("warnings=%d, want %d\n%s", warnings, test.wantWarnings, output.String())
-			}
-			if reads := table.commandReads[test.pid]; reads != test.wantReads {
-				t.Fatalf("Cmdline(%d) reads=%d, want %d", test.pid, reads, test.wantReads)
-			}
-			for _, want := range test.want {
-				if !strings.Contains(output.String(), want) {
-					t.Fatalf("output missing %q:\n%s", want, output.String())
+			// Only the liveness rows pin the probe count.
+			if test.pid >= 50000557 && test.pid <= 50000559 {
+				if got := table.probes[test.pid]; got != test.proc.wantProbes || len(table.probes) != 1 {
+					t.Errorf("probes=%v, want %d of pid %d", table.probes, test.proc.wantProbes, test.pid)
 				}
-			}
-			if strings.Contains(output.String(), test.notWant) {
-				t.Fatalf("output unexpectedly contains %q:\n%s", test.notWant, output.String())
 			}
 		})
 	}
@@ -581,163 +453,31 @@ func TestMCPServeProcessesDoctorScopesCommandReadsByIdentity(t *testing.T) {
 
 func TestMCPServeProcessesDoctorChecksUnreadableCommandLiveness(t *testing.T) {
 	runtime, _, _ := newMCPServeDoctorFixture(t)
-	tests := []struct {
-		name         string
-		pid          int
-		probeErr     error
-		wantWarnings int
-		want         []string
-		notWant      []string
+	for _, test := range []struct {
+		name        string
+		pid         int
+		aliveErr    error
+		warnings    int
+		want, lacks []string
 	}{
 		{
-			name:         "process exited while reading command",
-			pid:          50000555,
-			probeErr:     syscall.ESRCH,
-			wantWarnings: 0,
-			want:         []string{"doctor: mcp-serve clean checked=0"},
-			notWant:      []string{"pid=50000555", "UNREAD"},
+			name: "process exited while reading command", pid: 50000555, aliveErr: syscall.ESRCH,
+			want: []string{"doctor: mcp-serve clean checked=0"}, lacks: []string{"pid=50000555", "UNREAD"},
 		},
 		{
-			name:         "liveness probe is indeterminate",
-			pid:          50000556,
-			probeErr:     syscall.EPERM,
-			wantWarnings: 1,
-			want: []string{
-				"doctor: mcp-serve UNREAD — pid=50000556  read command: permission denied; " +
-					"probe liveness with signal 0: operation not permitted",
-			},
-			notWant: []string{"clean"},
+			name: "liveness probe is indeterminate", pid: 50000556, aliveErr: syscall.EPERM, warnings: 1,
+			want: []string{"doctor: mcp-serve UNREAD — pid=50000556  read command: permission denied; " +
+				"probe liveness with signal 0: operation not permitted"},
+			lacks: mcpNotClean,
 		},
-	}
-	for _, test := range tests {
+	} {
 		t.Run(test.name, func(t *testing.T) {
-			table := mcpServeProcTable{
-				pids:       []int{test.pid},
-				cmdlineErr: map[int]error{test.pid: errors.New("permission denied")},
-			}
-			var probes []int
-			var output bytes.Buffer
-			warnings := printMCPServeProcessesDoctorWithProbe(
-				&output,
-				runtime,
-				table,
-				func(pid int) error {
-					if pid != test.pid {
-						t.Fatalf("probed pid=%d, want %d", pid, test.pid)
-					}
-					probes = append(probes, pid)
-					return test.probeErr
-				},
-			)
-			if warnings != test.wantWarnings {
-				t.Fatalf("warnings=%d, want %d\n%s", warnings, test.wantWarnings, output.String())
-			}
-			if len(probes) != 1 || probes[0] != test.pid {
-				t.Fatalf("probes=%v, want one liveness probe of pid %d", probes, test.pid)
-			}
-			for _, want := range test.want {
-				if !strings.Contains(output.String(), want) {
-					t.Fatalf("output missing %q:\n%s", want, output.String())
-				}
-			}
-			for _, notWant := range test.notWant {
-				if strings.Contains(output.String(), notWant) {
-					t.Fatalf("output unexpectedly contains %q:\n%s", notWant, output.String())
-				}
-			}
-		})
-	}
-}
-
-func TestMCPServeProcessesDoctorChecksUnreadableIdentityLiveness(t *testing.T) {
-	runtime, fresh, _ := newMCPServeDoctorFixture(t)
-	const currentUID = uint32(1200)
-	tests := []struct {
-		name         string
-		pid          int
-		commandErr   error
-		probeErr     error
-		wantProbes   int
-		wantWarnings int
-		want         []string
-		notWant      []string
-	}{
-		{
-			name:         "process exits after identity failure",
-			pid:          50000557,
-			probeErr:     syscall.ESRCH,
-			wantProbes:   1,
-			wantWarnings: 0,
-			want:         []string{"doctor: mcp-serve clean checked=1"},
-			notWant:      []string{"pid=50000557", "UNREAD"},
-		},
-		{
-			name:         "identity liveness is indeterminate",
-			pid:          50000558,
-			probeErr:     syscall.EPERM,
-			wantProbes:   1,
-			wantWarnings: 1,
-			want: []string{
-				"doctor: mcp-serve UNREAD — pid=50000558  read process identity: status denied; " +
-					"probe liveness with signal 0: operation not permitted",
-			},
-			notWant: []string{"clean"},
-		},
-		{
-			name:         "both failed probes share one row",
-			pid:          50000559,
-			commandErr:   errors.New("command denied"),
-			wantProbes:   1,
-			wantWarnings: 1,
-			want: []string{
-				"doctor: mcp-serve UNREAD — pid=50000559  read process identity: status denied; " +
-					"read command: command denied\n",
-			},
-			notWant: []string{"clean"},
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			table := &mcpServeIdentityTable{
-				mcpServeProcTable: mcpServeProcTable{
-					pids:       []int{test.pid},
-					cmdlines:   map[int][]string{test.pid: {"pfm", "mcp", "serve"}},
-					cmdlineErr: map[int]error{test.pid: test.commandErr},
-					images:     map[int]gather.FileID{test.pid: fresh},
-				},
-				identityErr:  map[int]error{test.pid: errors.New("status denied")},
-				commandReads: make(map[int]int),
-			}
-			var probes []int
-			var output bytes.Buffer
-			warnings := printMCPServeProcessesDoctorWithProbeAndUID(
-				&output,
-				runtime,
-				table,
-				func(pid int) error {
-					if pid != test.pid {
-						t.Fatalf("probed pid=%d, want %d", pid, test.pid)
-					}
-					probes = append(probes, pid)
-					return test.probeErr
-				},
-				currentUID,
-			)
-			if warnings != test.wantWarnings {
-				t.Fatalf("warnings=%d, want %d\n%s", warnings, test.wantWarnings, output.String())
-			}
-			if len(probes) != test.wantProbes {
-				t.Fatalf("probes=%v, want %d liveness probes", probes, test.wantProbes)
-			}
-			for _, want := range test.want {
-				if !strings.Contains(output.String(), want) {
-					t.Fatalf("output missing %q:\n%s", want, output.String())
-				}
-			}
-			for _, notWant := range test.notWant {
-				if strings.Contains(output.String(), notWant) {
-					t.Fatalf("output unexpectedly contains %q:\n%s", notWant, output.String())
-				}
+			table := &mcpTable{procs: map[int]mcpProc{
+				test.pid: {argvErr: errors.New("permission denied"), aliveErr: test.aliveErr},
+			}}
+			checkMCPServe(t, runtime, table, false, false, test.warnings, test.want, test.lacks)
+			if !maps.Equal(table.probes, map[int]int{test.pid: 1}) {
+				t.Errorf("probes=%v, want one liveness probe of pid %d", table.probes, test.pid)
 			}
 		})
 	}
@@ -745,107 +485,44 @@ func TestMCPServeProcessesDoctorChecksUnreadableIdentityLiveness(t *testing.T) {
 
 func TestMCPServeProcessesDoctorReportsUnreadableStates(t *testing.T) {
 	runtime, _, replaced := newMCPServeDoctorFixture(t)
-	tests := []struct {
-		name  string
-		table gather.ProcFS
-		want  string
+	imageFailed := mcpProc{argv: mcpStdio, imageErr: errors.New("image probe failed"), image: replaced}
+	for _, test := range []struct {
+		name      string
+		table     *mcpTable
+		imageless bool
+		want      string
 	}{
 		{
-			name: "one process image unreadable",
-			table: mcpServeProcTable{
-				pids:     []int{50000601},
-				cmdlines: map[int][]string{50000601: {"pfm", "mcp", "serve", "--stdio"}},
-				imageErr: map[int]error{50000601: errors.New("readlink denied")},
-			},
-			want: "doctor: mcp-serve UNREAD — pid=50000601  pfm mcp serve --stdio: readlink denied",
+			name:  "one process image unreadable",
+			table: &mcpTable{procs: map[int]mcpProc{50000601: {argv: mcpStdio, imageErr: errors.New("readlink denied")}}},
+			want:  "doctor: mcp-serve UNREAD — pid=50000601  pfm mcp serve --stdio: readlink denied",
 		},
 		{
-			name: "pid table unreadable",
-			table: mcpServeProcTable{
-				pidsErr: errors.New("process table denied"),
-			},
-			want: "doctor: mcp-serve UNREAD — list processes: process table denied",
+			name:  "pid table unreadable",
+			table: &mcpTable{pidsErr: errors.New("process table denied")},
+			want:  "doctor: mcp-serve UNREAD — list processes: process table denied",
 		},
 		{
-			name: "image capability unavailable",
-			table: mcpServeImagelessTable{ProcFS: mcpServeProcTable{
-				pids:     []int{50000602},
-				cmdlines: map[int][]string{50000602: {"pfm", "mcp", "serve"}},
-				images:   map[int]gather.FileID{50000602: replaced},
-			}},
-			want: "doctor: mcp-serve UNREAD — this process table cannot read which file a process executes",
+			name:      "image capability unavailable",
+			table:     &mcpTable{procs: map[int]mcpProc{50000602: {argv: mcpBare, image: replaced}}},
+			imageless: true,
+			want:      "doctor: mcp-serve UNREAD — this process table cannot read which file a process executes",
 		},
-	}
-	for _, test := range tests {
+		{
+			name:  "one command snapshot serves classification and the row",
+			table: &mcpTable{procs: map[int]mcpProc{50000603: imageFailed}, failRereads: true},
+			want:  "doctor: mcp-serve UNREAD — pid=50000603  pfm mcp serve --stdio: image probe failed",
+		},
+	} {
 		t.Run(test.name, func(t *testing.T) {
-			var output bytes.Buffer
-			warnings := printMCPServeProcessesDoctorWithProbe(
-				&output,
-				runtime,
-				test.table,
-				func(int) error { return nil },
-			)
-			if warnings != 1 {
-				t.Fatalf("warnings=%d, want 1\n%s", warnings, output.String())
-			}
-			if !strings.Contains(output.String(), test.want) {
-				t.Fatalf("output missing %q:\n%s", test.want, output.String())
-			}
-			if strings.Contains(output.String(), "clean") {
-				t.Fatalf("unreadable scan printed a clean row:\n%s", output.String())
-			}
+			checkMCPServe(t, runtime, test.table, false, test.imageless, 1, []string{test.want}, mcpNotClean)
 		})
-	}
-}
-
-func TestMCPServeProcessesDoctorUsesOneCommandSnapshot(t *testing.T) {
-	runtime, _, replaced := newMCPServeDoctorFixture(t)
-	table := &mcpServeChangingCmdlineTable{mcpServeProcTable: mcpServeProcTable{
-		pids:       []int{50000603},
-		cmdlines:   map[int][]string{50000603: {"pfm", "mcp", "serve", "--stdio"}},
-		imageErr:   map[int]error{50000603: errors.New("image probe failed")},
-		environErr: map[int]error{},
-		images:     map[int]gather.FileID{50000603: replaced},
-	}}
-	var output bytes.Buffer
-	warnings := printMCPServeProcessesDoctorWithProbe(
-		&output,
-		runtime,
-		table,
-		func(int) error { return nil },
-	)
-	if warnings != 1 {
-		t.Fatalf("warnings=%d, want 1\n%s", warnings, output.String())
-	}
-	if want := "doctor: mcp-serve UNREAD — pid=50000603  pfm mcp serve --stdio: image probe failed"; !strings.Contains(
-		output.String(),
-		want,
-	) {
-		t.Fatalf("output missing %q:\n%s", want, output.String())
-	}
-	if strings.Contains(output.String(), "clean") {
-		t.Fatalf("unreadable server printed a clean row:\n%s", output.String())
 	}
 }
 
 func TestMCPServeProcessesDoctorReportsMissingInstalledBinary(t *testing.T) {
 	home := t.TempDir()
 	runtime := config.Runtime{Paths: paths.Values{Home: home}}
-	var output bytes.Buffer
-	warnings := printMCPServeProcessesDoctorWithProbe(
-		&output,
-		runtime,
-		mcpServeProcTable{},
-		func(int) error { return nil },
-	)
-	if warnings != 1 {
-		t.Fatalf("warnings=%d, want 1\n%s", warnings, output.String())
-	}
-	wantPath := filepath.Join(home, ".local", "bin", "pfm")
-	if !strings.Contains(output.String(), "doctor: mcp-serve UNREAD — identify the installed binary "+wantPath) {
-		t.Fatalf("output does not name the missing installed binary:\n%s", output.String())
-	}
-	if strings.Contains(output.String(), "clean") {
-		t.Fatalf("missing installed binary printed a clean row:\n%s", output.String())
-	}
+	want := "doctor: mcp-serve UNREAD — identify the installed binary " + filepath.Join(home, ".local", "bin", "pfm")
+	checkMCPServe(t, runtime, &mcpTable{}, false, false, 1, []string{want}, mcpNotClean)
 }

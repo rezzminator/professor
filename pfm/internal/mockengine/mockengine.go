@@ -23,6 +23,8 @@
 //   - claude.go: Claude Code — its pane, hooks fired per beat, transcript, statusline, headless -p.
 //   - claude_record.go: the Claude transcript records and their writer.
 //   - claude_turn_end.go: how a Claude turn ends short of a reply — an interrupt, an API error — and its AI title.
+//   - claude_live.go: what a running Claude shows others — its sessions record, its messaging socket, its plugins' servers.
+//   - claude_module.go: crosschat's module inside Claude Code — the orders it takes and answers.
 //   - claude_permission.go: Claude's tool permission dialog — the call it holds, Yes going on, No or Escape rejecting.
 //   - claude_mcp_discover.go: the server/discover probe Claude's MCP client sends before initialize.
 //   - claude_config.go: an engine's self-doctor, and the global config backup and write a Claude start makes.
@@ -38,10 +40,12 @@
 //   - codex.go: Codex — its pane, rollout, app-server and MCP handshake.
 //   - codex_hooks.go: Codex's hook trust and its hooks.json state.
 //   - codex_fire.go: the trusted hooks.json handlers a Codex session fires, at each beat it plays.
+//   - codex_live.go: what a running Codex keeps for others — crosschat's server and the `codex queue` it reads.
 //   - opencode.go: OpenCode — `opencode run`, its TUI and session store.
 //   - opencode_serve.go: OpenCode's `serve` HTTP API.
 //   - opencode_plugin.go: pfm's Herdr reporter plugin as OpenCode loads it — start, working, title, idle and end.
 //   - opencode_screen.go: the message box, prompts and terminal title OpenCode draws.
+//   - opencode_live.go: crosschat's OpenCode plugin — one watch told what the session does.
 //   - cli.go: the engines' non-chat verbs (plugin marketplace and install records).
 //   - control.go: the Scenario.Control FIFO's reader and the commands it applies to the mock's clock (only
 //     its test moves it), its timed waits and its looks.

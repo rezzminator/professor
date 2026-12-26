@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -41,21 +40,8 @@ func buildCodexState(t *testing.T, path string, threads ...codexStateThread) {
 	t.Helper()
 
 	schema, err := os.ReadFile(testdataPath(t, "codex-state-schema.sql"))
-	if err != nil {
-		t.Fatalf("read Codex state schema: %v", err)
-	}
-	database, err := sqlitedb.OpenReadWrite(path, sqlitedb.StoreBusyTimeout)
-	if err != nil {
-		t.Fatalf("create scratch Codex state store: %v", err)
-	}
-	defer func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close database: %v", err)
-		}
-	}()
-	if _, err := database.Exec(string(schema)); err != nil {
-		t.Fatalf("apply Codex state schema: %v", err)
-	}
+	must(t, err)
+	execCodexState(t, path, string(schema))
 	for i := range threads {
 		thread := &threads[i]
 		historyMode := thread.HistoryMode
@@ -74,7 +60,7 @@ func buildCodexState(t *testing.T, path string, threads ...codexStateThread) {
 		if source == "" {
 			source = "cli"
 		}
-		if _, err := database.Exec(`
+		execCodexState(t, path, `
 INSERT INTO threads (
   id, rollout_path, created_at, updated_at, source, model_provider, cwd,
   title, sandbox_policy, approval_mode, tokens_used, archived,
@@ -95,27 +81,42 @@ INSERT INTO threads (
 			thread.UpdatedAt,
 			historyMode,
 			name,
-		); err != nil {
-			t.Fatalf("insert scratch Codex thread %q: %v", thread.ID, err)
-		}
+		)
 	}
 }
 
 func execCodexState(t *testing.T, path, statement string, args ...any) {
 	t.Helper()
-
 	database, err := sqlitedb.OpenReadWrite(path, sqlitedb.StoreBusyTimeout)
-	if err != nil {
-		t.Fatalf("open scratch Codex state store: %v", err)
-	}
-	defer func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close database: %v", err)
-		}
-	}()
+	must(t, err)
+	defer closeAndReport(t, database)
 	if _, err := database.Exec(statement, args...); err != nil {
-		t.Fatalf("update scratch Codex state store: %v", err)
+		t.Fatalf("run %q on %s: %v", statement, path, err)
 	}
+}
+
+// metaLine is a rollout's session_meta line; promptLine one user prompt.
+func metaLine(id, cwd string) string {
+	return fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"thread_source":"user","cwd":%q}}`, id, cwd)
+}
+
+func promptLine(text string) string {
+	return fmt.Sprintf(`{"type":"response_item","payload":{"type":"message","role":"user",`+
+		`"content":[{"type":"input_text","text":%q}]}}`, text)
+}
+
+// jailCodexPaths points every root the indexer reads under root.
+func jailCodexPaths(t *testing.T, root string) string {
+	t.Helper()
+	codexHome := filepath.Join(root, "codex")
+	for name, value := range map[string]string{
+		"TMUX_TMPDIR": "t", paths.EnvCacheDB: "state/pfm-cache.db", paths.EnvStateDB: "cc/pfm.db",
+		paths.EnvSIDDir: "sid", paths.EnvClaudeRoots: "claude", paths.EnvTmuxDir: "tmux", paths.EnvHome: "home",
+	} {
+		t.Setenv(name, filepath.Join(root, value))
+	}
+	t.Setenv(paths.EnvCodexHome, codexHome)
+	return codexHome
 }
 
 type codexStateFixture struct {
@@ -126,132 +127,119 @@ type codexStateFixture struct {
 
 func setupCodexStateFixture(t *testing.T) codexStateFixture {
 	t.Helper()
-
-	root := t.TempDir()
-	codexHome := filepath.Join(root, "codex")
+	codexHome := jailCodexPaths(t, t.TempDir())
 	sessions := filepath.Join(codexHome, "sessions", "2026", "01", "01")
-	if err := os.MkdirAll(sessions, 0o700); err != nil {
-		t.Fatal(err)
+	rollout := func(second, id string) string {
+		return filepath.Join(sessions, "rollout-2026-01-01T00-00-"+second+"-"+id+".jsonl")
 	}
-	fileRollout := filepath.Join(sessions, "rollout-2026-01-01T00-00-00-file-thread.jsonl")
-	writeLines(
-		t,
-		fileRollout,
-		`{"type":"session_meta","payload":{"id":"file-thread","thread_source":"user","cwd":"/work/kept"}}`,
-		`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"kept first prompt"}]}}`,
-		`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"kept second prompt"}]}}`,
-	)
+	fileRollout := rollout("00", "file-thread")
+	writeLines(t, fileRollout, metaLine("file-thread", "/work/kept"),
+		promptLine("kept first prompt"), promptLine("kept second prompt"))
 	// The rollout file alone looks like a top-level chat; only the state store
 	// knows Codex spawned it as a subagent.
-	writeLines(
-		t,
-		filepath.Join(
-			sessions,
-			"rollout-2026-01-01T00-00-02-killed-subagent.jsonl",
-		),
-		`{"type":"session_meta","payload":{"id":"killed-subagent","cwd":"/work/kept"}}`,
-		`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"delegated work"}]}}`,
-	)
+	writeLines(t, rollout("02", "killed-subagent"),
+		`{"type":"session_meta","payload":{"id":"killed-subagent","cwd":"/work/kept"}}`, promptLine("delegated work"))
 	writeLines(t, filepath.Join(codexHome, "session_index.jsonl"),
 		`{"id":"file-thread","thread_name":"SESSION INDEX NAME"}`,
-		`{"id":"legacy-named","thread_name":"ONLY IN SESSION INDEX"}`,
-	)
-
+		`{"id":"legacy-named","thread_name":"ONLY IN SESSION INDEX"}`)
 	statePath := filepath.Join(codexHome, "state_5.sqlite")
 	buildCodexState(t, statePath,
 		codexStateThread{
-			ID:               "file-thread",
-			RolloutPath:      fileRollout,
-			CWD:              "/work/kept",
-			Title:            "kept first prompt",
-			FirstUserMessage: "kept first prompt",
-			Name:             "STORE NAME",
-			ThreadSource:     "user",
-			CreatedAt:        100,
-			UpdatedAt:        200,
-			TokensUsed:       10,
+			ID: "file-thread", RolloutPath: fileRollout, CWD: "/work/kept", Title: "kept first prompt",
+			FirstUserMessage: "kept first prompt", Name: "STORE NAME", ThreadSource: "user",
+			CreatedAt: 100, UpdatedAt: 200, TokensUsed: 10,
 		},
 		codexStateThread{
-			ID: "store-only",
-			RolloutPath: filepath.Join(
-				sessions,
-				"rollout-2026-01-01T00-00-01-store-only.jsonl",
-			),
-			CWD:              "/work/paginated",
-			FirstUserMessage: "paginated first prompt",
-			Name:             "PAGINATED NAME",
-			ThreadSource:     "user",
-			HistoryMode:      "paginated",
-			CreatedAt:        300,
-			UpdatedAt:        400,
-			TokensUsed:       99,
+			ID: "store-only", RolloutPath: rollout("01", "store-only"), CWD: "/work/paginated",
+			FirstUserMessage: "paginated first prompt", Name: "PAGINATED NAME", ThreadSource: "user",
+			HistoryMode: "paginated", CreatedAt: 300, UpdatedAt: 400, TokensUsed: 99,
 		},
 		codexStateThread{
-			ID: "killed-subagent",
-			RolloutPath: filepath.Join(
-				sessions,
-				"rollout-2026-01-01T00-00-02-killed-subagent.jsonl",
-			),
-			CWD:          "/work/kept",
-			Title:        "delegated work",
-			ThreadSource: "subagent",
-			CreatedAt:    150,
-			UpdatedAt:    150,
+			ID: "killed-subagent", RolloutPath: rollout("02", "killed-subagent"), CWD: "/work/kept",
+			Title: "delegated work", ThreadSource: "subagent", CreatedAt: 150, UpdatedAt: 150,
 		},
 	)
-
-	t.Setenv("TMUX_TMPDIR", filepath.Join(root, "t"))
-	t.Setenv(paths.EnvCacheDB, filepath.Join(root, "state", "pfm-cache.db"))
-	t.Setenv(paths.EnvSIDDir, filepath.Join(root, "sid"))
-	t.Setenv(paths.EnvClaudeRoots, filepath.Join(root, "claude"))
-	t.Setenv(paths.EnvCodexHome, codexHome)
-	t.Setenv(paths.EnvTmuxDir, filepath.Join(root, "tmux"))
-	t.Setenv(paths.EnvHome, filepath.Join(root, "home"))
-
 	return codexStateFixture{codexHome: codexHome, statePath: statePath, fileRolloutPath: fileRollout}
 }
 
 func writeLines(t *testing.T, path string, lines ...string) {
 	t.Helper()
+	must(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must(t, os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
+}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
+// codexRun is an indexed store over whatever roots the fixture jailed.
+type codexRun struct {
+	t        *testing.T
+	database *store.Store
+	indexer  *Indexer
+}
+
+// indexedCodex opens the index over the jailed roots and runs its first pass.
+func indexedCodex(t *testing.T) (codexRun, Counters) {
+	t.Helper()
+	database := openIndexStore(t)
+	t.Cleanup(func() { _ = database.Close() })
+	indexer, err := New(database)
+	must(t, err)
+	run := codexRun{t: t, database: database, indexer: indexer}
+	return run, run.index()
+}
+
+func (r codexRun) index() Counters {
+	r.t.Helper()
+	counters, err := r.indexer.Run(context.Background(), Options{})
+	must(r.t, err)
+	return counters
+}
+
+func (r codexRun) rollout(id string) store.Rollout {
+	r.t.Helper()
+	rollout, found, err := r.database.Rollout(context.Background(), id)
+	if err != nil || !found {
+		r.t.Fatalf("Rollout(%s) found = %v, error = %v", id, found, err)
 	}
-	if err := os.WriteFile(
-		path,
-		[]byte(strings.Join(lines, "\n")+"\n"),
-		0o600,
-	); err != nil {
-		t.Fatalf("write fixture %q: %v", path, err)
+	return rollout
+}
+
+func (r codexRun) name(id, want string) {
+	r.t.Helper()
+	names, err := r.database.CxNames(context.Background())
+	must(r.t, err)
+	if names[id] != want {
+		r.t.Fatalf("%s name = %q, want %q", id, names[id], want)
 	}
+}
+
+// rows composes the Codex rows, by ID, and fails unless there are exactly count.
+func (r codexRun) rows(count int) map[string]compose.Row {
+	r.t.Helper()
+	rows := codexRows(r.t, r.database)
+	if len(rows) != count {
+		r.t.Fatalf("composed Codex rows = %#v, want %d", rows, count)
+	}
+	byID := map[string]compose.Row{}
+	for index := range rows {
+		byID[rows[index].ID] = rows[index]
+	}
+	return byID
 }
 
 func codexRows(t *testing.T, database *store.Store) []compose.Row {
 	t.Helper()
-
 	ctx := context.Background()
 	rollouts, err := database.Rollouts(ctx)
-	if err != nil {
-		t.Fatalf("Rollouts() error = %v", err)
-	}
+	must(t, err)
 	names, err := database.CxNames(ctx)
-	if err != nil {
-		t.Fatalf("CxNames() error = %v", err)
-	}
+	must(t, err)
 	killed, err := database.KilledChats(ctx)
-	if err != nil {
-		t.Fatalf("KilledChats() error = %v", err)
-	}
+	must(t, err)
 	output := compose.Compose(compose.Input{
-		Rollouts: rollouts,
-		CxNames:  names,
-		Killed:   killed,
-		Options:  compose.Options{View: compose.AllView},
+		Rollouts: rollouts, CxNames: names, Killed: killed, Options: compose.Options{View: compose.AllView},
 	})
 	codex := make([]compose.Row, 0, len(output.Rows))
-	for i := range output.Rows {
-		row := &output.Rows[i]
-		if row.Kind == compose.ResumeCodex {
+	for index := range output.Rows {
+		if row := &output.Rows[index]; row.Kind == compose.ResumeCodex {
 			codex = append(codex, *row)
 		}
 	}
@@ -264,292 +252,102 @@ func codexRows(t *testing.T, database *store.Store) []compose.Row {
 // subagent the rollout file cannot self-identify stays out of the list.
 func TestCodexStateStoreDrivesListingAndNames(t *testing.T) {
 	setupCodexStateFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-
-	counters, err := indexer.Run(ctx, Options{})
-	if err != nil {
-		t.Fatalf("initial Run() error = %v", err)
-	}
+	run, counters := indexedCodex(t)
 	if counters.CodexThreads != 2 || counters.CodexRowsCreated != 1 {
-		t.Fatalf(
-			"initial counters = %+v, want two listed threads and one store-only row",
-			counters,
-		)
+		t.Fatalf("initial counters = %+v, want two listed threads and one store-only row", counters)
 	}
-
-	storeOnly, found, err := database.Rollout(ctx, "store-only")
-	if err != nil || !found {
-		t.Fatalf("store-only Rollout() found = %v, error = %v", found, err)
-	}
-	if storeOnly.Size != 0 ||
-		storeOnly.PromptCount != 1 ||
-		!storeOnly.UserThread ||
-		storeOnly.CWD != "/work/paginated" ||
-		storeOnly.LineageRoot != "store-only" ||
-		storeOnly.FirstPrompt != "paginated first prompt" ||
-		storeOnly.MTimeNS != 400*1_000_000_000 {
+	storeOnly := run.rollout("store-only")
+	if storeOnly.Size != 0 || storeOnly.PromptCount != 1 || !storeOnly.UserThread ||
+		storeOnly.CWD != "/work/paginated" || storeOnly.LineageRoot != "store-only" ||
+		storeOnly.FirstPrompt != "paginated first prompt" || storeOnly.MTimeNS != 400*1_000_000_000 {
 		t.Fatalf("store-only row = %#v", storeOnly)
 	}
-	withFile, found, err := database.Rollout(ctx, "file-thread")
-	if err != nil || !found {
-		t.Fatalf("file-thread Rollout() found = %v, error = %v", found, err)
+	if file := run.rollout("file-thread"); file.Size <= 0 || file.PromptCount != 2 || !file.UserThread {
+		t.Fatalf("file-thread row = %#v, want file-derived size and prompts", file)
 	}
-	if withFile.Size <= 0 || withFile.PromptCount != 2 || !withFile.UserThread {
-		t.Fatalf("file-thread row = %#v, want file-derived size and prompts", withFile)
-	}
-	subagent, found, err := database.Rollout(ctx, "killed-subagent")
-	if err != nil || !found {
-		t.Fatalf("killed-subagent Rollout() found = %v, error = %v", found, err)
-	}
-	if subagent.UserThread {
+	if run.rollout("killed-subagent").UserThread {
 		t.Fatal("the state store classified killed-subagent as a subagent; it is still listed")
 	}
-
-	names, err := database.CxNames(ctx)
-	if err != nil {
-		t.Fatalf("CxNames() error = %v", err)
+	run.name("file-thread", "STORE NAME") // the state store outranks session_index
+	run.name("store-only", "PAGINATED NAME")
+	run.name("legacy-named", "ONLY IN SESSION INDEX") // session_index stays the fallback
+	records, err := run.database.CxNameRecords(context.Background())
+	must(t, err)
+	// Tagged with its provenance, so a later dated rename can still outrank it.
+	record := records["store-only"]
+	if record.ThreadName != "PAGINATED NAME" || record.Source != store.CxNameSourceStore {
+		t.Fatalf("store-only record = %#v, want the store name tagged %q", record, store.CxNameSourceStore)
 	}
-	if names["file-thread"] != "STORE NAME" {
-		t.Fatalf(
-			"file-thread name = %q, want the state store to outrank session_index",
-			names["file-thread"],
-		)
+	rows := run.rows(2)
+	row := rows["store-only"]
+	if row.Name != "PAGINATED NAME" || row.Project != "paginated" || row.PromptCount != 1 {
+		t.Fatalf("store-only composed row = %#v", row)
 	}
-	if names["store-only"] != "PAGINATED NAME" {
-		t.Fatalf("store-only name = %q, want the state store name", names["store-only"])
+	if row := rows["file-thread"]; row.Name != "STORE NAME" || row.PromptCount != 2 {
+		t.Fatalf("file-thread composed row = %#v", row)
 	}
-	if names["legacy-named"] != "ONLY IN SESSION INDEX" {
-		t.Fatalf(
-			"legacy-named name = %q, want session_index kept as the fallback",
-			names["legacy-named"],
-		)
-	}
-
-	rows := codexRows(t, database)
-	if len(rows) != 2 {
-		t.Fatalf("composed Codex rows = %#v, want exactly two", rows)
-	}
-	byID := map[string]compose.Row{rows[0].ID: rows[0], rows[1].ID: rows[1]}
-	if row := byID["store-only"]; row.Name != "PAGINATED NAME" ||
-		row.Project != "paginated" ||
-		row.PromptCount != 1 {
-		t.Fatalf("store-only row = %#v", row)
-	}
-	if row := byID["file-thread"]; row.Name != "STORE NAME" ||
-		row.PromptCount != 2 {
-		t.Fatalf("file-thread row = %#v", row)
-	}
-
-	warm, err := indexer.Run(ctx, Options{})
-	if err != nil {
-		t.Fatalf("warm Run() error = %v", err)
-	}
-	if warm.RowsTouched != 0 || warm.Deleted != 0 {
+	if warm := run.index(); warm.RowsTouched != 0 || warm.Deleted != 0 {
 		t.Fatalf("warm counters = %+v, want an idempotent pass", warm)
 	}
 }
 
-// The 2026-08-11 shape: a thread resumed through the picker and renamed twice
-// in Codex 0.147, which writes the name to session_index.jsonl ALONE and
-// leaves threads.name empty. The index is append-only, so the LAST entry for
-// an id is the current name, and a nameless store row must not blank it.
-func TestCodexSessionIndexRenamesKeepTheLastWordOverANamelessStoreRow(t *testing.T) {
-	fixture := setupCodexStateFixture(t)
-	execCodexState(t, fixture.statePath, `
-INSERT INTO threads (
-  id, rollout_path, created_at, updated_at, source, model_provider, cwd,
-  title, sandbox_policy, approval_mode, tokens_used, archived,
-  first_user_message, preview, thread_source, recency_at, history_mode, name
-) VALUES ('resumed-thread', '', 500, 600, 'cli', 'openai', '/work/resumed',
-  '', 'workspace-write', 'on-request', 7, 0, 'verify the dispatch claim', '',
-  'user', 600, 'paginated', NULL)`)
-	indexPath := filepath.Join(fixture.codexHome, "session_index.jsonl")
-	appendJSONLine(t, indexPath, map[string]any{
-		"id":          "resumed-thread",
-		"thread_name": "AWCX",
-		"updated_at":  "2026-08-10T23:19:20.801437897Z",
+// Codex keeps no rename clock in threads.name, so the dated, append-only
+// session_index.jsonl is what proves which name is current.
+func TestCodexSessionIndexRenames(t *testing.T) {
+	// The 2026-08-11 shape: Codex 0.147 writes a rename to session_index.jsonl alone and leaves
+	// threads.name empty. The LAST entry wins, and a nameless store row must not blank it.
+	t.Run("the last rename wins over a nameless store row", func(t *testing.T) {
+		fixture := setupCodexStateFixture(t)
+		buildNameless := `INSERT INTO threads (id, rollout_path, created_at, updated_at, source, model_provider, cwd,
+  title, sandbox_policy, approval_mode, tokens_used, archived, first_user_message, preview, thread_source,
+  recency_at, history_mode, name) VALUES ('resumed-thread', '', 500, 600, 'cli', 'openai', '/work/resumed',
+  '', 'workspace-write', 'on-request', 7, 0, 'verify the dispatch claim', '', 'user', 600, 'paginated', NULL)`
+		execCodexState(t, fixture.statePath, buildNameless)
+		renameInIndex(t, fixture, "resumed-thread", "AWCX", "2026-08-10T23:19:20.801437897Z")
+		renameInIndex(t, fixture, "resumed-thread", "AWD", "2026-08-10T23:27:52.914145697Z")
+		run, _ := indexedCodex(t)
+		run.name("resumed-thread", "AWD")
+		if row := run.rows(3)["resumed-thread"]; row.Name != "AWD" {
+			t.Fatalf("resumed-thread row = %#v, want the session_index name", row)
+		}
 	})
-	appendJSONLine(t, indexPath, map[string]any{
-		"id":          "resumed-thread",
-		"thread_name": "AWD",
-		"updated_at":  "2026-08-10T23:27:52.914145697Z",
+	// THE BUG: a non-empty, stale store name must lose to a dated session_index rename.
+	t.Run("a dated rename beats a stale store name", func(t *testing.T) {
+		fixture := setupCodexStateFixture(t)
+		renameInIndex(t, fixture, "file-thread", "FRESH RENAME", "2026-08-10T23:27:52.914145697Z")
+		run, _ := indexedCodex(t)
+		run.name("file-thread", "FRESH RENAME")
+		if row := run.rows(2)["file-thread"]; row.Name != "FRESH RENAME" {
+			t.Fatalf("file-thread row = %#v, want the dated session_index rename", row)
+		}
 	})
-
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("initial Run() error = %v", err)
-	}
-
-	names, err := database.CxNames(ctx)
-	if err != nil {
-		t.Fatalf("CxNames() error = %v", err)
-	}
-	if names["resumed-thread"] != "AWD" {
-		t.Fatalf(
-			"resumed-thread name = %q, want the LAST session_index rename",
-			names["resumed-thread"],
-		)
-	}
-	rows := codexRows(t, database)
-	byID := make(map[string]compose.Row, len(rows))
-	for _, row := range rows {
-		byID[row.ID] = row
-	}
-	if row := byID["resumed-thread"]; row.Name != "AWD" {
-		t.Fatalf("resumed-thread row = %#v, want the session_index name", row)
-	}
 }
 
-// THE BUG. file-thread already carries a non-empty, STALE store name ("STORE
-// NAME" from setupCodexStateFixture) — the store keeps no rename clock, so a
-// non-empty threads.name only proves it is A name, never the CURRENT one. A
-// second, DATED session_index.jsonl entry for the same id is the only
-// evidence that proves which of the two is newer, and it must win over the
-// undated store name.
-func TestCodexSessionIndexRenameBeatsStaleStoreName(t *testing.T) {
-	fixture := setupCodexStateFixture(t)
-	indexPath := filepath.Join(fixture.codexHome, "session_index.jsonl")
-	appendJSONLine(t, indexPath, map[string]any{
-		"id":          "file-thread",
-		"thread_name": "FRESH RENAME",
-		"updated_at":  "2026-08-10T23:27:52.914145697Z",
-	})
-
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-
-	names, err := database.CxNames(ctx)
-	if err != nil {
-		t.Fatalf("CxNames() error = %v", err)
-	}
-	if names["file-thread"] != "FRESH RENAME" {
-		t.Fatalf(
-			"file-thread name = %q, want the dated session_index rename to beat "+
-				"the stale store name %q",
-			names["file-thread"],
-			"STORE NAME",
-		)
-	}
-	rows := codexRows(t, database)
-	byID := make(map[string]compose.Row, len(rows))
-	for _, row := range rows {
-		byID[row.ID] = row
-	}
-	if row := byID["file-thread"]; row.Name != "FRESH RENAME" {
-		t.Fatalf("file-thread row = %#v, want the dated session_index rename", row)
-	}
-}
-
-// A store name with no session_index entry at all — store-only never wrote
-// one, since it has no rollout file to seed session_index.jsonl — still
-// wins, and is tagged with its provenance so a later dated rename could
-// still outrank it.
-func TestCodexStoreNameSurvivesWithNoSessionIndexEntry(t *testing.T) {
-	setupCodexStateFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-
-	records, err := database.CxNameRecords(ctx)
-	if err != nil {
-		t.Fatalf("CxNameRecords() error = %v", err)
-	}
-	record, found := records["store-only"]
-	if !found ||
-		record.ThreadName != "PAGINATED NAME" ||
-		record.Source != store.CxNameSourceStore {
-		t.Fatalf(
-			"store-only record = %#v, found = %t, want the store name tagged %q",
-			record,
-			found,
-			store.CxNameSourceStore,
-		)
-	}
+func renameInIndex(t *testing.T, fixture codexStateFixture, id, name, at string) {
+	t.Helper()
+	appendJSONLine(t, filepath.Join(fixture.codexHome, "session_index.jsonl"),
+		map[string]any{"id": id, "thread_name": name, "updated_at": at})
 }
 
 // A rename inside Codex reaches the picker, and archiving a conversation
 // there retires the row the store alone was holding up.
 func TestCodexStateRenameAndArchivePropagate(t *testing.T) {
 	fixture := setupCodexStateFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("initial Run() error = %v", err)
-	}
-
-	execCodexState(
-		t,
-		fixture.statePath,
-		"UPDATE threads SET name = ? WHERE id = ?",
-		"RENAMED IN CODEX",
-		"store-only",
-	)
-	renamed, err := indexer.Run(ctx, Options{})
-	if err != nil {
-		t.Fatalf("rename Run() error = %v", err)
-	}
-	if renamed.RowsTouched != 1 {
+	run, _ := indexedCodex(t)
+	execCodexState(t, fixture.statePath, "UPDATE threads SET name = 'RENAMED IN CODEX' WHERE id = 'store-only'")
+	if renamed := run.index(); renamed.RowsTouched != 1 {
 		t.Fatalf("rename counters = %+v, want one name row touched", renamed)
 	}
-	names, err := database.CxNames(ctx)
-	if err != nil {
-		t.Fatalf("CxNames() error = %v", err)
-	}
-	if names["store-only"] != "RENAMED IN CODEX" {
-		t.Fatalf("store-only name = %q, want the rename", names["store-only"])
-	}
-
-	execCodexState(
-		t,
-		fixture.statePath,
-		"UPDATE threads SET archived = 1 WHERE id = ?",
-		"store-only",
-	)
-	archived, err := indexer.Run(ctx, Options{})
-	if err != nil {
-		t.Fatalf("archive Run() error = %v", err)
-	}
-	if archived.Deleted != 1 || archived.CodexThreads != 1 {
+	run.name("store-only", "RENAMED IN CODEX")
+	execCodexState(t, fixture.statePath, "UPDATE threads SET archived = 1 WHERE id = 'store-only'")
+	if archived := run.index(); archived.Deleted != 1 || archived.CodexThreads != 1 {
 		t.Fatalf("archive counters = %+v, want the store-only row retired", archived)
 	}
-	if _, found, err := database.Rollout(ctx, "store-only"); err != nil || found {
+	if _, found, err := run.database.Rollout(context.Background(), "store-only"); err != nil || found {
 		t.Fatalf("archived Rollout() found = %v, error = %v; want false, nil", found, err)
 	}
-	rows := codexRows(t, database)
-	if len(rows) != 1 || rows[0].ID != "file-thread" {
-		t.Fatalf("composed Codex rows after archive = %#v", rows)
+	if _, listed := run.rows(1)["file-thread"]; !listed {
+		t.Fatal("file-thread left the listing with the archived thread")
 	}
 }
 
@@ -558,477 +356,135 @@ func TestCodexStateRenameAndArchivePropagate(t *testing.T) {
 // instead of stacking on top of them.
 func TestCodexStateRowYieldsToTheRolloutFileWhenItArrives(t *testing.T) {
 	setupCodexStateFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("initial Run() error = %v", err)
-	}
-	declared, found, err := database.Rollout(ctx, "store-only")
-	if err != nil || !found {
-		t.Fatalf("store-only Rollout() found = %v, error = %v", found, err)
-	}
-
-	writeLines(
-		t,
-		declared.Path,
-		`{"type":"session_meta","payload":{"id":"store-only","thread_source":"user","cwd":"/work/paginated"}}`,
-		`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"paginated first prompt"}]}}`,
-		`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"paginated second prompt"}]}}`,
-	)
-	arrived, err := indexer.Run(ctx, Options{})
-	if err != nil {
-		t.Fatalf("post-arrival Run() error = %v", err)
-	}
-	if arrived.FullParsed != 1 || arrived.DeltaParsed != 0 {
+	run, _ := indexedCodex(t)
+	writeLines(t, run.rollout("store-only").Path, metaLine("store-only", "/work/paginated"),
+		promptLine("paginated first prompt"), promptLine("paginated second prompt"))
+	if arrived := run.index(); arrived.FullParsed != 1 || arrived.DeltaParsed != 0 {
 		t.Fatalf("post-arrival counters = %+v, want a full parse of the new file", arrived)
 	}
-	parsed, found, err := database.Rollout(ctx, "store-only")
-	if err != nil || !found {
-		t.Fatalf("parsed Rollout() found = %v, error = %v", found, err)
-	}
-	if parsed.PromptCount != 2 || parsed.Size <= 0 || !parsed.UserThread {
+	if parsed := run.rollout("store-only"); parsed.PromptCount != 2 || parsed.Size <= 0 || !parsed.UserThread {
 		t.Fatalf("store-only row after its file arrived = %#v", parsed)
 	}
-	rows := codexRows(t, database)
-	if len(rows) != 2 {
-		t.Fatalf("composed Codex rows = %#v, want the conversation still listed once", rows)
-	}
+	run.rows(2) // the conversation is still listed once
 }
 
 // A conversation the state store still vouches for keeps its row when its
 // rollout file is deleted, instead of vanishing with the file.
 func TestCodexStateKeepsThreadWhoseRolloutFileIsDeleted(t *testing.T) {
 	fixture := setupCodexStateFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("initial Run() error = %v", err)
-	}
-	if err := os.Remove(fixture.fileRolloutPath); err != nil {
-		t.Fatalf("remove rollout file: %v", err)
-	}
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("post-delete Run() error = %v", err)
-	}
-
-	kept, found, err := database.Rollout(ctx, "file-thread")
-	if err != nil || !found {
-		t.Fatalf("file-thread Rollout() found = %v, error = %v; want the store's row", found, err)
-	}
-	if !kept.UserThread || kept.PromptCount != 2 {
+	run, _ := indexedCodex(t)
+	must(t, os.Remove(fixture.fileRolloutPath))
+	run.index()
+	if kept := run.rollout("file-thread"); !kept.UserThread || kept.PromptCount != 2 {
 		t.Fatalf("file-thread row after file deletion = %#v", kept)
 	}
-	rows := codexRows(t, database)
-	if len(rows) != 2 {
-		t.Fatalf("composed Codex rows = %#v, want both conversations", rows)
-	}
+	run.rows(2)
 }
 
-// setupMachineSpawnedFixture builds a Codex root holding four conversations
-// that are IDENTICAL on every column the fleet used to classify by — all four
-// are thread_source='user', unarchived, with a rollout file carrying one
-// prompt — so nothing but the entry point and the owner's rename can tell them
-// apart:
-//
-//   - verify-twin-a / verify-twin-b: two headless verify twins. Two
-//     `codex exec` threads created a second apart with the SAME first prompt,
-//     each its own lineage root. Hiding one used to leave the other listed.
-//   - agent-worktree: an exec thread whose cwd is a workflow worktree.
-//   - real-chat: an interactive terminal chat.
-//   - adopted-exec: an exec thread the owner adopted by renaming it, which is
-//     the one thing that makes title differ from the first prompt.
-func setupMachineSpawnedFixture(t *testing.T) string {
+// buildThreads writes one rollout per thread, its lines from lines, and the
+// state store holding them all.
+func buildThreads(t *testing.T, day string, lines func(codexStateThread) []string, threads ...codexStateThread) {
 	t.Helper()
-
-	root := t.TempDir()
-	codexHome := filepath.Join(root, "codex")
-	sessions := filepath.Join(codexHome, "sessions", "2026", "08", "10")
-	const twinPrompt = "Trace one planned API field through directly evidenced repos"
-
-	threads := []codexStateThread{
-		{
-			ID:               "verify-twin-a",
-			CWD:              "/work/cross-workflow",
-			Source:           "exec",
-			Title:            twinPrompt,
-			FirstUserMessage: twinPrompt,
-			ThreadSource:     "user",
-			CreatedAt:        100,
-			UpdatedAt:        100,
-		},
-		{
-			ID:               "verify-twin-b",
-			CWD:              "/work/cross-workflow",
-			Source:           "exec",
-			Title:            twinPrompt,
-			FirstUserMessage: twinPrompt,
-			ThreadSource:     "user",
-			CreatedAt:        101,
-			UpdatedAt:        101,
-		},
-		{
-			ID:               "agent-worktree",
-			CWD:              "/work/cross-workflow-agent-vhxIa3",
-			Source:           "exec",
-			Title:            "Return the fixed portable-effect plan",
-			FirstUserMessage: "Return the fixed portable-effect plan",
-			ThreadSource:     "user",
-			CreatedAt:        102,
-			UpdatedAt:        102,
-		},
-		{
-			ID:               "real-chat",
-			CWD:              "/work/proja",
-			Source:           "cli",
-			Title:            "help me with the picker",
-			FirstUserMessage: "help me with the picker",
-			ThreadSource:     "user",
-			CreatedAt:        103,
-			UpdatedAt:        103,
-		},
-		{
-			ID:               "adopted-exec",
-			CWD:              "/work/proja",
-			Source:           "exec",
-			Title:            "AWCX",
-			FirstUserMessage: "[verify] you are an INDEPENDENT VERIFIER",
-			ThreadSource:     "user",
-			CreatedAt:        104,
-			UpdatedAt:        104,
-		},
-	}
+	codexHome := jailCodexPaths(t, t.TempDir())
+	sessions := filepath.Join(codexHome, "sessions", "2026", "08", day)
 	for index := range threads {
-		path := filepath.Join(
-			sessions,
-			fmt.Sprintf(
-				"rollout-2026-08-10T00-00-0%d-%s.jsonl",
-				index,
-				threads[index].ID,
-			),
-		)
-		threads[index].RolloutPath = path
-		writeLines(t, path,
-			`{"type":"session_meta","payload":{"id":"`+threads[index].ID+
-				`","source":`+strconv.Quote(threads[index].Source)+`,"thread_source":"user","cwd":"`+threads[index].CWD+`"}}`,
-			`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":`+
-				strconv.Quote(threads[index].FirstUserMessage)+`}]}}`,
-		)
+		thread := &threads[index]
+		thread.ThreadSource, thread.CreatedAt = "user", int64(100+index)
+		thread.UpdatedAt = thread.CreatedAt
+		thread.RolloutPath = filepath.Join(sessions,
+			fmt.Sprintf("rollout-2026-08-%sT00-00-0%d-%s.jsonl", day, index, thread.ID))
+		writeLines(t, thread.RolloutPath, lines(*thread)...)
 	}
 	buildCodexState(t, filepath.Join(codexHome, "state_5.sqlite"), threads...)
-
-	t.Setenv("TMUX_TMPDIR", filepath.Join(root, "t"))
-	t.Setenv(paths.EnvCacheDB, filepath.Join(root, "state", "pfm-cache.db"))
-	t.Setenv(paths.EnvStateDB, filepath.Join(root, "cc", "pfm.db"))
-	t.Setenv(paths.EnvSIDDir, filepath.Join(root, "sid"))
-	t.Setenv(paths.EnvClaudeRoots, filepath.Join(root, "claude"))
-	t.Setenv(paths.EnvCodexHome, codexHome)
-	t.Setenv(paths.EnvTmuxDir, filepath.Join(root, "tmux"))
-	t.Setenv(paths.EnvHome, filepath.Join(root, "home"))
-	return codexHome
 }
 
-// THE TWIN REGRESSION. A workflow's verify twins used to list as two of the
-// owner's own Codex chats, so hiding one left its identical sibling sitting in
-// the picker and the kill looked like it had "come back". They are background
-// work and the entry point says so; the chats around them stay listed.
+// setupMachineSpawnedFixture builds four conversations identical on every column the fleet
+// used to classify by (user thread, unarchived, one prompt), so only the entry point and the
+// owner's rename tell them apart: two `codex exec` verify twins with the same first prompt, an
+// exec worktree agent, an interactive chat, and an exec thread adopted by renaming it.
+func setupMachineSpawnedFixture(t *testing.T) {
+	t.Helper()
+	thread := func(id, cwd, source, title, prompt string) codexStateThread {
+		return codexStateThread{ID: id, CWD: cwd, Source: source, Title: title, FirstUserMessage: prompt}
+	}
+	const twin = "Trace one planned API field through directly evidenced repos"
+	const plan = "Return the fixed portable-effect plan"
+	buildThreads(t, "10", func(thread codexStateThread) []string {
+		return []string{
+			fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"source":%q,"thread_source":"user","cwd":%q}}`,
+				thread.ID, thread.Source, thread.CWD),
+			promptLine(thread.FirstUserMessage),
+		}
+	},
+		thread("verify-twin-a", "/work/cross-workflow", "exec", twin, twin),
+		thread("verify-twin-b", "/work/cross-workflow", "exec", twin, twin),
+		thread("agent-worktree", "/work/cross-workflow-agent-vhxIa3", "exec", plan, plan),
+		thread("real-chat", "/work/proja", "cli", "help me with the picker", "help me with the picker"),
+		thread("adopted-exec", "/work/proja", "exec", "AWCX", "[verify] you are an INDEPENDENT VERIFIER"),
+	)
+}
+
+// THE TWIN REGRESSION. Verify twins listed as two of the owner's own chats, so
+// hiding one left its sibling in the picker. They are background work; a row
+// indexed before that classification is repaired by the next ordinary pass.
 func TestMachineSpawnedCodexThreadsAreBackground(t *testing.T) {
 	setupMachineSpawnedFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("initial Run() error = %v", err)
-	}
-
-	wantBG := map[string]bool{
-		"verify-twin-a":  true,
-		"verify-twin-b":  true,
-		"agent-worktree": true,
-		"real-chat":      false,
-		"adopted-exec":   false,
-	}
-	for id, want := range wantBG {
-		rollout, found, err := database.Rollout(ctx, id)
-		if err != nil || !found {
-			t.Fatalf("Rollout(%q) found = %v, error = %v", id, found, err)
-		}
+	run, _ := indexedCodex(t)
+	for id, want := range map[string]bool{
+		"verify-twin-a": true, "verify-twin-b": true, "agent-worktree": true,
+		"real-chat": false, "adopted-exec": false,
+	} {
+		rollout := run.rollout(id)
 		if rollout.IsBG != want {
 			t.Fatalf("Rollout(%q).IsBG = %t, want %t", id, rollout.IsBG, want)
 		}
 		if !rollout.UserThread || rollout.Size <= 0 || rollout.PromptCount <= 0 {
-			t.Fatalf(
-				"Rollout(%q) = %#v; the fixture must differ ONLY in is_bg",
-				id,
-				rollout,
-			)
+			t.Fatalf("Rollout(%q) = %#v; the fixture must differ ONLY in is_bg", id, rollout)
 		}
 	}
+	wantListed(t, run.database, "adopted-exec", "real-chat")
+	run.rows(5) // all kept in the all view, merely suppressed
 
-	listed := defaultCodexIDs(t, database)
-	if !reflect.DeepEqual(listed, []string{"adopted-exec", "real-chat"}) {
-		t.Fatalf(
-			"default Codex listing = %v, want only the owner's two chats",
-			listed,
-		)
-	}
-	if all := len(codexRows(t, database)); all != 5 {
-		t.Fatalf("all-view Codex rows = %d, want all five kept and merely suppressed", all)
-	}
-}
-
-// A row indexed before the classification existed carries is_bg=0 while the
-// state store says otherwise. The next ORDINARY pass repairs it: the reconcile
-// re-derives is_bg from the store on every run, so no parser-version bump and
-// no full reparse is needed to clear the twins out.
-func TestCodexBackgroundRepairsWithoutAFullReparse(t *testing.T) {
-	setupMachineSpawnedFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("initial Run() error = %v", err)
-	}
-
-	stale, found, err := database.Rollout(ctx, "verify-twin-a")
-	if err != nil || !found {
-		t.Fatalf("verify-twin-a Rollout() found = %v, error = %v", found, err)
-	}
+	stale := run.rollout("verify-twin-a")
 	stale.IsBG = false
-	if err := database.UpsertRollout(ctx, stale); err != nil {
-		t.Fatalf("UpsertRollout() error = %v", err)
+	must(t, run.database.UpsertRollout(context.Background(), stale))
+	if repair := run.index(); repair.FullParsed != 0 || repair.DeltaParsed != 0 {
+		t.Fatalf("repair counters = %+v, want no file reparsed", repair)
 	}
-
-	counters, err := indexer.Run(ctx, Options{})
-	if err != nil {
-		t.Fatalf("repair Run() error = %v", err)
-	}
-	if counters.FullParsed != 0 || counters.DeltaParsed != 0 {
-		t.Fatalf("repair counters = %+v, want no file reparsed", counters)
-	}
-	repaired, found, err := database.Rollout(ctx, "verify-twin-a")
-	if err != nil || !found || !repaired.IsBG {
-		t.Fatalf("repaired row = %#v found=%t err=%v, want is_bg set", repaired, found, err)
+	if repaired := run.rollout("verify-twin-a"); !repaired.IsBG {
+		t.Fatalf("repaired row = %#v, want is_bg set", repaired)
 	}
 }
 
-// setupPaginatedContentFixture builds a Codex root with three conversations
-// that are IDENTICAL in shape on disk — a header-only rollout file, a single
-// session_meta line and NO user_message events, exactly what Codex >=0.146.1
-// leaves behind for a paginated thread whose content lives in its own sqlite
-// state store instead of the file — and differ only in what the state store
-// says about them:
-//
-//   - real-paginated: an interactive chat the store has real content
-//     evidence for (tokens_used=500). The file alone parses to prompt_count=0.
-//   - exec-paginated: the SAME evidence, but source='exec' and never
-//     renamed — background work, not a chat.
-//   - empty-spawn: no content evidence at all (tokens_used=0, no first user
-//     message, no title) — a genuinely empty spawn, not merely a paginated
-//     one whose content the file cannot show.
-func setupPaginatedContentFixture(t *testing.T) string {
-	t.Helper()
-
-	root := t.TempDir()
-	codexHome := filepath.Join(root, "codex")
-	sessions := filepath.Join(codexHome, "sessions", "2026", "08", "12")
-
-	threads := []codexStateThread{
-		{
-			ID:           "real-paginated",
-			CWD:          "/work/paginated",
-			Source:       "cli",
-			ThreadSource: "user",
-			TokensUsed:   500,
-			CreatedAt:    100,
-			UpdatedAt:    100,
-		},
-		{
-			ID:           "exec-paginated",
-			CWD:          "/work/paginated",
-			Source:       "exec",
-			ThreadSource: "user",
-			TokensUsed:   500,
-			CreatedAt:    101,
-			UpdatedAt:    101,
-		},
-		{
-			ID:           "empty-spawn",
-			CWD:          "/work/paginated",
-			Source:       "cli",
-			ThreadSource: "user",
-			CreatedAt:    102,
-			UpdatedAt:    102,
-		},
-	}
-	for index := range threads {
-		path := filepath.Join(
-			sessions,
-			fmt.Sprintf(
-				"rollout-2026-08-12T00-00-0%d-%s.jsonl",
-				index,
-				threads[index].ID,
-			),
-		)
-		threads[index].RolloutPath = path
-		writeLines(t, path,
-			`{"type":"session_meta","payload":{"id":"`+threads[index].ID+
-				`","thread_source":"user","cwd":"`+threads[index].CWD+`"}}`,
-		)
-	}
-	buildCodexState(t, filepath.Join(codexHome, "state_5.sqlite"), threads...)
-
-	t.Setenv("TMUX_TMPDIR", filepath.Join(root, "t"))
-	t.Setenv(paths.EnvCacheDB, filepath.Join(root, "state", "pfm-cache.db"))
-	t.Setenv(paths.EnvStateDB, filepath.Join(root, "cc", "pfm.db"))
-	t.Setenv(paths.EnvSIDDir, filepath.Join(root, "sid"))
-	t.Setenv(paths.EnvClaudeRoots, filepath.Join(root, "claude"))
-	t.Setenv(paths.EnvCodexHome, codexHome)
-	t.Setenv(paths.EnvTmuxDir, filepath.Join(root, "tmux"))
-	t.Setenv(paths.EnvHome, filepath.Join(root, "home"))
-	return codexHome
-}
-
-// THE BUG. A header-only rollout file has nonzero Size once parsed — bytes on
-// disk, zero prompts among them — so applyCodexThread's old `if rollout.Size
-// == 0` gate skipped it entirely: the state store's own content evidence
-// never reached the row, and prompt_count stayed at the file's own zero
-// forever, right alongside compose's emptiness test that then suppressed it
-// from the default listing (497 such rows on the live fleet, 19 of them
-// carrying a name and alive in tmux).
+// THE BUG. A header-only rollout (Codex >=0.146.1 paginated threads) has nonzero
+// Size and no prompts, so the state store's content evidence never reached it and
+// the chat was suppressed. The enrichment must neither smuggle background work
+// into the owner's chats nor manufacture a prompt for an empty spawn.
 func TestHeaderOnlyRolloutIsEnrichedFromTheStateStore(t *testing.T) {
-	setupPaginatedContentFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
+	thread := func(id, source string, tokens int64) codexStateThread {
+		return codexStateThread{ID: id, CWD: "/work/paginated", Source: source, TokensUsed: tokens}
 	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("Run() error = %v", err)
+	buildThreads(t, "12", func(thread codexStateThread) []string {
+		return []string{metaLine(thread.ID, thread.CWD)}
+	}, thread("real-paginated", "cli", 500), thread("exec-paginated", "exec", 500), thread("empty-spawn", "cli", 0))
+	run, _ := indexedCodex(t)
+	if row := run.rollout("real-paginated"); row.Size <= 0 || row.PromptCount == 0 {
+		t.Fatalf("real-paginated row = %#v, want a size and a prompt from tokens_used=500", row)
 	}
-
-	realRollout, found, err := database.Rollout(ctx, "real-paginated")
-	if err != nil || !found {
-		t.Fatalf("real-paginated Rollout() found = %v, error = %v", found, err)
+	if row := run.rollout("exec-paginated"); !row.IsBG {
+		t.Fatalf("exec-paginated row = %#v, want is_bg", row)
 	}
-	if realRollout.Size <= 0 {
-		t.Fatalf(
-			"real-paginated row = %#v, want a header-only file's nonzero size",
-			realRollout,
-		)
+	if row := run.rollout("empty-spawn"); row.PromptCount != 0 {
+		t.Fatalf("empty-spawn row = %#v, want prompt_count to stay 0", row)
 	}
-	if realRollout.PromptCount == 0 {
-		t.Fatalf(
-			"real-paginated row = %#v, want the state store's content evidence "+
-				"(tokens_used=500) to fill prompt_count",
-			realRollout,
-		)
-	}
-
-	listed := defaultCodexIDs(t, database)
-	found = false
-	for _, id := range listed {
-		if id == "real-paginated" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("default Codex listing = %v, want real-paginated listed", listed)
-	}
+	wantListed(t, run.database, "real-paginated")
+	run.rows(3)
 }
 
-// A machine-spawned thread carrying the SAME content evidence must stay
-// suppressed by is_bg, whatever prompt_count the state store fills in — the
-// enrichment fix must never smuggle background work into the owner's chats.
-func TestHeaderOnlyMachineSpawnedStaysSuppressed(t *testing.T) {
-	setupPaginatedContentFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-
-	execRow, found, err := database.Rollout(ctx, "exec-paginated")
-	if err != nil || !found {
-		t.Fatalf("exec-paginated Rollout() found = %v, error = %v", found, err)
-	}
-	if !execRow.IsBG {
-		t.Fatalf("exec-paginated row = %#v, want is_bg", execRow)
-	}
-
-	listed := defaultCodexIDs(t, database)
-	for _, id := range listed {
-		if id == "exec-paginated" {
-			t.Fatalf(
-				"default Codex listing = %v, want exec-paginated suppressed",
-				listed,
-			)
-		}
-	}
-	if all := len(codexRows(t, database)); all != 3 {
-		t.Fatalf(
-			"all-view Codex rows = %d, want all three kept and merely suppressed",
-			all,
-		)
-	}
-}
-
-// A genuinely empty spawn — no content evidence anywhere in the state store —
-// must stay suppressed: the enrichment fix must never manufacture a prompt
-// out of nothing.
-func TestGenuinelyEmptySpawnStaysSuppressed(t *testing.T) {
-	setupPaginatedContentFixture(t)
-	database := openIndexStore(t)
-	t.Cleanup(func() { _ = database.Close() })
-	indexer, err := New(database)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	ctx := context.Background()
-	if _, err := indexer.Run(ctx, Options{}); err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-
-	empty, found, err := database.Rollout(ctx, "empty-spawn")
-	if err != nil || !found {
-		t.Fatalf("empty-spawn Rollout() found = %v, error = %v", found, err)
-	}
-	if empty.PromptCount != 0 {
-		t.Fatalf("empty-spawn row = %#v, want prompt_count to stay 0", empty)
-	}
-
-	listed := defaultCodexIDs(t, database)
-	for _, id := range listed {
-		if id == "empty-spawn" {
-			t.Fatalf(
-				"default Codex listing = %v, want empty-spawn suppressed",
-				listed,
-			)
-		}
+func wantListed(t *testing.T, database *store.Store, ids ...string) {
+	t.Helper()
+	if listed := defaultCodexIDs(t, database); !reflect.DeepEqual(listed, ids) {
+		t.Fatalf("default Codex listing = %v, want %v", listed, ids)
 	}
 }
 
@@ -1038,41 +494,26 @@ func TestGenuinelyEmptySpawnStaysSuppressed(t *testing.T) {
 // it.
 func defaultCodexIDs(t *testing.T, database *store.Store) []string {
 	t.Helper()
-
 	ctx := context.Background()
 	view, err := database.DefaultCandidates(ctx)
-	if err != nil {
-		t.Fatalf("DefaultCandidates() error = %v", err)
-	}
+	must(t, err)
 	cached := make([]string, 0, len(view.Rollouts))
-	for i := range view.Rollouts {
-		candidate := &view.Rollouts[i]
-		cached = append(cached, candidate.LineageRoot)
+	for index := range view.Rollouts {
+		cached = append(cached, view.Rollouts[index].LineageRoot)
 	}
 	sort.Strings(cached)
-
 	rollouts, err := database.Rollouts(ctx)
-	if err != nil {
-		t.Fatalf("Rollouts() error = %v", err)
-	}
-	output := compose.Compose(compose.Input{
-		Rollouts: rollouts,
-		Options:  compose.Options{View: compose.DefaultView},
-	})
+	must(t, err)
+	output := compose.Compose(compose.Input{Rollouts: rollouts, Options: compose.Options{View: compose.DefaultView}})
 	composed := make([]string, 0, len(output.Rows))
-	for i := range output.Rows {
-		row := &output.Rows[i]
-		if row.Kind == compose.ResumeCodex {
+	for index := range output.Rows {
+		if row := &output.Rows[index]; row.Kind == compose.ResumeCodex {
 			composed = append(composed, row.ID)
 		}
 	}
 	sort.Strings(composed)
 	if !reflect.DeepEqual(cached, composed) {
-		t.Fatalf(
-			"cached view.Rollouts %v and compose %v disagree about the default listing",
-			cached,
-			composed,
-		)
+		t.Fatalf("cached view.Rollouts %v and compose %v disagree about the default listing", cached, composed)
 	}
 	return composed
 }

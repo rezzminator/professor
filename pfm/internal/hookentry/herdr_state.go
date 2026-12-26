@@ -11,12 +11,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	hostdeps "github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
+	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -94,10 +95,7 @@ type herdrDeps struct {
 	// stateDir is the `pfm theme` state directory: while its sync is on, the
 	// reporter marks the chat's own tmux server with the agent state the
 	// theme's colours read. Empty means no theme door.
-	stateDir string
-	// sidDir holds the reload pane mutexes (reload.LockPath): an end event
-	// during a reload's /exit leaves the chat server's title alone.
-	sidDir    string
+	stateDir  string
 	codexHome string
 	seatPaths *paths.Values
 	clock     clock.Clock // the lock's retries and the hook's deadline; nil is clock.Real
@@ -110,7 +108,7 @@ func realHerdrDeps() herdrDeps {
 		getenv: env.Get, tmux: runTmuxForHerdr, listPanes: listTmuxPanesForHerdr, now: clock.Real.Now,
 		lookPath: hostdeps.RealRunner{}.LookPath,
 		procInfo: realProcInfo(procfs), getpid: os.Getpid, cmdline: procfs.Cmdline, environ: procfs.Environ,
-		sidDir: paths.SIDDirFrom(env), spawn: startDetached, herdrReloadDeps: herdrReloadRuleDeps(env),
+		spawn: startDetached, herdrReloadDeps: herdrReloadRuleDeps(env),
 	}
 	if env.Get(paths.EnvProcRoot) == "" {
 		deps.processAlive = gather.ProcessAlive
@@ -386,6 +384,14 @@ func (reporter *herdrReporter) run(ctx context.Context, payload herdrPayload) (r
 			returnErr = errors.Join(returnErr, reporter.tmuxExitClose(ctx, payload))
 		}()
 	}
+	if chat := reporter.deps.getenv(crosschatChatEnv); chat != "" && payload.SessionID != "" &&
+		reporter.options.event == herdr.EventStart && reporter.deps.seatPaths != nil {
+		// Codex picks its own session id: the launcher kept the launch by the chat's until now.
+		if err := fleetdb.MoveLaunch(ctx, *reporter.deps.seatPaths, reporter.options.engine, chat, payload.SessionID,
+			reporter.deps.now().Unix()); err != nil {
+			reporter.warn("pfm internal herdr-state start: %v", err)
+		}
+	}
 	if handled, err := reporter.nativeSeat(ctx, payload); handled {
 		return err
 	} else if err != nil {
@@ -596,28 +602,22 @@ func (reporter *herdrReporter) lock(ctx context.Context, session string) (func()
 	if err != nil {
 		return nil, fmt.Errorf("lock session %s: open %s: %w", session, path, err)
 	}
-	for {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return func() {
-				_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-				_ = file.Close()
-			}, nil
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
-			return nil, errors.Join(fmt.Errorf("lock session %s: flock %s: %w", session, path, err), file.Close())
-		}
-		select {
-		case <-ctx.Done():
-			// A lock held past the deadline frees once the holder ends: the one
-			// lock failure a settle process retries.
-			return nil, undelivered(errors.Join(
-				fmt.Errorf("lock session %s: %s still held at the deadline: %w", session, path, ctx.Err()),
-				file.Close(),
-			))
-		case <-reporter.clock().After(herdrLockPoll):
-		}
+	lockErr, waitErr := filelock.LockPolling(ctx, reporter.clock(), file, herdrLockPoll)
+	if lockErr != nil {
+		return nil, errors.Join(fmt.Errorf("lock session %s: flock %s: %w", session, path, lockErr), file.Close())
 	}
+	if waitErr != nil {
+		// A lock held past the deadline frees once the holder ends: the one
+		// lock failure a settle process retries.
+		return nil, undelivered(errors.Join(
+			fmt.Errorf("lock session %s: %s still held at the deadline: %w", session, path, waitErr),
+			file.Close(),
+		))
+	}
+	return func() {
+		_ = filelock.Unlock(file)
+		_ = file.Close()
+	}, nil
 }
 
 func (reporter *herdrReporter) readState(ctx context.Context, session string) (herdrStored, error) {

@@ -4,5 +4,7 @@
   "01a0eee7",
   "--since=-2s"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

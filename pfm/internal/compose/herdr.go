@@ -57,6 +57,31 @@ func (current *composer) seatResumable(native *gather.HerdrSeat) bool {
 	return true
 }
 
+// supersededSeat reports whether the seat at index holds no engine and another seat stands for its chat: a live
+// one, or one changed later. A chat reloaded into a new seat leaves the old one behind, and once both are gone
+// the chat is one thing to resume, not two.
+func (current *composer) supersededSeat(index int) bool {
+	native := &current.input.HerdrSeats[index]
+	session := cmp.Or(native.Continued, native.Seat.SessionID)
+	if native.Seat.State == seatLive || session == "" {
+		return false
+	}
+	for at := range current.input.HerdrSeats {
+		other := &current.input.HerdrSeats[at]
+		if at == index || other.Seat.Backend != herdrBackend || other.Seat.Engine != native.Seat.Engine ||
+			cmp.Or(other.Continued, other.Seat.SessionID) != session {
+			continue
+		}
+		if other.Seat.State == seatLive || current.seatResumable(other) && cmp.Or(
+			cmp.Compare(other.Seat.UpdatedAt, native.Seat.UpdatedAt),
+			cmp.Compare(other.Seat.SeatID, native.Seat.SeatID),
+		) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // herdrRows joins native seats before the shared kill and view eligibility pass.
 // Seats are distinct addresses even when they share one transcript; they must
 // not participate in tmux's newest-server collapse.
@@ -65,7 +90,7 @@ func (current *composer) herdrRows() []Row {
 	for index := range current.input.HerdrSeats {
 		native := &current.input.HerdrSeats[index]
 		seat := &native.Seat
-		if seat.Backend != herdrBackend || !current.seatResumable(native) {
+		if seat.Backend != herdrBackend || !current.seatResumable(native) || current.supersededSeat(index) {
 			continue
 		}
 		row := Row{ID: seat.SessionID}

@@ -13,12 +13,12 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
-	"github.com/rezzminator/professor/pfm/internal/reload"
+	"github.com/rezzminator/professor/pfm/internal/seatrecipe"
 )
 
 // nativeLaunch is the run a dead native seat relaunches with, rendered from the
 // current config over what the chat keeps of saved, its last recipe
-// (reload.RestoredSeatRun): its resume, or, for a chat opened and never
+// (seatrecipe.RestoredSeatRun): its resume, or, for a chat opened and never
 // prompted, a fresh start (fresh true). A seat's session id is provisional until
 // its engine names a conversation: Claude Code writes no transcript before the
 // first turn, and Codex and OpenCode report the real id only then, so a resume
@@ -38,7 +38,7 @@ func nativeLaunch(
 		return run, false, notRendered(name, runtime.ConfigError)
 	}
 	fresh = NeverPrompted(ctx, runtime, pfmengine.ID(seat.Engine), seat.SessionID, saved.Env, stderr)
-	run, err = reload.RestoredSeatRun(ctx, runtime, seat, saved, fresh || seat.SessionID == "", stderr)
+	run, err = seatrecipe.RestoredSeatRun(ctx, runtime, seat, saved, fresh || seat.SessionID == "", stderr)
 	if err != nil {
 		return fleetdb.SeatRun{}, false, notRendered(name, err)
 	}

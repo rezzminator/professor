@@ -144,8 +144,20 @@ func statsRows(c *harness.Ctx, names ...string) {
 	promptBack(owner, "the prompt back under the closed picker")
 }
 
+// chatName is what pfm calls the chat of session.
+func chatName(c *harness.Ctx, session string) string {
+	var status struct {
+		Name string `json:"name"`
+	}
+	out := read(c, "pfm", "chat", "status", session, "--json")
+	if err := json.Unmarshal([]byte(out), &status); err != nil {
+		c.Failf("pfm chat status %s --json = %q: %v", session, out, err)
+	}
+	return status.Name
+}
+
 // meshUnnamed: in a Herdr session of the fork's own the owner types `claude` in his project's shell:
-// the chat runs unnamed, its seat's handle `seat:{id}`. From inside it asks who it is at both doors
+// the chat runs unnamed, called by its folder and the end of its chat id. From inside it asks who it is at both doors
 // and reads its own status by that handle (escape chat-mesh/unnamed-seat-whoami). The owner moves its
 // pane to a workspace of its own (`herdr pane move --new-workspace`) and calls it by its handle with
 // the same questions: the moved chat still finds its pane (escape chat-mesh/moved-workspace); then it
@@ -160,7 +172,10 @@ func meshUnnamed(c *harness.Ctx, s State) State {
 	term.WaitFor("❯")
 	s.Chat = oneLiveChat(c, s, "live-claude")
 	s.Chat.Engine = engineOf(c, s)
-	handle := "seat:" + s.Chat.Seat
+	handle := chatName(c, s.Chat.Session)
+	if !regexp.MustCompile(`^demo-[0-9a-f]{4}$`).MatchString(handle) {
+		c.Failf("the unnamed chat is called %q, want its folder and four characters of its id", handle)
+	}
 	s.Name = handle
 	c.Cleanup(func() {
 		if _, live := liveSeats(c, sock)[s.Chat.Session]; !live {
@@ -184,8 +199,8 @@ func meshUnnamed(c *harness.Ctx, s State) State {
 				"source":      "mcp-proxy",
 				"status":      "ok",
 			}),
-			// The handle whoami prints resolves to the chat, which holds no name.
-			cliIs(`pfm chat resolve "$(pfm chat whoami)"`, 0, sock+"\t\t"+s.Chat.Session+"\n"),
+			// The handle whoami prints resolves to the chat.
+			cliIs(`pfm chat resolve "$(pfm chat whoami)"`, 0, sock+"\t"+handle+"\t"+s.Chat.Session+"\n"),
 			// Status finds the chat by that handle; its name, state and last line are its turn's.
 			{step: cli(`pfm chat status "$(pfm chat whoami)" --json`), check: func(got answer) string {
 				var status map[string]any

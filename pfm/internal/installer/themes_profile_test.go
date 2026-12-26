@@ -14,8 +14,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/themesync"
 )
 
-// pinnedProfile carries per-surface pins beside the palette; the pin is a
-// VS Code terminal colour, the one every pin validator must accept.
+// pinnedProfile carries per-surface pins beside the palette.
 const pinnedProfile = `{
   "name": "Pinned Night",
   "base": "dark",
@@ -27,9 +26,8 @@ const pinnedProfile = `{
 // plainProfile pins no surface: its assembled document reaches Claude whole.
 const plainProfile = `{"name": "Plain Lagoon", "base": "dark", "overrides": {"claude": "#40e0d0"}}`
 
-// profileHost is a temp home beside a source clone whose templates/themes/
-// holds the theme directories it is seeded with, and the document install
-// assembles from each (name -> document).
+// profileHost is a temp home beside a source clone whose templates/themes/ holds the theme directories it is seeded
+// with, and the document install assembles from each (name -> document).
 type profileHost struct {
 	t          *testing.T
 	home, repo string
@@ -43,9 +41,8 @@ func newProfileHost(t *testing.T) *profileHost {
 	return host
 }
 
-// seed rewrites the clone: templates/themes/ holds exactly these themes
-// (name -> profile, written as its directory), so discovery finds them and
-// nothing else.
+// seed rewrites the clone: templates/themes/ holds exactly these themes (name -> profile, written as its directory),
+// so discovery finds them and nothing else.
 func (host *profileHost) seed(profiles map[string]string) {
 	host.t.Helper()
 	dir := filepath.Join(host.repo, "templates", "themes")
@@ -70,15 +67,34 @@ func (host *profileHost) document(name string) string {
 
 func (host *profileHost) run(mode Mode) (Report, string) {
 	host.t.Helper()
-	var output bytes.Buffer
-	report, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(host.t), Mode: mode, Home: host.home, SourceRepo: host.repo,
-		Stdout: &output, Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{}, InstallThemes: true,
-	})
-	if err != nil {
-		host.t.Fatalf("theme install (mode %v): %v\n%s", mode, err, output.String())
+	return mustThemeRun(host.t, mode, host.home, host.repo)
+}
+
+// installedHost is a host whose clone ships plain-lagoon and already installed it.
+func installedHost(t *testing.T) *profileHost {
+	t.Helper()
+	host := newProfileHost(t)
+	host.seed(map[string]string{"plain-lagoon": plainProfile})
+	host.run(ModeApply)
+	return host
+}
+
+func (host *profileHost) copyOf(name string) string { return themesync.ProfilePath(host.home, name) }
+
+// wantText holds a file (or its absent marker) to an exact text.
+func (host *profileHost) wantText(path, want string) {
+	host.t.Helper()
+	if got := contents(host.t, path); got != want {
+		host.t.Fatalf("%s = %q, want %q", path, got, want)
 	}
-	return report, output.String()
+}
+
+// wantRecord holds the ledger entry key to the file at path.
+func (host *profileHost) wantRecord(key, path string) {
+	host.t.Helper()
+	if record, owned := host.ledger()[key]; !owned || record.Path != path {
+		host.t.Errorf("ledger[%s] = %+v (owned %v), want %s", key, record, owned, path)
+	}
 }
 
 func (host *profileHost) claudeFile(name string) string {
@@ -109,8 +125,8 @@ func (host *profileHost) own(key, path, body string) {
 	}
 }
 
-// contents is a file's text, or a marker when it is not there, so a missing
-// file fails the assertion that compares it instead of ending the test.
+// contents is a file's text, or a marker when it is not there, so a missing file fails the assertion that compares
+// it instead of ending the test.
 func contents(t *testing.T, path string) string {
 	t.Helper()
 	if absent(t, path) {
@@ -156,9 +172,7 @@ func TestProfileWithSurfacesReachesClaudeAsThePaletteAloneAndKeepsTheWholeCopy(t
 		t.Fatalf("Claude theme file lost palette content: %s", claude)
 	}
 	copyPath := themesync.ProfilePath(host.home, "pinned-night")
-	if got := contents(t, copyPath); got != host.document("pinned-night") {
-		t.Fatalf("profile copy = %q, want the whole profile %q", got, host.document("pinned-night"))
-	}
+	host.wantText(copyPath, host.document("pinned-night"))
 	ledger := host.ledger()
 	for key, path := range map[string]string{"pinned-night": host.claudeFile("pinned-night"), "profile:pinned-night": copyPath} {
 		if record, owned := ledger[key]; !owned || record.Path != path ||
@@ -180,12 +194,8 @@ func TestProfileWithoutSurfacesReachesClaudeAsItsWholeDocument(t *testing.T) {
 
 	host.run(ModeApply)
 
-	if got := contents(t, host.claudeFile("plain-lagoon")); got != want {
-		t.Fatalf("Claude theme file = %q, want the assembled document %q", got, want)
-	}
-	if got := contents(t, themesync.ProfilePath(host.home, "plain-lagoon")); got != want {
-		t.Fatalf("profile copy = %q, want %q", got, want)
-	}
+	host.wantText(host.claudeFile("plain-lagoon"), want)
+	host.wantText(host.copyOf("plain-lagoon"), want)
 }
 
 func TestThemeWithAnUnknownKeyIsSkippedByNameAndTheRestInstalls(t *testing.T) {
@@ -204,33 +214,22 @@ func TestThemeWithAnUnknownKeyIsSkippedByNameAndTheRestInstalls(t *testing.T) {
 		!strings.Contains(output, `unknown field "extra"`) {
 		t.Fatalf("a profile with an unknown key was not skipped by name:\n%s", output)
 	}
-	for _, path := range []string{host.claudeFile("sloppy"), themesync.ProfilePath(host.home, "sloppy")} {
-		if !absent(t, path) {
-			t.Errorf("rejected profile reached %s", path)
-		}
-	}
+	wantGone(t, host.claudeFile("sloppy"), themesync.ProfilePath(host.home, "sloppy"))
 	if _, owned := host.ledger()["sloppy"]; owned {
 		t.Errorf("rejected profile was recorded in the ledger")
 	}
-	if got := readFixture(t, host.claudeFile("plain-lagoon")); got != host.document("plain-lagoon") {
-		t.Fatalf("a good profile beside the rejected one was not installed: %q", got)
-	}
+	host.wantText(host.claudeFile("plain-lagoon"), host.document("plain-lagoon"))
 }
 
 func TestStaleOwnedThemeIsRetiredAndAnEditedOneStaysReported(t *testing.T) {
 	t.Parallel()
-	host := newProfileHost(t)
-	host.seed(map[string]string{"plain-lagoon": plainProfile})
-	host.run(ModeApply)
-	copyOf := func(name string) string { return themesync.ProfilePath(host.home, name) }
+	host := installedHost(t)
 	host.own("gone", host.claudeFile("gone"), "gone palette\n")
-	host.own("profile:gone", copyOf("gone"), "gone profile\n")
+	host.own("profile:gone", host.copyOf("gone"), "gone profile\n")
 	host.own("edited", host.claudeFile("edited"), "edited palette\n")
-	host.own("profile:edited", copyOf("edited"), "edited profile\n")
+	host.own("profile:edited", host.copyOf("edited"), "edited profile\n")
 	host.own("vanished", host.claudeFile("vanished"), "vanished palette\n")
-	if err := os.Remove(host.claudeFile("vanished")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(host.claudeFile("vanished")))
 	writeFixture(t, host.claudeFile("edited"), "the user's own edit\n")
 
 	_, preview := host.run(ModeDryRun)
@@ -240,25 +239,17 @@ func TestStaleOwnedThemeIsRetiredAndAnEditedOneStaysReported(t *testing.T) {
 
 	report, output := host.run(ModeApply)
 
-	for _, path := range []string{host.claudeFile("gone"), copyOf("gone"), copyOf("edited")} {
-		if !absent(t, path) {
-			t.Errorf("retired unmodified file %s was kept", path)
-		}
-	}
+	wantGone(t, host.claudeFile("gone"), host.copyOf("gone"), host.copyOf("edited"))
 	if !strings.Contains(output, "change  retire theme gone "+host.claudeFile("gone")) ||
-		!strings.Contains(output, "change  retire theme gone profile copy "+copyOf("gone")) || report.Changed < 4 {
+		!strings.Contains(output, "change  retire theme gone profile copy "+host.copyOf("gone")) || report.Changed < 4 {
 		t.Fatalf("retirement was not reported as changes (changed=%d):\n%s", report.Changed, output)
 	}
-	if got := readFixture(t, host.claudeFile("edited")); got != "the user's own edit\n" {
-		t.Fatalf("an edited retired theme was removed or rewritten: %q", got)
-	}
+	host.wantText(host.claudeFile("edited"), "the user's own edit\n")
 	if !strings.Contains(output, "skip    theme edited no longer shipped and locally modified; left in place"+
 		" and retained recovery ownership at "+host.claudeFile("edited")) {
 		t.Fatalf("an edited retired theme was not reported as a skip naming it:\n%s", output)
 	}
-	if got := readFixture(t, host.claudeFile("plain-lagoon")); got != host.document("plain-lagoon") {
-		t.Fatalf("a listed theme was touched: %q", got)
-	}
+	host.wantText(host.claudeFile("plain-lagoon"), host.document("plain-lagoon"))
 	want := []string{"edited", "plain-lagoon", "profile:plain-lagoon"}
 	if got := profileKeys(host.ledger()); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("ledger keys = %v, want %v (a missing file just drops its record)", got, want)
@@ -267,20 +258,15 @@ func TestStaleOwnedThemeIsRetiredAndAnEditedOneStaysReported(t *testing.T) {
 
 func TestRetiringAThemeAnAccountStillSelectsKeepsItAndNamesTheAccount(t *testing.T) {
 	t.Parallel()
-	host := newProfileHost(t)
-	host.seed(map[string]string{"plain-lagoon": plainProfile})
-	host.run(ModeApply)
-	copyOf := func(name string) string { return themesync.ProfilePath(host.home, name) }
+	host := installedHost(t)
 	host.own("chosen", host.claudeFile("chosen"), "chosen palette\n")
-	host.own("profile:chosen", copyOf("chosen"), "chosen profile\n")
+	host.own("profile:chosen", host.copyOf("chosen"), "chosen profile\n")
 	host.own("unchosen", host.claudeFile("unchosen"), "unchosen palette\n")
 	settings := filepath.Join(host.home, ".cc", "1", "settings.json")
 	writeFixture(t, filepath.Join(host.home, ".claude", "settings.json"), `{"theme":"dark"}`+"\n")
 	writeFixture(t, settings, `{"theme":"custom:chosen"}`+"\n")
 	settings, err := filepath.EvalSymlinks(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := "skip    theme chosen is no longer shipped but " + settings + " still selects custom:chosen;" +
 		" left in place: select another theme with `pfm theme use`, then install again to retire it"
 
@@ -290,15 +276,9 @@ func TestRetiringAThemeAnAccountStillSelectsKeepsItAndNamesTheAccount(t *testing
 
 	_, output := host.run(ModeApply)
 
-	for _, path := range []string{host.claudeFile("chosen"), copyOf("chosen")} {
-		if absent(t, path) {
-			t.Errorf("a theme an account selects was retired: %s removed", path)
-		}
-	}
+	wantPresent(t, host.claudeFile("chosen"), host.copyOf("chosen"))
 	wantOutputLines(t, output, retiring, "theme chosen is", "theme chosen profile", "retire theme chosen")
-	if !absent(t, host.claudeFile("unchosen")) {
-		t.Errorf("an unselected stale theme was kept")
-	}
+	wantGone(t, host.claudeFile("unchosen"))
 	ledger := host.ledger()
 	for _, key := range []string{"chosen", "profile:chosen"} {
 		if _, owned := ledger[key]; !owned {
@@ -309,9 +289,7 @@ func TestRetiringAThemeAnAccountStillSelectsKeepsItAndNamesTheAccount(t *testing
 
 func TestRetireKeepsTheThemeWhenAnAccountCannotBeRead(t *testing.T) {
 	t.Parallel()
-	host := newProfileHost(t)
-	host.seed(map[string]string{"plain-lagoon": plainProfile})
-	host.run(ModeApply)
+	host := installedHost(t)
 	host.own("stale", host.claudeFile("stale"), "stale palette\n")
 	if err := os.MkdirAll(filepath.Join(host.home, ".cc", "9", "settings.json"), 0o700); err != nil {
 		t.Fatal(err) // a settings.json that is a directory: no read of it can succeed
@@ -319,13 +297,9 @@ func TestRetireKeepsTheThemeWhenAnAccountCannotBeRead(t *testing.T) {
 
 	_, output := host.run(ModeApply)
 
-	if absent(t, host.claudeFile("stale")) {
-		t.Fatalf("a theme was retired although an account could not be read:\n%s", output)
-	}
+	wantPresent(t, host.claudeFile("stale"))
 	unreadable, err := filepath.EvalSymlinks(filepath.Join(host.home, ".cc", "9", "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	wantOutputLines(t, output, []string{
 		"  skip    theme stale retire check failed, left in place: themesync: read " + unreadable +
 			": read " + unreadable + ": is a directory",
@@ -341,18 +315,14 @@ func TestByteIdenticalUnownedThemeIsAdoptedAndADifferingOneIsKept(t *testing.T) 
 	})
 	pinned := []byte(host.document("pinned-night"))
 	profile, err := themesync.ParseProfile(pinned)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	palette, err := profile.ClaudeFile(pinned)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writeFixture(t, host.claudeFile("plain-lagoon"), host.document("plain-lagoon"))
 	writeFixture(t, host.claudeFile("pinned-night"), string(palette))
 	writeFixture(t, host.claudeFile("stranger"), "somebody else's theme\n")
-	// A stale copy: every key it holds matches the shipped profile, which has
-	// since gained a key and an override; a tweaked copy changed one value.
+	// A stale copy: every key it holds matches the shipped profile, which has since gained a key and an override; a
+	// tweaked copy changed one value.
 	writeFixture(t, host.claudeFile("older-night"), `{"base": "dark", "overrides": {"claude": "#ff5fa2"}}`)
 	tweaked := `{"name": "Plain Lagoon", "base": "dark", "overrides": {"claude": "#000000"}}`
 	writeFixture(t, host.claudeFile("tweaked"), tweaked)
@@ -362,13 +332,9 @@ func TestByteIdenticalUnownedThemeIsAdoptedAndADifferingOneIsKept(t *testing.T) 
 	olderPalette := func() string {
 		olderDoc := []byte(host.document("older-night"))
 		olderProfile, err := themesync.ParseProfile(olderDoc)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		out, err := olderProfile.ClaudeFile(olderDoc)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		return string(out)
 	}()
 	wantOutputLines(t, output, []string{
@@ -381,9 +347,7 @@ func TestByteIdenticalUnownedThemeIsAdoptedAndADifferingOneIsKept(t *testing.T) 
 	if got := readFixture(t, host.claudeFile("older-night")); got != olderPalette {
 		t.Errorf("stale copy not rewritten to the shipped palette:\n%s\nwant\n%s", got, olderPalette)
 	}
-	if record, owned := host.ledger()["older-night"]; !owned || record.Path != host.claudeFile("older-night") {
-		t.Errorf("ledger[older-night] = %+v (owned %v), want the adopted stale copy", record, owned)
-	}
+	host.wantRecord("older-night", host.claudeFile("older-night"))
 	if got := readFixture(t, host.claudeFile("tweaked")); got != tweaked {
 		t.Errorf("a tweaked unowned copy was overwritten: %q", got)
 	}
@@ -392,16 +356,12 @@ func TestByteIdenticalUnownedThemeIsAdoptedAndADifferingOneIsKept(t *testing.T) 
 		if !strings.Contains(output, "ok      theme "+name+" adopted: "+host.claudeFile(name)) {
 			t.Errorf("identical unowned %s was not adopted:\n%s", name, output)
 		}
-		if record, owned := host.ledger()[name]; !owned || record.Path != host.claudeFile(name) {
-			t.Errorf("ledger[%s] = %+v (owned %v), want the adopted file", name, record, owned)
-		}
+		host.wantRecord(name, host.claudeFile(name))
 		if absent(t, themesync.ProfilePath(host.home, name)) {
 			t.Errorf("adopting %s did not write its profile copy", name)
 		}
 	}
-	if got := readFixture(t, host.claudeFile("stranger")); got != "somebody else's theme\n" {
-		t.Fatalf("a differing unowned file was overwritten: %q", got)
-	}
+	host.wantText(host.claudeFile("stranger"), "somebody else's theme\n")
 	if !strings.Contains(output, "skip    theme stranger already exists but is not installer-owned; left in place at "+
 		host.claudeFile("stranger")) {
 		t.Fatalf("a differing unowned file was not skipped by name:\n%s", output)
@@ -418,7 +378,7 @@ func TestPreviewNamesAnUnownedProfileCopyTheApplySkipsOver(t *testing.T) {
 	t.Parallel()
 	host := newProfileHost(t)
 	host.seed(map[string]string{"plain-lagoon": plainProfile})
-	copyPath := themesync.ProfilePath(host.home, "plain-lagoon")
+	copyPath := host.copyOf("plain-lagoon")
 	writeFixture(t, copyPath, "somebody else's profile\n")
 
 	_, preview := host.run(ModeDryRun)
@@ -432,17 +392,13 @@ func TestPreviewNamesAnUnownedProfileCopyTheApplySkipsOver(t *testing.T) {
 		" left in place at "+copyPath) {
 		t.Fatalf("the apply did not skip the theme its preview warned about:\n%s", output)
 	}
-	if got := readFixture(t, copyPath); got != "somebody else's profile\n" {
-		t.Fatalf("the unowned profile copy was overwritten: %q", got)
-	}
+	host.wantText(copyPath, "somebody else's profile\n")
 }
 
 func TestPreviewSkipsAThemeWhoseOwnedProfileCopyWasEdited(t *testing.T) {
 	t.Parallel()
-	host := newProfileHost(t)
-	host.seed(map[string]string{"plain-lagoon": plainProfile})
-	host.run(ModeApply)
-	copyPath := themesync.ProfilePath(host.home, "plain-lagoon")
+	host := installedHost(t)
+	copyPath := host.copyOf("plain-lagoon")
 	writeFixture(t, copyPath, "the user's own edit\n")
 	want := "skip    theme plain-lagoon profile copy locally modified; left in place at " + copyPath
 
@@ -458,29 +414,21 @@ func TestUninstallRemovesTheProfileCopiesAndTheirDirectory(t *testing.T) {
 	host := newProfileHost(t)
 	host.seed(map[string]string{"pinned-night": pinnedProfile, "plain-lagoon": plainProfile})
 	host.run(ModeApply)
-	copyOf := func(name string) string { return themesync.ProfilePath(host.home, name) }
-	writeFixture(t, copyOf("plain-lagoon"), "the user's edit of the copy\n")
+	writeFixture(t, host.copyOf("plain-lagoon"), "the user's edit of the copy\n")
 
 	_, output := host.run(ModeUninstall)
 
-	if !absent(t, copyOf("pinned-night")) || !absent(t, host.claudeFile("pinned-night")) {
-		t.Errorf("uninstall kept an owned, unmodified profile or its copy:\n%s", output)
-	}
-	if got := readFixture(t, copyOf("plain-lagoon")); got != "the user's edit of the copy\n" {
-		t.Fatalf("an edited profile copy was removed (%q):\n%s", got, output)
-	}
+	wantGone(t, host.copyOf("pinned-night"), host.claudeFile("pinned-night"))
+	host.wantText(host.copyOf("plain-lagoon"), "the user's edit of the copy\n")
 	wantOutputLines(t, output, []string{
 		"  skip    theme plain-lagoon profile copy locally modified; left in place and retained recovery ownership at " +
-			copyOf(
+			host.copyOf(
 				"plain-lagoon",
 			),
 	}, "plain-lagoon profile copy")
 }
 
-// The real clone, read the way pfm install reads it: every directory in its
-// templates/themes/ is discovered as a theme, assembles, and installs as its
-// palette plus its whole copy. The list is the directory's, never a fixed one,
-// so a theme dropped there is covered the moment it lands.
+// The real clone, read the way pfm install reads it.
 func TestSourceCloneInstallsEveryThemeInTemplatesThemes(t *testing.T) {
 	t.Parallel()
 	_, testFile, _, ok := runtime.Caller(0)
@@ -490,9 +438,7 @@ func TestSourceCloneInstallsEveryThemeInTemplatesThemes(t *testing.T) {
 	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(testFile), "..", "..", ".."))
 	themes := filepath.Join(repoRoot, filepath.FromSlash(themeProfilesRelative))
 	entries, err := os.ReadDir(themes)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var want []string
 	for _, entry := range entries {
 		if entry.IsDir() {
@@ -548,14 +494,10 @@ func TestSourceCloneInstallsEveryThemeInTemplatesThemes(t *testing.T) {
 	}
 }
 
-// legacyPalette is the Claude file a removed source-fetched theme left behind:
-// a palette with no profile copy beside it in the ledger.
+// legacyPalette is the Claude file a removed source-fetched theme left behind.
 const legacyPalette = `{"name":"Legacy","base":"dark","overrides":{"claude":"#7aa2f7"}}` + "\n"
 
-// TestARecordedThemeNoProfileShipsIsRetiredByAProfilesOnlyClone: a clone
-// whose templates/themes/ holds the theme directories and the README alone still
-// retires a recorded theme no profile ships — the file goes when unmodified
-// and no account selects it, its ledger record with it.
+// TestARecordedThemeNoProfileShipsIsRetiredByAProfilesOnlyClone.
 func TestARecordedThemeNoProfileShipsIsRetiredByAProfilesOnlyClone(t *testing.T) {
 	t.Parallel()
 	host := newProfileHost(t)
@@ -572,7 +514,5 @@ func TestARecordedThemeNoProfileShipsIsRetiredByAProfilesOnlyClone(t *testing.T)
 	if _, owned := host.ledger()["legacy-fetched"]; owned {
 		t.Fatalf("the retired theme's ledger record stayed: %v", profileKeys(host.ledger()))
 	}
-	if got := contents(t, host.claudeFile("plain-lagoon")); got != host.document("plain-lagoon") {
-		t.Fatalf("the shipped profile was not installed beside the retirement: %q\n%s", got, output)
-	}
+	host.wantText(host.claudeFile("plain-lagoon"), host.document("plain-lagoon"))
 }

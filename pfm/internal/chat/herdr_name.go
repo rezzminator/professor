@@ -55,8 +55,8 @@ func renameHerdr(ctx context.Context, target headless.Chat, name string, values 
 
 // RenameHerdrOwned updates the pane, agent, durable name and sole-tab label.
 // The caller must already hold the conversation lock and have proved
-// the seat's current terminal and supervisor. Lifecycle hooks use this same
-// naming path as DeliverName, without typing into the user's prompt.
+// the seat's current terminal and supervisor. Lifecycle hooks use this
+// naming path, without typing into the user's prompt.
 func RenameHerdrOwned(ctx context.Context, state *fleetdb.Store, seat fleetdb.Seat, name string) error {
 	return renameNativeOwned(ctx, state, seat, name)
 }

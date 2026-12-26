@@ -4,5 +4,7 @@
   "{CLAUDE}",
   "extra"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

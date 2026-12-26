@@ -1,8 +1,5 @@
 {
   "*.defaultLibrary": "#cb9eff",
-  "*.deprecated": {
-    "strikethrough": true
-  },
   "attribute": "#ff3ddc",
   "builtinConstant": "#ffd23f",
   "builtinType": "#cb9eff",

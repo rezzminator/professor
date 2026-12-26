@@ -10,10 +10,9 @@ export CLAUDE_DISABLE_ADOPT=1
 export CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF=1
 export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=2
 
-# cx — a CODEX chat on the same per-chat-server pattern, socket prefix cx-* instead of cc-*.
-# The prefix IS the engine marker: codex writes no statusline breadcrumbs and no ~/.claude
-# transcript, so pfm recognizes (and lists) a live Codex chat by socket name alone. Claude
-# accounts / ⚡1h don't apply — codex has its own single auth (~/.codex).
+# cx — a Codex chat in this terminal: pfm starts it through crosschat, in this very Herdr pane or on a
+# tmux server of its own (cx-*) attached here, and hands every word to Codex as typed. The chat ending or
+# detached hands this shell its prompt back; a full close (a kill) takes a terminal the harness owns with it.
 cx() {
   # A non-interactive shell (an agent tool shell replaying a snapshot, a script) has no terminal
   # to attach or hand back, and a snapshot may have dropped every `_`-prefixed helper — so cx
@@ -22,31 +21,11 @@ cx() {
     print -u2 -r -- "cx: needs an interactive terminal; from a script use: pfm chat new {name} --engine codex"
     return 1
   }
-  local sock="cx-$(date +%s)-$$-$RANDOM"
-  # PER-ELEMENT quoting, then join: "${(q)@}" joins the
-  # array into ONE word FIRST and quotes that, so `cx --resume abc123` arrives as a single
-  # escaped argv element ("--resume\ abc123") and codex rejects it as one unknown flag.
-  local run="\"$HOME/.local/bin/pfm\" internal codex-launch ${(j: :)${(@q)@}}"
-  _cx_server "$sock" "$PWD" "$run" "$@"
-  local rc=$?
-  (( rc == 3 )) && return 0   # born as a native Herdr seat in its own tab: nothing to attach
-  (( rc == 0 )) || return $rc
-  _pfm_selfswitch "$sock" && return 0 # already inside it → switch, never nest
-  # A child: the chat ending or detached hands this shell its prompt back; a full close (a kill)
-  # takes a terminal the harness owns with it.
-  TMUX= tmux -L "$sock" attach
-  _pfm_own_terminal $?
+  "$HOME/.local/bin/pfm" internal codex-typed "$@"
+  local exit_status=$?
+  _pfm_tui_call "$@" && _pfm_own_terminal "$exit_status"
+  return "$exit_status"
 }
-
-# _cx_server <sock> <cwd> <run> [codex-arg…] — create the chat's tmux server DETACHED through
-# pfm's one chat-server creator, the same one every other door calls: it is born with the
-# tmux.titles policy (so the VS Code tab follows the window name name-sync converges onto the
-# codex thread_name), automatic-rename off, and its engine's window name. Where pfm's one
-# placement picks Herdr, pfm instead births the chat natively through `pfm chat new --engine
-# codex` (the typed prompt its only argument) and returns 3: nothing to attach. Any other
-# failure is pfm's own stderr line and a nonzero return, so `cx` never attaches to a server
-# that does not exist.
-_cx_server() { "$HOME/.local/bin/pfm" internal chat-server "$@"; }
 
 # _pfm_in_bunker — true when this shell IS a vsct bunker pane. A chat opened from it attaches as
 # this shell's child, so the chat's end hands the pane its prompt back, and a full close ends
@@ -144,30 +123,6 @@ pfm() {
   (( exit_status == 0 )) && [[ -n "$line" ]] || return "$exit_status"
   eval "$line"
   _pfm_own_terminal $?
-}
-
-# _pfm_selfswitch prevents attaching a Codex server inside itself.
-_pfm_selfswitch() {
-  local sock="$1" w
-  [[ -n "${TMUX:-}" && "${TMUX%%,*}" == */"$sock" ]] || return 1
-  # the chat's window = the one whose pane runs the engine, in DESCENDING order of certainty and
-  # lowest window index first within each tier. An exact engine name is proof; `node` and the bare
-  # version string are only hints — codex renders as its node wrapper and claude as a bare version
-  # in some states, but a shell window running any node process wears the same shape, and matching
-  # it first would switch the operator to that shell, i.e. the very "wrong window" this fixes.
-  local panes; panes="$(tmux -L "$sock" list-panes -a -F '#{window_index}'$'\t''#{pane_current_command}' 2>/dev/null | sort -n)"
-  w="$(print -r -- "$panes" | awk -F'\t' '$2 ~ /^(claude|codex)$/ { print $1; exit }')"
-  [[ -n "$w" ]] || w="$(print -r -- "$panes" | awk -F'\t' '$2 ~ /^node$/ || $2 ~ /^[0-9]+\./ { print $1; exit }')"
-  # engine window unidentifiable (an unexpected pane command) → the lowest window index, where every
-  # cc-/cx- server puts the chat at birth. Announce only what actually happened: claiming a switch
-  # that never ran would send the operator back to a screen that did not change.
-  [[ -n "$w" ]] || w="$(print -r -- "$panes" | awk -F'\t' 'NR==1 { print $1 }')"
-  if [[ -n "$w" ]] && tmux select-window -t "$w" 2>/dev/null; then
-    print -u2 -- "pfm: already inside this chat's tmux — switched to its window (a session must never nest inside itself)"
-  else
-    print -u2 -- "pfm: already inside this chat's tmux — refusing to nest it inside itself; switch windows yourself (prefix + w)"
-  fi
-  return 0
 }
 
 # Herdr shell reporter. A plain shell or server pane in Herdr reports a command that ran at least

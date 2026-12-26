@@ -146,6 +146,10 @@ git -C "$R" init -q -b develop
 git -C "$R" add -A
 git -C "$R" -c user.name=t -c user.email=t@t commit -qm base
 rm "$R/pfm/internal/a/gone_test.go" "$R/docs/gone.md"
+# The entry point runs python3 -B, which would compile scripts/check anew in each of the many runs below: both
+# fixtures hold it compiled, hidden from git so no tree the check reads changes.
+precompile() { echo '__pycache__/' >>"$1/.git/info/exclude"; python3 -m compileall -q "$1/scripts/check" || exit 2; }
+precompile "$R"
 R="$(cd "$R" && pwd -P)"
 
 # --- harness ----------------------------------------------------------------------------------------
@@ -769,6 +773,7 @@ g add -A; g commit -qm base
 BASE="$(g rev-parse --short=12 HEAD)"
 g switch -qc work
 L="$(cd "$L" && pwd -P)"
+precompile "$L"
 LIVE=("$L/$ENTRY")
 case "$ENTRY" in *.py) LIVE=(python3 -B "$L/$ENTRY") ;; esac
 fence_calls() { grep -c '^dev.sh' "$CALLS" || true; }

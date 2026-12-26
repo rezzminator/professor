@@ -18,6 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/globallink"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -272,19 +273,17 @@ func (installer *engine) lockSkillStore(storeRoot string) (unlock func(), busy b
 	if err != nil {
 		return nil, false, fmt.Errorf("open skill store lock %s: %w", parent, err)
 	}
-	if err := syscall.Flock(int(root.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := filelock.Try(root); err != nil {
 		if closeErr := root.Close(); closeErr != nil {
 			err = errors.Join(err, closeErr)
 		}
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		if errors.Is(err, filelock.ErrHeld) {
 			return nil, true, nil
 		}
 		return nil, false, fmt.Errorf("lock skill store %s: %w", parent, err)
 	}
 	return func() {
-		// LOCK_UN releases the lock for every copy of the descriptor, including
-		// one a concurrently forked child holds until it execs; Close alone does not.
-		unlockErr := syscall.Flock(int(root.Fd()), syscall.LOCK_UN)
+		unlockErr := filelock.Unlock(root)
 		if err := errors.Join(unlockErr, root.Close()); err != nil {
 			installer.skip("unlock skill store " + parent + ": " + err.Error())
 		}

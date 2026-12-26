@@ -2,7 +2,6 @@ package config
 
 import (
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -18,46 +17,23 @@ func TestImplicitAccount(t *testing.T) {
 		{"no ID 1", []Account{{ID: 7}, {ID: 2}}, 7},
 		{"ID 1 not first", []Account{{ID: 7}, {ID: 1}}, 1},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			machine := Config{Accounts: tc.accounts}
-			if got := machine.ImplicitAccount(); got != tc.want {
-				t.Fatalf("ImplicitAccount() = %d, want %d", got, tc.want)
-			}
-		})
+		machine := Config{Accounts: tc.accounts}
+		wantEqual(t, tc.name, machine.ImplicitAccount(), tc.want)
 	}
 }
 
-func TestAccountForConfigDirUsesImplicitAccount(t *testing.T) {
+// Without an owner the implicit account answers, and no account owns the directory.
+func TestAccountForConfigDir(t *testing.T) {
 	home := t.TempDir()
 	machine := Config{Accounts: []Account{
 		{ID: 7, ConfigDir: filepath.Join(home, "seven")},
 		{ID: 1, ConfigDir: filepath.Join(home, "one")},
 	}}
-	for _, tc := range []struct{ name, dir string }{
-		{"empty", ""},
-		{"unmatched", filepath.Join(home, "elsewhere")},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := machine.AccountForConfigDir(tc.dir); got != 1 {
-				t.Fatalf("AccountForConfigDir(%q) = %d, want 1", tc.dir, got)
-			}
-			if got := machine.AccountOwningConfigDir(tc.dir); got != 0 {
-				t.Fatalf("AccountOwningConfigDir(%q) = %d, want 0: no account owns it", tc.dir, got)
-			}
-		})
+	for _, dir := range []string{"", filepath.Join(home, "elsewhere")} {
+		wantEqual(t, "AccountForConfigDir("+dir+")", machine.AccountForConfigDir(dir), 1)
+		wantEqual(t, "AccountOwningConfigDir("+dir+")", machine.AccountOwningConfigDir(dir), 0)
 	}
-}
-
-func TestAccountForConfigDirMatchesAccount(t *testing.T) {
-	home := t.TempDir()
-	machine := Config{Accounts: []Account{
-		{ID: 7, ConfigDir: filepath.Join(home, "seven")},
-		{ID: 1, ConfigDir: filepath.Join(home, "one")},
-	}}
-	dir := filepath.Join(home, "seven")
-	if got := machine.AccountForConfigDir(dir); got != 7 {
-		t.Fatalf("AccountForConfigDir(%q) = %d, want 7", dir, got)
-	}
+	wantEqual(t, "AccountForConfigDir(seven)", machine.AccountForConfigDir(filepath.Join(home, "seven")), 7)
 }
 
 // TestAccountProjectionsFollowTheRoster pins every per-engine projection of the
@@ -68,22 +44,12 @@ func TestAccountProjectionsFollowTheRoster(t *testing.T) {
 		CodexAccounts:    []CodexAccount{{ID: 3, Home: "/c/codex-3", Emoji: "🟢"}, {ID: 4, Home: "/c/codex-4"}},
 		OpenCodeAccounts: []OpenCodeAccount{{ID: 5}},
 	}
-	if got := machine.CodexHomes(); !reflect.DeepEqual(got, []string{"/c/codex-3", "/c/codex-4"}) {
-		t.Errorf("CodexHomes() = %v", got)
-	}
-	if got := machine.PrimaryCodexAccount(); got != 3 {
-		t.Errorf("PrimaryCodexAccount() = %d", got)
-	}
-	if got := machine.OpenCodeAccountIDs(); !reflect.DeepEqual(got, []int{5}) {
-		t.Errorf("OpenCodeAccountIDs() = %v", got)
-	}
-	if got := machine.PrimaryOpenCodeAccount(); got != 5 {
-		t.Errorf("PrimaryOpenCodeAccount() = %d", got)
-	}
+	wantEqual(t, "CodexHomes()", machine.CodexHomes(), []string{"/c/codex-3", "/c/codex-4"})
+	wantEqual(t, "PrimaryCodexAccount()", machine.PrimaryCodexAccount(), 3)
+	wantEqual(t, "OpenCodeAccountIDs()", machine.OpenCodeAccountIDs(), []int{5})
+	wantEqual(t, "PrimaryOpenCodeAccount()", machine.PrimaryOpenCodeAccount(), 5)
 	for engine, want := range map[pfmengine.ID]int{pfmengine.Claude: 2, pfmengine.Codex: 2, pfmengine.OpenCode: 1} {
-		if got := machine.AccountChoices(engine); got != want {
-			t.Errorf("AccountChoices(%s) = %d, want %d", engine, got, want)
-		}
+		wantEqual(t, "AccountChoices("+string(engine)+")", machine.AccountChoices(engine), want)
 	}
 	emojis := machine.AccountEmojis()
 	if len(emojis) != 2 || emojis[1] != machine.EmojiFor(1) || emojis[2] != machine.EmojiFor(2) {
@@ -123,8 +89,6 @@ func TestPrimaryAccountForPicksTheRowsOwnEngine(t *testing.T) {
 		pfmengine.Codex:    1,
 		pfmengine.OpenCode: 7,
 	} {
-		if got := machine.PrimaryAccountFor(engine, 2); got != want {
-			t.Fatalf("PrimaryAccountFor(%s, claude primary 2) = %d, want %d", engine, got, want)
-		}
+		wantEqual(t, "PrimaryAccountFor("+string(engine)+", 2)", machine.PrimaryAccountFor(engine, 2), want)
 	}
 }

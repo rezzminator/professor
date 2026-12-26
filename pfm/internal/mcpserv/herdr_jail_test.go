@@ -3,11 +3,13 @@
 package mcpserv
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
@@ -37,9 +39,8 @@ func TestHerdrCodexThreadMetaSignsCallAndWhoami(t *testing.T) {
 	output := callToolWithMeta[CallOutput](t, client.clientSession, "call", meta, CallInput{
 		Target: "busy-session", Message: "native caller signature",
 	})
-	if output.Code != 0 || !output.Typed || output.Unsigned ||
-		!strings.Contains(output.Proof, "sid thread-a") ||
-		!strings.Contains(output.Proof, `to reply: call "Codex A" <message>`) {
-		t.Fatalf("native caller lost signed explicit delivery: %+v", output)
+	want := []fakeCall{{"busy-session", chat.CallSender{Session: "thread-a"}}}
+	if output.Code != 0 || !reflect.DeepEqual(verbs.calls, want) {
+		t.Fatalf("native caller's call = %+v, sent as %+v; want %+v", output, verbs.calls, want)
 	}
 }

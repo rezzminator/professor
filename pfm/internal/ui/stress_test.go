@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"runtime"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -35,7 +36,7 @@ func TestUIStress(t *testing.T) {
 	}
 	t.Logf(
 		"STRESS fuzzy_rows=5000 keystrokes=6 matches=%d",
-		model.FilteredRowCount(),
+		len(model.filtered),
 	)
 
 	stressRandomKeys(t)
@@ -113,13 +114,14 @@ func stressRandomKeys(t *testing.T) {
 			keys[random.Intn(len(keys))],
 		)
 		_ = command
-		if !model.HasVisibleSelection() || !model.ValidUTF8Query() {
+		if !cursorInList(model) ||
+			!utf8.ValidString(model.query.Value()) {
 			t.Fatalf(
 				"invariant failed at %d: cursor=%d rows=%d query=%q",
 				index,
-				model.Cursor(),
-				model.FilteredRowCount(),
-				model.Query(),
+				model.cursor,
+				len(model.filtered),
+				model.query.Value(),
 			)
 		}
 	}
@@ -154,7 +156,8 @@ func stressRefreshStorm(t *testing.T) {
 			t.Fatalf("refresh %d returned command", refresh)
 		}
 		model = updated.(Model)
-		if model.SelectedKey() != follow || !model.HasVisibleSelection() {
+		if model.SelectedKey() != follow ||
+			!cursorInList(model) {
 			t.Fatalf(
 				"refresh %d selected=%q want=%q",
 				refresh,

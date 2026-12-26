@@ -87,8 +87,11 @@ func printClaudePluginsDoctor(
 ) {
 	build, listErr := build.WithMarketplacePlugins()
 	if listErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_plugins %v — repair it, then run pfm install --yes\n", listErr)
+		tally.failures += printRow(
+			stdout,
+			"doctor: claude_plugins %v — repair it, then run pfm install --yes\n",
+			listErr,
+		)
 	}
 	targets := tally.ignored.targets(installer.ClaudePluginTargets(build))
 	// An id install keeps gets no row telling the user to remove it.
@@ -107,8 +110,12 @@ func printClaudePluginsDoctor(
 	}
 	unresolved, recordErr := installer.ClaudePluginsUnresolved(store, targets)
 	if recordErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_plugins could not read the plugin records in %s: %v\n", store, recordErr)
+		tally.failures += printRow(
+			stdout,
+			"doctor: claude_plugins could not read the plugin records in %s: %v\n",
+			store,
+			recordErr,
+		)
 	}
 	resolved := make([]installer.ClaudePluginTarget, 0, len(targets))
 	for index := range targets {
@@ -179,8 +186,7 @@ func printClaudePluginsDoctor(
 	})
 	cacheGaps, cacheErr := installer.ClaudePluginCacheGaps(store, installedTargets)
 	if cacheErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_plugins could not read the plugin cache: %v\n", cacheErr)
+		tally.failures += printRow(stdout, "doctor: claude_plugins could not read the plugin cache: %v\n", cacheErr)
 	}
 	gaps = append(gaps, cacheGaps...)
 	gaps = bareNameInstallFixes(gaps, targets, store)
@@ -188,8 +194,12 @@ func printClaudePluginsDoctor(
 	// An unreadable known_marketplaces.json is one failure, reported once: by recordErr, else here.
 	knownMarketplaces := filepath.Join(store, "plugins", "known_marketplaces.json")
 	if marketplaceErr != nil && (recordErr == nil || !strings.Contains(recordErr.Error(), knownMarketplaces)) {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_plugins could not read %s: %v\n", knownMarketplaces, marketplaceErr)
+		tally.failures += printRow(
+			stdout,
+			"doctor: claude_plugins could not read %s: %v\n",
+			knownMarketplaces,
+			marketplaceErr,
+		)
 	}
 	gaps = append(gaps, marketplaceGaps...)
 	for index := range targets {

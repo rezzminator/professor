@@ -48,9 +48,7 @@ func TestValidateThirdParty(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			err := validateThirdParty(path, tc.entries)
 			if tc.want == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 			} else if err == nil || err.Error() != tc.want {
 				t.Fatalf("validateThirdParty error = %v, want %q", err, tc.want)
 			}
@@ -86,19 +84,13 @@ func TestLoadPreservesUnregisteredMCPServer(t *testing.T) {
 		t.Fatalf("unregistered server = %s, want original data", got.MCP.OtherServers["external"])
 	}
 	encoded, err := Marshal(got, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var roundTrip map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &roundTrip); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(encoded, &roundTrip))
 	var mcp struct {
 		Servers map[string]json.RawMessage `json:"servers"`
 	}
-	if err := json.Unmarshal(roundTrip["mcp"], &mcp); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(roundTrip["mcp"], &mcp))
 	var roundTripServer map[string]any
 	if err := json.Unmarshal(mcp.Servers["external"], &roundTripServer); err != nil ||
 		roundTripServer["enabled"] != true || roundTripServer["extra"] != "kept" {

@@ -12,12 +12,6 @@
  "env": {
   "TOKEN_AUDIT_PRICES": "{FIX}/model-cost.json"
  },
- "exit": 0,
- "signal": null,
- "inputs": [
-  "price-b1mb6hy9nld.json",
-  "price-nosplit-RH9z1L"
- ],
  "outputs": {
   "--out": "{TMP}/price-b1mb6hy9nld.json"
  }

@@ -77,9 +77,7 @@ func writeFakeHarnessClaude(t *testing.T, child harnessChild) (string, deps.Runn
 func neverRunClaude(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude")
-	if err := testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\n"), 0o755))
 	return path
 }
 
@@ -166,13 +164,9 @@ func TestHarnessCaptureRunsTheCLIInAThrowawayConfigDir(t *testing.T) {
 // capture failed with a 401. The fake CLI reports what a real one would load.
 func TestHarnessCaptureNeverLoadsTheCallersProjectSettings(t *testing.T) {
 	caller := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(caller, ".claude"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(caller, ".claude"))
 	settings := `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:1"}}`
-	if err := os.WriteFile(filepath.Join(caller, ".claude", "settings.json"), []byte(settings), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(caller, ".claude", "settings.json"), []byte(settings), 0o600))
 	t.Chdir(caller)
 	record := filepath.Join(t.TempDir(), "project-settings-seen.txt")
 	binary, runner := writeFakeHarnessClaude(t, func(_ []string, opts deps.StartOptions) error {
@@ -231,10 +225,7 @@ func TestHarnessCaptureUsesRegistryProbeEnvironment(t *testing.T) {
 	_, _ = driveHarnessCapture(t,
 		t.Context(), t.TempDir(), machine, "sonnet", "", Dependencies{Runner: runner},
 	)
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := mustValue(os.ReadFile(path))(t)
 	if strings.TrimSpace(string(got)) != "clean" {
 		t.Fatalf("probe environment = %q, want registry hygiene", got)
 	}
@@ -480,9 +471,7 @@ func TestVerboseHarnessCapturePreservesReviewEvidence(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "harness-prompt-sonnet.request.json")
 			if blocked {
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(path, 0o700))
 			}
 			captured, err := driveHarnessCapture(t,
 				t.Context(),
@@ -507,21 +496,12 @@ func TestVerboseHarnessCapturePreservesReviewEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			decoded, err := decodeHarnessCapture(raw)
-			if err != nil {
-				t.Fatal(err)
-			}
+			raw := mustValue(os.ReadFile(path))(t)
+			decoded := mustValue(decodeHarnessCapture(raw))(t)
 			if decoded.Prompt != captured.Prompt || decoded.ResolvedModel != captured.ResolvedModel {
 				t.Fatalf("review evidence differs: %+v vs %+v", decoded, captured)
 			}
-			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			info := mustValue(os.Stat(path))(t)
 			if info.Mode().Perm() != 0o600 {
 				t.Fatalf("capture permission=%o", info.Mode().Perm())
 			}

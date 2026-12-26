@@ -84,39 +84,29 @@ func TestWirePluginPrePushGates(t *testing.T) {
 			if tc.globalHooks != "" {
 				content = "[core]\n\thooksPath = " + tc.globalHooks + "\n"
 			}
-			if err := os.WriteFile(global, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFixture(t, global, content)
 			t.Setenv("GIT_CONFIG_GLOBAL", global)
 			clone := t.TempDir()
 			plugin := filepath.Join(clone, "plugins", "demo")
 			if tc.brokenGit {
-				if err := os.WriteFile(
+				must(t, os.WriteFile(
 					filepath.Join(mkdirAll(t, plugin), ".git"),
 					[]byte("gitdir: /nonexistent\n"),
 					0o600,
-				); err != nil {
-					t.Fatal(err)
-				}
+				))
 			} else {
 				prepushGit.Must(t, mkdirAll(t, plugin), "init", "-q")
 			}
 			inTree := filepath.Join(clone, "plugins", "professor") // in-tree: no repository of its own
-			if err := os.MkdirAll(inTree, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(inTree, 0o755))
 			hook := filepath.Join(plugin, ".git", "hooks", "pre-push")
 			if tc.hookBefore != "" {
 				content := tc.hookBefore
 				if content == "CURRENT" {
 					content = string(PluginPrePushHook(clone))
 				}
-				if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := testjail.WriteExecutableNeverRun(hook, []byte(content), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Dir(hook), 0o755))
+				must(t, testjail.WriteExecutableNeverRun(hook, []byte(content), 0o755))
 			}
 			if tc.pluginHooks != "" {
 				prepushGit.Must(t, plugin, "config", "core.hooksPath", tc.pluginHooks)
@@ -154,9 +144,7 @@ func TestWirePluginPrePushGates(t *testing.T) {
 // mkdirAll creates dir and returns it.
 func mkdirAll(t *testing.T, dir string) string {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(dir, 0o755))
 	return dir
 }
 
@@ -177,9 +165,7 @@ func TestInstallLeavesAnotherCloneHooksPathAlone(t *testing.T) {
 		options: Options{Home: t.TempDir(), SourceRepo: clone, Stdout: &stdout, ProcessRunner: prepushGit},
 		apply:   true,
 	}
-	if err := installer.armSourceRepoPrePushGate(clone); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.armSourceRepoPrePushGate(clone))
 	want := "  skip    pre-push gate not armed in " + clone + " — core.hooksPath=elsewhere is set; left alone (want .githooks)\n"
 	if stdout.String() != want || gitConfigValue(t, clone, "core.hooksPath") != "elsewhere" {
 		t.Fatalf(

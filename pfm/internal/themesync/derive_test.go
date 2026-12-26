@@ -100,10 +100,7 @@ func TestDeriveVariantNamesAMissingOrBadToken(t *testing.T) {
 
 func luminance(t *testing.T, hex string) float64 {
 	t.Helper()
-	colour, err := parseColor(hex)
-	if err != nil {
-		t.Fatal(err)
-	}
+	colour := try(parseColor(hex))(t)
 	channel := func(value uint8) float64 {
 		v := float64(value) / 255
 		if v <= 0.03928 {
@@ -232,9 +229,7 @@ const fixtureFunk = `{"name":"Fixture Funk","base":"dark","overrides":{"claude":
 func customTokens(t *testing.T, raw string) map[string]string {
 	t.Helper()
 	var file customFile
-	if err := json.Unmarshal([]byte(raw), &file); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal([]byte(raw), &file))
 	tokens, _, _ := customPalette(file.Base, file.Overrides)
 	return tokens
 }
@@ -277,10 +272,7 @@ func TestStateHuesComeFromTheThemeAndClearEverySidebarBackground(t *testing.T) {
 	}
 	for name, tokens := range stateThemes(t) {
 		t.Run(name, func(t *testing.T) {
-			variant, err := deriveVariant(name, tokens)
-			if err != nil {
-				t.Fatal(err)
-			}
+			variant := try(deriveVariant(name, tokens))(t)
 			got := map[string]string{
 				"working": variant.State.Working, "blocked": variant.State.Blocked, "done": variant.State.Done,
 				"idle": variant.State.Idle, "unknown": variant.State.Unknown,
@@ -290,10 +282,7 @@ func TestStateHuesComeFromTheThemeAndClearEverySidebarBackground(t *testing.T) {
 				t.Fatalf("sidebar backgrounds = %v, want surface, selection, background and overlay", backgrounds)
 			}
 			for _, pick := range picks {
-				raw, err := parseColor(tokens[pick.token])
-				if err != nil {
-					t.Fatal(err)
-				}
+				raw := try(parseColor(tokens[pick.token]))(t)
 				clearsAll := true
 				for _, background := range backgrounds[:honoured[name]] {
 					if contrast(t, raw.String(), background) < 3 {
@@ -355,10 +344,7 @@ func TestStateHuesComeFromTheThemeAndClearEverySidebarBackground(t *testing.T) {
 // goes lighter (darker would sink them into the plum background), the yellow,
 // success and idle stay.
 func TestFixtureFunkStateHuesAreTheWorkedOutLifts(t *testing.T) {
-	variant, err := deriveVariant("custom:fixture-funk", customTokens(t, fixtureFunk))
-	if err != nil {
-		t.Fatal(err)
-	}
+	variant := try(deriveVariant("custom:fixture-funk", customTokens(t, fixtureFunk)))(t)
 	want := StateColors{Working: "#adb8fa", Blocked: "#f7cc3a", Done: "#3de8a8", Idle: "#f3d2e5", Unknown: "#e3a7c5"}
 	if variant.State != want {
 		t.Errorf("state = %+v, want %+v", variant.State, want)
@@ -378,10 +364,7 @@ func TestLiftColorAllKeepsAClearColourAndMovesTheRest(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := liftColorAll("t", "idle", tc.colour, tc.backgrounds, 3)
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := try(liftColorAll("t", "idle", tc.colour, tc.backgrounds, 3))(t)
 			if got != tc.want {
 				t.Fatalf("liftColorAll = %s, want %s", got, tc.want)
 			}
@@ -408,10 +391,7 @@ func TestLiftColorAllDropsTheLastBackgroundsNoLightnessClears(t *testing.T) {
 // sidebar no lightness clears together keep the hue clear of the sidebar.
 func TestStateHueStaysClearOfTheSidebarWhenNoLightnessClearsEvery(t *testing.T) {
 	variant := Variant{Background: "#545454", Surface: "#969696", SelectionBackground: "#969696", Overlay: "#969696"}
-	got, err := liftColorAll("split", "working", "#8292f7", variant.sidebarBackgrounds(), 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := try(liftColorAll("split", "working", "#8292f7", variant.sidebarBackgrounds(), 3))(t)
 	if ratio := contrast(t, got, variant.Surface); ratio < 3 {
 		t.Fatalf("working %s on sidebar_bg %s = %.2f, want >= 3", got, variant.Surface, ratio)
 	}

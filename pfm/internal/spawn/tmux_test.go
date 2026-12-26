@@ -3,26 +3,17 @@ package spawn
 import (
 	"context"
 	"errors"
-	"fmt"
-	"maps"
-	"os"
 	"path/filepath"
-	"regexp"
+	"reflect"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
-	"github.com/rezzminator/professor/pfm/internal/testwait"
 	"github.com/rezzminator/professor/pfm/internal/themesync"
 	"github.com/rezzminator/professor/pfm/internal/themetmux"
 	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
@@ -34,300 +25,106 @@ func fakeTmux(ctx context.Context) context.Context {
 	return pfmtmux.WithClientRunner(ctx, testjail.TmuxRunner(deps.RunResult{}))
 }
 
-// fakeTmuxConfigureFails plays tmux: `new-session` succeeds, every
-// other subcommand (the post-birth configure calls) fails, so NewSession
-// reaches its "configure chat server" error branch.
-func fakeTmuxConfigureFails(ctx context.Context) context.Context {
-	fake := &deps.FakeRunner{}
-	fake.Handle(nil, func(_ context.Context, call deps.RunCall) (deps.RunResult, error) {
-		if slices.Contains(call.Argv, "new-session") {
-			return deps.RunResult{}, nil
-		}
-		return deps.RunResult{Stderr: []byte("server gone\n"), ExitCode: 1}, nil
-	})
-	return pfmtmux.WithClientRunner(ctx, fake)
-}
-
-func fakeTmuxCreateFails(ctx context.Context) context.Context {
-	return pfmtmux.WithClientRunner(
-		ctx,
-		testjail.TmuxRunner(deps.RunResult{Stderr: []byte("create failed\n"), ExitCode: 1}),
-	)
-}
-
-// fakeTmuxBlocks plays tmux whose call at stage block (new-session, the
-// account launch's pane pid query, or any configure call) hangs until its
-// caller cancels; reaching it closes reached. Every other call exits 0.
-func fakeTmuxBlocks(ctx context.Context, block string, reached chan<- struct{}) context.Context {
-	var once sync.Once
-	fake := &deps.FakeRunner{}
-	fake.Handle(nil, func(ctx context.Context, call deps.RunCall) (deps.RunResult, error) {
-		stage := "configure"
-		switch {
-		case slices.Contains(call.Argv, "new-session"):
-			stage = "new-session"
-		case slices.Contains(call.Argv, "display-message") && block == "query":
-			stage = "query"
-		}
-		if stage != block {
-			return deps.RunResult{}, nil
-		}
-		once.Do(func() { close(reached) })
-		<-ctx.Done()
-		return deps.RunResult{ExitCode: -1}, ctx.Err()
-	})
-	return pfmtmux.WithClientRunner(ctx, fake)
-}
-
-// recordingScreen is the pane door a TmuxSpawner hands out: a fakeCodex
-// screen recording the Target of every read and keystroke it receives.
-type recordingScreen struct {
-	*fakeCodex
-	targets []pfmcall.Target
-}
-
-func (door *recordingScreen) CaptureScreen(ctx context.Context, target pfmcall.Target) (string, error) {
-	door.targets = append(door.targets, target)
-	return door.fakeCodex.CaptureScreen(ctx, target)
-}
-
-func (door *recordingScreen) SendKey(ctx context.Context, target pfmcall.Target, key string) error {
-	door.targets = append(door.targets, target)
-	return door.fakeCodex.SendKey(ctx, target, key)
-}
-
-func (door *recordingScreen) SendLiteral(ctx context.Context, target pfmcall.Target, text string) error {
-	door.targets = append(door.targets, target)
-	return door.fakeCodex.SendLiteral(ctx, target, text)
-}
-
-func (door *recordingScreen) SendPaste(ctx context.Context, target pfmcall.Target, text string) error {
-	door.targets = append(door.targets, target)
-	return door.fakeCodex.SendPaste(ctx, target, text)
-}
-
-// TestRunReadsAndTypesThroughTheScreenDoor: a TmuxSpawner births the server
-// itself, then every boot read, rename keystroke and prompt paste goes through
-// its pane door, addressed at the socket's path under TmuxDir and the session's
-// pane — spawn keeps no capture, key or paste of its own. With no Screen set,
-// the door is the call engine at that same address.
-func TestRunReadsAndTypesThroughTheScreenDoor(t *testing.T) {
-	dir := t.TempDir()
-	door := &recordingScreen{fakeCodex: newFakeCodex()}
-	tmux := TmuxSpawner{
-		TmuxDir: dir, Screen: door,
-		Env: &paths.MapEnv{Values: map[string]string{paths.EnvHome: t.TempDir()}},
+// The server crosschat started for one chat is made a chat server around its pane: named as every door
+// attaches to it, wearing the chat's name, at the detached size, with the fleet's options.
+func TestAdoptServerMakesAChatServer(t *testing.T) {
+	const socket = "cc-1800000096-1-1"
+	unnamed := []string{"rename-window", "-t", "%4", "Claude"}
+	resize := [][]string{
+		{"resize-window", "-t", "%4", "-x", "220", "-y", "50"},
+		{"set-option", "-w", "-u", "-t", "%4", "window-size"},
 	}
-	request := codexRequest()
-	result, err := Run(fakeTmux(context.Background()), tmux, request)
-	if err != nil || !result.Named || !result.Prompted {
-		t.Fatalf("Run() = %#v, %v; want named and prompted", result, err)
-	}
-	want := pfmcall.Target{SocketPath: filepath.Join(dir, request.Socket), Pane: request.Socket}
-	for index, got := range door.targets {
-		if got != want {
-			t.Fatalf("door call %d target = %#v, want %#v", index, got, want)
-		}
-	}
-	if !slices.Contains(door.keys, "literal:"+codexRenameCommand) ||
-		!slices.Contains(door.keys, "paste:"+request.Prompt) {
-		t.Fatalf("keys through the door = %v, want the rename and the prompt paste", door.keys)
-	}
-
-	engine, target, err := (TmuxSpawner{TmuxDir: dir}).Pane(request.Socket, "%1")
-	if _, isEngine := engine.(*pfmcall.Engine); err != nil || !isEngine ||
-		target != (pfmcall.Target{SocketPath: filepath.Join(dir, request.Socket), Pane: "%1"}) {
-		t.Fatalf("default Pane() = %T, %#v, %v; want the call engine at the socket path", engine, target, err)
-	}
-}
-
-// TestNewSessionConfigureErrorOmitsTheCommandLine: a "configure chat server"
-// failure names the pane command's shape (binary + word count), never
-// spec.Run itself — spec.Run can carry a prompt body (action.HeadlessRun
-// appends request.Prompt to the launch line), and this error text reaches
-// obs under FieldErr.
-func TestNewSessionConfigureErrorOmitsTheCommandLine(t *testing.T) {
-	sentinel := "SENTINEL-PROMPT-BODY-DO-NOT-LOG"
-	dir := t.TempDir()
-	tmux := TmuxSpawner{TmuxDir: dir}
-	err := tmux.NewSession(fakeTmuxConfigureFails(context.Background()), SessionSpec{
-		Socket:  "configure-fails",
-		Session: "configure-fails",
-		Window:  "w",
-		CWD:     dir,
-		Run:     "claude --resume abc " + sentinel,
-		Width:   80,
-		Height:  24,
-	})
-	if err == nil {
-		t.Fatal("NewSession accepted a server whose configure step failed")
-	}
-	var partial *SessionCreatedError
-	if !errors.As(err, &partial) {
-		t.Fatalf("configured server lost creation ownership: %v", err)
-	}
-	if strings.Contains(err.Error(), sentinel) {
-		t.Fatalf("error leaked spec.Run's prompt body: %v", err)
-	}
-	if !strings.Contains(err.Error(), "claude argc=4") {
-		t.Fatalf("error = %v, want it to name the argv shape (claude argc=4)", err)
-	}
-	if !strings.Contains(err.Error(), "the server died before it could be configured") {
-		t.Fatalf("error = %v, want the live-context server death message", err)
-	}
-}
-
-func TestNewSessionCreateFailurePreservesOutput(t *testing.T) {
-	dir := t.TempDir()
-	tmux := TmuxSpawner{TmuxDir: dir}
-	err := tmux.NewSession(fakeTmuxCreateFails(context.Background()), SessionSpec{
-		Socket:  "create-fails",
-		Session: "create-fails",
-		Window:  "w",
-		CWD:     dir,
-		Run:     "echo ready",
-	})
-	if err == nil || err.Error() != "create chat server: exit status 1: create failed\n" {
-		t.Fatalf("NewSession error = %v, want original create error with output", err)
-	}
-}
-
-func newSessionCancelledWhileBlocked(t *testing.T, block string) error {
-	t.Helper()
-	dir := t.TempDir()
-	reached := make(chan struct{})
-	tmux := TmuxSpawner{TmuxDir: dir}
-	// Only an account launch queries its pane pid (the account guard's record).
-	run := "echo ready"
-	if block == "query" {
-		run = "env CLAUDE_CONFIG_DIR=" + t.TempDir() + " claude --resume example"
-	}
-	ctx, cancel := context.WithCancel(fakeTmuxBlocks(context.Background(), block, reached))
-	defer cancel()
-	result := make(chan error, 1)
-	go func() {
-		result <- tmux.NewSession(ctx, SessionSpec{
-			Socket:  "cancelled",
-			Session: "cancelled",
-			Window:  "w",
-			CWD:     dir,
-			Run:     run,
-			Width:   80,
-			Height:  24,
-		})
-	}()
-	testwait.Receive(t, "the tmux command reached its blocking arm", reached)
-	cancel()
-	err, _ := testwait.Receive(t, "NewSession returned after cancellation", result)
-	return err
-}
-
-// TestNewSessionReturnsCancellation: a cancel that kills the tmux call in
-// flight is reported as the cancellation at that stage, never as the killed
-// client's "signal: killed" nor as a server that died.
-func TestNewSessionReturnsCancellation(t *testing.T) {
-	for _, test := range []struct{ block, want string }{
-		{"new-session", "create chat server: context canceled"},
-		{"query", "read account launch pane pid: context canceled"},
-		{"configure", "configure chat server: context canceled"},
+	for _, test := range []struct {
+		name      string
+		chat      string
+		automatic bool
+		tied      bool
+		fails     string // the tmux command that fails
+		want      [][]string
+		wantLast  []string // the last command, nil when it ties no terminal to the chat
+		wantErr   string
+	}{
+		{name: "an unnamed chat", want: append([][]string{{"rename-session", "-t", "%4", socket}, unnamed}, resize...)},
+		{
+			name: "a named chat", chat: "Fix: it", want: append([][]string{
+				{"rename-session", "-t", "%4", socket},
+				gather.ChatNameCommand(socket, "Fix: it"),
+				{"rename-window", "-t", "%4", "Fix- it"},
+			}, resize...),
+		},
+		{
+			name: "a name no person chose", chat: "BENCH.1", automatic: true, want: append([][]string{
+				{"rename-session", "-t", "%4", socket},
+				gather.AutomaticChatNameCommand(socket, "BENCH.1"),
+				{"rename-window", "-t", "%4", "BENCH-1"},
+			}, resize...),
+		},
+		{
+			name: "a chat of one terminal", tied: true,
+			want: append([][]string{{"rename-session", "-t", "%4", socket}, unnamed}, resize...),
+			wantLast: []string{
+				"if-shell", "-F", "-t", "%4", "#{session_attached}",
+				"set-option -t " + socket + " destroy-unattached on",
+				"set-hook -ga client-attached 'set-option -t " + socket + " destroy-unattached on'",
+			},
+		},
+		{
+			name: "a server that refuses", fails: "rename-session", want: [][]string{{"rename-session", "-t", "%4", socket}},
+			wantErr: "configure chat server: exit status 1: no such pane\n",
+		},
 	} {
-		t.Run(test.block, func(t *testing.T) {
-			err := newSessionCancelledWhileBlocked(t, test.block)
-			if !errors.Is(err, context.Canceled) || err.Error() != test.want {
-				t.Fatalf("NewSession error = %v, want %q wrapping context.Canceled", err, test.want)
-			}
-		})
-	}
-}
-
-func TestNewSessionFailedLaunchKeepsOnlyUnresolvedClaims(t *testing.T) {
-	for scenario, want := range map[string]string{"create cleanup": "create chat server: exit status 1:  | created false | live [] <nil>", "create unresolved": "create chat server: exit status 1: \nterminate unrecorded chat server: exit status 1 | created true | live [] unresolved account launch claim {account}/.pfm-launches/{claim}; inspect the failed launch before removing this claim", "query cleanup": "read account launch pane pid: strconv.Atoi: parsing \"invalid-pid\": invalid syntax | created false | live [] <nil>", "query unresolved": "read account launch pane pid: strconv.Atoi: parsing \"invalid-pid\": invalid syntax\nterminate unrecorded chat server: exit status 1 | created true | live [] unresolved account launch claim {account}/.pfm-launches/{claim}; inspect the failed launch before removing this claim"} {
-		t.Run(scenario, func(t *testing.T) {
-			account, dir := t.TempDir(), t.TempDir()
-			createStatus, killStatus := 0, 0
-			if strings.HasPrefix(scenario, "create") {
-				createStatus = 1
-			}
-			if strings.HasSuffix(scenario, "unresolved") {
-				killStatus = 1
-			}
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
 			fake := &deps.FakeRunner{}
+			var asked [][]string
 			fake.Handle(nil, func(_ context.Context, call deps.RunCall) (deps.RunResult, error) {
-				switch {
-				case slices.Contains(call.Argv, "new-session"):
-					return deps.RunResult{ExitCode: createStatus}, nil
-				case slices.Contains(call.Argv, "display-message"):
-					return deps.RunResult{Stdout: []byte("invalid-pid\n")}, nil
-				case slices.Contains(call.Argv, "kill-server"):
-					return deps.RunResult{ExitCode: killStatus}, nil
+				at := slices.Index(call.Argv, filepath.Join(dir, socket))
+				if at < 0 {
+					t.Errorf("tmux was asked outside the chat's server: %q", call.Argv)
+					return deps.RunResult{}, nil
+				}
+				asked = append(asked, call.Argv[at+1:])
+				if test.fails != "" && slices.Contains(call.Argv, test.fails) {
+					return deps.RunResult{Stderr: []byte("no such pane\n"), ExitCode: 1}, nil
 				}
 				return deps.RunResult{}, nil
 			})
-			ctx := pfmtmux.WithClientRunner(context.Background(), fake)
-			launchErr := (TmuxSpawner{TmuxDir: dir}).NewSession(ctx, SessionSpec{
-				Socket: "failed", Session: "failed", Window: "w", CWD: dir,
-				Run: "env CLAUDE_CONFIG_DIR=" + account + " claude --resume example",
-			})
-			guard, err := gather.AcquireAccountGuard(account, false)
-			if err != nil {
-				t.Fatalf("failed launch held lock: %v", err)
+			tmux := TmuxAdopter{TmuxDir: dir, Env: &paths.MapEnv{Values: map[string]string{paths.EnvHome: t.TempDir()}}}
+			err := tmux.AdoptServer(pfmtmux.WithClientRunner(context.Background(), fake), ChatServer{
+				Socket:            socket,
+				ChatName:          test.chat,
+				ChatNameAutomatic: test.automatic,
+				Unnamed:           "Claude",
+				Width:             220,
+				Height:            50,
+				Tied:              test.tied,
+			}, "%4")
+			if got := errorText(err); got != test.wantErr {
+				t.Fatalf("AdoptServer error = %q, want %q", got, test.wantErr)
 			}
-			defer func() {
-				if err := guard.Close(); err != nil {
-					t.Error(err)
+			if len(asked) < len(test.want) || !reflect.DeepEqual(asked[:len(test.want)], test.want) {
+				t.Fatalf("tmux was asked %q, want first %q", asked, test.want)
+			}
+			last := asked[len(asked)-1]
+			if last[0] != "if-shell" {
+				last = nil
+			}
+			if !slices.Equal(last, test.wantLast) {
+				t.Fatalf("the chat is tied to its terminal by %q, want %q", last, test.wantLast)
+			}
+			if configured := len(asked) > len(test.want); configured != (test.wantErr == "") {
+				t.Fatalf("the fleet's options were set: %v, want %v (%q)", configured, test.wantErr == "", asked)
+			}
+			// This home has no theme state: the theme sync is off, and the server keeps its own colours.
+			for _, command := range asked {
+				if slices.ContainsFunc(
+					command,
+					func(word string) bool { return strings.Contains(word, "@pfm-theme") },
+				) {
+					t.Errorf("a theme option was set with the sync off: %q", command)
 				}
-			}()
-			live, claimErr := guard.Active(gather.NewProcFS(""))
-			var partial *SessionCreatedError
-			got := regexp.MustCompile(`\.pfm-launches/[0-9a-f-]+`).
-				ReplaceAllString(strings.NewReplacer(account, "{account}", dir, "{dir}").Replace(
-					fmt.Sprintf("%v | created %t | live %v %v", launchErr, errors.As(launchErr, &partial), live, claimErr),
-				),
-					".pfm-launches/{claim}")
-			if got != want {
-				t.Fatalf("launch | ownership | claim = %q, want %q", got, want)
 			}
 		})
-	}
-}
-
-// TestNewSessionAsksForTheLaunchPanePidAgain: a freshly born pane that answers
-// the pid query once with nothing is asked again; the launch is recorded under
-// the pid the second answer names and the server is kept.
-func TestNewSessionAsksForTheLaunchPanePidAgain(t *testing.T) {
-	account, dir := t.TempDir(), t.TempDir()
-	asked := false
-	fake := &deps.FakeRunner{}
-	fake.Handle(nil, func(_ context.Context, call deps.RunCall) (deps.RunResult, error) {
-		if !slices.Contains(call.Argv, "display-message") {
-			return deps.RunResult{}, nil
-		}
-		if !asked {
-			asked = true
-			return deps.RunResult{}, nil
-		}
-		return deps.RunResult{Stdout: []byte(strconv.Itoa(os.Getpid()) + "\n")}, nil
-	})
-	ctx := pfmtmux.WithClientRunner(context.Background(), fake)
-	err := (TmuxSpawner{TmuxDir: dir}).NewSession(ctx, SessionSpec{
-		Socket: "retry", Session: "retry", Window: "w", CWD: dir,
-		Run: "env CLAUDE_CONFIG_DIR=" + account + " claude --resume example",
-	})
-	if err != nil {
-		t.Fatalf("NewSession ended a server whose pane answered the second pid query: %v", err)
-	}
-	guard, err := gather.AcquireAccountGuard(account, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := guard.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	live, err := guard.Active(gather.NewProcFS(""))
-	if err != nil || len(live) != 1 || live[0] != os.Getpid() {
-		t.Fatalf("recorded launch = %v, %v; want the pid the second answer named, %d", live, err, os.Getpid())
 	}
 }
 
@@ -340,22 +137,27 @@ type themeBirthCase struct {
 	wantWarn   string
 }
 
-// TestNewSessionThemesTheBornServerNonFatally: a born server gets the theme
+// TestAdoptServerThemesTheServerNonFatally: an adopted server gets the theme
 // through themesync.ApplyTmuxServer (which is itself a no-op while the sync is
 // off), on the spawner's own socket directory and the state directory its home
-// resolves; a theme failure is a warning in the activity log and the spawn
-// still succeeds, and a spawner with no home skips the door with a warning.
-func TestNewSessionThemesTheBornServerNonFatally(t *testing.T) {
+// resolves; a theme failure is a warning in the activity log and the chat
+// still opens, and a spawner with no home skips the door with a warning.
+func TestAdoptServerThemesTheServerNonFatally(t *testing.T) {
 	home := t.TempDir()
 	cases := []themeBirthCase{
 		{name: "applied", env: &paths.MapEnv{Values: map[string]string{paths.EnvHome: home}}, wantCalled: true},
 		{
-			name: "failure is a warning", env: &paths.MapEnv{Values: map[string]string{paths.EnvHome: home}},
-			applyErr: errors.New("tmux refused the option"), wantCalled: true, wantWarn: "tmux theme at birth failed",
+			name: "failure is a warning",
+			env:  &paths.MapEnv{Values: map[string]string{paths.EnvHome: home}},
+			applyErr: errors.New(
+				"tmux refused the option",
+			),
+			wantCalled: true,
+			wantWarn:   "tmux theme of a chat server failed",
 		},
 		{
 			name: "no home skips with a warning", env: &paths.MapEnv{HomeErr: errors.New("no home")},
-			wantWarn: "tmux theme at birth skipped: no home",
+			wantWarn: "tmux theme of a chat server skipped: no home",
 		},
 	}
 	for _, tc := range cases {
@@ -364,7 +166,7 @@ func TestNewSessionThemesTheBornServerNonFatally(t *testing.T) {
 			dir := t.TempDir()
 			var gotState, gotSocket string
 			called := false
-			tmux := TmuxSpawner{TmuxDir: dir, Env: tc.env}
+			tmux := TmuxAdopter{TmuxDir: dir, Env: tc.env}
 			tmux.applyTheme = func(_ context.Context, servers themesync.TmuxServers, stateDir, socket string) error {
 				called, gotState, gotSocket = true, stateDir, socket
 				if adapter, ok := servers.(themetmux.Servers); !ok || adapter.TmuxDir != dir {
@@ -372,18 +174,20 @@ func TestNewSessionThemesTheBornServerNonFatally(t *testing.T) {
 				}
 				return tc.applyErr
 			}
-			err := tmux.NewSession(fakeTmux(ctx), SessionSpec{
-				Socket: "cc-1800000099-1-1", Session: "s", Window: "w", CWD: dir, Run: "claude", Width: 80, Height: 24,
-			})
+			err := tmux.AdoptServer(
+				fakeTmux(ctx),
+				ChatServer{Socket: "cc-1800000099-1-1", Unnamed: "Claude", Width: 80, Height: 24},
+				"%4",
+			)
 			if err != nil {
-				t.Fatalf("a theme outcome must never fail the spawn: %v", err)
+				t.Fatalf("a theme outcome must never fail the chat: %v", err)
 			}
 			if called != tc.wantCalled {
 				t.Fatalf("applyTheme called = %v, want %v", called, tc.wantCalled)
 			}
 			if tc.wantCalled && (gotState != themesync.DefaultStateDir(home) || gotSocket != "cc-1800000099-1-1") {
 				t.Fatalf(
-					"applyTheme(stateDir=%q, socket=%q), want the home's state dir and the spawn socket",
+					"applyTheme(stateDir=%q, socket=%q), want the home's state dir and the chat's socket",
 					gotState,
 					gotSocket,
 				)
@@ -401,102 +205,35 @@ func TestNewSessionThemesTheBornServerNonFatally(t *testing.T) {
 	}
 }
 
-// TestNewSessionLeavesTheThemeOffWithoutState: the default door (no injected
-// applier) and a home with no state file runs no tmux call naming the theme.
-func TestNewSessionLeavesTheThemeOffWithoutState(t *testing.T) {
-	ctx, recorder := obs.Test(t)
+// A binary that resolves nowhere, by name on PATH or by absolute path, is refused with how to fix it.
+func TestEngineReachableNamesTheUnreachableBinary(t *testing.T) {
 	dir := t.TempDir()
-	home := t.TempDir()
-	tmux := TmuxSpawner{
-		TmuxDir: dir,
-		Env:     &paths.MapEnv{Values: map[string]string{paths.EnvHome: home}},
-	}
-	if err := tmux.NewSession(fakeTmux(ctx), SessionSpec{
-		Socket: "cc-1800000098-1-1", Session: "s", Window: "w", CWD: dir, Run: "claude", Width: 80, Height: 24,
-	}); err != nil {
+	here := filepath.Join(dir, "claude")
+	if err := testjail.WriteExecutableNeverRun(here, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(recorder.Raw(), "@pfm-theme") {
-		t.Fatalf("a theme option was set with the sync off: %s", recorder.Raw())
-	}
-}
-
-// TestNewSessionBirthEnvironmentDropsTheCallersPane: `pfm chat new` from a Codex tool shell in
-// Herdr pane wK:p29 bore a tmux chat carrying HERDR_PANE_ID=wK:p29, so the probe that matches
-// processes by that variable attributed it to the caller's pane, and NO_COLOR, so it rendered
-// monochrome. The chat server is born without the caller's Herdr identity or the tool shell's
-// injections; every other variable passes.
-func TestNewSessionBirthEnvironmentDropsTheCallersPane(t *testing.T) {
-	dir := t.TempDir()
-	dump := filepath.Join(t.TempDir(), "birth.env")
-	fake := &deps.FakeRunner{}
-	fake.Handle(nil, func(_ context.Context, call deps.RunCall) (deps.RunResult, error) {
-		if slices.Contains(call.Argv, "new-session") {
-			return deps.RunResult{}, os.WriteFile(dump, []byte(strings.Join(call.Opts.Env, "\n")+"\n"), 0o600)
-		}
-		return deps.RunResult{}, nil
-	})
-	caller := map[string]string{
-		"HERDR_ENV": "1", "HERDR_PANE_ID": "wK:p29", "HERDR_WORKSPACE_ID": "wK", "HERDR_TAB_ID": "wK:t3",
-		"HERDR_SOCKET_PATH": "/srv/tester/herdr.sock", "HERDR_BIN_PATH": "/srv/tester/bin/herdr",
-		"CODEX_TOOL_CALL_ID": "exec-0a1b", "NO_COLOR": "1", "PAGER": "cat", "CODEX_HOME": "/srv/tester/.codex",
-		"PFM_BIRTH_PROBE": "kept",
-	}
-	for name, value := range caller {
-		t.Setenv(name, value)
-	}
-	tmux := TmuxSpawner{
-		TmuxDir: dir,
-		Env:     &paths.MapEnv{Values: map[string]string{paths.EnvHome: t.TempDir()}},
-	}
-	if err := tmux.NewSession(pfmtmux.WithClientRunner(context.Background(), fake), SessionSpec{
-		Socket: "cc-1800000097-1-1", Session: "s", Window: "w", CWD: dir, Run: "claude", Width: 80, Height: 24,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(dump)
-	if err != nil {
-		t.Fatalf("the fake tmux recorded no new-session environment at %s: %v", dump, err)
-	}
-	got := map[string]string{}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if name, value, _ := strings.Cut(line, "="); caller[name] != "" || name == "TMUX" {
-			got[name] = value
+	host := &deps.FakeRunner{}
+	host.ScriptLookPath("claude", here, nil)
+	host.ScriptLookPath("gone", "", errors.New("not found"))
+	for _, row := range []struct{ name, binary, want string }{
+		{name: "none stated"},
+		{name: "a name on PATH", binary: "claude"},
+		{name: "an absolute path", binary: "{dir}/claude"},
+		{
+			"a name on no PATH", "gone",
+			`engine binary "gone" is not reachable from this process's PATH: not found — a systemd user service starts ` +
+				"with systemd's default PATH; pin an absolute <engine>.binary in the machine config or extend the unit's " +
+				"Environment=PATH",
+		},
+		{
+			"a missing absolute path", "{dir}/engines/claude", "engine binary {dir}/engines/claude is not on disk: stat " +
+				"{dir}/engines/claude: no such file or directory — fix the configured <engine>.binary path",
+		},
+		{"a folder", "{dir}", "engine binary {dir} is not an executable file"},
+	} {
+		err := EngineReachable(host, strings.ReplaceAll(row.binary, "{dir}", dir))
+		if got := strings.ReplaceAll(errorText(err), dir, "{dir}"); got != row.want {
+			t.Errorf("%s: EngineReachable = %q, want %q", row.name, got, row.want)
 		}
 	}
-	want := map[string]string{"CODEX_HOME": "/srv/tester/.codex", "PFM_BIRTH_PROBE": "kept", "TMUX": ""}
-	if !maps.Equal(got, want) {
-		t.Fatalf("caller names in the birth environment (%s) = %v, want %v", dump, got, want)
-	}
-}
-
-// spawnStepClock is the clock of a spawn whose screen changes only when it is
-// read: Now stands still and Sleep moves it on by the duration and returns, so
-// a poll loop runs to its count at once. The embedded fake carries the timers
-// no spawn wait arms.
-type spawnStepClock struct {
-	clock.Clock
-	mu  sync.Mutex
-	now time.Time
-}
-
-func newSpawnStepClock() *spawnStepClock {
-	start := time.Unix(1_786_838_400, 0)
-	return &spawnStepClock{Clock: clock.NewFake(start), now: start}
-}
-
-func (step *spawnStepClock) Now() time.Time {
-	step.mu.Lock()
-	defer step.mu.Unlock()
-	return step.now
-}
-
-func (step *spawnStepClock) Sleep(ctx context.Context, d time.Duration) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	step.mu.Lock()
-	defer step.mu.Unlock()
-	step.now = step.now.Add(d)
-	return nil
 }

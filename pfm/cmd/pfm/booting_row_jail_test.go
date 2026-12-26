@@ -88,39 +88,9 @@ func TestBootingRowJailedTSV(t *testing.T) {
 	}
 }
 
-// A named chat is addressable from the moment its process exists, before its
-// first prompt creates a transcript or statusline crumb. This is the exact
-// promptless `pfm chat new --name` window other chats must resolve.
-func TestPromptlessNamedChatResolvesByItsLaunchName(t *testing.T) {
-	testjail.TmuxServer(t)
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux is not installed")
-	}
-	jail := newKillCLIJail(t)
-	socket := "cc-" + strconv.FormatInt(time.Now().Unix(), 10) +
-		"-" + strconv.Itoa(os.Getpid()) + "-17"
-	panePID := startNamedBootingPane(t, socket, "Promptless worker")
-	writeFakeProcess(t, jail.procRoot, fakeProcessSpec{
-		pid:       92017,
-		parentPID: panePID,
-		comm:      "claude",
-		cmdline:   []string{"/opt/claude"},
-	})
-
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"chat", "resolve", "Promptless worker"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("resolve promptless name rc=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if !strings.Contains(stdout.String(), socket) {
-		t.Fatalf("resolved promptless chat = %q, want socket %q", stdout.String(), socket)
-	}
-}
-
-// A `pfm chat branch` fork is the next state: Claude has written its crumb
-// but, until its first prompt, no transcript. The fork stays a default-view
-// row under its launch name, and that name resolves to its session id, so
-// `pfm chat open NAME` and resolve reach it.
-func TestPromptlessForkListsAndResolvesByItsLaunchName(t *testing.T) {
+// A `pfm chat branch` fork has written its crumb but, until its first prompt, no transcript. It stays a
+// default-view row under its launch name.
+func TestPromptlessForkListsByItsLaunchName(t *testing.T) {
 	testjail.TmuxServer(t)
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed")
@@ -159,15 +129,6 @@ func TestPromptlessForkListsAndResolvesByItsLaunchName(t *testing.T) {
 	}
 	if !listed {
 		t.Fatalf("promptless fork on %s is missing from the default pfm ls:\n%s", socket, stdout.String())
-	}
-
-	stdout.Reset()
-	stderr.Reset()
-	if code := run([]string{"chat", "resolve", "GATEWAY"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("resolve promptless fork rc=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if got, want := strings.TrimSpace(stdout.String()), socket+"\t"+socket+"\t"+forkID; got != want {
-		t.Fatalf("resolved promptless fork = %q, want %q", got, want)
 	}
 }
 

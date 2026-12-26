@@ -20,9 +20,9 @@ func withoutCaller(ctx context.Context, door string) context.Context {
 	return WithCaller(ctx, door, resolve.Identity{}, spawn.ErrNoCaller)
 }
 
-// WithPlacement carries a placement already made to the rest of its request
-// (a door that hands its birth to another, like shim.cx to chat new), so no
-// later step of the same request asks again.
+// WithPlacement carries a placement already made to the rest of its request,
+// so no later step of it asks again: how a test of a birth door fixes where its
+// chat is placed.
 func WithPlacement(ctx context.Context, choice spawn.BackendChoice) context.Context {
 	return context.WithValue(ctx, placedKey{}, choice)
 }

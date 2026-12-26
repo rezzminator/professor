@@ -24,14 +24,6 @@ newAttachJail; real pfm index; proveAttach drives tmux/script across plain, nest
 
 A — real tmux and shell attach behavior is the contract.
 
-### TestActionStress
-
-**Source:** [pfm/internal/action/stress_test.go](../../../pfm/internal/action/stress_test.go) line 17 · **Observed:** 12.38s · **Class:** CPU plus shell subprocess
-
-Synthesize 10,000 times; stressHostileProjectDirectories creates 1,000 dirs, then runs sh -n and sh -c for each.
-
-A — the top-level body has roughly 2,000 real shell launches; the pure synthesis portion would need a separate U body.
-
 ### TestUpdateRunsPostBuildActionsThroughTheSelectedCandidate
 
 **Source:** [pfm/cmd/pfm/update_command_jail_test.go](../../../pfm/cmd/pfm/update_command_jail_test.go) line 74 · **Observed:** 2.05s · **Class:** build/git subprocess
@@ -55,38 +47,6 @@ A — resolution is measured against real tmux servers and pane output.
 newStdioJail starts tmux/Python fixtures; buildFleetBinary runs go build; mcp.CommandTransport runs binary and tools.
 
 A — real MCP binary, stdio, and jailed tmux round trip are the behavior.
-
-### TestMachineConfigChangesTheActualLaunchCommands
-
-**Source:** [pfm/cmd/pfm/chat_new_jail_test.go](../../../pfm/cmd/pfm/chat_new_jail_test.go) line 556 · **Observed:** 13.87s · **Class:** process/tmux
-
-newRunJail; run chat new; engine stub and tmux; jail.await reads launch argv.
-
-A — launch command construction is proven through a real jailed session.
-
-### TestAskHoldsATwoWayConversation
-
-**Source:** [pfm/cmd/pfm/two_way_jail_test.go](../../../pfm/cmd/pfm/two_way_jail_test.go) line 58 · **Observed:** 9.77s · **Class:** process/tmux
-
-newRunJail; run chat new; statedTestSender; two run chat ask calls against tmux stub.
-
-A — two-way conversation is exercised through a live jailed chat.
-
-### TestInjectRefusesRosterAmbiguityWithThreadIDsAndSockets
-
-**Source:** [pfm/cmd/pfm/same_name_resolution_jail_test.go](../../../pfm/cmd/pfm/same_name_resolution_jail_test.go) line 129 · **Observed:** 2.97s · **Class:** process/tmux
-
-newRunJail; two spawnNamedCodexFixture calls; run chat call; real candidate sockets.
-
-A — ambiguity is observed from real jailed Codex panes and CLI resolution.
-
-### TestInjectAndResolvePreferUniqueRosterNameOverDuplicateRawWindows
-
-**Source:** [pfm/cmd/pfm/same_name_resolution_jail_test.go](../../../pfm/cmd/pfm/same_name_resolution_jail_test.go) line 87 · **Observed:** 3.92s · **Class:** process/tmux
-
-newRunJail; named Codex fixture plus two pre-rollout tmux fixtures; run chat resolve/call; pane capture.
-
-A — roster/raw-window precedence is an end-to-end jailed process behavior.
 
 ### TestFourthEngineNeedsOnlyItsOwnPackage
 
@@ -128,14 +88,6 @@ writeProbeStub; Probe -> boundedOutput; hung stub is /bin/sleep 30, broken stub 
 
 A — timeout-vs-broken is process behavior; the old CPU label is false.
 
-### TestRunReportsACodexBuildThatCannotBeRenamed
-
-**Source:** [pfm/cmd/pfm/chat_new_jail_test.go](../../../pfm/cmd/pfm/chat_new_jail_test.go) line 473 · **Observed:** 5.62s · **Class:** process/tmux
-
-newRunJail; run chat new with Codex stub; tmux pane and marker reads.
-
-A — live chat and failed rename are proven through the jailed process path.
-
 ### TestMCPMalformedFrameReturnsJSONRPCError
 
 **Source:** [pfm/internal/mcpserv/server_stress_jail_test.go](../../../pfm/internal/mcpserv/server_stress_jail_test.go) line 14 · **Observed:** 3.64s · **Class:** process/stdio
@@ -143,14 +95,6 @@ A — live chat and failed rename are proven through the jailed process path.
 setupBackendPaths; buildFleetBinary; exec.Command(binary, ..., mcp); StdinPipe/StdoutPipe JSON-RPC.
 
 A — direct real MCP daemon process and pipes are under test.
-
-### TestJailedThenWaiterDeliversAfterIdleExactlyOnce
-
-**Source:** [pfm/internal/call/tmux_jail_test.go](../../../pfm/internal/call/tmux_jail_test.go) line 327 · **Observed:** 3.59s · **Class:** process/tmux
-
-newCallTmuxJail; Python busy/idle pane via tmux; delivery through the call engine with a fake resolver/spawner and real tmux interaction; call then capture.
-
-A — critical busy-to-idle delivery contract uses a real pane.
 
 ### TestMCPMetadataThreadIdentityRoutesDistinctCodexSeats
 
@@ -168,14 +112,6 @@ newBootingPickerJail; real tmux driver exec.Command; jail.startTarget; send-keys
 
 A — interactive picker and attach are real tmux behavior.
 
-### TestAskReportsATimeoutWithoutLosingDelivery
-
-**Source:** [pfm/cmd/pfm/two_way_jail_test.go](../../../pfm/cmd/pfm/two_way_jail_test.go) line 96 · **Observed:** 1.91s · **Class:** process/tmux
-
-newRunJail; run chat new/ask/read; muted engine stub; tmux transcript proof.
-
-A — delivery and timeout are tested through the real jailed chat process.
-
 ### TestTerminalShellActionExecsInteractiveZsh
 
 **Source:** [pfm/internal/action/dispatch_test.go](../../../pfm/internal/action/dispatch_test.go) line 28 · **Observed:** 1.57s · **Class:** subprocess/shell
@@ -183,30 +119,6 @@ A — delivery and timeout are tested through the real jailed chat process.
 writes .zshrc; re-execs test binary; helper invokes interactive zsh function and marker.
 
 A — interactive zsh execution is explicitly the behavior under test.
-
-### TestChatNewSpawnsANamedCodexChat
-
-**Source:** [pfm/cmd/pfm/chat_new_jail_test.go](../../../pfm/cmd/pfm/chat_new_jail_test.go) line 393 · **Observed:** 1.58s · **Class:** process/tmux
-
-newRunJail; run chat new --engine codex; Codex stub/tmux; reads name, prompt, socket, and shared comms.
-
-A — new-chat creation and naming cross the jailed engine boundary.
-
-### TestRunRefusesToCallAnUnheardPromptDelivered
-
-**Source:** [pfm/cmd/pfm/two_way_jail_test.go](../../../pfm/cmd/pfm/two_way_jail_test.go) line 143 · **Observed:** 1.88s · **Class:** process/tmux
-
-newRunJail; muted/deaf Claude stub; run chat new; launch rescue/recording over tmux.
-
-A — proof depends on a real jailed chat and transcript side effect.
-
-### TestChatCallResolvesUnindexedLiveSessionAcrossProbeSockets
-
-**Source:** [pfm/cmd/pfm/call_cli_jail_test.go](../../../pfm/cmd/pfm/call_cli_jail_test.go) line 86 · **Observed:** 2.99s · **Class:** process/tmux/Python
-
-creates Python UI scripts; starts three tmux servers with exec.Command; run chat call; capture/selector/file-backed checks.
-
-A — socket discovery and injection are real process interactions.
 
 ### TestOSCTitleWriteNeverTouchesTheWindowName
 
@@ -248,14 +160,6 @@ jailTest; startCodexStatusPane real tmux; temp SQLite store; fleet.ReconcileCode
 
 A — Codex pane status and retirement retry are coupled to real tmux output.
 
-### TestRunAwaitsTheAnswerItAskedFor
-
-**Source:** [pfm/cmd/pfm/two_way_jail_test.go](../../../pfm/cmd/pfm/two_way_jail_test.go) line 29 · **Observed:** 1.37s · **Class:** process/tmux
-
-newRunJail; run chat new --await; tmux stub, transcript answer, attach summary.
-
-A — await behavior is exercised over a real jailed chat.
-
 ### TestMCPMetadataSignsExplicitTargetWithoutRedirectingIt
 
 **Source:** [pfm/internal/mcpserv/metadata_identity_jail_test.go](../../../pfm/internal/mcpserv/metadata_identity_jail_test.go) line 473 · **Observed:** 1.41s · **Class:** process/tmux plus MCP
@@ -263,14 +167,6 @@ A — await behavior is exercised over a real jailed chat.
 metadataIdentityService -> real newStdioJail tmux/Python seats; in-memory MCP call; call capture.
 
 A — explicit target/provenance proof resolves and types into a real pane.
-
-### TestRunRescuesAPromptStrandedByAnOverlay
-
-**Source:** [pfm/cmd/pfm/chat_keys_jail_test.go](../../../pfm/cmd/pfm/chat_keys_jail_test.go) line 124 · **Observed:** 1.54s · **Class:** process/tmux
-
-newRunJail; overlay engine stub; run chat new; rescue keys and transcript proof over tmux.
-
-A — overlay rescue and recorded delivery use the live jailed chat boundary.
 
 ### TestJailedPickerEscDoesNotWritePendingKillOrPrimarySwitch
 
@@ -296,14 +192,6 @@ startCodexStatusPane; temp SQLite; fleet.ReconcileCodexPanesWith; fake renamer p
 
 A — live pane status is an external process surface.
 
-### TestJailedLongCompactFocusFiresWithFullTranscript
-
-**Source:** [pfm/internal/call/tmux_jail_test.go](../../../pfm/internal/call/tmux_jail_test.go) line 547 · **Observed:** 1.30s · **Class:** process/tmux/Python
-
-newCallTmuxJail; slow Python transcript pane; real call delivery; long /compact paste and file polling.
-
-A — long paste and focus firing are validated through the real pane.
-
 ### TestReconcileCodexPanesFollowsTheLiveProcessesCurrentRollout
 
 **Source:** [pfm/cmd/pfm/reconcile_codex_panes_jail_test.go](../../../pfm/cmd/pfm/reconcile_codex_panes_jail_test.go) line 709 · **Observed:** 1.36s · **Class:** process/tmux/SQLite
@@ -312,14 +200,6 @@ startCodexStatusPane; temp SQLite rollouts/bindings; ReconcileCodexPanesWith; co
 
 A — current process status line is supplied by real tmux.
 
-### TestChatEndWarnsButSucceedsWhenRolePromptRemovalFails
-
-**Source:** [pfm/cmd/pfm/chat_reload_command_jail_test.go](../../../pfm/cmd/pfm/chat_reload_command_jail_test.go) line 84 · **Observed:** 0.42s · **Class:** process/tmux/filesystem
-
-newRunJail; real run chat new/end; sabotaged non-empty per-seat prompt path; tmux kill and warning check.
-
-A — chat end and warning behavior depend on the real jailed chat process.
-
 ### TestReconcileCodexPanesSkipsDuplicateNameWithoutUsableBindingQuietly
 
 **Source:** [pfm/cmd/pfm/reconcile_codex_panes_jail_test.go](../../../pfm/cmd/pfm/reconcile_codex_panes_jail_test.go) line 361 · **Observed:** 0.76s · **Class:** process/tmux/SQLite
@@ -327,19 +207,3 @@ A — chat end and warning behavior depend on the real jailed chat process.
 startCodexStatusPane; temp SQLite names/rollouts; fleet.ReconcileCodexPanes; binding/warning checks.
 
 A — duplicate-name handling is driven by a live tmux status pane.
-
-### TestChatEndRemovesTheRoleSeatPrompt
-
-**Source:** [pfm/cmd/pfm/chat_reload_command_jail_test.go](../../../pfm/cmd/pfm/chat_reload_command_jail_test.go) line 29 · **Observed:** 0.48s · **Class:** process/tmux/filesystem
-
-newRunJail; real run chat new/end; agentrole.WriteSeatPrompt; tmux socket and per-seat prompt removal.
-
-A — lifecycle and crumb cleanup are asserted after a real jailed chat kill.
-
-### TestChatKeysDrivesALiveChat
-
-**Source:** [pfm/cmd/pfm/chat_keys_jail_test.go](../../../pfm/cmd/pfm/chat_keys_jail_test.go) line 54 · **Observed:** 0.64s · **Class:** process/tmux
-
-newRunJail; real run chat new/keys/read; tmux key presses and transcript polling.
-
-A — key delivery is only proven against the live jailed pane.

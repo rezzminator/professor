@@ -20,6 +20,7 @@ func TestArchiveCommandFailsVisiblyOnIncompleteArchive(t *testing.T) {
 		t.Run(failure, func(t *testing.T) {
 			jailTest(t)
 			values := jailPaths(t)
+			serveCrosschat(t, scheduledCrosschat(""))
 			const id = "11111111-1111-4111-8111-111111111111"
 			source := filepath.Join(values.Roots[pfmengine.Claude][0], "-p", id+".jsonl")
 			if err := os.MkdirAll(filepath.Dir(source), 0o700); err != nil {

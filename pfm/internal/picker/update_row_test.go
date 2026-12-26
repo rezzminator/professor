@@ -285,9 +285,9 @@ func TestOpenProfessorUpdateOpensTheChatWithThe1hCache(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var calls []openCall
-			original := openChatRow
-			t.Cleanup(func() { openChatRow = original })
-			openChatRow = func(
+			original := openRow
+			t.Cleanup(func() { openRow = original })
+			openRow = func(
 				_ context.Context, row compose.Row, primary int, cache1H bool, prompt string,
 				_, _ io.Writer, _ *pfmconfig.Runtime,
 			) int {

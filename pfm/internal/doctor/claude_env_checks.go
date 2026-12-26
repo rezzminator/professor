@@ -22,16 +22,14 @@ func printClaudeEnvDoctor(
 ) {
 	if len(installer.ClaudeEnvUnknownKeys(env, nil)) > 0 {
 		if build, err := build.WithMarketplacePlugins(); err != nil {
-			tally.warn()
-			fmt.Fprintf(
+			tally.warnings += printRow(
 				stdout,
 				"doctor: claude_env the plugin list is unread, so no key's prefix was checked: %v\n",
 				err,
 			)
 		} else {
 			for _, key := range installer.ClaudeEnvUnknownKeys(env, installer.ClaudePluginTargets(build)) {
-				tally.warn()
-				fmt.Fprintf(stdout,
+				tally.warnings += printRow(stdout,
 					"doctor: claude_env %s: no plugin pfm installs is named by its prefix — "+
 						"name it {PLUGIN}_{OPTION} after a plugin pfm installs\n", key)
 			}
@@ -39,14 +37,12 @@ func printClaudeEnvDoctor(
 	}
 	settingsPath, err := installer.ClaudeEnvSettingsPath(managedRoot, settingsPath)
 	if err != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_env FAIL %v — repair it, then run pfm install --yes\n", err)
+		tally.failures += printRow(stdout, "doctor: claude_env FAIL %v — repair it, then run pfm install --yes\n", err)
 		return
 	}
 	gaps, err := installer.ClaudeEnvGaps(managedRoot, settingsPath, env)
 	if err != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_env FAIL %v — repair it, then run pfm install --yes\n", err)
+		tally.failures += printRow(stdout, "doctor: claude_env FAIL %v — repair it, then run pfm install --yes\n", err)
 		return
 	}
 	reported, pluginLogsMissing := 0, false
@@ -56,8 +52,7 @@ func printClaudeEnvDoctor(
 			continue
 		}
 		reported++
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_env FAIL %s — %s\n", gap.Problem, gap.Fix)
+		tally.failures += printRow(stdout, "doctor: claude_env FAIL %s — %s\n", gap.Problem, gap.Fix)
 	}
 	switch {
 	case reported > 0:

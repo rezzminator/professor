@@ -54,3 +54,8 @@ func probeDiscover(ctx context.Context, connection mcp.Connection) error {
 		}
 	}
 }
+
+// mcpClient is the MCP client an engine reaches its servers with.
+func (proc *process) mcpClient() *mcp.Client {
+	return mcp.NewClient(&mcp.Implementation{Name: "mock-engine", Version: proc.script.Version}, nil)
+}

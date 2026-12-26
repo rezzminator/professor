@@ -44,14 +44,12 @@ func printOpenCodeFamilyRow(stdout io.Writer, home, name string, enabled bool) i
 	base := fmt.Sprintf("doctor: mcp client=opencode config=%s %s=%s", path, name, report.State)
 	switch {
 	case report.State == installer.MCPClientUnreadable:
-		fmt.Fprintf(stdout, "%s error=%v\n", base, report.Error)
-		return 1
+		return printRow(stdout, "%s error=%v\n", base, report.Error)
 	case (report.State == installer.MCPClientPFM && enabled) || (report.State == installer.MCPClientAbsent && !enabled):
 		fmt.Fprintln(stdout, base)
 		return 0
 	default:
-		fmt.Fprintf(stdout, "%s %s\n", base, openCodeRemediation(home, path, name))
-		return 1
+		return printRow(stdout, "%s %s\n", base, openCodeRemediation(home, path, name))
 	}
 }
 

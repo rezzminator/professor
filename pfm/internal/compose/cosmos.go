@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 	"strings"
@@ -455,7 +456,7 @@ func (builder *cosmosBuilder) chatNode(query resolve.Address) CosmosNode {
 // vanished from the roster converges on ONE ghost instead of one per side.
 func cosmosKey(answer resolve.Answer[Row]) string {
 	address := answer.Address
-	name := firstNonEmpty(address.Label, address.Text)
+	name := cmp.Or(address.Label, address.Text)
 	if answer.Found {
 		switch {
 		case address.ID != "":

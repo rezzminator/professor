@@ -3,7 +3,6 @@ package resolve
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -74,13 +73,13 @@ func TestLadderOrderAndFailureKinds(t *testing.T) {
 		{
 			name: "roster ambiguity", target: "same", wantCode: CodeAmbiguous,
 			wantDetail: "thread id one, thread id two",
-			ladder: Ladder{Roster: RosterFunc(func(context.Context, string, string) (Seat, int, string, error) {
+			ladder: Ladder{Roster: RosterFunc(func(context.Context, string) (Seat, int, string, error) {
 				return Seat{}, CodeAmbiguous, "thread id one, thread id two", nil
 			})},
 		},
 		{
 			name: "roster broke", target: "same", wantCode: CodeUndelivered, wantErr: true,
-			ladder: Ladder{Roster: RosterFunc(func(context.Context, string, string) (Seat, int, string, error) {
+			ladder: Ladder{Roster: RosterFunc(func(context.Context, string) (Seat, int, string, error) {
 				return Seat{}, CodeUnknown, "", errors.New("scan broke")
 			})},
 		},
@@ -154,28 +153,20 @@ func TestSeatFromPartsNamesTheSocketEngine(t *testing.T) {
 	}
 }
 
-func TestLadderRosterMissFallsThroughAndEngineScopeNarrowsRaw(t *testing.T) {
+func TestLadderRosterMissFallsThroughToTheRawNamespaces(t *testing.T) {
 	raw := &ladderRaw{outcomes: map[Kind]Outcome{
 		CxWindow: {Code: 0, Stdout: "/tmp/cx-seat\t%9"},
 	}}
 	ladder := Ladder{
-		Roster: RosterFunc(func(_ context.Context, _, requiredEngine string) (Seat, int, string, error) {
-			if requiredEngine != string(pfmengine.Codex) {
-				t.Fatalf("required engine = %q", requiredEngine)
-			}
+		Roster: RosterFunc(func(context.Context, string) (Seat, int, string, error) {
 			return Seat{}, CodeUnknown, "", nil
 		}),
 		Raw: raw, Session: ladderSession("renamed-session"),
 	}
-	seat, code, _, err := ladder.Resolve(context.Background(), "fresh", LadderOptions{
-		RequiredEngine: string(pfmengine.Codex), Kinds: []Kind{Label},
-	})
+	seat, code, _, err := ladder.Resolve(context.Background(), "fresh", LadderOptions{Kinds: []Kind{CxWindow}})
 	if err != nil || code != 0 || seat.Pane != "%9" || seat.Engine != string(pfmengine.Codex) ||
 		seat.Session != "renamed-session" {
 		t.Fatalf("Resolve() = %+v code=%d err=%v", seat, code, err)
-	}
-	if got := strings.Trim(strings.Join([]string{string(raw.calls[0])}, ","), ","); got != "cxwin" {
-		t.Fatalf("raw calls = %v, want cxwin only", raw.calls)
 	}
 }
 

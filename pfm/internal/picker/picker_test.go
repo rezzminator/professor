@@ -13,6 +13,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -305,7 +306,7 @@ func TestPickerNativeDiscoveryFailures(t *testing.T) {
 						t.Fatal(err)
 					}
 					var stdout, stderr bytes.Buffer
-					rc := Run([]string{mode}, &stdout, &stderr, runtime)
+					rc := Run([]string{mode}, &stdout, &stderr, runtime, deps.RealRunner{})
 					want := 0
 					if stateName == "live" {
 						want = 1

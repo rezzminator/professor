@@ -29,9 +29,7 @@ func TestCurrentVariantUsesPersistedAppearanceAndDistinguishesOffFromFailure(t *
 			if got, err := CurrentVariant(store.dir); got != nil || err != nil {
 				t.Fatalf("missing state = %v, %v", got, err)
 			}
-			if err := store.save(tc.state); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, store.save(tc.state))
 			got, err := CurrentVariant(store.dir)
 			if tc.fail {
 				if err == nil || !strings.Contains(err.Error(), store.statePath()) {
@@ -67,9 +65,7 @@ func TestStateStoreRoundTripAndMissing(t *testing.T) {
 		Applied:  &Applied{Value: "dark", Title: "dark", Side: Dark, Primary: Variant{Background: "#000000"}},
 		Herdr:    &herdrSnapshot{Span: "[theme]\nname = \"x\"\n", Added: "", Backup: "/h/c.toml.pfm-theme-1"},
 	}
-	if err := store.save(want); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, store.save(want))
 	got, found, err := store.load()
 	if err != nil || !found {
 		t.Fatalf("load = found %v, err %v", found, err)
@@ -91,20 +87,13 @@ func TestStateStoreDropsRetiredFieldsOnTheNextWrite(t *testing.T) {
 	store := stateStore{dir: t.TempDir()}
 	old := `{"enabled":true,"palette":"tokyo-night","mode":"auto","generation":4,` +
 		`"claude":{"/p":"x"},"retired":{"config":"c","added":"a","backup":"b"}}`
-	if err := os.WriteFile(filepath.Join(store.dir, StateFileName), []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(store.dir, StateFileName), []byte(old), 0o600))
 	state, found, err := store.load()
 	if err != nil || !found || !state.Enabled || state.Generation != 4 || state.Applied != nil {
 		t.Fatalf("load = %+v, %v, %v", state, found, err)
 	}
-	if err := store.save(state); err != nil {
-		t.Fatal(err)
-	}
-	written, err := os.ReadFile(filepath.Join(store.dir, StateFileName))
-	if err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, store.save(state))
+	written := try(os.ReadFile(filepath.Join(store.dir, StateFileName)))(t)
 	for _, retired := range []string{"palette", "mode", "claude", "retired"} {
 		if strings.Contains(string(written), `"`+retired+`"`) {
 			t.Errorf("the rewritten state still holds %q:\n%s", retired, written)
@@ -114,9 +103,7 @@ func TestStateStoreDropsRetiredFieldsOnTheNextWrite(t *testing.T) {
 
 func TestStateStoreCorruptStateIsAnErrorNeverEmpty(t *testing.T) {
 	store := stateStore{dir: t.TempDir()}
-	if err := os.WriteFile(filepath.Join(store.dir, StateFileName), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(store.dir, StateFileName), []byte("{"), 0o600))
 	if _, _, err := store.load(); err == nil {
 		t.Fatal("a corrupt state file must be an error, not a fresh state")
 	}
@@ -124,10 +111,7 @@ func TestStateStoreCorruptStateIsAnErrorNeverEmpty(t *testing.T) {
 
 func TestStateStoreLockIsExclusiveUntilReleased(t *testing.T) {
 	store := stateStore{dir: t.TempDir()}
-	release, err := store.lock()
-	if err != nil {
-		t.Fatal(err)
-	}
+	release := try(store.lock())(t)
 	probe, err := os.OpenFile(filepath.Join(store.dir, "pfm-theme.lock"), os.O_RDWR, 0)
 	if err != nil {
 		t.Fatalf("lock file missing while held: %v", err)
@@ -136,9 +120,7 @@ func TestStateStoreLockIsExclusiveUntilReleased(t *testing.T) {
 	if err := syscall.Flock(int(probe.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
 		t.Fatalf("second flock while held = %v, want EWOULDBLOCK", err)
 	}
-	if err := release(); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, release())
 	if err := syscall.Flock(int(probe.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatalf("flock after release = %v, want nil", err)
 	}

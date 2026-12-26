@@ -9,7 +9,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
-// withLaunchShell adds the Claude launch shell and PATH (claudelaunch.ShellEnv)
+// withLaunchShell adds the Claude launch shell and PATH (claudelaunch.ShellEnvThrough)
 // judged against environment itself, which may be the caller's explicit one: a
 // usable inherited shell stays, a refused one is replaced, and a PATH the login
 // shell's adds to replaces the inherited one.

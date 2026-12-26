@@ -3,7 +3,6 @@ package doctor
 import (
 	"bytes"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -88,12 +87,7 @@ func TestHerdrKeysDoctorNamesEachMissingMapping(t *testing.T) {
 			home := t.TempDir()
 			if !tc.noConfig {
 				path := filepath.Join(home, ".config", "herdr", "config.toml")
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(tc.config), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, tc.config)
 			}
 			runner := &deps.FakeRunner{}
 			if tc.lookup != nil {

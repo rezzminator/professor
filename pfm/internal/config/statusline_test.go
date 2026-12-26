@@ -74,17 +74,11 @@ func TestStatuslineSourcesSurviveMarshalAndShowByName(t *testing.T) {
 		t,
 		`, "statusline": {"sources": [{"name":"weather","argv":["w","-s"],"ttl":"5m","timeout":"3s"}]}`,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	body, err := Marshal(loaded, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, body, 0o600))
 	again, err := Load(path, filepath.Join(t.TempDir(), "home"), nil)
 	want := []StatuslineSource{
 		{Name: "weather", Argv: []string{"w", "-s"}, TTL: 5 * time.Minute, Timeout: 3 * time.Second},

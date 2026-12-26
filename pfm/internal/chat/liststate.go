@@ -6,8 +6,8 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
-// stateUnknown is the listed state of a seat whose inspection failed: the listing could not look.
-const stateUnknown = "unknown"
+// StateResumable is the liveness word of a chat with no live seat.
+const StateResumable = "resumable"
 
 // stateLost is the liveness word of a Herdr seat whose pane is gone.
 const stateLost = "lost"
@@ -36,25 +36,6 @@ func RowState(row compose.Row) string {
 	case row.Kind.IsAddressable():
 		return headless.StateIdle
 	default:
-		return "resumable"
+		return StateResumable
 	}
-}
-
-// ListedState is the state word a chat listing shows its reader at both ls doors: every row the CLI's live
-// listing shows says what its inspection says ("lost" and "dead" included), "unknown" when that failed; a booting
-// row says "booting" unless its inspection says more than idle (a booting pane reads idle before its engine draws
-// a prompt, F6); a resumable or killed row, never on that listing, says its liveness word (RowState) uninspected.
-func ListedState(row compose.Row, inspect func() (headless.Status, error)) string {
-	word := RowState(row)
-	if word == "resumable" || word == "killed-but-live" {
-		return word
-	}
-	status, err := inspect()
-	if word == "booting" && (err != nil || status.State == headless.StateIdle) {
-		return word
-	}
-	if err != nil {
-		return stateUnknown
-	}
-	return status.State
 }

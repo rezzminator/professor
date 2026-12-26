@@ -285,7 +285,7 @@ func NewCodexThreadResolverRoots(
 // codexStateColumns reports the threads columns this generation actually has.
 // Codex grows the table over releases, so an older store is read through the
 // columns it carries instead of failing the whole pass.
-func codexStateColumns(ctx context.Context, db *sql.DB) (columns map[string]struct{}, returnErr error) {
+func codexStateColumns(ctx context.Context, db *sql.DB) (map[string]struct{}, error) {
 	const columnsQuery = "PRAGMA table_info(threads)"
 	read := obs.SQL(ctx, engine.MustLookup(engine.Codex).LongName, columnsQuery)
 	rows, err := db.QueryContext(ctx, columnsQuery)
@@ -293,31 +293,19 @@ func codexStateColumns(ctx context.Context, db *sql.DB) (columns map[string]stru
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close Codex schema rows: %w", err))
-		}
-	}()
-
-	columns = make(map[string]struct{})
-	for rows.Next() {
+	columns := make(map[string]struct{})
+	err = sqlitedb.Each(rows, "", "close Codex schema rows", func(rows *sql.Rows) error {
 		var identifier int
 		var name, columnType string
 		var notNull, primaryKey int
 		var defaultValue sql.NullString
-		if err := rows.Scan(
-			&identifier,
-			&name,
-			&columnType,
-			&notNull,
-			&defaultValue,
-			&primaryKey,
-		); err != nil {
-			return nil, err
+		if err := rows.Scan(&identifier, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return err
 		}
 		columns[name] = struct{}{}
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return columns, nil

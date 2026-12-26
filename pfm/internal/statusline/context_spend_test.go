@@ -33,26 +33,14 @@ func spendTranscript(t *testing.T, child string, lines ...string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "session.jsonl")
 	dir := filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(dir, 0o700))
 	body := spendMainResponse + "\n" + strings.Join(append(lines, ""), "\n")
 	if len(lines) == 0 {
 		body = spendMainResponse + "\n"
 	}
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(transcript.SubagentTranscript(dir, "c1"), []byte(child+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		transcript.SubagentMetaPath(transcript.SubagentTranscript(dir, "c1")),
-		[]byte(`{"agentType":"rr-pro"}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, body)
+	writeFile(t, transcript.SubagentTranscript(dir, "c1"), child+"\n")
+	writeFile(t, transcript.SubagentMetaPath(transcript.SubagentTranscript(dir, "c1")), `{"agentType":"rr-pro"}`)
 	return path
 }
 
@@ -107,333 +95,252 @@ func writeSpendLedger(t *testing.T, dir string, rows []costledger.Row) {
 	}
 }
 
-// The main line renders exactly ONE dollar amount in every state: the ledger's
-// session total when there is a ledger, Claude Code's total when there is
-// none. A state the line must flag carries a marker with no amount in it, one
-// distinct text per state.
+// The main line renders exactly ONE dollar amount in every state: the ledger's session total
+// when there is a ledger, Claude Code's total when there is none. A state the line must flag
+// carries a marker with no amount in it, one distinct text per state.
 func TestMainLineRendersOneDollarAmountInEveryState(t *testing.T) {
+	// A row without a marker, ledger or child field is the ordinary launch: "on", spendRows()
+	// plus extra, and the priced child.
+	const (
+		usual    = "Σ $8.00 · 1.0M in · 5.1K out · 1 tool"
+		preLog   = "Σ $83.20 · 1.0M in · 5.1K out · 1 tool pre-ledger"
+		unlogged = "Σ $37.31 · 1.0M in · 100 out · 1 tool"
+		trace    = "7a87346f49bf253d079d966a1e591680"
+		unmarked = "-"
+	)
+	at := func(clock string) string { return stampLine("2026-10-09T" + clock + "Z") }
+	// resumed is a launch stamped before and after the exit whose cost-state says usd.
+	resumed := func(before, usd, after string) []string { return []string{at(before), costStateLine(usd), at(after)} }
+	halfLog := costledger.Row{
+		TS: "2026-10-09T18:00:03.001Z", SessionID: spendSession, AgentID: costledger.UnknownAgent,
+		QuerySource: "agent_summary", Model: "claude-opus-5-5", InputTokens: 10_000, OutputTokens: 1_000,
+		CostUSDMicros: micros(50_000), Join: costledger.JoinLog, TraceID: trace, SpanID: "3bf5c6d39d319461",
+	}
+	halfSpan := costledger.Row{
+		TS: "2026-10-09T18:00:03.000Z", SessionID: spendSession, AgentID: "c1", QuerySource: "agent_summary",
+		Model: "claude-opus-5-5[1m]", InputTokens: 10_000, OutputTokens: 1_000,
+		Join: costledger.JoinSpan, TraceID: trace, SpanID: "81196dc5ba4e3c35",
+	}
 	cases := []struct {
 		name       string
-		rows       []costledger.Row // nil: no ledger file
+		noLedger   bool
+		extra      []costledger.Row // appended to spendRows()
 		unreadable bool             // the ledger path is a directory: it cannot be read
-		marker     string           // the launch's PFM_COST_LEDGER
-		child      string
+		marker     string           // the launch's PFM_COST_LEDGER, "on" when empty, none when unmarked
+		child      string           // the priced child when empty
 		noPrices   bool
 		noSession  bool
 		claudeCost float64
 		lines      []string // main transcript lines after the first response: stamps and cost-state lines
 		want       string   // the line from the money bag on
 	}{
-		{
-			name: "ledger equals claude code", rows: spendRows(), marker: "on", child: spendChildResponse,
-			claudeCost: 8.003, want: "Σ $8.00 · 1.0M in · 5.1K out · 1 tool",
-		},
-		{
-			name:       "ledger within the tolerance of claude code",
-			rows:       spendRows(),
-			marker:     "on",
-			child:      spendChildResponse,
-			claudeCost: 8.01,
-			want:       "Σ $8.00 · 1.0M in · 5.1K out · 1 tool",
-		},
+		{name: "ledger equals claude code", claudeCost: 8.003, want: usual},
+		{name: "ledger within the tolerance of claude code", claudeCost: 8.01, want: usual},
 		{
 			name:       "ledger below claude code beyond the tolerance: its total stands, nothing is flagged",
-			rows:       spendRows(),
-			marker:     "on",
-			child:      spendChildResponse,
-			claudeCost: 9.5,
-			want:       "Σ $9.50 · 1.0M in · 5.1K out · 1 tool",
+			claudeCost: 9.5, want: "Σ $9.50 · 1.0M in · 5.1K out · 1 tool",
 		},
+		{name: "ledger above claude code beyond the tolerance", claudeCost: 5, want: usual},
+		{name: "no claude code figure: the ledger leads, nothing to compare", want: usual},
 		{
-			name: "ledger above claude code beyond the tolerance", rows: spendRows(), marker: "on",
-			child: spendChildResponse, claudeCost: 5, want: "Σ $8.00 · 1.0M in · 5.1K out · 1 tool",
-		},
-		{
-			name: "no claude code figure: the ledger leads, nothing to compare", rows: spendRows(), marker: "on",
-			child: spendChildResponse, want: "Σ $8.00 · 1.0M in · 5.1K out · 1 tool",
-		},
-		{
-			name: "a call whose cost never arrived leaves a floor", marker: "on", child: spendChildResponse,
-			rows: append(spendRows(), costledger.Row{
+			name: "a call whose cost never arrived leaves a floor", claudeCost: 8.003,
+			extra: []costledger.Row{{
 				RequestID: "req_late", TS: "2026-10-09T18:00:02.000Z", SessionID: spendSession, AgentID: "c1",
 				QuerySource: "repl_main_thread", Join: costledger.JoinSpan,
-			}),
-			claudeCost: 8.003, want: "Σ $8.00+? · 1.0M in · 5.1K out · 1 tool",
+			}},
+			want: "Σ $8.00+? · 1.0M in · 5.1K out · 1 tool",
 		},
 		{
-			name: "a call without a request id the sink wrote as a log and a span half counts once", marker: "on",
-			child: spendChildResponse,
-			rows: append(spendRows(),
-				costledger.Row{
-					TS: "2026-10-09T18:00:03.001Z", SessionID: spendSession, AgentID: costledger.UnknownAgent,
-					QuerySource: "agent_summary", Model: "claude-opus-5-5", InputTokens: 10_000, OutputTokens: 1_000,
-					CostUSDMicros: micros(50_000), Join: costledger.JoinLog,
-					TraceID: "7a87346f49bf253d079d966a1e591680", SpanID: "3bf5c6d39d319461",
-				},
-				costledger.Row{
-					TS:           "2026-10-09T18:00:03.000Z",
-					SessionID:    spendSession,
-					AgentID:      "c1",
-					QuerySource:  "agent_summary",
-					Model:        "claude-opus-5-5[1m]",
-					InputTokens:  10_000,
-					OutputTokens: 1_000,
-					Join:         costledger.JoinSpan,
-					TraceID:      "7a87346f49bf253d079d966a1e591680",
-					SpanID:       "81196dc5ba4e3c35",
-				},
-			),
-			claudeCost: 8.053, want: "Σ $8.05 · 1.0M in · 6.1K out · 1 tool",
+			name: "a call without a request id the sink wrote as a log and a span half counts once", claudeCost: 8.053,
+			extra: []costledger.Row{halfLog, halfSpan}, want: "Σ $8.05 · 1.0M in · 6.1K out · 1 tool",
 		},
 		{
-			name: "a span half without a request id and no log half leaves a floor", marker: "on",
-			child: spendChildResponse,
-			rows: append(spendRows(), costledger.Row{
-				TS: "2026-10-09T18:00:03.000Z", SessionID: spendSession, AgentID: "c1",
-				QuerySource: "agent_summary", Model: "claude-opus-5-5", InputTokens: 10_000, OutputTokens: 1_000,
-				Join: costledger.JoinSpan, TraceID: "7a87346f49bf253d079d966a1e591680", SpanID: "81196dc5ba4e3c35",
-			}),
-			claudeCost: 8.003, want: "Σ $8.00+? · 1.0M in · 6.1K out · 1 tool",
+			name: "a span half without a request id and no log half leaves a floor", claudeCost: 8.003,
+			extra: []costledger.Row{halfSpan}, want: "Σ $8.00+? · 1.0M in · 6.1K out · 1 tool",
 		},
 		{
-			name: "ledger without a transcript: tools unknown", rows: spendRows(), marker: "on", noSession: true,
-			claudeCost: 8.003, want: "Σ $8.00 · 1.0M in · 5.1K out · ? tools",
+			name: "ledger without a transcript: tools unknown", noSession: true, claudeCost: 8.003,
+			want: "Σ $8.00 · 1.0M in · 5.1K out · ? tools",
 		},
 		{
-			name: "ledger with the sink failed since: named", rows: spendRows(), marker: "failed",
-			child: spendChildResponse, claudeCost: 8.003, want: "Σ $8.00 · 1.0M in · 5.1K out · 1 tool sink failed",
+			name: "ledger with the sink failed since: named", marker: "failed", claudeCost: 8.003,
+			want: usual + " sink failed",
 		},
 		{
-			name: "no ledger, sink failed", marker: "failed", child: spendChildResponse, claudeCost: 37.31,
-			want: "Σ $37.31 · 1.0M in · 100 out · 1 tool sink failed",
+			name:       "no ledger, sink failed",
+			noLedger:   true,
+			marker:     "failed",
+			claudeCost: 37.31,
+			want:       unlogged + " sink failed",
 		},
 		{
-			name: "no ledger, pre-empted by the user's own telemetry", marker: "preempted", child: spendChildResponse,
-			claudeCost: 37.31, want: "Σ $37.31 · 1.0M in · 100 out · 1 tool ledger preempted",
+			name: "no ledger, pre-empted by the user's own telemetry", noLedger: true, marker: "preempted",
+			claudeCost: 37.31, want: unlogged + " ledger preempted",
 		},
 		{
-			name: "no ledger, switched off", marker: "off", child: spendChildResponse, claudeCost: 37.31,
-			want: "Σ $37.31 · 1.0M in · 100 out · 1 tool ledger off",
+			name:       "no ledger, switched off",
+			noLedger:   true,
+			marker:     "off",
+			claudeCost: 37.31,
+			want:       unlogged + " ledger off",
 		},
 		{
-			name: "no ledger, transcripts price below claude code", marker: "on", child: spendChildResponse,
-			claudeCost: 37.31, want: "Σ $37.31 · 1.0M in · 100 out · 1 tool unlogged",
+			name: "no ledger, transcripts price below claude code", noLedger: true, claudeCost: 37.31,
+			want: unlogged + " unlogged",
 		},
 		{
-			name: "no ledger, no launch marker, transcripts below claude code", child: spendChildResponse,
-			claudeCost: 37.31, want: "Σ $37.31 · 1.0M in · 100 out · 1 tool unlogged",
+			name: "no ledger, no launch marker, transcripts below claude code", noLedger: true, marker: unmarked,
+			claudeCost: 37.31, want: unlogged + " unlogged",
 		},
 		{
-			name: "no ledger, transcripts match claude code", child: spendChildResponse, claudeCost: 8.003,
+			name: "no ledger, transcripts match claude code", noLedger: true, marker: unmarked, claudeCost: 8.003,
 			want: "Σ $8.00 · 1.0M in · 100 out · 1 tool",
 		},
 		{
-			name: "no ledger, transcripts above claude code: its total stands", child: spendChildResponse,
+			name: "no ledger, transcripts above claude code: its total stands", noLedger: true, marker: unmarked,
 			claudeCost: 5, want: "Σ $5.00 · 1.0M in · 100 out · 1 tool",
 		},
 		{
-			name: "no ledger, no claude code figure: the logged price leads", child: spendChildResponse,
+			name: "no ledger, no claude code figure: the logged price leads", noLedger: true, marker: unmarked,
 			want: "Σ $8.00 · 1.0M in · 100 out · 1 tool",
 		},
 		{
-			name: "no ledger, no price table: claude code's total, no gap", child: spendChildResponse, noPrices: true,
-			claudeCost: 37.31, want: "Σ $37.31 · 1.0M in · 100 out · 1 tool",
+			name: "no ledger, no price table: claude code's total, no gap", noLedger: true, marker: unmarked,
+			noPrices: true, claudeCost: 37.31, want: unlogged,
 		},
 		{
-			name: "no ledger, an unpriced model leaves a floor", child: spendUnpricedResponse, claudeCost: 9,
-			want: "Σ $9.00+? · 1.0M in · 50 out · 0 tools unlogged",
+			name: "no ledger, an unpriced model leaves a floor", noLedger: true, marker: unmarked,
+			child: spendUnpricedResponse, claudeCost: 9, want: "Σ $9.00+? · 1.0M in · 50 out · 0 tools unlogged",
 		},
 		{
-			name: "no ledger and no transcript: the total alone", noSession: true, claudeCost: 3.42,
-			want: "Σ $3.42 · ? in · ? out · ? tools",
+			name: "no ledger and no transcript: the total alone", noLedger: true, marker: unmarked, noSession: true,
+			claudeCost: 3.42, want: "Σ $3.42 · ? in · ? out · ? tools",
 		},
-		{name: "no ledger, no transcript, no total", noSession: true, want: "Σ $? · ? in · ? out · ? tools"},
+		{
+			name: "no ledger, no transcript, no total", noLedger: true, marker: unmarked, noSession: true,
+			want: "Σ $? · ? in · ? out · ? tools",
+		},
 		{
 			name:       "resumed, the launch before fully ledgered: the ledger is the whole total, nothing is flagged",
-			rows:       spendRows(),
-			marker:     "on",
-			child:      spendChildResponse,
-			claudeCost: 8.003,
-			lines: []string{
-				stampLine("2026-10-09T18:00:02.000Z"),
-				costStateLine("8.003"),
-				stampLine("2026-10-09T19:00:00.000Z"),
-			},
-			want: "Σ $8.00 · 1.0M in · 5.1K out · 1 tool",
+			claudeCost: 8.003, lines: resumed("18:00:02.000", "8.003", "19:00:00.000"), want: usual,
 		},
 		{
 			name:       "resumed, a call just landed and the ledger lags: claude code's total leads, nothing is flagged",
-			rows:       spendRows(),
-			marker:     "on",
-			child:      spendChildResponse,
 			claudeCost: 8.6,
-			lines: []string{
-				stampLine("2026-10-09T18:00:02.000Z"),
-				costStateLine("8.003"),
-				stampLine("2026-10-09T19:00:00.000Z"),
-			},
-			want: "Σ $8.60 · 1.0M in · 5.1K out · 1 tool",
+			lines:      resumed("18:00:02.000", "8.003", "19:00:00.000"),
+			want:       "Σ $8.60 · 1.0M in · 5.1K out · 1 tool",
 		},
 		{
 			name:       "resumed, the exit stamped just before the last rows: nothing is flagged",
-			rows:       spendRows(),
-			marker:     "on",
-			child:      spendChildResponse,
-			claudeCost: 8.003,
-			lines: []string{
-				stampLine("2026-10-09T17:59:59.000Z"),
-				costStateLine("8.003"),
-				stampLine("2026-10-09T19:00:00.000Z"),
-			},
-			want: "Σ $8.00 · 1.0M in · 5.1K out · 1 tool",
+			claudeCost: 8.003, lines: resumed("17:59:59.000", "8.003", "19:00:00.000"), want: usual,
 		},
 		{
 			name:       "resumed after background agents ran while the main thread was quiet: the clock fields place the exit",
-			rows:       spendRows(),
-			marker:     "on",
-			child:      spendChildResponse,
 			claudeCost: 8.003,
-			lines: []string{
-				stampLine(
-					"2026-10-09T17:00:00.000Z",
-				),
-				costStateExiting("8.003", 1791569100000),
-				stampLine("2026-10-09T19:00:00.000Z"),
-			},
-			want: "Σ $8.00 · 1.0M in · 5.1K out · 1 tool",
+			lines:      []string{at("17:00:00.000"), costStateExiting("8.003", 1791569100000), at("19:00:00.000")},
+			want:       usual,
 		},
 		{
 			name:       "a session older than its ledger: the one dollar is the complete total, the gap is named",
-			rows:       spendRows(),
-			marker:     "on",
-			child:      spendChildResponse,
-			claudeCost: 83.203,
-			lines: []string{
-				stampLine("2026-10-09T17:00:00.000Z"),
-				costStateLine("75.2011"),
-				stampLine("2026-10-09T17:59:00.000Z"),
-			},
-			want: "Σ $83.20 · 1.0M in · 5.1K out · 1 tool pre-ledger",
+			claudeCost: 83.203, lines: resumed("17:00:00.000", "75.2011", "17:59:00.000"), want: preLog,
 		},
 		{
-			name:   "a session older than its ledger, claude code's total not yet read: the ledger plus the gap",
-			rows:   spendRows(),
-			marker: "on",
-			child:  spendChildResponse,
-			lines: []string{
-				stampLine("2026-10-09T17:00:00.000Z"),
-				costStateLine("75.2011"),
-				stampLine("2026-10-09T17:59:00.000Z"),
-			},
-			want: "Σ $83.20 · 1.0M in · 5.1K out · 1 tool pre-ledger",
+			name:  "a session older than its ledger, claude code's total not yet read: the ledger plus the gap",
+			lines: resumed("17:00:00.000", "75.2011", "17:59:00.000"), want: preLog,
 		},
 		{
-			name: "a launch that ran with no sink between two that logged: the gap is named",
-			rows: spendRows(), marker: "on", child: spendChildResponse, claudeCost: 18.003,
-			lines: []string{
-				stampLine("2026-10-09T17:00:00.000Z"), costStateLine("10"), stampLine("2026-10-09T17:30:00.000Z"),
-				stampLine("2026-10-09T18:00:02.000Z"), costStateLine("18.003"), stampLine("2026-10-09T19:00:00.000Z"),
-			},
+			name:       "a launch that ran with no sink between two that logged: the gap is named",
+			claudeCost: 18.003,
+			lines: append(
+				resumed("17:00:00.000", "10", "17:30:00.000"),
+				resumed("18:00:02.000", "18.003", "19:00:00.000")...),
 			want: "Σ $18.00 · 1.0M in · 5.1K out · 1 tool pre-ledger",
 		},
 		{
 			name:       "a launch crashed after a healthy resume: the ledger holds what claude code lost, nothing is flagged",
-			marker:     "on",
-			child:      spendChildResponse,
 			claudeCost: 8,
-			rows: append(spendRows(), costledger.Row{
-				RequestID:     "req_crash",
-				TS:            "2026-10-09T19:00:00.000Z",
-				SessionID:     spendSession,
-				QuerySource:   "repl_main_thread",
-				CostUSDMicros: micros(2_000_000),
-				Join:          costledger.JoinLogSpan,
-			}),
-			lines: []string{
-				stampLine("2026-10-09T18:00:00.500Z"),
-				costStateLine("8"),
-				stampLine("2026-10-09T18:50:00.000Z"),
-			},
+			lines:      resumed("18:00:00.500", "8", "18:50:00.000"),
+			extra: []costledger.Row{{
+				RequestID: "req_crash", TS: "2026-10-09T19:00:00.000Z", SessionID: spendSession,
+				QuerySource: "repl_main_thread", CostUSDMicros: micros(2_000_000), Join: costledger.JoinLogSpan,
+			}},
 			want: "Σ $10.00 · 1.0M in · 5.1K out · 1 tool",
 		},
 		{
 			name:       "resumed, a background agent ran on after the main thread's last line: its calls are that launch's, nothing is flagged",
-			marker:     "on",
-			child:      spendChildResponse,
 			claudeCost: 9.003,
-			rows: append(spendRows(), costledger.Row{
-				RequestID:     "req_background",
-				TS:            "2026-10-09T18:30:00.000Z",
-				SessionID:     spendSession,
-				AgentID:       "c1",
-				QuerySource:   "agent:builtin:general-purpose",
-				CostUSDMicros: micros(1_000_000),
-				Join:          costledger.JoinLogSpan,
-			}),
-			lines: []string{
-				stampLine("2026-10-09T18:00:02.000Z"),
-				costStateLine("9.003"),
-				stampLine("2026-10-09T19:00:00.000Z"),
+			lines:      resumed("18:00:02.000", "9.003", "19:00:00.000"),
+			extra: []costledger.Row{
+				{
+					RequestID:     "req_background",
+					TS:            "2026-10-09T18:30:00.000Z",
+					SessionID:     spendSession,
+					AgentID:       "c1",
+					QuerySource:   "agent:builtin:general-purpose",
+					CostUSDMicros: micros(1_000_000),
+					Join:          costledger.JoinLogSpan,
+				},
 			},
 			want: "Σ $9.00 · 1.0M in · 5.1K out · 1 tool",
 		},
 		{
-			name:       "a session older than its ledger whose launch could not log: the failure is named, not the gap",
-			rows:       spendRows(),
-			marker:     "failed",
-			child:      spendChildResponse,
-			claudeCost: 83.203,
-			lines: []string{
-				stampLine("2026-10-09T17:00:00.000Z"),
-				costStateLine("75.2011"),
-				stampLine("2026-10-09T17:59:00.000Z"),
-			},
+			name:   "a session older than its ledger whose launch could not log: the failure is named, not the gap",
+			marker: "failed", claudeCost: 83.203, lines: resumed("17:00:00.000", "75.2011", "17:59:00.000"),
 			want: "Σ $83.20 · 1.0M in · 5.1K out · 1 tool sink failed",
 		},
 		{
-			name:       "a ledger that cannot be read is named, claude code's total stands",
-			unreadable: true,
-			marker:     "on",
-			child:      spendChildResponse,
-			claudeCost: 8.003,
-			want:       "Σ $8.00 · 1.0M in · 100 out · 1 tool ledger unreadable",
+			name: "a ledger that cannot be read is named, claude code's total stands", noLedger: true, unreadable: true,
+			claudeCost: 8.003, want: "Σ $8.00 · 1.0M in · 100 out · 1 tool ledger unreadable",
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ledgerDir := t.TempDir()
-			switch {
-			case tc.unreadable:
-				if err := os.Mkdir(filepath.Join(ledgerDir, spendSession+".jsonl"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-			case tc.rows != nil:
-				writeSpendLedger(t, ledgerDir, tc.rows)
+			if tc.unreadable {
+				must(t, os.Mkdir(filepath.Join(ledgerDir, spendSession+".jsonl"), 0o700))
+			}
+			if !tc.noLedger {
+				writeSpendLedger(t, ledgerDir, append(spendRows(), tc.extra...))
+			}
+			marker := tc.marker
+			switch marker {
+			case "":
+				marker = "on"
+			case unmarked:
+				marker = ""
+			}
+			child := tc.child
+			if child == "" {
+				child = spendChildResponse
 			}
 			data := input{SessionID: spendSession}
 			data.Cost.TotalCostUSD = tc.claudeCost
 			if !tc.noSession {
-				data.TranscriptPath = spendTranscript(t, tc.child, tc.lines...)
+				data.TranscriptPath = spendTranscript(t, child, tc.lines...)
 			}
-			runtime := Runtime{
-				Home: t.TempDir(), Engine: pfmengine.Claude, CacheDir: t.TempDir(),
-				Env: map[string]string{paths.EnvCostLedgerDir: ledgerDir, claudelaunch.EnvCostLedger: tc.marker},
-			}
-			if !tc.noPrices {
-				runtime.Prices = testPrices(t)
+			runtime := spendRuntime(t, t.TempDir(), ledgerDir)
+			runtime.Env[claudelaunch.EnvCostLedger] = marker
+			if tc.noPrices {
+				runtime.Prices = nil
 			}
 			_, line := instrumentLine(runtime, data, "", time.Unix(1_790_000_000, 0))
-			got := stripANSICodes(line)
 			// the line up to its cache segment, the cache tests' subject
-			head, _, _ := strings.Cut(got, " │ 💾")
-			want := "🟢 ▱▱▱▱▱▱▱▱ ················ ?%   1.0M/? ctx unknown │ ⏳ 0s │ " + tc.want
+			head, _, _ := strings.Cut(stripANSICodes(line), " │ 💾")
+			window := "   1.0M/? ctx unknown │ ⏳ 0s │ "
 			if tc.noSession {
-				want = "🟢 ▱▱▱▱▱▱▱▱ ················ ?%      ?/? ctx unknown │ ⏳ 0s │ " + tc.want
+				window = "      ?/? ctx unknown │ ⏳ 0s │ "
 			}
-			if head != want {
-				t.Errorf("line = %q, want %q", head, want)
-			}
+			wantText(t, "line", head, "🟢 ▱▱▱▱▱▱▱▱ ················ ?%"+window+tc.want)
 		})
+	}
+}
+
+// spendRuntime is a priced Claude render over the given cache and ledger directories.
+func spendRuntime(t *testing.T, cacheDir, ledgerDir string) Runtime {
+	t.Helper()
+	return Runtime{
+		Home: t.TempDir(), Engine: pfmengine.Claude, Prices: testPrices(t), CacheDir: cacheDir,
+		Env: map[string]string{paths.EnvCostLedgerDir: ledgerDir},
 	}
 }
 
@@ -469,10 +376,7 @@ func TestContextWindowTakesTheHarnessSize(t *testing.T) {
 func TestRenderContextLineReadsEachTranscriptOnce(t *testing.T) {
 	data := input{SessionID: spendSession}
 	data.TranscriptPath = spendTranscript(t, spendChildResponse)
-	runtime := Runtime{
-		Home: t.TempDir(), Engine: pfmengine.Claude, Prices: testPrices(t), CacheDir: t.TempDir(),
-		Env: map[string]string{paths.EnvCostLedgerDir: t.TempDir()},
-	}
+	runtime := spendRuntime(t, t.TempDir(), t.TempDir())
 	counts := readCounter(t)
 	_, line := instrumentLine(runtime, data, "", time.Unix(1_790_000_000, 0))
 	if !strings.Contains(stripANSICodes(line), "Σ $8.00 · 1.0M in · 100 out · 1 tool") {
@@ -495,10 +399,7 @@ func TestRenderContextLineResumesFromItsCheckpoint(t *testing.T) {
 	data.TranscriptPath = spendTranscript(t, spendChildResponse)
 	child := transcript.SubagentTranscript(strings.TrimSuffix(data.TranscriptPath, ".jsonl")+"/subagents", "c1")
 	render := func(cacheDir string) string {
-		runtime := Runtime{
-			Home: t.TempDir(), Engine: pfmengine.Claude, Prices: testPrices(t), CacheDir: cacheDir,
-			Env: map[string]string{paths.EnvCostLedgerDir: t.TempDir()},
-		}.normalized()
+		runtime := spendRuntime(t, cacheDir, t.TempDir()).normalized()
 		_, line := instrumentLine(runtime, data, "", time.Unix(1_790_000_000, 0))
 		return stripANSICodes(line)
 	}
@@ -507,15 +408,10 @@ func TestRenderContextLineResumesFromItsCheckpoint(t *testing.T) {
 	render(cacheDir)
 	appendLine := func(path, line string) {
 		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := file.WriteString(line + "\n"); err != nil {
-			t.Fatal(err)
-		}
-		if err := file.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
+		_, err = file.WriteString(line + "\n")
+		must(t, err)
+		must(t, file.Close())
 	}
 	appendLine(data.TranscriptPath, strings.ReplaceAll(spendMainResponse, `"m-1"`, `"m-2"`))
 	appendLine(child, strings.NewReplacer(`"t1"`, `"t2"`, `"c-1"`, `"c-2"`).Replace(spendChildResponse))
@@ -537,133 +433,111 @@ func TestRenderContextLineResumesFromItsCheckpoint(t *testing.T) {
 	}
 }
 
-// A subscription-backed gateway response has no provider dollar charge in the native
-// ledger. Its published API-equivalent price must survive that ledger.
+// A subscription-backed gateway response has no provider dollar charge in the native ledger.
+// Its published API-equivalent price must survive that ledger.
 func TestGatewaySpendSurvivesNativeLedger(t *testing.T) {
-	const final = `{"type":"assistant","message":{"id":"g","model":"gpt-6-sol-fast[1m]","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":50000}}}`
-	path := filepath.Join(t.TempDir(), "session.jsonl")
-	if err := os.WriteFile(path, []byte(final+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeLines(t, filepath.Join(t.TempDir(), "session.jsonl"), gatewayResponse("gpt-6-sol-fast[1m]"))
 	prices := testPrices(t)
 	scanned, err := readTranscriptSpend(path, prices, transcriptScans{})
-	if err != nil {
-		t.Fatal(err)
+	must(t, err)
+	gpt := func(micro int64) []costledger.Row {
+		return []costledger.Row{{
+			Model: "gpt-6-sol", CostUSDMicros: micros(micro), InputTokens: 100000,
+			CacheReadTokens: 50000, OutputTokens: 10000,
+		}}
 	}
 	for _, tc := range []struct {
 		name string
 		rows []costledger.Row
 		want string
 	}{
-		{"native only", []costledger.Row{{Model: "claude-sonnet-5-5", CostUSDMicros: micros(1000000), InputTokens: 100}}, "Σ $1.31/150.1K/10.0K/0 API-eq"},
-		{"zero gateway ledger", []costledger.Row{{Model: "gpt-6-sol", CostUSDMicros: micros(0), InputTokens: 100000, CacheReadTokens: 50000, OutputTokens: 10000}}, "Σ $0.31/150.0K/10.0K/0 API-eq"},
-		{"already priced", []costledger.Row{{Model: "gpt-6-sol", CostUSDMicros: micros(310000), InputTokens: 100000, CacheReadTokens: 50000, OutputTokens: 10000}}, "Σ $0.31/150.0K/10.0K/0 API-eq"},
+		{
+			"native only",
+			[]costledger.Row{{Model: "claude-sonnet-5-5", CostUSDMicros: micros(1000000), InputTokens: 100}},
+			"Σ $1.31/150.1K/10.0K/0 API-eq",
+		},
+		{"zero gateway ledger", gpt(0), "Σ $0.31/150.0K/10.0K/0 API-eq"},
+		{"already priced", gpt(310000), "Σ $0.31/150.0K/10.0K/0 API-eq"},
 		{"no ledger", nil, "Σ $0.31/150.0K/10.0K/0 API-eq"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			books := ledgerBooks{ledger: costledger.Ledger{Present: tc.rows != nil, Rows: tc.rows}}
 			spend := sessionSpendSegment(input{TranscriptPath: path}, prices, books, &scanned, transcriptScans{})
-			got := styleANSI.ReplaceAllString(spend.text(spendSlash), "")
-			if got != tc.want {
-				t.Fatalf("got %q, want %q", got, tc.want)
-			}
+			wantText(t, "session", stripANSICodes(spend.text(spendSlash)), tc.want)
 			if tc.rows != nil {
 				child := scanned.withLedger(ledgerSpend(tc.rows))
-				got = styleANSI.ReplaceAllString(spendFact(agentActivity{spend: child}), "")
-				want := strings.Replace(tc.want, "Σ ", "Σ", 1)
-				if got != want {
-					t.Fatalf("subagent got %q, want %q", got, want)
-				}
+				wantText(t, "subagent", stripANSICodes(spendFact(agentActivity{spend: child})),
+					strings.Replace(tc.want, "Σ ", "Σ", 1))
 			}
 		})
 	}
 }
 
+// gatewayResponse is a gateway model's finished response, $0.31 at gpt-6-sol's rates.
+func gatewayResponse(model string) string {
+	return `{"type":"assistant","message":{"id":"g","model":"` + model + `",` +
+		`"usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":50000}}}`
+}
+
 func TestGatewayStreamingEstimateIsNotBilled(t *testing.T) {
 	scan := newSpendScan(testPrices(t))
-	scan.line(
-		[]byte(
-			`{"type":"assistant","message":{"id":"g","model":"gpt-6-sol","usage":{"input_tokens":900000,"output_tokens":0}}}`,
-		),
-	)
+	scan.line([]byte(`{"type":"assistant","message":{"id":"g","model":"gpt-6-sol",` +
+		`"usage":{"input_tokens":900000,"output_tokens":0}}}`))
 	spend := scan.total()
 	if spend.usd != 0 || spend.in != 0 || !spend.partial {
 		t.Fatalf("opening estimate billed as spend: %+v", spend)
 	}
-	got := styleANSI.ReplaceAllString(spendFact(agentActivity{spend: spend}), "")
-	if got != "Σ$?/0/0/0 API-eq" {
-		t.Fatalf("incomplete gateway must be explicit: %q", got)
-	}
-	scan.line(
-		[]byte(
-			`{"type":"assistant","message":{"id":"g","model":"gpt-6-sol","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":50000}}}`,
-		),
-	)
+	got := stripANSICodes(spendFact(agentActivity{spend: spend}))
+	wantText(t, "incomplete gateway must be explicit", got, "Σ$?/0/0/0 API-eq")
+	scan.line([]byte(gatewayResponse("gpt-6-sol")))
 	spend = scan.total()
 	if spend.usd != 0.31 || spend.in != 150000 || spend.out != 10000 || spend.partial {
 		t.Fatalf("final usage did not replace estimate: %+v", spend)
 	}
 }
 
-func TestGatewayRestoredTotalDoesNotCountTwice(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "session.jsonl")
-	const final = `{"type":"assistant","message":{"id":"g","model":"gpt-6-sol","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":50000}}}`
-	if err := os.WriteFile(path, []byte(final+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+// gatewayScan writes a one-response gateway transcript and reads its spend.
+func gatewayScan(t *testing.T, line string) (string, agentSpend) {
+	t.Helper()
+	path := writeLines(t, filepath.Join(t.TempDir(), "session.jsonl"), line)
 	spend, err := readTranscriptSpend(path, testPrices(t), transcriptScans{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	return path, spend
+}
+
+func segmentText(t *testing.T, data input, books ledgerBooks, spend agentSpend) string {
+	t.Helper()
+	return stripANSICodes(sessionSpendSegment(data, testPrices(t), books, &spend, transcriptScans{}).text(spendSlash))
+}
+
+func nativeRow(ts string) costledger.Row {
+	return costledger.Row{Model: "claude-sonnet-5-5", TS: ts, CostUSDMicros: micros(1000000)}
+}
+
+func TestGatewayRestoredTotalDoesNotCountTwice(t *testing.T) {
+	path, spend := gatewayScan(t, gatewayResponse("gpt-6-sol"))
 	spend.costStates = []costledger.CostState{{USD: 1.31}}
-	books := ledgerBooks{
-		ledger: costledger.Ledger{
-			Present: true,
-			Rows:    []costledger.Row{{Model: "claude-sonnet-5-5", CostUSDMicros: micros(1000000)}},
-		},
-	}
-	line := sessionSpendSegment(input{TranscriptPath: path}, testPrices(t), books, &spend, transcriptScans{})
-	got := styleANSI.ReplaceAllString(line.text(spendSlash), "")
-	if got != "Σ $1.31+?/150.0K/10.0K/0 API-eq" {
-		t.Fatalf("ambiguous restored gateway dollars must remain a labeled floor: %q", got)
-	}
-	var data input
-	data.TranscriptPath = path
+	books := ledgerBooks{ledger: costledger.Ledger{Present: true, Rows: []costledger.Row{nativeRow("")}}}
+	wantText(t, "ambiguous restored gateway dollars stay a labeled floor",
+		segmentText(t, input{TranscriptPath: path}, books, spend), "Σ $1.31+?/150.0K/10.0K/0 API-eq")
+	data := input{TranscriptPath: path}
 	data.Cost.TotalCostUSD = 0.01
 	spend.costStates = nil
-	got = styleANSI.ReplaceAllString(
-		sessionSpendSegment(data, testPrices(t), ledgerBooks{}, &spend, transcriptScans{}).text(spendSlash),
-		"",
-	)
-	if got != "Σ $0.31/150.0K/10.0K/0 API-eq" {
-		t.Fatalf("harness side-call erased gateway price: %q", got)
-	}
+	wantText(t, "harness side-call keeps the gateway price",
+		segmentText(t, data, ledgerBooks{}, spend), "Σ $0.31/150.0K/10.0K/0 API-eq")
 }
 
 func TestGatewayPostSnapshotSpendKeepsNativePreLedger(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "session.jsonl")
-	body := `{"type":"assistant","timestamp":"2026-10-20T12:10:00Z","message":{"id":"g","model":"gpt-6-sol","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":50000}}}` + "\n"
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	spend, err := readTranscriptSpend(path, testPrices(t), transcriptScans{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	path, spend := gatewayScan(t, strings.Replace(gatewayResponse("gpt-6-sol"), `{"type":"assistant",`,
+		`{"type":"assistant","timestamp":"2026-10-20T12:10:00Z",`, 1))
 	at := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	spend.costStates = []costledger.CostState{{USD: 5, At: at, Until: at.Add(time.Minute)}}
 	books := ledgerBooks{ledger: costledger.Ledger{Present: true, Rows: []costledger.Row{
-		{Model: "claude-sonnet-5-5", TS: "2026-10-20T12:05:00Z", CostUSDMicros: micros(1000000)},
+		nativeRow("2026-10-20T12:05:00Z"),
 		{Model: "gpt-6-sol", TS: "2026-10-20T12:10:00Z", CostUSDMicros: micros(0)},
 	}}}
-	var data input
-	data.TranscriptPath = path
+	data := input{TranscriptPath: path}
 	data.Cost.TotalCostUSD = 6
-	got := styleANSI.ReplaceAllString(
-		sessionSpendSegment(data, testPrices(t), books, &spend, transcriptScans{}).text(spendSlash),
-		"",
-	)
-	if got != "Σ $6.31/150.0K/10.0K/0 pre-ledger API-eq" {
-		t.Fatalf("new gateway call must add to known native history: %q", got)
-	}
+	wantText(t, "new gateway call adds to known native history",
+		segmentText(t, data, books, spend), "Σ $6.31/150.0K/10.0K/0 pre-ledger API-eq")
 }

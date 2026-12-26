@@ -18,24 +18,16 @@ func TestLoadSeedMatchesLoadOfSeededTarget(t *testing.T) {
 	home := t.TempDir()
 	example := filepath.Join(t.TempDir(), "example.pfm.config.json")
 	content := `{"version":2,"theme":"seeded"}`
-	if err := os.WriteFile(example, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(example, []byte(content), 0o600))
 	target := filepath.Join(t.TempDir(), FileName)
 	seeded, err := LoadSeed(example, target, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := os.Lstat(target); !os.IsNotExist(err) {
 		t.Fatalf("LoadSeed wrote the target: %v", err)
 	}
-	if err := os.WriteFile(target, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(target, []byte(content), 0o600))
 	loaded, err := Load(target, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(seeded.SeedContent) != content {
 		t.Fatalf("seed snapshot=%q", seeded.SeedContent)
 	}
@@ -64,22 +56,16 @@ func TestSeededExampleLoadsWithoutACodexAccount(t *testing.T) {
 	example := examplePath(t)
 	t.Run("claude-only", func(t *testing.T) {
 		body, err := os.ReadFile(example)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		var seeded map[string]any
 		if err := json.Unmarshal(body, &seeded); err != nil {
 			t.Fatalf("parse %s: %v", example, err)
 		}
 		seeded["accounts"] = []map[string]any{{"id": 1, "configDir": "~/claude-one"}}
 		content, err := json.Marshal(seeded)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		path := filepath.Join(t.TempDir(), FileName)
-		if err := os.WriteFile(path, content, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(path, content, 0o600))
 		loaded, err := Load(path, t.TempDir(), nil)
 		if err != nil {
 			t.Fatalf("Load(seeded example, Claude-only home) error=%v, want nil", err)

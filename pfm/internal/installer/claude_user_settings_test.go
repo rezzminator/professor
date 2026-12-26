@@ -12,9 +12,7 @@ const userSettingsChange = "set Claude user settings [skipDangerousModePermissio
 func readUserSettings(t *testing.T, dir string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return string(raw)
 }
 
@@ -93,14 +91,10 @@ func TestWireClaudeUserSettingsAddsOnlyAbsentKeys(t *testing.T) {
 func TestWireClaudeUserSettingsWritesASharedFileOnceThroughItsLink(t *testing.T) {
 	store := t.TempDir()
 	shared := filepath.Join(store, "settings.json")
-	if err := os.WriteFile(shared, []byte("{}\n"), 0o640); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(shared, []byte("{}\n"), 0o640))
 	first, second := fullscreenAccount(t, "", ""), fullscreenAccount(t, "", "")
 	for _, account := range []string{first.ConfigDir, second.ConfigDir} {
-		if err := os.Symlink(shared, filepath.Join(account, "settings.json")); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Symlink(shared, filepath.Join(account, "settings.json")))
 	}
 	installer, output := fullscreenEngine(t, true, first, second)
 	installer.options.ClaudeSettings = nil

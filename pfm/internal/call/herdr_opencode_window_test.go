@@ -15,8 +15,7 @@ import (
 
 // seedOpenCodeChats makes the store pfm reads hold a named chat and its
 // sub-agent, a chat of another name, two that share one, and two unnamed.
-// It returns the door that writes one more text into it.
-func seedOpenCodeChats(t *testing.T) (say func(session, role, text string)) {
+func seedOpenCodeChats(t *testing.T) {
 	t.Helper()
 	root := t.TempDir()
 	t.Setenv(paths.EnvOpenCodeRoot, root)
@@ -48,7 +47,7 @@ INSERT INTO session VALUES
 ('ses_new_b','p',NULL,'New session - 2026-01-02T03:05:05.678Z','/work',1,3,NULL),
 ('ses_silent','p',NULL,'New session - 2026-01-02T03:06:05.678Z','/work',1,2,NULL);`)
 	said := 0
-	say = func(session, role, text string) {
+	say := func(session, role, text string) {
 		said++
 		exec(`INSERT INTO message VALUES(?1,?2,?1,?1,json_object('role',?3))`, said, session, role)
 		exec(`INSERT INTO part VALUES(?1,?1,?2,?1,?1,json_object('type','text','text',?3))`, said, session, text)
@@ -62,7 +61,6 @@ INSERT INTO session VALUES
 	}
 	say("ses_new_a", "user", "status?")
 	say("ses_new_b", "user", "sweep the attic")
-	return say
 }
 
 // A caller asking for every window of a server reads each one's chat, the panes
@@ -150,14 +148,14 @@ func TestOpenCodeProofRefusesWhatItCouldNotRead(t *testing.T) {
 	}
 
 	socket.unidentified = "w1:p2"
-	_, err := proveOpenCodeSession(context.Background(), target)
+	err := proveOpenCodeSession(context.Background(), target)
 	want := `prove OpenCode window w1:p2: tab panes: incomplete PaneInfo for "w1:p2"`
 	if err == nil || err.Error() != want {
 		t.Errorf("unidentified pane: %v, want %s", err, want)
 	}
 
 	socket.unidentified = "w1:p9"
-	_, err = proveOpenCodeSession(context.Background(), target)
+	err = proveOpenCodeSession(context.Background(), target)
 	var incomplete *herdr.IncompleteTabPanesError
 	if err == nil || errors.As(err, &incomplete) {
 		t.Errorf("unreadable screen beside an unidentified pane: %v, want the screen's own error", err)

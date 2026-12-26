@@ -7,19 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
-	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestRestoreSharedStateReturnsTheDatabaseANewerBuildMigrated(t *testing.T) {
-	// The backup before a migration bounds its WAL checkpoint on the process
-	// clock: on a fake one that bound arms no real timer.
-	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
+	processClock(t)
 	newer := SchemaVersion + 1
 	tests := []struct {
 		name     string
@@ -48,7 +42,7 @@ func TestRestoreSharedStateReturnsTheDatabaseANewerBuildMigrated(t *testing.T) {
 			path, target := filepath.Join(dir, "pfm.db"), filepath.Join(dir, "state.db")
 			kept := fmt.Sprintf("%s.rolled-back-v%d", path, newer)
 			if test.before {
-				snapshotTestSeed(t, path)
+				openState(t, path)
 			}
 			snapshot, err := SnapshotSharedState(ctx, path, target)
 			wantSnapshot := ""
@@ -59,11 +53,10 @@ func TestRestoreSharedStateReturnsTheDatabaseANewerBuildMigrated(t *testing.T) {
 				t.Fatalf("SnapshotSharedState(%s) = %q, %v; want %q, nil", path, snapshot, err, wantSnapshot)
 			}
 			if test.migrate {
-				snapshotTestExec(
+				seedSharedState(
 					t,
 					path,
-					"CREATE TABLE candidate_only (v TEXT)",
-					fmt.Sprintf("PRAGMA user_version=%d", newer),
+					fmt.Sprintf("CREATE TABLE candidate_only (v TEXT); PRAGMA user_version=%d;", newer),
 				)
 			}
 			result, err := RestoreSharedState(ctx, path, snapshot)
@@ -100,69 +93,18 @@ func TestRestoreSharedStateReturnsTheDatabaseANewerBuildMigrated(t *testing.T) {
 			if got := snapshotTestVersion(t, kept); got != newer {
 				t.Fatalf("kept %s user_version = %d, want %d", kept, got, newer)
 			}
-			state := OpenSharedState(ctx, paths.Values{StateDB: path})
-			defer func() {
-				if err := state.Close(); err != nil {
-					t.Errorf("close %s: %v", path, err)
-				}
-			}()
-			if err := state.Degraded(); err != nil {
-				t.Fatalf("OpenSharedState(%s) after restore degraded: %v", path, err)
-			}
+			openState(t, path)
 		})
 	}
 }
 
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
-}
-
-// snapshotTestSeed creates the database at path as this binary does, at SchemaVersion.
-func snapshotTestSeed(t *testing.T, path string) {
-	t.Helper()
-	state := OpenSharedState(context.Background(), paths.Values{StateDB: path})
-	if err := errors.Join(state.Degraded(), state.Close()); err != nil {
-		t.Fatalf("OpenSharedState(%s): %v", path, err)
-	}
-}
-
-// snapshotTestExec runs statements on the database at path, creating it bare.
-func snapshotTestExec(t *testing.T, path string, statements ...string) {
-	t.Helper()
-	ctx := context.Background()
-	database, err := sqlitedb.OpenStore(ctx, path)
-	if err != nil {
-		t.Fatalf("OpenStore(%s) = %v", path, err)
-	}
-	defer func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close %s: %v", path, err)
-		}
-	}()
-	for _, statement := range statements {
-		if _, err := database.ExecContext(ctx, statement); err != nil {
-			t.Fatalf("%s: %s: %v", path, statement, err)
-		}
-	}
-}
-
+// snapshotTestVersion reads the user_version of the database at path.
 func snapshotTestVersion(t *testing.T, path string) int {
 	t.Helper()
 	database, err := sqlitedb.OpenStore(context.Background(), path)
-	if err != nil {
-		t.Fatalf("OpenStore(%s) = %v", path, err)
-	}
-	defer func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close %s: %v", path, err)
-		}
-	}()
+	must(t, err)
+	defer closeAndReport(t, database)
 	version, err := sharedStateVersion(context.Background(), database, path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return version
 }

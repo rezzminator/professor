@@ -63,12 +63,11 @@ func printProfessorCloneDoctor(
 ) (warnings int) {
 	clone, err := paths.GlobalSourceRepo(home)
 	if err != nil {
-		fmt.Fprintf(
+		return printRow(
 			stdout,
 			"doctor: professor_clone UNREADABLE error=%v — pfm_build, git_push and leak_terms not checked\n",
 			err,
 		)
-		return 1
 	}
 	if info, statErr := os.Stat(clone); errors.Is(statErr, fs.ErrNotExist) {
 		fmt.Fprintf(
@@ -78,13 +77,12 @@ func printProfessorCloneDoctor(
 		)
 		return 0
 	} else if statErr != nil || !info.IsDir() {
-		fmt.Fprintf(
+		return printRow(
 			stdout,
 			"doctor: professor_clone UNREADABLE %s error=%v — pfm_build, git_push and leak_terms not checked\n",
 			clone,
 			statErr,
 		)
-		return 1
 	}
 	if _, gitErr := os.Lstat(filepath.Join(clone, ".git")); errors.Is(gitErr, fs.ErrNotExist) {
 		fmt.Fprintf(
@@ -110,30 +108,25 @@ func printPfmBuildDoctor(
 	fix := "make -C " + filepath.Join(clone, "pfm") + " host-install"
 	raw, err := os.ReadFile(filepath.Join(clone, "VERSION"))
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: pfm_build UNVERIFIED clone VERSION unreadable: %v\n", err)
-		return 1
+		return printRow(stdout, "doctor: pfm_build UNVERIFIED clone VERSION unreadable: %v\n", err)
 	}
 	cloneVersion := strings.TrimSpace(string(raw))
 	if build.Version == config.DevelopmentVersion || build.Version == "" {
-		fmt.Fprintf(stdout, "doctor: pfm_build UNSTAMPED revision=%s — this pfm carries no version stamp, so "+
+		return printRow(stdout, "doctor: pfm_build UNSTAMPED revision=%s — this pfm carries no version stamp, so "+
 			"whether it is behind %s (VERSION %s) is unknown — fix: %s\n", orNone(build.Revision), clone, cloneVersion, fix)
-		return 1
 	}
 	buildVersion, cloneSemver := semver.WithV(build.Version), semver.WithV(cloneVersion)
 	if !semver.Valid(buildVersion) || !semver.Valid(cloneSemver) {
-		fmt.Fprintf(stdout, "doctor: pfm_build UNVERIFIED version=%s clone VERSION=%s — not comparable versions\n",
+		return printRow(stdout, "doctor: pfm_build UNVERIFIED version=%s clone VERSION=%s — not comparable versions\n",
 			build.Version, cloneVersion)
-		return 1
 	}
 	switch order := semver.Compare(buildVersion, cloneSemver); {
 	case order < 0:
-		fmt.Fprintf(stdout, "doctor: pfm_build BEHIND version=%s clone VERSION=%s — fix: %s\n",
+		return printRow(stdout, "doctor: pfm_build BEHIND version=%s clone VERSION=%s — fix: %s\n",
 			build.Version, cloneVersion, fix)
-		return 1
 	case order > 0:
-		fmt.Fprintf(stdout, "doctor: pfm_build AHEAD version=%s clone VERSION=%s — %s is older than this pfm — "+
+		return printRow(stdout, "doctor: pfm_build AHEAD version=%s clone VERSION=%s — %s is older than this pfm — "+
 			"fix: update the clone (git -C %s pull), then %s\n", build.Version, cloneVersion, clone, clone, fix)
-		return 1
 	}
 	if _, release := semver.ParseVersion(cloneSemver); release && build.Revision == "" {
 		// A release VERSION sits on its release commit alone (develop carries
@@ -147,15 +140,13 @@ func printPfmBuildDoctor(
 		return 0
 	}
 	if build.Revision == "" {
-		fmt.Fprintf(stdout, "doctor: pfm_build UNVERIFIED version=%s revision=(none) — the binary carries no "+
+		return printRow(stdout, "doctor: pfm_build UNVERIFIED version=%s revision=(none) — the binary carries no "+
 			"vcs.revision, so whether it is behind HEAD is unknown — fix: %s\n", build.Version, fix)
-		return 1
 	}
 	head, err := cloneGit(ctx, runner, clone, nil, "rev-parse", "HEAD")
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: pfm_build UNVERIFIED version=%s revision=%s — could not read HEAD: %v\n",
+		return printRow(stdout, "doctor: pfm_build UNVERIFIED version=%s revision=%s — could not read HEAD: %v\n",
 			build.Version, build.Revision, err)
-		return 1
 	}
 	modified := ""
 	if build.Modified {
@@ -174,17 +165,14 @@ func printPfmBuildDoctor(
 	result, runErr := runCloneGit(ctx, runner, clone, nil, "merge-base", "--is-ancestor", build.Revision, head)
 	switch {
 	case runErr == nil && result.ExitCode == 0:
-		fmt.Fprintf(stdout, "doctor: pfm_build BEHIND version=%s revision=%s HEAD=%s%s — fix: %s\n",
+		return printRow(stdout, "doctor: pfm_build BEHIND version=%s revision=%s HEAD=%s%s — fix: %s\n",
 			build.Version, short(build.Revision), short(head), modified, fix)
-		return 1
 	case runErr == nil && result.ExitCode == 1:
-		fmt.Fprintf(stdout, "doctor: pfm_build DIVERGED version=%s revision=%s is not an ancestor of HEAD=%s%s — "+
+		return printRow(stdout, "doctor: pfm_build DIVERGED version=%s revision=%s is not an ancestor of HEAD=%s%s — "+
 			"fix: %s\n", build.Version, short(build.Revision), short(head), modified, fix)
-		return 1
 	}
-	fmt.Fprintf(stdout, "doctor: pfm_build UNVERIFIED version=%s revision=%s HEAD=%s — ancestry unknown: %v\n",
+	return printRow(stdout, "doctor: pfm_build UNVERIFIED version=%s revision=%s HEAD=%s — ancestry unknown: %v\n",
 		build.Version, short(build.Revision), short(head), gitError(result, runErr))
-	return 1
 }
 
 // cloneGit runs one git command in the clone and returns its trimmed stdout,

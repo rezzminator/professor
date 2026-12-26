@@ -1,10 +1,15 @@
 package mcpserv
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 func TestNewLaunchArgsAccount(t *testing.T) {
@@ -54,6 +59,64 @@ func TestNewLaunchArgsAccount(t *testing.T) {
 			got, note := newLaunchArgs(test.input, test.caller, dir)
 			if !reflect.DeepEqual(got, test.want) || note != "" {
 				t.Fatalf("newLaunchArgs = %q, note %q; want %q", got, note, test.want)
+			}
+		})
+	}
+}
+
+// TestChatOpenTellsWhereTheChatLives: open asks the verb layer for the target as given, by the door of a
+// caller with no terminal, and its message is all that caller reads of the chat. A chat nothing answers to is
+// a receipt, never an "ok" with nothing behind it; a verb layer that could not look is a tool error.
+func TestChatOpenTellsWhereTheChatLives(t *testing.T) {
+	setupBackendPaths(t)
+	inTmux := chat.CallTarget{Backend: "tmux", SocketPath: "/run/tmux/cc-1-2-3", Pane: "%0"}
+	for _, test := range []struct {
+		name    string
+		opened  chatrouter.Opened
+		err     error
+		want    ActionOutput
+		wantErr string
+	}{
+		{
+			name: "live", opened: chatrouter.Opened{Name: "w1", Seat: inTmux},
+			want: ActionOutput{Status: "ok", Message: "live w1 on socket cc-1-2-3"},
+		},
+		{
+			name: "started in Herdr with a warning",
+			opened: chatrouter.Opened{
+				Name: "w1", Started: true, Warnings: []string{"no fleet prompt"},
+				Seat: chat.CallTarget{Backend: "herdr", SocketPath: "/run/herdr.sock", Pane: "term_1"},
+			},
+			want: ActionOutput{
+				Status:  "ok",
+				Message: "opened w1 on socket /run/herdr.sock — w1 lives in Herdr pane term_1 (/run/herdr.sock) — WARNING: no fleet prompt",
+			},
+		},
+		{
+			name: "no such chat", err: chat.Refusal{Status: "not_found", Code: 4, Message: `no chat named "w1"`},
+			want: ActionOutput{Status: "not_found", Code: 4, Message: `no chat named "w1"`},
+		},
+		{
+			name: "could not look", err: errors.New("crosschat is not usable"), wantErr: "open: crosschat is not usable",
+			want: ActionOutput{Status: "error", Code: 1, Message: "crosschat is not usable"},
+		},
+		{
+			name: "a coded lookup failure", err: chat.LookupFailed(errors.New("crosschat is not usable")),
+			wantErr: "open: crosschat is not usable",
+			want:    ActionOutput{Status: "error", Code: 2, Message: "crosschat is not usable"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			verbs := &fakeChatVerbs{opened: test.opened, openErr: test.err}
+			service := newService("test", &backend{chat: verbs, paths: paths.Values{TmuxDir: t.TempDir()}})
+			_, output, err := service.chatOpen(context.Background(), nil, TargetInput{Target: "w1"})
+			gotErr := ""
+			if err != nil {
+				gotErr = err.Error()
+			}
+			if output != test.want || gotErr != test.wantErr ||
+				!reflect.DeepEqual(verbs.opens, []string{"mcp.open w1"}) {
+				t.Fatalf("open = %+v, %q, asked %q; want %+v, %q", output, gotErr, verbs.opens, test.want, test.wantErr)
 			}
 		})
 	}

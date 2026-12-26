@@ -16,9 +16,6 @@ export SAMPLER_INTERVAL_S=0.1
 export SAMPLER_CGROUP_DIR=$T/cg SAMPLER_PROC_DIR=$T/proc
 TCK=$(getconf CLK_TCK)
 
-eq() { # eq <name> <expected> <actual>
-  if [[ $3 == "$2" ]]; then ok "$1"; else bad "$1" "expected: $2" "actual:   $3"; fi
-}
 psi() { printf '%s avg10=0.00 avg60=0.00 avg300=0.00 total=%d\n' "$2" "$3" >> "$1"; } # psi <file> <some|full> <µs>
 
 fixtures() { # the fixture trees, every value distinct so a column cannot be read from another's source

@@ -43,7 +43,7 @@ func TestMCPHandshakeAndAllToolsOverJailedStdio(t *testing.T) {
 		"--family",
 		"chat",
 	)
-	command.Env = jail.environment()
+	command.Env = append(jail.environment(), "CROSSCHAT_BIN=") // the installed one, which the jailed home lacks
 	var serverStderr bytes.Buffer
 	command.Stderr = &serverStderr
 	client := mcp.NewClient(&mcp.Implementation{
@@ -79,205 +79,30 @@ func TestMCPHandshakeAndAllToolsOverJailedStdio(t *testing.T) {
 		t.Fatalf("tools = %q, want %q", toolNames, wantTools)
 	}
 
-	listed := callTool[LSOutput](t, session, "ls", LSInput{All: true})
-	if listed.Count != 1 {
-		t.Fatalf("ls = %+v", listed)
-	}
-	// The presence is the host's own (a dash without Herdr, else what its
-	// Herdr says); the stdio path must carry one, whatever it reads.
-	if listed.Rows[0].Herdr == "" {
-		t.Fatalf("ls row = %+v, want a herdr presence string over stdio", listed.Rows[0])
-	}
-	wantRow := ChatRow{
-		Herdr:   listed.Rows[0].Herdr,
-		Session: "fixture-session",
-		ID:      "fixture",
-		Engine:  "cc",
-		State:   "working",
-		Dir:     "/work/fixture",
-		Project: "fixture",
-		Name:    "Fixture Chat",
-		Machine: "studio",
-		Account: 0,
-		Kind:    "live-claude",
-		Socket:  jail.socket,
-		Pane:    jail.pane,
-	}
-	if !reflect.DeepEqual(listed.Rows[0], wantRow) {
-		t.Fatalf("ls row = %+v, want %+v", listed.Rows[0], wantRow)
-	}
-
-	resolved := callTool[ResolveOutput](t, session, "resolve", ResolveInput{
-		Kind: "label",
-		Name: "Fixture Label",
-	})
-	if resolved.Status != "ok" ||
-		resolved.Code != 0 ||
-		resolved.SocketPath != filepath.Join(jail.tmuxDir, jail.socket) ||
-		resolved.Pane != jail.pane {
-		t.Fatalf("resolve = %+v", resolved)
-	}
-
-	captured := callTool[CaptureOutput](t, session, "capture", CaptureInput{
-		Target:    "Fixture Label",
-		TailLines: captureInt(10),
-	})
-	if captured.Status != "ok" ||
-		!strings.Contains(captured.Text, "🔖 Fixture Label") ||
-		!strings.Contains(captured.Text, "❯") {
-		t.Fatalf("capture = %+v", captured)
-	}
-
-	called := callTool[CallOutput](t, session, "call", CallInput{
-		Target:  "Fixture Label",
-		Message: "hello fixture",
-	})
-	if called.Status != "delivered" ||
-		called.Code != 0 ||
-		!called.Typed ||
-		!strings.Contains(called.Proof, "USER:hello fixture") {
-		t.Fatalf("call = %+v\nstderr:\n%s", called, serverStderr.String())
-	}
-	after := callTool[CaptureOutput](t, session, "capture", CaptureInput{
-		Target: "Fixture Label",
-	})
-	if !strings.Contains(after.Text, "USER:hello fixture") {
-		t.Fatalf("post-call capture = %+v", after)
-	}
-
-	// A broadcast reports each target on its own; one refusal never hides
-	// the delivery beside it.
-	broadcast := callTool[CallOutput](t, session, "call", CallInput{
-		Targets: []string{"Fixture Label", jail.selectorSession, "Fixture Label"},
-		Message: "hello broadcast",
-	})
-	if broadcast.Status != "partial" || broadcast.Code != 6 || len(broadcast.Results) != 2 ||
-		broadcast.Results[0].Target != "Fixture Label" || broadcast.Results[0].Status != "delivered" ||
-		!strings.Contains(broadcast.Results[0].Proof, "USER:hello broadcast") ||
-		broadcast.Results[1].Target != jail.selectorSession || broadcast.Results[1].Status != "refused" ||
-		!strings.Contains(broadcast.Message, "broadcast delivered 1/2; not delivered: "+jail.selectorSession) {
-		t.Fatalf("broadcast = %+v\nstderr:\n%s", broadcast, serverStderr.String())
-	}
-
-	selectorBefore := callTool[CaptureOutput](t, session, "capture",
-		CaptureInput{Target: jail.selectorSession})
-	selector := callTool[CallOutput](t, session, "call", CallInput{
-		Target:  jail.selectorSession,
-		Message: "must not type",
-	})
-	selectorAfter := callTool[CaptureOutput](t, session, "capture",
-		CaptureInput{Target: jail.selectorSession})
-	if selector.Code != 6 ||
-		selector.Typed ||
-		selector.Status != "refused" ||
-		selectorBefore.Text != selectorAfter.Text ||
-		strings.Contains(selectorAfter.Text, "MISTYPED") {
-		t.Fatalf(
-			"selector guard result=%+v before=%q after=%q",
-			selector,
-			selectorBefore.Text,
-			selectorAfter.Text,
-		)
-	}
-
-	busy := callTool[CallOutput](t, session, "call", CallInput{
-		Target:  jail.busySession,
-		Message: "wait until idle",
-	})
-	busyAfter := callTool[CaptureOutput](t, session, "capture",
-		CaptureInput{Target: jail.busySession})
-	if busy.Code != 0 || busy.Status != "queued" ||
-		!busy.Typed || !busy.Busy ||
-		!strings.Contains(busyAfter.Text, "QUEUED:wait until idle") ||
-		strings.Contains(busyAfter.Text, "MISTYPED") ||
-		strings.Contains(busyAfter.Text, "CONTROL-S-ERROR") {
-		t.Fatalf(
-			"busy queue result=%+v after=%q",
-			busy,
-			busyAfter.Text,
-		)
-	}
-
-	numberedDraft := callTool[CallOutput](
-		t,
-		session,
-		"call",
-		CallInput{
-			Target:  jail.codexSession,
-			Message: " next",
-		},
-	)
-	if numberedDraft.Code != 6 || numberedDraft.Typed ||
-		!strings.Contains(numberedDraft.Message, "draft that will not stash") {
-		t.Fatalf("numbered Codex draft result=%+v", numberedDraft)
-	}
-	codexLongWithDraft := callTool[CallOutput](
-		t,
-		session,
-		"call",
-		CallInput{
-			Target:  jail.codexSession,
-			Message: strings.Repeat("x", 1501),
-		},
-	)
-	if codexLongWithDraft.Code != 6 ||
-		codexLongWithDraft.Typed ||
-		codexLongWithDraft.Status != "refused" ||
-		!strings.Contains(codexLongWithDraft.Message, "draft that will not stash") {
-		t.Fatalf("Codex long-body draft guard result=%+v", codexLongWithDraft)
-	}
-
-	// A megabyte body now reaches the pane byte-exact through bracketed
-	// paste instead of being replaced by an auto-file pointer: no file is
-	// spilled, and the receipt/proof say PASTE rather than AUTO-FILE. See
-	// TestCallBodyAboveFormerAbsoluteCapUsesPaste for the byte-exact unit
-	// coverage; this end-to-end fixture proves the same contract over a
-	// real jailed MCP + tmux round trip.
-	oversizeCommand := exec.Command(
-		binary,
-		"--config",
-		writeEnabledMCPConfig(t, jail.root),
-		"mcp",
-		"serve",
-		"--stdio",
-		"--family",
-		"chat",
-	)
-	oversizeCommand.Env = append(jail.environment(),
-		"CHAT_CALL_ENTER_SETTLE=0.4",
-		"CHAT_CALL_PROOF_SETTLE=0.5",
-	)
-	var oversizeStderr bytes.Buffer
-	oversizeCommand.Stderr = &oversizeStderr
-	oversizeClient := mcp.NewClient(&mcp.Implementation{
-		Name:    "stdio-oversize-test",
-		Version: "test",
-	}, nil)
-	oversizeCtx, oversizeCancel := context.WithCancel(testwait.Context(t))
-	defer oversizeCancel()
-	oversizeSession, err := oversizeClient.Connect(oversizeCtx, &mcp.CommandTransport{
-		Command:           oversizeCommand,
-		TerminateDuration: 2 * time.Second,
-	}, nil)
-	if err != nil {
-		t.Fatalf("oversize stdio handshake: %v\nstderr:\n%s", err, oversizeStderr.String())
-	}
-	defer func() {
-		if err := oversizeSession.Close(); err != nil {
-			t.Errorf("close oversize session: %v", err)
+	// The verbs on crosschat answer from the binary the server finds, or name how to install it.
+	absent := filepath.Join(jail.home, ".local", "share", "crosschat", "bin", "crosschat")
+	unusable := "crosschat is not usable at " + absent + ": stat " + absent + ": no such file or directory — " +
+		"install it with `make -C pfm host-install` in the Professor clone"
+	for _, call := range []struct {
+		params mcp.CallToolParams
+		want   string
+	}{
+		{mcp.CallToolParams{Name: "capture", Arguments: CaptureInput{Target: "alpha"}}, "capture: " + unusable},
+		{mcp.CallToolParams{Name: "resolve", Arguments: ResolveInput{Kind: "label", Name: "alpha"}}, unusable},
+	} {
+		missing, err := session.CallTool(ctx, &call.params)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}()
-	oversizeBody := strings.Repeat("x", 1<<20)
-	oversize := callTool[CallOutput](t, oversizeSession, "call", CallInput{
-		Target:  "Fixture Label",
-		Message: oversizeBody,
-	})
-	if oversize.Code != 0 || !oversize.Typed || oversize.Status != "delivered" ||
-		oversize.AutoFilePath != "" ||
-		strings.Contains(oversize.Message, "AUTO-FILE") ||
-		!strings.Contains(oversize.Message, "PASTE") ||
-		!strings.Contains(oversize.Proof, strings.Repeat("x", 40)) {
-		t.Fatalf("oversize call = %+v", oversize)
+		if text := missing.Content[0].(*mcp.TextContent).Text; !missing.IsError || text != call.want {
+			t.Errorf(
+				"%s with no crosschat = %q (error %v), want %q",
+				call.params.Name,
+				text,
+				missing.IsError,
+				call.want,
+			)
+		}
 	}
 }
 

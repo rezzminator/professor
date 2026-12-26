@@ -1,7 +1,6 @@
 package professor
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -12,13 +11,7 @@ import (
 func writeSourceRepoFixture(t *testing.T, root string, files ...string) {
 	t.Helper()
 	for _, relative := range files {
-		path := filepath.Join(root, filepath.FromSlash(relative))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("fixture\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(root, filepath.FromSlash(relative)), "fixture\n")
 	}
 }
 

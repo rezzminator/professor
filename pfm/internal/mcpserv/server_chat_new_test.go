@@ -241,7 +241,7 @@ func TestChatNewWorkbench(t *testing.T) {
 			}
 			service := newService("test", backend)
 			input := NewInput{CWD: dir}
-			want := []string{"chat", "new", "--name", "_SCRIBE:1", "--cwd", dir}
+			want := []string{"chat", "new", "--name", "_SCRIBE.1", "--cwd", dir}
 			var request *mcp.CallToolRequest
 			switch name {
 			case "outside":
@@ -293,7 +293,7 @@ func TestChatNewWorkbench(t *testing.T) {
 						"chat",
 						"new",
 						"--name",
-						"_SCRIBE:1",
+						"_SCRIBE.1",
 						"--engine",
 						"cc",
 						"--cwd",
@@ -503,8 +503,8 @@ func TestChatNewWorkbenchReservations(t *testing.T) {
 		got := append([][]string(nil), calls...)
 		mutex.Unlock()
 		want := [][]string{
-			{"chat", "new", "--name", "_SCRIBE:1", "--cwd", dir},
-			{"chat", "new", "--name", "_SCRIBE:2", "--cwd", dir},
+			{"chat", "new", "--name", "_SCRIBE.1", "--cwd", dir},
+			{"chat", "new", "--name", "_SCRIBE.2", "--cwd", dir},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("concurrent new calls = %q, want %q", got, want)
@@ -534,7 +534,7 @@ func TestChatNewWorkbenchReservations(t *testing.T) {
 			t.Fatal("invalid cache accepted")
 		}
 		_, _, err := service.chatNew(context.Background(), nil, NewInput{CWD: dir})
-		want := []string{"chat", "new", "--name", "_SCRIBE:1", "--cwd", dir}
+		want := []string{"chat", "new", "--name", "_SCRIBE.1", "--cwd", dir}
 		if err != nil || !reflect.DeepEqual(calls, [][]string{want}) {
 			t.Fatalf("new after validation failure = %v, calls %q; want pending name reused", err, calls)
 		}
@@ -555,8 +555,8 @@ func TestChatNewWorkbenchReservations(t *testing.T) {
 			}
 		}
 		want := [][]string{
-			{"chat", "new", "--name", "_SCRIBE:1", "--cwd", dir},
-			{"chat", "new", "--name", "_SCRIBE:2", "--cwd", dir},
+			{"chat", "new", "--name", "_SCRIBE.1", "--cwd", dir},
+			{"chat", "new", "--name", "_SCRIBE.2", "--cwd", dir},
 		}
 		if !reflect.DeepEqual(calls, want) {
 			t.Fatalf("independent successful launches = %q; want committed claim retained", calls)
@@ -582,7 +582,7 @@ func TestChatNewWorkbenchReservations(t *testing.T) {
 			t.Fatalf("failed launch = %#v, %v", output, err)
 		}
 		_, _, err = service.chatNew(context.Background(), nil, NewInput{CWD: dir})
-		want := []string{"chat", "new", "--name", "_SCRIBE:1", "--cwd", dir}
+		want := []string{"chat", "new", "--name", "_SCRIBE.1", "--cwd", dir}
 		if err != nil || !reflect.DeepEqual(calls, [][]string{want, want}) {
 			t.Fatalf("new after failed launch = %v, calls %q; want name reused", err, calls)
 		}
@@ -609,7 +609,7 @@ func TestChatNewWorkbenchNameSchema(t *testing.T) {
 			t.Fatal("name required inside a workbench")
 		}
 	}
-	if !strings.Contains(schema.Properties["name"].Description, "inside a workbench, empty takes its next {name}:{n}") {
+	if !strings.Contains(schema.Properties["name"].Description, "inside a workbench, empty takes its next {name}.{n}") {
 		t.Fatalf("name schema: %s", raw)
 	}
 }

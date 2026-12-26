@@ -63,8 +63,7 @@ func TestWireMCPFailingCodexHomeCostsOnlyItself(t *testing.T) {
 	if err == nil || err.Error() != wantErr {
 		t.Fatalf("wireMCP = %v, want %q", err, wantErr)
 	}
-	want := mcpFenceBegin + "\n[mcp_servers.chat-professor]\ncommand = \"" + home + "/.local/bin/pfm\"\n" +
-		"args = [\"mcp\", \"serve\", \"--stdio\", \"--family\", \"chat\"]\n" + mcpFenceEnd + "\n"
+	want := codexChatFence(home)
 	if got := readFixture(t, filepath.Join(wired, "config.toml")); got != want {
 		t.Fatalf("%s was not wired past the failure:\n%s\nwant\n%s", wired, got, want)
 	}
@@ -159,7 +158,8 @@ func TestMCPFamilyRegistrationsPreserveForeignEntries(t *testing.T) {
 					t.Fatalf("OpenCode %s = %+v", name, registration)
 				}
 			}
-			if len(cx.Servers) != expected || len(servers) != expected {
+			// Codex always gets crosschat's server too; OpenCode's plugin brings its own.
+			if len(cx.Servers) != expected+1 || cx.Servers["crosschat"].Command == "" || len(servers) != expected {
 				t.Fatalf("installed servers Codex=%+v OpenCode=%+v, want %d", cx.Servers, servers, expected)
 			}
 			if cx.Servers["other"].Command != "operator" ||

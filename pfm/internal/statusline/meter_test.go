@@ -32,12 +32,7 @@ func meterSeat(t *testing.T, settings string) (string, string) {
 
 func writeMeterFile(t *testing.T, path, body string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, body)
 }
 
 const (
@@ -141,9 +136,7 @@ func TestMeterForwardsOnlyChangedReadings(t *testing.T) {
 // the worker's own directory least of all.
 func TestMeterOfAPluginNeverInstalledIsSilent(t *testing.T) {
 	configDir, _ := meterSeat(t, meterOn)
-	if err := os.Remove(filepath.Join(configDir, "plugins", "installed_plugins.json")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(configDir, "plugins", "installed_plugins.json")))
 	rig := newMeterRig(t, t.TempDir(), configDir, filepath.Join("libexec", "callmeter"))
 	rig.render(t, meterReading)
 	if len(rig.forwarded()) != 0 || rig.warn.String() != "" {
@@ -234,9 +227,7 @@ func TestPacedWorkerMetersItsChatAndWaitsForTheRun(t *testing.T) {
 		return deps.RunResult{}, err
 	})
 	meter := MeterFor(Runtime{Engine: pfmengine.Claude, ConfigDir: configDir, Warn: &rig.warn}, runner)
-	if err := rig.paced.WorkMetered(meter, filepath.Join(configDir, "pfm.config.json")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rig.paced.WorkMetered(meter, filepath.Join(configDir, "pfm.config.json")))
 	if !finished.Load() {
 		t.Fatalf("the worker ended with its meter run in flight")
 	}

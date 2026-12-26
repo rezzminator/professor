@@ -79,12 +79,8 @@ func TestRetirementReachesTheStore(t *testing.T) {
 	codexHome := filepath.Join(home, ".codex")
 	managed := filepath.Join(home, "install")
 	status := filepath.Join(primary, "statusline-command.sh")
-	if err := os.MkdirAll(primary, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(primary, "gone-statusline.sh"), status); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, primary)
+	must(t, os.Symlink(filepath.Join(primary, "gone-statusline.sh"), status))
 	installer := engine{
 		options: Options{
 			Home:       home,
@@ -98,10 +94,6 @@ func TestRetirementReachesTheStore(t *testing.T) {
 		managedRoot: managed,
 		apply:       true,
 	}
-	if err := installer.retirePredecessors(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Lstat(status); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("retired artifact %s survives: %v", status, err)
-	}
+	must(t, installer.retirePredecessors())
+	wantGone(t, status)
 }

@@ -371,7 +371,7 @@ func TestSessionAcceptsReviewedIncompleteCoverage(t *testing.T) {
 			}
 			if row.hit {
 				_, report := fixture.sessionReport()
-				rows, err := professor.OpenProjectRows(
+				rows, err := professor.OpenProjectRowsWithContext(context.Background(),
 					fixture.project, fixture.runtime.Paths.Home,
 					RetiredNameScanner(context.Background(), fixture.runtime.Paths.Home),
 				)
@@ -390,7 +390,7 @@ func TestSessionAcceptsReviewedIncompleteCoverage(t *testing.T) {
 				strings.Contains(report, "matches nothing now") {
 				t.Fatalf("accepted coverage must be explicit and close review: code=%d\n%s", code, report)
 			}
-			rows, err := professor.OpenProjectRows(
+			rows, err := professor.OpenProjectRowsWithContext(context.Background(),
 				fixture.project, fixture.runtime.Paths.Home,
 				RetiredNameScanner(context.Background(), fixture.runtime.Paths.Home),
 			)

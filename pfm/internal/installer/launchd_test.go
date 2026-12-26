@@ -133,9 +133,7 @@ func TestLaunchAgentWritesTheRenderedPlist(t *testing.T) {
 				t.Fatalf("wire %s: %v", tc.name, err)
 			}
 			written, err := os.ReadFile(tc.path(installer))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if got := serviceUnitBody(written, home); got != tc.want {
 				t.Errorf("%s =\n%s\nwant\n%s", tc.path(installer), got, tc.want)
 			}
@@ -220,9 +218,7 @@ func TestEveryServiceUnitTakesTheOneServicePath(t *testing.T) {
 		)
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, name := range slices.Sorted(func(yield func(string) bool) {
 		for name := range want {
 			if !yield(name) {

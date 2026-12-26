@@ -511,45 +511,6 @@ func TestSourceFetchedSkillsInterruptedSwap(t *testing.T) {
 	}
 }
 
-func TestRunSkillGitSSHEnvironment(t *testing.T) {
-	for _, tc := range []struct {
-		name, command, program, want string
-	}{
-		{name: "no-prompt", want: "ssh -o BatchMode=yes"},
-		{name: "inherited-command", command: "ssh -i /user/key", want: "ssh -i /user/key"},
-		{name: "inherited-program", program: "/user/ssh-wrap", want: "unset"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("GIT_SSH_COMMAND", tc.command)
-			t.Setenv("GIT_SSH", tc.program)
-			for key, value := range map[string]string{"GIT_SSH_COMMAND": tc.command, "GIT_SSH": tc.program} {
-				if value == "" {
-					if err := os.Unsetenv(key); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			got, err := runSkillGitWith(
-				&skillGitEnvironmentRunner{echo: echoGitSSHCommand},
-				10*time.Second,
-				skillGitWaitDelay,
-				"git",
-				t.TempDir(),
-				"ls-remote",
-			)
-			if tc.command != "" || tc.program != "" {
-				if err == nil || !strings.Contains(err.Error(), "noninteractive") {
-					t.Fatalf("custom ssh error=%v", err)
-				}
-				return
-			}
-			if err != nil || got != tc.want {
-				t.Fatalf("git ssh command = %q, err=%v; want %q", got, err, tc.want)
-			}
-		})
-	}
-}
-
 type skillDeadlineRunner struct {
 	deps.Runner
 	deadlines []time.Time
@@ -652,6 +613,9 @@ func TestSkillGitSSHTransportAndOptions(t *testing.T) {
 		args                   []string
 		want, errText          string
 	}{
+		{name: "no-prompt", args: []string{"ls-remote"}, want: "ssh -o BatchMode=yes"},
+		{name: "inherited-command", command: "ssh -i /user/key", args: []string{"ls-remote"}, errText: "noninteractive"},
+		{name: "inherited-program", program: "/user/ssh-wrap", args: []string{"ls-remote"}, errText: "noninteractive"},
 		{name: "spoofed-option", command: "ssh -i /keys/BatchMode=yes", args: []string{"ls-remote", "--", "git@example.invalid:repo", "HEAD"}, errText: "noninteractive"},
 		{name: "real-option", command: "ssh -o BatchMode=yes -i '/keys/private key'", args: []string{"ls-remote", "--", "ssh://example.invalid/repo", "HEAD"}, want: "ssh -o BatchMode=yes -i '/keys/private key'"},
 		{name: "verbose-option", command: "ssh -v -o BatchMode=yes", args: []string{"ls-remote", "--", "git@example.invalid:repo", "HEAD"}, want: "ssh -v -o BatchMode=yes"},

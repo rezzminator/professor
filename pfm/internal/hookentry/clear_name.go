@@ -80,14 +80,9 @@ func ClearNameWith(
 		flags.Usage()
 		return 2
 	}
-	raw, err := io.ReadAll(io.LimitReader(stdin, herdrMaxPayload))
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal clear-name: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	var payload clearNamePayload
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		fmt.Fprintf(stderr, "pfm internal clear-name: decode hook payload (fail-open): %v\n", err)
+	payload, raw, ok := readHookPayload[clearNamePayload](
+		"pfm internal clear-name", io.LimitReader(stdin, herdrMaxPayload), stderr, false)
+	if !ok {
 		return 0
 	}
 	if payload.AgentID != "" || (payload.Event != claudelaunch.HookEventUserPromptSubmit &&

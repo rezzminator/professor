@@ -17,57 +17,11 @@ import (
 type Screen interface {
 	SendKey(ctx context.Context, target Target, key string) error
 	SendLiteral(ctx context.Context, target Target, text string) error
-	// SendPaste types text as one bracketed paste: byte-safe at any size, and
-	// never read by the engine as a burst of typed keys.
-	SendPaste(ctx context.Context, target Target, text string) error
 	CaptureScreen(ctx context.Context, target Target) (string, error)
 	CaptureStyled(ctx context.Context, target Target) (string, error)
-	// CaptureTarget reads the screen plus up to tailLines of history
-	// (FullScrollback: all of it); 0 is the visible screen.
-	CaptureTarget(ctx context.Context, target Target, tailLines int) (string, error)
-	// LeaveCopyMode takes a tmux pane out of copy mode, reporting whether it
-	// was in it. A mode read that fails is an error, never "not in copy mode":
-	// keys pressed into copy mode move its cursor, not the chat's composer.
-	LeaveCopyMode(ctx context.Context, target Target) (bool, error)
 }
 
 var _ Screen = (*Engine)(nil)
-
-// SendPaste delivers text to the explicitly resolved seat as one paste.
-func (engine *Engine) SendPaste(ctx context.Context, target Target, text string) error {
-	switch target.Backend {
-	case "", backendTmux:
-		return engine.tmux.SendPaste(ctx, target.SocketPath, target.Pane, text)
-	case backendHerdr:
-		_, err := herdrSendText(ctx, target, text, "pane.send_input")
-		return err
-	default:
-		return fmt.Errorf("send paste: unsupported seat backend %q", target.Backend)
-	}
-}
-
-// LeaveCopyMode is the one copy-mode exit: tmux's pane_in_mode, then its
-// cancel. A Herdr pane has no copy mode.
-func (engine *Engine) LeaveCopyMode(ctx context.Context, target Target) (bool, error) {
-	switch target.Backend {
-	case "", backendTmux:
-		inMode, err := engine.tmux.PaneInMode(ctx, target.SocketPath, target.Pane)
-		if err != nil {
-			return false, fmt.Errorf("read whether pane %s is in copy mode: %w", target.Pane, err)
-		}
-		if !inMode {
-			return false, nil
-		}
-		if err := engine.tmux.CancelCopyMode(ctx, target.SocketPath, target.Pane); err != nil {
-			return false, fmt.Errorf("leave copy mode in pane %s: %w", target.Pane, err)
-		}
-		return true, nil
-	case backendHerdr:
-		return false, nil
-	default:
-		return false, fmt.Errorf("leave copy mode: unsupported seat backend %q", target.Backend)
-	}
-}
 
 // CaptureScreen reads the target's visible frame, plain, with no history — the
 // frame footer, composer and dialog checks read.
@@ -84,7 +38,7 @@ func (engine *Engine) CaptureStyled(ctx context.Context, target Target) (string,
 func (engine *Engine) captureVisible(ctx context.Context, target Target, styled bool) (string, error) {
 	switch target.Backend {
 	case "", backendTmux:
-		screen, err := engine.tmux.Capture(ctx, target.SocketPath, target.Pane, styled, 0)
+		screen, err := engine.tmux.Capture(ctx, target.SocketPath, target.Pane, styled)
 		if err != nil {
 			if gather.TmuxServerGone(err) {
 				err = fmt.Errorf("%w: %w", gather.ErrServerGone, err) // the pane's chat ended

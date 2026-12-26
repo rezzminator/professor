@@ -18,10 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/loginshell"
-	"github.com/rezzminator/professor/pfm/internal/paths"
-	seatspawn "github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -207,45 +204,6 @@ func TestClaudeSeatRunRetainsCanonicalArgsEnvironmentAndLedgerPolicy(t *testing.
 			if command.Path != wantPath || !slices.Equal(command.Args, wantArgs) ||
 				!slices.Equal(command.Env, wantEnv) {
 				t.Fatalf("ProcessCommand changed wrapper/argv/env: path=%q argv=%q", command.Path, command.Args)
-			}
-			values := paths.Values{Home: home, StateDB: filepath.Join(home, "state.db")}
-			prepared, err := seatspawn.PrepareHerdr(context.Background(), seatspawn.HerdrRequest{
-				Choice: seatspawn.BackendChoice{
-					Backend:        "herdr",
-					HerdrSocket:    herdrPickerSocket(t),
-					HerdrWorkspace: "w1",
-					HerdrPane:      "w1:p2",
-				},
-				Seat: fleetdb.Seat{
-					SeatID:    "parity-seat",
-					SessionID: "native-session",
-					Engine:    "cc",
-				},
-				Run:   run,
-				Paths: values,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			state := fleetdb.OpenSharedState(context.Background(), values)
-			t.Cleanup(func() {
-				if err := state.Close(); err != nil {
-					t.Error(err)
-				}
-			})
-			stored, err := state.ReadSeatRun(prepared.Seat.SeatID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if stored.Binary != engineBinary || !slices.Equal(stored.Args, launch.Argv) ||
-				!slices.Equal(stored.Env, run.Env) || !slices.Equal(stored.Unset, run.Unset) || !stored.EnvDelta ||
-				stored.CWD != cwd ||
-				stored.CostLedger != run.CostLedger {
-				t.Fatalf(
-					"persisted native recipe=%+v; want real engine %q and exact source recipe",
-					stored,
-					engineBinary,
-				)
 			}
 		})
 	}

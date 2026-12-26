@@ -3,5 +3,8 @@
   "show",
   "/root/fix_9z"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "spawn"
+ ]
 }

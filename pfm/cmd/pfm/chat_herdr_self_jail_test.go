@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
@@ -68,6 +69,12 @@ func TestUnnamedHerdrSeatFindsItself(t *testing.T) {
 	t.Setenv("HERDR_SOCKET_PATH", socket)
 	t.Setenv("HERDR_PANE_ID", "w6:p3")
 	handle := resolve.SeatPrefix + seat.SeatID
+	serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{JSON: map[string]any{
+			"name": handle, "address": handle, "session_id": seat.SessionID, "engine": "claude", "state": "idle",
+			"terminal": "herdr:" + socket + ":fixture-w6:p3",
+		}}
+	})
 
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"chat", "whoami"}, &stdout, &stderr); code != 0 ||

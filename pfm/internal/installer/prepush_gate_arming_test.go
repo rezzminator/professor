@@ -24,13 +24,9 @@ func buildSourceCloneWithPrePushHook(t *testing.T) string {
 	clone := t.TempDir()
 	prepushGit.Must(t, clone, "init", "-q")
 	hooksDir := filepath.Join(clone, ".githooks")
-	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(hooksDir, 0o755))
 	hook := filepath.Join(hooksDir, "pre-push")
-	if err := testjail.WriteExecutableNeverRun(hook, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, testjail.WriteExecutableNeverRun(hook, []byte("#!/bin/sh\nexit 0\n"), 0o755))
 	return clone
 }
 
@@ -89,9 +85,7 @@ func TestInstallArmsThePrePushGateInTheSourceClone(t *testing.T) {
 // so install still arms the clone with its own .githooks.
 func TestInstallArmsACloneWhoseOnlyHooksPathIsGlobal(t *testing.T) {
 	global := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(global, []byte("[core]\n\thooksPath = /global-hooks\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, global, "[core]\n\thooksPath = /global-hooks\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	clone := buildSourceCloneWithPrePushHook(t)
 	var stdout bytes.Buffer
@@ -143,12 +137,8 @@ func TestInstallReportsAnArmedGateAsOK(t *testing.T) {
 	prepushGit.Must(t, clone, "config", "core.hooksPath", ".githooks")
 	// Pre-settle the other two writeUpdateMetadata steps (marker + binary
 	// ownership) so only the arm step's own change/ok accounting is in play.
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
-	if err := RecordCanonicalBinary(home); err != nil {
-		t.Fatal(err)
-	}
+	must(t, paths.WriteSourceRepoMarker(home, clone))
+	must(t, RecordCanonicalBinary(home))
 	var stdout bytes.Buffer
 	installer := &engine{
 		options: Options{Home: home, SourceRepo: clone, Stdout: &stdout, ProcessRunner: prepushGit},
@@ -205,14 +195,10 @@ func TestInstallRefusesABrokenHook(t *testing.T) {
 	home := t.TempDir()
 	clone := buildSourceCloneWithPrePushHook(t)
 	hook := filepath.Join(clone, ".githooks", "pre-push")
-	if err := os.Remove(hook); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(hook))
 	// A directory in the hook's place is present but not a regular
 	// executable file.
-	if err := os.MkdirAll(hook, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(hook, 0o755))
 	var stdout bytes.Buffer
 	installer := &engine{
 		options: Options{Home: home, SourceRepo: clone, Stdout: &stdout, ProcessRunner: prepushGit},
@@ -240,12 +226,8 @@ func TestInstallReportsAnAbsoluteHooksPathAsArmed(t *testing.T) {
 	clone := buildSourceCloneWithPrePushHook(t)
 	absolute := filepath.Join(clone, ".githooks")
 	prepushGit.Must(t, clone, "config", "core.hooksPath", absolute)
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
-	if err := RecordCanonicalBinary(home); err != nil {
-		t.Fatal(err)
-	}
+	must(t, paths.WriteSourceRepoMarker(home, clone))
+	must(t, RecordCanonicalBinary(home))
 	var stdout bytes.Buffer
 	installer := &engine{
 		options: Options{Home: home, SourceRepo: clone, Stdout: &stdout, ProcessRunner: prepushGit},

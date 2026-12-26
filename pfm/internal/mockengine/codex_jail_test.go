@@ -32,7 +32,7 @@ func TestCodexMCPStepCallsPfmsOwnServerWithPaneIdentity(t *testing.T) {
 	command := fmt.Sprintf(`printf '%%s\n' "$TMUX" "$TMUX_PANE" "$CODEX_HOME" "$PWD" > %q; exec "$@"`, identity)
 	writeCodexConfig(t, fix, fmt.Sprintf("[mcp_servers.chat-professor]\ncommand = \"sh\"\nargs = [%q,%q,%q,%q,%q]\n",
 		"-c", command, "fixture", executable, verbsStdioProfessorArg))
-	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, BusyMS: intPtr(0)})
+	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes})
 	// Use a completed Claude exchange so last has a stable answer while
 	// this Codex turn exercises the protocol and its pane identity.
 	code, _, stderr := runOnce(
@@ -49,9 +49,8 @@ func TestCodexMCPStepCallsPfmsOwnServerWithPaneIdentity(t *testing.T) {
 		codexArgs(),
 		map[string]string{"TMUX": "/fixture/cx-fixture,42,0", "TMUX_PANE": "%8"},
 	)
-	session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "›") })
-	session.typeLine("violet archive fixture")
-	session.waitFrame("seed reply", func(frame string) bool { return strings.Contains(frame, "⏺ ok") })
+	session.see("›")
+	session.ask("violet archive fixture", "⏺ ok")
 	fix.indexedRollouts()
 	session.typeLine(
 		fmt.Sprintf(
@@ -59,7 +58,7 @@ func TestCodexMCPStepCallsPfmsOwnServerWithPaneIdentity(t *testing.T) {
 			fixtureSession,
 		),
 	)
-	session.waitFrame("MCP reply", func(frame string) bool { return strings.Contains(frame, "⏺ MCP finished") })
+	session.see("⏺ MCP finished")
 	result := readFile(t, filepath.Join(fix.recordDir, "mcp-call-last.json"))
 	if !strings.Contains(result, fixtureSession) || !strings.Contains(result, `"text":"ok"`) ||
 		strings.Contains(result, `"isError":true`) {
@@ -67,7 +66,7 @@ func TestCodexMCPStepCallsPfmsOwnServerWithPaneIdentity(t *testing.T) {
 	}
 	var callID string
 	var outputs int
-	for _, line := range strings.Split(strings.TrimSpace(readFile(t, fix.rolloutPath())), "\n") {
+	for _, line := range lines(readFile(t, fix.rolloutPath())) {
 		var payload struct {
 			Type   string
 			Name   string
@@ -110,7 +109,7 @@ func TestCodexExecIsReadByPfmsOwnRunner(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			fix := newFixture(t)
-			fix.write(Scenario{SessionID: fixtureThread, BusyMS: intPtr(0), Steps: []Step{row.step}})
+			fix.write(Scenario{SessionID: fixtureThread, Steps: []Step{row.step}})
 			request := codexHeadlessRequest(fix, "what is the answer")
 			request.Schema = row.schema
 			result, err := run.Run(context.Background(), request)
@@ -153,7 +152,7 @@ func TestCodexExecPersistenceFollowsEphemeral(t *testing.T) {
 	for _, ephemeral := range []bool{false, true} {
 		t.Run(fmt.Sprint(ephemeral), func(t *testing.T) {
 			fix := newFixture(t)
-			fix.write(Scenario{SessionID: fixtureThread, BusyMS: intPtr(0), Reply: "stored reply"})
+			fix.write(Scenario{SessionID: fixtureThread, Reply: "stored reply"})
 			request := codexHeadlessRequest(fix, "persist this exchange")
 			request.NoSessionPersistence = ephemeral
 			result, err := run.Run(context.Background(), request)
@@ -192,7 +191,7 @@ func TestCodexAppServerFeedsPfmsStatuslineQuota(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("app-server EOF exit=%d stderr=%q", code, stderr)
 	}
-	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	lines := lines(stdout)
 	if len(lines) != 3 {
 		t.Fatalf("requests produced %d replies: %q", len(lines), stdout)
 	}
@@ -253,16 +252,12 @@ func TestCodexMCPStepHandshakesWithPfmsOwnServer(t *testing.T) {
 	}
 	writeCodexConfig(t, fix, fmt.Sprintf("[mcp_servers.chat-professor]\ncommand = %q\nargs = [%q]\n",
 		executable, stdioProfessorArg))
-	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, BusyMS: intPtr(0), Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, Steps: []Step{
 		{Type: StepMCP},
 		{Type: StepTurn, Reply: "tools listed"},
 	}})
-	session := fix.startTUI("codex", codexArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "›") })
-	session.typeLine("list the fleet tools")
-	session.waitFrame("the reply after the handshake", func(frame string) bool {
-		return strings.Contains(frame, "tools listed")
-	})
+	session := fix.codex()
+	session.ask("list the fleet tools", "tools listed")
 	recorded := waitFile(t, filepath.Join(fix.recordDir, "mcp-chat-professor.json"), func(content string) bool {
 		return strings.Contains(content, "whoami")
 	})
@@ -300,12 +295,10 @@ func TestCodexMCPFailuresAreRecordedShownAndKeepPaneLive(t *testing.T) {
 				Scenario{
 					SessionID: fixtureThread,
 					Pane:      codexShapes,
-					BusyMS:    intPtr(0),
 					Steps:     []Step{{Type: StepMCP, Tool: row.tool}},
 				},
 			)
-			session := fix.startTUI("codex", codexArgs(), nil)
-			session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "›") })
+			session := fix.codex()
 			session.typeLine("call the tool")
 			session.waitFrame("failed tool and completed turn", func(frame string) bool {
 				return strings.Contains(frame, "⏺ ok") && strings.Contains(frame, row.cause)

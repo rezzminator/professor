@@ -225,7 +225,7 @@ func TestClaudeTitleIsTheSharedTitleRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &auditor{scan: newScanState(), loc: testZone}
-	c, err := a.collect(path, map[string]string{})
+	c, err := a.collect(path, nil)
 	if err != nil || c.title != "Agent" {
 		t.Fatalf("collect title = %+v, %v; want Agent", c, err)
 	}

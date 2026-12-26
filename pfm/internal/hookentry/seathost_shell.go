@@ -22,11 +22,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/loginshell"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
 // seatEndKeepsShell reports whether ended's engine end leaves its pane to the
-// user's shell: a clean exit with no end or reload pending whose chat was
+// user's shell: a clean exit with no end pending whose chat was
 // neither killed nor ended by `/exit d` or `/exit e` (exitclose.Closes, which
 // reads the history of the config dir the engine ran with, from the
 // supervisor's birth on: an earlier run's prompt was typed under another
@@ -40,7 +39,7 @@ func seatEndKeepsShell(
 	stderr io.Writer,
 	home string,
 ) (run fleetdb.SeatRun, keep bool) {
-	if ended.EndPending || ended.ReloadPending || status != 0 || faulted {
+	if ended.EndPending || status != 0 || faulted {
 		return run, false
 	}
 	env := os.Environ()
@@ -75,27 +74,7 @@ func seatShell(
 	stderr io.Writer,
 	runtime config.Runtime,
 ) (code int, kept bool) {
-	unlock, err := fleetdb.LockSeat(ctx, runtime.Paths, fleetdb.ConversationIdentity(ended.SessionID, ended.SeatID))
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal seat-host: lock ended seat %s: %v\n", ended.SeatID, err)
-		return 0, false
-	}
-	retired := false
-	current, found, err := db.Seat(ctx, ended.SeatID)
-	switch {
-	case err != nil:
-		fmt.Fprintf(stderr, "pfm internal seat-host: read ended seat: %v\n", err)
-	case !found || current.EndPending || current.ReloadPending || !sameSeatHost(current, host):
-	default:
-		if err := spawn.RetireHerdrSeatRecords(ctx, db, runtime.Paths.SIDDir, current.SeatID); err != nil {
-			fmt.Fprintf(stderr, "pfm internal seat-host: retire ended seat %s: %v\n", current.SeatID, err)
-		} else {
-			retired = true
-		}
-	}
-	if err := unlock(); err != nil {
-		fmt.Fprintf(stderr, "pfm internal seat-host: unlock ended seat %s: %v\n", ended.SeatID, err)
-	}
+	retired := retireEndedSeat(ctx, db, host, ended, stderr, runtime)
 	if !retired {
 		return 0, false
 	}

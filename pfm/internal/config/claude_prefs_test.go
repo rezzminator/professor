@@ -2,160 +2,133 @@ package config
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
 
+// claudeKeyRow is one machine file and what a machine-wide claude key reads from it.
+type claudeKeyRow struct {
+	name, content string
+	want          any
+	source        Source
+	err           string
+}
+
+// testClaudeKey loads every row and reads the key at the machine and account scope; with a
+// marshalKey it is written back exactly when the file set it.
+func testClaudeKey(t *testing.T, key, marshalKey string, field func(Claude) any, rows []claudeKeyRow) {
+	t.Helper()
+	home := t.TempDir()
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			path := writeConfig(t, row.content)
+			loaded, err := Load(path, home, nil)
+			if row.err != "" {
+				wantEqual(t, "error", errText(err), "config "+path+": "+row.err)
+				return
+			}
+			must(t, err)
+			want := row.want
+			if text, ok := want.(string); ok {
+				want = strings.ReplaceAll(text, "{home}", home)
+			}
+			wantEqual(t, key, field(loaded.Claude), want)
+			wantEqual(t, key+" of account 1", field(loaded.EffectiveClaude(1)), want)
+			wantEqual(t, key+" source", loaded.Source(key), row.source)
+			if marshalKey == "" {
+				return
+			}
+			got, written := writtenClaude(t, loaded)[marshalKey]
+			wantEqual(t, marshalKey+" written", written, row.source == SourceFile)
+			if written {
+				wantEqual(t, marshalKey+" written value", got, want)
+			}
+		})
+	}
+}
+
+func accountClaude(prefs string) string {
+	return `{"version":2,"accounts":[{"id":1,"configDir":"~/one","claude":{` + prefs + `}}]}`
+}
+
 func TestClaudePluginCheckoutRoot(t *testing.T) {
-	home := t.TempDir()
-	path := filepath.Join(t.TempDir(), FileName)
-	for _, tc := range []struct {
-		content, want, err string
-		source             Source
-	}{
-		{`{"version":2,"claude":{"pluginCheckoutRoot":"~/src/plugins"}}`, filepath.Join(home, "src", "plugins"), "", SourceFile},
-		{`{"version":2,"claude":{"pluginCheckoutRoot":"/opt/plugins/"}}`, "/opt/plugins", "", SourceFile},
-		{`{"version":2,"claude":{"pluginCheckoutRoot":null}}`, "", "", SourceDefault},
-		{`{"version":2}`, "", "", SourceDefault},
-		{`{"version":2,"claude":{"pluginCheckoutRoot":"src"}}`, "", "claude.pluginCheckoutRoot must be absolute or start with ~/ or $HOME/, got \"src\"", ""},
-		{
-			`{"version":2,"accounts":[{"id":1,"configDir":"~/one","claude":{"pluginCheckoutRoot":"/opt/plugins"}}]}`, "",
-			"accounts[0].pluginCheckoutRoot is machine-wide: set claude.pluginCheckoutRoot", "",
-		},
-	} {
-		if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		loaded, err := Load(path, home, nil)
-		if tc.err != "" {
-			if err == nil || err.Error() != "config "+path+": "+tc.err {
-				t.Fatalf("%s error = %v, want %q", tc.content, err, tc.err)
-			}
-			continue
-		}
-		if err != nil || loaded.Claude.PluginCheckoutRoot != tc.want ||
-			loaded.Source(KeyClaudePluginCheckoutRoot) != tc.source {
-			t.Fatalf("%s root=%q source=%q err=%v, want %q %q", tc.content, loaded.Claude.PluginCheckoutRoot,
-				loaded.Source(KeyClaudePluginCheckoutRoot), err, tc.want, tc.source)
-		}
-		encoded, err := Marshal(loaded, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var value struct {
-			Claude map[string]any `json:"claude"`
-		}
-		if err := json.Unmarshal(encoded, &value); err != nil {
-			t.Fatal(err)
-		}
-		// An unset root is left out of the file, never written as null or "".
-		if got, found := value.Claude["pluginCheckoutRoot"]; (tc.want == "" && found) ||
-			(tc.want != "" && got != tc.want) {
-			t.Fatalf("%s marshals pluginCheckoutRoot=%v (found %v), want %q", tc.content, got, found, tc.want)
-		}
-	}
+	testClaudeKey(t, KeyClaudePluginCheckoutRoot, "pluginCheckoutRoot",
+		func(c Claude) any { return c.PluginCheckoutRoot }, []claudeKeyRow{
+			{
+				"under home",
+				`{"version":2,"claude":{"pluginCheckoutRoot":"~/src/plugins"}}`,
+				"{home}/src/plugins",
+				SourceFile,
+				"",
+			},
+			{
+				"absolute, cleaned",
+				`{"version":2,"claude":{"pluginCheckoutRoot":"/opt/plugins/"}}`,
+				"/opt/plugins",
+				SourceFile,
+				"",
+			},
+			{"null", `{"version":2,"claude":{"pluginCheckoutRoot":null}}`, "", SourceDefault, ""},
+			{"absent", `{"version":2}`, "", SourceDefault, ""},
+			{
+				"relative", `{"version":2,"claude":{"pluginCheckoutRoot":"src"}}`, "", "",
+				`claude.pluginCheckoutRoot must be absolute or start with ~/ or $HOME/, got "src"`,
+			},
+			{
+				"account value", accountClaude(`"pluginCheckoutRoot":"/opt/plugins"`), "", "",
+				"accounts[0].pluginCheckoutRoot is machine-wide: set claude.pluginCheckoutRoot",
+			},
+		})
 }
 
-// claude.pluginSource is where Professor's plugins come from: release when unset, checkout only
-// when the machine file says so, any other value a load error naming both, refused at account
-// scope; PluginsFromCheckout reads it.
+// Where Professor's plugins come from: release when unset, checkout only when the file says so.
 func TestClaudePluginSource(t *testing.T) {
-	home := t.TempDir()
-	path := filepath.Join(t.TempDir(), FileName)
-	for _, tc := range []struct {
-		content, want, err string
-		checkout           bool
-		source             Source
-	}{
-		{`{"version":2}`, PluginSourceRelease, "", false, SourceDefault},
-		{`{"version":2,"claude":{"pluginSource":"release"}}`, PluginSourceRelease, "", false, SourceFile},
-		{`{"version":2,"claude":{"pluginSource":"checkout"}}`, PluginSourceCheckout, "", true, SourceFile},
-		{`{"version":2,"claude":{"pluginSource":"Checkout"}}`, "", "claude.pluginSource must be \"release\" or \"checkout\", got \"Checkout\"", false, ""},
-		{`{"version":2,"claude":{"pluginSource":""}}`, "", "claude.pluginSource must be \"release\" or \"checkout\", got \"\"", false, ""},
-		{
-			`{"version":2,"accounts":[{"id":1,"configDir":"~/one","claude":{"pluginSource":"checkout"}}]}`, "",
-			"accounts[0].pluginSource is machine-wide: set claude.pluginSource", false, "",
-		},
-	} {
-		if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		loaded, err := Load(path, home, nil)
-		if tc.err != "" {
-			if err == nil || err.Error() != "config "+path+": "+tc.err {
-				t.Fatalf("%s error = %v, want %q", tc.content, err, tc.err)
-			}
-			continue
-		}
-		if err != nil || loaded.Claude.PluginSource != tc.want || loaded.Claude.PluginsFromCheckout() != tc.checkout ||
-			loaded.Source(KeyClaudePluginSource) != tc.source {
-			t.Fatalf(
-				"%s source=%q checkout=%v from=%q err=%v, want %q %v %q",
-				tc.content,
-				loaded.Claude.PluginSource,
-				loaded.Claude.PluginsFromCheckout(),
-				loaded.Source(KeyClaudePluginSource),
-				err,
-				tc.want,
-				tc.checkout,
-				tc.source,
-			)
-		}
-	}
+	testClaudeKey(t, KeyClaudePluginSource, "",
+		func(c Claude) any { return [2]any{c.PluginSource, c.PluginsFromCheckout()} }, []claudeKeyRow{
+			{"absent", `{"version":2}`, [2]any{PluginSourceRelease, false}, SourceDefault, ""},
+			{
+				"release",
+				`{"version":2,"claude":{"pluginSource":"release"}}`,
+				[2]any{PluginSourceRelease, false},
+				SourceFile,
+				"",
+			},
+			{
+				"checkout",
+				`{"version":2,"claude":{"pluginSource":"checkout"}}`,
+				[2]any{PluginSourceCheckout, true},
+				SourceFile,
+				"",
+			},
+			{
+				"other case", `{"version":2,"claude":{"pluginSource":"Checkout"}}`, nil, "",
+				`claude.pluginSource must be "release" or "checkout", got "Checkout"`,
+			},
+			{
+				"empty", `{"version":2,"claude":{"pluginSource":""}}`, nil, "",
+				`claude.pluginSource must be "release" or "checkout", got ""`,
+			},
+			{
+				"account value", accountClaude(`"pluginSource":"checkout"`), nil, "",
+				"accounts[0].pluginSource is machine-wide: set claude.pluginSource",
+			},
+		})
 }
 
-// claude.costLedger is the machine-wide switch of the per-call cost ledger: on by default, an
-// account may not set it, and Marshal writes the value back when the file set it.
+// The switch of the per-call cost ledger: on by default.
 func TestClaudeCostLedgerSwitch(t *testing.T) {
-	home := t.TempDir()
-	path := filepath.Join(t.TempDir(), FileName)
-	for _, tc := range []struct {
-		content, err string
-		want         bool
-		source       Source
-	}{
-		{`{"version":2}`, "", true, SourceDefault},
-		{`{"version":2,"claude":{"costLedger":false}}`, "", false, SourceFile},
-		{`{"version":2,"claude":{"costLedger":true}}`, "", true, SourceFile},
-		{
-			`{"version":2,"accounts":[{"id":1,"configDir":"~/one","claude":{"costLedger":false}}]}`,
-			"accounts[0].costLedger is machine-wide: set claude.costLedger", false, "",
-		},
-	} {
-		if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		loaded, err := Load(path, home, nil)
-		if tc.err != "" {
-			if err == nil || err.Error() != "config "+path+": "+tc.err {
-				t.Fatalf("%s error = %v, want %q", tc.content, err, tc.err)
-			}
-			continue
-		}
-		if err != nil || loaded.Claude.CostLedger != tc.want || loaded.Source(KeyClaudeCostLedger) != tc.source {
-			t.Fatalf("%s costLedger=%v source=%q err=%v, want %v %q", tc.content, loaded.Claude.CostLedger,
-				loaded.Source(KeyClaudeCostLedger), err, tc.want, tc.source)
-		}
-		encoded, err := Marshal(loaded, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var value struct {
-			Claude map[string]any `json:"claude"`
-		}
-		if err := json.Unmarshal(encoded, &value); err != nil {
-			t.Fatal(err)
-		}
-		// The default switch left unset stays out of the file; a value the file set is written.
-		got, found := value.Claude["costLedger"]
-		if wantFound := tc.source == SourceFile; found != wantFound || (found && got != tc.want) {
-			t.Fatalf("%s marshals costLedger=%v (found %v), want %v (found %v)",
-				tc.content, got, found, tc.want, wantFound)
-		}
-	}
+	testClaudeKey(t, KeyClaudeCostLedger, "costLedger",
+		func(c Claude) any { return c.CostLedger }, []claudeKeyRow{
+			{"absent", `{"version":2}`, true, SourceDefault, ""},
+			{"off", `{"version":2,"claude":{"costLedger":false}}`, false, SourceFile, ""},
+			{"on", `{"version":2,"claude":{"costLedger":true}}`, true, SourceFile, ""},
+			{
+				"account value", accountClaude(`"costLedger":false`), false, "",
+				"accounts[0].costLedger is machine-wide: set claude.costLedger",
+			},
+		})
 	for _, def := range Keys() {
 		if def.Key == KeyClaudeCostLedger && def.Default != true {
 			t.Fatalf("Keys() lists %s default %v, want true", def.Key, def.Default)
@@ -206,13 +179,9 @@ func TestMarshalClaudeKeysAddedSinceTheLastReleaseAreWrittenOnlyWhenSet(t *testi
 			"an account block at the default": func() ([]byte, error) { return Marshal(defaults, false) },
 		} {
 			content, err := build()
-			if err != nil {
-				t.Fatalf("%s: %v", name, err)
-			}
+			must(t, err)
 			var blocks claudeBlocks
-			if err := json.Unmarshal(content, &blocks); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal(content, &blocks))
 			scopes := []map[string]any{blocks.Claude}
 			for _, account := range blocks.Accounts {
 				scopes = append(scopes, account.Claude)
@@ -252,22 +221,11 @@ func TestMarshalClaudeKeysAddedSinceTheLastReleaseAreWrittenOnlyWhenSet(t *testi
 		{"nothing set", `{"version":2}`, map[string]any{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), FileName)
-			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			loaded, err := Load(path, home, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			loaded := loadBody(t, home, tc.content)
 			encoded, err := Marshal(loaded, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var blocks claudeBlocks
-			if err := json.Unmarshal(encoded, &blocks); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal(encoded, &blocks))
 			for _, key := range releaseClaudeKeys {
 				got, written := blocks.Claude[key]
 				want, wantWritten := tc.want[key]
@@ -276,28 +234,13 @@ func TestMarshalClaudeKeysAddedSinceTheLastReleaseAreWrittenOnlyWhenSet(t *testi
 						key, got, written, want, wantWritten, encoded)
 				}
 			}
-			if err := os.WriteFile(path, encoded, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			reloaded, err := Load(path, home, nil)
-			if err != nil {
-				t.Fatalf("Load of the marshaled file: %v", err)
-			}
-			if !reflect.DeepEqual(loaded.Claude, reloaded.Claude) {
-				t.Errorf("round trip changed the claude block:\n%#v\n%#v", loaded.Claude, reloaded.Claude)
-			}
+			reloaded := loadBody(t, home, string(encoded))
+			wantEqual(t, "round trip claude block", reloaded.Claude, loaded.Claude)
 			for _, key := range []string{
 				KeyClaudePlugins, KeyClaudePluginCheckoutRoot, KeyClaudePluginSource, KeyClaudeCostLedger,
 				KeyClaudeStatusLine,
 			} {
-				if loaded.Source(key) != reloaded.Source(key) {
-					t.Errorf(
-						"round trip moved the source of %s: %s -> %s",
-						key,
-						loaded.Source(key),
-						reloaded.Source(key),
-					)
-				}
+				wantEqual(t, "round trip source of "+key, reloaded.Source(key), loaded.Source(key))
 			}
 		})
 	}
@@ -305,60 +248,32 @@ func TestMarshalClaudeKeysAddedSinceTheLastReleaseAreWrittenOnlyWhenSet(t *testi
 
 func TestGptAgentsMachineWideOptInAndDefaultOmission(t *testing.T) {
 	home := t.TempDir()
-	path := filepath.Join(home, FileName)
-	defaults := Defaults(home, nil)
-	body, err := Marshal(defaults, false)
+	body, err := Marshal(Defaults(home, nil), false)
 	if err != nil || strings.Contains(string(body), `"gptAgents"`) {
 		t.Fatalf("default gpt key emitted: %s %v", body, err)
 	}
 	for _, enabled := range []string{"true", "false"} {
-		if err := os.WriteFile(path, []byte(`{"version":2,"claude":{"gptAgents":`+enabled+`}}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		loaded, err := Load(path, home, nil)
-		if err != nil {
-			t.Fatalf("registered opt-in refused: %v", err)
-		}
-		if loaded.Source("claude.gptAgents") != SourceFile {
-			t.Fatal("opt-in lost provenance")
-		}
+		loaded := loadBody(t, home, `{"version":2,"claude":{"gptAgents":`+enabled+`}}`)
+		wantEqual(t, "opt-in source", loaded.Source("claude.gptAgents"), SourceFile)
 		body, err := Marshal(loaded, false)
 		if err != nil || !strings.Contains(string(body), `"gptAgents": `+enabled) {
 			t.Fatalf("explicit key lost: %s %v", body, err)
 		}
 	}
-	if err := os.WriteFile(
-		path,
-		[]byte(`{"version":2,"accounts":[{"id":1,"configDir":"~/account","claude":{"gptAgents":true}}]}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(path, home, nil); err == nil || !strings.Contains(err.Error(), "machine-wide") {
+	_, err = Load(writeConfig(t, accountClaude(`"gptAgents":true`)), home, nil)
+	if err == nil || !strings.Contains(err.Error(), "machine-wide") {
 		t.Fatalf("account opt-in refusal=%v", err)
 	}
 }
 
-// claude.permissionMode takes bypass, prompted or auto; anything else names
-// every accepted value.
 func TestClaudePermissionModeValues(t *testing.T) {
 	home := t.TempDir()
-	path := filepath.Join(t.TempDir(), FileName)
 	for _, mode := range []string{PermissionBypass, PermissionPrompt, "auto"} {
-		content := `{"version":2,"claude":{"permissionMode":"` + mode + `"}}`
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		loaded, err := Load(path, home, nil)
-		if err != nil || loaded.EffectiveClaude(0).PermissionMode != mode {
-			t.Fatalf("permissionMode %q: err=%v loaded=%+v", mode, err, loaded.Claude)
-		}
+		loaded := loadBody(t, home, `{"version":2,"claude":{"permissionMode":"`+mode+`"}}`)
+		wantEqual(t, "permissionMode", loaded.EffectiveClaude(0).PermissionMode, mode)
 	}
-	if err := os.WriteFile(path, []byte(`{"version":2,"claude":{"permissionMode":"yolo"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	want := "config " + path + `: claude.permissionMode must be "bypass", "prompted" or "auto", got "yolo"`
-	if _, err := Load(path, home, nil); err == nil || err.Error() != want {
-		t.Fatalf("junk permissionMode error = %v, want %s", err, want)
-	}
+	path := writeConfig(t, `{"version":2,"claude":{"permissionMode":"yolo"}}`)
+	_, err := Load(path, home, nil)
+	wantEqual(t, "junk permissionMode error", errText(err),
+		"config "+path+`: claude.permissionMode must be "bypass", "prompted" or "auto", got "yolo"`)
 }

@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
-	"github.com/rezzminator/professor/pfm/internal/ask"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/diskspace"
@@ -65,6 +64,7 @@ func runDoctor(args []string, stdout, stderr interface{ Write([]byte) (int, erro
 func healthyDoctorRunner(home string) *deps.FakeRunner {
 	fake := &deps.FakeRunner{}
 	scriptHealthyAgentTools(fake)
+	testjail.ScriptCrosschatDoctor(fake)
 	testjail.ScriptStagedPluginDoctors(fake, installer.ClaudeStore(home), storePluginIDs())
 	fake.ScriptLookPath("python3", tracerPython, nil)
 	fake.Script([]string{tracerPython, "--version"}, deps.RunResult{Stdout: []byte("Python 3.12.1\n")}, nil)
@@ -139,8 +139,8 @@ func registerTestEngines() {
 	index.RegisterSource(engine.Claude, claudeengine.Source{})
 	index.RegisterSource(engine.Codex, codexengine.Source{})
 	index.RegisterSource(engine.OpenCode, opencodeengine.Source{})
-	spawn.RegisterLauncher(engine.Claude, claudeengine.Launcher{})
-	spawn.RegisterLauncher(engine.Codex, codexengine.Launcher{})
+	spawn.RegisterLauncher(engine.Claude)
+	spawn.RegisterLauncher(engine.Codex)
 	gather.RegisterMatcher(engine.Claude, claudeengine.Matcher{})
 	gather.RegisterMatcher(engine.Codex, codexengine.Matcher{})
 	gather.RegisterMatcher(engine.OpenCode, opencodeengine.Matcher{})
@@ -148,8 +148,6 @@ func registerTestEngines() {
 	stats.RegisterUsageSource(engine.Codex, codexengine.UsageSource{})
 	action.RegisterPlanner(engine.Claude, claudeengine.HeadlessPlanner{})
 	action.RegisterPlanner(engine.Codex, codexengine.HeadlessPlanner{})
-	ask.RegisterRunner(engine.Claude, claudeengine.AskRunner{})
-	ask.RegisterRunner(engine.Codex, codexengine.AskRunner{})
 }
 
 func TestMain(m *testing.M) {
@@ -236,13 +234,10 @@ func storePluginIDs() []string {
 func stageStorePlugins(t *testing.T, home string) {
 	t.Helper()
 	storeDir := installer.ClaudeStore(home)
-	ids, err := installer.ClaudePluginsNotInstalled(
+	ids := mustValue(installer.ClaudePluginsNotInstalled(
 		t.TempDir(),
 		installer.ClaudePluginTargets(installer.ClaudePluginBuild{Plugins: config.DefaultClaudePlugins()}),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	))(t)
 	testjail.StageClaudePlugins(t, storeDir, ids)
 	testjail.StageTracetreeKit(t, storeDir, ids)
 }

@@ -57,10 +57,10 @@ func opencodeRename(c *harness.Ctx, s State) State {
 	return s
 }
 
-// opencodeCall: from a plain terminal the owner calls the OpenCode chat by its name; pfm says it typed
-// the message into the chat's pane, the answer paints there, and OpenCode's own store holds exactly
+// opencodeCall: from a plain terminal the owner calls the OpenCode chat by its name; pfm says the chat
+// has it, the answer paints there, and OpenCode's own store holds exactly
 // that one prompt and its answer. Then he leaves a draft in the chat's message box and calls again:
-// pfm refuses with exit 6 and types nothing, the draft and the store as they were; he deletes the draft.
+// the chat answers that call too and the draft stays; he deletes it.
 func opencodeCall(c *harness.Ctx, s State) State {
 	term, owner := c.Terminal(s.Term), c.Terminal(s.Term+"-owner")
 	owner.WaitFor(prompt)
@@ -68,19 +68,10 @@ func opencodeCall(c *harness.Ctx, s State) State {
 	message := directive(turnStep(pong))
 	out, errs, code := typedRun(c, owner, "call",
 		"pfm chat call --allow-unsigned "+s.Name+" "+shellQuote(message))
-	delivered := fmt.Sprintf("called LIVE into %q — Herdr raw composer confirmed", s.Pane)
-	// Under its receipt pfm prints the pane's tail, which may or may not hold the answer yet.
-	receipt, _, proved := strings.Cut(out, "\n--- delivery proof: target pane tail ---\n")
-	if code != 0 || receipt != delivered || !proved || errs != unsignedFromOwner {
-		c.Failf(
-			"pfm chat call %s: exit %d, stdout %q, stderr %q; want exit 0, stdout %q over a delivery proof, stderr %q",
-			s.Name,
-			code,
-			out,
-			errs,
-			delivered,
-			unsignedFromOwner,
-		)
+	receipt := callReceipt(s.Name)
+	if code != 0 || !receipt.MatchString(strings.TrimSuffix(out, "\n")) || errs != unsignedFromOwner {
+		c.Failf("pfm chat call %s: exit %d, stdout %q, stderr %q; want exit 0, stdout matching %s, stderr %q",
+			s.Name, code, out, errs, receipt, unsignedFromOwner)
 	}
 	term.WaitFor("⏺ " + pong)
 	held := opencodeTexts(c, s)
@@ -88,23 +79,29 @@ func opencodeCall(c *harness.Ctx, s State) State {
 		c.Failf("%s's stored messages after one call = %+v, want %+v", s.Name, held, want)
 	}
 
-	draft := c.Unique("draft")
+	draft, over := c.Unique("draft"), c.Unique("over")
 	term.Type(draft)
 	term.WaitFor("┃  " + draft)
 	out, errs, code = typedRun(c, owner, "draft-call",
-		"pfm chat call --allow-unsigned "+s.Name+" "+shellQuote(directive(turnStep(c.Unique("over")))))
-	refused := "pfm: identify message sender: ERROR: this process is not inside a pfm chat: no live tmux pane or " +
-		"Herdr pane holds it\nABORT: an unsent draft is in this OpenCode chat's message box; nothing was typed and " +
-		"the draft was kept. Call again once whoever is at that window has sent or cleared it\n"
-	if code != 6 || out != "" || errs != refused {
-		c.Failf("pfm chat call %s over a draft: exit %d, stdout %q, stderr %q; want exit 6, no stdout, stderr %q",
-			s.Name, code, out, errs, refused)
+		"pfm chat call --allow-unsigned "+s.Name+" "+shellQuote(directive(turnStep(over))))
+	if code != 0 || !receipt.MatchString(strings.TrimSuffix(out, "\n")) || errs != unsignedFromOwner {
+		c.Failf(
+			"pfm chat call %s over a draft: exit %d, stdout %q, stderr %q; want exit 0, stdout matching %s, stderr %q",
+			s.Name,
+			code,
+			out,
+			errs,
+			receipt,
+			unsignedFromOwner,
+		)
 	}
+	held = append(held, entry{"user", directive(turnStep(over)) + unsignedFooter}, entry{"assistant", over})
+	c.Poll(s.Name+"'s store holding the call over the draft", func() (bool, string) {
+		got := opencodeTexts(c, s)
+		return slices.Equal(got, held), fmt.Sprintf("%+v\nwant %+v", got, held)
+	})
 	if screen := term.Screen(); !strings.Contains(screen, "┃  "+draft) {
-		c.Failf("the draft %q left the message box after the refused call:\n%s", draft, screen)
-	}
-	if got := opencodeTexts(c, s); !slices.Equal(got, held) {
-		c.Failf("%s's stored messages after the refused call = %+v, want them unchanged: %+v", s.Name, got, held)
+		c.Failf("the draft %q left the message box after the call:\n%s", draft, screen)
 	}
 	for range draft {
 		term.Press(harness.Backspace)

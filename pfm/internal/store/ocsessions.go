@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
+
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 // The oc_sessions mirror: OpenCode sessions read from opencode.db, the same
@@ -59,18 +61,16 @@ func (tx *ImmediateTx) ReplaceOpenCodeSessions(ctx context.Context, sessions []O
 		return fmt.Errorf("query existing oc sessions: %w", err)
 	}
 	existing := make(map[string]bool)
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return errors.Join(fmt.Errorf("scan existing oc session id: %w", err), rows.Close())
-		}
-		existing[id] = true
-	}
-	if err := rows.Err(); err != nil {
-		return errors.Join(fmt.Errorf("iterate existing oc sessions: %w", err), rows.Close())
-	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("close existing oc session rows: %w", err)
+	if err := sqlitedb.Each(rows, "iterate existing oc sessions", "close existing oc session rows",
+		func(rows *sql.Rows) error {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return fmt.Errorf("scan existing oc session id: %w", err)
+			}
+			existing[id] = true
+			return nil
+		}); err != nil {
+		return err
 	}
 
 	for index := range sessions {
@@ -125,40 +125,23 @@ ON CONFLICT(id) DO UPDATE SET
 }
 
 // OpenCodeSessions returns every indexed OpenCode session, newest activity first.
-func (s *Store) OpenCodeSessions(ctx context.Context) (sessions []OpenCodeSession, returnErr error) {
+func (s *Store) OpenCodeSessions(ctx context.Context) ([]OpenCodeSession, error) {
 	rows, err := s.logged().QueryContext(ctx, `
 SELECT `+openCodeSessionColumns+` FROM oc_sessions ORDER BY time_updated_ms DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("query oc sessions: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close oc session rows: %w", err))
-		}
-	}()
-
-	sessions = make([]OpenCodeSession, 0)
-	for rows.Next() {
+	sessions := make([]OpenCodeSession, 0)
+	err = sqlitedb.Each(rows, "iterate oc sessions", "close oc session rows", func(rows *sql.Rows) error {
 		session, err := scanOpenCodeSession(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan oc session: %w", err)
+			return fmt.Errorf("scan oc session: %w", err)
 		}
 		sessions = append(sessions, session)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate oc sessions: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return sessions, nil
-}
-
-// CountOpenCodeSessions returns the number of indexed OpenCode sessions. A count of
-// zero means "no sessions indexed"; whether that is emptiness or a store that
-// was never scanned is meta-key business, not this query's.
-func (s *Store) CountOpenCodeSessions(ctx context.Context) (int, error) {
-	var count int
-	err := s.logged().QueryRowContext(ctx, "SELECT COUNT(*) FROM oc_sessions").Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("count oc sessions: %w", err)
-	}
-	return count, nil
 }

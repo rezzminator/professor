@@ -1,31 +1,26 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
-	"time"
 
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/gitroot"
-	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
-// runChatLS is `pfm chat ls`: chat.List's live, unkilled chats in the current
-// directory's repository, or with --all in every repository, then each link's
-// chats in a repository of the same directory name, or with --all all of them,
-// every row led by its machine. MCP ls's `all` differs: it adds killed and
-// background rows as well.
+// runChatLS is `pfm chat ls`: the running, unkilled chats of the current directory's repository, or with
+// --all of every repository, then each link's chats in a repository of the same directory name, or with --all
+// all of them, every row led by its machine. MCP ls's `all` differs: it adds killed rows as well.
 func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtimes ...commandRuntime) int {
 	clk = defaultClock(clk)
 	all, asJSON := false, false
@@ -44,12 +39,12 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 			return 2
 		}
 	}
-	request := pfmchat.ListRequest{View: compose.AllView, LiveOnly: true, ReadOnly: true}
+	request := chatrouter.ChatsRequest{Lost: true}
 	if !all {
 		directory, err := os.Getwd()
 		if err != nil {
 			fmt.Fprintf(stderr, "pfm chat ls: read the current directory: %v; listing every repo\n", err)
-			all, request.NoCurrentDir = true, true
+			all = true
 		} else {
 			request.Repo = gitroot.RepoRoot(directory)
 		}
@@ -60,7 +55,7 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 	go func() {
 		remote <- listAcrossLinks(context.Background(), clk, links, all, filepath.Base(request.Repo))
 	}()
-	rows, listed, err := listLocalChats(runtime, request, "", clk.Now(), stderr)
+	rows, listed, err := listLocalChats(context.Background(), runtime, request, stderr)
 	outcomes := <-remote
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat ls: %v\n", err)
@@ -88,7 +83,7 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 		rows = append(rows, outcome.Value.Chats...)
 	}
 	code := 0
-	if len(listed.Errors) > 0 || len(failures) > 0 {
+	if len(listed.Warnings) > 0 || len(failures) > 0 {
 		code = 1
 	}
 	if asJSON {
@@ -139,50 +134,34 @@ func runtimeLinks(runtime *commandRuntime) config.LinkConfig {
 	return runtime.Config.LinkConfig
 }
 
-// listLocalChats is this machine's `chat ls` rows, the one build the human listing and a link's
-// ls share: with repoName, only rows whose repository directory has that name. Partial failures
-// are written to stderr and left in the result's Errors.
+// listLocalChats is this machine's `chat ls` rows, the one build the human listing and a link's ls
+// share. What could not be read is written to stderr and left in the result's Warnings.
 func listLocalChats(
-	runtime *commandRuntime,
-	request pfmchat.ListRequest,
-	repoName string,
-	now time.Time,
-	stderr io.Writer,
-) (
-	[]link.Chat, pfmchat.ListResult, error,
-) {
-	// The process answers this one listing and ends: collecting its garbage a
-	// third as often spends a little memory it is about to give back.
-	defer debug.SetGCPercent(debug.SetGCPercent(300))
-	listed, statuses, inspectErrs, err := pfmchat.ListInspected(context.Background(), runtime, request, now, stderr)
+	ctx context.Context, runtime *commandRuntime, request chatrouter.ChatsRequest, stderr io.Writer,
+) ([]link.Chat, chatrouter.Chats, error) {
+	listed, err := chatVerbs(runtime).Chats(ctx, request)
 	if err != nil {
 		return nil, listed, err
 	}
-	for _, failure := range listed.Errors {
-		fmt.Fprintln(stderr, failure)
+	for _, warning := range listed.Warnings {
+		fmt.Fprintln(stderr, warning)
+	}
+	home := ""
+	if runtime != nil {
+		home = runtime.Paths.Home
 	}
 	rows := make([]link.Chat, 0, len(listed.Rows))
 	for index := range listed.Rows {
 		row := &listed.Rows[index]
-		if inspectErrs[index] != nil {
-			fmt.Fprintf(stderr, "pfm chat ls: inspect %s: %v\n", row.Name, inspectErrs[index])
+		directory := row.Directory
+		if home != "" {
+			directory = strings.Replace(directory, home, "~", 1)
 		}
-		if repoName != "" && link.RepoName(row.CWD) != repoName {
-			continue
-		}
-		state := pfmchat.ListedState(*row, func() (headless.Status, error) {
-			return statuses[index], inspectErrs[index]
-		})
-		// Name is the actionable identity; retain the raw tmux session second
-		// so parsers lose no information.
-		handle := row.Socket
-		if row.SessionName != "" {
-			handle = row.SessionName
-		}
+		// Name is the actionable identity; the tmux session stays second so parsers lose no information.
 		rows = append(rows, link.Chat{
-			Name: row.ListedName(), Session: handle, State: state, Presence: listed.PresenceOf(index),
-			Dir: strings.Replace(row.CWD, listed.Home, "~", 1), LastPrompt: row.LastPrompt, Note: row.LostNote,
-			Address: pfmchat.FromRow(*row).Handle(),
+			Name: row.Name, Session: row.Session, State: row.State, Presence: row.Presence,
+			Dir: directory, LastPrompt: row.LastPrompt, Note: row.LostNote,
+			Address: cmp.Or(row.SessionID, row.ChatID),
 		})
 	}
 	return rows, listed, nil

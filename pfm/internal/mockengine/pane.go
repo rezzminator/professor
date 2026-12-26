@@ -3,7 +3,6 @@ package mockengine
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -57,10 +56,6 @@ func runPane(proc *process, engine paneEngine, launchPrompt string, resumed bool
 		return ExitUsage
 	}
 	defer restore()
-	if err := engine.start(resumed); err != nil {
-		warn(proc.stderr, "start: %v", err)
-		return ExitUsage
-	}
 	loop := &paneLoop{proc: proc, engine: engine, screen: &pane{glyph: engine.composerGlyph()}}
 	if every := engine.statusRefresh(); every > 0 {
 		ticker := proc.clock().NewTicker(every)
@@ -92,6 +87,11 @@ func runPane(proc *process, engine paneEngine, launchPrompt string, resumed bool
 		if code, exited := loop.trustDialog(); exited {
 			return code
 		}
+	}
+	// A folder is trusted before its session begins.
+	if err := engine.start(resumed); err != nil {
+		warn(proc.stderr, "start: %v", err)
+		return ExitUsage
 	}
 	loop.refreshStatus(proc.script.Tokens)
 	loop.paint()
@@ -216,6 +216,7 @@ type paneLoop struct {
 	usage     Tokens
 	exiting   bool
 	exitCode  int
+	leaving   bool // /exit was typed while a turn ran, which ends it
 	// painted is the frame on the screen now.
 	painted string
 }
@@ -276,6 +277,10 @@ func (loop *paneLoop) run() int {
 				return loop.finish("other", 0)
 			}
 			if code, exited := loop.idleKey(event); exited {
+				return code
+			}
+		case text := <-loop.incoming():
+			if code, exited := loop.submit(text); exited {
 				return code
 			}
 		case <-loop.agentsDue():
@@ -363,6 +368,7 @@ func (loop *paneLoop) closeMenu(confirmed bool) {
 		return
 	}
 	screen.menu = nil
+	loop.show(claudeIdle)
 }
 
 // exitMenuName tags the /exit confirmation Claude Code shows over background
@@ -386,7 +392,7 @@ func (loop *paneLoop) submit(line string) (int, bool) {
 	}
 	word, rest, _ := strings.Cut(line, " ")
 	switch word {
-	case "/exit":
+	case commandExit:
 		return loop.exit()
 	case "/compact":
 		step := Step{Type: StepCompact}
@@ -444,12 +450,14 @@ func (loop *paneLoop) submit(line string) (int, bool) {
 	// prompt erases it. pfm's delivery proof reads the pane half a second after Enter.
 	screen.say("> " + line)
 	loop.paint()
+	loop.show(claudeBusy)
 	blocked, err := loop.engine.prompt(line)
 	if err != nil {
 		warn(proc.stderr, "prompt hooks: %v", err)
 		return ExitUnpinned, true
 	}
 	if blocked != "" {
+		loop.show(claudeIdle)
 		screen.history[len(screen.history)-1] = "⎿ Blocked by hook: " + blocked
 		loop.paint()
 		return 0, false
@@ -471,17 +479,9 @@ func (loop *paneLoop) submit(line string) (int, bool) {
 	return 0, false
 }
 
-func (loop *paneLoop) peekStep() *Step {
-	running := loop.proc.script
-	if running.position >= len(running.Steps) {
-		return nil
-	}
-	return &running.Steps[running.position]
-}
-
-// turn runs scenario steps until a terminal one. Keys typed while the turn
+// playSteps runs scenario steps until a terminal one. Keys typed while the turn
 // is busy edit the composer; Enter queues the draft; Escape interrupts.
-func (loop *paneLoop) turn(running *script) (int, bool) {
+func (loop *paneLoop) playSteps(running *script) (int, bool) {
 	proc, screen := loop.proc, loop.screen
 	started := proc.clock().Now()
 	for {
@@ -496,6 +496,7 @@ func (loop *paneLoop) turn(running *script) (int, bool) {
 			if err := loop.engine.recordAssistant(reply, usage); err != nil {
 				warn(proc.stderr, "record reply: %v", err)
 			}
+			loop.show(claudeIdle)
 			if stopper, ok := loop.engine.(interface{ stop() error }); ok {
 				if err := stopper.stop(); err != nil {
 					warn(proc.stderr, "Stop: %v", err)
@@ -579,6 +580,10 @@ func (loop *paneLoop) turn(running *script) (int, bool) {
 // interrupted ends a turn Escape cut short; Claude Code records the interrupt
 // in its transcript and fires no hook.
 func (loop *paneLoop) interrupted() (int, bool) {
+	if loop.leaving {
+		loop.leaving, loop.screen.footer = false, ""
+		return loop.exit()
+	}
 	if interrupter, ok := loop.engine.(interface{ interrupt() error }); ok && loop.proc.ctx.Err() == nil {
 		if err := interrupter.interrupt(); err != nil {
 			warn(loop.proc.stderr, "record interrupt: %v", err)
@@ -634,12 +639,4 @@ func (loop *paneLoop) finish(reason string, code int) int {
 		loop.warn("finish: %v", err)
 	}
 	return code
-}
-
-// claudeBusyLine is the working footer in the words internal/call/guards.go:13
-// matches: "esc to interrupt", "(Ns ·" and "N tokens" are each a pin.
-func claudeBusyLine(elapsed time.Duration, usage Tokens) string {
-	seconds := int(elapsed.Seconds())
-	return "✻ Thinking… (" + strconv.Itoa(seconds) + "s · ↑ " + strconv.FormatInt(usage.Output+usage.Input, 10) +
-		" tokens · esc to interrupt)"
 }

@@ -85,10 +85,7 @@ func TestMCPDaemonDoctorNamesAForeignServiceDistinctlyFromUnreachable(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	port := mustValue(strconv.Atoi(portStr))(t)
 
 	var output bytes.Buffer
 	warnings := printMCPDaemonDoctor(&output, runtimeForPort(port))
@@ -119,10 +116,7 @@ func TestMCPDaemonDoctorReportsRunningWithNoWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	port := mustValue(strconv.Atoi(portStr))(t)
 
 	var output bytes.Buffer
 	warnings := printMCPDaemonDoctor(&output, runtimeForPort(port))
@@ -161,10 +155,7 @@ func TestMCPDaemonDoctorReportsRunningWhenConfigIsDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	port := mustValue(strconv.Atoi(portStr))(t)
 
 	var output bytes.Buffer
 	warnings := printMCPDaemonDoctor(&output, runtimeForDisabledMCPPort(port))
@@ -209,10 +200,7 @@ func TestMCPDaemonDoctorWarnsOnVersionSkew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil {
-		t.Fatal(err)
-	}
+	port := mustValue(strconv.Atoi(portStr))(t)
 
 	var output bytes.Buffer
 	warnings := printMCPDaemonDoctor(&output, runtimeForPort(port))
@@ -232,10 +220,7 @@ func TestMCPDaemonDoctorWarnsOnVersionSkew(t *testing.T) {
 // daemon, never the "unreachable" row an absent one gets.
 func TestMCPDaemonDoctorNamesAnUnresponsiveDaemon(t *testing.T) {
 	fake := useRealDaemonReachability(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := mustValue(net.Listen("tcp", "127.0.0.1:0"))(t)
 	t.Cleanup(func() {
 		if closeErr := listener.Close(); closeErr != nil {
 			t.Errorf("close silent listener: %v", closeErr)

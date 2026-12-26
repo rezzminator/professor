@@ -3,7 +3,10 @@
   "locate",
   "Nobody Here"
  ],
- "dirs": [],
+ "homes": [
+  "base",
+  "one_named_session"
+ ],
  "links": {
   ".claude/projects/unreadable-project": "../../missing-project"
  }

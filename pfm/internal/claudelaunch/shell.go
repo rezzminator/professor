@@ -83,7 +83,7 @@ func shellProblem(value string) string {
 	return ""
 }
 
-// ShellEnv is the CLAUDE_CODE_SHELL and PATH assignments a Claude launch adds
+// ShellEnvThrough is the CLAUDE_CODE_SHELL and PATH assignments a Claude launch adds
 // to the environment lookup reads: the shell so the Bash tool of the chat and, through
 // inheritance, of its sub-agents runs under bash rather than the user's login
 // shell: zsh does not word-split an unquoted $VAR the way the bash idioms
@@ -91,13 +91,8 @@ func shellProblem(value string) string {
 // kept; every refused value and a missing bash is warned to the activity log
 // and shown by `pfm config claude`, and never fails the launch. The PATH is
 // the launch's own with the login shell's missing entries merged in
-// (pathEnvThrough), since that bash reads no startup file.
-func ShellEnv(lookup func(string) (string, bool)) []string {
-	return ShellEnvThrough(lookup, nil)
-}
-
-// ShellEnvThrough is ShellEnv resolving bash and running the login shell
-// through runner; nil is the real one.
+// (pathEnvThrough), since that bash reads no startup file. It resolves bash and runs
+// the login shell through runner; nil is the real one.
 func ShellEnvThrough(lookup func(string) (string, bool), runner deps.Runner) []string {
 	env, _ := launchShellEnv(lookup, runner)
 	return env

@@ -14,7 +14,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/rezzminator/professor/pfm/internal/agentrole"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -26,117 +25,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
-
-// endsNatively is the one end decision every end door asks: a Herdr seat ends
-// by the proved pane close, every other chat by ending its tmux server.
-func endsNatively(chat headless.Chat) bool {
-	return chat.Backend == spawn.BackendHerdr
-}
-
-// EndHow names how the end doors end chat and what they verify, for a plan
-// printed before the end (pfm restart).
-func EndHow(chat headless.Chat) string {
-	if endsNatively(chat) {
-		return "Herdr pane.close of the proved seat; verified: the seat is retired"
-	}
-	return "tmux kill-server on " + chat.Socket + "; verified: tmux says the server is dead"
-}
-
-// EndNow ends one live chat in this process and confirms it is gone: a Herdr
-// seat through the same proved pane close the native end worker runs, a tmux
-// chat through endTmux, then its role prompt removed. Its caller already runs
-// outside every chat (pfm restart's detached worker), so nothing here waits for
-// a turn to end. A host restart uses EndForRestart to retain the native resume
-// recipe.
-func EndNow(ctx context.Context, chat headless.Chat, values paths.Values) error {
-	if endsNatively(chat) {
-		return endHerdr(ctx, chat, values)
-	}
-	if err := endTmux(ctx, chat, values); err != nil {
-		return err
-	}
-	if err := agentrole.RemoveSeatPrompt(values.SIDDir, chat.Socket, chat.Pane); err != nil {
-		return fmt.Errorf("chat %s ended, but its role prompt stays: %w", chat.ID, err)
-	}
-	return nil
-}
-
-// EndForRestart closes a chat without discarding a native conversation's launch
-// identity and account. The same ownership lock covers closing and retirement:
-// a concurrent schedule may resume only after the old supervisor is proved gone.
-func EndForRestart(ctx context.Context, chat headless.Chat, values paths.Values) error {
-	if endsNatively(chat) {
-		return endHerdrSteps(ctx, chat, values, io.Discard, true)
-	}
-	return EndNow(ctx, chat, values)
-}
-
-// EndTarget handles durable native worker/retry paths before asking the caller
-// to resolve its normal target. The CLI retains target-error exit-code mapping.
-func EndTarget(
-	ctx context.Context,
-	target string,
-	worker bool,
-	stdout, stderr io.Writer,
-	runtime *pfmconfig.Runtime,
-	resolve func(context.Context) (headless.Chat, int),
-) int {
-	effective, err := pfmconfig.RuntimeOrDefault(runtime)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat end: runtime: %v\n", err)
-		return 1
-	}
-	if worker {
-		// stderr is the worker's end-{seat}.log, so its steps land there,
-		// the failure line included: it is written once, by the steps.
-		if err := endNativeWorkerSteps(ctx, target, effective.Paths, stderr); err != nil {
-			return 1
-		}
-		return 0
-	}
-	pending, found, err := PendingNativeEnd(ctx, target, effective.Paths)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat end: %v\n", err)
-		return 1
-	}
-	if found {
-		return EndResolved(ctx, pending, stdout, stderr, &effective)
-	}
-	chat, code := resolve(ctx)
-	if code != 0 {
-		return code
-	}
-	return EndResolved(ctx, chat, stdout, stderr, &effective)
-}
-
-// EndResolved ends a resolved live chat without re-resolving its identity.
-func EndResolved(ctx context.Context, chat headless.Chat, stdout, stderr io.Writer, runtime *pfmconfig.Runtime) int {
-	effective, err := pfmconfig.RuntimeOrDefault(runtime)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat end: %v\n", err)
-		return 1
-	}
-	if endsNatively(chat) {
-		if err := ScheduleHerdrEnd(ctx, chat, effective); err != nil {
-			fmt.Fprintf(stderr, "pfm chat end: %v\n", err)
-			return 1
-		}
-		fmt.Fprintf(stdout, "end scheduled %s\n", chat.ID)
-		return 0
-	}
-	if err := endTmux(ctx, chat, effective.Paths); err != nil {
-		fmt.Fprintf(stderr, "pfm chat end: %v\n", err)
-		return 1
-	}
-	// The seat is dead, so its prompt file is litter. Cleanup is best-effort:
-	// the end itself succeeded and a prompt-file failure must remain visible
-	// without changing that result.
-	if err := agentrole.RemoveSeatPrompt(effective.Paths.SIDDir, chat.Socket, chat.Pane); err != nil {
-		fmt.Fprintf(stderr, "pfm chat end: WARNING: could not remove role prompt: %v\n", err)
-	}
-	fmt.Fprintf(stdout, "ended %s\n", chat.ID)
-	return 0
-}
 
 // ScheduleHerdrEnd durably records intent before handing retirement to a process
 // outside the pane session. A failed launch intentionally leaves a retryable row.
@@ -199,13 +87,9 @@ func ScheduleHerdrEnd(ctx context.Context, chat headless.Chat, runtime pfmconfig
 	return nil
 }
 
-// EndNativeWorker consumes only an exact durable seat id, never ambient pane identity.
-func EndNativeWorker(ctx context.Context, id string, values paths.Values) error {
-	return endNativeWorkerSteps(ctx, id, values, io.Discard)
-}
-
-// endNativeWorkerSteps is EndNativeWorker that writes each step it takes to steps.
-func endNativeWorkerSteps(ctx context.Context, id string, values paths.Values, steps io.Writer) error {
+// EndNativeWorker consumes only an exact durable seat id, never ambient pane identity, and writes each
+// step it takes to steps.
+func EndNativeWorker(ctx context.Context, id string, values paths.Values, steps io.Writer) error {
 	db := fleetdb.OpenSharedState(ctx, values)
 	seat, found, err := db.Seat(ctx, id)
 	closeErr := db.Close()
@@ -228,13 +112,7 @@ func endNativeWorkerSteps(ctx context.Context, id string, values paths.Values, s
 		headless.Chat{Backend: seat.Backend, SeatID: id, ID: seat.SessionID},
 		values,
 		steps,
-		false,
 	)
-}
-
-// endHerdr closes only a proved canonical owner, and retires only after close.
-func endHerdr(ctx context.Context, chat headless.Chat, values paths.Values) error {
-	return endHerdrSteps(ctx, chat, values, io.Discard, false)
 }
 
 // endStep writes one timestamped line of the end worker's progress; the worker
@@ -248,10 +126,10 @@ func endStep(steps io.Writer, format string, args ...any) {
 	)
 }
 
-// endHerdrSteps is endHerdr that writes each step it takes to steps, and the
-// error it returns.
-func endHerdrSteps(ctx context.Context, chat headless.Chat, values paths.Values, steps io.Writer,
-	preserve bool,
+// endHerdrSteps closes only a proved canonical owner, retires only after the
+// close, and writes each step it takes, and the error it returns, to steps.
+func endHerdrSteps(
+	ctx context.Context, chat headless.Chat, values paths.Values, steps io.Writer,
 ) (returnErr error) {
 	defer func() {
 		if returnErr != nil {
@@ -277,11 +155,6 @@ func endHerdrSteps(ctx context.Context, chat headless.Chat, values paths.Values,
 	endStep(steps, "seat read: %s pane %s", seat.SeatID, seat.HerdrPane)
 	if seat.Backend != spawn.BackendHerdr || seat.SessionID != chat.ID {
 		return fmt.Errorf("native end target %s no longer matches its durable seat", chat.SeatID)
-	}
-	if preserve {
-		if _, err := state.ReadSeatRun(seat.SeatID); err != nil {
-			return fmt.Errorf("preserve restart recipe before closing %s: %w", seat.SeatID, err)
-		}
 	}
 	pending := seat.EndPending
 	seat, owned, proofErr := gather.ProveHerdrSeat(ctx, state, gather.NewProcFS(values.ProcRoot), seat)
@@ -347,43 +220,6 @@ func endHerdrSteps(ctx context.Context, chat headless.Chat, values paths.Values,
 			endStep(steps, "pane.close acknowledged")
 		}
 	}
-	if preserve {
-		// pane.close may acknowledge before the child exits. Retain end intent
-		// on timeout so no opener can overlap the retiring supervisor.
-		deadline := clock.Real.Now().Add(5 * time.Second)
-		for {
-			gone, err := gather.HerdrSeatRetired(ctx, gather.NewProcFS(values.ProcRoot), seat)
-			if err != nil {
-				return fmt.Errorf("verify restart seat %s retired: %w", seat.SeatID, err)
-			}
-			if gone {
-				break
-			}
-			if !clock.Real.Now().Before(deadline) {
-				return fmt.Errorf(
-					"restart seat %s supervisor still running after pane.close; end intent retained",
-					seat.SeatID,
-				)
-			}
-			if err := clock.Real.Sleep(ctx, 50*time.Millisecond); err != nil {
-				return fmt.Errorf("wait for restart seat %s retirement: %w", seat.SeatID, err)
-			}
-		}
-	}
-	if preserve {
-		// Before the seat row changes, so a failure here leaves the seat retryable.
-		if err := herdr.RemoveReloadRecord(values.SIDDir, seat.SeatID); err != nil {
-			return fmt.Errorf("remove ended seat reload record: %w", err)
-		}
-		before := seat
-		seat.State, seat.EndPending, seat.ReloadPending = "lost", false, false
-		seat.LostNote = "retired by pfm restart; resume recipe retained"
-		if err := state.UpdateSeat(ctx, before, seat); err != nil {
-			return fmt.Errorf("retain restart seat %s for resume: %w", seat.SeatID, err)
-		}
-		endStep(steps, "seat retired for resume: %s", seat.SeatID)
-		return nil
-	}
 	if err := spawn.RetireHerdrSeatRecords(ctx, state, values.SIDDir, seat.SeatID); err != nil {
 		return err
 	}
@@ -403,50 +239,6 @@ func endedTerminalAbsent(ctx context.Context, seat fleetdb.Seat, values paths.Va
 		return false, fmt.Errorf("confirm ended terminal: %w", err)
 	}
 	return !listed, nil
-}
-
-// PendingNativeEnd finds durable intent without a live roster, so a retry still
-// works after Herdr already removed the pane. Ambiguous names are refused.
-func PendingNativeEnd(ctx context.Context, target string, values paths.Values) (headless.Chat, bool, error) {
-	seats, err := fleetdb.ReadSeats(ctx, values)
-	if err != nil {
-		return headless.Chat{}, false, fmt.Errorf("read pending native ends: %w", err)
-	}
-	var match *fleetdb.Seat
-	for i := range seats {
-		seat := &seats[i]
-		if seat.Backend != spawn.BackendHerdr || !seat.EndPending {
-			continue
-		}
-		if target != seat.SeatID && target != seat.SessionID &&
-			(seat.Name == "" || !strings.EqualFold(target, seat.Name)) {
-			continue
-		}
-		if match != nil {
-			return headless.Chat{}, false, fmt.Errorf(
-				"pending end target %q is ambiguous; use the conversation id",
-				target,
-			)
-		}
-		match = seat
-	}
-	if match == nil {
-		return headless.Chat{}, false, nil
-	}
-	db := fleetdb.OpenSharedState(ctx, values)
-	canonical, proofErr := proveNativeEnd(ctx, db, *match, values)
-	if err := errors.Join(proofErr, db.Close()); err != nil {
-		return headless.Chat{}, false, err
-	}
-	match = &canonical
-	return headless.Chat{
-		Backend: match.Backend,
-		SeatID:  match.SeatID,
-		ID:      match.SessionID,
-		Name:    match.Name,
-		Socket:  match.HerdrSocket,
-		Pane:    match.HerdrPane,
-	}, true, nil
 }
 
 // Pin every path component before opening the detached worker's append sink.

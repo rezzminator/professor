@@ -26,14 +26,13 @@ func TestClaudeGatedAgentsEndWithTheirOwnTurn(t *testing.T) {
 	prompts := filepath.Join(fix.root, "prompts.jsonl")
 	writeProjectHooks(t, fix.work, `{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"cat >> `+
 		prompts+`; echo >> `+prompts+`"}]}]}}`)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepBackgroundAgent, Name: "a", UntilGone: gateA},
 		{Type: StepBackgroundAgent, Name: "b", UntilGone: gateB},
 		{Type: StepTurn, Reply: "dispatched"},
 		{Type: StepMenu, Options: []string{"Yes", "No"}, Selected: 1},
 	}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session := fix.claude()
 	session.typeLine("start two agents")
 	frame := session.waitFrame("both agents waited on", func(frame string) bool {
 		return strings.Contains(frame, "⏺ dispatched") &&
@@ -44,7 +43,7 @@ func TestClaudeGatedAgentsEndWithTheirOwnTurn(t *testing.T) {
 	}
 	session.typeLine("ask me")
 	const question = "Enter to confirm · Esc to cancel"
-	session.waitFrame("the question open", func(frame string) bool { return strings.Contains(frame, question) })
+	session.see(question)
 	if err := os.Remove(gateA); err != nil {
 		t.Fatal(err)
 	}
@@ -64,11 +63,9 @@ func TestClaudeGatedAgentsEndWithTheirOwnTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	fix.nudge()
-	frame = session.waitFrame("agent b's result", func(frame string) bool {
-		return strings.Contains(frame, `⏺ Agent "b" finished`)
-	})
+	frame = session.see(`⏺ Agent "b" finished`)
 	var submitted []string
-	for _, line := range strings.Split(strings.TrimSpace(readFile(t, prompts)), "\n") {
+	for _, line := range lines(readFile(t, prompts)) {
 		var payload hookPayload
 		if err := json.Unmarshal([]byte(line), &payload); err != nil {
 			t.Fatalf("UserPromptSubmit payload %q in %s: %v", line, prompts, err)

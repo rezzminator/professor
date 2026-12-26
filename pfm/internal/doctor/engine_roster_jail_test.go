@@ -43,7 +43,7 @@ func TestDoctorWarnsWhenANewEngineRegistersOnlySomeCapabilities(t *testing.T) {
 		"%d %s",
 		warnings,
 		stdout.String(),
-	), "1 doctor: engines cc=index,launcher,matcher,usage,headless,ask cx=index,launcher,matcher,usage,headless,ask ox=index,matcher zz=index,matcher MISSING(launcher,usage,headless,ask)\n"; got != want {
+	), "1 doctor: engines cc=index,launcher,matcher,usage,headless cx=index,launcher,matcher,usage,headless ox=index,matcher zz=index,matcher MISSING(launcher,usage,headless)\n"; got != want {
 		t.Fatalf("partial engine report = %q, want %q", got, want)
 	}
 }

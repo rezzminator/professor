@@ -7,13 +7,13 @@ find   mcp-daemon     ok      1 unsupervised pfm mcp serve process(es) of 5 list
 find   pfm            ok      1 other pfm process(es) of 5 listed — process table, argv[0] named pfm; this worker (pid 1) is last
 stop   1  chats          codex builder session sess-build
           found: fleet scan: tmux socket pfm-cx-builder pane %1
-          stop:  tmux kill-server on pfm-cx-builder; verified: tmux says the server is dead; not brought back
+          stop:  crosschat end: closes it and confirms it is gone; not brought back
 stop   2  chats          opencode (unnamed) session sess-oc
           found: fleet scan: Herdr seat seat-3
-          stop:  Herdr pane.close of the proved seat; verified: the seat is retired; not brought back
+          stop:  crosschat end: closes it and confirms it is gone; not brought back
 stop   3  chats          claude launcher session sess-launch
           found: fleet scan: tmux socket pfm-cc-launcher pane %0 (the chat that typed pfm restart)
-          stop:  tmux kill-server on pfm-cc-launcher; verified: tmux says the server is dead; not brought back
+          stop:  crosschat end: closes it and confirms it is gone; not brought back
 stop   4  chat-helpers   cost sink pid 10
           found: process table: pfm internal cost-sink
           stop:  SIGTERM, SIGKILL after 5s; verified gone from the process table

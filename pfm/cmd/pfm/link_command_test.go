@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"testing"
 
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/link"
@@ -72,6 +72,7 @@ func TestChatLastAcrossALink(t *testing.T) {
 	for _, row := range rows {
 		jailTest(t)
 		commands := useLinks(t, twoLinks, func(string, string) deps.RunResult { return row.remote })
+		serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer { return noSuchChat })
 		var stdout, stderr bytes.Buffer
 		code := run([]string{"chat", "last", row.target}, &stdout, &stderr)
 		wantCommands := []string{}
@@ -113,6 +114,7 @@ func TestLinkVerbsReachTheMachineConfig(t *testing.T) {
 func TestChatOpenAcrossALinkPrintsTheSSHAttachLine(t *testing.T) {
 	jailTest(t)
 	commands := useLinks(t, twoLinks, func(string, string) deps.RunResult { return deps.RunResult{} })
+	serveCrosschat(t, emptyCrosschat)
 	dir, err := paths.TempDir("link")
 	if err != nil {
 		t.Fatal(err)
@@ -195,24 +197,15 @@ func TestReceivedMessageSignsWithThisMachinesLinkName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine, err := pfmchat.NewCallEngine(true, &runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := []struct {
-		machine string
-		want    pfmcall.Sender
-	}{
-		{"devbox", pfmcall.Sender{Label: "builder", UUID: "019ffd1e", Machine: "devbox", Link: "devbox"}},
-		{"laptop", pfmcall.Sender{Label: "builder", UUID: "019ffd1e", Machine: "laptop"}},
-	}
-	for _, row := range rows {
+	for _, machine := range []string{"devbox", "laptop"} {
 		ctx := link.WithOrigin(
 			context.Background(),
-			link.Origin{Machine: row.machine, Label: "builder", ID: "019ffd1e"},
+			link.Origin{Machine: machine, Label: "builder", ID: "019ffd1e"},
 		)
-		if got := engine.OutgoingSender(callContext(ctx, []commandRuntime{runtime})); got != row.want {
-			t.Errorf("sender from %s = %+v, want %+v", row.machine, got, row.want)
+		if got, want := messageSender(ctx, []commandRuntime{runtime}), (pfmchat.CallSender{
+			ReplyVia: machine + ":builder",
+		}); got != want {
+			t.Errorf("message sender from %s = %+v, want %+v", machine, got, want)
 		}
 	}
 }

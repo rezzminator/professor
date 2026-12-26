@@ -141,20 +141,6 @@ func updateCodexHooks(
 		changed = true
 	}
 
-	for _, entry := range hookEntries(document, "SessionStart", false) {
-		hooks, _ := entry["hooks"].([]any)
-		kept := hooks[:0]
-		for _, hookValue := range hooks {
-			hook, _ := hookValue.(map[string]any)
-			command, _ := hook[configCommandKey].(string)
-			if isRetiredHookCommand(lists, command, pfmBinary) {
-				changed = true
-				continue
-			}
-			kept = append(kept, hookValue)
-		}
-		entry["hooks"] = kept
-	}
 	pruneEmptyHooks(document, "SessionStart")
 	if hooks, ok := document["hooks"].(map[string]any); ok {
 		if values, _ := hooks["SessionStart"].([]any); len(values) == 0 {
@@ -180,7 +166,7 @@ func updateCodexHooks(
 		if ensureCodexHook(document, resumeUnkill, codexResumeUnkillTimeoutSeconds) {
 			changed = true
 		}
-		if ensureCodexHerdrHooks(document, home) {
+		if ensureCodexEventHooks(document, home) {
 			changed = true
 		}
 		guard := codexEngineGuardHook(home)
@@ -436,13 +422,13 @@ func (installer *engine) wireCodexHooks() error {
 }
 
 // codexOwnedHooks is every handler pfm owns in a Codex hooks.json: the
-// resume-unkill handler, then the Herdr reporter handlers and the engine guard.
+// resume-unkill handler, then the event handlers and the engine guard.
 func codexOwnedHooks(home string) ([]ExpectedHook, error) {
 	unkill, err := codexResumeUnkillHook(home)
 	if err != nil {
 		return nil, err
 	}
-	return append(append([]ExpectedHook{unkill}, codexHerdrHooks(home)...), codexEngineGuardHook(home)), nil
+	return append(append([]ExpectedHook{unkill}, codexEventHooks(home)...), codexEngineGuardHook(home)), nil
 }
 
 // codexHandler is the native-hook handler an owned hook becomes: Codex's own

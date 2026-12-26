@@ -149,7 +149,7 @@ A pin is keyed by the name its renderer emits: tmux by option name (`tmuxOptions
 
 `HerdrTabGlyphs` (`herdr_glyphs.go`) stats `state.json` on each glyph paint. After a successful load, it reuses the cached glyphs while the path, file identity (`os.SameFile`), size, mode and mtime stay unchanged. A failed load is retried on the next paint even with identical file identity and metadata, so a transient read or parse error cannot pin the failure indefinitely. Its mutex-protected cache holds one file and returns defensive copies of every frame slice. Absent or disabled state supplies default glyphs; stat, non-regular-file, read and parse errors remain visible rather than becoming a successful empty result. The tab painter names a glyph error and paints default glyphs; off and text modes do not read glyphs.
 
-`chat.herdrIndicatorConfig` (`chat/herdr_indicator_config.go`) refreshes the runtime configuration once per paint through `priority`, even when priority promotion is disabled; `mode` uses that same snapshot. It checks file identity, size, mode and mtime before reloading through `config.LoadRuntime`, retaining installed runtime configuration semantics rather than substituting bare defaults. A configuration read failure reaches both consumers as an error, not default priority or mode values, so the tab painter does not overwrite the installed tab decoration with defaults.
+`paint.herdrIndicatorConfig` (`herdr/paint/config.go`) refreshes the runtime configuration once per paint through `priority`, even when priority promotion is disabled; `mode` uses that same snapshot. It checks file identity, size, mode and mtime before reloading through `config.LoadRuntime`, retaining installed runtime configuration semantics rather than substituting bare defaults. A configuration read failure reaches both consumers as an error, not default priority or mode values, so the tab painter does not overwrite the installed tab decoration with defaults.
 
 Pins are stored canonical (`canonicalPins`): tmux and Herdr colours as `#rrggbb`, VS Code hex as written, empty maps dropped, nil when nothing is pinned, so `Applied` still equals its `state.json` round trip.
 
@@ -353,7 +353,7 @@ Three doors put the theme on a chat tmux server outside `on`/`sync`. Each is a n
 
 ### themeBornServer
 
-`spawn.TmuxSpawner` calls it after configuring a newly created chat server: `themesync.ApplyTmuxServer` puts the stored `Applied` on that socket, capturing each style's prior first; it reads the state and applies under the theme lock, so it never lands after an `off` that already restored the server. Failure is logged and the spawn stands; a chat opens even when its colours could not be set.
+`spawn.TmuxAdopter` calls it after configuring the server crosschat started a chat in: `themesync.ApplyTmuxServer` puts the stored `Applied` on that socket, capturing each style's prior first; it reads the state and applies under the theme lock, so it never lands after an `off` that already restored the server. Failure is logged and the chat stands; a chat opens even when its colours could not be set.
 
 ### ConvergeTmux
 

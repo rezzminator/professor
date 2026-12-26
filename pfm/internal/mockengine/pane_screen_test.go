@@ -67,15 +67,14 @@ func codexComposerFrame(frame string) bool {
 func TestPaneCodexPlaceholderStyling(t *testing.T) {
 	screen := &pane{glyph: "›", placeholder: "Ask Codex to do anything", status: "model · 100%"}
 	idle := screen.render()
-	if idle != "\x1b[2J\x1b[H\x0d\n› \x1b[2mAsk Codex to do anything\x1b[0m\x0d\nmodel · 100%\x0d\n" ||
+	if idle != "\x1b[2J\x1b[H\x0d\n› \x1b[2mAsk Codex to do anything\x1b[0m\x0d\n\x0d\nmodel · 100%\x0d\n" ||
 		!pfmcall.ComposerIsDimPlaceholder(idle) || !codexComposerFrame(idle) ||
 		!codexComposerFrame(ansiEscape.ReplaceAllString(idle, "")) {
 		t.Fatalf("idle Codex frame lacks dim placeholder or spawn proof: %q", idle)
 	}
 	screen.draft.apply(keyEvent{kind: keyRune, r: 'x'})
 	typed := screen.render()
-	if typed != "\x1b[2J\x1b[H\x0d\n› x\x0d\nmodel · 100%\x0d\n" || pfmcall.ComposerIsDimPlaceholder(typed) ||
-		typed != "\x1b[2J\x1b[H\x0d\n› x\x0d\nmodel · 100%\x0d\n" {
+	if typed != "\x1b[2J\x1b[H\x0d\n› x\x0d\n\x0d\nmodel · 100%\x0d\n" || pfmcall.ComposerIsDimPlaceholder(typed) {
 		t.Fatalf("typed Codex draft has placeholder styling: %q", typed)
 	}
 	for _, glyph := range []string{"❯", ">"} {

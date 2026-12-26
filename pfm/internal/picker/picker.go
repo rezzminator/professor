@@ -3,6 +3,8 @@
 // with every row action delegated to chat.
 //
 // kill.go: the picker's hide and end appliers and the hidden receipt.
+// open.go: opens, reboots and starts the picked row through chatrouter.Verbs, and overlays crosschat's live state.
+// open_reboot.go: a picked live chat reloaded or rebooted before it is shown.
 // menu.go: `pfm ls --menu`, the professor plugin's chat menu answer.
 // reread.go: the parked picker's row-facts re-read (working state, Herdr's
 // blocked marks) over the last pass, without a full pass.
@@ -11,7 +13,6 @@ package picker
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -23,13 +24,14 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
+	"github.com/rezzminator/professor/pfm/internal/herdr/paint"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/rowfacts"
-	"github.com/rezzminator/professor/pfm/internal/spawn"
 	pfmstats "github.com/rezzminator/professor/pfm/internal/stats"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/ui"
@@ -39,7 +41,9 @@ func Run(
 	args []string,
 	stdout, stderr io.Writer,
 	runtime pfmconfig.Runtime,
+	runner deps.Runner,
 ) (exitCode int) {
+	children = runner
 	flags := cli.NewFlagSet(
 		"ls",
 		"usage: pfm ls [-a|--all] [--plain|--tsv] [id] | pfm ls --killed [--tsv] | pfm ls --menu",
@@ -96,7 +100,8 @@ func Run(
 			flags.Usage()
 			return 2
 		}
-		return pfmchat.OpenID(context.Background(), flags.Arg(0), stdout, stderr, &runtime)
+		opened, err := newVerbs(&runtime, stderr).Open(context.Background(), pickerDoor, flags.Arg(0))
+		return showPicked(context.Background(), opened, err, runtime.Paths, stdout, stderr)
 	}
 
 	view := compose.DefaultView
@@ -183,13 +188,8 @@ func Run(
 		} else if hasFailure {
 			scan.Snapshot.Rows = append([]compose.Row{failureRow}, scan.Snapshot.Rows...)
 		}
-		applier, applierErr := killApplier(ctx, database, runtime)
-		if applierErr != nil {
-			fmt.Fprintf(stderr, "pfm ls: %v\n", applierErr)
-			return 1
-		}
-		scan.Snapshot.ApplyKill = applier
-		scan.Snapshot.ApplyDeactivate = deactivateApplier(ctx, scan.Paths)
+		scan.Snapshot.ApplyKill = killApplier(ctx, runtime)
+		scan.Snapshot.ApplyDeactivate = deactivateApplier(ctx, runtime)
 		scan.Snapshot.ApplyDismiss = dismissApplier(ctx, scan.Paths)
 		scan.Snapshot.MergeNewChat = true
 		scan.Snapshot.HerdrSpace = herdrSpace(ctx, runtime.Paths.Home, stderr)
@@ -223,6 +223,9 @@ func Run(
 		activity := ui.NewActivityClock(clock.Real.Now())
 		scan.Snapshot.Activity = activity
 		request.RepoRoots = scan.Output.RepoRoots()
+		request.indexed, scan.Indexed = scan.Indexed, nil
+		request.Crosschat = readCrosschat(&runtime, &warnings)
+		request.LiveStates = newVerbs(&runtime, &warnings).Live
 		go streamFleetRefreshes(
 			refreshContext,
 			database,
@@ -293,25 +296,24 @@ func Run(
 			fmt.Fprintln(stderr, "pfm ls: deactive refused for split live window")
 			return 1
 		}
-		if err := deactivateApplier(ctx, scan.Paths)(outcome.Row); err != nil {
+		if err := deactivateApplier(ctx, runtime)(outcome.Row); err != nil {
 			fmt.Fprintf(stderr, "pfm ls: deactive %s: %v\n", outcome.Row.ShownName(), err)
 			return 1
 		}
 		fmt.Fprintf(stderr, "pfm ls: deactivated %s — ready to resume\n", outcome.Row.ShownName())
 		return 0
 	case ui.OutcomeReboot:
-		row, err := rebootRow(ctx, scan.Paths, outcome.Row, stderr, runtime)
-		if err != nil {
+		if err := rebootRow(ctx, outcome.Row, outcome.PrimaryAccount, cache1H, stderr, runtime); err != nil {
 			fmt.Fprintf(stderr, "pfm ls: %v\n", err)
 			return 1
 		}
-		return pfmchat.OpenRow(ctx, row, outcome.PrimaryAccount, cache1H, "", stdout, stderr, &runtime)
+		return openRebooted(ctx, outcome, cache1H, scan.Paths, stdout, stderr, &runtime)
 	case ui.OutcomeSelected:
 		look, err := fleet.StartLook(ctx, database, &runtime, stderr)
 		switch {
 		case err == nil:
 			defer look.Wait()
-			looked, placed := pfmchat.WithLook(ctx, look, &runtime)
+			looked, placed := paint.WithLook(ctx, look, &runtime)
 			defer placed()
 			ctx = looked
 		case outcome.Row.ID != "" && outcome.Row.Kind.IsResumable():
@@ -328,10 +330,14 @@ func Run(
 		}
 		var primary int
 		selectedRow, primary, cache1H = resumeUnder(selectedRow, outcome, cache1H)
+		// A stored chat opens on the account chosen for it, else the primary one of its engine.
+		if outcome.Resume == nil && selectedRow.Kind.IsResumable() {
+			primary = 0
+		}
 		// The open may replace this process: no pass is cut off half-written.
-		ctx = pfmchat.WithResumeChoice(pfmchat.BeforeDispatch(ctx, drained), outcome.Resume != nil)
+		ctx = pfmchat.BeforeDispatch(ctx, drained)
 		return openAndRemember(ctx, sharedState, outcome, stderr, func() int {
-			return pfmchat.OpenRow(
+			return openRow(
 				ctx,
 				selectedRow,
 				primary,
@@ -546,41 +552,6 @@ func boolCount(values ...bool) int {
 		}
 	}
 	return count
-}
-
-func rebootRow(
-	ctx context.Context,
-	resolved paths.Values,
-	row compose.Row,
-	stderr io.Writer,
-	runtimes ...pfmconfig.Runtime,
-) (compose.Row, error) {
-	if row.Backend == spawn.BackendHerdr {
-		if !row.Kind.IsLiveSeat() {
-			return row, nil
-		}
-		if err := pfmchat.RebootNative(ctx, resolved, row, row.Account, row.C1H, stderr, runtimes...); err != nil {
-			return compose.Row{}, err
-		}
-		return row, nil
-	}
-	if row.Kind == compose.LiveSplit || row.ID == "" {
-		return compose.Row{}, errors.New("a split live row cannot be rebooted as one chat")
-	}
-	// A refused end leaves the chat running, so reopening it would start a
-	// second copy beside it; a cleanup failure after the server died is a warning.
-	if err := endSoleChatServer(ctx, resolved, row); errors.Is(err, pfmchat.ErrEndRefused) {
-		return compose.Row{}, fmt.Errorf("reboot %s: %w", row.ID, err)
-	} else if err != nil {
-		fmt.Fprintf(stderr, "pfm: reboot kill-server %s: %v\n", row.Socket, err)
-	}
-	row.Kind = compose.ResumeKindFor(row.Kind)
-	row.Socket = ""
-	row.PaneID = ""
-	row.SessionName = ""
-	row.WindowName = ""
-	fmt.Fprintf(stderr, "pfm: rebooting %s in a fresh server\n", row.ID)
-	return row, nil
 }
 
 func listKilled(args []string, stdout, stderr io.Writer, runtime pfmconfig.Runtime) (exitCode int) {

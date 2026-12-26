@@ -2,7 +2,6 @@ package mockengine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -94,42 +93,29 @@ func (fix *fixture) indexedRollouts() ([]store.Rollout, map[string]string) {
 }
 
 func TestCodexTUIRefusesToRenderWithoutPaneShapes(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureThread})
+	fix := play(t, Scenario{SessionID: fixtureThread})
 	session := fix.startTUI("codex", codexArgs(), nil)
-	if code := session.waitExit(); code != ExitUnpinned {
-		t.Fatalf("exit = %d, want %d", code, ExitUnpinned)
-	}
+	session.wantExit(ExitUnpinned)
 	want := "mock-engine: codex pane shapes are unpinned — supply pane.busy and pane.compacted in the scenario"
 	if !strings.Contains(session.stderr.String(), want) {
 		t.Fatalf("stderr = %q, want %q", session.stderr.String(), want)
 	}
-	if _, err := os.Stat(filepath.Join(fix.codexHome, "sessions")); !os.IsNotExist(err) {
-		t.Fatalf("a refused TUI still wrote a rollout (stat err=%v)", err)
-	}
+	wantAbsent(t, "a refused TUI still wrote a rollout", filepath.Join(fix.codexHome, "sessions"))
 }
 
 func TestCodexHeadlessDoorsAreRefusedByName(t *testing.T) {
 	fix := newFixture(t)
-	for door, want := range map[string]string{"mcp-server": "mock-engine: codex mcp-server JSON-RPC is unpinned in this mock\n", "app-server": "mock-engine: codex app-server JSON-RPC is unpinned — supply rate_limits in the scenario\n"} {
-		code, _, stderr := runOnce(fix, "codex", []string{door}, "")
-		if got := strings.ReplaceAll(stderr, fix.root, "{root}"); code != ExitUnpinned || got != want {
-			t.Fatalf("codex %s exit %d stderr = %q, want %q", door, code, got, want)
-		}
-	}
+	fix.refuses("codex", []string{"mcp-server"}, ExitUnpinned,
+		"mock-engine: codex mcp-server JSON-RPC is unpinned in this mock\n")
+	fix.refuses("codex", []string{"app-server"}, ExitUnpinned,
+		"mock-engine: codex app-server JSON-RPC is unpinned — supply rate_limits in the scenario\n")
 }
 
 const fixtureRateLimits = `{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":4102444800},"secondary":{"usedPercent":34,"windowDurationMins":10080,"resetsAt":4102444800},"planType":"plus"}`
 
 func codexHeadlessRequest(fix *fixture, prompt string) run.Request {
-	if err := os.WriteFile(
-		filepath.Join(fix.codexHome, "auth.json"),
-		[]byte(`{"tokens":{"access_token":"fixture","account_id":"fixture"}}`),
-		0o600,
-	); err != nil {
-		fix.t.Fatal(err)
-	}
+	writeFile(fix.t, filepath.Join(fix.codexHome, "auth.json"),
+		`{"tokens":{"access_token":"fixture","account_id":"fixture"}}`)
 	return run.Request{
 		Config: pfmconfig.Config{
 			Codex:         pfmconfig.CodexPrefs{Binary: "codex"},
@@ -144,13 +130,7 @@ func TestCodexExecInlineAndStdinPrompts(t *testing.T) {
 		for _, stdin := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/stdin=%t", directive, stdin), func(t *testing.T) {
 				fix := newFixture(t)
-				fix.write(
-					Scenario{
-						SessionID: fixtureThread,
-						BusyMS:    intPtr(0),
-						Steps:     []Step{{Type: StepTurn, Reply: "positional"}},
-					},
-				)
+				fix.write(Scenario{SessionID: fixtureThread, Steps: []Step{{Type: StepTurn, Reply: "positional"}}})
 				prompt := "query mock-engine: " + directive
 				args, input := []string{"exec", "--json", "--ephemeral"}, ""
 				if stdin {
@@ -163,11 +143,8 @@ func TestCodexExecInlineAndStdinPrompts(t *testing.T) {
 					t.Fatalf("exec exit=%d stderr=%s", code, stderr)
 				}
 				var answer string
-				for _, line := range strings.Split(strings.TrimSpace(stdout), "\n") {
-					var event struct{ Item struct{ Text string } }
-					if err := json.Unmarshal([]byte(line), &event); err != nil {
-						t.Fatal(err)
-					}
+				for _, line := range lines(stdout) {
+					event := decode[struct{ Item struct{ Text string } }](t, line)
 					if event.Item.Text != "" {
 						answer = event.Item.Text
 					}
@@ -182,23 +159,12 @@ func TestCodexExecInlineAndStdinPrompts(t *testing.T) {
 }
 
 func TestCodexTurnWritesARolloutPfmIndexesAndRenamesThroughSessionIndex(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, Steps: []Step{
-		{
-			Type:   StepTurn,
-			Reply:  "incident read",
-			BusyMS: 600,
-			Tokens: &Tokens{Input: 40, Output: 8, ContextWindow: 258400},
-		},
-	}})
-	session := fix.startTUI("codex", codexArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "›") })
-	session.typeLine("read the incident report")
-	session.waitFrame(
-		"the supplied busy shape",
-		func(frame string) bool { return strings.Contains(frame, codexShapes.Busy) },
-	)
+	fix := play(t, Scenario{SessionID: fixtureThread, Pane: codexShapes, Steps: []Step{{
+		Type: StepTurn, Reply: "incident read", BusyMS: 600,
+		Tokens: &Tokens{Input: 40, Output: 8, ContextWindow: 258400},
+	}}})
+	session := fix.codex()
+	session.ask("read the incident report", codexShapes.Busy)
 	fix.next(600 * time.Millisecond)
 	session.waitFrame("the reply", func(frame string) bool {
 		return strings.Contains(frame, "incident read") && !strings.Contains(frame, codexShapes.Busy)
@@ -228,7 +194,7 @@ func TestCodexTurnWritesARolloutPfmIndexesAndRenamesThroughSessionIndex(t *testi
 		t.Fatalf("ReadMeta codex = %+v, want token_count 48 in a 258400 window", meta)
 	}
 	last := transcript.Entry{}
-	for _, line := range strings.Split(strings.TrimSpace(readFile(t, rollout)), "\n") {
+	for _, line := range lines(readFile(t, rollout)) {
 		if entry, ok := transcript.Parse([]byte(line), string(pfmengine.Codex)); ok {
 			last = entry
 		}
@@ -295,47 +261,29 @@ func serveStdioProfessor() int {
 
 func writeCodexConfig(t *testing.T, fix *fixture, table string) {
 	t.Helper()
-	config := "# fixture\n# BEGIN pfm mcp_servers — installer-owned\n" + table +
-		"# END pfm mcp_servers — installer-owned\n"
-	if err := os.WriteFile(filepath.Join(fix.codexHome, "config.toml"), []byte(config), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(fix.codexHome, "config.toml"),
+		"# fixture\n# BEGIN pfm mcp_servers — installer-owned\n"+table+"# END pfm mcp_servers — installer-owned\n")
 }
 
 func TestCodexInlineTurnsKeepPositionalCursor(t *testing.T) {
-	fix := newFixture(t)
-	fix.write(
-		Scenario{
-			SessionID: fixtureThread,
-			Pane:      codexShapes,
-			BusyMS:    intPtr(0),
-			Steps:     []Step{{Type: StepTurn, Reply: "positional"}},
-		},
-	)
-	session := fix.startTUI("codex", codexArgs(), nil)
-	session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "›") })
-	session.typeLine(`query mock-engine: {"type":"turn","reply":"inline"}`)
-	session.waitFrame("inline reply", func(frame string) bool { return strings.Contains(frame, "⏺ inline") })
-	session.typeLine("ordinary query")
-	session.waitFrame("positional reply", func(frame string) bool { return strings.Contains(frame, "⏺ positional") })
-	if got, want := jsonRecords(
-		t,
-		readFile(t, fix.rolloutPath()),
-		"role",
-		"user",
-		"content",
-	), "[{\"text\":\"query mock-engine: {\\\"type\\\":\\\"turn\\\",\\\"reply\\\":\\\"inline\\\"}\",\"type\":\"input_text\"}]\n[{\"text\":\"ordinary query\",\"type\":\"input_text\"}]"; got != want {
+	fix := play(t, Scenario{
+		SessionID: fixtureThread, Pane: codexShapes, Steps: []Step{{Type: StepTurn, Reply: "positional"}},
+	})
+	session := fix.codex()
+	session.ask(`query mock-engine: {"type":"turn","reply":"inline"}`, "⏺ inline")
+	session.ask("ordinary query", "⏺ positional")
+	const want = `[{"text":"query mock-engine: {\"type\":\"turn\",\"reply\":\"inline\"}","type":"input_text"}]` +
+		"\n" + `[{"text":"ordinary query","type":"input_text"}]`
+	if got := jsonRecords(t, readFile(t, fix.rolloutPath()), "role", "user", "content"); got != want {
 		t.Fatalf("user records = %q, want %q", got, want)
 	}
 }
 
 func TestCodexCompactWritesReceiptAndRollout(t *testing.T) {
-	fix := newFixture(t)
 	shapes := codexShapes
 	shapes.Busy += " · 1s"
-	fix.write(Scenario{SessionID: fixtureThread, Pane: shapes, Steps: []Step{{Type: StepCompact, BusyMS: 180}}})
-	session := fix.startTUI("codex", codexArgs(), nil)
-	session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "›") })
+	fix := play(t, Scenario{SessionID: fixtureThread, Pane: shapes, Steps: []Step{{Type: StepCompact, BusyMS: 180}}})
+	session := fix.codex()
 	session.typeLine("/compact")
 	session.waitFrame("compaction busy footer", func(frame string) bool {
 		return pfmcall.IsBusy(frame) && strings.Contains(frame, codexShapes.Busy)
@@ -347,12 +295,9 @@ func TestCodexCompactWritesReceiptAndRollout(t *testing.T) {
 		t.Fatalf("records while compaction is busy = %q, want %q", got, want)
 	}
 	fix.next(180 * time.Millisecond)
-	session.waitFrame(
-		"compaction receipt",
-		func(frame string) bool {
-			return strings.Contains(frame, codexShapes.Compacted) && !pfmcall.IsBusy(frame)
-		},
-	)
+	session.waitFrame("compaction receipt", func(frame string) bool {
+		return strings.Contains(frame, codexShapes.Compacted) && !pfmcall.IsBusy(frame)
+	})
 	if got, want := jsonRecords(
 		t,
 		readFile(t, fix.rolloutPath()),
@@ -365,19 +310,16 @@ func TestCodexCompactWritesReceiptAndRollout(t *testing.T) {
 }
 
 func TestCodexCompactEscapeClearsFooterWithoutReceipt(t *testing.T) {
-	fix := newFixture(t)
 	shapes := codexShapes
 	shapes.Busy += " · 1s"
-	fix.write(Scenario{SessionID: fixtureThread, Pane: shapes, Steps: []Step{{Type: StepCompact, BusyMS: 1500}}})
-	session := fix.startTUI("codex", codexArgs(), nil)
-	session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "›") })
+	fix := play(t, Scenario{SessionID: fixtureThread, Pane: shapes, Steps: []Step{{Type: StepCompact, BusyMS: 1500}}})
+	session := fix.codex()
 	session.typeLine("/compact")
 	session.waitFrame("compaction busy footer", pfmcall.IsBusy)
 	session.typeRaw("\x1b")
-	session.waitFrame(
-		"cleared footer",
-		func(frame string) bool { return !pfmcall.IsBusy(frame) && strings.Contains(frame, "›") },
-	)
+	session.waitFrame("cleared footer", func(frame string) bool {
+		return !pfmcall.IsBusy(frame) && strings.Contains(frame, "›")
+	})
 	if frame := session.out.frame(); strings.Contains(frame, codexShapes.Compacted) {
 		t.Fatalf("interrupted compaction painted receipt: %s", frame)
 	}
@@ -407,20 +349,13 @@ func TestCodexMCPStepNamesATableWithoutCommand(t *testing.T) {
 	fix := newFixture(t)
 	t.Chdir(fix.work)
 	writeCodexConfig(t, fix, "[mcp_servers.chat-professor]\nurl = \"http://127.0.0.1:1/mcp/chat-professor\"\n")
-	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, BusyMS: intPtr(0), Steps: []Step{
-		{Type: StepMCP},
-	}})
-	session := fix.startTUI("codex", codexArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "›") })
+	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, Steps: []Step{{Type: StepMCP}}})
+	session := fix.codex()
 	session.typeLine("list the fleet tools")
-	code := session.waitExit()
-	if got, want := strings.ReplaceAll(
-		session.stderr.String(),
-		fix.root,
-		"{root}",
-	), "mock-engine: mcp: {root}/codex/config.toml has no [mcp_servers.chat-professor] command\n"; code != ExitUnpinned ||
-		got != want {
-		t.Fatalf("exit %d stderr = %q, want %q", code, got, want)
+	session.wantExit(ExitUnpinned)
+	const want = "mock-engine: mcp: {root}/codex/config.toml has no [mcp_servers.chat-professor] command\n"
+	if got := fix.rooted(session.stderr.String()); got != want {
+		t.Fatalf("stderr = %q, want %q", got, want)
 	}
 }
 
@@ -574,7 +509,7 @@ func TestCodexRolloutClosesOnEveryPaneExit(t *testing.T) {
 			session := fix.startTUI("codex", codexArgs(), nil)
 			wantCode := 0
 			if exit != "start failure" {
-				session.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "›") })
+				session.see("›")
 				path := fix.rolloutPath()
 				if count := rolloutHandles(t, path); count != 1 {
 					t.Fatalf("pane holds %d rollout handles, want one", count)
@@ -593,17 +528,13 @@ func TestCodexRolloutClosesOnEveryPaneExit(t *testing.T) {
 				session.typeLine("leave")
 				wantCode = 7
 				if exit == "crash" {
-					session.waitFrame("the crashing turn's busy footer", func(frame string) bool {
-						return strings.Contains(frame, codexShapes.Busy)
-					})
+					session.see(codexShapes.Busy)
 					fix.next(150 * time.Millisecond)
 				}
 			case "start failure":
 				wantCode = ExitUsage
 			}
-			if code := session.waitExit(); code != wantCode {
-				t.Fatalf("exit code = %d, want %d", code, wantCode)
-			}
+			session.wantExit(wantCode)
 			if count := rolloutHandles(t, fix.rolloutPath()); count != 0 {
 				t.Fatalf("%s left %d rollout handles", exit, count)
 			}

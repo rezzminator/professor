@@ -198,6 +198,8 @@ func (session *codexSession) tool(step Step) (string, error) {
 // stop fires Stop at the turn's end. A handler's block would have Codex continue the turn, a beat this
 // fake does not play: its answers are not read.
 func (session *codexSession) stop() error {
-	_, err := session.fire(hookStop, "", map[string]any{"stop_hook_active": false})
+	_, err := session.fire(hookStop, "", map[string]any{
+		"stop_hook_active": false, "last_assistant_message": session.lastAnswer,
+	})
 	return err
 }

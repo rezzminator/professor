@@ -107,6 +107,9 @@ func (screen *pane) render() string {
 		}
 		out.WriteString(screen.agentWaitLine())
 		out.WriteString("\r\n" + screen.rule + screen.glyph + " " + text + "\r\n" + screen.rule)
+		if screen.placeholder != "" {
+			out.WriteString("\r\n") // Codex keeps a blank line below its composer
+		}
 		if screen.placeholder != "" && draft != "" && strings.HasPrefix(codexRenameCommand, draft) {
 			out.WriteString(codexRenameOffer + "\r\n")
 		}

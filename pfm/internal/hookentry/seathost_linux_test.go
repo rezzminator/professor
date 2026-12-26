@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -84,6 +85,9 @@ func TestSeatHostHangupPreservesRestorableSeat(t *testing.T) {
 	if err := db.WriteSeatRun(seat.SeatID, fleetdb.SeatRun{Binary: "/fixture/engine"}); err != nil {
 		t.Fatal(err)
 	}
+	fakeSeatCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{JSON: map[string]any{"state": "idle"}}
+	})
 	var stderr bytes.Buffer
 	if status := closeSeat(ctx, db, seat, 129, &stderr); status != 129 || stderr.Len() != 0 {
 		t.Fatalf("hangup status=%d stderr=%s", status, &stderr)

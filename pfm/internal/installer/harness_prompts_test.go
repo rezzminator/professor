@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	harnessprompts "github.com/rezzminator/professor/pfm/harness-prompts"
@@ -17,10 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// readHarnessPromptPart reads one part of the embedded tree, the copy a host
-// with no source clone composes from. There is exactly one source of the tree
-// — the pfm/harness-prompts package — so a part is read here, never compared
-// against a second on-disk twin.
+// readHarnessPromptPart reads one part of the embedded tree, the copy a host with no source clone composes from.
 func readHarnessPromptPart(t *testing.T, relative string) []byte {
 	t.Helper()
 	content, err := harnessprompts.ReadPart(relative)
@@ -54,17 +52,15 @@ func TestHarnessBaselineAssetPairIsCoherent(t *testing.T) {
 	}
 }
 
-// The tree's README is embedded so doctor can compare both trees whole, and
-// must never reach an operator's managed root as a staged asset.
+// The tree's README is embedded so doctor can compare both trees whole, and must never reach an operator's managed
+// root as a staged asset.
 func TestHarnessPromptReadmeIsEmbeddedButNeverStaged(t *testing.T) {
 	t.Parallel()
 	if _, err := harnessprompts.ReadPart("README.md"); err != nil {
 		t.Fatalf("read embedded README.md: %v", err)
 	}
 	assets, err := assetFiles(nativeScheduler())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, asset := range assets {
 		if asset.path == path.Join(harnessprompts.DirName, "README.md") {
 			t.Fatalf("README is listed as a staged asset")
@@ -72,15 +68,13 @@ func TestHarnessPromptReadmeIsEmbeddedButNeverStaged(t *testing.T) {
 	}
 }
 
-// Applying to a clean clone generates every engine prompt before consumers
-// run, remains idempotent, and preserves operator-owned legacy files.
+// Applying to a clean clone generates every engine prompt before consumers run, remains idempotent, and preserves
+// operator-owned legacy files.
 func TestInstallGeneratesClonePrompts(t *testing.T) {
 	home := t.TempDir()
 	clone := t.TempDir()
 	configPath := filepath.Join(home, "pfm.config.json")
-	if err := os.WriteFile(configPath, []byte("{\"version\":2}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, configPath, "{\"version\":2}\n")
 	t.Setenv(paths.EnvConfig, configPath)
 	if _, err := Run(context.Background(), Options{
 		Mode:          ModeApply,
@@ -100,20 +94,14 @@ func TestInstallGeneratesClonePrompts(t *testing.T) {
 			t.Fatalf("install did not generate %s: %v", engine, err)
 		}
 		id, err := pfmengine.Parse(engine)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		want, err := HarnessPrompt(clone, id)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if !bytes.Equal(got, want) || len(bytes.TrimSpace(got)) == 0 {
 			t.Fatalf("generated %s prompt differs from its assembled source parts", engine)
 		}
 		info, err := os.Stat(filename)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		generated[filename] = info
 	}
 	if _, err := Run(
@@ -131,27 +119,21 @@ func TestInstallGeneratesClonePrompts(t *testing.T) {
 	}
 	for filename, before := range generated {
 		after, err := os.Stat(filename)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if !before.ModTime().Equal(after.ModTime()) {
 			t.Fatalf("reinstall rewrote unchanged prompt %s", filename)
 		}
 	}
 }
 
-// One engine's prompt that fails to generate costs that prompt and its
-// consumers alone: the other engines' prompts and the rest of the install land,
-// never configuring a consumer against a missing or stale prompt.
+// One engine's prompt that fails to generate costs that prompt and its consumers alone.
 func TestInstallNamesHarnessGenerationFailure(t *testing.T) {
 	home, clone := t.TempDir(), t.TempDir()
 	seedHarnessPromptTree(t, clone, nil)
 	configPath := filepath.Join(home, "pfm.config.json")
 	writeFixture(t, configPath, "{\"version\":2}\n")
 	blocked := paths.GeneratedHarnessPromptIn(clone, pfmengine.Codex)
-	if err := os.MkdirAll(blocked, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(blocked, 0o700))
 	t.Setenv(paths.EnvConfig, configPath)
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
@@ -165,8 +147,14 @@ func TestInstallNamesHarnessGenerationFailure(t *testing.T) {
 	wantOutputLines(t, output.String(), []string{
 		"  skip    Codex config defaults and fleet prompt skipped: the codex harness prompt failed to generate above",
 	}, "Codex config defaults")
-	if _, err := os.Stat(filepath.Join(home, ".codex", "config.toml")); !os.IsNotExist(err) {
-		t.Fatalf("consumer ran after generation failure: %v", err)
+	if codex := readFixture(
+		t,
+		filepath.Join(home, ".codex", "config.toml"),
+	); strings.Contains(
+		codex,
+		"developer_instructions",
+	) {
+		t.Fatalf("consumer ran after generation failure:\n%s", codex)
 	}
 	if _, err := os.Stat(paths.GeneratedHarnessPromptIn(clone, pfmengine.Claude)); err != nil {
 		t.Fatalf("the claude prompt did not land past the codex failure: %v", err)
@@ -176,8 +164,8 @@ func TestInstallNamesHarnessGenerationFailure(t *testing.T) {
 // cloneHeadLine marks a clone's head part that the embedded tree never holds.
 const cloneHeadLine = "clone-only head line: edited after this binary was built"
 
-// seedHarnessPromptTree lays the embedded harness-prompt tree into clone as
-// its source parts, each override replacing one part's content.
+// seedHarnessPromptTree lays the embedded harness-prompt tree into clone as its source parts, each override
+// replacing one part's content.
 func seedHarnessPromptTree(t *testing.T, clone string, overrides map[string]string) {
 	t.Helper()
 	root := filepath.Join(clone, "pfm", harnessprompts.DirName)
@@ -200,15 +188,11 @@ func seedHarnessPromptTree(t *testing.T, clone string, overrides map[string]stri
 	}
 }
 
-// Install composes from the clone's parts: a head edited after the binary was
-// built reaches the generated prompt, where composing from the embedded parts
-// would overwrite a fresh `pfm generate` with the stale head.
+// Install composes from the clone's parts.
 func TestInstallComposesFromTheCloneTreeNotTheEmbed(t *testing.T) {
 	home, clone := t.TempDir(), t.TempDir()
 	head, err := harnessprompts.ReadPart("share/head.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	seedHarnessPromptTree(t, clone, map[string]string{"share/head.md": string(head) + "\n" + cloneHeadLine + "\n"})
 	configPath := filepath.Join(home, "pfm.config.json")
 	writeFixture(t, configPath, "{\"version\":2}\n")

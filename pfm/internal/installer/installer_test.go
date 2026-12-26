@@ -31,32 +31,22 @@ func TestInstallPreviewListsPrunableVersionsAndApplyRemovesOnlyThem(t *testing.T
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	newest := filepath.Join(versions, "2.1.270")
 	second := filepath.Join(versions, "2.1.269")
 	live := filepath.Join(versions, "2.1.260")
 	prunable := filepath.Join(versions, "2.1.250")
 	for _, path := range []string{newest, second, live, prunable} {
-		if err := testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	}
 
 	procRoot := filepath.Join(t.TempDir(), "proc")
-	if err := os.MkdirAll(filepath.Join(procRoot, "4242"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(live, filepath.Join(procRoot, "4242", "exe")); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Join(procRoot, "4242"))
+	must(t, os.Symlink(live, filepath.Join(procRoot, "4242", "exe")))
 	// Candidate scoping (ProbeLiveClaudeVersions) reads argv[0] before ever
 	// calling Image, so the fixture needs a cmdline record naming the live
 	// build — the same file a real /proc/<pid>/cmdline is.
-	if err := os.WriteFile(filepath.Join(procRoot, "4242", "cmdline"), []byte(live+"\x00"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, filepath.Join(procRoot, "4242", "cmdline"), live+"\x00")
 
 	var preview bytes.Buffer
 	if _, err := Run(context.Background(), Options{
@@ -210,40 +200,35 @@ func TestApplyIsSelfContainedIdempotentAndReversible(t *testing.T) {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
 			launchd := kind == servicemanager.KindLaunchd
-			home := t.TempDir()
-			clone := t.TempDir()
+			host := newInstallHost(t)
+			home, clone := host.Home, t.TempDir()
 			recordFixtureSourceRepo(t, home, clone)
-			config := filepath.Join(home, ".claude")
-			writeFixture(t, filepath.Join(home, ".codex", "hooks.json"), `{
-  "hooks": {
-    "SubagentStart": [{"matcher":"","hooks":[
+			config := host.path(".claude")
+			codexPath := host.path(".codex", "hooks.json")
+			writeFixture(t, codexPath, `{"hooks":{"SubagentStart":[{"matcher":"","hooks":[
       {"type":"command","command":"`+home+`/.local/bin/cc-fleet dream hook codex-subagent-inject"},
-      {"type":"command","command":"fixture-codex-keep"}
-    ]}]
-  }
-}`)
-			writeFixture(t, filepath.Join(config, "settings.json"), `{
+      {"type":"command","command":"fixture-codex-keep"}]}]}}`)
+			settingsPath := filepath.Join(config, "settings.json")
+			writeFixture(t, settingsPath, `{
   "statusLine":{"type":"command","command":"bash ~/.claude/statusline-command.sh"},
   "hooks":{
     "PreToolUse":[{"matcher":"Agent","hooks":[{"type":"command","command":"`+home+`/.local/bin/cc-fleet dream hook agent-inject"}]}],
     "UserPromptSubmit":[
       {"matcher":"","hooks":[{"type":"command","command":"bash ~/.claude/bin/bb-hook.sh"}]},
       {"matcher":"","hooks":[{"type":"command","command":"bash /fixture/cc-usage-hook.sh"}]}
-    ]
-  }
-}`)
-			secondarySettings := filepath.Join(home, ".cc", "2", "settings.json")
-			writeFixture(
-				t,
-				secondarySettings,
-				`{"hooks":{"UserPromptSubmit":[{"matcher":"","hooks":[{"type":"command","command":"pfm chat bb"},{"type":"command","command":"secondary-keep"}]}]}}`,
-			)
+    ]}}`)
+			secondarySettings := host.path(".cc", "2", "settings.json")
+			writeFixture(t, secondarySettings, `{"hooks":{"UserPromptSubmit":[{"matcher":"","hooks":[`+
+				`{"type":"command","command":"pfm chat bb"},{"type":"command","command":"secondary-keep"}]}]}}`)
 			writeFixture(t, filepath.Join(config, "bin", "cc-kill.sh"), "retired\n")
-			writeFixture(t, filepath.Join(home, ".zshrc"), "alias keep=yes\n")
-			unitDir := filepath.Join(home, ".config", "systemd", "user")
-			legacyPathWant := filepath.Join(unitDir, "default.target.wants", "cc-name-sync.path")
-			legacyTimerWant := filepath.Join(unitDir, "timers.target.wants", "cc-name-sync.timer")
-			renamedTimerWant := filepath.Join(unitDir, "timers.target.wants", "pfm-reminder.timer")
+			writeFixture(t, host.path(".zshrc"), "alias keep=yes\n")
+			unitDir := host.path(".config", "systemd", "user")
+			wantedBy := func(target, unit string) string { return filepath.Join(unitDir, target+".target.wants", unit) }
+			legacyLinks := []string{
+				wantedBy("default", "cc-name-sync.path"),
+				wantedBy("timers", "cc-name-sync.timer"),
+				wantedBy("timers", "pfm-reminder.timer"),
+			}
 			renamedUnits := []string{
 				filepath.Join(unitDir, "pfm-reminder.service"),
 				filepath.Join(unitDir, "pfm-reminder.timer"),
@@ -251,46 +236,28 @@ func TestApplyIsSelfContainedIdempotentAndReversible(t *testing.T) {
 			for _, unit := range renamedUnits {
 				writeFixture(t, unit, "[Unit]\nDescription=renamed\n")
 			}
-			for _, target := range []string{legacyPathWant, legacyTimerWant, renamedTimerWant} {
-				if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(filepath.Join("..", filepath.Base(target)), target); err != nil {
-					t.Fatal(err)
-				}
+			for _, link := range legacyLinks {
+				linkFixture(t, filepath.Join("..", filepath.Base(link)), link)
 			}
-			runner := &fakeRunner{}
-			now := func() time.Time { return time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC) }
-			var preview bytes.Buffer
-			previewReport, err := Run(context.Background(), Options{
-				scheduler:     schedulerFor(kind),
-				MCPConfigPath: testConfigPath(t),
-				Mode:          ModeDryRun, Home: home, Now: now, Stdout: &preview, Runner: runner,
-				retired: &fixtureConvergeRetired,
-			})
-			if err != nil || previewReport.Changed == 0 {
-				t.Fatalf("dry run report=%#v err=%v", previewReport, err)
+			options := func(options *Options) {
+				options.scheduler = schedulerFor(kind)
+				options.Now = func() time.Time { return time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC) }
+				options.retired = &fixtureConvergeRetired
 			}
-			stagedClaude := filepath.Join(home, ".local", "share", "pfm", "install", "bin", "claude")
-			if _, err := os.Lstat(stagedClaude); !os.IsNotExist(err) {
-				t.Fatalf("dry run staged assets: %v", err)
+			managed := host.path(".local", "share", "pfm", "install")
+			preview, _, err := host.run(ModeDryRun, options)
+			if err != nil || preview.Changed == 0 {
+				t.Fatalf("dry run report=%#v err=%v", preview, err)
 			}
+			wantGone(t, filepath.Join(managed, "bin", "claude"))
 
-			var applied bytes.Buffer
-			report, err := Run(context.Background(), Options{
-				scheduler:     schedulerFor(kind),
-				MCPConfigPath: testConfigPath(t),
-				Mode:          ModeApply, Home: home, Now: now, Stdout: &applied, Runner: runner,
-				retired: &fixtureConvergeRetired,
-			})
+			report, applied, err := host.run(ModeApply, options)
 			if err != nil || report.Changed == 0 {
-				t.Fatalf("apply report=%#v err=%v\n%s", report, err, applied.String())
+				t.Fatalf("apply report=%#v err=%v\n%s", report, err, applied)
 			}
-			managed := filepath.Join(home, ".local", "share", "pfm", "install")
-			// One job, two schedulers: assert the one this platform actually installs,
-			// and that it did NOT leave the other platform's files behind.
+			// One job, two schedulers: the one this platform installs, none of the other's files.
+			agent := host.path("Library", "LaunchAgents", launchdLabel+".plist")
 			if launchd {
-				agent := filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist")
 				info, err := os.Lstat(agent)
 				if err != nil {
 					t.Fatalf("launch agent was not installed: %v", err)
@@ -307,192 +274,105 @@ func TestApplyIsSelfContainedIdempotentAndReversible(t *testing.T) {
 					!strings.Contains(plist, home+"/.codex/session_index.jsonl") {
 					t.Fatalf("launch agent does not point at this home:\n%s", plist)
 				}
-				if _, err := os.Lstat(filepath.Join(managed, "systemd")); !os.IsNotExist(err) {
-					t.Fatalf("systemd units were staged on a launchd host: %v", err)
-				}
+				wantGone(t, filepath.Join(managed, "systemd"))
 			} else {
-				assertLink(
-					t,
-					filepath.Join(home, ".config", "systemd", "user", "pfm-name-sync.service"),
-					filepath.Join(managed, "systemd", "pfm-name-sync.service"),
-				)
-				assertLink(
-					t,
-					filepath.Join(unitDir, "default.target.wants", "pfm-name-sync.path"),
-					filepath.Join(unitDir, "pfm-name-sync.path"),
-				)
-				assertLink(
-					t,
-					filepath.Join(unitDir, "timers.target.wants", nameSyncTimerUnit),
-					filepath.Join(unitDir, nameSyncTimerUnit),
-				)
-				for _, unit := range []string{scheduleServiceUnit, scheduleTimerUnit} {
+				for _, unit := range []string{"pfm-name-sync.service", scheduleServiceUnit, scheduleTimerUnit} {
 					assertLink(t, filepath.Join(unitDir, unit), filepath.Join(managed, "systemd", unit))
 				}
-				assertLink(
-					t,
-					filepath.Join(unitDir, "timers.target.wants", scheduleTimerUnit),
-					filepath.Join(unitDir, scheduleTimerUnit),
-				)
+				assertLink(t, wantedBy("default", "pfm-name-sync.path"), filepath.Join(unitDir, "pfm-name-sync.path"))
+				assertLink(t, wantedBy("timers", nameSyncTimerUnit), filepath.Join(unitDir, nameSyncTimerUnit))
+				assertLink(t, wantedBy("timers", scheduleTimerUnit), filepath.Join(unitDir, scheduleTimerUnit))
+				// The predecessor's enablement links are a systemd concept: a launchd host has none to retire.
+				wantGone(t, append(legacyLinks, renamedUnits...)...)
 			}
-			// The predecessor's enablement links are a systemd concept; a launchd host
-			// never wires systemd at all, so it has none to retire.
-			if !launchd {
-				for _, unit := range append([]string{legacyPathWant, legacyTimerWant, renamedTimerWant}, renamedUnits...) {
-					if _, err := os.Lstat(unit); !os.IsNotExist(err) {
-						t.Fatalf("retired unit or enablement link remains at %s: %v", unit, err)
-					}
-				}
-			}
-			if _, err := os.Lstat(filepath.Join(config, "bin", "cc-kill.sh")); !os.IsNotExist(err) {
-				t.Fatalf("retired file remains at %s: %v", filepath.Join(config, "bin", "cc-kill.sh"), err)
-			}
-			// F1: host overlays are materialized under the managed root and symlinked
-			// at their contracted ~/.local/bin names, including the Claude launcher.
+			wantGone(t, filepath.Join(config, "bin", "cc-kill.sh"))
+			// F1: host overlays live under the managed root, symlinked at their contracted ~/.local/bin names.
 			managedClaude := filepath.Join(managed, "bin", "claude")
-			assertLink(t, filepath.Join(home, ".local", "bin", "claude"), managedClaude)
-			// The shim's own behaviour (the login-default CLAUDE_CONFIG_DIR, then the
-			// native exec) is pinned in launcher_test.go; install materializes it verbatim.
+			assertLink(t, host.path(".local", "bin", "claude"), managedClaude)
+			// The shim's behaviour is pinned in launcher_test.go; install materializes it verbatim.
 			wantClaude, err := readAsset("bin/claude")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := readFixture(t, managedClaude); got != string(wantClaude) {
-				t.Fatalf("managed claude=%q, want the shipped shim %q", got, wantClaude)
-			}
-			for name, command := range map[string]string{"pfm-statusline": "statusline", "tmux-title-renudge": "tmux-title-renudge"} {
+			must(t, err)
+			wantContent(t, managedClaude, string(wantClaude))
+			shims := map[string]string{"pfm-statusline": "statusline", "tmux-title-renudge": "tmux-title-renudge"}
+			for name, command := range shims {
 				managedShim := filepath.Join(managed, "bin", name)
-				assertLink(t, filepath.Join(home, ".local", "bin", name), managedShim)
+				assertLink(t, host.path(".local", "bin", name), managedShim)
 				if info, err := os.Stat(managedShim); err != nil || info.Mode().Perm() != 0o755 {
 					t.Fatalf("managed %s mode=%v err=%v, want 0o755", name, info, err)
 				}
-				shim := readFixture(t, managedShim)
-				want := "#!/bin/sh\n" + `exec "$HOME/.local/bin/pfm" internal ` + command + ` "$@"` + "\n"
-				if shim != want {
-					t.Fatalf("managed %s=%q, want native exec shim %q", name, shim, want)
-				}
+				wantContent(t, managedShim, "#!/bin/sh\n"+`exec "$HOME/.local/bin/pfm" internal `+command+` "$@"`+"\n")
 			}
-			if settings := readFixture(
-				t,
-				filepath.Join(config, "settings.json"),
-			); !strings.Contains(
-				settings,
-				"bb-hook.sh",
-			) {
+			if settings := readFixture(t, settingsPath); !strings.Contains(settings, "bb-hook.sh") {
 				t.Fatalf("install changed account settings: %s", settings)
 			}
-			codexHooks := readFixture(t, filepath.Join(home, ".codex", "hooks.json"))
-			for _, wanted := range []string{"fixture-codex-keep"} {
-				if !strings.Contains(codexHooks, wanted) {
-					t.Fatalf("Codex hooks missing %q:\n%s", wanted, codexHooks)
+			codexHooks := readFixture(t, codexPath)
+			if !strings.Contains(codexHooks, "fixture-codex-keep") {
+				t.Fatalf("Codex hooks missing %q:\n%s", "fixture-codex-keep", codexHooks)
+			}
+			// The predecessor command and the paused Dream injection are both gone.
+			for _, gone := range []string{"/cc-fleet ", "dream hook codex-subagent-inject"} {
+				if strings.Contains(codexHooks, gone) {
+					t.Fatalf("Codex hooks retained %q:\n%s", gone, codexHooks)
 				}
-			}
-			if strings.Contains(codexHooks, "/cc-fleet ") {
-				t.Fatalf("Codex hooks retained predecessor command:\n%s", codexHooks)
-			}
-			if strings.Contains(codexHooks, "dream hook codex-subagent-inject") {
-				t.Fatalf("Codex hooks retained paused Dream injection:\n%s", codexHooks)
 			}
 			if secondary := readFixture(t, secondarySettings); !strings.Contains(secondary, "secondary-keep") {
 				t.Fatalf("install changed secondary settings: %s", secondary)
 			}
-			if zshrc := readFixture(
-				t,
-				filepath.Join(home, ".zshrc"),
-			); !strings.Contains(
-				zshrc,
-				sourceLine(filepath.Join(clone, "pfm", "internal", "installer", "assets", "shim", "pfm.zsh")),
-			) {
+			source := sourceLine(filepath.Join(clone, "pfm", "internal", "installer", "assets", "shim", "pfm.zsh"))
+			if zshrc := readFixture(t, host.path(".zshrc")); !strings.Contains(zshrc, source) {
 				t.Fatalf("zshrc was not converged:\n%s", zshrc)
 			}
 
-			var second bytes.Buffer
-			secondReport, err := Run(context.Background(), Options{
-				scheduler:     schedulerFor(kind),
-				MCPConfigPath: testConfigPath(t),
-				Mode:          ModeApply, Home: home, Now: now, Stdout: &second, Runner: runner,
-				retired: &fixtureConvergeRetired,
-			})
-			if err != nil || secondReport.Changed != 0 {
-				t.Fatalf("second apply report=%#v err=%v\n%s", secondReport, err, second.String())
+			second, output, err := host.run(ModeApply, options)
+			if err != nil || second.Changed != 0 {
+				t.Fatalf("second apply report=%#v err=%v\n%s", second, err, output)
 			}
 
-			var removed bytes.Buffer
-			if _, err := Run(context.Background(), Options{
-				scheduler:     schedulerFor(kind),
-				MCPConfigPath: testConfigPath(t),
-				Mode:          ModeUninstall, Home: home, Now: now, Stdout: &removed, Runner: runner,
-				retired: &fixtureConvergeRetired,
-			}); err != nil {
-				t.Fatalf("uninstall: %v\n%s", err, removed.String())
-			}
-			if settings := readFixture(
-				t,
-				filepath.Join(config, "settings.json"),
-			); strings.Contains(
-				settings,
-				"internal clear-kill",
-			) {
+			host.mustRun(ModeUninstall, options)
+			if settings := readFixture(t, settingsPath); strings.Contains(settings, "internal clear-kill") {
 				t.Fatalf("uninstall retained clear-kill hook:\n%s", settings)
 			}
-			if codexHooks := readFixture(
-				t,
-				filepath.Join(home, ".codex", "hooks.json"),
-			); !strings.Contains(codexHooks, "fixture-codex-keep") ||
+			codexHooks = readFixture(t, codexPath)
+			if !strings.Contains(codexHooks, "fixture-codex-keep") ||
 				strings.Contains(codexHooks, "dream hook codex-subagent-inject") {
 				t.Fatalf("uninstall did not keep only the operator's Codex hook:\n%s", codexHooks)
 			}
-			if _, err := os.Lstat(managed); !os.IsNotExist(err) {
-				t.Fatalf("uninstall left managed asset root: %v", err)
-			}
-			for _, overlay := range []string{"pfm-statusline", "tmux-title-renudge"} {
-				if _, err := os.Lstat(filepath.Join(home, ".local", "bin", overlay)); !os.IsNotExist(err) {
-					t.Fatalf("uninstall left the %s host overlay link: %v", overlay, err)
-				}
-			}
+			bin := host.path(".local", "bin")
+			wantGone(t, managed, filepath.Join(bin, "pfm-statusline"), filepath.Join(bin, "tmux-title-renudge"))
 			if launchd {
-				agent := filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist")
-				if _, err := os.Lstat(agent); !os.IsNotExist(err) {
-					t.Fatalf("uninstall left the launch agent at %s: %v", agent, err)
-				}
+				wantGone(t, agent)
 			}
-			for _, removed := range []string{
-				filepath.Join(unitDir, "default.target.wants", "pfm-name-sync.path"),
-				filepath.Join(unitDir, "timers.target.wants", nameSyncTimerUnit),
-				filepath.Join(unitDir, "timers.target.wants", scheduleTimerUnit),
+			wantGone(t,
+				wantedBy("default", "pfm-name-sync.path"),
+				wantedBy("timers", nameSyncTimerUnit),
+				wantedBy("timers", scheduleTimerUnit),
 				filepath.Join(unitDir, scheduleServiceUnit),
-				filepath.Join(unitDir, scheduleTimerUnit),
-			} {
-				if _, err := os.Lstat(removed); !os.IsNotExist(err) {
-					t.Fatalf("uninstall left enablement link at %s: %v", removed, err)
-				}
-			}
+				filepath.Join(unitDir, scheduleTimerUnit))
 		})
 	}
 }
 
 func TestEmptyCodexRosterSkipsCommandAndAgentMirrors(t *testing.T) {
-	home := t.TempDir()
+	host := newInstallHost(t)
 	skips := []string{
 		"no Codex accounts configured — command mirror has nothing to write",
 		"no Codex accounts configured — agent mirror has nothing to write",
 	}
 	record, engineSync := testjail.FakeEngineSyncRunner(t, `{"ok":true,"events":[{"verb":"skip","message":"`+
 		skips[0]+`"},{"verb":"skip","message":"`+skips[1]+`"}],"error":""}`, 0)
-	var output bytes.Buffer
-	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t), EngineSyncRunner: engineSync,
-		Mode: ModeDryRun, Home: home, Stdout: &output, Runner: &fakeRunner{}, CodexHomes: []string{},
+	_, output, err := host.run(ModeDryRun, func(options *Options) {
+		options.EngineSyncRunner = engineSync
+		options.CodexHomes = []string{}
 	})
 	if err != nil {
-		t.Fatalf("zero-Codex preview: %v\n%s", err, output.String())
+		t.Fatalf("zero-Codex preview: %v\n%s", err, output)
 	}
-	wantOutputLines(t, output.String(), []string{
+	wantOutputLines(t, output, []string{
 		"  skip    " + skips[0], "  skip    " + skips[1],
 		"  skip    no Codex accounts configured — hooks.json wiring has nothing to wire",
 	}, "no Codex accounts")
-	wantCalls := []string{"global --home " + home + " --source-repo " + home + "/.professor --claude-config-dir " +
-		home + "/.claude --no-codex-home --plan --json"}
+	wantCalls := []string{"global --home " + host.Home + " --source-repo " + host.path(".professor") +
+		" --claude-config-dir " + host.path(".claude") + " --no-codex-home --plan --json"}
 	if calls := testjail.EngineSyncCalls(t, record); !slices.Equal(calls, wantCalls) {
 		t.Errorf("engine-sync calls = %q\nwant %q", calls, wantCalls)
 	}
@@ -517,9 +397,7 @@ func TestMCPEnablementSurvivesAnUnavailableSystemdUserManagerAndDisableRemovesIt
 	if _, err := Run(context.Background(), options); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(wants); !os.IsNotExist(err) {
-		t.Fatalf("MCP disable retained wants link %s: %v", wants, err)
-	}
+	wantGone(t, wants)
 }
 
 func TestMCPDisableRemovesEveryStagedSchedulerAsset(t *testing.T) {
@@ -540,9 +418,7 @@ func TestMCPDisableRemovesEveryStagedSchedulerAsset(t *testing.T) {
 		managedRoot: managed,
 	}
 	assets, err := assetFiles(nativeScheduler())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := installer.stageAssets(assets); err != nil {
 		t.Fatal(err)
 	}
@@ -585,9 +461,7 @@ func TestUninstallCodexConflictFailsTheRunAfterEveryUnwireStep(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), conflict) || strings.Contains(err.Error(), "preflight") {
 		t.Fatalf("uninstall error=%v, want the engine-sync conflict and no preflight refusal", err)
 	}
-	if _, err := os.Lstat(command); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("uninstall left the global command after an engine-sync conflict: %v", err)
-	}
+	wantGone(t, command)
 	calls := testjail.EngineSyncCalls(t, record)
 	if len(calls) != 2 || !strings.Contains(calls[0], " --plan") || strings.Contains(calls[1], " --plan") {
 		t.Fatalf("engine-sync calls = %q, want the preview --plan, then the apply", calls)
@@ -645,9 +519,7 @@ func TestFutureCommandSourceIncludesTemplateGlobalCommands(t *testing.T) {
 				content = "# local conflict must win\n"
 				external := filepath.Join(home, "custom-command.md")
 				writeFixture(t, external, content)
-				if err := os.Symlink(external, filepath.Join(registry, entry)); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(external, filepath.Join(registry, entry)))
 			}
 			installer := &engine{options: Options{
 				Home:      home,
@@ -677,9 +549,7 @@ func TestFutureCommandSourceIncludesTemplateGlobalCommands(t *testing.T) {
 				t.Fatalf("staged local command = %q", got)
 			}
 			retiredPath := filepath.Join(staged, ".claude", "commands", "reload.md")
-			if _, err := os.Lstat(retiredPath); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("staged retired command %s: %v, want it absent", retiredPath, err)
-			}
+			wantGone(t, retiredPath)
 		})
 	}
 }
@@ -693,12 +563,7 @@ func TestWireGlobalCommandsSkipsAnAbsentOrEmptySource(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
 			if name == "empty" {
-				if err := os.MkdirAll(
-					filepath.Join(home, ".professor", "templates", "global", "commands"),
-					0o700,
-				); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Join(home, ".professor", "templates", "global", "commands"), 0o700))
 			}
 			var output bytes.Buffer
 			if _, err := Run(context.Background(), Options{
@@ -742,9 +607,7 @@ func TestWireGlobalSkillsLinksTemplateSkillDirectories(t *testing.T) {
 	assertLink(t,
 		filepath.Join(home, ".claude", "skills", "architecture-design"),
 		filepath.Join(source, "architecture-design"))
-	if _, err := os.Lstat(filepath.Join(home, ".claude", "skills", "sources.json")); !os.IsNotExist(err) {
-		t.Fatalf("the skills registry file was linked as if it were a skill: %v", err)
-	}
+	wantGone(t, filepath.Join(home, ".claude", "skills", "sources.json"))
 }
 
 // TestWireGlobalSkillsReportsATemplateSkillWithoutSKILLMd pins that the
@@ -754,9 +617,7 @@ func TestWireGlobalSkillsReportsATemplateSkillWithoutSKILLMd(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	source := filepath.Join(home, ".professor", "templates", "global", "skills")
-	if err := os.MkdirAll(filepath.Join(source, "half-built"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Join(source, "half-built"))
 	var output bytes.Buffer
 	if _, err := Run(context.Background(), Options{
 		MCPConfigPath: testConfigPath(t),
@@ -767,175 +628,66 @@ func TestWireGlobalSkillsReportsATemplateSkillWithoutSKILLMd(t *testing.T) {
 	wantOutputLines(t, output.String(), []string{
 		"  skip    SKILL-SOURCE-MISSING half-built (" + source + "/half-built/SKILL.md absent)",
 	}, "half-built")
-	if _, err := os.Lstat(filepath.Join(home, ".claude", "skills", "half-built")); !os.IsNotExist(err) {
-		t.Fatalf("a skill source without SKILL.md still produced a link: %v", err)
-	}
+	wantGone(t, filepath.Join(home, ".claude", "skills", "half-built"))
 }
 
-// TestRetireRenamedGlobalAgentsDeletesOnlyTheInstallersOwnFrrLeftover pins
-// issue #14 F5: the frr->rr global-agent rename (3976b53) left a stale
-// {config}/agents/frr.md engine-sync's global step no longer visits. A symlink at that
-// path is always the installer's own — nothing else in this registry ever
-// creates one — so it retires unconditionally, dangling target or not; a
-// regular file retires only when its YAML frontmatter `name:` still reads
-// "frr", the same field engine-sync's global step keys identity on, so a user's own
-// same-named agent (different frontmatter, or none at all) is never touched.
 func TestRetireRenamedGlobalAgentsDeletesOnlyTheInstallersOwnFrrLeftover(t *testing.T) {
 	t.Parallel()
-	t.Run("a symlink at the retired path retires unconditionally, even dangling", func(t *testing.T) {
-		home := t.TempDir()
-		link := filepath.Join(home, ".claude", "agents", "frr.md")
-		if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(
-			filepath.Join(home, ".professor", "templates", "global", "agents", "frr.md"),
-			link,
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Run(
-			context.Background(),
-			Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, Runner: &fakeRunner{},
-				retired: &retired.Lists{GlobalAgents: []string{"frr"}},
-			},
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Lstat(link); !os.IsNotExist(err) {
-			t.Fatalf("retired frr.md symlink survived: %v", err)
-		}
-	})
-
-	t.Run("a regular file whose frontmatter name is frr retires", func(t *testing.T) {
-		home := t.TempDir()
-		frr := filepath.Join(home, ".claude", "agents", "frr.md")
-		writeFixture(t, frr, "---\nname: frr\ndescription: pre-rename research agent\n---\nbody\n")
-		if _, err := Run(
-			context.Background(),
-			Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, Runner: &fakeRunner{},
-				retired: &retired.Lists{GlobalAgents: []string{"frr"}},
-			},
-		); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Lstat(frr); !os.IsNotExist(err) {
-			t.Fatalf("retired frr.md regular file survived: %v", err)
-		}
-	})
-
-	t.Run("a same-named user-authored agent with different frontmatter survives", func(t *testing.T) {
-		home := t.TempDir()
-		frr := filepath.Join(home, ".claude", "agents", "frr.md")
-		writeFixture(
-			t,
-			frr,
-			"---\nname: my-own-frr\ndescription: unrelated agent I happen to have named frr\n---\nbody\n",
-		)
-		if _, err := Run(
-			context.Background(),
-			Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, Runner: &fakeRunner{},
-				retired: &retired.Lists{GlobalAgents: []string{"frr"}},
-			},
-		); err != nil {
-			t.Fatal(err)
-		}
-		if got := readFixture(t, frr); !strings.Contains(got, "my-own-frr") {
-			t.Fatalf("installer touched a user-authored agent that shares the retired filename: %q", got)
-		}
-	})
-
-	t.Run("a regular file with no frontmatter at all survives", func(t *testing.T) {
-		home := t.TempDir()
-		frr := filepath.Join(home, ".claude", "agents", "frr.md")
-		writeFixture(t, frr, "just prose, no frontmatter\n")
-		if _, err := Run(
-			context.Background(),
-			Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, Runner: &fakeRunner{},
-				retired: &retired.Lists{GlobalAgents: []string{"frr"}},
-			},
-		); err != nil {
-			t.Fatal(err)
-		}
-		if got := readFixture(t, frr); got != "just prose, no frontmatter\n" {
-			t.Fatalf("installer touched a frontmatter-less file: %q", got)
-		}
-	})
-
-	t.Run("absent frr.md is a silent no-op", func(t *testing.T) {
-		home := t.TempDir()
-		if _, err := Run(
-			context.Background(),
-			Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, Runner: &fakeRunner{},
-				retired: &retired.Lists{GlobalAgents: []string{"frr"}},
-			},
-		); err != nil {
-			t.Fatal(err)
-		}
-	})
+	const prose = "just prose, no frontmatter\n"
+	const own = "---\nname: my-own-frr\ndescription: unrelated agent I happen to have named frr\n---\nbody\n"
+	for _, test := range []struct {
+		name, content string // content "" plants nothing
+		dangling      bool
+		keeps         bool
+	}{
+		{name: "a symlink at the retired path retires unconditionally, even dangling", dangling: true},
+		{
+			name:    "a regular file whose frontmatter name is frr retires",
+			content: "---\nname: frr\ndescription: pre-rename research agent\n---\nbody\n",
+		},
+		{name: "a same-named user-authored agent with different frontmatter survives", content: own, keeps: true},
+		{name: "a regular file with no frontmatter at all survives", content: prose, keeps: true},
+		{name: "absent frr.md is a silent no-op"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			host := newInstallHost(t)
+			frr := host.path(".claude", "agents", "frr.md")
+			if test.dangling {
+				linkFixture(t, host.path(".professor", "templates", "global", "agents", "frr.md"), frr)
+			}
+			if test.content != "" {
+				writeFixture(t, frr, test.content)
+			}
+			host.mustRun(ModeApply, func(o *Options) { o.retired = &retired.Lists{GlobalAgents: []string{"frr"}} })
+			if test.keeps {
+				wantContent(t, frr, test.content)
+				return
+			}
+			wantGone(t, frr)
+		})
+	}
 }
 
-// TestGlobalSourceRepoRootPrefersExplicitOptionOverDefault pins the
-// resolution order globalSourceRepoRoot promises: an explicit --source-repo
-// wins over the documented {Home}/.professor default, even when a same-named
-// fixture also exists at that default location.
-func TestGlobalSourceRepoRootPrefersExplicitOptionOverDefault(t *testing.T) {
+// The source repo is an explicit --source-repo (over a same-named fixture at the {Home}/.professor default), then
+// the marker that install recorded: a later install without --source-repo never resets to the default.
+func TestGlobalSourceRepoRootPrefersExplicitThenRecordedMarker(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	elsewhere := t.TempDir()
-	writeFixture(t, filepath.Join(elsewhere, "templates", "global", "skills", "pcm", "SKILL.md"), "# pcm skill\n")
-	writeFixture(
-		t,
-		filepath.Join(home, ".professor", "templates", "global", "skills", "pcm", "SKILL.md"),
-		"# wrong pcm skill\n",
-	)
+	host, elsewhere := newInstallHost(t), t.TempDir()
+	skill := filepath.Join("templates", "global", "skills", "pcm")
+	writeFixture(t, filepath.Join(elsewhere, skill, "SKILL.md"), "# pcm skill\n")
+	writeFixture(t, host.path(".professor", skill, "SKILL.md"), "# wrong pcm skill\n")
+	link := host.path(".claude", "skills", "pcm")
 
-	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, SourceRepo: elsewhere, Runner: &fakeRunner{},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	assertLink(t,
-		filepath.Join(home, ".claude", "skills", "pcm"),
-		filepath.Join(elsewhere, "templates", "global", "skills", "pcm"))
+	host.mustRun(ModeApply, func(o *Options) { o.SourceRepo = elsewhere })
+	assertLink(t, link, filepath.Join(elsewhere, skill))
+
+	must(t, os.RemoveAll(link))
+	host.mustRun(ModeApply)
+	assertLink(t, link, filepath.Join(elsewhere, skill))
 }
 
-// TestGlobalSourceRepoRootFallsBackToTheRecordedMarker pins the second rung:
-// a later install that omits --source-repo entirely must still resolve
-// through the marker the first install recorded, not silently reset to the
-// {Home}/.professor default.
-func TestGlobalSourceRepoRootFallsBackToTheRecordedMarker(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	elsewhere := t.TempDir()
-	writeFixture(t, filepath.Join(elsewhere, "templates", "global", "skills", "pcm", "SKILL.md"), "# pcm skill\n")
-
-	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, SourceRepo: elsewhere, Runner: &fakeRunner{},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(filepath.Join(home, ".claude", "skills", "pcm")); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	assertLink(t,
-		filepath.Join(home, ".claude", "skills", "pcm"),
-		filepath.Join(elsewhere, "templates", "global", "skills", "pcm"))
-}
+// An engine-sync global conflict is a dry run's error and refuses the apply
+// in its preflight, before pfm writes anything; the apply itself never runs.
 
 // An engine-sync global conflict is a dry run's error and refuses the apply
 // in its preflight, before pfm writes anything; the apply itself never runs.
@@ -1051,51 +803,32 @@ func TestEarlyFleetCallsNamesWhatRunsBeforeTheLaunchersExist(t *testing.T) {
 	}
 }
 
-func TestShimSourceUsesRecordedCloneAndKeepsLegacyPosition(t *testing.T) {
-	home := t.TempDir()
-	clone := t.TempDir()
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
-	legacy := sourceLine(filepath.Join(home, ".local", "share", "pfm", "install", "shim", "pfm.zsh"))
-	zshrc := filepath.Join(home, ".zshrc")
-	if err := os.WriteFile(zshrc, []byte("before\n"+legacy+"\nafter\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	installer := &engine{
-		options: Options{Home: home, Mode: ModeApply, Stdout: io.Discard},
-		apply:   true, stamp: "test", managedRoot: filepath.Join(home, ".local", "share", "pfm", "install"),
-	}
-	if err := installer.wireShell(false); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(zshrc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "before\n" + shimBlock(clone) + "after\n"
-	if string(raw) != want {
-		t.Fatalf("zshrc=%q\nwant %q", raw, want)
-	}
-}
-
-func TestShimSourceWithoutRecordedClone(t *testing.T) {
-	for _, scenario := range []string{"fallback exists", "fallback absent", "marker unusable"} {
+// A recorded clone's shim is sourced where the legacy line stood; with no recorded clone the {Home}/.professor
+// shim serves when it exists, and otherwise the rc file is left alone and the skip says why.
+func TestShimSourceFollowsTheRecordedCloneThenTheFallback(t *testing.T) {
+	for _, scenario := range []string{"recorded clone", "fallback exists", "fallback absent", "marker unusable"} {
 		t.Run(scenario, func(t *testing.T) {
-			home := t.TempDir()
+			home, clone := t.TempDir(), t.TempDir()
 			zshrc := filepath.Join(home, ".zshrc")
 			writeFixture(t, zshrc, "untouched\n")
 			shim := filepath.Join(home, ".professor", "pfm", "internal", "installer", "assets", "shim", "pfm.zsh")
-			var want string
+			var want, wantOutput string
 			switch scenario {
+			case "recorded clone":
+				must(t, paths.WriteSourceRepoMarker(home, clone))
+				legacy := sourceLine(filepath.Join(home, ".local", "share", "pfm", "install", "shim", "pfm.zsh"))
+				writeFixture(t, zshrc, "before\n"+legacy+"\nafter\n")
+				want = "before\n" + shimBlock(clone) + "after\n"
 			case "fallback exists":
 				writeFixture(t, shim, "fixture shim\n")
 			case "fallback absent":
-				want = "  skip    zshrc: no source repo recorded and " + shim + " does not exist\n"
+				want = "untouched\n"
+				wantOutput = "  skip    zshrc: no source repo recorded and " + shim + " does not exist\n"
 			case "marker unusable":
 				writeFixture(t, paths.SourceRepoPath(home), filepath.Join(home, "moved-away")+"\n")
 				_, markerErr := paths.ReadSourceRepoMarker(home)
-				want = "  skip    zshrc: " + markerErr.Error() +
+				want = "untouched\n"
+				wantOutput = "  skip    zshrc: " + markerErr.Error() +
 					" — rerun pfm install --yes from inside your Professor clone\n"
 			}
 			var output bytes.Buffer
@@ -1103,9 +836,7 @@ func TestShimSourceWithoutRecordedClone(t *testing.T) {
 				options: Options{Home: home, Mode: ModeApply, Stdout: &output},
 				apply:   true, stamp: "test", managedRoot: managedRootForHome(home),
 			}
-			if err := installer.wireShell(false); err != nil {
-				t.Fatalf("wireShell: %v", err)
-			}
+			must(t, installer.wireShell(false))
 			got := readFixture(t, zshrc)
 			if scenario == "fallback exists" {
 				if !strings.Contains(got, sourceLine(shim)) {
@@ -1113,8 +844,8 @@ func TestShimSourceWithoutRecordedClone(t *testing.T) {
 				}
 				return
 			}
-			if got != "untouched\n" || output.String() != want {
-				t.Fatalf("zshrc=%q output=%q, want untouched zshrc and %q", got, output.String(), want)
+			if got != want || (wantOutput != "" && output.String() != wantOutput) {
+				t.Fatalf("zshrc=%q output=%q, want %q and %q", got, output.String(), want, wantOutput)
 			}
 		})
 	}
@@ -1131,43 +862,29 @@ func TestShimUnwireRemovesLegacyAndCloneLinesWithoutMarker(t *testing.T) {
 			zshrc := filepath.Join(home, ".zshrc")
 			writeFixture(t, zshrc, "export EDITOR=vim\n"+sourceLine(source)+"\n")
 			installer := &engine{options: Options{Home: home, Stdout: io.Discard}, apply: true, stamp: "test"}
-			if err := installer.wireShell(true); err != nil {
-				t.Fatal(err)
-			}
-			if got := readFixture(t, zshrc); got != "export EDITOR=vim\n" {
-				t.Fatalf("zshrc=%q", got)
-			}
+			must(t, installer.wireShell(true))
+			wantContent(t, zshrc, "export EDITOR=vim\n")
 		})
 	}
 }
 
-// The rewriter and the early-call scan must never disagree about where the
-// source line is: one decides where the launchers start existing, the other
-// reports what runs before they do.
+// The rewriter and the early-call scan must never disagree about where the source line is: one decides where the
+// launchers start existing, the other reports what runs before they do.
 func TestEarlyCallScanStopsWhereTheRewriterFindsTheSourceLine(t *testing.T) {
 	t.Parallel()
-	home := t.TempDir()
-	clone := t.TempDir()
-	recordFixtureSourceRepo(t, home, clone)
-	zshrc := filepath.Join(home, ".zshrc")
+	host, clone := newInstallHost(t), t.TempDir()
+	recordFixtureSourceRepo(t, host.Home, clone)
+	zshrc := host.path(".zshrc")
 	writeFixture(t, zshrc, "cc\nsource /old/pfm.zsh\ncc-ls\n")
 
-	var output bytes.Buffer
-	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
-	}); err != nil {
-		t.Fatalf("apply: %v\n%s", err, output.String())
-	}
+	output := host.mustRun(ModeApply)
 	// Line 1 runs before the launchers exist; line 3 does not.
-	wantOutputLines(t, output.String(), []string{
+	wantOutputLines(t, output, []string{
 		"  skip    a fleet command runs ABOVE the source line, where it does not exist yet:",
 		"          line 1: cc",
 	}, "ABOVE the source line", "line 1:", "line 3:")
 	// It reports; it never rewrites a line of the operator's shell that is not ours.
-	if got, want := readFixture(t, zshrc), "cc\n"+shimBlock(clone)+"cc-ls\n"; got != want {
-		t.Fatalf("zshrc = %q\nwant %q", got, want)
-	}
+	wantContent(t, zshrc, "cc\n"+shimBlock(clone)+"cc-ls\n")
 }
 
 // outputRunner is a fakeRunner that can also answer a probe, which is what the
@@ -1245,66 +962,10 @@ func TestLaunchAgentGateAnnouncesWhenItCannotProbe(t *testing.T) {
 		"run or its output could not be read); an apply during a name-sync or schedule run is not refused"}, "launch-agent gate")
 }
 
-func recordFixtureSourceRepo(t *testing.T, home, repo string) {
-	t.Helper()
-	if err := paths.WriteSourceRepoMarker(home, repo); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func writeFixture(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // shimBlock is the block an install writes into .zshrc to source the clone's shim.
 func shimBlock(clone string) string {
 	return "# The shell launchers delegate to the pfm engine.\n" +
 		sourceLine(filepath.Join(clone, "pfm", "internal", "installer", "assets", "shim", "pfm.zsh")) + "\n"
-}
-
-// outputLines returns the lines of out that hold any of marks, in order: the slice a test compares whole.
-func outputLines(out string, marks ...string) []string {
-	var lines []string
-	for _, line := range strings.Split(out, "\n") {
-		for _, mark := range marks {
-			if strings.Contains(line, mark) {
-				lines = append(lines, line)
-				break
-			}
-		}
-	}
-	return lines
-}
-
-// wantOutputLines fails unless the lines of out holding any of marks are exactly want, in order.
-func wantOutputLines(t *testing.T, out string, want []string, marks ...string) {
-	t.Helper()
-	if got := outputLines(out, marks...); !slices.Equal(got, want) {
-		t.Fatalf("output lines holding %q:\n got %q\nwant %q\nwhole output:\n%s", marks, got, want, out)
-	}
-}
-
-func readFixture(t *testing.T, path string) string {
-	t.Helper()
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(content)
-}
-
-func assertLink(t *testing.T, target, wanted string) {
-	t.Helper()
-	got, linked := resolvedLink(target)
-	if !linked || got != wanted {
-		t.Fatalf("link %s -> %q,%v, want %q,true", target, got, linked, wanted)
-	}
 }
 
 func TestInstallerChangeWritesAndReports(t *testing.T) {
@@ -1370,9 +1031,7 @@ func stageVSCodeExtensionFixture(t *testing.T, managedRoot string) {
 	for _, name := range []string{"package.json", "extension.js"} {
 		asset := vscodeExtensionSource + "/" + name
 		content, err := readAsset(asset)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		writeFixture(t, filepath.Join(managedRoot, filepath.FromSlash(asset)), string(content))
 	}
 }
@@ -1387,13 +1046,9 @@ func TestCopyCommandPlanTreeSkipsAnInterruptedLinkStage(t *testing.T) {
 	writeFixture(t, filepath.Join(source, "keep.md"), "# keep\n")
 	writeFixture(t, filepath.Join(source, atomicfile.LinkStagePrefix+"abc", "stale.md"), "# stale\n")
 	target := filepath.Join(root, "preview")
-	if err := copyCommandPlanTree(source, target); err != nil {
-		t.Fatal(err)
-	}
+	must(t, copyCommandPlanTree(source, target))
 	entries, err := os.ReadDir(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var names []string
 	for _, entry := range entries {
 		names = append(names, entry.Name())
@@ -1426,9 +1081,7 @@ func TestLinuxUninstallRetiresTheRenamedReminderUnits(t *testing.T) {
 		t.Fatalf("uninstall: %v\n%s", err, removed.String())
 	}
 	for _, unit := range units {
-		if _, err := os.Lstat(unit); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("uninstall left %s: %v", unit, err)
-		}
+		wantGone(t, unit)
 		if !strings.Contains(strings.Join(runner.calls, "\n"), "systemctl --user disable --now "+filepath.Base(unit)) {
 			t.Errorf("uninstall never disabled %s:\n%s", filepath.Base(unit), strings.Join(runner.calls, "\n"))
 		}

@@ -11,12 +11,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 )
 
-// TestSyncVSCodeClaudeConfigDir points an installed VS Code settings file at
-// the decided account: a different account rewrites it and the ledger, the
-// same one leaves its bytes alone, an operator's edit is relinquished and
-// kept, a concurrent sync's write of the same account stays owned, a closed
-// commit gate (the prompt hook's deadline passed) writes nothing, and a host
-// with no owned file never asks for the decision.
+// TestSyncVSCodeClaudeConfigDir points an installed VS Code settings file at the decided account.
 func TestSyncVSCodeClaudeConfigDir(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -46,21 +41,15 @@ func TestSyncVSCodeClaudeConfigDir(t *testing.T) {
 			if tc.install {
 				inst.options.PrimaryConfigDir = filepath.Join(home, "primary")
 				inst.options.vscodeSettingsPaths = []string{settings}
-				if err := inst.wireVSCode(); err != nil {
-					t.Fatal(err)
-				}
+				must(t, inst.wireVSCode())
 			}
 			if tc.edit != "" {
 				env, err := json.Marshal(
 					[]map[string]string{{"name": "CLAUDE_CONFIG_DIR", "value": valueUnder(home, tc.edit)}},
 				)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				raw, err := setJSONCProperty([]byte(readFixture(t, settings)), 0, vscodeEnvironmentKey, env)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				writeFixture(t, settings, string(raw))
 			}
 			before := readFixture(t, settings)
@@ -111,8 +100,7 @@ func errString(err error) string {
 	return err.Error()
 }
 
-// valueUnder is the fixture's account directory for a name ("" none, the
-// operator's literal value as written).
+// valueUnder is the fixture's account directory for a name ("" none, the operator's literal value as written).
 func valueUnder(home, name string) string {
 	if name == "" || name == "operator" {
 		return name

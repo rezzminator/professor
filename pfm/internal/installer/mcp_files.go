@@ -266,19 +266,3 @@ func isFamilyRegistration(name string) bool {
 func mcpFamilyBinary(home string) string {
 	return filepath.Join(home, ".local", "bin", "pfm")
 }
-
-// codexStdioBody is the body pfm writes under a Codex [mcp_servers.<name>]
-// table — `command = "<bin>"` and `args = ["mcp", "serve", "--stdio",
-// "--family", "<family>"]` as the TOML encoder renders them — so the writer and
-// the strip agree byte for byte.
-func codexStdioBody(bin, name string) ([]string, error) {
-	body := make([]string, 0, 2)
-	for _, value := range []map[string]any{{configCommandKey: bin}, {configArgsKey: mcpFamilyStdioArgs(name)}} {
-		encoded, err := encodeCodexValues(value)
-		if err != nil {
-			return nil, err
-		}
-		body = append(body, strings.TrimSuffix(encoded, "\n"))
-	}
-	return body, nil
-}

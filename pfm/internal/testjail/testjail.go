@@ -3,6 +3,7 @@
 //
 // database.go: DatabaseFiles, the allowance a test that needs SQLite's own file calls; Run turns the
 // SQLite door's memory mode on for every test.
+// crosschat.go: the healthy crosschat every jailed package process finds.
 // executable.go: WriteExecutable, the one writer of a file a test runs; WriteExecutableNeverRun, of one
 // the code under test only resolves or reads; the fake logged-out engines.
 // enginesync.go, enginesync_runner.go: the engine-sync fakes, run and in process.
@@ -246,6 +247,9 @@ func jailHome(base string) (func(), error) {
 	if err := installDefaultEngineSync(engineSync); err != nil {
 		return cleanup, err
 	}
+	if err := installDefaultCrosschat(engineSync); err != nil {
+		return cleanup, err
+	}
 	accountDir := config.DefaultAccountDir(home, 1)
 	if err := os.MkdirAll(accountDir, 0o700); err != nil {
 		return cleanup, fmt.Errorf("create jailed account directory %s: %w", accountDir, err)
@@ -396,7 +400,6 @@ func fleetSetenv(t testing.TB, setenv func(string, string)) string {
 	// Keep child tools' XDG files inside this fleet.
 	setenv("XDG_CONFIG_HOME", filepath.Join(root, "home", ".config"))
 	setenv(paths.EnvProcRoot, filepath.Join(root, "proc"))
-	setenv(paths.EnvTmuxConf, "/dev/null")
 	return root
 }
 
@@ -651,7 +654,6 @@ func CleanHome(t *testing.T, dirs []string, files map[string]string) config.Runt
 	t.Setenv(paths.EnvManagedSettingsDir, managedDir)
 	t.Setenv(paths.EnvCodexHome, filepath.Join(home, ".codex"))
 	t.Setenv(paths.EnvTmuxDir, filepath.Join(home, "tmux"))
-	t.Setenv(paths.EnvTmuxConf, "/dev/null")
 	t.Setenv(paths.EnvProcRoot, filepath.Join(home, "proc"))
 	t.Setenv("PATH", canonicalDir+string(os.PathListSeparator)+hostShimDir)
 

@@ -13,15 +13,13 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// generateFixture is a home and a clone whose head part differs from the
-// embedded one, with the jail's config pointed at the home.
+// generateFixture is a home and a clone whose head part differs from the embedded one, with the jail's config
+// pointed at the home.
 func generateFixture(t *testing.T) (home, clone, configPath string) {
 	t.Helper()
 	home, clone = t.TempDir(), t.TempDir()
 	head, err := harnessprompts.ReadPart("share/head.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	seedHarnessPromptTree(t, clone, map[string]string{"share/head.md": string(head) + "\n" + cloneHeadLine + "\n"})
 	configPath = filepath.Join(home, "pfm.config.json")
 	writeFixture(t, configPath, "{\"version\":2}\n")
@@ -29,8 +27,8 @@ func generateFixture(t *testing.T) (home, clone, configPath string) {
 	return home, clone, configPath
 }
 
-// Generate composes from the clone's edited head and writes it into the
-// generated Claude prompt and the Codex developer_instructions fence.
+// Generate composes from the clone's edited head and writes it into the generated Claude prompt and the Codex
+// developer_instructions fence.
 func TestGenerateWritesTheCloneTreeIntoPromptsAndCodexFence(t *testing.T) {
 	home, clone, configPath := generateFixture(t)
 	if _, err := Generate(context.Background(), Options{
@@ -80,9 +78,8 @@ func TestGeneratePlanWritesNothing(t *testing.T) {
 	}
 }
 
-// Generate records the clone it compiled, so doctor, role seats and launches
-// read the prompts it wrote, and links the clone's global commands, so the
-// Codex commands engine-sync compiles are the ones its plan previewed.
+// Generate records the clone it compiled, so doctor, role seats and launches read the prompts it wrote, and links
+// the clone's global commands, so the Codex commands engine-sync compiles are the ones its plan previewed.
 func TestGenerateRecordsTheCloneAndLinksItsCommands(t *testing.T) {
 	home, clone, configPath := generateFixture(t)
 	command := filepath.Join(clone, "templates", "global", "commands", "generate-probe.md")
@@ -98,9 +95,7 @@ func TestGenerateRecordsTheCloneAndLinksItsCommands(t *testing.T) {
 		t.Fatalf("generate recorded no source clone: %v", err)
 	}
 	want, err := filepath.EvalSymlinks(clone)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if recorded != want {
 		t.Fatalf("recorded source clone = %q, want %q", recorded, want)
 	}
@@ -114,9 +109,7 @@ func TestGenerateRecordsTheCloneAndLinksItsCommands(t *testing.T) {
 	}
 }
 
-// A clone whose retired lists cannot be parsed fails generate, as it fails
-// install: the steps reading the lists ran on empty ones, which is not "none
-// retired".
+// A clone whose retired lists cannot be parsed fails generate, as it fails install.
 func TestGenerateFailsOnUnreadableRetiredLists(t *testing.T) {
 	home, clone, configPath := generateFixture(t)
 	listsFile := filepath.Join(clone, "templates", "global", "retired.json")

@@ -8,9 +8,7 @@
   "links": {},
   "chat": {
     "backend": "auto",
-    "herdrTabStatus": "emoji",
-    "router": "pfm",
-    "crosschat_bin": null
+    "herdrTabStatus": "emoji"
   },
   "herdr": {
     "keys": null,
@@ -42,6 +40,7 @@
       "god-speed",
       "engine-sync",
       "flights",
+      "crosschat",
       "professor"
     ],
     "env": {},

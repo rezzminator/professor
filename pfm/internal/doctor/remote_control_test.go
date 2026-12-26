@@ -19,27 +19,17 @@ func TestDoctorRemoteControlReportsSettingsGateway(t *testing.T) {
 	runtime := buildCleanDoctorHome(t)
 	for _, account := range runtime.Config.Accounts {
 		path := filepath.Join(account.ConfigDir, "settings.json")
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		raw := mustValue(os.ReadFile(path))(t)
 		var settings map[string]any
-		if err := json.Unmarshal(raw, &settings); err != nil {
-			t.Fatal(err)
-		}
+		must(t, json.Unmarshal(raw, &settings))
 		env, ok := settings["env"].(map[string]any)
 		if !ok {
 			env = map[string]any{}
 			settings["env"] = env
 		}
 		env["ANTHROPIC_BASE_URL"] = "https://user:secret@gateway.example.test/private?token=secret"
-		raw, err = json.Marshal(settings)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		raw = mustValue(json.Marshal(settings))(t)
+		must(t, os.WriteFile(path, raw, 0o600))
 	}
 	var stdout, stderr bytes.Buffer
 	runDoctor(nil, &stdout, &stderr, runtime)
@@ -66,12 +56,8 @@ func TestDoctorRemoteControlWithoutRoster(t *testing.T) {
 			runtime.Config.Accounts = nil
 			runtime.Config.Claude.RemoteControl = !test.off
 			dir := filepath.Join(runtime.Paths.Home, ".claude")
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(test.settings), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			mkdir(t, dir)
+			must(t, os.WriteFile(filepath.Join(dir, "settings.json"), []byte(test.settings), 0o600))
 			var stdout, stderr bytes.Buffer
 			runDoctor(nil, &stdout, &stderr, runtime)
 			if got := rooted(
@@ -146,19 +132,13 @@ func TestRemoteControlDoctorStates(t *testing.T) {
 			settings := filepath.Join(dir, "settings.json")
 			switch {
 			case test.unread:
-				if err := os.Mkdir(settings, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(settings, 0o700))
 			case !test.missing:
 				shared := filepath.Join(t.TempDir(), "settings.json")
 				if !test.dangling {
-					if err := os.WriteFile(shared, []byte(test.settings), 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(shared, []byte(test.settings), 0o600))
 				}
-				if err := os.Symlink(shared, settings); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(shared, settings))
 			}
 			machine := config.Config{
 				Claude: config.ClaudePrefs{RemoteControl: !test.off, Settings: test.machine},
@@ -222,9 +202,7 @@ func TestRemoteControlDoctorEnvBlockers(t *testing.T) {
 				} else {
 					launch[name] = value
 				}
-				if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(settings), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(filepath.Join(dir, "settings.json"), []byte(settings), 0o600))
 				machine := config.Config{
 					Claude:   config.ClaudePrefs{RemoteControl: true},
 					Accounts: []config.Account{{ID: 1, ConfigDir: dir}},
@@ -253,9 +231,7 @@ func TestRemoteControlDoctorEnvBlockers(t *testing.T) {
 
 func TestRemoteControlDoctorAccountOverride(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{}`), 0o600))
 	machine := config.Config{
 		Claude: config.ClaudePrefs{RemoteControl: false},
 		Accounts: []config.Account{

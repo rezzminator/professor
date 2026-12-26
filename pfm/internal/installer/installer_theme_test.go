@@ -70,9 +70,7 @@ func TestThemeInstallIsIdempotentVisibleOnDriftAndReversible(t *testing.T) {
 	}
 }
 
-// TestReleaseProfileFetchFailureIsLoudAndNonFatal: with no themes in the
-// clone, a theme the release listing names but whose files it will not serve
-// is a named skip, and the rest of the host install carries on.
+// TestReleaseProfileFetchFailureIsLoudAndNonFatal.
 func TestReleaseProfileFetchFailureIsLoudAndNonFatal(t *testing.T) {
 	home := t.TempDir()
 	sourceRepo := t.TempDir()

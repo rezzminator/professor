@@ -1,14 +1,13 @@
 package call
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 // openCodeTestScreen is a small OpenCode message box holding draft, as drawn
@@ -34,22 +33,27 @@ func openCodeScreen(t *testing.T, name string) (plain, styled string) {
 	return strings.Join(rows, "\n"), string(body)
 }
 
-// herdrOpenCodeScreenCases judge the captured screens of a chat whose sidebar
-// wraps its directory onto the rows of the message box.
-func herdrOpenCodeScreenCases(t *testing.T) []herdrRawCase {
-	t.Helper()
+// TestOpenCodeComposer: what each captured OpenCode screen projects for the
+// shared composer guard: an empty box, a draft, a dialog holding the keys, or
+// no box at all.
+func TestOpenCodeComposer(t *testing.T) {
 	const (
-		menu = "ABORT: a menu, dialog or question is open in this OpenCode chat; nothing was typed and it was left open. " +
-			"Whoever is at that window has to answer or close it; then call again"
-		draft = "ABORT: an unsent draft is in this OpenCode chat's message box; nothing was typed and the draft was kept. " +
-			"Call again once whoever is at that window has sent or cleared it"
-		noBox = "ABORT: this OpenCode chat shows no message box (still starting, in shell mode, or showing a sub-agent); " +
-			"nothing was typed. Call again in a few seconds, or look at its window: pfm chat capture"
+		hint       = "Ask anything... \"Fix a TODO in the codebase\""
+		muted      = "\x1b[38;2;130;139;184m"
+		foreground = "\x1b[38;2;200;211;245m"
+		empty      = "empty"
+		draft      = "draft"
+		menu       = "menu"
+		noBox      = "no box"
 	)
-	idle, _ := openCodeScreen(t, "idle")
-	tool, _ := openCodeScreen(t, "tool_running")
+	placeholder := strings.Replace(
+		openCodeTestScreen(muted+hint+"\x1b[0m"),
+		"ctrl+p commands",
+		foreground+"ctrl+p \x1b[0m"+muted+"commands\x1b[0m",
+		1,
+	)
+	idle, idleStyled := openCodeScreen(t, "idle")
 	palette, paletteStyled := openCodeScreen(t, "command_palette")
-	idleStyled := func() string { _, styled := openCodeScreen(t, "idle"); return styled }()
 	permission, _ := openCodeScreen(t, "permission")
 	// The same dialog in a pane too narrow for the sidebar: its rows end the line.
 	narrow := func(screen string) string {
@@ -60,30 +64,8 @@ func herdrOpenCodeScreenCases(t *testing.T) []herdrRawCase {
 		return strings.Join(rows, "\n")
 	}
 	// An answer that prints a key table: "esc" ends a row as a dialog's title does.
-	const answer = "word0 word1 word2"
-	table := func(screen string) string { return strings.Replace(screen, answer, "Close       esc  ", 1) }
-	cases := []herdrRawCase{
-		{
-			name: "opencode-idle-long-directory", body: "RUNTOOL now", before: idle, after: tool,
-			wantPayload: "RUNTOOL now", wantTyped: true,
-			wantMessage: `called LIVE into "w1:p2" — Herdr raw composer confirmed`,
-		},
-		{
-			name: "opencode-key-table-in-answer", body: "RUNTOOL now", before: table(idle), styled: table(idleStyled),
-			after: tool, wantPayload: "RUNTOOL now", wantTyped: true,
-		},
-		{name: "opencode-dialog", before: palette, styled: paletteStyled, wantMessage: menu},
-		{name: "opencode-dialog-no-sidebar", before: narrow(palette), styled: narrow(paletteStyled), wantMessage: menu},
-		{name: "opencode-permission", before: permission, wantMessage: menu},
-		{name: "opencode-permission-under-quoted-prompt", before: "❯ \n" + permission, wantMessage: menu},
-		{name: "opencode-starting", before: "\n", wantMessage: noBox},
-	}
-	for name, message := range map[string]string{
-		"question": menu, "slash_menu": menu, "draft": draft, "shell_mode": noBox, "subagent_view": noBox,
-	} {
-		screen, styled := openCodeScreen(t, name)
-		row := herdrRawCase{name: "opencode-" + name, before: screen, styled: styled, wantMessage: message}
-		cases = append(cases, row)
+	table := func(screen string) string {
+		return strings.Replace(screen, "word0 word1 word2", "Close       esc  ", 1)
 	}
 	// A dialog over rows that print the footer's words in the dialog's own colour.
 	const dim = "\x1b[38;2;90;90;90m"
@@ -91,57 +73,53 @@ func herdrOpenCodeScreenCases(t *testing.T) []herdrRawCase {
 		openCodeTestScreen(""), "ctrl+p commands",
 		"\x1b[38;2;200;211;245mctrl+p \x1b[0m\x1b[38;2;130;139;184mcommands\x1b[0m", 1,
 	)
-	cases = append(cases, herdrRawCase{
-		name: "opencode-dialog-under-footer-words", before: ansi.Strip(lookalike), styled: lookalike, wantMessage: menu,
-	})
-	cases = append(cases, herdrOpenCodeReceiptCases(t)...)
-	for i := range cases {
-		cases[i].id = pfmengine.OpenCode
-		if !cases[i].wantTyped {
-			cases[i].body, cases[i].wantCode = "R2", CodeUndelivered
-		}
+	type row struct{ name, screen, styled, want string }
+	cases := []row{
+		{name: "idle", screen: idle, styled: idleStyled, want: empty},
+		{name: "a key table in an answer", screen: table(idle), styled: table(idleStyled), want: empty},
+		{name: "dialog", screen: palette, styled: paletteStyled, want: menu},
+		{name: "dialog, no sidebar", screen: narrow(palette), styled: narrow(paletteStyled), want: menu},
+		{name: "permission", screen: permission, want: menu},
+		{name: "permission under a quoted prompt", screen: "❯ \n" + permission, want: menu},
+		{name: "dialog under the footer's words", screen: ansi.Strip(lookalike), styled: lookalike, want: menu},
+		{name: "starting", screen: "\n", want: noBox},
+		{name: "real placeholder", screen: placeholder, styled: placeholder, want: empty},
+		{name: "typed draft", screen: openCodeTestScreen("private draft"), want: draft},
+		{
+			name:   "a draft spelling the hint",
+			screen: strings.Replace(placeholder, muted+hint, foreground+hint, 1), want: draft,
+		},
+		{name: "multiline draft", screen: openCodeTestScreen("\n┃ private draft\n┃ "), want: draft},
 	}
-	return cases
-}
-
-func herdrOpenCodeCases() []herdrRawCase {
-	const hint = "Ask anything... \"Fix a TODO in the codebase\""
-	const muted = "\x1b[38;2;130;139;184m"
-	const foreground = "\x1b[38;2;200;211;245m"
-	styled := strings.Replace(
-		openCodeTestScreen(muted+hint+"\x1b[0m"),
-		"ctrl+p commands",
-		foreground+"ctrl+p \x1b[0m"+muted+"commands\x1b[0m",
-		1,
-	)
-	return []herdrRawCase{
-		{
-			name:        "opencode-real-placeholder",
-			id:          pfmengine.OpenCode,
-			body:        "R2",
-			before:      openCodeTestScreen(hint),
-			styled:      styled,
-			after:       "R2\n" + openCodeTestScreen(""),
-			wantPayload: "R2",
-			wantTyped:   true,
-		},
-		{
-			name:     "opencode-real-draft",
-			id:       pfmengine.OpenCode,
-			body:     "R2",
-			before:   openCodeTestScreen("private draft"),
-			wantCode: CodeUndelivered,
-		},
-		{
-			name: "opencode-literal-hint-draft", id: pfmengine.OpenCode, body: "R2", before: openCodeTestScreen(hint),
-			styled: strings.Replace(styled, muted+hint, foreground+hint, 1), wantCode: CodeUndelivered,
-		},
-		{
-			name:     "opencode-multiline-draft",
-			id:       pfmengine.OpenCode,
-			body:     "R2",
-			before:   openCodeTestScreen("\n┃ private draft\n┃ "),
-			wantCode: CodeUndelivered,
-		},
+	for name, want := range map[string]string{
+		"question": menu, "slash_menu": menu, "draft": draft, "shell_mode": noBox, "subagent_view": noBox,
+	} {
+		screen, styled := openCodeScreen(t, name)
+		cases = append(cases, row{name: name, screen: screen, styled: styled, want: want})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			styled := cmp.Or(tc.styled, tc.screen)
+			got := openCodeComposer(tc.screen, openCodeDialogOpen(styled))
+			lines := strings.Split(got, "\n")
+			state := draft
+			switch lines[len(lines)-1] {
+			case openCodeMenuRow:
+				state = menu
+			case openCodeNoBoxRow:
+				state = noBox
+			default:
+				isEmpty, _, err := ComposerEmpty(got, func() (string, error) { return got, nil })
+				if err != nil {
+					t.Fatal(err)
+				}
+				if isEmpty {
+					state = empty
+				}
+			}
+			if state != tc.want {
+				t.Fatalf("composer = %s, want %s: %q", state, tc.want, got)
+			}
+		})
 	}
 }

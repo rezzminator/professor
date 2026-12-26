@@ -40,13 +40,9 @@ func TestPathListKeysLoadValidateAndRoundTrip(t *testing.T) {
 					}
 					return
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				var want []string
-				if err := json.Unmarshal([]byte("["+test.roots+"]"), &want); err != nil {
-					t.Fatal(err)
-				}
+				must(t, json.Unmarshal([]byte("["+test.roots+"]"), &want))
 				if machine.Source(key.key) != SourceFile || !reflect.DeepEqual(key.value(machine), want) {
 					t.Fatalf(
 						"source=%s value=%#v, want file and %#v",
@@ -56,9 +52,7 @@ func TestPathListKeysLoadValidateAndRoundTrip(t *testing.T) {
 					)
 				}
 				content, err := Marshal(machine, false)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				var document map[string]json.RawMessage
 				var block map[string]json.RawMessage
 				var got []string

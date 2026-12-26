@@ -1,7 +1,6 @@
 package call
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"unicode"
@@ -53,20 +52,13 @@ var (
 	claudeAgentRow = lazyregexp.MustCompile(
 		`^❯[[:space:]]+[●⏺◯○][[:space:]]+(main[[:space:]]*$|[^[:space:]].*?[^[:space:]][[:space:]]{2,}[^[:space:]])`,
 	)
-	compactPattern    = lazyregexp.MustCompile(`^[\s\v]*/compact([\s\v]|$)`)
-	queueProofPattern = lazyregexp.MustCompile(
-		`(?i)press up to edit queued messages|queued messages?|pending messages?|message (will be|was) (queued|submitted)|submitted after (the )?next tool call`,
-	)
+	compactPattern = lazyregexp.MustCompile(`^[\s\v]*/compact([\s\v]|$)`)
 )
 
 // isCompactCommand mirrors chat.sh's `grep -qE '^[[:space:]]*/compact([[:space:]]|$)'`
 // test, used both for the primary message and for every then steer.
 func isCompactCommand(message string) bool {
 	return compactPattern.MatchString(message)
-}
-
-func isHarnessCommand(message string) bool {
-	return strings.HasPrefix(strings.TrimLeftFunc(message, unicode.IsSpace), "/")
 }
 
 // ExitDialogOpen reports Claude Code's background-work confirmation on
@@ -190,16 +182,6 @@ func hasDraft(line string) bool {
 		}
 	}
 	return false
-}
-
-// HasPastePlaceholder reports whether value contains the collapsed-paste
-// placeholder Claude Code and Codex render in place of a large literal paste
-// (e.g. "[Pasted text #3 +72 lines]"). Exported so internal/reload can prove
-// a large --then prompt landed even when its own tail text never renders.
-func HasPastePlaceholder(value string) bool {
-	lower := strings.ToLower(value)
-	return strings.Contains(lower, "[pasted text") ||
-		strings.Contains(lower, "[pasted content")
 }
 
 // ComposerIsDimPlaceholder reports whether the composer in a STYLED capture
@@ -390,40 +372,4 @@ func lastNonEmptyLines(capture string, limit int) string {
 // ran; waitForSettledTurn is what establishes that it was this turn's.
 func CompactionReceipt(capture string) bool {
 	return compactReceipt.MatchString(capture)
-}
-
-// countCompactionReceipts counts the receipt LINES in a capture — the same
-// evidence CompactionReceipt tests for, as a quantity. Presence answers "a
-// receipt is on screen", which a stale receipt scrolling back into view
-// satisfies just as well as a fresh one; a count taken over the same window
-// twice answers "another compaction finished since", which only a receipt
-// that was actually printed can make true (waitForSettledTurn).
-func countCompactionReceipts(capture string) int {
-	count := 0
-	for _, line := range strings.Split(capture, "\n") {
-		if compactReceipt.MatchString(line) {
-			count++
-		}
-	}
-	return count
-}
-
-// refuseNonIdleRetry guards a retry whose prior submission was uncertain. Unlike
-// an initial call it cannot queue a second turn or stash an existing draft.
-func (engine *Engine) refuseNonIdleRetry(ctx context.Context, target Target, capture string, base *Result) bool {
-	if base.Busy {
-		base.Code, base.Message = CodeBusy, "target is busy; idle-only retry typed nothing"
-		return true
-	}
-	empty, _, err := ComposerEmpty(capture, func() (string, error) {
-		return engine.tmux.Capture(ctx, target.SocketPath, target.Pane, true, 0)
-	})
-	if err != nil || !empty || !ComposerRowShown(capture) || SelectorLine(capture) != "" {
-		base.Code, base.Message = CodeUndelivered, "idle-only retry requires an empty composer; nothing typed"
-		if err != nil {
-			base.Message += ": " + err.Error()
-		}
-		return true
-	}
-	return false
 }

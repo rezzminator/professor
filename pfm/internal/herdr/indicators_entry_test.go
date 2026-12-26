@@ -6,17 +6,12 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// TestIndicatorsEntryHandsThePainterTheHooksSocketAndTheHerdrStateDir pins the
-// `pfm internal herdr-indicators` entry a Herdr plugin hook execs: the socket
-// comes from the hook's HERDR_SOCKET_PATH, the lock directory is pfm's Herdr
-// state directory, a painter error is exit 1, and a home that will not resolve
-// never reaches the painter.
+// Socket from HERDR_SOCKET_PATH, lock dir pfm's state dir, painter error exit 1, no painter without a home.
 func TestIndicatorsEntryHandsThePainterTheHooksSocketAndTheHerdrStateDir(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home")
 	cases := []struct {
@@ -73,9 +68,7 @@ func TestIndicatorsEntryHandsThePainterTheHooksSocketAndTheHerdrStateDir(t *test
 					code, called, tc.wantCode, tc.wantCalled, stderr.String())
 			}
 			if !tc.wantCalled {
-				if !strings.Contains(stderr.String(), tc.wantStderr) {
-					t.Fatalf("stderr %q lacks %q", stderr.String(), tc.wantStderr)
-				}
+				has(t, stderr.String(), tc.wantStderr, "stderr")
 				return
 			}
 			if gotSocket != tc.wantSocket || gotLockDir != paths.HerdrLockDir(home) {

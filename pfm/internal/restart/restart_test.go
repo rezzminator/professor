@@ -213,7 +213,7 @@ stop   chats          claude d  ok  stopped
 start  chats          claude d  FAILED  not live again
 start  chats          opencode c  ok  verified up
 restart: ended 1 chat(s)
-  ended  claude   a                        sess-a  not brought back: it runs in tmux, and only a chat in a Herdr pane comes back with Herdr's restore
+  ended  claude   a                        sess-a  not brought back: Herdr's resume_agents_on_restore is off, so its pane would come back without the chat
 restart: brought back 1 chat(s)
   back   opencode c                        sess-c
 restart: 1 chat(s) did not come back; reopen each by hand
@@ -231,7 +231,7 @@ restart: exit 1
 			survivor.Chat = &ChatReport{Engine: "codex", Name: "b", SessionID: "sess-b"}
 			units := []Unit{ended, survivor}
 			if row.restore {
-				ended.Chat.NotBack = "it runs in tmux, and only a chat in a Herdr pane comes back with Herdr's restore"
+				ended.Chat.NotBack = "Herdr's resume_agents_on_restore is off, so its pane would come back without the chat"
 				back := recordedUnit(&order, FamilyChats, "opencode c", true, nil, nil)
 				back.Chat = &ChatReport{Engine: "opencode", Name: "c", SessionID: "sess-c"}
 				lost := recordedUnit(&order, FamilyChats, "claude d", true, nil, errors.New("not live again"))

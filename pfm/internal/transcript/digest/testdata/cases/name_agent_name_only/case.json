@@ -3,5 +3,8 @@
   "locate",
   "night shift"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "two_named_sessions"
+ ]
 }

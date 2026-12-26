@@ -39,6 +39,7 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	// cells ask for.
 	for _, refused := range []string{
 		`"err":"chat kill exited 4"`, `"err":"chat unkill exited 4"`, `"err":"chat end exited 4"`,
+		`"err":"chat name exited 4"`,
 	} {
 		c.Expect(refused)
 	}
@@ -78,7 +79,6 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 					"name":            name,
 					"pane":            pane,
 					"project":         filepath.Base(s.Project),
-					"seat_id":         s.Chat.Seat,
 					"session":         name,
 					"socket":          sock,
 					"state":           state,
@@ -209,7 +209,7 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 }
 
 // busyDoors: the chat inspects its child while the child's first turn holds, then calls it through the
-// CLI door: pfm types the message into the working agent's composer, where it queues behind the turn
+// CLI door: the message reaches the working agent, where it queues behind the turn
 // (escape chat-mesh/call-busy-queues).
 func busyDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued string) {
 	child, id, sock := s.Mesh.ChildName, s.Mesh.Child.Session, herdrSocket(*s)
@@ -228,10 +228,10 @@ func busyDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 			map[string]any{"code": 0, "pane": s.Mesh.ChildPane, "socket_path": sock, "status": "ok"}),
 		door{step: cli("pfm chat read " + child + " --json --tail 2"), check: readTail(child, "cc",
 			projectTranscript(s, id), false, map[string]any{"role": "user", "text": prompt})},
-		// pfm proves the delivery with the pane's tail, where the agent shows the call queued.
-		cliMatch("pfm chat call "+child+" "+shellQuote(directive(turnStep(queued))), 0,
-			regexp.QuoteMeta(fmt.Sprintf("called LIVE into %q — Herdr raw composer confirmed", s.Mesh.ChildPane))+
-				"\n"+proofOf(`(?s:.*\n)  Press up to edit queued messages\n(?s:.*)`)),
+		door{
+			step:  cli("pfm chat call " + child + " " + shellQuote(directive(turnStep(queued)))),
+			check: delivered(child),
+		},
 	)
 }
 
@@ -242,8 +242,7 @@ func busyDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 func idleDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued string) {
 	child, id, sock, pane := s.Mesh.ChildName, s.Mesh.Child.Session, herdrSocket(*s), s.Mesh.ChildPane
 	prompt := `mock-engine: {"type":"hold","until_gone":"` + hold + `"}`
-	queuedAsk, signature := directive(turnStep(queued)), " — sid "+s.Chat.Session[:8]+" · to reply: call "+s.Name+
-		" <message>"
+	queuedAsk, signature := directive(turnStep(queued)), crosschatSignature(s.Name, s.Project)
 	status := statusJSON{
 		"name": child, "state": "idle", "idle_seconds": idleSeconds, "engine": "cc", "model": "claude-sonnet-4-5",
 		"cwd": s.Project, "session_id": id, "socket": sock, "last": "A " + queued,
@@ -269,18 +268,22 @@ func idleDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 		mcpJSON("resolve", map[string]any{"kind": "label", "name": child},
 			map[string]any{"code": 0, "pane": pane, "socket_path": sock, "status": "ok"}),
 		door{step: cli("pfm chat read " + child + " --json --tail 2"), check: readTail(child, "cc",
-			projectTranscript(s, id), true, map[string]any{"role": "user", "text": queuedAsk + " " + signature},
+			projectTranscript(s, id), true, map[string]any{"role": "user", "text": queuedAsk + signature},
 			map[string]any{"role": "assistant", "text": queued})},
 		cliIs("pfm chat keys "+child+" Escape", 0, child+"\t1 key(s)\tEscape\n"),
 		mcpJSON("keys", map[string]any{"target": child, "keys": []string{"Escape"}}, map[string]any{
 			"code": 0, "count": 1, "keys": []string{"Escape"}, "pane": pane, "socket_path": sock, "status": "ok",
 		}),
-		cliIs("pfm chat stream "+child+" --from-start --no-follow", 0, "U "+prompt+"\nA ok\nU "+queuedAsk+signature+
-			"\nA "+queued+"\n"),
+		cliIs(
+			"pfm chat stream "+child+" --from-start --no-follow",
+			0,
+			"U "+prompt+"\nA ok\nU "+queuedAsk+condensed(signature)+
+				"\nA "+queued+"\n",
+		),
 		cliIs("pfm chat ask --settle 1 "+child+" "+shellQuote(directive(turnStep(asked))), 0, asked+"\n"),
 		door{
 			step:  cli("pfm chat call " + child + " " + shellQuote(directive(turnStep(called)))),
-			check: delivered(pane),
+			check: delivered(child),
 		},
 		cliMatch("pfm chat watch "+child+" --once", 0, watched),
 		cliIs("pfm chat last "+child, 0, called+"\n"),
@@ -294,7 +297,7 @@ func idleDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 }
 
 // deadChildDoors: the chat inspects and captures the child the branch ended, dormant with turns,
-// lists it at both doors, reopens it through the MCP door and ends it through the CLI door.
+// lists it at both doors and reopens it through the MCP door.
 func deadChildDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	child, id := s.Mesh.ChildName, s.Mesh.Child.Session
 	var answered string
@@ -305,7 +308,7 @@ func deadChildDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	}
 	childStatus := statusJSON{
 		"name": child, "state": "dead", "idle_seconds": idleSeconds, "engine": "cc", "model": "claude-sonnet-4-5",
-		"cwd": s.Project, "session_id": id, "last": "U ping " + strings.TrimPrefix(unsignedFooter, "  "),
+		"cwd": s.Project, "session_id": id, "last": "A " + answered,
 	}
 	playDoors(
 		c,
@@ -334,7 +337,6 @@ func deadChildDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 			check: receiptMatch("ok", 0, "opened "+regexp.QuoteMeta(child)+` on socket \S+(?: — `+
 				regexp.QuoteMeta(child)+` lives in Herdr pane w[0-9A-Za-z]+:p[0-9A-Za-z]+ \(\S+\))?`),
 		},
-		cliMatch("pfm chat end "+child, 0, `(end scheduled|ended) `+id+`\n`),
 	)
 }
 
@@ -364,8 +366,8 @@ func reopenedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 func deadChatDoors(c *harness.Ctx, term *harness.Terminal, s *State, dead, deadID string) {
 	deadStatus := statusJSON{
 		"name": dead, "state": "dead", "idle_seconds": idleSeconds, "engine": "cc", "session_id": deadID,
+		"cwd": s.Home + "/work/demo",
 	}
-	revive := fmt.Sprintf("%q is dead (engine cc, session %s); revive it with: pfm chat open %s", dead, deadID, dead)
 	playDoors(
 		c,
 		term,
@@ -375,9 +377,9 @@ func deadChatDoors(c *harness.Ctx, term *harness.Terminal, s *State, dead, deadI
 		mcpStatus(dead, 3, deadStatus),
 		cliIs("pfm chat last "+dead, 3, fmt.Sprintf("pfm chat last: %q has not answered yet\n", dead)),
 		mcpNotAnswered(dead, dead),
-		cliIs("pfm chat call "+dead+" hi", 3, revive+"\n"),
+		cliIs("pfm chat call "+dead+" hi", 0, waitsForReopen(dead)+"\n"),
 		mcpJSON("call", map[string]any{"target": dead, "message": "hi"},
-			map[string]any{"code": 3, "message": revive, "status": "dead"}),
+			map[string]any{"code": 0, "message": waitsForReopen(dead), "status": "queued"}),
 		cliIs("pfm chat kill "+dead, 0, "killed "+deadID+"\tde-listed only, no live pane closed\n"),
 		mcpJSON("unkill", map[string]any{"target": dead},
 			map[string]any{"code": 0, "message": "unkilled " + deadID, "status": "ok"}),
@@ -438,16 +440,11 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	})
 	statsRows(c, s.Name, claude, codex, victim)
 	seats := liveSeats(c, sock)
-	cxID, cxPane, claudePane := ids[codex], seats[ids[codex]][1], seats[ids[claude]][1]
+	cxID, cxPane := ids[codex], seats[ids[codex]][1]
 	victimID, victimPane := ids[victim], seats[ids[victim]][1]
 	switchDoors(c, term, s, codex, cxPane, seats[s.Chat.Session][1])
-	claimant := func(id, pane string) string {
-		return fmt.Sprintf("thread id %s (socket %s, pane %s, name %q)", id, sock, pane, victim)
-	}
-	claimants := []string{claimant(cxID, cxPane), claimant(victimID, victimPane)}
-	slices.Sort(claimants)
-	twins := fmt.Sprintf("%q matches 2 chats in the roster; address by thread id:\n  %s", victim,
-		strings.Join(claimants, "\n  "))
+	twin := victim + `#[0-9a-f-]+ \((?:codex|claude), idle\)`
+	twins := `"` + victim + `" matches 2 chats: ` + twin + ", " + twin
 	recovered := s.Home + "/.codex/recovered-" + cxID
 	c.Cleanup(func() {
 		if r := c.Read("rm", "-rf", recovered); r.Code != 0 {
@@ -458,24 +455,31 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		"name": codex, "state": "idle", "idle_seconds": idleSeconds, "engine": "cx", "model": "codex-fixture-model",
 		"cwd": s.Project, "session_id": cxID, "socket": sock,
 	}
-	asked, called := c.Unique("cxasked"), c.Unique("cxcalled")
-	excerpt := "/tmp/" + asked
+	excerptName, called := c.Unique("cxasked"), c.Unique("cxcalled")
+	// Longer than the 64 characters a listing shows of a prompt: another branch's Claude chat that lists the
+	// machine's chats just now would else hold the whole excerpt in its own transcript. A longer reason
+	// here would run past what `pfm chat stream` shows of one message.
+	asked := "too long to list: " + excerptName
+	excerpt := "/tmp/" + excerptName
 	c.Cleanup(func() {
 		if r := c.Read("rm", "-f", excerpt); r.Code != 0 {
 			c.Logf("teardown: rm -f %s exited %d: %s", excerpt, r.Code, r.Stderr)
 		}
 	})
 	c.Expect(`"err":"chat end exited 3"`) // the end of the Codex chat its kill closed
-	playDoors(c, term, s, "a Codex chat",
+	playDoors(
+		c,
+		term,
+		s,
+		"a Codex chat",
 		cliStatus(codex, 0, cxStatus),
 		mcpStatus(codex, 0, cxStatus),
 		cliIs("pfm chat last "+codex, 3, fmt.Sprintf("pfm chat last: %q has not answered yet\n", codex)),
 		mcpNotAnswered(codex, codex),
-		cliIs("pfm chat capture "+codex+" | tail -n 2", 0, "› Ask Codex to do anything\ncodex-fixture-model · "+
-			s.Project+"\n"),
+		cliIs("pfm chat capture "+codex+" | tail -n 2", 0, "\ncodex-fixture-model · "+s.Project+"\n"),
 		door{
 			step: mcpStep("capture", map[string]any{"target": codex, "tail_lines": 3}),
-			check: captureHead(cxPane, sock, 3, "", "› Ask Codex to do anything",
+			check: captureHead(cxPane, sock, 3, "› Ask Codex to do anything", "",
 				"codex-fixture-model · "+s.Project),
 		},
 		cliIs("pfm chat resolve "+codex, 0, sock+"\t"+codex+"\t"+cxID+"\n"),
@@ -490,16 +494,29 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		}),
 		cliIs("pfm chat ask --settle 1 "+codex+" "+shellQuote(directive(turnStep(asked))), 0, asked+"\n"),
 		door{
-			step: mcpStep("call", map[string]any{"target": codex, "message": directive(turnStep(called))}),
-			check: receiptMatch("delivered", 0,
-				regexp.QuoteMeta(fmt.Sprintf("called LIVE into %q — Herdr raw composer confirmed", cxPane))),
+			step:  mcpStep("call", map[string]any{"target": codex, "message": directive(turnStep(called))}),
+			check: receiptMatch("delivered", 0, "delivered to "+regexp.QuoteMeta(codex)),
 		},
+		// Codex takes a delivered message from its queue: until that turn has begun and answered, `last` refuses.
+		cliIs("until pfm chat last "+codex+" 2>&1 | grep -qx "+called+"; do :; done", 0, ""),
 		cliMatch("pfm chat watch "+codex+" --once", 0, `IDLE `+codex+` idle_seconds=\d+\n`),
 		cliIs("pfm chat last "+codex, 0, called+"\n"),
 		mcpJSON("last", map[string]any{"target": codex}, map[string]any{"target": codex, "text": called}),
-		cliIs("pfm chat stream "+codex+" --from-start --no-follow", 0, fmt.Sprintf("U %[1]s — sid %[3]s · to reply: "+
-			"call %[4]s <message>\nA %[5]s\nU %[2]s — sid %[3]s · to reply: call %[4]s <message>\nA %[6]s\n",
-			directive(turnStep(asked)), directive(turnStep(called)), s.Chat.Session[:8], s.Name, asked, called)),
+		cliIs(
+			"pfm chat stream "+codex+" --from-start --no-follow",
+			0,
+			fmt.Sprintf(
+				"U %[1]s%[6]s\nA %[4]s\nU %[2]s%[3]s\nA %[5]s\n",
+				directive(
+					turnStep(asked),
+				),
+				directive(turnStep(called)),
+				condensed(crosschatSignature(s.Name, s.Project)),
+				asked,
+				called,
+				condensed(askSignature(s.Name, s.Project)),
+			),
+		),
 		cliMatch("pfm chat history "+cxID[:8]+" | head -n 1", 0, "== "+regexp.QuoteMeta(s.Home)+
 			`/\.codex/sessions/\d{4}/\d\d/\d\d/rollout-[\dT-]+-`+cxID+`\.jsonl · last 20 messages ==\n`),
 		// pfm chat find searches Claude transcripts only, so the Codex chat's own excerpt is refused.
@@ -517,9 +534,11 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 			codex + " on socket " + sock + " — " + codex + " lives in Herdr pane " + cxPane + " (" + sock + ")"}),
 		// Named as the victim, two chats answer one name: resolve refuses it alike at both doors.
 		cliIs("pfm chat name "+codex+" "+victim, 0, "named "+cxID+" -> "+victim+"\n"),
-		cliIs("pfm chat resolve "+victim, 2, "pfm chat: "+twins+"\n"),
-		mcpJSON("resolve", map[string]any{"kind": "label", "name": victim},
-			map[string]any{"candidates": twins, "code": 2, "message": twins, "status": "ambiguous"}),
+		cliMatch("pfm chat resolve "+victim, 2, "pfm chat: "+twins+`\n`),
+		door{
+			step:  mcpStep("resolve", map[string]any{"kind": "label", "name": victim}),
+			check: receiptMatch("ambiguous", 2, twins),
+		},
 		mcpJSON("name", map[string]any{"target": cxID, "name": codex},
 			map[string]any{"code": 0, "message": "named " + cxID + " -> " + codex, "status": "ok"}),
 		cliIs("pfm chat recover "+cxID, 0, fmt.Sprintf("messages=4 carried=0 malformed=0\nrecovered thread %[2]s\n"+
@@ -527,6 +546,8 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 			"  pfm chat call <socket> 'RECOVERY: read %[1]s/brief.md, then compaction-memory.md, then the end of "+
 			"transcript.md.'\n", recovered, cxID)),
 		cliMatch("pfm chat kill "+codex, 0, `killed `+cxID+`\tclosing pane `+cxPane+` on socket \S+\n`),
+		// A kill answers before its engine has closed: the cells after it judge a chat that is gone.
+		cliIs("until pfm chat status "+codex+" --json | grep -q '\"dead\"'; do :; done", 0, ""),
 		mcpJSON("unkill", map[string]any{"target": codex},
 			map[string]any{"code": 0, "message": "unkilled " + cxID, "status": "ok"}),
 		mcpJSON("kill", map[string]any{"target": codex}, map[string]any{
@@ -541,7 +562,7 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		},
 		door{
 			step:  cli("pfm chat call " + claude + " " + shellQuote(directive(mcpStep("exit", map[string]any{})))),
-			check: delivered(claudePane),
+			check: delivered(claude),
 		},
 	)
 	notLive(c, claude)
@@ -561,7 +582,7 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		return len(alive) == 0, strings.Join(alive, ", ")
 	})
 	exit := regexp.MustCompile(
-		`^exit scheduled: killed [0-9a-f-]{36}\tclosing pane w[0-9A-Za-z]+:p[0-9A-Za-z]+ on socket [0-9a-f]{32} — ` +
+		`^exit scheduled: killed [0-9a-f-]{36}\tclosing pane w[0-9A-Za-z]+:p[0-9A-Za-z]+ on socket \S+ — ` +
 			`reply one line and end this turn; the pane closes once the turn is over$`,
 	)
 	if got := mcpReceipt(
@@ -582,11 +603,12 @@ func switchDoors(c *harness.Ctx, term *harness.Terminal, s *State, named, namedP
 	at := func(name, pane string) string {
 		return fmt.Sprintf("switched to %[1]s\t%[1]s lives in Herdr pane %[2]s (%[3]s)\n", name, pane, sock)
 	}
+	unnamed := regexp.QuoteMeta(filepath.Base(s.Project)) + "-[0-9a-f]{4}"
 	back := " && pfm chat switch " + s.Chat.Session
 	answers := playDoors(c, term, s, "the chats it switches to",
 		cliIs("pfm chat switch "+named+back, 0, at(named, namedPane)+at(s.Name, ownPane)),
 		cliMatch("pfm chat new --engine cc --cwd "+shellQuote(s.Project)+" --switch"+back, 0,
-			`switched to \(unnamed\)\t\(unnamed\) lives in Herdr pane w[0-9A-Za-z]+:p[0-9A-Za-z]+ \(`+
+			`switched to `+unnamed+`\t`+unnamed+` lives in Herdr pane w[0-9A-Za-z]+:p[0-9A-Za-z]+ \(`+
 				regexp.QuoteMeta(sock)+`\)\n`+regexp.QuoteMeta(at(s.Name, ownPane))),
 	)
 	pane := regexp.MustCompile(`Herdr pane (\S+) `).FindStringSubmatch(answers[1].Text)[1]
@@ -626,10 +648,10 @@ func oneOf(checks ...func(answer) string) func(answer) string {
 	}
 }
 
-// delivered is a check that the CLI door's call typed its message live into Herdr pane.
-func delivered(pane string) func(answer) string {
+// delivered is a check that the CLI door's call reached the chat of that name.
+func delivered(name string) func(answer) string {
 	return func(got answer) string {
-		pattern := herdrDelivered(pane)
+		pattern := callReceipt(name)
 		body, found := strings.CutSuffix(got.Text, "\n")
 		if got.Code != 0 || !found || !pattern.MatchString(body) {
 			return fmt.Sprintf("want code 0, text matching %s then a newline", pattern)

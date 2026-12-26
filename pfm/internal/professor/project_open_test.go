@@ -2,6 +2,7 @@ package professor
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -57,7 +58,7 @@ func TestOpenProjectRowsNamesEveryRowNoVerbClosed(t *testing.T) {
 			Incomplete: []RetiredNameFailure{{Path: "data/huge.txt", Error: "scanned the first 1 MiB"}},
 		}
 	}
-	rows, err := OpenProjectRows(project, t.TempDir(), scan)
+	rows, err := OpenProjectRowsWithContext(context.Background(), project, t.TempDir(), scan)
 	if err != nil {
 		t.Fatalf("OpenProjectRows() err = %v", err)
 	}
@@ -94,7 +95,7 @@ func TestOpenProjectRowsNamesEveryRowNoVerbClosed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rows, err = OpenProjectRows(project, t.TempDir(), nil)
+	rows, err = OpenProjectRowsWithContext(context.Background(), project, t.TempDir(), nil)
 	if err != nil {
 		t.Fatalf("OpenProjectRows() with unreadable templates err = %v, want the rows", err)
 	}
@@ -134,7 +135,13 @@ func TestOpenProjectRowsNamesEveryRowNoVerbClosed(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if rows, err := OpenProjectRows(project, t.TempDir(), scan); err == nil || rows != nil ||
+	if rows, err := OpenProjectRowsWithContext(
+		context.Background(),
+		project,
+		t.TempDir(),
+		scan,
+	); err == nil ||
+		rows != nil ||
 		!strings.Contains(err.Error(), "BASELINE-MALFORMED") {
 		t.Fatalf("malformed baseline: rows=%+v err=%v, want a BASELINE-MALFORMED error and no rows", rows, err)
 	}

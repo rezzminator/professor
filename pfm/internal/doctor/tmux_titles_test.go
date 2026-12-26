@@ -18,9 +18,12 @@ func TestTmuxTitlesDoctorReportsADisabledPolicy(t *testing.T) {
 		Sources: map[string]config.Source{"tmux.titles.enabled": config.SourceFile},
 	}
 	var stdout bytes.Buffer
-	printTmuxTitlesDoctor(
-		context.Background(), &stdout,
-		paths.Values{TmuxDir: filepath.Join(t.TempDir(), "tmux-"+strconv.Itoa(os.Getuid()))}, machine,
+	printTmuxTitlesDoctorWithClock(
+		context.Background(),
+		&stdout,
+		paths.Values{TmuxDir: filepath.Join(t.TempDir(), "tmux-"+strconv.Itoa(os.Getuid()))},
+		machine,
+		nil, // the process clock
 	)
 	want := "doctor: tmux titles policy=host-owned (config tmux.titles.enabled=false file)"
 	if stdout.String() != `doctor: tmux titles policy=host-owned (config tmux.titles.enabled=false file)

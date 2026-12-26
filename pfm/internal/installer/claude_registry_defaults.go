@@ -68,14 +68,9 @@ func (installer *engine) wireClaudeRegistryDefaults() error {
 			installer.ok("claude registry defaults set in " + path)
 			continue
 		}
-		if err := installer.change(
-			fmt.Sprintf("set Claude registry defaults %v in %s", changed, physical),
-			func() error {
-				locks := installer.claudeMCPLockAliases(path, physical)
-				return withClaudeMCPLocks(locks, func(check func() error) error {
-					return installer.writeRegistryFileIf(path, raw, wanted, true, info.Mode().Perm(), check)
-				})
-			},
+		message := fmt.Sprintf("set Claude registry defaults %v in %s", changed, physical)
+		if err := installer.rewriteClaudeRegistry(
+			message, path, physical, raw, wanted, info.Mode().Perm(),
 		); err != nil {
 			failures = append(failures, installer.fail(fmt.Errorf(
 				"set claude registry defaults in %s: %w", physical, err,

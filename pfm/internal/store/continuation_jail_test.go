@@ -18,13 +18,9 @@ import (
 func TestContinuedInColumnIsEnsuredOnAnOlderSchema8Database(t *testing.T) {
 	dbPath := setStoreTestJail(t)
 	ctx := context.Background()
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(dbPath), 0o700))
 	database, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, statement := range migrations {
 		if _, err := database.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -33,9 +29,7 @@ func TestContinuedInColumnIsEnsuredOnAnOlderSchema8Database(t *testing.T) {
 	if _, err := database.ExecContext(ctx, "PRAGMA user_version=8"); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Close())
 
 	for pass := 0; pass < 2; pass++ { // the second open must not ALTER again
 		opened := openFileTestStore(t)
@@ -46,9 +40,7 @@ func TestContinuedInColumnIsEnsuredOnAnOlderSchema8Database(t *testing.T) {
 				{UUID: "new", Path: "/p/new.jsonl", Size: 1, PromptCount: 1},
 				{UUID: "orphan", Path: "/p/orphan.jsonl", Size: 1, PromptCount: 1, ContinuedIn: "gone"},
 			} {
-				if err := opened.UpsertTranscript(ctx, transcript); err != nil {
-					t.Fatal(err)
-				}
+				must(t, opened.UpsertTranscript(ctx, transcript))
 			}
 		}
 		want := map[string]struct {
@@ -60,9 +52,7 @@ func TestContinuedInColumnIsEnsuredOnAnOlderSchema8Database(t *testing.T) {
 			"orphan": {"gone", false},
 		}
 		transcripts, err := opened.Transcripts(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		for _, transcript := range transcripts {
 			expected := want[transcript.UUID]
 			if transcript.ContinuedIn != expected.continuedIn || transcript.Superseded != expected.superseded {
@@ -74,9 +64,7 @@ func TestContinuedInColumnIsEnsuredOnAnOlderSchema8Database(t *testing.T) {
 		// The cached first frame agrees with compose: a superseded segment
 		// is neither a candidate nor counted as killed or suppressed.
 		view, err := opened.DefaultCandidates(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		for _, candidate := range view.Transcripts {
 			if candidate.UUID == "old" {
 				t.Fatalf("pass %d: DefaultCandidates offered the superseded segment", pass)
@@ -89,8 +77,6 @@ func TestContinuedInColumnIsEnsuredOnAnOlderSchema8Database(t *testing.T) {
 				pass, len(view.Transcripts), counts,
 			)
 		}
-		if err := opened.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, opened.Close())
 	}
 }

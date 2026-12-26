@@ -14,12 +14,11 @@ import (
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
 	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -92,7 +91,7 @@ func runChatWithRuntime(
 		return 2
 	}
 	verb, rest := args[0], args[1:]
-	code, handled, rest := routeChatVerb(ctx, verb, rest, stdin, stdout, stderr, runtime)
+	code, handled, rest := runChatVerbAcrossLink(ctx, verb, rest, stdout, stderr, runtime)
 	if handled {
 		return code
 	}
@@ -112,15 +111,15 @@ func runChatWithRuntime(
 	case "call":
 		return runHeadlessCall(ctx, rest, stdout, stderr, runtime)
 	case askAction:
-		return runHeadlessAsk(ctx, rest, stdout, stderr, clock.Real, runtime)
+		return runHeadlessAsk(ctx, rest, stdout, stderr, runtime)
 	case "watch":
-		return runHeadlessWatch(rest, stdout, stderr, commandRunner, runtime)
+		return runHeadlessWatch(rest, stdout, stderr, runtime)
 	case "capture":
 		return runChatCapture(rest, stdout, stderr, runtime)
 	case "keys":
-		return runChatKeys(rest, stdout, stderr, clock.Real, runtime)
+		return runChatKeys(rest, stdout, stderr, runtime)
 	case "recover":
-		return runChatRecover(rest, stdout, stderr)
+		return runChatRecover(rest, stdout, stderr, runtime)
 	case "name":
 		return runChatNameContext(ctx, rest, stdout, stderr, runtime)
 	case "kill":
@@ -132,23 +131,23 @@ func runChatWithRuntime(
 	case "end":
 		return runChatEnd(rest, stdout, stderr, runtime)
 	case "schedule":
-		return runChatSchedule(rest, stdout, stderr, runtime)
+		return runChatSchedule(ctx, rest, stdout, stderr, runtime)
 	case "reload":
-		return runChatReloadWithRuntime(ctx, rest, stdout, stderr, runtime, paths.OSEnv{})
+		return runChatReload(ctx, rest, stdout, stderr, runtime)
 	case "space":
 		return runChatSpace(ctx, rest, stdout, stderr, runtime)
 	case whoamiCommand:
 		// Compatibility alias for the public `pfm whoami` command.
 		return runWhoami(rest, stdout, stderr, runtime)
 	case "save":
-		return runChatSaveContext(ctx, rest, stdout, stderr, paths.OSEnv{}, runtime)
+		return runChatSaveContext(ctx, rest, stdout, stderr, runtime)
 	case "find", branchAction, "history", "ls":
 		if verb == "ls" && len(rest) == 1 && rest[0] == "--reap" {
 			return hostcheck.RunTmuxReap(&runtime, stdout, stderr)
 		}
 		return runChatSatellite(verb, rest, stdin, stdout, stderr, paths.OSEnv{}, clock.Real, runtime)
 	case "modal":
-		return runChatModal(rest, stdout, stderr, clock.Real, runtime)
+		return runChatModal(rest, stdout, stderr, runtime)
 	case "resolve":
 		return runChatResolve(rest, stdout, stderr, runtime)
 	case helpCommand, "-h", helpFlag:
@@ -191,22 +190,6 @@ func printChatUsage(w io.Writer) {
 	fmt.Fprintln(w, "labels: the prefix seat: is reserved (case-insensitive)")
 	fmt.Fprintln(w, "exit codes: 0 done · 2 usage · 3 chat dead · 4 no such chat")
 	fmt.Fprintln(w, "            5 answer timed out · 6 message not delivered / blocked at folder-trust")
-}
-
-// headlessTarget resolves a name for a verb that needs one, reporting the
-// refusal itself. A name nothing answers to is never silent and never rc 0.
-func headlessTarget(
-	ctx context.Context,
-	name string,
-	stdout, stderr io.Writer,
-	asJSON bool,
-	runtimes ...commandRuntime,
-) (headless.Chat, int) {
-	target, err := pfmchat.Target(ctx, name, firstRuntime(runtimes))
-	if err != nil {
-		return headless.Chat{}, reportTargetError(err, name, stdout, stderr, asJSON)
-	}
-	return target, 0
 }
 
 // reportTargetError renders a verb's target failure on the CLI contract: an
@@ -257,17 +240,16 @@ func runHeadlessStatus(args []string, stdout, stderr io.Writer, runtimes ...comm
 			return 1
 		}
 	}
-	status, err := pfmchat.Status(context.Background(), firstRuntime(runtimes), pfmchat.StatusRequest{
+	status, err := chatVerbs(firstRuntime(runtimes)).Status(context.Background(), pfmchat.StatusRequest{
 		Target: names[0], Summary: *withSummary, Ask: *withAsk,
 		Engine: summaryEngineID, Model: *summaryModel,
-	}, stderr)
-	var targetErr *pfmchat.TargetError
-	if errors.As(err, &targetErr) {
-		return reportTargetError(err, names[0], stdout, stderr, *asJSON)
+	})
+	var refusal pfmchat.Refusal
+	if errors.As(err, &refusal) && refusal.Code == pfmcall.CodeUnknown {
+		return renderNoSuchChat(names[0], stdout, stderr, *asJSON)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat status: %v\n", err)
-		return 1
+		return reportChatRefusal("status", err, names[0], stdout, stderr)
 	}
 	if *asJSON {
 		if err := writeJSON(stdout, status); err != nil {
@@ -304,9 +286,10 @@ func runHeadlessTranscript(args []string, stdout, stderr io.Writer, runtimes ...
 		return 2
 	}
 	ctx := context.Background()
-	chat, entries, truncated, err := pfmchat.ReadEntries(ctx, names[0], *tail, firstRuntime(runtimes))
+	chat, entries, truncated, err := chatVerbs(firstRuntime(runtimes)).Read(ctx, names[0], *tail)
 	if err != nil {
-		if errors.Is(err, pfmchat.ErrUnknownChat) {
+		var unknown pfmchat.Refusal
+		if errors.As(err, &unknown) && unknown.Code == pfmcall.CodeUnknown {
 			return renderNoSuchChat(names[0], stdout, stderr, *asJSON)
 		}
 		refusal := pfmchat.LastRefusal(err, pfmchat.LastResult{Chat: chat}, names[0])
@@ -346,11 +329,7 @@ func runHeadlessLast(args []string, stdout, stderr io.Writer, runtimes ...comman
 		flags.Usage()
 		return 2
 	}
-	result, err := pfmchat.LastAnswer(
-		context.Background(),
-		firstRuntime(runtimes),
-		pfmchat.LastRequest{Target: names[0]},
-	)
+	result, err := chatVerbs(firstRuntime(runtimes)).Last(context.Background(), pfmchat.LastRequest{Target: names[0]})
 	if err != nil {
 		return reportChatRefusal("last", pfmchat.LastRefusal(err, result, names[0]), names[0], stdout, stderr)
 	}
@@ -378,41 +357,20 @@ func runHeadlessStream(args []string, stdout, stderr io.Writer, runtimes ...comm
 		flags.Usage()
 		return 2
 	}
-	var pattern *regexp.Regexp
 	if *filter != "" {
-		compiled, err := regexp.Compile(*filter)
-		if err != nil {
+		if _, err := regexp.Compile(*filter); err != nil {
 			fmt.Fprintf(stderr, "pfm chat stream: bad --filter: %v\n", err)
 			return 2
 		}
-		pattern = compiled
 	}
-	ctx := context.Background()
-	chat, code := headlessTarget(ctx, names[0], stdout, stderr, false, runtimes...)
-	if code != 0 {
-		return code
-	}
-	name := chat.Name
-	err := headless.Stream(ctx, chat.Path, chat.Engine, headless.StreamOptions{
-		Filter:    pattern,
-		Margin:    *margin,
-		FromStart: *fromStart,
-		Follow:    !*noFollow,
-		Raw:       *raw,
-		Check:     pfmchat.FollowCheck(ctx, chat, firstRuntime(runtimes)),
-	}, stdout)
+	code, err := chatVerbs(firstRuntime(runtimes)).Stream(context.Background(), chatrouter.StreamRequest{
+		Target: names[0], Filter: *filter, Margin: *margin,
+		FromStart: *fromStart, Raw: *raw, Follow: !*noFollow,
+	}, stdout, stderr)
 	if err != nil {
-		if errors.Is(err, headless.ErrChatGone) {
-			fmt.Fprintf(stderr, "pfm chat stream: %s is gone\n", name)
-			return codeDeadChat
-		}
-		fmt.Fprintf(stderr, "pfm chat stream: %v\n", err)
-		if errors.Is(err, headless.ErrTrustDialog) {
-			return codeUndelivered
-		}
-		return 1
+		return reportChatRefusal("stream", err, names[0], stdout, stderr)
 	}
-	return 0
+	return code
 }
 
 func runHeadlessCall(ctx context.Context, args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
@@ -499,7 +457,7 @@ func runHeadlessCall(ctx context.Context, args []string, stdout, stderr io.Write
 	call := headlessCall{
 		ctx:     ctx,
 		message: message, force: force, allowUnsigned: allowUnsigned,
-		fileBacked: filePath != "", steers: steers,
+		steers: steers,
 	}
 	if len(targets) == 1 {
 		return callOneHeadless(call, targets[0], stdout, stderr, runtimes...)
@@ -567,192 +525,60 @@ func broadcastHeadlessCall(
 
 // headlessCall is one parsed `pfm chat call`, sent to each of its targets.
 type headlessCall struct {
-	ctx                              context.Context // carries the link origin of a message sent from another machine
-	message                          string
-	force, allowUnsigned, fileBacked bool
-	steers                           []string
+	ctx                  context.Context // carries the link origin of a message sent from another machine
+	message              string
+	force, allowUnsigned bool
+	steers               []string
 }
 
 func callOneHeadless(call headlessCall, targetName string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
-	message, force, steers := call.message, call.force, call.steers
-	engine, err := pfmchat.NewCallEngine(call.allowUnsigned, firstRuntime(runtimes))
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat call: %v\n", err)
-		return codeUndelivered
+	verbs := chatVerbs(firstRuntime(runtimes))
+	request := pfmcall.Request{
+		Target: targetName, Message: call.message, ForceNow: call.force, Then: call.steers,
 	}
-	ctx := engine.ShareSender(
-		callContext(call.ctx, runtimes),
-		message,
-	) // the live try and a resume body sign as one sender
-	result, err := engine.Call(ctx, pfmcall.Request{
-		Target:     targetName,
-		Message:    message,
-		ForceNow:   force,
-		FileBacked: call.fileBacked,
-		Then:       steers,
-	})
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat call: %v\n", err)
-		return codeUndelivered
-	}
-	result, ladderTarget, dormant := pfmchat.CallAnswer(ctx, result, targetName, firstRuntime(runtimes))
-	if dormant {
-		target, found, resolveErr := resolveResumeTarget(ladderTarget, runtimes...)
-		if resolveErr != nil {
-			fmt.Fprintf(stderr, "pfm chat call: %v\n", resolveErr)
+	sender := messageSender(call.ctx, runtimes)
+	sender.AllowUnsigned = call.allowUnsigned
+	result, err := verbs.Call(call.ctx, request, sender)
+	var refusal pfmchat.Refusal
+	if errors.As(err, &refusal) && refusal.Code == pfmcall.CodeUnknown {
+		// A transcript's path or an excerpt of it names its session too.
+		session, found, lookErr := sessionNamedByTranscript(targetName, runtimes...)
+		if lookErr != nil {
+			fmt.Fprintf(stderr, "pfm chat call: %v\n", lookErr)
 			return codeUnknownChat
 		}
 		if found {
-			machine, runtimeErr := pfmconfig.OptionalRuntime(runtimes)
-			if runtimeErr != nil {
-				fmt.Fprintf(stderr, "pfm chat call: %v\n", runtimeErr)
-				return codeUndelivered
-			}
-			resolved := machine.Paths
-			if pfmengine.IsUUID(target.ID) {
-				live, liveErr := runningClaudeSession(resolved.ProcRoot, target.ID)
-				if liveErr != nil {
-					fmt.Fprintf(stderr, "pfm chat call: %v\n", liveErr)
-					return codeUndelivered
-				}
-				if live {
-					fmt.Fprintf(
-						stderr,
-						"pfm chat call: %q is a LIVE session held by a running process with no resolvable tmux pane; transcript append refused\n",
-						targetName,
-					)
-					return codeDeadChat
-				}
-				crumb, live, crumbErr := liveCrumbSession(ctx, resolved, target.ID)
-				if crumbErr != nil {
-					fmt.Fprintf(stderr, "pfm chat call: %v\n", crumbErr)
-					return codeUndelivered
-				}
-				if live {
-					fmt.Fprintf(
-						stderr,
-						"pfm chat call: %q is a LIVE session at %s with no resolvable target on this path; transcript append refused\n",
-						targetName,
-						crumb,
-					)
-					return codeDeadChat
-				}
-				config, live, registryErr := registeredDaemonSession(ctx, resolved, machine.Config, target.ID)
-				if registryErr != nil {
-					fmt.Fprintf(stderr, "pfm chat call: %v\n", registryErr)
-					return codeUndelivered
-				}
-				if live {
-					fmt.Fprintf(
-						stderr,
-						"pfm chat call: %q is a LIVE background agent under config %s; it reads its input stream, not transcript appends, so nothing was appended\n",
-						targetName,
-						config,
-					)
-					return codeDeadChat
-				}
-			}
-			if force {
-				fmt.Fprintln(stderr, "pfm chat call: --force-now ignored for a dormant RESUME target")
-			}
-			if len(steers) > 0 {
-				fmt.Fprintf(
-					stderr,
-					"pfm chat call: --then ignored for a dormant RESUME target (%d steer(s))\n",
-					len(steers),
-				)
-			}
-			prepared, prepareErr := engine.PrepareForResume(
-				ctx,
-				target.ID,
-				string(pfmengine.Claude),
-				message,
-			)
-			if prepareErr != nil {
-				fmt.Fprintf(stderr, "pfm chat call: prepare resume body: %v\n", prepareErr)
-				return codeUndelivered
-			}
-			receipt, appendErr := appendResumeCall(ctx, resolved, target, prepared.Message, clock.Real)
-			if appendErr != nil {
-				fmt.Fprintf(stderr, "pfm chat call: %v\n", appendErr)
-				return codeUndelivered
-			}
-			if prepared.Unsigned {
-				writeUnsignedCallWarning(stderr)
-			}
-			if prepared.AutoFilePath != "" {
-				fmt.Fprintf(
-					stdout,
-					"called RESUME AUTO-FILE pointer %s (parent %s) into session %s — full body saved at %s; answered on next reopen; backup: %s\n",
-					receipt.EventID,
-					receipt.ParentID,
-					receipt.SessionID,
-					prepared.AutoFilePath,
-					receipt.Backup,
-				)
-			} else {
-				fmt.Fprintf(
-					stdout,
-					"called RESUME user turn %s (parent %s) into session %s — answered on next reopen; backup: %s\n",
-					receipt.EventID,
-					receipt.ParentID,
-					receipt.SessionID,
-					receipt.Backup,
-				)
-			}
-			for _, warning := range prepared.Warnings {
-				fmt.Fprintf(stderr, "pfm chat call: WARNING: %s\n", warning)
-			}
-			return 0
+			request.Target = session
+			result, err = verbs.Call(call.ctx, request, sender)
 		}
 	}
-	if result.Unsigned {
-		// The sender also needs the unsigned warning because only it can act.
-		writeUnsignedCallWarning(stderr)
+	if errors.As(err, &refusal) {
+		result, err = pfmcall.Result{Code: refusal.Code, Message: refusal.Message}, nil
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm chat call: %v\n", err)
+		return codeUndelivered
 	}
 	return writeCallResult(result, targetName, stdout, stderr)
 }
 
-func writeCallResult(
-	result pfmcall.Result,
-	target string,
-	stdout, stderr io.Writer,
-) int {
-	if result.ResolutionNote != "" {
-		fmt.Fprintln(stderr, result.ResolutionNote)
+func writeCallResult(result pfmcall.Result, target string, stdout, stderr io.Writer) int {
+	if result.Unsigned {
+		// Only the sender can act on it.
+		writeUnsignedCallWarning(stderr)
 	}
-	if result.Code != 0 {
-		if result.Code == pfmcall.CodeUnknown {
-			renderNoSuchChat(target, io.Discard, stderr, false)
-			if strings.Contains(strings.ToLower(result.Message), "ambiguous") {
-				fmt.Fprintln(stderr, result.Message)
-			}
-		} else {
-			fmt.Fprintln(stderr, result.Message)
-		}
-		if result.Proof != "" {
-			fmt.Fprintln(stderr, "--- delivery proof (FAILED): target pane tail ---")
-			fmt.Fprintln(stderr, result.Proof)
-			fmt.Fprintln(stderr, "--- end delivery proof ---")
-		}
-		switch result.Code {
-		case pfmcall.CodeUnknown:
-			return codeUnknownChat
-		case pfmcall.CodeAmbiguous:
-			return 2
-		case pfmcall.CodeDead:
-			return codeDeadChat
-		default:
-			return codeUndelivered
-		}
+	switch result.Code {
+	case 0:
+		fmt.Fprintln(stdout, result.Message)
+		return 0
+	case pfmcall.CodeUnknown:
+		return renderNoSuchChat(target, io.Discard, stderr, false)
 	}
-	fmt.Fprintln(stdout, result.Message)
-	if result.Proof != "" {
-		fmt.Fprintln(stdout, "--- delivery proof: target pane tail ---")
-		fmt.Fprintln(stdout, result.Proof)
-		fmt.Fprintln(stdout, "--- end delivery proof ---")
+	fmt.Fprintln(stderr, result.Message)
+	if result.Code == pfmcall.CodeAmbiguous || result.Code == pfmcall.CodeDead {
+		return result.Code
 	}
-	return 0
+	return codeUndelivered
 }
 
 // writeUnsignedCallWarning explains the risk of an explicit unsigned send.

@@ -23,13 +23,9 @@ func TestClaudeRetiredKeysLoadAsNoOps(t *testing.T) {
 		`"maxSubagentSpawnDepth":0,"maxConcurrentSubagents":"x","requireManagedCleanup":false},` +
 		`"accounts":[{"id":1,"configDir":"~/one","claude":{"nativeCursor":false,"requireManagedCleanup":true}},` +
 		`{"id":2,"configDir":"~/two"}]}`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(content), 0o600))
 	loaded, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for id, managed := range map[int]bool{1: true, 2: false} {
 		if got := loaded.EffectiveClaude(id).RequireManagedCleanup; got != managed {
 			t.Errorf("account %d requireManagedCleanup = %t, want %t", id, got, managed)
@@ -50,9 +46,7 @@ func TestClaudeRetiredKeysLoadAsNoOps(t *testing.T) {
 		t.Fatalf("RetiredKeyWarnings() =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	encoded, err := Marshal(loaded, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if strings.Contains(string(encoded), "helperModel") || strings.Contains(string(encoded), "nativeCursor") {
 		t.Fatalf("Marshal wrote a retired key:\n%s", encoded)
 	}
@@ -61,9 +55,7 @@ func TestClaudeRetiredKeysLoadAsNoOps(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded, err = Load(clean, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if warnings := loaded.RetiredKeyWarnings(everyRetiredKeyChanges); len(warnings) != 0 {
 		t.Fatalf("a file without retired keys: warnings %v", warnings)
 	}

@@ -30,23 +30,16 @@ func TestHarnessCaptureUsesInjectedListener(t *testing.T) {
 func TestDoctorConfigRenderingShowsEffectiveValuesAndSources(t *testing.T) {
 	root := jailTest(t)
 	home := filepath.Join(root, "config-home")
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, home)
 	path := filepath.Join(root, "doctor-machine.json")
-	if err := os.WriteFile(
+	must(t, os.WriteFile(
 		path,
 		[]byte(
 			`{"version":1,"accounts":[{"id":7,"configDir":"~/account-seven"}],"claude":{"permissionMode":"prompt","binary":"claude-fixture"},"codex":{"yolo":false,"binary":"codex-fixture"},"mcp":{"servers":{"chat":{"enabled":true}}}}`,
 		),
 		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := config.Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	))
+	loaded := mustValue(config.Load(path, home, nil))(t)
 	var stdout bytes.Buffer
 	PrintConfig(&stdout, config.Runtime{Config: loaded})
 	got := doctorRows(stdout.String(), "config version=") + doctorRows(stdout.String(), "config accounts=") +

@@ -11,12 +11,14 @@
 // backend.go resolves chats and engines over the fleet runtime the tools read.
 // call.go delivers one call to its targets for the caller.
 // chat_link.go sends a {link}:{chat} target's verb across its SSH link and names each ls row's machine.
-// chat_new_launch.go picks a new chat's engine, cwd and account flags, the caller's by default.
+// chat_new_launch.go picks a new chat's engine, cwd and account flags, the caller's by default,
+// and runs the open tool's start of a chat no terminal shows.
 // daemon.go serves the daemon's routes and its /status document.
 // daemon_status.go probes a running daemon's health (DaemonStatus).
 // families.go builds the enabled family servers and their HTTP handlers.
 // herdr.go addresses a chat row's socket, native Herdr or tmux.
 // httpserv.go exposes one server over MCP streamable HTTP.
+// ls.go answers the ls tool from crosschat's listing, scoped, filtered and limited.
 // proxy.go forwards a chat's stdio frames to the daemon, in-process when it cannot.
 // proxy_recovery.go replays the handshake when the daemon lost the session, and answers failures.
 // proxy_requests.go orders, admits and cancels the requests the proxy forwards.
@@ -30,4 +32,5 @@
 // stdio_handover_marker.go marks an in-process server an install moves, so nothing reads it as left behind.
 // stdio_handover_requests.go routes a cancellation to the process holding its request.
 // types.go holds the tools' input and output shapes.
+// whoami.go answers the whoami tool, and says why a caller has no identity.
 package mcpserv

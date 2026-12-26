@@ -33,13 +33,11 @@ func TestClaudePostToolUseEdit(t *testing.T) {
 		hookPreToolUse:  commandHook(`cat >> "` + pre + `"; printf '\n' >> "` + pre + `"`),
 		hookPostToolUse: commandHook(command),
 	})
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepToolCall, Tool: "Edit", Input: input}, {Type: StepTurn, Reply: "finished"},
 	}})
-	s := fix.startTUI("claude", claudeArgs(), nil)
-	s.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	s.typeLine("go")
-	s.waitFrame("reply", func(frame string) bool { return strings.Contains(frame, "finished") })
+	s := fix.claude()
+	s.ask("go", "finished")
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(fix.recordDir, "post.jsonl"))), &payload); err != nil {
 		t.Fatal(err)
@@ -96,7 +94,7 @@ func TestClaudePostToolUseEdit(t *testing.T) {
 	if got := readFile(t, path); got != "before" {
 		t.Fatalf("disk changed: %q", got)
 	}
-	for _, line := range strings.Split(strings.TrimSpace(readFile(t, fix.claudeTranscript(fixtureSession))), "\n") {
+	for _, line := range lines(readFile(t, fix.claudeTranscript(fixtureSession))) {
 		var entry map[string]any
 		if json.Unmarshal([]byte(line), &entry) != nil {
 			continue
@@ -121,9 +119,7 @@ func TestClaudePostToolUseEdit(t *testing.T) {
 func TestClaudePostToolUseAdmittedMatchersAndQuiet(t *testing.T) {
 	for _, quiet := range []bool{false, true} {
 		t.Run(map[bool]string{false: "admitted", true: "quiet"}[quiet], func(t *testing.T) {
-			fix := newFixture(t)
-			t.Chdir(fix.work)
-			fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Quiet: quiet, Steps: []Step{
+			fix := play(t, Scenario{SessionID: fixtureSession, Quiet: quiet, Steps: []Step{
 				{Type: StepToolCall, Tool: "Bash"}, {Type: StepTurn, Reply: "finished"},
 			}})
 			mark := func(label string) string {
@@ -141,15 +137,11 @@ func TestClaudePostToolUseAdmittedMatchersAndQuiet(t *testing.T) {
 			writeHookSettings(t, filepath.Join(fix.work, ".claude", "settings.json"), map[string]any{
 				hookPostToolUse: entries,
 			})
-			s := fix.startTUI("claude", claudeArgs(), nil)
-			s.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-			s.typeLine("go")
-			s.waitFrame("reply", func(frame string) bool { return strings.Contains(frame, "finished") })
+			s := fix.claude()
+			s.ask("go", "finished")
 			path := filepath.Join(fix.recordDir, "matchers")
 			if quiet {
-				if _, err := os.Stat(path); !os.IsNotExist(err) {
-					t.Fatalf("quiet hooks: %v", err)
-				}
+				wantAbsent(t, "quiet hooks", path)
 			} else if got := readFile(t, path); got != "star\nall\n" {
 				t.Fatalf("matchers: %q", got)
 			}
@@ -158,19 +150,15 @@ func TestClaudePostToolUseAdmittedMatchersAndQuiet(t *testing.T) {
 }
 
 func TestClaudePostToolUseOtherToolResponse(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{BusyMS: intPtr(0), Steps: []Step{
+	fix := play(t, Scenario{Steps: []Step{
 		{Type: StepToolCall, Tool: "Read"}, {Type: StepTurn, Reply: "finished"},
 	}})
 	record := filepath.Join(fix.recordDir, "post.json")
 	writeHookSettings(t, filepath.Join(fix.work, ".claude", "settings.json"), map[string]any{
 		hookPostToolUse: commandHook(`cat > "` + record + `"`),
 	})
-	s := fix.startTUI("claude", claudeArgs(), nil)
-	s.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	s.typeLine("go")
-	s.waitFrame("reply", func(frame string) bool { return strings.Contains(frame, "finished") })
+	s := fix.claude()
+	s.ask("go", "finished")
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(readFile(t, record)), &payload); err != nil {
 		t.Fatal(err)
@@ -190,9 +178,7 @@ func TestClaudePostToolUseDeniedAndBrokenHandler(t *testing.T) {
 		{"broken-post", `true`, ExitUnpinned},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			fix := newFixture(t)
-			t.Chdir(fix.work)
-			fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+			fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{
 				{Type: StepToolCall, Tool: "Bash"}, {Type: StepTurn, Reply: "finished"},
 			}})
 			post := `printf 'post\n' >> "` + filepath.Join(fix.recordDir, "post") + `"`
@@ -202,20 +188,15 @@ func TestClaudePostToolUseDeniedAndBrokenHandler(t *testing.T) {
 			writeHookSettings(t, filepath.Join(fix.work, ".claude", "settings.json"), map[string]any{
 				hookPreToolUse: commandHook(test.pre), hookPostToolUse: commandHook(post),
 			})
-			s := fix.startTUI("claude", claudeArgs(), nil)
-			s.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+			s := fix.claude()
 			s.typeLine("go")
 			if test.wantExit == 0 {
-				s.waitFrame("reply", func(frame string) bool { return strings.Contains(frame, "finished") })
+				s.see("finished")
 				s.typeLine("/exit")
 			}
-			if code := s.waitExit(); code != test.wantExit {
-				t.Fatalf("exit %d want %d stderr=%s", code, test.wantExit, s.stderr.String())
-			}
+			s.wantExit(test.wantExit)
 			if test.wantExit == 0 {
-				if _, err := os.Stat(filepath.Join(fix.recordDir, "post")); !os.IsNotExist(err) {
-					t.Fatalf("denied post: %v", err)
-				}
+				wantAbsent(t, "denied post", filepath.Join(fix.recordDir, "post"))
 				if !strings.Contains(readFile(t, fix.claudeTranscript(fixtureSession)), `"is_error":true`) {
 					t.Fatal("denial missing in transcript")
 				}
@@ -246,18 +227,13 @@ func TestClaudeInlineAsyncFailureNeitherEndsTheTurnNorSkipsLaterHandlers(t *test
 	}, "")
 	fix.write(Scenario{
 		SessionID: fixtureSession,
-		BusyMS:    intPtr(0),
 		Steps:     []Step{{Type: StepTurn, Reply: "continued"}},
 	})
-	session := fix.startTUI("claude", []string{"--settings", settings}, nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session := fix.open("claude", []string{"--settings", settings})
 	session.typeLine("go")
 	fix.next(200 * time.Millisecond) // the stalled async handler's timeout passes on the mock's clock
-	session.waitFrame("continued", func(frame string) bool { return strings.Contains(frame, "continued") })
-	session.typeLine("/exit")
-	if code := session.waitExit(); code != 0 {
-		t.Fatalf("exit=%d stderr=%s", code, session.stderr.String())
-	}
+	session.see("continued")
+	session.quit()
 	if got := readFile(t, marker); got != "ran\n" {
 		t.Fatalf("handler after the failed async one ran %q, want once", got)
 	}
@@ -326,7 +302,7 @@ func TestClaudePerformedToolCall(t *testing.T) {
 					hookPreToolUse: commandHook(test.pre),
 				})
 			}
-			fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+			fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 				{Type: StepToolCall, Tool: test.tool, Input: json.RawMessage(test.input), Perform: test.perform},
 				{Type: StepTurn, Reply: "finished"},
 			}})
@@ -345,10 +321,9 @@ func TestClaudePerformedToolCall(t *testing.T) {
 				t.Setenv("SHELL", zsh)
 				t.Setenv("ZDOTDIR", dotdir)
 			}
-			s := fix.startTUI("claude", claudeArgs(), nil)
-			s.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+			s := fix.claude()
 			s.typeLine("go")
-			frame := s.waitFrame("reply", func(frame string) bool { return strings.Contains(frame, "⏺ finished") })
+			frame := s.see("⏺ finished")
 			rows := strings.Split(frame, "\n")
 			for _, row := range test.rows {
 				if !slices.ContainsFunc(rows, func(got string) bool { return strings.TrimRight(got, " \r") == row }) {

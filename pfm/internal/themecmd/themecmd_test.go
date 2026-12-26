@@ -466,10 +466,7 @@ func TestSurfaceEnvCarriesTheLaunchdJob(t *testing.T) {
 			if tc.job != "" {
 				env.Values["XPC_SERVICE_NAME"] = tc.job
 			}
-			got, err := surfaceEnv(values, env)
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := try(surfaceEnv(values, env))(t)
 			if got.LaunchdJob != tc.job {
 				t.Errorf("LaunchdJob = %q, want %q", got.LaunchdJob, tc.job)
 			}

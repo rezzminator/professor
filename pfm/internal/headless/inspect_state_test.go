@@ -15,7 +15,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
-	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 const (
@@ -327,15 +326,6 @@ func TestInspectReportsThePendingToolAndTheQuietTime(t *testing.T) {
 			status, err := Inspect(context.Background(), chat, time.Now())
 			if err != nil {
 				t.Fatalf("Inspect() error = %v", err)
-			}
-			// The listing's state-only read gives the same verdict.
-			stateOnly, err := InspectWith(context.Background(), chat, time.Now(), transcript.StateReader())
-			if err != nil {
-				t.Fatalf("InspectWith(StateReader) error = %v", err)
-			}
-			if stateOnly.State != status.State || stateOnly.PendingTool != status.PendingTool ||
-				stateOnly.QuietSeconds < status.QuietSeconds-1 || stateOnly.IdleSeconds < status.IdleSeconds-1 {
-				t.Fatalf("state-only status = %#v, want the whole read's %#v", stateOnly, status)
 			}
 			if status.PendingTool != testCase.wantTool {
 				t.Fatalf("PendingTool = %q, want %q", status.PendingTool, testCase.wantTool)

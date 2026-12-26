@@ -11,8 +11,8 @@ import (
 // TestChatSwitchRefusals: `pfm chat switch` needs exactly one target and
 // words a target nothing answers to as one line; `pfm chat new --switch`
 // refuses --attach and --await as a usage error, and without a name it opens
-// the picker's new-chat row, so a flag or prompt that row cannot carry is one
-// line.
+// a fresh chat as a person would, so a flag or prompt only a headless launch
+// needs is one line.
 func TestChatSwitchRefusals(t *testing.T) {
 	const newUsage = "usage: pfm chat new [--name NAME] [--engine cc|cx|ox] [--cwd DIR] " +
 		"[--backend auto|tmux|herdr] [--account N] [--cache 1h|5m] [--model M] [--effort E] " +
@@ -63,6 +63,7 @@ func TestChatSwitchRefusals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			jailTest(t)
+			serveCrosschat(t, emptyCrosschat)
 			dir := t.TempDir()
 			if tc.openCode {
 				openCodeRoot := t.TempDir()

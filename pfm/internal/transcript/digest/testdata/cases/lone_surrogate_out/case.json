@@ -5,5 +5,8 @@
   "--out",
   "{HOME}/digest.txt"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "lone_surrogate"
+ ]
 }

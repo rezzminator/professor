@@ -3,9 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,31 +17,16 @@ func TestCodexLoginError(t *testing.T) {
 		authDirectory, prefix    bool
 		loggedOut                bool
 	}{
-		{
-			name: "subscription tokens",
-			auth: `{"tokens":{"access_token":"a","account_id":"b"}}`,
-		},
-		{
-			name: "API-key login",
-			auth: `{"OPENAI_API_KEY":"sk-fixture","tokens":null}`,
-		},
-		{
-			name:   "keyring store",
-			config: `cli_auth_credentials_store = "keyring"`,
-		},
-		{
-			name:   "auto store",
-			config: `cli_auth_credentials_store = "auto"`,
-		},
+		{name: "subscription tokens", auth: `{"tokens":{"access_token":"a","account_id":"b"}}`},
+		{name: "API-key login", auth: `{"OPENAI_API_KEY":"sk-fixture","tokens":null}`},
+		{name: "keyring store", config: `cli_auth_credentials_store = "keyring"`},
+		{name: "auto store", config: `cli_auth_credentials_store = "auto"`},
 		{
 			name:      "file store, no auth.json",
 			config:    `cli_auth_credentials_store = "file"`,
 			loggedOut: true,
 		},
-		{
-			name:      "nothing there",
-			loggedOut: true,
-		},
+		{name: "nothing there", loggedOut: true},
 		{
 			name:      "blank shapes",
 			auth:      `{"OPENAI_API_KEY":"  ","tokens":{"access_token":"a"}}`,
@@ -77,18 +60,12 @@ func TestCodexLoginError(t *testing.T) {
 			home := t.TempDir()
 			authPath := filepath.Join(home, "auth.json")
 			if tc.authDirectory {
-				if err := os.Mkdir(authPath, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, authPath)
 			} else if tc.auth != "" {
-				if err := os.WriteFile(authPath, []byte(tc.auth), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, authPath, tc.auth)
 			}
 			if tc.config != "" {
-				if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(tc.config), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, filepath.Join(home, "config.toml"), tc.config)
 			}
 
 			want := strings.ReplaceAll(tc.want, "{home}", home)
@@ -97,10 +74,7 @@ func TestCodexLoginError(t *testing.T) {
 					" must contain tokens.access_token with tokens.account_id, or OPENAI_API_KEY — run codex login"
 			}
 			err := CodexLoginError(home)
-			got := ""
-			if err != nil {
-				got = err.Error()
-			}
+			got := errText(err)
 			matches := got == want
 			if tc.prefix {
 				matches = strings.HasPrefix(got, want)
@@ -113,63 +87,37 @@ func TestCodexLoginError(t *testing.T) {
 	}
 }
 
+// jailedOpenCode is an empty OpenCode data root named by its override.
+func jailedOpenCode(t *testing.T) string {
+	t.Helper()
+	root := mkdir(t, filepath.Join(t.TempDir(), "opencode"))
+	t.Setenv("PFM_OPENCODE_ROOT", root)
+	return root
+}
+
 func TestDefaultsDiscoversOpenCodeSubscriptionAuthFromJailedRoot(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home")
-	openCodeRoot := filepath.Join(t.TempDir(), "opencode")
-	t.Setenv("PFM_OPENCODE_ROOT", openCodeRoot)
-	if err := os.MkdirAll(openCodeRoot, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(openCodeRoot, "auth.json"),
-		[]byte(`{"tokens":{"access_token":"subscription-fixture"}}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-
+	root := jailedOpenCode(t)
+	writeFile(t, filepath.Join(root, "auth.json"), `{"tokens":{"access_token":"subscription-fixture"}}`)
 	got := Defaults(home, nil)
-	want := []OpenCodeAccount{{ID: 1, Home: openCodeRoot}}
-	if !reflect.DeepEqual(got.OpenCodeAccounts, want) {
-		t.Fatalf("OpenCodeAccounts = %#v, want %#v", got.OpenCodeAccounts, want)
-	}
-	if got.Engines()[pfmengine.OpenCode] != 1 {
-		t.Fatalf("Engines() = %#v, want one OpenCode account", got.Engines())
-	}
+	wantEqual(t, "OpenCodeAccounts", got.OpenCodeAccounts, []OpenCodeAccount{{ID: 1, Home: root}})
+	wantEqual(t, "OpenCode engines", got.Engines()[pfmengine.OpenCode], 1)
 	if got.Source("ask.opencode.model") != SourceDefault || got.Ask.PrefsFor(pfmengine.OpenCode).Model == "" {
 		t.Fatalf("OpenCode ask defaults/source = %#v/%q", got.Ask.Prefs, got.Source("ask.opencode.model"))
 	}
 }
 
-func TestDefaultsDoesNotInventOpenCodeAccountWithoutStore(t *testing.T) {
-	home := filepath.Join(t.TempDir(), "home")
-	openCodeRoot := filepath.Join(t.TempDir(), "opencode")
-	t.Setenv("PFM_OPENCODE_ROOT", openCodeRoot)
-	if err := os.MkdirAll(openCodeRoot, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	got := Defaults(home, nil)
-	if len(got.OpenCodeAccounts) != 0 {
-		t.Fatalf("OpenCodeAccounts = %#v, want no account without auth/store", got.OpenCodeAccounts)
-	}
-}
-
-// A DIRECTORY named opencode.db or auth.json is not a store. Stat succeeds on
-// it, so a discovery that only asked "does the path exist" would invent an
-// account with no credentials behind it.
-func TestDefaultsDoesNotReadADirectoryAsAnOpenCodeStore(t *testing.T) {
-	home := filepath.Join(t.TempDir(), "home")
-	openCodeRoot := filepath.Join(t.TempDir(), "opencode")
-	t.Setenv("PFM_OPENCODE_ROOT", openCodeRoot)
-	if err := os.MkdirAll(filepath.Join(openCodeRoot, "auth.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(openCodeRoot, "opencode.db"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	got := Defaults(home, nil)
-	if len(got.OpenCodeAccounts) != 0 {
-		t.Fatalf("OpenCodeAccounts = %#v, want none when both candidates are directories", got.OpenCodeAccounts)
+// No store means no account. A DIRECTORY named opencode.db or auth.json is not a store.
+func TestDefaultsDoesNotInventAnOpenCodeAccount(t *testing.T) {
+	for _, directories := range [][]string{nil, {"auth.json", "opencode.db"}} {
+		root := jailedOpenCode(t)
+		for _, name := range directories {
+			mkdir(t, filepath.Join(root, name))
+		}
+		got := Defaults(filepath.Join(t.TempDir(), "home"), nil)
+		if len(got.OpenCodeAccounts) != 0 {
+			t.Fatalf("directories %v: OpenCodeAccounts = %#v, want none", directories, got.OpenCodeAccounts)
+		}
 	}
 }
 
@@ -178,16 +126,10 @@ func TestDefaultsDoesNotReadADirectoryAsAnOpenCodeStore(t *testing.T) {
 func TestLoadKeepsTheConfigWhenOpenCodeDiscoveryFails(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
-	blocker := filepath.Join(root, "not-a-directory")
-	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	blocker := writeFile(t, filepath.Join(root, "not-a-directory"), "")
 	openCodeHome := filepath.Join(blocker, "opencode")
 	t.Setenv(pfmengine.MustLookup(pfmengine.OpenCode).RootEnv, openCodeHome)
-	path := filepath.Join(root, "config.json")
-	if err := os.WriteFile(path, []byte(`{"version":2,"theme":"tokyo-night"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeFile(t, filepath.Join(root, "config.json"), `{"version":2,"theme":"tokyo-night"}`)
 	got, err := Load(path, home, nil)
 	if err != nil {
 		t.Fatalf("Load(%s) error = %v, want the config kept", path, err)

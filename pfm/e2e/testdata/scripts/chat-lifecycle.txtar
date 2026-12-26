@@ -1,13 +1,20 @@
 # A fake Claude process on PATH supplies a transcript-backed chat on the fixed jail socket.
+exec sh -c 'sed -e "s|@PROC@|$PFM_PROC_ROOT|" -e "s|@SID@|$PFM_SID_DIR|" scenario.tmpl > scenario.json'
+env MOCK_ENGINE_SCENARIO=$WORK/scenario.json
 exec jail-pfm chat new --engine claude --name worker --cwd $WORK 'open the fixture'
 stdout 'worker'
 exec jail-pfm chat ls --all
 stdout 'worker'
+exec jail-until cc-1700000000-4242-7 cc-1700000000-4242-7 ready
 
-# Unsigned delivery is explicit and is proved in the real tmux pane.
+# An unsigned message to a running chat is queued, and reaches the chat with its
+# next turn, proved in the real tmux pane and the transcript it wrote.
 exec jail-pfm chat call --allow-unsigned worker hello
-stdout 'called LIVE'
-exec jail-until cc-1700000000-4242-7 cc-1700000000-4242-7 hello
+stdout 'queued to worker'
+stderr 'UNSIGNED'
+exec jail-tmux -L cc-1700000000-4242-7 send-keys -t cc-1700000000-4242-7 'next' Enter
+exec jail-until cc-1700000000-4242-7 cc-1700000000-4242-7 drained
+exec grep -rh hello $HOME --include=*.jsonl
 stdout hello
 exec jail-pfm chat status worker
 stdout idle
@@ -16,3 +23,15 @@ stdout idle
 exec jail-pfm chat end worker
 stdout ended
 exec jail-ls-lacks worker
+
+-- scenario.tmpl --
+{
+  "version": "2.1.238 (Claude Code)",
+  "session_id": "a1111111-1111-4111-8111-111111111111",
+  "busy_ms": 0,
+  "jail": {"proc_root": "@PROC@", "sid_dir": "@SID@"},
+  "steps": [
+    {"type": "turn", "reply": "ready"},
+    {"type": "turn", "reply": "drained"}
+  ]
+}

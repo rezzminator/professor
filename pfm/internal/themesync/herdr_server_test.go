@@ -35,8 +35,6 @@ func TestHerdrSessionsRestartedNamesAServerBoundSinceItsReload(t *testing.T) {
 	state.HerdrSessions["review"] = herdrSessionPick{Value: "light", Served: stamp}
 	restarted("the socket its theme was reloaded through", nil)
 	bound := time.Now().Add(time.Hour)
-	if err := os.Chtimes(socket, bound, bound); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Chtimes(socket, bound, bound))
 	restarted("a server bound since", []string{"review"})
 }

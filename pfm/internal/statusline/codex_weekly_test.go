@@ -41,9 +41,7 @@ func weeklyCache(runtime *Runtime, body string, age time.Duration) {
 func weeklyLines(t *testing.T, runtime Runtime, payload string) []string {
 	t.Helper()
 	got, err := Render(context.Background(), []byte(payload), runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return strings.Split(strings.TrimSuffix(got, "\n"), "\n")
 }
 

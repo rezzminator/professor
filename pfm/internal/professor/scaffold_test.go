@@ -14,10 +14,34 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	makeDir(t, filepath.Dir(path))
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func makeDir(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // newScaffoldFixtureStore lays down the smallest self-hosted blueprint clone
 // Scaffold's InspectStore/planInitCopies accept: a VERSION file and every
 // initTemplatePaths source present, three of them real files so Scaffold has
-// something to deploy. No .git directory — storeSHAWithRunner then reports
+// something to deploy. No .git directory — storeSHAWithContext then reports
 // UnknownSelfHostedSHA without shelling out.
 func newScaffoldFixtureStore(t *testing.T) string {
 	t.Helper()
@@ -29,20 +53,12 @@ func newScaffoldFixtureStore(t *testing.T) string {
 		"templates/project/pfm.config.json":   "{}\n",
 	}
 	for relative, content := range files {
-		path := filepath.Join(root, filepath.FromSlash(relative))
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(root, filepath.FromSlash(relative)), content)
 	}
 	for _, dir := range []string{
 		"commands", "agents", "scripts", "skills", "epics", "codex", "docs-commands", "docs-hub",
 	} {
-		if err := os.MkdirAll(filepath.Join(root, "templates", "project", dir), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		makeDir(t, filepath.Join(root, "templates", "project", dir))
 	}
 	return root
 }
@@ -90,35 +106,17 @@ func TestScaffoldRecordsATransition(t *testing.T) {
 // error counts both sides.
 func TestScaffoldPersistsPinsForEntriesWrittenBeforeAFailure(t *testing.T) {
 	source := newScaffoldFixtureStore(t)
-	locked := filepath.Join(source, "templates", "project", "commands", "locked.md")
-	if err := os.WriteFile(locked, []byte("# locked\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(source, "templates", "project", "agents", "after.md"),
-		[]byte("# after\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(source, "templates", "project", "docs-hub", "after.md"),
-		[]byte("# after doc\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	templates := filepath.Join(source, "templates", "project")
+	locked := filepath.Join(templates, "commands", "locked.md")
+	writeFile(t, locked, "# locked\n")
+	writeFile(t, filepath.Join(templates, "agents", "after.md"), "# after\n")
+	writeFile(t, filepath.Join(templates, "docs-hub", "after.md"), "# after doc\n")
 	if err := os.Chmod(locked, 0); err != nil {
 		t.Fatal(err)
 	}
 	target := t.TempDir()
 	blocked := filepath.Join(target, ".rumdl.toml")
-	if err := os.MkdirAll(blocked, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(blocked, "occupied"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(blocked, "occupied"), "x")
 
 	var stdout bytes.Buffer
 	count, err := Scaffold(source, target, true, &stdout)
@@ -160,13 +158,7 @@ func TestScaffoldPersistsPinsForEntriesWrittenBeforeAFailure(t *testing.T) {
 func TestScaffoldRefusesTwoTemplatesForOneLocalPath(t *testing.T) {
 	source := newScaffoldFixtureStore(t)
 	for _, relative := range []string{"epics/TEMPLATE.md", "docs-hub/epics/TEMPLATE.md"} {
-		path := filepath.Join(source, "templates", "project", filepath.FromSlash(relative))
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("# "+relative+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(source, "templates", "project", filepath.FromSlash(relative)), "# "+relative+"\n")
 	}
 	target := t.TempDir()
 	var stdout bytes.Buffer

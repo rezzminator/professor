@@ -24,8 +24,8 @@ type StaleArtifactsFixture struct {
 
 // StaleArtifacts jails a fleet holding a dead tmux socket file, a pid file
 // naming an already-exited process, a pfm.db-wal left by a crashed
-// writer, and a leftover reload lock — the state reap, stale, fleetdb and
-// reload.InFlight must clear rather than treat as a live claim.
+// writer, and a reload lock an earlier pfm left — the state reap, stale and
+// fleetdb must clear rather than treat as a live claim.
 func StaleArtifacts(t *testing.T) StaleArtifactsFixture {
 	t.Helper()
 	base := newBase(t)

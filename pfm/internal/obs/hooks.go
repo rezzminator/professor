@@ -55,6 +55,10 @@ func Hook(ctx context.Context, name string, stdout, stderr io.Writer) (io.Writer
 			if exitCode == 75 && name == "statusline-source" {
 				decision, level = "replaced", slog.LevelInfo
 			}
+			// 1 is exit-close's answer that the shell stays (exitclose.TerminalVerb).
+			if exitCode == 1 && name == "exit-close" {
+				decision, level = "stay", slog.LevelInfo
+			}
 			if decision == "error" || decision == "replaced" {
 				reason = complaint.lastLine()
 			}

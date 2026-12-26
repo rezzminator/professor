@@ -9,30 +9,29 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
-// TestOpenersRecordUnderTheDBComponent: the three openers are the db door's
-// open records — kind, path, dur_ms — and a foreign open of a file that is
-// not a database still records (the open itself succeeds lazily), while a
-// store whose directory cannot be created is an ERROR record.
+// The openers are the db door's open records (kind, path, dur_ms): a foreign
+// open records too, and a store that cannot be created records an ERROR.
 func TestOpenersRecordUnderTheDBComponent(t *testing.T) {
 	ctx, recorder := obs.Test(t)
 	root := t.TempDir()
-	store, err := OpenStore(ctx, filepath.Join(root, "own", "pfm.db"))
+	path := filepath.Join(root, "own", "pfm.db")
+	store, err := OpenStore(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	readOnly, err := OpenReadOnly(filepath.Join(root, "own", "pfm.db"), time.Second)
+	readOnly, err := OpenReadOnly(path, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = readOnly.Close() })
-	readWrite, err := OpenReadWrite(filepath.Join(root, "own", "pfm.db"), time.Second)
+	readWrite, err := OpenReadWrite(path, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = readWrite.Close() })
 	blocked := filepath.Join(root, "file")
-	if err := writeFile(blocked); err != nil {
+	if err := os.WriteFile(blocked, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := OpenStore(ctx, filepath.Join(blocked, "under-a-file", "pfm.db")); err == nil {
@@ -44,25 +43,16 @@ func TestOpenersRecordUnderTheDBComponent(t *testing.T) {
 	}
 	for index, kind := range []string{"store", "readonly", "readwrite", "store"} {
 		record := records[index]
-		if record.Message != "db.open" {
-			t.Fatalf("record %d = %s, want db.open", index, record.Message)
-		}
-		if comp, _ := record.Field(obs.FieldComp); comp != "db" {
-			t.Fatalf("comp = %v, want db", comp)
-		}
-		if got, _ := record.Field("kind"); got != kind {
-			t.Fatalf("record %d kind = %v, want %s", index, got, kind)
-		}
-		if path, _ := record.Field("path"); path == nil || path == "" {
-			t.Fatalf("record %d has no path: %v", index, record.Fields)
-		}
-		if _, found := record.Field(obs.FieldDur); !found {
-			t.Fatalf("record %d has no dur_ms", index)
+		comp, _ := record.Field(obs.FieldComp)
+		got, _ := record.Field("kind")
+		path, _ := record.Field("path")
+		_, timed := record.Field(obs.FieldDur)
+		if record.Message != "db.open" || comp != "db" || got != kind || path == nil || path == "" || !timed {
+			t.Fatalf("record %d = %s %v, want db.open of comp db, kind %s, with path and dur_ms",
+				index, record.Message, record.Fields, kind)
 		}
 	}
 	if records[3].Level != "ERROR" {
 		t.Fatalf("the failed open logged at %s, want ERROR", records[3].Level)
 	}
 }
-
-func writeFile(path string) error { return os.WriteFile(path, []byte("not a directory"), 0o600) }

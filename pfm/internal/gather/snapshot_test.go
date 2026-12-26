@@ -47,30 +47,26 @@ func TestParseDarwinVMStatSkipsOneBadCounter(t *testing.T) {
 	}
 }
 
-// One ps snapshot serves RSS, CPU time and the terminal: a row whose CPU will
-// not parse keeps its place with that reading unknown, a row with no pid is
-// dropped, and "??" is no terminal.
+// One ps snapshot serves RSS and CPU time: a row whose CPU will not parse
+// keeps its place with that reading unknown, a row with no pid is dropped.
 func TestParsePSSnapshotKeepsARowWithAnUnreadableCounter(t *testing.T) {
 	rows, warnings := parsePSSnapshot(
-		"10 1 00:01.00 2048 ttys001 /bin/good arg\n" +
-			"11 10 bad 4096 ?? /bin/oddcpu\n" +
-			"xx 1 00:01.00 1 ?? /bin/nopid\n" +
+		"10 1 00:01.00 2048 /bin/good arg\n" +
+			"11 10 bad 4096 /bin/oddcpu\n" +
+			"xx 1 00:01.00 1 /bin/nopid\n" +
 			"12 1 00:01.00\n",
 	)
 	want := map[int]psRow{
-		10: {
-			counter: ProcessCounter{Parent: 1, CPUTicks: 100, RSSBytes: 2048 * 1024, Command: "/bin/good arg"},
-			tty:     "ttys001",
-		},
+		10: {counter: ProcessCounter{Parent: 1, CPUTicks: 100, RSSBytes: 2048 * 1024, Command: "/bin/good arg"}},
 		11: {counter: ProcessCounter{Parent: 10, CPUUnknown: true, RSSBytes: 4096 * 1024, Command: "/bin/oddcpu"}},
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Fatalf("rows = %#v, want %#v", rows, want)
 	}
 	wantWarnings := []string{
-		`parse Darwin process row "11 10 bad 4096 ?? /bin/oddcpu": cpu=unexpected CPU time "bad" rss=<nil>; ` +
+		`parse Darwin process row "11 10 bad 4096 /bin/oddcpu": cpu=unexpected CPU time "bad" rss=<nil>; ` +
 			`kept with that reading unknown`,
-		`parse Darwin process row "xx 1 00:01.00 1 ?? /bin/nopid": pid=strconv.Atoi: parsing "xx": invalid syntax ` +
+		`parse Darwin process row "xx 1 00:01.00 1 /bin/nopid": pid=strconv.Atoi: parsing "xx": invalid syntax ` +
 			`parent=<nil>`,
 		`parse Darwin process row: short record "12 1 00:01.00"`,
 	}
@@ -88,7 +84,7 @@ func TestSnapshotTableRefusesASnapshotWithNoParseableRow(t *testing.T) {
 		err.Error() != want {
 		t.Fatalf("snapshotTable() = %#v, %v; want nil, %q", rows, err, want)
 	}
-	rows, err = snapshotTable("12 1 00:01.00\n10 1 00:01.00 2048 ?? /bin/good\n")
+	rows, err = snapshotTable("12 1 00:01.00\n10 1 00:01.00 2048 /bin/good\n")
 	want := map[int]psRow{
 		10: {counter: ProcessCounter{Parent: 1, CPUTicks: 100, RSSBytes: 2048 * 1024, Command: "/bin/good"}},
 	}

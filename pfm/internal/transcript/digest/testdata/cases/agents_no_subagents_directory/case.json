@@ -3,5 +3,8 @@
   "agents",
   "aaaaaaaa-1111-2222-3333-444444444444"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "one_named_session"
+ ]
 }

@@ -2,10 +2,11 @@ package store
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 // deriveEngines answers which engine owns an id from the index rather than from a
@@ -115,31 +116,28 @@ SELECT id, ? FROM oc_sessions WHERE id IN (` + marks + `)`
 	if err != nil {
 		return fmt.Errorf("derive killed chat engines: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close killed chat engine rows: %w", err))
-		}
-	}()
-	for rows.Next() {
-		var id, engine string
-		if err := rows.Scan(&id, &engine); err != nil {
-			return fmt.Errorf("scan killed chat engine: %w", err)
-		}
-		engineID, err := pfmengine.Parse(engine)
-		if err != nil {
-			return fmt.Errorf("pfm.db row %s: %w", id, err)
-		}
-		// A transcript wins a collision, whatever order the union arms come
-		// back in: SQL does not promise that order, and an id that resolved
-		// one way this run and the other way next run would flicker a chat in
-		// and out of the listing.
-		_, alreadyDerived := engines[id]
-		if engineID == pfmengine.Claude || !alreadyDerived {
-			engines[id] = engineID
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate killed chat engines: %w", err)
-	}
-	return nil
+	return sqlitedb.Each(
+		rows,
+		"iterate killed chat engines",
+		"close killed chat engine rows",
+		func(rows *sql.Rows) error {
+			var id, engine string
+			if err := rows.Scan(&id, &engine); err != nil {
+				return fmt.Errorf("scan killed chat engine: %w", err)
+			}
+			engineID, err := pfmengine.Parse(engine)
+			if err != nil {
+				return fmt.Errorf("pfm.db row %s: %w", id, err)
+			}
+			// A transcript wins a collision, whatever order the union arms come
+			// back in: SQL does not promise that order, and an id that resolved
+			// one way this run and the other way next run would flicker a chat in
+			// and out of the listing.
+			_, alreadyDerived := engines[id]
+			if engineID == pfmengine.Claude || !alreadyDerived {
+				engines[id] = engineID
+			}
+			return nil
+		},
+	)
 }

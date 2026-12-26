@@ -12,8 +12,8 @@ import (
 // kill fix: the tool must never answer status "ok" while the target's
 // engine process is still running. cliAction already maps a non-zero CLI
 // exit to a tool error (internal/mcpserv/actions.go); this pins that kill
-// specifically relies on it, so runResolvedChatKillContext's ConfirmExit failure
-// (cmd/pfm/chat_command.go) reaches the caller as a tool error, not "ok".
+// specifically relies on it, so a kill that left its chat running
+// reaches the caller as a tool error, not "ok".
 func TestChatKillSurfacesAKilledButStillAliveFailure(t *testing.T) {
 	t.Parallel()
 	service := &Service{backend: &backend{

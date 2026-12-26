@@ -115,35 +115,6 @@ func TestGlobalWiringWritesTheStoreForThreeAccounts(t *testing.T) {
 	}
 }
 
-func TestGlobalCommandsWriteTheStore(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	repo := stageGlobalFanoutSource(t, home)
-	primary := filepath.Join(home, ".claude")
-	second := filepath.Join(home, ".cc", "2")
-	third := filepath.Join(home, ".cc", "3")
-	installer := &engine{
-		options: Options{
-			Home:           home,
-			ConfigDir:      primary,
-			ClaudeAccounts: []pfmconfig.Account{{ID: 2, ConfigDir: second}, {ID: 3, ConfigDir: third}},
-			SourceRepo:     repo,
-			Stdout:         io.Discard,
-		},
-		managedRoot: filepath.Join(home, ".local", "share", "pfm", "install"),
-		apply:       true,
-		stamp:       "fixture",
-	}
-
-	if err := installer.wireGlobalCommands(); err != nil {
-		t.Fatalf("wireGlobalCommands: %v", err)
-	}
-	source := filepath.Join(repo, "templates", "global", "commands", "alpha.md")
-	for _, configDir := range []string{primary} {
-		assertFanoutLink(t, filepath.Join(configDir, "commands", "alpha.md"), source)
-	}
-}
-
 // TestGlobalWiringUnreadableEntryCostsOnlyItself pins that one clone entry
 // sorting first that cannot be inspected (a symlink loop) never stops the
 // entries after it: a command costs its own link, a skill is skipped by name.

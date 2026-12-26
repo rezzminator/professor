@@ -28,22 +28,15 @@ func TestTmuxTitlesDoctorReportsBothOwnersOnProbeSockets(t *testing.T) {
 	}
 	socketDir := "tmux-" + strconv.Itoa(os.Getuid())
 	base := filepath.Join(paths.TempRoot(), socketDir)
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	root, err := os.MkdirTemp(base, "probe-pfm-titles-")
-	if err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, base)
+	root := mustValue(os.MkdirTemp(base, "probe-pfm-titles-"))(t)
 	t.Cleanup(func() {
 		if err := os.RemoveAll(root); err != nil {
 			t.Errorf("remove probe jail: %v", err)
 		}
 	})
 	tmuxDir := filepath.Join(root, socketDir)
-	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, tmuxDir)
 
 	owned := "probe-cc-1800000005-1-1"
 	hostOwned := "probe-cc-1800000006-1-1"
@@ -85,9 +78,12 @@ func TestTmuxTitlesDoctorReportsBothOwnersOnProbeSockets(t *testing.T) {
 	t.Setenv("PFM_TEST_PROBE_SOCKETS", "1")
 	machine := config.Config{Tmux: config.Tmux{Titles: config.DefaultTmuxTitles()}}
 	var stdout bytes.Buffer
-	printTmuxTitlesDoctor(
-		context.Background(), &stdout,
-		paths.Values{TmuxDir: tmuxDir, Home: root}, machine,
+	printTmuxTitlesDoctorWithClock(
+		context.Background(),
+		&stdout,
+		paths.Values{TmuxDir: tmuxDir, Home: root},
+		machine,
+		nil, // the process clock
 	)
 	report := stdout.String()
 	for _, want := range []string{
@@ -108,10 +104,7 @@ func TestTmuxTitlesDoctorReportsBothOwnersOnProbeSockets(t *testing.T) {
 		"show-options", "-g", "set-titles",
 	)
 	read.Env = append(os.Environ(), "TMUX=")
-	output, err := read.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
+	output := mustValue(read.Output())(t)
 	if got := strings.TrimSpace(string(output)); got != "set-titles off" {
 		t.Fatalf("the audit changed a host-owned server: set-titles = %q", got)
 	}

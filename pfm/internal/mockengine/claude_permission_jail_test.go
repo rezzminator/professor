@@ -57,12 +57,11 @@ func TestClaudePermissionDialog(t *testing.T) {
 			}
 			writeProjectHooks(t, fix.work, `{"hooks":{`+hook("PreToolUse")+","+hook("PermissionRequest")+","+
 				hook("PostToolUse")+","+hook("Stop")+`}}`)
-			fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+			fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 				{Type: StepPermission, Tool: "Bash", Input: []byte(`{"command":"true"}`)},
 				{Type: StepTurn, Reply: "after"},
 			}})
-			session := fix.startTUI("claude", claudeArgs(), nil)
-			session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+			session := fix.claude()
 			session.typeLine("go")
 			frame := session.waitFrame("the permission dialog", func(frame string) bool {
 				return pfmcall.SelectorLine(frame) != ""
@@ -99,15 +98,12 @@ func TestClaudePermissionDeniedByAHookOpensNoDialog(t *testing.T) {
 	t.Chdir(fix.work)
 	writeProjectHooks(t, fix.work,
 		`{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"echo not here >&2; exit 2"}]}]}}`)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepPermission, Tool: "Bash", Input: []byte(`{"command":"true"}`)},
 	}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session := fix.claude()
 	session.typeLine("go")
-	frame := session.waitFrame("the denial", func(frame string) bool {
-		return strings.Contains(frame, "⏺ Bash — denied by hook: not here")
-	})
+	frame := session.see("⏺ Bash — denied by hook: not here")
 	if selector := pfmcall.SelectorLine(frame); selector != "" {
 		t.Fatalf("a denied call opened the dialog: %q", selector)
 	}

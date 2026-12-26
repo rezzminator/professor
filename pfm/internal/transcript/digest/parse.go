@@ -22,9 +22,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
-// detectWindow is how many records engine detection reads.
-const detectWindow = 80
-
 // The engine names a digest prints, the engines' CLI spellings.
 var (
 	engineClaude   = pfmengine.MustLookup(pfmengine.Claude).LongName
@@ -215,18 +212,11 @@ func (r contextReader) Read(buffer []byte) (int, error) {
 // an unparseable record; an empty transcript or one with no object at all is a
 // failure. The engine is the first record's that names one; a transcript no
 // record names is digested as Claude's, the default parser, with a warning. A
-// done ctx stops the read and is returned as it is.
+// done ctx stops the read and is returned as it is. The records before the one
+// that names the engine are held until it does.
 func parseTranscript(ctx context.Context, path string) (*parsed, error) {
-	return parseTranscriptAs(ctx, path, "")
-}
-
-// parseTranscriptAs is parseTranscript with engine, when not empty, named
-// already. A record past the detectWindow that names the engine, or the end of
-// a file none names, reads the file again under that engine, so the records
-// before it are not lost.
-func parseTranscriptAs(ctx context.Context, path, engine string) (*parsed, error) {
 	p := &parsed{
-		path: path, engine: engine, disp: map[int]disposition{}, meta: map[string]string{}, nulls: map[string]bool{},
+		path: path, disp: map[int]disposition{}, meta: map[string]string{}, nulls: map[string]bool{},
 		pending: map[string]*event{}, calls: map[string]*event{},
 	}
 	var (
@@ -234,7 +224,6 @@ func parseTranscriptAs(ctx context.Context, path, engine string) (*parsed, error
 		number  int
 		objects int
 		unacc   []int
-		late    string
 	)
 	handle := func(line int, raw []byte) {
 		switch {
@@ -248,6 +237,13 @@ func parseTranscriptAs(ctx context.Context, path, engine string) (*parsed, error
 		if _, marked := p.disp[line]; !marked {
 			unacc = append(unacc, line)
 		}
+	}
+	name := func(engine string) {
+		p.engine = engine
+		for _, held := range buffer {
+			handle(held.line, held.raw)
+		}
+		buffer = nil
 	}
 	file, err := codexmeta.OpenRollout(path)
 	if err != nil {
@@ -270,22 +266,9 @@ func parseTranscriptAs(ctx context.Context, path, engine string) (*parsed, error
 			handle(number, raw)
 			return
 		}
-		if len(buffer) < detectWindow {
-			if raw != nil {
-				raw = bytes.Clone(raw)
-			}
-			buffer = append(buffer, bufferedRecord{line: number, raw: raw})
-			if engine := detectEngine(raw); engine != "" {
-				p.engine = engine
-				for _, held := range buffer {
-					handle(held.line, held.raw)
-				}
-				buffer = nil
-			}
-			return
-		}
-		if late == "" {
-			late = detectEngine(raw)
+		buffer = append(buffer, bufferedRecord{line: number, raw: bytes.Clone(raw)})
+		if engine := detectEngine(raw); engine != "" {
+			name(engine)
 		}
 	})
 	if ctxErr := ctx.Err(); ctxErr != nil {
@@ -301,18 +284,9 @@ func parseTranscriptAs(ctx context.Context, path, engine string) (*parsed, error
 		return nil, runtimeFailure("no line of %s parsed as a JSON object (%d lines)", path, p.records)
 	}
 	if p.engine == "" {
-		warning := ""
-		if late == "" {
-			late = engineClaude
-			warning = fmt.Sprintf("%sno record of %s names its engine: digested as %s, the default",
-				warningPrefix, path, engineClaude)
-		}
-		again, err := parseTranscriptAs(ctx, path, late)
-		if err != nil || warning == "" {
-			return again, err
-		}
-		again.warnings = append(again.warnings, warning)
-		return again, nil
+		name(engineClaude)
+		p.warnings = append(p.warnings, fmt.Sprintf("%sno record of %s names its engine: digested as %s, the default",
+			warningPrefix, path, engineClaude))
 	}
 	for _, line := range unacc {
 		p.mark(line, dispSkipped, "unaccounted")
@@ -526,7 +500,7 @@ func (p *parsed) claudeAssistant(n int, ts string, message *transcript.ClaudeMes
 			shown = true
 		case block.IsObject() && block.Kind() == "tool_use":
 			name := stringOr(block.Name, "?")
-			ev := &event{line: n, ts: ts, kind: kindCall, name: name, text: claudeTarget(name, block.Input)}
+			ev := &event{line: n, ts: ts, kind: kindCall, name: name, text: claudeTargets.target(name, block.Input)}
 			ev.raw, ev.cmd = pyvalue.Dumps(block.Input), name == "Bash"
 			p.pending[pyvalue.Repr(block.ID)] = ev
 			p.events = append(p.events, ev)
@@ -615,41 +589,52 @@ func (p *parsed) claudeAttachment(n int, ts string, attachment json.RawMessage) 
 	p.add(&event{line: n, ts: ts, kind: kindPrompt, text: text, sub: "queued"}, "attachment.queued_command")
 }
 
-// claudeTarget is what a Claude tool call acts on, as one line names it.
-func claudeTarget(name string, input json.RawMessage) string {
+// targetShape is how one line names what a tool call acts on.
+type targetShape int
+
+const (
+	otherTarget   targetShape = iota // the first of the engine's other members, else the whole input
+	commandTarget                    // the command
+	pathTarget                       // the file
+	readTarget                       // the file and the lines read
+	editTarget                       // the file and the line counts replaced
+	searchTarget                     // the search members, joined
+	agentTarget                      // the agent type and its description
+)
+
+// target is what a call of tool name acts on, as one line names it.
+func (targets *toolTargets) target(name string, input json.RawMessage) string {
 	if !isObject(input) {
 		return stringOr(input, "None")
 	}
 	get := func(key string) json.RawMessage { return member(input, key) }
-	switch name {
-	case "Bash":
+	path := func() string { return stringOr(targets.path(input), "") }
+	switch targets.shapes[name] {
+	case commandTarget:
 		return stringOr(get("command"), "")
-	case "Read", "Write", "Edit", "MultiEdit", "NotebookEdit":
-		path := ""
-		if value := firstTruthy(get("file_path"), get("notebook_path")); value != nil {
-			path = pyvalue.Str(value)
+	case readTarget:
+		if pyvalue.Bool(get("offset")) || pyvalue.Bool(get("limit")) {
+			return path() + " @" + stringOr(get("offset"), "1") + "+" + stringOr(get("limit"), "")
 		}
-		if name == "Read" && (pyvalue.Bool(get("offset")) || pyvalue.Bool(get("limit"))) {
-			return path + " @" + stringOr(get("offset"), "1") + "+" + stringOr(get("limit"), "")
-		}
-		if name == "Edit" {
-			old, updated := stringOr(get("old_string"), ""), stringOr(get("new_string"), "")
-			return path + " (-" + strconv.Itoa(strings.Count(old, "\n")+1) + " +" +
-				strconv.Itoa(strings.Count(updated, "\n")+1) + " lines)"
-		}
-		return path
-	case "Grep", "Glob":
+		return path()
+	case editTarget:
+		old, updated := stringOr(get(targets.old), ""), stringOr(get(targets.updated), "")
+		return path() + " (-" + strconv.Itoa(strings.Count(old, "\n")+1) + " +" +
+			strconv.Itoa(strings.Count(updated, "\n")+1) + " lines)"
+	case pathTarget:
+		return path()
+	case searchTarget:
 		var parts []string
-		for _, key := range []string{"pattern", "path", "glob"} {
+		for _, key := range targets.search {
 			if pyvalue.Bool(get(key)) {
 				parts = append(parts, pyvalue.Str(get(key)))
 			}
 		}
 		return strings.Join(parts, " ")
-	case "Agent", "Task":
+	case agentTarget:
 		return stringOr(get("subagent_type"), "") + ": " + stringOr(get("description"), "")
 	}
-	for _, key := range []string{"skill", "url", "query"} {
+	for _, key := range targets.other {
 		if pyvalue.Bool(get(key)) {
 			target := pyvalue.Str(get(key))
 			if key == "skill" && pyvalue.Bool(get("args")) {

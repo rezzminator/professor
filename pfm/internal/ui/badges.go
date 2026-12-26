@@ -98,7 +98,7 @@ func rowMedals(row compose.Row) []string {
 		}
 		return medals
 	case row.Account != 0 && compose.EngineForKind(row.Kind) == pfmengine.Codex:
-		return []string{codexAccountMedal(row.Account)}
+		return []string{accountEmoji(pfmengine.Codex, row.Account)}
 	case row.Account != 0:
 		return []string{accountMedal(row.Account)}
 	}

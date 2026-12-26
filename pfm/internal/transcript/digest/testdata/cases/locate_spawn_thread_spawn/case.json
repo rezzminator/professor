@@ -3,5 +3,8 @@
   "locate",
   "/root/fix_1p"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "spawn"
+ ]
 }

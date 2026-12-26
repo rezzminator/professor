@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -31,11 +30,7 @@ func TestExecBoundsACallWhoseContextHasNoDeadline(t *testing.T) {
 		t.Fatalf("make the unanswered FIFO %s: %v", never, err)
 	}
 	started := filepath.Join(dir, "started")
-	binary := filepath.Join(dir, "tmux-hung")
-	script := "#!/bin/sh\n: > '" + started + "'\nexec cat '" + never + "'\n"
-	if err := testjail.WriteExecutable(binary, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	binary := script(t, "tmux-hung", ": > '"+started+"'\nexec cat '"+never+"'\n")
 	fake := clock.NewFake(time.Unix(0, 0))
 	command := Exec(WithBoundClock(context.Background(), fake), binary, "socket", "display-message", "-p", "#{pid}")
 	returned := make(chan error, 1)
@@ -72,10 +67,7 @@ func TestExecBoundsACallWhoseContextHasNoDeadline(t *testing.T) {
 // Both calls are timed on one fake moved past the default: the bounded call
 // ends at it, the attach arms no bound and runs to its own exit.
 func TestExecAttachedOutlivesTheDefaultBound(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "tmux-attached")
-	if err := testjail.WriteExecutable(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	binary := script(t, "tmux-attached", "exit 0\n")
 	fake := clock.NewFake(time.Unix(0, 0))
 	ctx := WithBoundClock(context.Background(), fake)
 
@@ -109,7 +101,8 @@ func TestExecAttachedOutlivesTheDefaultBound(t *testing.T) {
 // so it runs one (a fake runner starts no Process).
 func TestExecKeepsCommandsContract(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/caller-server,1,0")
-	binary := printingTmux(t)
+	// Named other than tmux, so the test-process refusal lets it run.
+	binary := script(t, "tmux-fake", "printf '%s ' \"$@\"\n")
 	command := Exec(context.Background(), binary, "/sockets/cc-1", "load-buffer", "-b", "buf", "-")
 	if command.Path != binary || command.Args[1] != "-S" || command.Args[2] != "/sockets/cc-1" {
 		t.Fatalf("argv = %q", command.Args)
@@ -121,25 +114,10 @@ func TestExecKeepsCommandsContract(t *testing.T) {
 	if command.Process == nil {
 		t.Fatal("the embedded exec.Cmd lost its Process")
 	}
-	failing := filepath.Join(t.TempDir(), "tmux-fake")
-	script := "#!/bin/sh\nprintf \"can't find pane: %%3\\n\" >&2\nexit 1\n"
-	if err := testjail.WriteExecutable(failing, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	failing := script(t, "tmux-fake", "printf \"can't find pane: %%3\\n\" >&2\nexit 1\n")
 	err := Exec(context.Background(), failing, "/sockets/cc-1", "respawn-pane", "-t", "%3").Run()
 	var exitErr *exec.ExitError
 	if err == nil || err.Error() != "exit status 1: can't find pane: %3" || !errors.As(err, &exitErr) {
 		t.Fatalf("Run() = %v; want \"exit status 1: can't find pane: %%3\" wrapping an *exec.ExitError", err)
 	}
-}
-
-// printingTmux writes a shell script that plays tmux: it prints its arguments
-// and exits 0. Its name is not tmux, so the test-process refusal lets it run.
-func printingTmux(t *testing.T) string {
-	t.Helper()
-	binary := filepath.Join(t.TempDir(), "tmux-fake")
-	if err := testjail.WriteExecutable(binary, []byte("#!/bin/sh\nprintf '%s ' \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return binary
 }

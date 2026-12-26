@@ -19,15 +19,11 @@ import (
 func appendText(t *testing.T, path, text string) {
 	t.Helper()
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := file.WriteString(text); err != nil {
 		t.Fatal(err)
 	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, file.Close())
 }
 
 // TestMemoryRendersWhatAFirstRenderWould walks one chat through every change
@@ -47,9 +43,7 @@ func TestMemoryRendersWhatAFirstRenderWould(t *testing.T) {
 	}
 	settle := func(at time.Time) {
 		t.Helper()
-		if err := os.Chtimes(agents, at, at); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Chtimes(agents, at, at))
 	}
 	addAgent := func(id string) {
 		t.Helper()
@@ -101,9 +95,7 @@ func TestMemoryRendersWhatAFirstRenderWould(t *testing.T) {
 		}, "Σ $24.01 · 3.0M in · 300 out · 3 tools", 0},
 		{"a sub-agent started in that tick", func() {
 			spares(func(path string) {
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(path))
 			})
 			addAgent("c3")
 			settle(tick)
@@ -115,9 +107,7 @@ func TestMemoryRendersWhatAFirstRenderWould(t *testing.T) {
 		{
 			"the transcript replaced", func() {
 				appendText(t, main+".new", call("m-1"))
-				if err := os.Rename(main+".new", main); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Rename(main+".new", main))
 			}, "Σ $8.01 · 1.0M in · 400 out · 4 tools", 1,
 		},
 		{"Claude Code's total moved", func() { data.Cost.TotalCostUSD = 8.5 }, "Σ $8.50 · 1.0M in · 400 out · 4 tools unlogged", 0},
@@ -131,14 +121,10 @@ func TestMemoryRendersWhatAFirstRenderWould(t *testing.T) {
 			writeSpendLedger(t, ledgerDir, []costledger.Row{row})
 		}, "Σ $9.00 · 2.0M in · 10.1K out · 4 tools", 0},
 		{"the ledger pruned", func() {
-			if err := os.Remove(filepath.Join(ledgerDir, spendSession+".jsonl")); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Remove(filepath.Join(ledgerDir, spendSession+".jsonl")))
 		}, "Σ $8.01 · 1.0M in · 400 out · 4 tools", 0},
 		{"a sub-agent's transcript gone", func() {
-			if err := os.Remove(child); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Remove(child))
 		}, "Σ $8.01+? · 1.0M in · 200 out · 2 tools", 0},
 		// A reply with no id is counted by its line, so a line folded twice shows.
 		{
@@ -221,12 +207,8 @@ func TestMemoryServesAnEditedPriceOverride(t *testing.T) {
 		body := `{"version":2,"rows":[{"key":"claude-lab-1","engine":"claude","in":` + edit.usd +
 			`,"out":10,"hit":0.2,"w5m":2.5,"w1h":4}]}`
 		scratch := config + ".tmp"
-		if err := os.WriteFile(scratch, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(scratch, pfmconfig.PricesPath(config)); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, scratch, body)
+		must(t, os.Rename(scratch, pfmconfig.PricesPath(config)))
 		if got := in(memory.servedPrices(home, config, &stderr, "test")); got != edit.want {
 			t.Fatalf("override at $%s: 1M tokens cost %v, want %v; stderr %q", edit.usd, got, edit.want, &stderr)
 		}

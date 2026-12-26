@@ -27,8 +27,7 @@ func printOptionalDepsDoctor(stdout io.Writer, home string, runner deps.Runner) 
 		return 0
 	}
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: deps_since_install WARN record unreadable: %v"+fix, err)
-		return 1
+		return printRow(stdout, "doctor: deps_since_install WARN record unreadable: %v"+fix, err)
 	}
 	// A failed lookup is its own warning; the lookups that answered still
 	// name what appeared.
@@ -40,9 +39,11 @@ func printOptionalDepsDoctor(stdout io.Writer, home string, runner deps.Runner) 
 		warnings++
 	}
 	if appeared := installer.OptionalDepsAppeared(record, now); len(appeared) != 0 {
-		fmt.Fprintf(stdout, "doctor: deps_since_install WARN appeared since the last install, not yet wired: %s"+fix,
-			strings.Join(appeared, ","))
-		warnings++
+		warnings += printRow(
+			stdout,
+			"doctor: deps_since_install WARN appeared since the last install, not yet wired: %s"+fix,
+			strings.Join(appeared, ","),
+		)
 	}
 	if warnings != 0 {
 		return warnings

@@ -105,22 +105,10 @@ type TargetCallOutput struct {
 
 // CallDelivery is one delivery's outcome.
 type CallDelivery struct {
-	Status        string `json:"status"`
-	Code          int    `json:"code"`
-	Message       string `json:"message"`
-	SocketPath    string `json:"socket_path,omitempty"`
-	Pane          string `json:"pane,omitempty"`
-	Proof         string `json:"proof,omitempty"`
-	Busy          bool   `json:"busy,omitempty"`
-	Interrupted   bool   `json:"interrupted,omitempty"`
-	DraftStashed  bool   `json:"draft_stashed,omitempty"`
-	Typed         bool   `json:"typed,omitempty"`
-	SubmitRetries int    `json:"submit_retries,omitempty"`
-	Steers        int    `json:"steers,omitempty"`
-	SteerLog      string `json:"steer_log,omitempty"`
-	Unsigned      bool   `json:"unsigned,omitempty"`
-	AutoFilePath  string `json:"auto_file_path,omitempty"`
-	LiteralChunks int    `json:"literal_chunks,omitempty"`
+	Status   string `json:"status"`
+	Code     int    `json:"code"`
+	Message  string `json:"message"`
+	Unsigned bool   `json:"unsigned,omitempty"`
 }
 
 // WhoamiInput takes no arguments: Codex identity arrives in the reserved MCP
@@ -167,7 +155,6 @@ type StatusInput struct {
 type StatusOutput struct {
 	Name          string       `json:"name"`
 	State         string       `json:"state"`
-	StateSource   string       `json:"state_source,omitempty"`
 	IdleSeconds   int64        `json:"idle_seconds"`
 	TurnStartedAt string       `json:"turn_started_at,omitempty"`
 	Engine        pfmengine.ID `json:"engine"`
@@ -198,7 +185,7 @@ type NameInput struct {
 }
 
 type NewInput struct {
-	Name      string `json:"name,omitempty" jsonschema:"chat label (seat: prefix reserved, case-insensitive); inside a workbench, empty takes its next {name}:{n}"`
+	Name      string `json:"name,omitempty" jsonschema:"chat label (seat: prefix reserved, case-insensitive); inside a workbench, empty takes its next {name}.{n}"`
 	Engine    string `json:"engine,omitempty" jsonschema:"cc/claude, cx/codex or ox/opencode; the caller's engine when empty"`
 	CWD       string `json:"cwd,omitempty" jsonschema:"working directory, relative to the caller's; the caller's directory when empty"`
 	Account   int    `json:"account,omitempty" jsonschema:"account number to launch on; 0 = the calling chat's account on its engine, else pfm picks"`

@@ -25,9 +25,7 @@ func TestChatCwdsListsEveryTranscriptAndRolloutDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := database.ChatCwds(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if want := []string{"/work/claude", "/work/codex"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("ChatCwds = %#v, want %#v", got, want)
 	}

@@ -105,7 +105,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 
 - A dispatch carries all four, unless the agent's description or rule names what to pass instead: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
 - All sibling agents of a round go in one message; agents dispatched and reports received must match; a missing report is a named coverage hole.
-- An invariant enforced across layers (Go + shell + prompt) is mapped closed-world before the build dispatch; the brief carries every enumerated door, per the flights coding rule.
+- An invariant enforced across layers (Go + shell + prompt): the brief names it and that it spans layers; the builder maps all its doors closed-world before the first edit, per the flights coding rule.
 - Agent reports are evidence: verify a claim yourself before relaying it.
 
 ## Prompt & template code

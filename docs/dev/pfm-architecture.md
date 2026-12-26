@@ -330,8 +330,11 @@ Hops are reported as the pair source-only · orientation.
 The picker half of `pipeline.go` stays in `cmd/pfm` until step 6's loop half.
 
 1. **Orientation truth and the ratchet.** Through `/pfm`: in `pfm/CLAUDE.md`, delete `check/`, `legacy/`, `PLAN.md` and `CUTOVER.md`; delete the § Stack "no build tags" sentence; replace the package table with the `go list` command and the subcommand list with `pfm help`; fix "13 jail tests". Wire `arch-check.sh` into `.claude/scripts/dev.sh verify pfm` and commit `pfm/.arch/*.txt` from `--measure`. As a code change, add the 10 missing package docs. *Moves:* orientation hops, C9, C12.
+
 2. **Façades, bottom-up.** Land `internal/tmux` (absorbing `tmuxfmt`), `internal/procfs` (breaking the `gather → resolve` cycle that forced resolve's copy), `internal/sqlitedb`, `internal/atomicfile` and `internal/jsonl`, then move every consumer onto them. Delete the builtin shadows and the helper triplets. *Moves:* C5, C6, C7, and roughly 2K fewer lines.
+
 3. **Registries.** `cmd/pfm/command_table.go` becomes the one table. It is a new file, because today's `commands.go` holds picker code that leaves in step 6. `internal/hooks/table.go` feeds both `pfm internal` dispatch and `installer/expected_hooks.go`, and the domainless hook bodies move into `internal/hooks/`. *Moves:* C14 and C15 become structural, the cmd/pfm+installer pair shrinks, and three twin lists in `main.go` die.
+
 4. **Chat verbs, in four batches.** Each verb's logic moves from `cmd/pfm` to `internal/chat/<verb>.go` with typed Request/Result. Its CLI adapter shrinks to parse-and-render, its MCP tool calls the typed function, and its logic tests move with it.
    - (a) read-only verbs MCP calls today (`last`, `status`, `read`, `find`, `capture`, `whoami`, `resolve`, `ls`)
    - (b) mutating verbs MCP calls (`new`, `open`, `name`, `kill`, `unkill`, `reload`, `save`, `keys`, `goal`, `call`)
@@ -339,17 +342,22 @@ The picker half of `pipeline.go` stays in `cmd/pfm` until step 6's loop half.
    - (d) delete `mcpserv.Dispatch`, `cliAction`/`cliTargetAction`, `runChatSatellite` and `mcpSharedOperations`
 
    *Moves:* C10 to 0 and C3 down by the verbs' lines. The cmd/pfm+mcpserv pair becomes chat+mcpserv. pfmd Phases 3–4 then build on `internal/chat` instead of `package main`.
+
 5. **Doctor.** `cmd/pfm/doctor.go` and the `*_doctor.go` files become `internal/doctor/`, one file per probe family. pfmd Phase 1's `doctor: daemon` line lands as `internal/doctor/daemon.go`. *Moves:* the hottest file leaves main.
+
 6. **Fleet scan and picker.** The scan half of `pipeline.go` becomes `internal/fleet` (`fleet.Scan`), and `pfm chat ls`, MCP `ls` and the picker all read it. The loop half, plus `commands.go:30-620`, becomes `internal/picker`, whose row actions call `chat.Open`, `chat.Kill`, `chat.Reload` and `chat.End`. Primary-account I/O (`pipeline.go:1600-1654`) moves to `internal/config`, which owns accounts. Codex pane reconciliation (`pipeline.go:1117-1470`, `codexpanes.go`) stays with the refresh loop in `internal/picker` until name convergence gets its own ruling. *Moves:* the cmd/pfm+ui, cmd/pfm+compose and cmd/pfm+gather pairs, and C3 by about 2,400 lines.
+
 7. **Update and baselines.** `update_command.go` becomes `internal/update/`, and the logic of `update_project.go` and `init_command.go` goes to `internal/professor/`. *Moves:* C3 and C4 (5 exec sites in `update_command.go`).
+
 8. **Renames, one mechanical commit each.** `shared` → `fleetdb` (plus the field and env); the index DB file `fleet.db` → `index.db` (an installer step that moves the file and never deletes it: an older binary still finds its hides in the fleet DB and re-indexes the rest); `matchutil` → `engine.MatchCommand`; `stats/limits.go` + `usage_source.go` → `internal/limits`, which **must land before pfmd Phase 2** so the daemon's poller and its clients import one package; and `store` → `indexdb` if ruled. *Moves:* C8, C11, glossary divergence.
+
 9. **Installer.** Split `installer.go` by surface (Codex agents, global links, units, overlays), and move every `retire*` and `migrate*` step into `internal/installer/migrations/` with a `Since` version and a sunset. *Moves:* C1 (the largest file), plus a standing trim of one-time code.
 
 **What dies:** `mcpserv.Dispatch` and its argv adapters; `runChatSatellite`; the `run()` switch, `printUsage` and `diagnosticCommand` as three hand lists; the `runInternalEntry` if-chain and its usage string; `reloadCommandTmux` and 7 more tmux runners; resolve's procfs; 5 atomic-write helpers; 2 pragma sets; `engine/matchutil`; the package name `shared`; the duplicate `fleet.db`; the package table and subcommand list in `pfm/CLAUDE.md`; and migration steps past their sunset.
 
 ## 9. Brief template
 
-Every task on this tree carries the following. A pointer to a ledger or evidence directory in place of a fact is a gap.
+The tasks of this document's migration steps carried the following. A brief for any other build states the outcome and its acceptance, and the builder finds the files itself.
 
 ```
 ## Task <n> — <one-line change>

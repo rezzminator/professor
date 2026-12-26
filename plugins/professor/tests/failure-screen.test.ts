@@ -78,6 +78,17 @@ describe('FailureScreen', () => {
     expect(screen.offer(runaway('some-plugin'), 'line 6', 10 * FAILURE_WINDOW_MS)).toEqual({ show: [count(1, 'some-plugin ran away in the hooks worker'), fixed('some-plugin')], opened: 10 * FAILURE_WINDOW_MS });
   });
 
+  it('says what the automatic reload does for a kill, a refusal showing even inside the window of the first line', () => {
+    const screen = new FailureScreen('professor');
+    const reloads = `${ended('some-plugin')}; this chat reloads its plugins by itself`;
+    const again = `${ended('some-plugin')}; some-plugin was killed again within 10 minutes of the automatic reload, so this chat does not reload by itself; type /reload-plugins`;
+    expect(screen.offer(runaway('some-plugin'), 'line 1', 0, 'reloads')).toEqual({ show: [reloads], opened: 0, warning: { culprit: 'some-plugin', msg: reloads } });
+    expect(screen.offer(runaway('some-plugin'), 'line 2', 1, 'reloads')).toEqual({ show: [] });
+    expect(screen.offer(runaway('some-plugin'), 'line 3', 2, 'again')).toEqual({ show: [count(1, 'some-plugin ran away in the hooks worker'), again], opened: 2 });
+    expect(screen.offer(runaway('some-plugin'), 'line 4', 3, 'again')).toEqual({ show: [] });
+    expect(screen.offer(runaway('professor'), 'line 5', 4, 'unread')).toEqual({ show: [`${ended('professor')}; type /reload-plugins`], opened: 4 });
+  });
+
   it('keeps a named cause and a line that is its own cause apart, the count naming each without the plugin prefix', () => {
     const screen = new FailureScreen('professor');
     const cause = 'checking calls failed: lock held; they go through';

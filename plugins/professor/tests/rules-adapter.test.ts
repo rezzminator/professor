@@ -77,6 +77,7 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
         return (options.env ?? { HOME })[name];
       },
     },
+    store: { get: async () => undefined, set: async () => ({ isSet: true, version: 1 }), keys: async () => [], delete: async () => {} },
     session: {
       root: async () => { if (options.rootError !== undefined) throw new Error(options.rootError); return options.root ?? ROOT; },
       id: async () => 'sess-1',
@@ -557,15 +558,19 @@ describe('failing open', () => {
     ]);
   });
 
-  it('says a hooks worker another plugin ended once on screen with its fix and once as a warning row, and one it ended itself once on screen', async () => {
+  it('says a hooks worker another plugin ended once on screen and once as a warning row, and one it ended itself once on screen', async () => {
     const eng = engine();
     const runaway = (plugin: string) => `${plugin} ignored its signal 2 times in a row: a runaway plugin in the hooks worker`;
     const ended = (plugin: string) => `professor: Claude Code ended its hooks worker because ${plugin} ignored its abort signal 2 times in a row; every professor hook in flight failed, each written to errors.jsonl`;
-    const warned = (plugin: string) => `${ended(plugin)}; fix: update ${plugin}, or disable it with /plugin until it is fixed`;
+    const warned = (plugin: string) => `${ended(plugin)}; this chat reloads its plugins by itself`;
+    // A runaway's line waits on the store's answer about this chat's own reload.
+    const flush = async () => { for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve)); };
     for (const agentId of ['a1', 'a2']) await eng.caught('prompt.attachment', { type: 'nested_memory', text: 'Contents of x:\n\nBody.', origin: 'engine', agentId }, async () => ({ text: 'kept' }), false, 'throw', runaway('some-plugin'));
+    await flush();
     expect(eng.screen).toEqual([warned('some-plugin')]);
     for (const agentId of ['a3', 'a4']) await eng.caught('classic.SubagentStart', { agent_id: agentId, agent_type: 'planner' }, async () => ({}), false, 'throw', runaway('professor'));
-    expect(eng.screen).toEqual([warned('some-plugin'), ended('professor')]);
+    await flush();
+    expect(eng.screen).toEqual([warned('some-plugin'), warned('professor')]);
     expect(eng.timers.map((timer) => timer.ms)).toEqual([30_000, 30_000]);
     for (const timer of eng.timers) timer.fn();
     expect(eng.screen.slice(2)).toEqual([

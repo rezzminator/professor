@@ -13,7 +13,7 @@
 // menu-view.ts — the chat menu's drawing: one styled line per window row, then the element tree.
 // plugin-log.ts — the plugin log: level files, bounded rows, rotation and the write queue.
 // pulse.ts — the context pulse an agent row draws.
-// reload.ts — the reload signal: one chat asks, every open chat running the plugin reloads its plugins.
+// reload.ts — the reload signal: one chat asks, every open chat running the plugin reloads; a kill reloads its own chat.
 // row.ts — the body of one sub-agent's row.
 // rules-compaction.ts — which loop a compaction's SessionStart starts.
 // rules-delivery.ts — which rules a loop receives and the text it is given.

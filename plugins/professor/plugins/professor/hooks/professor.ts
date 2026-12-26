@@ -232,6 +232,7 @@ export const register: Register = (on) => {
     state.tick?.cancel();
     try {
       await untilAborted(async () => {
+        await state.kills.lines;
         if (visibility !== undefined) await visibilityEnd($, visibility);
         await state.log.work;
       }, next.signal);

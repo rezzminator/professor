@@ -1,8 +1,10 @@
 // What a failure puts on the screen, pure, for every feature of the plugin: one line per failure cause (a hook
 // failure's kind and the engine's message, whatever the hook, loop or feature; any other error line's cause is the
 // cause its caller names, else the line itself), its repeats within a window counted into one line; a hooks worker a
-// runaway plugin ended is one cause per culprit, its line naming the culprit, and another plugin's culprit is a warning
-// row once per module life. The plugin log keeps a row for every failure; this decides the screen alone.
+// runaway plugin ended is one cause per culprit, its line naming the culprit and what this chat's automatic reload does
+// about it, and another plugin's culprit is a warning row once per module life. The plugin log keeps a row for every failure; this decides the screen alone.
+
+import { RELOAD_KILL_WINDOW_MS } from './reload';
 
 /** How long the failures of one cause after its first are counted before their count line is shown. */
 export const FAILURE_WINDOW_MS = 30_000;
@@ -15,6 +17,10 @@ export type FailureCause = { readonly kind: string; readonly message?: string };
 /** What one failure says beyond its log row: lines to show now, a window opened at that time (to be closed by a
  * timer), or a warning row for a hooks worker another plugin ended. */
 export type FailureSaid = { show: string[]; opened?: number; warning?: { culprit: string; msg: string } };
+
+/** What the chat does about a kill by itself: it reloads; it does not, the culprit killed again soon after that reload;
+ * or it cannot read whether one was made. */
+export type KillOutcome = 'reloads' | 'again' | 'unread';
 
 export function message(error: unknown): string {
   return typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string' ? error.message : String(error);
@@ -41,6 +47,8 @@ export class FailureScreen {
   private readonly windows = new Map<string, { openedAt: number; more: number }>();
   /** Runaway plugins whose warning row was written, for this module life (one hooks worker copy). */
   private readonly culprits = new Set<string>();
+  /** The outcome each runaway cause's open window said. */
+  private readonly outcomes = new Map<string, KillOutcome | undefined>();
 
   private readonly plugin: string;
 
@@ -48,15 +56,25 @@ export class FailureScreen {
     this.plugin = plugin;
   }
 
-  /** `cause`: a hook failure's, or the text of any other cause. */
-  offer(cause: FailureCause | string, line: string, now: number): FailureSaid {
+  /** `cause`: a hook failure's, or the text of any other cause. `outcome`: a kill's, undefined with no automatic reload.
+   * A kill whose outcome changed closes the window and says its own line. */
+  offer(cause: FailureCause | string, line: string, now: number, outcome?: KillOutcome): FailureSaid {
     const culprit = typeof cause === 'string' ? undefined : runawayCulprit(cause);
     if (culprit === undefined) return this.counted(cause, line, now);
     const ended = `${this.plugin}: Claude Code ended its hooks worker because ${culprit.plugin} ignored its abort signal ${culprit.times} times in a row; every ${this.plugin} hook in flight failed, each written to errors.jsonl`;
-    if (culprit.plugin === this.plugin) return this.counted(cause, ended, now);
-    const msg = `${ended}; fix: update ${culprit.plugin}, or disable it with /plugin until it is fixed`;
-    const said = this.counted(cause, msg, now);
-    if (this.culprits.has(culprit.plugin)) return said;
+    const own = culprit.plugin === this.plugin;
+    const advice = outcome === 'reloads' ? '; this chat reloads its plugins by itself'
+      : outcome === 'again' ? `; ${culprit.plugin} was killed again within ${RELOAD_KILL_WINDOW_MS / 60_000} minutes of the automatic reload, so this chat does not reload by itself; type /reload-plugins`
+      : outcome === 'unread' ? '; type /reload-plugins'
+      : own ? '' : `; fix: update ${culprit.plugin}, or disable it with /plugin until it is fixed`;
+    const msg = `${ended}${advice}`;
+    const key = this.key(cause);
+    const open = this.windows.get(key);
+    const earlier = open !== undefined && this.outcomes.get(key) !== outcome ? this.close(cause, open.openedAt) : undefined;
+    this.outcomes.set(key, outcome);
+    const counted = this.counted(cause, msg, now);
+    const said = earlier === undefined ? counted : { ...counted, show: [earlier, ...counted.show] };
+    if (own || this.culprits.has(culprit.plugin)) return said;
     this.culprits.add(culprit.plugin);
     return { ...said, warning: { culprit: culprit.plugin, msg } };
   }

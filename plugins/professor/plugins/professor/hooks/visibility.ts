@@ -4,7 +4,7 @@ import { AgentTypes } from '../src/agent-types';
 import { createLimit, inOrder, type Limit, type Rows } from '../src/bounded-calls';
 import { VERSION } from '../src/version';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
-import { readSignal, reloadAction, reloadActivityKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_POLL_MS, RELOAD_TOOL, RELOAD_WAITING_LINE, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText, type EngineNeed, type ReloadView } from '../src/reload';
+import { readSignal, reloadAction, reloadActivityKey, reloadAskDue, reloadAskKey, reloadKillKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_ASK_PREFIX, RELOAD_KILL_PREFIX, RELOAD_KILL_WAITING_LINE, RELOAD_POLL_MS, RELOAD_TOOL, RELOAD_WAITING_LINE, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText, type EngineNeed, type ReloadView } from '../src/reload';
 import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, noReloadCommand, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
 import { readDefinition, SETS, type SetName } from '../src/visibility-frontmatter';
 import { filterDeferredTools, filterEntries, filterMcpInstructions } from '../src/visibility-listings';
@@ -27,7 +27,7 @@ import {
   type ScopeFile,
 } from '../src/visibility-policy';
 import { SpawnCalls } from '../src/visibility-spawns';
-import { failureShown, hookFailureEvent, logIo, message, PLUGIN, show, type DoorsState } from './doors';
+import { failureShown, hookFailureEvent, killPending, killsPending, logIo, message, PLUGIN, show, type DoorsState } from './doors';
 
 // Tool visibility's adapter, registered from professor.ts: every decision lives in src/visibility-*.ts and the
 // plugin-wide src/reload.ts. A failure is logged with its context, and the listing, the call or the spawn goes on as
@@ -50,11 +50,12 @@ type Pending = { level: PluginLogLevel; event: string; msg: string; hook: string
 type LogState = { logger?: Promise<Logger>; work: Promise<void>; failing: boolean; clockFailing: boolean; pending: Pending[]; lost: number };
 /** One queue for the module's life: rows a failed final flush kept go out with the next session's first write. */
 /** `tool`: the reload tool's full name once registered; `watching`: the signal watch runs; `failing` keeps a failing watch to one row per streak. */
-/** `waiting`: the moment of the signal an idle chat holds for its next message; while set, the line is drawn.
+/** `waiting`: the reload an idle chat holds for its next message, marked by its signal's or kill's moment; while set, its
+ * line is drawn.
  * `submitting`: how many prompts are on their way in, their turn not yet started.
  * `refusedSaid`: a host mode that takes no tools was said once, for the module's life. `failing` names the streak's kind:
  * a stopped session's refusal does not hide a real failure after it. */
-type Reload = { watch: ReloadWatch; tool?: string; watching: boolean; failing: false | 'stopped' | 'absent' | 'failed'; refusedSaid: boolean; waiting?: number; submitting: number };
+type Reload = { watch: ReloadWatch; tool?: string; watching: boolean; failing: false | 'stopped' | 'absent' | 'failed'; refusedSaid: boolean; waiting?: { mark: number; line: string }; submitting: number };
 /** `doors`: the plugin's failure screen and log doors, shared with its other features. */
 export type VisibilityState = Cache;
 type Cache = { policy?: Promise<Policy>; missing: Set<string>; types: AgentTypes; spawns: SpawnCalls; log: LogState; logDrain: Promise<void>; reload: Reload; doors: DoorsState };
@@ -580,11 +581,53 @@ async function chatBusy($: EngineInterface): Promise<boolean> {
   try { return (await $.session.info()).state?.status === 'busy'; } catch { return false; }
 }
 
-// The band is drawn again only when the line appears or goes, never at each look.
-function setWaiting($: EngineInterface, cache: Cache, signal: number | undefined): void {
-  const drawn = cache.reload.waiting !== undefined;
-  cache.reload.waiting = signal;
-  if (drawn !== (signal !== undefined)) $.ui.invalidate('ui.render');
+// The band is drawn again only when the line appears, changes or goes, never at each look.
+function setWaiting($: EngineInterface, cache: Cache, waiting: Reload['waiting']): void {
+  const drawn = cache.reload.waiting?.line;
+  cache.reload.waiting = waiting;
+  if (drawn !== waiting?.line) $.ui.invalidate('ui.render');
+}
+
+// Records the reload about to run, or just run, for each pending culprit, adding each to `kept`. Recorded again after
+// the run: the bound counts from the reload, not from before the wait for the turn's end.
+async function keepKills($: EngineInterface, cache: Cache, kept: Set<string>): Promise<void> {
+  for (const culprit of killsPending(cache.doors)) {
+    await $.store.set(reloadKillKey(await $.session.id(), culprit), Date.now());
+    kept.add(culprit);
+  }
+}
+
+// A reload ran or was given up: the next report of a culprit it answered is a new kill. `ran`: the culprits that reload
+// was made for, so one killed after it stays due; none given, every one.
+async function answerKills($: EngineInterface, cache: Cache, ran?: Set<string>): Promise<void> {
+  const answered: string[] = [];
+  for (const [culprit, answer] of cache.doors.kills.answers) {
+    if (ran !== undefined && !ran.has(culprit) && answer.pending) continue;
+    cache.doors.kills.answers.delete(culprit);
+    answered.push(culprit);
+  }
+  if (killsPending(cache.doors).length === 0) cache.reload.watch.answerKill();
+  try {
+    for (const culprit of answered) await $.store.delete(reloadAskKey(await $.session.id(), culprit));
+  } catch (error) {
+    plog($, cache, 'debug', 'reload-ask-undropped', `${PLUGIN}: an answered reload ask was not dropped from the store: ${message(error)}`, 'answerKills', { error: message(error) });
+  }
+}
+
+// The asks a replaced hooks worker left unanswered, taken up again.
+async function restoreAsks($: EngineInterface, cache: Cache, session: string): Promise<void> {
+  try {
+    const own = reloadAskKey(session, '');
+    for (const key of await $.store.keys()) {
+      if (!key.startsWith(own)) continue;
+      const culprit = key.slice(own.length);
+      if (!reloadAskDue(await $.store.get(key), await $.store.get(reloadKillKey(session, culprit)))) continue;
+      killPending(cache.doors, culprit);
+      cache.reload.watch.askKill(Date.now());
+    }
+  } catch (error) {
+    plog($, cache, 'debug', 'reload-ask-unread', `${PLUGIN}: whether a reload was still asked for could not be read from the store: ${message(error)}`, 'restoreAsks', { error: message(error) });
+  }
 }
 
 // Whether a due reload would load plugin code this chat's Claude Code build cannot: the build against each enabled plugin's
@@ -649,7 +692,9 @@ async function restoreActivity($: EngineInterface, cache: Cache): Promise<void> 
   } catch (error) {
     plog($, cache, 'debug', 'reload-activity-unread', `${PLUGIN}: this chat's last activity could not be read from the store: ${message(error)}; its plugin load time counts`, 'restoreActivity', { error: message(error) });
   }
-  if (session !== undefined) await forgetActivity($, cache, session);
+  if (session === undefined) return;
+  await restoreAsks($, cache, session);
+  await forgetActivity($, cache, session);
 }
 
 // Once per session.start: other chats' records 30 days old or older go; this session's own never.
@@ -658,7 +703,7 @@ async function forgetActivity($: EngineInterface, cache: Cache, session: string)
     const own = reloadActivityKey(session);
     const now = Date.now();
     for (const key of await $.store.keys()) {
-      if (key === own || !key.startsWith(reloadActivityKey(''))) continue;
+      if (key === own || ![reloadActivityKey(''), RELOAD_KILL_PREFIX, RELOAD_ASK_PREFIX].some((prefix) => key.startsWith(prefix))) continue;
       if (reloadRecordForgotten(await $.store.get(key), now)) await $.store.delete(key);
     }
   } catch (error) {
@@ -674,17 +719,22 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
   const path = await reloadSignalFile($);
   const signal = path !== undefined && (await $.fs.exists(path)) ? readSignal(await $.fs.read(path)) : undefined;
   const at = signal !== undefined && 'at' in signal ? signal.at : undefined;
+  const killedAt = cache.reload.watch.killedAt;
   const cause = cache.reload.watch.take(at);
   const action = cause === undefined ? undefined : reloadAction(cause, await chatBusy($), cache.reload.watch.isIdle(Date.now()), cache.reload.watch.isOffFoot());
-  // A signal already waiting was checked and logged when the wait began.
-  const stillWaiting = action === 'wait' && at === cache.reload.waiting;
+  const mark = cause === 'kill' ? killedAt : at;
+  // A reload already waiting was checked and logged when the wait began.
+  const line = cause === 'kill' ? RELOAD_KILL_WAITING_LINE : RELOAD_WAITING_LINE;
+  const stillWaiting = action === 'wait' && mark === cache.reload.waiting?.mark && line === cache.reload.waiting?.line;
   if (cause !== undefined && action !== 'hold' && !stillWaiting && (await reloadOutgrownChat($, cache))) {
     // The signal counts as taken: no retry every tick.
+    await answerKills($, cache);
     setWaiting($, cache, undefined);
   } else if (action === 'wait') {
     if (cache.reload.watch.giveBack() && !stillWaiting) {
-      plog($, cache, 'debug', 'reload-held', `${PLUGIN}: this chat is idle, so the reload signal waits for its next message`, 'reloadTick', { signal });
-      setWaiting($, cache, at);
+      const killed = cause === 'kill';
+      plog($, cache, 'debug', 'reload-held', `${PLUGIN}: this chat is idle, so the reload ${killed ? 'after the ended hooks worker' : 'signal'} waits for its next message`, 'reloadTick', killed ? { culprits: killsPending(cache.doors) } : { signal });
+      setWaiting($, cache, { mark: mark!, line });
     }
   } else if (action === 'hold' || (cause !== undefined && cache.reload.submitting > 0)) {
     // A prompt on its way in does not read as busy yet: a reload now would run before its turn, not after it.
@@ -692,17 +742,36 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
     cache.reload.watch.giveBack();
   } else if (cause !== undefined) {
     let text: string | undefined;
+    let due = false;
+    let ran: Set<string> | undefined;
+    const kept = new Set<string>();
     try {
+      await keepKills($, cache, kept);
+      // A prompt submitted while the record was written: its turn comes first.
+      if (cache.reload.submitting > 0) {
+        due = true;
+        cache.reload.watch.giveBack();
+        return;
+      }
       // Claude Code hands a plugin no `command.run` hook for its own command, so the hook below never sees this reload.
       ({ text } = await $.command.run({ command: 'reload-plugins' }));
+      // A plugin killed while the command waited for the turn's end came back with it.
+      await keepKills($, cache, kept).catch((error) => plog($, cache, 'warning', 'reload-kill-unkept', `${PLUGIN}: the reload ran, but its record was not written: ${message(error)}; a kill soon after it may not be bounded`, 'reloadTick', { error: message(error) }));
+      ran = kept;
     } catch (error) {
-      if (sessionStopped(error)) cache.reload.watch.giveBack();
+      if (sessionStopped(error)) {
+        due = true;
+        cache.reload.watch.giveBack();
+      }
       throw error;
     } finally {
+      if (!due) await answerKills($, cache, ran);
       forgetPolicy(cache);
     }
     setWaiting($, cache, undefined);
-    plog($, cache, 'info', 'plugins-reloaded', `${PLUGIN}: reloaded this chat's plugins on ${cause === 'signal' ? 'the reload signal' : 'its own ask'}: ${text ?? 'no output'}`, 'reloadTick', cause === 'signal' ? { cause, signal } : { cause });
+    const culprits = [...kept];
+    const why = cause === 'signal' ? 'the reload signal' : cause === 'self' ? 'its own ask' : `the hooks worker ended over ${culprits.join(', ')}`;
+    plog($, cache, 'info', 'plugins-reloaded', `${PLUGIN}: reloaded this chat's plugins on ${why}: ${text ?? 'no output'}`, 'reloadTick', { cause, ...(cause === 'signal' ? { signal } : {}), ...(culprits.length > 0 ? { culprits } : {}) });
   }
   if (signal !== undefined && 'problem' in signal) throw new Error(`${path} is not a reload signal: ${signal.problem}`);
 }
@@ -754,7 +823,7 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
     const agentId = (e.props.view as ReloadView | undefined)?.agentId;
     if (cache.reload.waiting === undefined || e.props.hasSurvey || (agentId !== undefined && agentId !== '')) return next(e);
     const { Text } = $.ui.resolve(e) as any;
-    return Text({ children: RELOAD_WAITING_LINE });
+    return Text({ children: cache.reload.waiting.line });
   });
 
   // Unchanged modules get no session.start on reload. Invalidate after core finishes,
@@ -762,6 +831,7 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
   on('command.run', { command: 'reload-plugins' }, async ($, e, next) => {
     // Every reload answers the signals sent before it, whoever asked for it.
     cache.reload.watch.loaded(Date.now());
+    await answerKills($, cache);
     try {
       return await next(e);
     } finally {
@@ -826,6 +896,8 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
   });
 
   started.visibility = cache;
+  // A watch not yet started (a fresh worker's hooks can fail before its session.start) takes the ask once it runs.
+  doors.kills.ask = () => cache.reload.watch.askKill(Date.now());
 }
 
 /** session.start: the policy and the missing-path suppression read again at the next use, the reload tool and watch started once. */

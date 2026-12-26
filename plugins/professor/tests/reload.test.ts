@@ -1,5 +1,5 @@
 import { describe as suite, expect, it } from 'vitest';
-import { readSignal, reloadAction, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
+import { readSignal, reloadAction, reloadKillRepeated, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
 
 suite('reload signal file', () => {
   it.each([
@@ -80,6 +80,33 @@ suite('reload watch', () => {
     expect([watch.take(900), watch.take(900)]).toEqual(['self', undefined]);
     watch.askSelf();
     expect([watch.take(2000), watch.take(2000)]).toEqual(['signal', undefined]);
+  });
+
+  it("answers a kill's ask once, gives it back with a reload that did not run, and drops it at a reload from anywhere", () => {
+    const watch = new ReloadWatch(1000);
+    watch.askKill(1500);
+    expect([watch.killedAt, watch.take(undefined), watch.take(undefined)]).toEqual([1500, 'kill', undefined]);
+    watch.askKill(1600);
+    expect(watch.take(undefined)).toBe('kill');
+    watch.giveBack();
+    expect(watch.take(undefined)).toBe('kill');
+    watch.askKill(1700);
+    watch.loaded(1800);
+    expect(watch.take(undefined)).toBe(undefined);
+    watch.askKill(1900);
+    expect(watch.take(undefined)).toBe('kill');
+    watch.loaded(2000);
+    watch.giveBack();
+    expect(watch.take(undefined)).toBe(undefined);
+  });
+
+  it("holds a kill's reload for an idle chat's next message, and off the foot like any other", () => {
+    expect([reloadAction('kill', false, true, false), reloadAction('kill', true, true, false), reloadAction('kill', false, false, false), reloadAction('kill', false, false, true)]).toEqual(['wait', 'reload', 'reload', 'hold']);
+  });
+
+  it('takes a reload made under 10 minutes ago as repeated, and anything but a finite number as no record', () => {
+    expect([599_999, 600_000].map((age) => reloadKillRepeated(1000, 1000 + age))).toEqual([true, false]);
+    expect([undefined, 'x', Number.NaN].map((stored) => reloadKillRepeated(stored, 1000))).toEqual([false, false, false]);
   });
 
   it('takes a reload given back again at the next look, unless a reload was counted meanwhile', () => {

@@ -40,6 +40,8 @@ func tmuxStopped(c *harness.Ctx, s State) State {
 		}
 		return server != 0, "no tmux server names its window " + held
 	})
+	// macOS's theme follower may run while the server is stopped: it reports the server it could not ask.
+	c.Expect("read tmux server pid on " + filepath.Base(socket) + ": tmux server did not answer")
 	resume := func() {
 		if r := c.Read("kill", "-CONT", fmt.Sprint(server)); r.Code != 0 {
 			c.Logf("teardown: kill -CONT %d exited %d: %s", server, r.Code, r.Stderr)

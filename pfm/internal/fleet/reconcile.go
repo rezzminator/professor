@@ -136,13 +136,15 @@ func ReconcileCodexPanesWith(
 		warn(fmt.Sprintf("Codex pane reconcile: %v", err))
 		return changed
 	}
+	if err := manager.PruneCodexPanes(ctx, runtime.Paths.TmuxDir, live.Panes); err != nil {
+		warn(fmt.Sprintf("Codex pane reconcile: drop the bindings of ended chats: %v", err))
+	}
 	cxNames, err := database.CxNames(ctx)
 	if err != nil {
 		warn(fmt.Sprintf("Codex pane reconcile: read thread names: %v", err))
 		return changed
 	}
 	capturer := gather.TmuxProbe{TmuxDir: runtime.Paths.TmuxDir}
-
 	_, actions := ObserveCodexPanes(ctx, database, manager, capturer, live, runtime, cxNames, warn)
 	for index := range actions {
 		action := actions[index]

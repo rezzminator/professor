@@ -421,8 +421,12 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		cliMatch("pfm chat new --engine cx --name "+codex, 0, fmt.Sprintf(born, "cx", codex)),
 		cliMatch("pfm chat new --engine cc --name "+victim, 0, fmt.Sprintf(born, "cc", victim)),
 	)
+	// An idle answer can still carry the provisional id (pending:{chat id}) of a chat whose engine has
+	// begun no session, and its seat can lack its pane: the cells below need the final ones of both.
 	ids := map[string]string{}
-	c.Poll(claude+", "+codex+" and "+victim+" idle", func() (bool, string) {
+	var seats map[string][2]string
+	c.Poll(claude+", "+codex+" and "+victim+" idle, each with its session's id and pane", func() (bool, string) {
+		seats = liveSeats(c, sock)
 		var seen []string
 		for _, name := range []string{claude, codex, victim} {
 			r := c.Read("pfm", "chat", "status", name, "--json")
@@ -430,8 +434,9 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 				State   string `json:"state"`
 				Session string `json:"session_id"`
 			}
-			if json.Unmarshal([]byte(r.Stdout), &status) != nil || status.State != "idle" {
-				return false, r.Stdout + r.Stderr
+			if json.Unmarshal([]byte(r.Stdout), &status) != nil || status.State != "idle" ||
+				strings.HasPrefix(status.Session, "pending:") || seats[status.Session][1] == "" {
+				return false, fmt.Sprintf("%s%sseats %v", r.Stdout, r.Stderr, seats)
 			}
 			ids[name] = status.Session
 			seen = append(seen, r.Stdout)
@@ -439,7 +444,6 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		return true, strings.Join(seen, "")
 	})
 	statsRows(c, s.Name, claude, codex, victim)
-	seats := liveSeats(c, sock)
 	cxID, cxPane := ids[codex], seats[ids[codex]][1]
 	victimID, victimPane := ids[victim], seats[ids[victim]][1]
 	switchDoors(c, term, s, codex, cxPane, seats[s.Chat.Session][1])

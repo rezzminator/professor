@@ -261,6 +261,10 @@ func parseLegacyPaneOutput(socket string, output []byte) ([]ProbePane, error) {
 // signals comes from the server itself, never from a guess over a process
 // listing.
 func (tmux TmuxProbe) ServerPID(ctx context.Context, socket string) (int, error) {
+	// A dead socket file is the kernel's answer: a tmux run against it can time out on a loaded host.
+	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
+		return 0, fmt.Errorf("read tmux server pid on %s: %w", socket, ErrServerGone)
+	}
 	command := tmux.probeCommand(ctx, socket, "display-message", "-p", "#{pid}")
 	output, err := command.Output()
 	if err != nil {

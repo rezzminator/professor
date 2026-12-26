@@ -109,14 +109,14 @@ func TestTmuxTitleRenudgePreservesSocketValueAndIgnoresNonSockets(t *testing.T) 
 	}
 }
 
-func TestTmuxTitleRenudgeAllHostOwnedReturnsThree(t *testing.T) {
+func TestTmuxTitleRenudgeAllHostOwnedSucceeds(t *testing.T) {
 	tmuxDir := testjail.ShortRoot(t)
 	listenOnTestSocket(t, tmuxDir, "cc-host")
 	fake := newFakeTmuxTitleRenudger()
 	fake.options["cc-host"] = map[string]string{"set-titles": "off"}
 
 	code, stderr := callTmuxTitleRenudge(t, tmuxDir, fake)
-	if code != 3 ||
+	if code != 0 ||
 		stderr != "pfm internal tmux-title-renudge: nothing to nudge — all 1 live servers have set-titles off (host-owned titles)\n" {
 		t.Fatalf("host-owned server: code=%d stderr=%q", code, stderr)
 	}

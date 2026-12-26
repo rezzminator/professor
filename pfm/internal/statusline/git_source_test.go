@@ -111,17 +111,17 @@ func TestGitSegmentDrawsWhatTheDaemonHolds(t *testing.T) {
 		{name: "daemon down", directory: repo, err: errors.New("refused"), want: "🌿 source daemon down", asked: true},
 		{name: "unreadable value", directory: repo, answer: source.Answer{Value: json.RawMessage(`7`)}, want: "git!", asked: true, warn: "statusline: git " + repo + ": decode the source's value: json: cannot unmarshal number into Go value of type statusline.gitStatus\n"},
 		{name: "outside a repository", directory: outside},
-		{name: "missing directory", directory: missing, want: "git!", warn: "statusline: git " + missing + ": lstat " + missing + ": no such file or directory\n"},
+		{name: "missing directory", directory: missing, want: "dir gone", warn: "statusline: git " + missing + ": lstat " + missing + ": no such file or directory\n"},
 		{name: "no directory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var warn bytes.Buffer
 			var asked []string
-			r := Runtime{Warn: &warn, Source: func(name, key string) (source.Answer, error) {
+			r := Runtime{Warn: &warn, CacheDir: t.TempDir(), Source: func(name, key string) (source.Answer, error) {
 				asked = append(asked, name+" "+key)
 				return tc.answer, tc.err
 			}}
-			got := stripANSICodes(gitSegment(r, tc.directory).text(0))
+			got := stripANSICodes(gitSegment(r, tc.directory, "s1").text(0))
 			if got != tc.want || warn.String() != tc.warn {
 				t.Errorf("segment %q, warned %q; want %q and %q", got, warn.String(), tc.want, tc.warn)
 			}

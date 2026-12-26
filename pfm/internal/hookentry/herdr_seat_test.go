@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
@@ -424,7 +426,7 @@ func TestNativeLossNoteClearsOnlyOnActualPrompt(t *testing.T) {
 }
 
 func TestBareHerdrDegradedSeatStoreRefusesUnprovedReport(t *testing.T) {
-	for _, failure := range []string{"corrupt", "newer", "no owner"} {
+	for _, failure := range []string{"corrupt", "newer", "no owner", "owned elsewhere"} {
 		t.Run(failure, func(t *testing.T) {
 			server := newFakeHerdr(t)
 			server.addPane("w6:p3", "bare")
@@ -439,7 +441,10 @@ func TestBareHerdrDegradedSeatStoreRefusesUnprovedReport(t *testing.T) {
 			database := seatStateSQL(
 				t,
 				values,
-				fleetdb.Seat{SeatID: "other", Backend: "tmux", State: "live", Engine: string(pfmengine.Claude)},
+				fleetdb.Seat{
+					SeatID: "other", Backend: "tmux", State: "live", Engine: string(pfmengine.Claude),
+					SessionID: map[string]string{"owned elsewhere": "sid"}[failure],
+				},
 			)
 			switch failure {
 			case "corrupt":
@@ -454,6 +459,9 @@ func TestBareHerdrDegradedSeatStoreRefusesUnprovedReport(t *testing.T) {
 			deps := testHerdrDeps()
 			spawned := 0
 			deps.spawn = func([]string) error { spawned++; return nil }
+			errorLines, infoLines := 0, 0
+			deps.logError = func(string, time.Time, string) error { errorLines++; return nil }
+			deps.logInfo = func(string, time.Time, string) error { infoLines++; return nil }
 			var stderr bytes.Buffer
 			if rc := reportToHerdr(
 				[]string{"start"},
@@ -463,6 +471,11 @@ func TestBareHerdrDegradedSeatStoreRefusesUnprovedReport(t *testing.T) {
 			); rc != 0 || !strings.Contains(stderr.String(), "seat") ||
 				!strings.Contains(stderr.String(), "fail-open") {
 				t.Fatalf("degraded rc=%d stderr=%s", rc, &stderr)
+			}
+			// A chat no seat records was never pfm's to report: noted, never counted as a fault.
+			if wantErrors := map[bool]int{true: 0, false: 1}[failure == "no owner"]; errorLines != wantErrors ||
+				infoLines != 1-wantErrors {
+				t.Fatalf("logged %d errors and %d notes: %s", errorLines, infoLines, &stderr)
 			}
 			lines := server.requests()
 			reported := false
@@ -881,6 +894,37 @@ func TestNativeReporterReprovesMovedOrRecycledCachedAddress(t *testing.T) {
 			}
 			if second.Len() != 0 || len(requests) != 2 || !strings.Contains(requests[1], `"pane_id":"w9:p2"`) {
 				t.Fatalf("cached move not canonical: err=%s requests=%v", &second, requests)
+			}
+		})
+	}
+}
+
+// A seat whose pane Herdr no longer lists, at the chat's end, is a pane that closed: noted, no fault.
+func TestFailOpenNotesAPaneClosedAtTheChatsEnd(t *testing.T) {
+	absent := fmt.Errorf("prove native reporter seat: seat s ownership unproved: %w", gather.ErrHerdrPaneAbsent)
+	unrecorded := fmt.Errorf("native seat ownership unproved: %w", errNoSeatRecords)
+	for _, tc := range []struct {
+		name  string
+		event herdr.Event
+		err   error
+		note  bool
+	}{
+		{name: "at the end", event: herdr.EventEnd, err: absent, note: true},
+		{name: "mid-chat", event: herdr.EventStart, err: absent},
+		{name: "beside another fault", event: herdr.EventEnd, err: errors.Join(absent, errors.New("disk full"))},
+		{name: "a chat pfm never started", event: herdr.EventStart, err: unrecorded, note: true},
+		{name: "never started, beside another fault", event: herdr.EventStart, err: errors.Join(unrecorded, errors.New("disk full"))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := testHerdrDeps()
+			errorLines, infoLines := 0, 0
+			deps.logError = func(string, time.Time, string) error { errorLines++; return nil }
+			deps.logInfo = func(string, time.Time, string) error { infoLines++; return nil }
+			var stderr bytes.Buffer
+			reporter := &herdrReporter{deps: deps, stderr: &stderr, options: herdrOptions{event: tc.event}}
+			reporter.failOpen(herdrPayload{}, tc.err)
+			if (infoLines == 1) != tc.note || errorLines+infoLines != 1 {
+				t.Fatalf("logged %d errors and %d notes, want note %t", errorLines, infoLines, tc.note)
 			}
 		})
 	}

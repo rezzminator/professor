@@ -20,6 +20,7 @@ package exitclose
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -119,6 +120,9 @@ func Closes(
 		return false
 	}
 	closes, err := HistoryAsksClose(configDir, sessionID, since)
+	if errors.Is(err, errNoPrompt) {
+		return false // nothing typed, so no `/exit d` either
+	}
 	if err != nil {
 		obs.Logger(ctx).Warn("exit-close: prompt history unread; the shell stays",
 			obs.FieldChat, sessionID, obs.FieldErr, err)

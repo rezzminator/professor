@@ -173,7 +173,7 @@ Pins are stored canonical (`canonicalPins`): tmux and Herdr colours as `#rrggbb`
 
 | File | Holds |
 | --- | --- |
-| `state.json` | `enabled`, `appearance`, `generation`, `source`, `accounts`, `applied`, `lastFlip`, `lastLog`, `herdrSessions`, the `herdr` span snapshot, the `vscode` backup map, `due` (surfaces whose live reload failed) and `offPending` (an off left a surface unrestored); written atomically, mode 0600 |
+| `state.json` | `enabled`, `appearance`, `generation`, `source`, `accounts`, `applied`, `lastFlip`, `herdrSessions`, the `herdr` span snapshot, the `vscode` backup map, `due` (surfaces whose live reload failed) and `offPending` (an off left a surface unrestored); written atomically, mode 0600 |
 | `current.json` | the VS Code contract the extension watches |
 | `vscode-ack.json` | the extension's acknowledgement of a generation, with merged per-window chrome history |
 | `vscode-ack-failures/{owner}.json` | per-owner ACK publication diagnostic: `generation`, `target`, `error`, `owner` (`pid`, `scope`); not a colour ownership or recovery record |
@@ -202,10 +202,6 @@ Bumps the generation (when it was enabled), sets `enabled` false, runs every sur
 ### VSCodePendingRestores
 
 `themesync.VSCodePendingRestores(stateDir)` (`vscode_restore.go`) reads the Global record `vscode-applied.json` and the per-target record `vscode-chrome.json` (every Workspace target: saved workspace file path, folder-only, remote and untitled URIs alike), with or without `state.json` or a VS Code installation, and returns one `VSCodeRestore{Record, Target, Keys}` per target still holding keys: `Record` the file path, `Target` `Global user settings` or the target as the record keys it (the full URI for a non-local target), `Keys` sorted, a `[Theme]` customization key listed as `[Theme].{key}`. A record that cannot be read or parsed, or a target or key entry that is not an object, is an error naming the file and target. It never edits a record.
-
-### LogOnce
-
-The follower's quiet output. `state.json` `lastLog` holds the last line a follower run printed; the same line on the next run stays silent, and a clean run clears it.
 
 ## Verdicts
 
@@ -333,7 +329,7 @@ In its own job (`XPC_SERVICE_NAME`, which themecmd passes as `Env.LaunchdJob`, e
 
 - A run that changed nothing and reads every surface IN-SYNC or PENDING prints nothing.
 - A run that applied prints one stdout line, `theme sync gen {N}: {value} ({appearance}) from {settings path} · tmux {n} · herdr · vscode contract`.
-- A failure prints `theme sync gen {N} failed: {surface VERDICT detail; …}` or `theme sync: {error}` on stderr, once per distinct failure (`LogOnce`), exit 1.
+- A failure prints `theme sync gen {N} failed: {surface VERDICT detail; …}` or `theme sync: {error}` on stderr on every run, repeated ones too, and writes it to the activity log as `theme sync failed`, exit 1.
 
 The agent never reloads itself: inside its own job a `bootout` would make launchd stop the running sync before `bootstrap`, leaving no agent. There a changed plist is written, the follower is marked `due`, and the row is ERROR (`launch agent plist rewritten; the agent cannot reload itself from inside launchd: run `pfm theme sync` in a shell`); the next run outside launchd boots it out, bootstraps it and clears `due`. An agent that is not loaded is bootstrapped even inside the job, since no bootout is needed. The follower unloads and loads through `servicemanager.Launchd` (`pfm/internal/servicemanager/launchd.go`). `Bootout` confirms with `launchctl print`: a non-zero `bootout` that leaves the agent unloaded (print no longer finds it) is no failure, a bootout that cannot run, or a print that cannot answer, is an error, and an agent print still finds after 20 checks 100ms apart (`BootstrapAttempts`, `BootstrapRetryInterval`) is an error. `Bootstrap` retries up to 20 times 100ms apart over a teardown still in progress. A failed `print`, `bootout` or `bootstrap` leaves the reload owed to the next run.
 

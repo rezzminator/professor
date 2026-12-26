@@ -37,7 +37,6 @@ type themeState struct {
 	Accounts   map[string]string `json:"accounts,omitempty"`
 	Applied    *Applied          `json:"applied,omitempty"`
 	LastFlip   *Flip             `json:"lastFlip,omitempty"`
-	LastLog    string            `json:"lastLog,omitempty"`
 	Herdr      *herdrSnapshot    `json:"herdr,omitempty"`
 	VSCode     map[string]string `json:"vscode,omitempty"`
 	// VSCodePick is the VS Code scope whose pick made this generation (vscode_pick.go).

@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/themesync"
 )
 
@@ -133,7 +135,7 @@ func TestFlipLineDistinguishesUnmeasuredFromZero(t *testing.T) {
 }
 
 // The follower's launchd job runs `sync` quietly: nothing when nothing changed,
-// one line per apply, one line per failure and the same failure printed once.
+// one line per apply, and every failure on stderr and in the log, a repeated one too.
 func TestQuietFollowerSync(t *testing.T) {
 	changed := matrix(themesync.VerdictSource, themesync.VerdictInSync)
 	changed.Changed, changed.Servers = true, 2
@@ -144,34 +146,32 @@ func TestQuietFollowerSync(t *testing.T) {
 		wantCode   int
 		wantStdout string
 		wantStderr string
-		wantLogged []string
+		wantLogged string
 	}{
-		{name: "sync off prints nothing and records nothing", fake: fakeThemesync{on: false}},
+		{name: "sync off prints nothing", fake: fakeThemesync{on: false}},
 		{
-			name: "nothing changed prints nothing and clears the log line",
+			name: "nothing changed prints nothing",
 			fake: fakeThemesync{
 				on:     true,
 				report: matrix(themesync.VerdictSource, themesync.VerdictInSync),
 			},
-			wantLogged: []string{""},
 		},
 		{
 			name:       "an apply prints one line",
 			fake:       fakeThemesync{on: true, report: changed},
 			wantStdout: "theme sync gen 7: custom:tokyo-night (dark) from /h/.claude/settings.json · tmux 2 · herdr · vscode contract\n",
-			wantLogged: []string{""},
 		},
 		{
-			name: "a drifted surface fails once", fake: fakeThemesync{on: true, report: drifted}, wantCode: 1,
+			name: "a drifted surface fails", fake: fakeThemesync{on: true, report: drifted}, wantCode: 1,
 			wantStderr: "theme sync gen 7 failed: tmux DRIFT d-DRIFT\n",
-			wantLogged: []string{"theme sync gen 7 failed: tmux DRIFT d-DRIFT"},
+			wantLogged: "theme sync gen 7 failed: tmux DRIFT d-DRIFT",
 		},
 		{
-			name:       "a run error fails once",
+			name:       "a run error fails",
 			fake:       fakeThemesync{on: true, err: errors.New("no Claude account\nsettings.json")},
 			wantCode:   1,
 			wantStderr: "theme sync: no Claude account settings.json\n",
-			wantLogged: []string{"theme sync: no Claude account settings.json"},
+			wantLogged: "theme sync: no Claude account settings.json",
 		},
 	}
 	for _, tc := range cases {
@@ -179,35 +179,47 @@ func TestQuietFollowerSync(t *testing.T) {
 			fake := tc.fake
 			fake.job = themesync.FollowerLabel
 			var stdout, stderr bytes.Buffer
-			code := RunVerb(context.Background(), []string{"sync"}, fake.deps(false), &stdout, &stderr)
-			if code != tc.wantCode || stdout.String() != tc.wantStdout || stderr.String() != tc.wantStderr ||
-				strings.Join(fake.logged, "|") != strings.Join(tc.wantLogged, "|") {
-				t.Fatalf("exit %d stdout %q stderr %q logged %q", code, stdout.String(), stderr.String(), fake.logged)
+			ctx, recorder := obs.Test(t)
+			code := RunVerb(ctx, []string{"sync"}, fake.deps(false), &stdout, &stderr)
+			if code != tc.wantCode || stdout.String() != tc.wantStdout || stderr.String() != tc.wantStderr {
+				t.Fatalf("exit %d stdout %q stderr %q", code, stdout.String(), stderr.String())
+			}
+			if got := failures(recorder); got != tc.wantLogged {
+				t.Fatalf("logged %q, want %q", got, tc.wantLogged)
 			}
 		})
 	}
-	t.Run("the same failure twice prints once", func(t *testing.T) {
+	t.Run("the same failure twice says why twice", func(t *testing.T) {
 		fake := fakeThemesync{on: true, report: drifted, job: themesync.FollowerLabel}
-		var firstOut, firstErr, secondOut, secondErr bytes.Buffer
-		deps := fake.deps(false)
-		RunVerb(context.Background(), []string{"sync"}, deps, &firstOut, &firstErr)
-		code := RunVerb(context.Background(), []string{"sync"}, deps, &secondOut, &secondErr)
-		if firstErr.Len() == 0 || secondErr.Len() != 0 || secondOut.Len() != 0 || code != 1 {
-			t.Fatalf(
-				"first stderr %q; second exit %d stdout %q stderr %q",
-				firstErr.String(),
-				code,
-				secondOut.String(),
-				secondErr.String(),
-			)
-		}
-	})
-	t.Run("a shell run is not quiet", func(t *testing.T) {
-		fake := fakeThemesync{on: true, report: matrix(themesync.VerdictSource, themesync.VerdictInSync)}
 		var stdout, stderr bytes.Buffer
-		RunVerb(context.Background(), []string{"sync"}, fake.deps(false), &stdout, &stderr)
-		if !strings.Contains(stdout.String(), "IN-SYNC") || len(fake.logged) != 0 {
-			t.Fatalf("stdout %q logged %v", stdout.String(), fake.logged)
+		deps := fake.deps(false)
+		RunVerb(context.Background(), []string{"sync"}, deps, &stdout, &stderr)
+		code := RunVerb(context.Background(), []string{"sync"}, deps, &stdout, &stderr)
+		line := "theme sync gen 7 failed: tmux DRIFT d-DRIFT\n"
+		if stderr.String() != line+line || stdout.Len() != 0 || code != 1 {
+			t.Fatalf("exit %d stdout %q stderr %q", code, stdout.String(), stderr.String())
 		}
 	})
+	t.Run("a shell run is not quiet and logs its failure", func(t *testing.T) {
+		fake := fakeThemesync{on: true, report: drifted}
+		var stdout, stderr bytes.Buffer
+		ctx, recorder := obs.Test(t)
+		code := RunVerb(ctx, []string{"sync"}, fake.deps(false), &stdout, &stderr)
+		want := "theme sync gen 7 failed: tmux DRIFT d-DRIFT"
+		if code != 1 || !strings.Contains(stdout.String(), "DRIFT") || failures(recorder) != want {
+			t.Fatalf("exit %d stdout %q logged %q", code, stdout.String(), failures(recorder))
+		}
+	})
+}
+
+// failures are the error records' causes, joined.
+func failures(recorder *obs.Recorder) string {
+	var causes []string
+	for _, record := range recorder.Records() {
+		if record.Level == "ERROR" {
+			cause, _ := record.Field(obs.FieldErr)
+			causes = append(causes, fmt.Sprint(cause))
+		}
+	}
+	return strings.Join(causes, "|")
 }

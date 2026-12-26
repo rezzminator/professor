@@ -59,9 +59,17 @@ func subagentSession(t *testing.T, agents map[string][]string, roles map[string]
 	}
 	for id, role := range roles {
 		meta := `{"agentType":` + jsonText(role) + `,"spawnDepth":1}`
-		writeFile(t, filepath.Join(dir, "agent-"+id+".meta.json"), meta)
+		writeAgentMeta(t, filepath.Join(dir, "agent-"+id+".meta.json"), meta)
 	}
 	return session
+}
+
+// writeAgentMeta writes an agent's meta file as of subagentStart: an agent past its first minute at
+// subagentNow.
+func writeAgentMeta(t *testing.T, path, meta string) {
+	t.Helper()
+	writeFile(t, path, meta)
+	must(t, os.Chtimes(path, subagentStart, subagentStart))
 }
 
 // testPrices is a served table holding the rows the fixtures' models resolve
@@ -121,6 +129,7 @@ type fixtureTask struct {
 // defaults (a fresh home, the test prices unless noPrices, an empty closed
 // env, subagentNow).
 type agentsFixture struct {
+	cacheDir                 string
 	session, sessionID, home string
 	noPrices                 bool
 	env                      map[string]string
@@ -144,10 +153,13 @@ func factsFixture(t *testing.T, fixture agentsFixture, tasks ...string) (facts m
 	if fixture.noPrices {
 		prices = nil
 	}
+	if fixture.cacheDir == "" {
+		fixture.cacheDir = t.TempDir()
+	}
 	var warn bytes.Buffer
 	now := fixture.now
 	runtime := Runtime{
-		Now: func() time.Time { return now }, Home: fixture.home, CacheDir: t.TempDir(),
+		Now: func() time.Time { return now }, Home: fixture.home, CacheDir: fixture.cacheDir,
 		Env: fixture.env, Prices: prices, Warn: &warn,
 	}
 	runtime.scans = newTranscriptScans("", &warn)

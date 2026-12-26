@@ -178,3 +178,11 @@ func TestRoundTripperWarnsOnAPresenceTransportFailure(t *testing.T) {
 	}
 	wantRecord(t, onlyRecord(t, recorder), "http.out.request", slog.LevelWarn, fields{FieldErr: cause.Error()})
 }
+
+func TestRoundTripperInformsOnACloseOfWhatIsAlreadyGone(t *testing.T) {
+	ctx, recorder := Test(t)
+	client := &http.Client{Transport: RoundTripper(answering(http.StatusNotFound))}
+	must(t, send(t, ctx, client, http.MethodDelete, "http://close.example.test/session", ""))
+	wantRecord(t, onlyRecord(t, recorder), "http.out.request", slog.LevelInfo,
+		fields{"status": float64(http.StatusNotFound), "bytes": float64(-1)})
+}

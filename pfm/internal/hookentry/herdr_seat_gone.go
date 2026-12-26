@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/tmux"
 )
@@ -52,3 +54,25 @@ func withoutSeatGone(err error) error {
 // seatGone reports whether a gone seat is among err's causes;
 // gather.OnlyServerGone, whether it is the only one.
 func seatGone(err error) bool { return errors.Is(err, gather.ErrServerGone) }
+
+// errNoSeatRecords is a report from a chat pfm never started: no seat is on its pane and none holds its
+// session, so it was typed there by hand and Herdr's own detection covers it.
+var errNoSeatRecords = errors.New("no matching durable owner")
+
+// unownedReport refuses a report no seat on the pane proves: errNoSeatRecords where no seat records the
+// session either, a fault where one does or the session cannot be told.
+func unownedReport(ctx context.Context, db *fleetdb.Store, session string) error {
+	const repair = "repair: restore the intended pane with pfm chat open --restored"
+	fault := fmt.Errorf("native seat ownership unproved: no matching durable owner; %s", repair)
+	if session == "" {
+		return fault
+	}
+	seats, err := db.Seats(ctx)
+	if err != nil {
+		return errors.Join(fault, fmt.Errorf("look for a seat of the session: %w", err))
+	}
+	if slices.ContainsFunc(seats, func(seat fleetdb.Seat) bool { return seat.SessionID == session }) {
+		return fault
+	}
+	return fmt.Errorf("native seat ownership unproved: %w; %s", errNoSeatRecords, repair)
+}

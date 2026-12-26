@@ -2,6 +2,7 @@ package hookentry
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
@@ -118,9 +120,10 @@ func closeSeat(
 			headless.Chat{Backend: current.Backend, SeatID: current.SeatID, ID: current.SessionID},
 			runtime,
 		); err != nil {
-			if herdr.ServerStopping(err) {
-				// Herdr is stopping and takes this pane with it; macOS ends the engine before
-				// the terminal hangs up. That is restoration, as the hangup is.
+			if herdr.ServerStopping(err) || errors.Is(err, gather.ErrHerdrPaneAbsent) {
+				// Herdr is stopping and takes this pane with it, or a live server no longer lists
+				// it (it closed); macOS ends the engine before the terminal hangs up. That is
+				// restoration, as the hangup is: a scan retires the seat once this host is dead.
 				return 128 + int(syscall.SIGHUP)
 			}
 			fmt.Fprintf(stderr, "pfm internal seat-host: schedule ended seat: %v\n", err)

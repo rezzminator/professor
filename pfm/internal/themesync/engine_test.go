@@ -681,24 +681,6 @@ func TestOffAndReadBackWhenNeverOnDoNothing(t *testing.T) {
 	}
 }
 
-func TestLogOnceDedupesTheSameLineUntilCleared(t *testing.T) {
-	h := newHarness(t)
-	h.on()
-	steps := []struct {
-		line  string
-		fresh bool
-	}{{"boom", true}, {"boom", false}, {"other", true}, {"", true}, {"", false}, {"boom", true}}
-	for _, step := range steps {
-		fresh, err := LogOnce(h.env, step.line)
-		if err != nil || fresh != step.fresh {
-			t.Fatalf("LogOnce(%q) = %v, %v, want %v", step.line, fresh, err, step.fresh)
-		}
-	}
-	if h.state().LastLog != "boom" {
-		t.Errorf("lastLog = %q, want boom", h.state().LastLog)
-	}
-}
-
 func TestVscodeRowFollowsTheAckAndTheProcessTable(t *testing.T) {
 	h := newHarness(t)
 	h.on()

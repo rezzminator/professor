@@ -31,6 +31,7 @@
 //   - ledger_view.go: the cost ledger by agent, for Agents, kept while its files stand unchanged.
 //   - scan_checkpoint.go: checkpoints that resume the whole-transcript folds.
 //   - prune.go: a cache directory's old files removed, at most hourly.
+//   - said.go: the warnings said once, not on every draw.
 //   - model_segment.go: the model and effort block.
 //   - model_switch.go: the handoff-compaction plugin's session state.json (model-switch.json before v2.14.0) read, and the model the main line shows when a switch took or is asked.
 //   - model_label.go: a model's names from its id: modelLabel (the agent row's), modelFamily, modelVersion; its price row, looked up once per scan.

@@ -100,7 +100,7 @@ func (tripper *outboundTripper) RoundTrip(request *http.Request) (*http.Response
 		attrs = append(attrs, slog.String(FieldErr, requestErrorText(err)))
 	case response != nil:
 		attrs = append(attrs, slog.Int("status", response.StatusCode), slog.Int64("bytes", response.ContentLength))
-		if response.StatusCode >= http.StatusBadRequest {
+		if response.StatusCode >= http.StatusBadRequest && !alreadyGone(request.Method, response.StatusCode) {
 			level = slog.LevelWarn
 		}
 	}

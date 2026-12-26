@@ -85,9 +85,7 @@ func (reporter *herdrReporter) nativeSeat(ctx context.Context, payload herdrPayl
 		return true, nil
 	}
 	if !found {
-		return true, fmt.Errorf(
-			"native seat ownership unproved: no matching durable owner; repair: restore the intended pane with pfm chat open --restored",
-		)
+		return true, unownedReport(ctx, db, payload.SessionID)
 	}
 	if reporter.resolvedSeat(proc, seat) {
 		return true, nil

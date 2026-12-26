@@ -73,13 +73,14 @@ func setRequest(address string, when fleetdb.Schedule, now time.Time) Request {
 type ScheduleRow struct {
 	ID        int64  `json:"schedule_id"`
 	To        string `json:"to"`
+	ToChat    string `json:"to_chat,omitempty"` // the chat's stable id, where crosschat's row carries it
 	Next      string `json:"next"`
 	Every     string `json:"every"`
 	Body      string `json:"body"`
 	LastAt    string `json:"last_at"`
 	LastError string `json:"last_error"`
 	Unseen    string `json:"-"`
-	Session   string `json:"-"` // To's session id, read for a row that fired
+	Session   string `json:"-"` // the chat's session id, read for a row that fired
 }
 
 // ScheduleTime is the layout crosschat writes a schedule's times in, local time.
@@ -153,9 +154,17 @@ func (verbs Verbs) markUnseen(ctx context.Context, server *conn, rows []Schedule
 		if err != nil {
 			continue // "-": never fired
 		}
-		unseen, err := verbs.firedSince(ctx, server, state, sessions, row.To, fired)
-		row.Session = sessions[row.To]
+		chatID := row.ToChat
+		if chatID == "" {
+			chatID = row.To
+		}
+		unseen, err := verbs.firedSince(ctx, server, state, sessions, chatID, fired)
+		row.Session = sessions[chatID]
+		var refusal pfmcall.Refusal
 		switch {
+		case errors.As(err, &refusal) &&
+			(refusal.Status == pfmcall.StatusNotFound || refusal.Status == pfmcall.StatusAmbiguous):
+			row.Unseen = "?" // an ended or renamed chat: crosschat looked and names none, nothing failed
 		case err != nil:
 			fmt.Fprintf(verbs.Warnings, "pfm chat schedule ls: unseen of %s: %v\n", row.To, err)
 			row.Unseen = "?"

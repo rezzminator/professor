@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
+	"github.com/rezzminator/professor/pfm/internal/kill"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -219,5 +221,41 @@ func TestCodexTitleThreadsWarnsOnlyAnUnreadableStore(t *testing.T) {
 				t.Fatalf("titles = %v, warnings = %q; want none, %q", titles, warnings, test.want)
 			}
 		})
+	}
+}
+
+// A pane binding outlives its chat's tmux server: the pass drops it, and keeps one whose server answers.
+func TestReconcileCodexPanesDropsBindingsWhoseServerIsGone(t *testing.T) {
+	directory := testjail.ShortRoot(t)
+	listener, err := net.Listen("unix", filepath.Join(directory, "cx-live"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	database, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	manager, err := kill.New(database, kill.Dependencies{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, socket := range []string{"cx-live", "cx-gone"} {
+		if _, _, err := manager.AdvanceCodexPane(ctx, socket, "%0", "thread-"+socket); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime := pfmconfig.Runtime{Paths: paths.Values{TmuxDir: directory}}
+	ReconcileCodexPanesWith(ctx, database, gather.Snapshot{}, runtime, nil, func(message string) { t.Error(message) })
+	bindings, err := manager.CodexPaneBindings(ctx)
+	want := []kill.CodexPaneBinding{{Socket: "cx-live", PaneID: "%0", ThreadID: "thread-cx-live"}}
+	if err != nil || !slices.Equal(bindings, want) {
+		t.Fatalf("bindings = %+v, %v; want %+v", bindings, err, want)
 	}
 }

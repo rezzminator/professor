@@ -526,7 +526,7 @@ func PrintCodexPaneBinding(
 		warnings += printRow(stdout, "doctor: warning codex_pane_binding=undecodable count=%d\n", undecodable)
 	}
 	// stale is REPORTED, never warned about: a binding whose pane is gone is
-	// ordinary history, and the next pass on that socket overwrites it. It is
+	// ordinary history, and the next gather pass drops it (PruneCodexPanes). It is
 	// counted so the totals reconcile — a reader who sees total=78 and
 	// contested=2 must be able to see where the other 76 went.
 	fmt.Fprintf(

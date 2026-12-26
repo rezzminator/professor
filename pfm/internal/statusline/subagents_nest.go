@@ -34,7 +34,7 @@ type agentTree struct {
 	dir      string
 	children map[string][]string
 	err      error
-	warnings []string
+	warnings []agentWarning
 	// unreadMeta are the agents whose meta file could not be read: their parent
 	// is unknown, every other edge stands.
 	unreadMeta []string
@@ -72,7 +72,7 @@ func scanAgentTree(sessionTranscript string, prices *pricing.Prices, scans trans
 	ids, err := listAgents(tree.dir)
 	if err != nil {
 		tree.err = err
-		tree.warnings = append(tree.warnings, tree.err.Error())
+		tree.warnings = append(tree.warnings, agentWarning{cause: tree.err})
 		return tree
 	}
 	for _, id := range ids {
@@ -80,7 +80,7 @@ func scanAgentTree(sessionTranscript string, prices *pricing.Prices, scans trans
 			transcript.SubagentMetaPath(transcript.SubagentTranscript(tree.dir, id)))
 		if err != nil {
 			tree.unreadMeta = append(tree.unreadMeta, id)
-			tree.warnings = append(tree.warnings, err.Error())
+			tree.warnings = append(tree.warnings, agentWarning{cause: err})
 			continue
 		}
 		if parent := strings.TrimSpace(meta.ParentAgentID); parent != "" && parent != id {
@@ -133,7 +133,7 @@ func (tree *agentTree) nesting(id string) agentNesting {
 
 // drainWarnings hands back the causes gathered since the last call, so each
 // is reported once, on the render that found it.
-func (tree *agentTree) drainWarnings() []string {
+func (tree *agentTree) drainWarnings() []agentWarning {
 	warnings := tree.warnings
 	tree.warnings = nil
 	return warnings
@@ -156,7 +156,7 @@ func (tree *agentTree) read(id string) *agentActivity {
 func (tree *agentTree) warnOnce(id string, err error) {
 	if err != nil && !tree.warned[id] {
 		tree.warned[id] = true
-		tree.warnings = append(tree.warnings, err.Error())
+		tree.warnings = append(tree.warnings, agentWarning{id: id, cause: err})
 	}
 }
 

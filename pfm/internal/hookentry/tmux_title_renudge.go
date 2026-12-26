@@ -111,7 +111,6 @@ func tmuxTitleRenudgeWith(
 			"pfm internal tmux-title-renudge: nothing to nudge — all %d live servers have set-titles off (host-owned titles)\n",
 			hostOwned,
 		)
-		return 3
 	}
 	return 0
 }

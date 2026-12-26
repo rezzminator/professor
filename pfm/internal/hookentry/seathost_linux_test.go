@@ -16,6 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -125,31 +126,44 @@ func TestSeatHostDoesNotCloseAnAbsentSeat(t *testing.T) {
 // refuses because it is shutting down is a hangup (129, restoration, nothing printed): macOS ends
 // the engine before the terminal hangs up. Any other failure is the hook's error.
 func TestSeatHostCloseFailureKeepsOwnerAndRecipe(t *testing.T) {
-	stopping := filepath.Join(t.TempDir(), "stopping.sock")
-	listener, err := net.Listen("unix", stopping)
+	// answering is a Herdr server giving every request the one reply.
+	answering := func(name, reply string) string {
+		socket := filepath.Join(t.TempDir(), name)
+		listener, err := net.Listen("unix", socket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		served := make(chan struct{})
+		t.Cleanup(func() { _ = listener.Close(); <-served })
+		go func() {
+			defer close(served)
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				var request struct {
+					ID string `json:"id"`
+				}
+				if err := json.NewDecoder(conn).Decode(&request); err != nil {
+					t.Error(err)
+				}
+				fmt.Fprintf(conn, `{"id":%q,`+reply+"}\n", request.ID)
+				_ = conn.Close()
+			}
+		}()
+		return socket
+	}
+	stopping := answering("stopping.sock", `"error":{"code":"server_unavailable","message":"server is shutting down"}`)
+	// A live server listing no pane: the seat's pane closed under its running supervisor.
+	closed := answering("closed.sock", `"result":{"type":"pane_list","panes":[]}`)
+	const twin = `{"pane_id":"w1:p%d","terminal_id":"term_1","workspace_id":"w1"}`
+	twins := answering("twins.sock",
+		`"result":{"type":"pane_list","panes":[`+fmt.Sprintf(twin, 1)+","+fmt.Sprintf(twin, 2)+`]}`)
+	host, err := gather.NewProcFS("").Stat(os.Getpid())
 	if err != nil {
 		t.Fatal(err)
 	}
-	served := make(chan struct{})
-	t.Cleanup(func() { _ = listener.Close(); <-served })
-	go func() {
-		defer close(served)
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			var request struct {
-				ID string `json:"id"`
-			}
-			if err := json.NewDecoder(conn).Decode(&request); err != nil {
-				t.Error(err)
-			}
-			const refusal = `{"id":%q,"error":{"code":"server_unavailable","message":"server is shutting down"}}`
-			fmt.Fprintf(conn, refusal+"\n", request.ID)
-			_ = conn.Close()
-		}
-	}()
 	// A crashed Herdr server's socket file, nothing listening: the end cannot be proved.
 	crashed := filepath.Join(t.TempDir(), "crashed.sock")
 	crashedListener, err := net.Listen("unix", crashed)
@@ -173,6 +187,12 @@ func TestSeatHostCloseFailureKeepsOwnerAndRecipe(t *testing.T) {
 				"dial unix " + crashed + ": connect: connection refused\n",
 		},
 		{"Herdr shutting down", stopping, 129, ""},
+		{"pane closed under the supervisor", closed, 129, ""},
+		{
+			"pane list naming the terminal twice", twins, 1,
+			"pfm internal seat-host: schedule ended seat: prove native end: " +
+				"ownership pane.list: duplicate terminal identity\n",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			values := paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")}
@@ -185,6 +205,10 @@ func TestSeatHostCloseFailureKeepsOwnerAndRecipe(t *testing.T) {
 				State:       "live",
 				HerdrSocket: tc.socket,
 				HerdrPane:   "w1:p1",
+
+				HerdrTerminalID: "term_1",
+				SeatHostPID:     os.Getpid(),
+				SeatHostStart:   host.StartTime,
 			}
 			if err := db.PutSeat(context.Background(), seat); err != nil {
 				t.Fatal(err)
@@ -194,12 +218,13 @@ func TestSeatHostCloseFailureKeepsOwnerAndRecipe(t *testing.T) {
 			}
 			var stderr bytes.Buffer
 			code := closeSeat(context.Background(), db, seat, 0, &stderr, config.Runtime{Paths: values})
-			_, found, err := db.Seat(context.Background(), seat.SeatID)
+			kept, found, err := db.Seat(context.Background(), seat.SeatID)
 			_, recipeErr := db.ReadSeatRun(seat.SeatID)
-			if code != tc.wantCode || stderr.String() != tc.wantStderr || !found || err != nil || recipeErr != nil {
+			if code != tc.wantCode || stderr.String() != tc.wantStderr || !found || kept != seat || err != nil ||
+				recipeErr != nil {
 				t.Fatalf(
-					"closeSeat = %d, stderr %q, seat found=%t err=%v, recipe err=%v; want %d, stderr %q, both kept",
-					code, stderr.String(), found, err, recipeErr, tc.wantCode, tc.wantStderr,
+					"closeSeat = %d, stderr %q, seat %+v found=%t err=%v, recipe err=%v; want %d, stderr %q, %+v kept",
+					code, stderr.String(), kept, found, err, recipeErr, tc.wantCode, tc.wantStderr, seat,
 				)
 			}
 		})

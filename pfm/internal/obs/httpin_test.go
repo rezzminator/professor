@@ -40,27 +40,31 @@ func TestHandlerRecordsMethodRouteStatusBytesAndDurationNeverTheQueryOrHeaders(t
 func TestHandlerLevelsFollowTheStatusAndAnUnwrittenResponseIs200(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
+		method string
 		inner  http.HandlerFunc
 		status int
 		level  slog.Level
 	}{
-		{"implicit 200", func(http.ResponseWriter, *http.Request) {}, http.StatusOK, slog.LevelInfo},
-		{"write sets 200", func(writer http.ResponseWriter, _ *http.Request) {
+		{"implicit 200", http.MethodGet, func(http.ResponseWriter, *http.Request) {}, http.StatusOK, slog.LevelInfo},
+		{"write sets 200", http.MethodGet, func(writer http.ResponseWriter, _ *http.Request) {
 			if _, err := io.WriteString(writer, "x"); err != nil {
 				t.Errorf("write: %v", err)
 			}
 		}, http.StatusOK, slog.LevelInfo},
-		{"client error warns", func(writer http.ResponseWriter, _ *http.Request) {
+		{"client error warns", http.MethodGet, func(writer http.ResponseWriter, _ *http.Request) {
 			writer.WriteHeader(http.StatusNotFound)
 		}, http.StatusNotFound, slog.LevelWarn},
-		{"server error errors", func(writer http.ResponseWriter, _ *http.Request) {
+		{"a close of what is already gone informs", http.MethodDelete, func(writer http.ResponseWriter, _ *http.Request) {
+			writer.WriteHeader(http.StatusNotFound)
+		}, http.StatusNotFound, slog.LevelInfo},
+		{"server error errors", http.MethodGet, func(writer http.ResponseWriter, _ *http.Request) {
 			writer.WriteHeader(http.StatusBadGateway)
 		}, http.StatusBadGateway, slog.LevelError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, recorder := Test(t)
 			response := httptest.NewRecorder()
-			request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/status", http.NoBody)
+			request := httptest.NewRequestWithContext(ctx, tc.method, "/status", http.NoBody)
 			Handler("probe", tc.inner).ServeHTTP(response, request)
 			wantRecord(t, onlyRecord(t, recorder), "http.in.request", tc.level,
 				fields{"status": float64(tc.status)})

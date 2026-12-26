@@ -34,7 +34,7 @@ func Handler(route string, next http.Handler) http.Handler {
 		switch {
 		case status >= http.StatusInternalServerError:
 			level = slog.LevelError
-		case status >= http.StatusBadRequest:
+		case status >= http.StatusBadRequest && !alreadyGone(request.Method, status):
 			level = slog.LevelWarn
 		}
 		Logger(Component(ctx, compHTTPIn)).LogAttrs(ctx, level, "http.in.request",
@@ -84,4 +84,10 @@ func (writer *inboundWriter) Flush() {
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (writer *inboundWriter) Unwrap() http.ResponseWriter {
 	return writer.ResponseWriter
+}
+
+// alreadyGone is a DELETE answered 404: what it asked to remove is not there, as an MCP client closing
+// a session a replaced daemon never held. It is no warning.
+func alreadyGone(method string, status int) bool {
+	return method == http.MethodDelete && status == http.StatusNotFound
 }

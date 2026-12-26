@@ -52,7 +52,7 @@ func nestedSession(t *testing.T, transcripts map[string][]string, parents map[st
 		if parent != "" {
 			meta += `,"parentAgentId":` + jsonText(parent)
 		}
-		writeFile(t, filepath.Join(dir, "agent-"+id+".meta.json"), meta+"}")
+		writeAgentMeta(t, filepath.Join(dir, "agent-"+id+".meta.json"), meta+"}")
 	}
 	return session
 }

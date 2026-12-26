@@ -173,10 +173,12 @@ func agentFacts(
 				read.spend = read.spend.withLedger(booked)
 			}
 		}
-		for _, cause := range tree.drainWarnings() {
-			fmt.Fprintf(runtime.Warn, "%s: %s: nested agents: %s\n", agentsWho, task.ID, cause)
+		for _, warning := range tree.drainWarnings() {
+			if agentWarningDue(runtime, sessionID, sessionTranscript, warning.id, warning.cause) {
+				fmt.Fprintf(runtime.Warn, "%s: %s: nested agents: %v\n", agentsWho, task.ID, warning.cause)
+			}
 		}
-		if read.err != nil {
+		if read.err != nil && agentWarningDue(runtime, sessionID, sessionTranscript, task.ID, read.err) {
 			fmt.Fprintf(runtime.Warn, "%s: %s: %v\n", agentsWho, task.ID, read.err)
 		}
 		var window int64

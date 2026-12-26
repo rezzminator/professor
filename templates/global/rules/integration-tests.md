@@ -20,6 +20,7 @@ Suite design or restructuring runs `/design:test-suite`; these laws bind every t
 - Each external dependency gets one scripted mock speaking its real protocol both ways (replies, and the events and hooks it sends) from a scenario file recorded from the real dependency, re-recorded when a bug traces to a shape it lacked.
 - An unscripted request fails the test by name.
 - The commit gate holds no credential and calls nothing paid or live; the live tree runs when the owner's ruling in the suite design says, on every OS it lists.
+- A change resting on how an external dependency behaves runs once against the real one before its landing starts: by hand, outside every suite and gate, within the project's limits on live writes.
 - The live tier is one tree file plus one small file per step; a step chains under another only when it needs what that one left, else it forks.
 - A failed step blocks only its descendants.
 - Concurrent branches each own what they create under a run-unique name, read only that, and stop what they started when their subtree ends, failed or not.

@@ -4,7 +4,7 @@ Cost = calls × context: every call re-sends everything you hold, and a context 
 
 Build from the core outward: the innermost piece — a contract, schema or shared function — first, each outer layer on the finished one beneath it. A soft dependency never serialises work: pieces that only touch, read or later merge with each other — a shared file, a field one adds — run at once, in separate worktrees merged before the one final check or in one worktree whose briefs name each other's files and agents, what is not ready stubbed or switched off, joined at the end. Wait only on a hard dependency: a piece that copies, calls or cannot be tested without another's finished output. Parallel never adds agents: the same pieces run side by side.
 
-Never message an agent that has finished: new work, a follow-up or a fix goes to a freshly spawned agent with its own brief. A finished agent drags its old task's context into the new one, and once its prompt cache expires, resuming re-sends that whole context at full price.
+Never message an agent that has finished: new work, a follow-up or a fix goes to a freshly spawned agent with its own brief. A finished agent drags its old task's context into the new one, and once its prompt cache expires, resuming re-sends that whole context at full price. One that stopped mid-job, without the return its brief or definition asks for, has not finished: resume it.
 
 Kill every chat you open for a job — a probe, a worker, a test, a run on another model or engine — once that job is done or dropped: the fleet ends as clean as you found it, nothing left for the user to clean up.
 

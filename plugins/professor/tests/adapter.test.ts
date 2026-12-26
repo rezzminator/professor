@@ -163,7 +163,7 @@ describe('the agent list', () => {
       ['ui.key', { component: 'Prompt', key: 'return' }], ['command.run', { command: 'chats' }], ['command.run', { command: 'pfm' }],
       ['ui.render', { component: 'AbovePrompt' }], ['command.run', { command: 'reload-plugins' }], ['prompt.submit', undefined], ['turn.complete', undefined],
       ['prompt.attachment', { type: ['agent_listing_delta', 'skill_listing', 'mcp_instructions_delta', 'deferred_tools_delta'] }], ['agent.spawn', undefined], ['tool.call', undefined],
-      ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }], ['session.compact', undefined],
+      ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }], ['session.compact', { messages: { role: ['user', 'assistant'] } }],
       ['classic.SubagentStart', undefined], ['classic.SubagentStop', undefined], ['ui.render', { component: 'AgentRow' }], ['session.start', undefined], ['session.end', undefined],
     ]);
     expect(await eng.drawList(80)).toEqual([

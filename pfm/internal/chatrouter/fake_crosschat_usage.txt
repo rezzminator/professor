@@ -15,7 +15,7 @@ usage:
   crosschat history SESSION_ID_PREFIX|TRANSCRIPT_PATH [MESSAGES] [--project SLUG]
   crosschat save FILE [--chat CHAT | --transcript PATH] [--json]
   crosschat recover THREAD_ID|ROLLOUT_PATH
-  crosschat doctor [--json]
+  crosschat doctor [--json] [--since TIME]
   crosschat version 
   crosschat hook ENGINE
   crosschat mcp [--engine ENGINE]

@@ -29,7 +29,7 @@ func printCrosschatDoctor(ctx context.Context, stdout io.Writer, dependencies De
 		fmt.Fprintf(stdout, "doctor: crosschat FAIL: %v\n", err)
 		return
 	}
-	// Its exit code only sums its rows up, so the rows are what tells an answer from a crash.
+	// Its exit code says only whether the checks ran; the rows are what tells an answer from a crash.
 	result, err := dependencies.Runner.Run(ctx, []string{router.Bin, "doctor", "--json"}, deps.RunOptions{})
 	var rows []crosschatRow
 	if err == nil {

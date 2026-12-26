@@ -12,6 +12,7 @@ import (
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -49,6 +50,10 @@ type Verbs struct {
 	// OpensInPlace is whether chat id of directory opens in the caller's own Herdr pane choice names, or in a tab
 	// of its own place's workspace.
 	OpensInPlace func(ctx context.Context, choice spawn.BackendChoice, directory, id string) (bool, error)
+	// OpenAgent is the shell line that opens a Claude background agent's row (chat.RowLine).
+	OpenAgent func(
+		ctx context.Context, row compose.Row, account int, cache1H bool, warnings io.Writer,
+	) (line, relocated string, err error)
 }
 
 // NewVerbs is the verb layer over runtime.
@@ -60,6 +65,11 @@ func NewVerbs(runtime *pfmconfig.Runtime, runner deps.Runner, env paths.Env, war
 		Panes: tmuxPanes, HerdrPanes: herdrPanes,
 		OpensInPlace: func(ctx context.Context, choice spawn.BackendChoice, directory, id string) (bool, error) {
 			return spawn.HerdrOpensInPlace(ctx, runtime.Paths, choice, directory, id)
+		},
+		OpenAgent: func(
+			ctx context.Context, row compose.Row, account int, cache1H bool, warnings io.Writer,
+		) (line, relocated string, err error) {
+			return chat.RowLine(ctx, row, account, cache1H, warnings, *runtime)
 		},
 		Seats: func(ctx context.Context) ([]fleetdb.Seat, error) { return fleetdb.ReadSeats(ctx, runtime.Paths) },
 		Presence: func(ctx context.Context, seats []herdr.Seat) []string {

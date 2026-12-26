@@ -80,6 +80,9 @@ func (service *Service) chatOpenDetached(
 // was opened, and every warning about it — a caller with no terminal reads
 // nothing else.
 func openMessage(opened chatrouter.Opened) string {
+	if opened.Agent {
+		return opened.Name + " " + chatrouter.AgentWhere + "; a person opens it with pfm chat open " + opened.Name
+	}
 	state, socket := "live", opened.Seat.SocketPath
 	if opened.Started {
 		state = "opened"

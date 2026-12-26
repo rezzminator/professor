@@ -50,7 +50,7 @@ func openPickedRow(
 	stdout, stderr io.Writer,
 	runtime *pfmconfig.Runtime,
 ) int {
-	// A Claude daemon agent and a booting process are no chats crosschat holds.
+	// crosschat has no terminal to show for a Claude daemon agent or a booting process.
 	if row.Kind == compose.Agent || row.Kind == compose.Booting {
 		return pfmchat.OpenRow(ctx, row, primary, cache1H, stdout, stderr, runtime)
 	}

@@ -5,7 +5,10 @@ package chatrouter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+
+	"github.com/rezzminator/professor/pfm/internal/chat"
 )
 
 // resolved is `crosschat resolve`'s answer.
@@ -48,4 +51,13 @@ func (verbs Verbs) located(ctx context.Context, server *conn, target string) (st
 		return row.SessionID, nil
 	}
 	return row.ChatID, nil
+}
+
+// lookupFailure codes a chat that could not be looked up; a refusal keeps its own code.
+func lookupFailure(err error) error {
+	var refusal chat.Refusal
+	if errors.As(err, &refusal) {
+		return err
+	}
+	return chat.LookupFailed(err)
 }

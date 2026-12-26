@@ -65,6 +65,9 @@ func (verbs Verbs) moveSchedules(ctx context.Context, server *conn) (result erro
 			continue // fired: only its picker mark is left
 		}
 		if err := verbs.moveSchedule(ctx, server, state, marker, row); err != nil {
+			if ctx.Err() != nil { // pfm stopped waiting: the caller's next call says so once, the rows move later
+				return errNotMoved
+			}
 			result = warn(fmt.Errorf("schedule pfm:%d (%s) stays: %w", row.ID, row.SessionID, err))
 		}
 	}

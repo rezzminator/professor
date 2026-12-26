@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,6 +92,21 @@ func TestChatVerbsAnswerFromCrosschat(t *testing.T) {
 			return chatrouter.FakeAnswer{Exit: 2, Text: "crosschat: in no chat", Failed: true}
 		}
 		return chatrouter.FakeAnswer{JSON: map[string]any{"to": "w1", "delivery": "delivered"}}
+	}
+	const agentID = "77777777-7777-4777-8777-777777777777"
+	agentHome, agentPID := t.TempDir(), os.Getpid()
+	for file, content := range map[string]string{
+		filepath.Join(agentHome, "sessions", fmt.Sprintf("%d.json", agentPID)): fmt.Sprintf(
+			`{"pid":%d,"sessionId":%q,"kind":"bg"}`, agentPID, agentID),
+		filepath.Join(jailPaths(t).ProcRoot, fmt.Sprint(agentPID), "stat"): fmt.Sprintf(
+			"%d (claude) S 1%s\n", agentPID, strings.Repeat(" 0", 50)),
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var unsigned bytes.Buffer
 	writeUnsignedCallWarning(&unsigned)
@@ -328,6 +344,14 @@ func TestChatVerbsAnswerFromCrosschat(t *testing.T) {
 				`history {"args":["s1"],"project":"-p"}`,
 				`read {"args":["/p/s1.jsonl"],"json":true,"tail":"1073741824"}`,
 			},
+		},
+		{
+			name: "switch to a background agent", args: []string{"switch", "w1"},
+			answer: always(chatrouter.FakeAnswer{JSON: map[string]any{
+				"chat_id": "c1", "session_id": agentID, "name": "w1", "engine": "claude", "state": "idle", "home": agentHome,
+			}}),
+			wantStdout: "w1 runs as a Claude background agent, in no terminal\treach it with pfm chat open w1\n",
+			wantAsked:  []string{`status {"args":["w1"],"json":true}`},
 		},
 		{
 			name: "history of nothing", args: []string{"history", "s1", "1", "-p"},

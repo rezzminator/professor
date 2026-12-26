@@ -34,7 +34,7 @@ func New(dependencies Dependencies) (*Executor, error) {
 	}, nil
 }
 
-// Open opens a row crosschat holds no chat for and returns the sole eval line: a booting seat is attached, a
+// Open opens a row that is no terminal of crosschat's and returns the sole eval line: a booting seat is attached, a
 // Claude daemon agent goes to the agent router once every other pane holding it is closed.
 func (executor *Executor) Open(ctx context.Context, request Request) (line string, err error) {
 	trail := obs.NewTrail(ctx, "action", "requested")

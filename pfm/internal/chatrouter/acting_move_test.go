@@ -120,3 +120,40 @@ func TestStoredSchedulesMoveOnce(t *testing.T) {
 		})
 	}
 }
+
+// A move pfm cancels leaves its rows for the next one and names none of them.
+func TestACancelledMoveNamesNoSchedule(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runtime := acting(t)
+	state := fleetdb.OpenSharedState(t.Context(), runtime.Paths)
+	defer func() {
+		if err := state.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, prompt := range []string{"tick", "tock"} {
+		row := fleetdb.Schedule{
+			SessionID: "s-1", Engine: "claude", Prompt: prompt, Interval: time.Hour, Created: time.Now(),
+		}
+		if _, err := state.CreateSchedule(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	verbs, fake := over(t, runtime)
+	var warnings strings.Builder
+	verbs.Warnings = &warnings
+	held := make(chan struct{})
+	defer close(held)
+	fake.Answer = func(FakeCall) FakeAnswer {
+		cancel()
+		<-held // still at work when pfm leaves
+		return FakeAnswer{}
+	}
+	err := verbs.FireSchedules(ctx)
+	rows, readErr := state.Schedules(t.Context())
+	if readErr != nil || len(rows) != 2 || warnings.String() != "" || err == nil {
+		t.Fatalf("FireSchedules = %q, warnings %q, %d rows left (%v); want an error, no warning, 2 rows",
+			errText(err), warnings.String(), len(rows), readErr)
+	}
+}

@@ -22,6 +22,7 @@ type fakeCommands struct {
 	queries     []string
 	resumes     []string
 	views       []string
+	attaches    []string
 	resumeErr   error
 	queryErr    error
 	entered     chan struct{}
@@ -66,6 +67,13 @@ func (c *fakeCommands) View(_ context.Context, config, cwd string) error {
 	return nil
 }
 
+func (c *fakeCommands) Attach(_ context.Context, config, short string) error {
+	c.mu.Lock()
+	c.attaches = append(c.attaches, config+"|"+short)
+	c.mu.Unlock()
+	return nil
+}
+
 type fakeProcesses struct {
 	mu   sync.Mutex
 	rows []Process
@@ -98,9 +106,12 @@ func (p *fakeProcesses) Alive(pid int) bool {
 
 func (p *fakeProcesses) ParentComm(int) string { return p.parent }
 
-type fakeTmux struct{ socket string }
+type fakeTmux struct {
+	socket string
+	err    error // the servers cannot be read
+}
 
-func (t fakeTmux) SocketForPID(context.Context, int) (string, error) { return t.socket, nil }
+func (t fakeTmux) SocketForPID(context.Context, int) (string, error) { return t.socket, t.err }
 func (t fakeTmux) Attach(context.Context, string) error              { return nil }
 
 func newTestOpener(t *testing.T, commands Commands, processes Processes, tmux Tmux) *Opener {
@@ -153,12 +164,14 @@ func TestOpenDecidesBetweenResumeViewAttachAndRefusal(t *testing.T) {
 		queryErr  error
 		processes *fakeProcesses
 		socket    string
+		tmuxErr   error
 		continued bool // Claude Code continued the launch chat in a new session
 		id        string
 		account   int
 		wantErr   string
 		resumed   bool // one resume, on account 2
 		views     []string
+		attaches  []string
 		probes    int  // times the registry row's pid 42 is probed
 		quiet     bool // nothing but the returned line reaches the operator
 	}{
@@ -188,6 +201,22 @@ func TestOpenDecidesBetweenResumeViewAttachAndRefusal(t *testing.T) {
 			wantErr: "⚙ rough-seas: running outside pfm (pid 46, parent codex-app-server) — " +
 				"no pane to attach; kill 46 and open the row to resume it in a pane",
 			quiet: true,
+		},
+		{
+			name: "a live background agent is attached, however it stands", id: id, account: 2,
+			registry: `[{"sessionId":"` + id + `","id":"11111111","kind":"background","name":"worker","pid":49,` +
+				`"status":"idle","state":"done"}]`,
+			processes: &fakeProcesses{parent: "claude bg-pty-host"}, attaches: []string{"|11111111"},
+		},
+		{
+			name: "a live background agent is attached where no tmux server can be read", id: id, account: 2,
+			registry:  `[{"sessionId":"` + id + `","id":"11111111","kind":"background","name":"worker","pid":49}]`,
+			processes: &fakeProcesses{}, tmuxErr: errors.New("no tmux directory"), attaches: []string{"|11111111"},
+		},
+		{
+			name: "a finished background agent whose process is gone resumes", id: id, account: 2,
+			registry:  `[{"sessionId":"` + id + `","id":"11111111","kind":"background","name":"worker","state":"done"}]`,
+			processes: &fakeProcesses{}, resumed: true,
 		},
 		{
 			name: "an unreadable pid with no live holder is taken over", registry: unreadable, id: id, account: 2,
@@ -221,7 +250,7 @@ func TestOpenDecidesBetweenResumeViewAttachAndRefusal(t *testing.T) {
 			if test.registry != "" {
 				commands.rows = map[string][]byte{"": []byte(test.registry)}
 			}
-			opener := newTestOpener(t, commands, test.processes, fakeTmux{socket: test.socket})
+			opener := newTestOpener(t, commands, test.processes, fakeTmux{socket: test.socket, err: test.tmuxErr})
 			var stderr bytes.Buffer
 			opener.stderr = &stderr
 			if test.continued {
@@ -242,9 +271,18 @@ func TestOpenDecidesBetweenResumeViewAttachAndRefusal(t *testing.T) {
 				resumes = []string{filepath.Join(opener.home, ".cc", "2") + "|/jail/project|" + test.id}
 			}
 			if got != test.wantErr || !slices.Equal(commands.resumes, resumes) ||
-				!slices.Equal(commands.views, test.views) {
-				t.Fatalf("Open() error=%q resumes=%q views=%q, want error %q resumes %q views %q",
-					got, commands.resumes, commands.views, test.wantErr, resumes, test.views)
+				!slices.Equal(commands.views, test.views) || !slices.Equal(commands.attaches, test.attaches) {
+				t.Fatalf(
+					"Open() error=%q resumes=%q views=%q attaches=%q, want error %q resumes %q views %q attaches %q",
+					got,
+					commands.resumes,
+					commands.views,
+					commands.attaches,
+					test.wantErr,
+					resumes,
+					test.views,
+					test.attaches,
+				)
 			}
 			if probes := test.processes.probes[42]; probes != test.probes {
 				t.Fatalf("pid 42 probed %d times, want %d", probes, test.probes)
@@ -319,15 +357,5 @@ func TestOpenPerUUIDMutexHasOneWinner(t *testing.T) {
 	}
 	if !busy || other {
 		t.Fatalf("mutex results busy=%v other=%v", busy, other)
-	}
-}
-
-func TestParseAgentsKeepsAnOddPidAsTextAndRejectsAMalformedRegistry(t *testing.T) {
-	agents, err := ParseAgents([]byte(`[{"sessionId":"a","pid":9},{"sessionId":"b","pid":"nine"}]`))
-	if err != nil || len(agents) != 2 || agents[0].PID != 9 || agents[1].PID != 0 || agents[1].PIDText != "nine" {
-		t.Fatalf("ParseAgents = %+v, %v; want both rows, the odd pid unknown as text nine", agents, err)
-	}
-	if _, err := ParseAgents([]byte("not-json")); err == nil {
-		t.Fatal("malformed registry parsed successfully")
 	}
 }

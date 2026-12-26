@@ -21,6 +21,8 @@
 //   - Router.connect, conn.ask (this file): the one MCP client door, `crosschat mcp` over stdio.
 //   - Router.Run (this file): the command line door, for what MCP cannot carry (an attach, a stream).
 //
+// acting_schedule_unseen.go: ScheduleList's mark of a fire since the chat was last opened.
+// background_agent.go: whether a chat is a Claude background agent, and its open through the agent opener.
 // birth_trust.go: whether a new Codex chat's folder is already trusted or refused.
 // killed.go: pfm's kill ledger kept true to crosschat's kills, and the chats a schedule wakes.
 // live.go: each running chat's state and unseen schedule fire, for the picker's rows.
@@ -161,33 +163,50 @@ func (router Router) connect(ctx context.Context) (*conn, error) {
 		},
 	)
 	if err != nil {
+		if cut := cutShort(ctx, "start"); cut != nil {
+			return nil, cut
+		}
 		return nil, fmt.Errorf("start %s mcp: %w — %s", router.Bin, err, fix)
 	}
 	stdin, err := server.process.StdinPipe()
 	if err != nil {
-		return nil, server.broken("stdin", err)
+		return nil, server.broken(ctx, "stdin", err)
 	}
 	stdout, err := server.process.StdoutPipe()
 	if err != nil {
-		return nil, server.broken("stdout", err)
+		return nil, server.broken(ctx, "stdout", err)
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "pfm", Version: "1"}, &mcp.ClientOptions{
 		Capabilities: &mcp.ClientCapabilities{Experimental: map[string]any{VerbsCapability: map[string]any{}}},
 	})
 	server.session, err = client.Connect(ctx, &mcp.IOTransport{Reader: stdout, Writer: stdin}, nil)
 	if err != nil {
-		return nil, server.broken("initialize", err)
+		return nil, server.broken(ctx, "initialize", err)
 	}
 	return server, nil
 }
 
-// broken stops a crosschat that did not answer and says so with what it printed; no question follows it.
-func (server *conn) broken(step string, err error) error {
+// cutShort is the failure of a step pfm itself stopped waiting for, nil while ctx still runs: it says nothing of
+// crosschat, so it names no fix.
+func cutShort(ctx context.Context, step string) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	return fmt.Errorf("pfm stopped waiting for crosschat: %s: %w", step, ctx.Err())
+}
+
+// broken stops a crosschat that did not answer and says so with what it printed, unless pfm cut the call short; no
+// question follows it.
+func (server *conn) broken(ctx context.Context, step string, err error) error {
+	cut := cutShort(ctx, step) // read before the stop below: a cancel during it is not why the step failed
 	if killErr := server.process.Kill(); killErr != nil {
 		err = errors.Join(err, fmt.Errorf("stop it: %w", killErr))
 	}
 	_ = server.process.Wait() // reaped only; the step's own error is the answer
 	server.stopped = true
+	if cut != nil {
+		return cut
+	}
 	if tail := strings.TrimSpace(server.errs.String()); tail != "" {
 		err = fmt.Errorf("%w (it printed: %s)", err, tail)
 	}
@@ -214,7 +233,7 @@ func (server *conn) ask(ctx context.Context, request Request) (Answer, error) {
 			return answer, nil
 		}
 	}
-	return Answer{}, server.broken("tool "+request.Tool, err)
+	return Answer{}, server.broken(ctx, "tool "+request.Tool, err)
 }
 
 // readAnswer reads a tool result: its text, and its structured content, which must carry exit.
@@ -255,11 +274,17 @@ func (router Router) Run(
 	process, err := router.Runner.Start(ctx, argv,
 		deps.StartOptions{Env: environ, Stdin: stdin, Stdout: stdout, Stderr: stderr})
 	if err != nil {
+		if cut := cutShort(ctx, "start"); cut != nil {
+			return codeFailed, cut
+		}
 		return codeFailed, fmt.Errorf("start %s: %w — %s", router.Bin, err, fix)
 	}
 	if waitErr := process.Wait(); waitErr != nil {
 		code := deps.ExitCode(waitErr)
 		if code < 0 {
+			if cut := cutShort(ctx, "tool "+request.Tool); cut != nil {
+				return codeFailed, cut // the cancel itself ended crosschat
+			}
 			return codeFailed, fmt.Errorf("%s %s: %w", router.Bin, request.Tool, waitErr)
 		}
 		return code, nil

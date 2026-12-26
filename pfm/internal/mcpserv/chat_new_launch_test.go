@@ -82,6 +82,13 @@ func TestChatOpenTellsWhereTheChatLives(t *testing.T) {
 			want: ActionOutput{Status: "ok", Message: "live w1 on socket cc-1-2-3"},
 		},
 		{
+			name: "a background agent", opened: chatrouter.Opened{Name: "w1", Agent: true},
+			want: ActionOutput{
+				Status:  "ok",
+				Message: "w1 runs as a Claude background agent, in no terminal; a person opens it with pfm chat open w1",
+			},
+		},
+		{
 			name: "started in Herdr with a warning",
 			opened: chatrouter.Opened{
 				Name: "w1", Started: true, Warnings: []string{"no fleet prompt"},

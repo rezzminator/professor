@@ -28,7 +28,8 @@ func FinishBeforeDispatch(ctx context.Context) {
 	}
 }
 
-// OpenRow dispatches the action for a Claude daemon agent's or a booting seat's row, the two kinds crosschat holds no chat for.
+// OpenRow dispatches the action for a Claude daemon agent's or a booting seat's row, the two kinds crosschat has
+// no terminal to show: an agent runs in Claude's own daemon, and a booting seat has reported no chat yet.
 func OpenRow(
 	ctx context.Context,
 	row compose.Row,
@@ -46,19 +47,7 @@ func OpenRow(
 		fmt.Fprintf(stderr, "pfm chat open: %v\n", err)
 		return 1
 	}
-	var relocated string
-	row.CWD, relocated = launchnotice.Relocate(row.CWD, effective.Paths.Home)
-	executor, err := newOpenExecutor(action.Dependencies{Stderr: stderr})
-	if err != nil {
-		return fail(err)
-	}
-	line, err := executor.Open(ctx, action.Request{
-		Row:            row,
-		PrimaryAccount: primary,
-		Cache1H:        cache1H,
-		Home:           effective.Paths.Home,
-		Config:         effective.Config,
-	})
+	line, relocated, err := RowLine(ctx, row, primary, cache1H, stderr, effective)
 	if err != nil {
 		return fail(err)
 	}
@@ -78,3 +67,19 @@ func OpenRow(
 // newOpenExecutor is action.New, the one executor constructor. It is a package var solely so this package's
 // jailed tests can swap the tmux and process effects — production never assigns it.
 var newOpenExecutor = action.New
+
+// RowLine is the shell line that opens such a row in the person's terminal, once every other pane holding an agent
+// is closed; relocated tells of a directory that is gone, whose place another took.
+func RowLine(
+	ctx context.Context, row compose.Row, primary int, cache1H bool, stderr io.Writer, runtime config.Runtime,
+) (line, relocated string, err error) {
+	row.CWD, relocated = launchnotice.Relocate(row.CWD, runtime.Paths.Home)
+	executor, err := newOpenExecutor(action.Dependencies{Stderr: stderr})
+	if err != nil {
+		return "", "", err
+	}
+	line, err = executor.Open(ctx, action.Request{
+		Row: row, PrimaryAccount: primary, Cache1H: cache1H, Home: runtime.Paths.Home, Config: runtime.Config,
+	})
+	return line, relocated, err
+}

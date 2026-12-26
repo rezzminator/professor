@@ -3,7 +3,6 @@ package chatrouter
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,6 +28,10 @@ type Opened struct {
 	Dir      string
 	Env      []string
 	Warnings []string
+	// Agent is a running Claude background agent: Claude's daemon runs it, in no terminal, and line opens it in the
+	// person's own, "" for a door that shows a chat to nobody or keeps its terminal.
+	Agent bool
+	line  string
 }
 
 // DoorMCPOpen is Open's door for an agent, who starts a chat and shows it to nobody.
@@ -99,6 +102,13 @@ func (verbs Verbs) show(ctx context.Context, tool, door, target string, under Un
 	if refused {
 		return opened, fmt.Errorf("chat %s already runs; open it with pfm chat open %s", opened.Name, row.Address)
 	}
+	if verbs.backgroundAgent(engine, row) {
+		opened.Agent = true
+		if tool == "open" && door != DoorMCPOpen {
+			err = verbs.openAgent(ctx, &opened, row, under)
+		}
+		return opened, err
+	}
 	// A chat just killed may still be leaving: crosschat resumes it once it is gone, in the place named here.
 	if opened.Started || row.KilledAt != 0 {
 		var terminal Terminal
@@ -138,15 +148,6 @@ func (verbs Verbs) show(ctx context.Context, tool, door, target string, under Un
 		}
 	}
 	return opened, err
-}
-
-// lookupFailure codes a chat that could not be looked up; a refusal keeps its own code.
-func lookupFailure(err error) error {
-	var refusal chat.Refusal
-	if errors.As(err, &refusal) {
-		return err
-	}
-	return chat.LookupFailed(err)
 }
 
 // display runs crosschat's open or switch, its command line's alone: its MCP server serves no verb that takes a

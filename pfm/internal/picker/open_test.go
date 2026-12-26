@@ -100,6 +100,48 @@ func crosschatFake(t *testing.T, answers map[string]chatrouter.FakeAnswer) (pfmc
 	}
 }
 
+// A background agent the menu took for a resumable chat, its process unseen when the menu was drawn, still opens as
+// the agent it is.
+func TestAPickedBackgroundAgentOpensAsTheAgentItIs(t *testing.T) {
+	answers := map[string]chatrouter.FakeAnswer{}
+	runtime, told := crosschatFake(t, answers)
+	home := runtime.Config.Accounts[0].ConfigDir
+	if err := os.MkdirAll(filepath.Join(home, "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(home, "sessions", fmt.Sprintf("%d.json", os.Getpid())),
+		fmt.Appendf(nil, `{"pid":%d,"sessionId":%q,"kind":"bg"}`, os.Getpid(), liveID), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	answers["status"] = chatrouter.FakeAnswer{JSON: map[string]any{
+		"chat_id": "c1", "session_id": liveID, "name": "w1", "engine": "claude", "state": "idle",
+		"home": home, "directory": runtime.Paths.Home,
+	}}
+	layer := newVerbs
+	asked := ""
+	newVerbs = func(runtime *pfmconfig.Runtime, warnings io.Writer) chatrouter.Verbs {
+		verbs := layer(runtime, warnings)
+		verbs.OpenAgent = func(
+			_ context.Context, row compose.Row, account int, cache1H bool, _ io.Writer,
+		) (string, string, error) {
+			asked = fmt.Sprintf("%s %s account %d cache1h %t", row.Kind, row.ID, account, cache1H)
+			return "agent line", "", nil
+		}
+		return verbs
+	}
+	var stdout, stderr strings.Builder
+	code := openPickedRow(context.Background(), compose.Row{Kind: compose.ResumeClaude, ID: liveID},
+		2, true, "", &stdout, &stderr, &runtime)
+	if code != 0 || stdout.String() != "agent line\n" || stderr.String() != "" ||
+		asked != "agent "+liveID+" account 2 cache1h true" ||
+		!slices.Equal(told(), []string{`status {"args":["` + liveID + `"],"json":true}`}) {
+		t.Fatalf("open = %d, stdout %q, stderr %q, agent opener asked %q, crosschat told %q",
+			code, stdout.String(), stderr.String(), asked, told())
+	}
+}
+
 func TestPickerRowsShowCrosschatLiveState(t *testing.T) {
 	const busyID, waitingID, idleID = "s-busy", "s-waiting", "s-idle"
 	chatRow := func(session, state string) map[string]any {

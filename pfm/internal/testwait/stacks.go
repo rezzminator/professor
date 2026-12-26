@@ -153,11 +153,11 @@ var driveWaits = [][]string{
 	{"os/signal.signal_recv"}, // signal.Notify's loop, waiting for the next signal
 }
 
-// goroutineWorking reports whether a goroutine in status goes on without an outside
-// event: running or runnable, preempted, moving its stack, or held by the collector.
+// goroutineWorking reports whether a goroutine in status goes on without an outside event: running or runnable,
+// preempted, moving its stack, held by the collector, or on a runtime semaphore (a Close awaiting its reader).
 func goroutineWorking(status string) bool {
 	switch status {
-	case "running", "runnable", "preempted", "copystack",
+	case "running", "runnable", "preempted", "copystack", "semacquire",
 		"GC assist wait", "GC assist marking", "garbage collection":
 		return true
 	}

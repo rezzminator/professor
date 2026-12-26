@@ -45,6 +45,13 @@ func TestExecCommandsQueriesAndViewsWithoutRecording(t *testing.T) {
 	if len(view.Hooks) != 0 || view.MCPConfig != "" || view.Autonomy {
 		t.Fatalf("view carried session-only settings: %+v", view)
 	}
+	if err := commands.Attach(ctx, accountDir, "11111111"); err != nil {
+		t.Fatal(err)
+	}
+	attach := rig.launch(t, rig.became.Argv, "attach", "11111111")
+	if len(attach.Hooks) != 0 || attach.MCPConfig != "" || attach.Autonomy {
+		t.Fatalf("attach carried session-only settings: %+v", attach)
+	}
 	if _, err := os.Stat(rig.values.StateDB); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("query/view created a launch database: %v", err)
 	}

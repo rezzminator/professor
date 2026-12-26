@@ -99,7 +99,9 @@ func (verbs Verbs) ScheduleList(ctx context.Context) ([]ScheduleRow, Answer, err
 	if err != nil {
 		return nil, answer, err
 	}
-	verbs.markUnseen(ctx, server, rows)
+	if err := verbs.markUnseen(ctx, server, rows); err != nil {
+		return nil, answer, err
+	}
 	return keptSchedules(rows, answer)
 }
 
@@ -136,69 +138,6 @@ func listSchedules(ctx context.Context, server *conn, flags map[string]any) ([]S
 		return nil, answer, fmt.Errorf("read crosschat schedule ls --json: %w", err)
 	}
 	return rows, answer, nil
-}
-
-// markUnseen fills each row's Unseen from the time the picker or an open last saw its chat.
-func (verbs Verbs) markUnseen(ctx context.Context, server *conn, rows []ScheduleRow) {
-	state := fleetdb.OpenSharedState(ctx, verbs.Runtime.Paths)
-	defer func() {
-		if err := state.Close(); err != nil {
-			fmt.Fprintf(verbs.Warnings, "pfm chat schedule ls: close shared state: %v\n", err)
-		}
-	}()
-	sessions := map[string]string{}
-	for index := range rows {
-		row := &rows[index]
-		row.Unseen = "-"
-		fired, err := time.ParseInLocation(ScheduleTime, row.LastAt, time.Local)
-		if err != nil {
-			continue // "-": never fired
-		}
-		chatID := row.ToChat
-		if chatID == "" {
-			chatID = row.To
-		}
-		unseen, err := verbs.firedSince(ctx, server, state, sessions, chatID, fired)
-		row.Session = sessions[chatID]
-		var refusal pfmcall.Refusal
-		switch {
-		case errors.As(err, &refusal) &&
-			(refusal.Status == pfmcall.StatusNotFound || refusal.Status == pfmcall.StatusAmbiguous):
-			row.Unseen = "?" // an ended or renamed chat: crosschat looked and names none, nothing failed
-		case err != nil:
-			fmt.Fprintf(verbs.Warnings, "pfm chat schedule ls: unseen of %s: %v\n", row.To, err)
-			row.Unseen = "?"
-		case unseen:
-			row.Unseen = "yes"
-		}
-	}
-}
-
-func (verbs Verbs) firedSince(
-	ctx context.Context, server *conn, state *fleetdb.Store, sessions map[string]string, to string, fired time.Time,
-) (bool, error) {
-	if err := state.Degraded(); err != nil {
-		return false, err
-	}
-	session, known := sessions[to]
-	if !known {
-		row, err := verbs.resolved(ctx, server, to)
-		if err != nil {
-			return false, err
-		}
-		session = row.address()
-		sessions[to] = session
-	}
-	value, found, err := state.Meta(ctx, chat.OpenedKey+session)
-	if err != nil || !found {
-		return !found, err
-	}
-	opened, err := strconv.ParseInt(value, 10, 64)
-	if err != nil {
-		return false, fmt.Errorf("read when %s was opened: %w", session, err)
-	}
-	// crosschat's times have whole seconds.
-	return fired.After(time.Unix(0, opened).Truncate(time.Second)), nil
 }
 
 // ScheduleRemove removes crosschat's schedule id, or with stored true a schedule still in pfm's table,

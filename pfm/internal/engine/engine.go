@@ -29,7 +29,8 @@ type Descriptor struct {
 	Short             string // "Claude" — the one-word label pickers and the statusline show
 	// Binary is the executable's base name; BinaryPathHints are substrings of
 	// an executable path that also identify the engine (Claude's versioned
-	// installs live under ".../claude/versions/<v>/claude").
+	// installs live under ".../claude/versions/<v>/claude", and the npm package's
+	// binary is ".../@anthropic-ai/claude-code/bin/claude.exe" on every OS).
 	Binary          string
 	BinaryPathHints []string
 	// SocketPrefix names the tmux servers this engine's chats run on ("cc-").

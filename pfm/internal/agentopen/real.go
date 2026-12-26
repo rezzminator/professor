@@ -146,14 +146,27 @@ func (commands ExecCommands) Resume(ctx context.Context, configName, cwd, id str
 
 // View makes this process Claude Code's own view of the agents in cwd.
 func (commands ExecCommands) View(ctx context.Context, configName, cwd string) error {
-	command, err := commands.command(ctx, action.PurposeQuery, configName, false, "agents", "--cwd", cwd)
-	if err == nil {
-		err = commands.Exec(command.Path, command.Args, command.Env)
-	}
-	if err != nil {
+	if err := commands.become(ctx, configName, "agents", "--cwd", cwd); err != nil {
 		return fmt.Errorf("open agent view: %w", err)
 	}
 	return nil
+}
+
+// Attach makes this process Claude Code's own view of one running background agent, which runs on when it is left.
+func (commands ExecCommands) Attach(ctx context.Context, configName, shortID string) error {
+	if err := commands.become(ctx, configName, "attach", shortID); err != nil {
+		return fmt.Errorf("attach background agent: %w", err)
+	}
+	return nil
+}
+
+// become replaces this process with claude run on args under configName's account.
+func (commands ExecCommands) become(ctx context.Context, configName string, args ...string) error {
+	command, err := commands.command(ctx, action.PurposeQuery, configName, false, args...)
+	if err != nil {
+		return err
+	}
+	return commands.Exec(command.Path, command.Args, command.Env)
 }
 
 type RealProcesses struct{ Root string }

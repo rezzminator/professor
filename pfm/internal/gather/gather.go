@@ -5,6 +5,7 @@
 // A seat whose pane a restarted Herdr server restored, its restored launch not started yet, is judged in herdrrestore.go.
 // The Gatherer, its Dependencies and New, which builds it from the caller's paths, live in gatherer.go.
 // A recorded native seat is read in herdrseat.go.
+// What Claude records of a process of its own, a background agent among them, is read in agents_bgjob.go.
 // The conversation a pane's breadcrumb names is read in crumb_session.go.
 // What an OpenCode terminal title says of its chat is read in opencodetitle.go.
 // A polling loop's hint that a process ended is GoneWake, in gonewake.go.

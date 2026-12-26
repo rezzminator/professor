@@ -1,19 +1,18 @@
 // Package agentopen owns the takeover/attach seam for Claude daemon agents.
-// It is intentionally internal: the picker is its only product caller.
+// It is intentionally internal: the line pfm's opens of an agent run (chat.RowLine) is its only product caller.
 //
+// registry.go reads Claude's own list of agents.
 // real.go starts what an agent resumes as and reads the process table; real_tmux.go finds and attaches the tmux
 // chat an agent already runs in.
 package agentopen
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -44,83 +43,6 @@ const (
 	unknownState      = "unknown"
 )
 
-type Agent struct {
-	SessionID string `json:"sessionId"`
-	ShortID   string `json:"id"`
-	Name      string `json:"name"`
-	PID       int    `json:"pid"`
-	Status    string `json:"status"`
-	State     string `json:"state"`
-	// PIDText is the registry's pid word when it is not an integer: PID is then
-	// 0, which is unknown, never "no process".
-	PIDText string `json:"-"`
-}
-
-// Claude has emitted pid as both a JSON number and a quoted number across
-// agent-registry versions; accept either without turning a valid registry
-// into an apparent absence.
-func (agent *Agent) UnmarshalJSON(content []byte) error {
-	var wire struct {
-		SessionID string          `json:"sessionId"`
-		ShortID   string          `json:"id"`
-		Name      string          `json:"name"`
-		PID       json.RawMessage `json:"pid"`
-		Status    string          `json:"status"`
-		State     string          `json:"state"`
-	}
-	if err := json.Unmarshal(content, &wire); err != nil {
-		return err
-	}
-	pid, pidText := 0, ""
-	if len(wire.PID) != 0 && string(wire.PID) != "null" {
-		value := strings.Trim(string(wire.PID), "\"")
-		parsed, err := strconv.Atoi(value)
-		if err != nil {
-			pidText = value // the row stays; one odd pid never empties the registry
-		}
-		pid = parsed
-	}
-	*agent = Agent{
-		SessionID: wire.SessionID,
-		ShortID:   wire.ShortID,
-		Name:      wire.Name,
-		PID:       pid,
-		Status:    wire.Status,
-		State:     wire.State,
-		PIDText:   pidText,
-	}
-	return nil
-}
-
-func (agent Agent) activity() string {
-	if agent.Status != "" {
-		return agent.Status
-	}
-	if agent.State != "" {
-		return agent.State
-	}
-	return unknownState
-}
-
-// ParseAgents validates the complete JSON response. A malformed response is
-// an unanswered registry, never an empty registry.
-func ParseAgents(content []byte) ([]Agent, error) {
-	var agents []Agent
-	if err := json.Unmarshal(content, &agents); err != nil {
-		return nil, fmt.Errorf("parse claude agents response: %w", err)
-	}
-	return agents, nil
-}
-
-func findAgent(agents []Agent, id string) (Agent, bool) {
-	for _, agent := range agents {
-		if agent.SessionID == id || (agent.ShortID != "" && strings.HasPrefix(id, agent.ShortID)) {
-			return agent, true
-		}
-	}
-	return Agent{}, false
-}
-
 type Request struct {
 	ID             string
 	CWD            string
@@ -143,6 +65,7 @@ type Commands interface {
 	QueryAgents(context.Context, string) ([]byte, error)
 	Resume(context.Context, string, string, string, bool) error
 	View(context.Context, string, string) error
+	Attach(ctx context.Context, config, shortID string) error
 }
 
 type Processes interface {
@@ -307,6 +230,15 @@ func (opener *Opener) Open(ctx context.Context, request Request) error {
 		}
 	}
 	if hit.PID > 0 && opener.processes.Alive(hit.PID) {
+		// It runs in Claude's own daemon, in no pane, and Claude shows it in any terminal:
+		// no tmux server is asked, so a host with none still attaches.
+		if hit.Kind == "background" && hit.ShortID != "" {
+			fmt.Fprintf(opener.stderr, "⚙ %s is a running background agent — attaching\n", agentDisplayName(hit))
+			if err := filelock.Unlock(lock); err != nil {
+				return fmt.Errorf("release attach lock: %w", err)
+			}
+			return opener.commands.Attach(ctx, hitConfig, hit.ShortID)
+		}
 		socket, err := opener.tmux.SocketForPID(ctx, hit.PID)
 		if err != nil {
 			return fmt.Errorf("locate tmux socket for agent %d: %w", hit.PID, err)

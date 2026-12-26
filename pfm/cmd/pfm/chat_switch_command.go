@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -47,12 +46,7 @@ func switchTo(ctx context.Context, target string, warnings io.Writer, runtime co
 	if err != nil {
 		return "", err
 	}
-	where := cmp.Or(opened.HerdrLocation(), "tmux socket "+filepath.Base(opened.Seat.SocketPath))
-	if len(opened.Attach) == 0 {
-		return fmt.Sprintf("switched to %s\t%s", opened.Name, where), nil
-	}
-	return fmt.Sprintf("opened %s detached\t%s", opened.Name,
-		joinLines(where, "reach it with pfm chat open "+target)), nil
+	return opened.SwitchedLine(target), nil
 }
 
 // newSwitch carries `pfm chat new --switch` from its launch to its switch: the launch prints nothing of its

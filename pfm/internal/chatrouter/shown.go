@@ -1,6 +1,7 @@
 package chatrouter
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,9 @@ import (
 // Line is the shell line that hands a terminal to an opened chat: its window's attach line, or the chat itself
 // in this very pane; "" for a chat already brought in front.
 func (opened Opened) Line(values paths.Values) string {
+	if opened.line != "" {
+		return opened.line
+	}
 	if len(opened.Run) > 0 {
 		words := append([]string{"exec", "env", "-C", opened.Dir}, opened.Env...)
 		return quoteWords(append(words, opened.Run...))
@@ -41,6 +45,22 @@ func (opened Opened) HerdrLocation() string {
 	return spawn.HerdrLocation(fleetdb.Seat{
 		Name: opened.Name, HerdrSocket: opened.Seat.SocketPath, HerdrPane: opened.Seat.Pane,
 	})
+}
+
+// AgentWhere says where an Opened.Agent runs, after its name.
+const AgentWhere = "runs as a Claude background agent, in no terminal"
+
+// SwitchedLine tells a person who switched to target what became of the chat: in front, or running where they reach it.
+func (opened Opened) SwitchedLine(target string) string {
+	reach := "reach it with pfm chat open " + target
+	if opened.Agent {
+		return opened.Name + " " + AgentWhere + "\t" + reach
+	}
+	where := cmp.Or(opened.HerdrLocation(), "tmux socket "+filepath.Base(opened.Seat.SocketPath))
+	if len(opened.Attach) == 0 {
+		return fmt.Sprintf("switched to %s\t%s", opened.Name, where)
+	}
+	return fmt.Sprintf("opened %s detached\t%s; %s", opened.Name, where, reach)
 }
 
 // shownLine is the shell line that shows a chat's window: attach, crosschat's command for it, in the form

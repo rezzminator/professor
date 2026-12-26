@@ -12,8 +12,17 @@ func TestMatchCommandLiteralVerdicts(t *testing.T) {
 	}{
 		{id: Claude, argv: []string{"claude"}, want: true},
 		{id: Claude, argv: []string{"/opt/claude/versions/2.5.11"}, want: true},
+		{
+			id:   Claude,
+			argv: []string{"/opt/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe", "--session-id", "s1"},
+			want: true,
+		},
+		{id: Claude, argv: []string{"/opt/lib/node_modules/other/bin/claude.exe"}, want: false},
 		{id: Claude, argv: []string{"2.5.11"}, versionNamed: true, want: true},
 		{id: Claude, argv: []string{"2.5.11"}, want: false},
+		{id: Claude, argv: []string{"claude bg-spare", "--bg-spare", "/tmp/claim.sock"}, want: true},
+		{id: Claude, argv: []string{"claude bg-pty-host", "--bg-pty-host", "/tmp/pty.sock"}, want: false},
+		{id: Codex, argv: []string{"claude bg-spare"}, want: false},
 		{id: Claude, argv: []string{"vim"}, want: false},
 		{id: Claude, argv: []string{}, want: false},
 		{id: Claude, argv: []string{"v2.5"}, versionNamed: true, want: false},

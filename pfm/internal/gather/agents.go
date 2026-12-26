@@ -1,14 +1,11 @@
 package gather
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
@@ -61,8 +58,8 @@ func detectAgentsFrom(
 			continue
 		}
 		// A Claude started outside pfm carries no CLAUDE_CONFIG_DIR, or the
-		// login default; either way no pfm crumb names it, so with a session
-		// in its argv it is no agent. Its dir stays what it truly runs on.
+		// login default; either way no pfm crumb names it, so a session in its
+		// argv makes it no agent. Its dir stays what it truly runs on.
 		configDir := environment["CLAUDE_CONFIG_DIR"]
 		outsideFleet := configDir == "" ||
 			claudelaunch.InheritedConfigDir(func(name string) string { return environment[name] })
@@ -70,21 +67,19 @@ func detectAgentsFrom(
 			configDir = primaryRoot
 		}
 		stat, _ := proc.Stat(pid)
-		if len(sessionIDs) == 0 {
-			// A Claude daemon job runs in a pre-started spare whose argv names
-			// no session; the session it claimed lives only in Claude's own
-			// per-process record. It is an agent on every config dir, the
-			// primary one included, because no pane crumb ever names it.
-			sessionID, found, warning := claudeBackgroundJobSession(configDir, pid, stat.StartTime)
-			if warning != "" {
-				warnings = append(warnings, warning)
+		if len(sessionIDs) == 0 || outsideFleet || filepath.Clean(configDir) == primaryRoot {
+			// Most Claude daemon jobs run in a pre-started spare whose argv
+			// names no session; the session it claimed lives only in Claude's
+			// own per-process record. A job is an agent on every config dir,
+			// the primary one included, because no pane crumb ever names it.
+			record, err := readClaudeProcessRecord(configDir, pid)
+			if err != nil {
+				warnings = append(warnings, err.Error())
 			}
-			if !found {
+			if !record.backgroundJob(pid, stat.StartTime) {
 				continue
 			}
-			sessionIDs = []string{sessionID}
-		} else if outsideFleet || filepath.Clean(configDir) == primaryRoot {
-			continue
+			sessionIDs = []string{record.SessionID}
 		}
 
 		pane, paneFound := paneForProcess(proc, pid, paneByPID)
@@ -112,50 +107,6 @@ func detectAgentsFrom(
 		return agents[left].SessionID < agents[right].SessionID
 	})
 	return agents, warnings, nil
-}
-
-// claudeProcessRecord is the part of Claude Code's per-process record,
-// <config>/sessions/<pid>.json, that names a daemon job's session.
-type claudeProcessRecord struct {
-	PID       int    `json:"pid"`
-	SessionID string `json:"sessionId"`
-	Kind      string `json:"kind"`
-	ProcStart string `json:"procStart"`
-}
-
-// claudeBackgroundJobSession reads the session a Claude daemon job process
-// is running. The record must be this very process — its pid, and its start
-// time when both sides know one, so a record left behind by an earlier
-// process under a recycled pid is never believed — and must say "bg": an
-// interactive record's session is already carried by its pane's crumb.
-// A missing record is no job — most Claude processes are not daemon jobs —
-// but a record that exists and cannot be read is a failure to look, and
-// comes back as a warning naming it.
-func claudeBackgroundJobSession(configDir string, pid int, startTime uint64) (string, bool, string) {
-	path := filepath.Join(configDir, "sessions", strconv.Itoa(pid)+".json")
-	content, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", false, ""
-	}
-	if err != nil {
-		return "", false, fmt.Sprintf(
-			"claude process record %s unreadable; a daemon job there may be missing: %v", path, err,
-		)
-	}
-	var record claudeProcessRecord
-	if err := json.Unmarshal(content, &record); err != nil {
-		return "", false, fmt.Sprintf(
-			"claude process record %s malformed; a daemon job there may be missing: %v", path, err,
-		)
-	}
-	if record.PID != pid || record.Kind != "bg" || !pfmengine.IsUUID(record.SessionID) {
-		return "", false, ""
-	}
-	if record.ProcStart != "" && startTime != 0 &&
-		record.ProcStart != strconv.FormatUint(startTime, 10) {
-		return "", false, ""
-	}
-	return record.SessionID, true, ""
 }
 
 // IsClaudeCommand reports whether an argv belongs to a Claude Code process.

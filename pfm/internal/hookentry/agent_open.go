@@ -18,7 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
-// AgentOpen is deliberately absent from operator help. It is what the picker runs in the person's terminal for a
+// AgentOpen is deliberately absent from operator help. It is what an open runs in the person's terminal for a
 // Claude daemon agent, not a user command. An agent its router cannot open is resumed anew on --account.
 func AgentOpen(args []string, stderr io.Writer, runtime config.Runtime) int {
 	return agentOpenWith(args, stderr, runtime, paths.OSEnv{}, deps.RealRunner{})

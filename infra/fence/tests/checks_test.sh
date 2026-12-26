@@ -187,7 +187,7 @@ graph_order() {
 }
 static_names() { { grep -Ev '^(pfm\.(unit-proof|e2e|unit|race)|pfm\.self\..*|templates\.fence\..*|fixture\..*)$' "$T/registered" || true; } | sort | paste -sd, -; }
 pfm_static='pfm.lint-new,pfm.fmt-check,pfm.vet,pfm.vet-darwin,pfm.arch'
-templates_static='templates.clone,templates.leak,templates.plugin-logs,templates.plugin-lab,templates.placeholders,templates.scratch-paths,templates.descriptions,templates.mirrors,templates.generated-agents,templates.harness-prompts,templates.release-check,templates.refresh-scope,templates.plugin-workflows,templates.plugin-prompts,templates.worktree-script,templates.dev-report,templates.format-md,templates.theme-glyphs,templates.shtest-clock,templates.test-tests,templates.gate-tests,templates.unit-path-tests,templates.engine-sync-action-tests,templates.install-ping-tests,templates.skill-tests'
+templates_static='templates.clone,templates.leak,templates.plugin-logs,templates.plugin-lab,templates.placeholders,templates.scratch-paths,templates.descriptions,templates.mirrors,templates.generated-agents,templates.harness-prompts,templates.release-check,templates.refresh-scope,templates.plugin-workflows,templates.plugin-prompts,templates.worktree-script,templates.dev-report,templates.format-md,templates.theme-glyphs,templates.shtest-clock,templates.test-tests,templates.gate-tests,templates.unit-path-tests,templates.engine-sync-action-tests,templates.install-ping-tests,templates.skill-tests,templates.pfm-python-tests'
 heavy_names='pfm.e2e,pfm.fmt-check,pfm.lint-new,pfm.race,pfm.unit,pfm.unit-proof,pfm.vet,pfm.vet-darwin'
 if gate_run all >"$T/all.out" &&
   [ "$(grep -c '^templates\.leak$' "$T/registered")" -eq 1 ] &&
@@ -1561,6 +1561,23 @@ if ! (cd "$T/shard" && skill_unittest_sharded "$T/shard/missing.out" pkg/nope_te
   ! grep -Fxq OK "$T/shard/missing.out"; then
   ok 'skill shards: an unimportable test file is red, never OK'
 else bad 'skill shards missing' "$(cat "$T/shard/missing.out" 2>&1)"; fi
+
+# checks_python_suite over the same files: only a suite that ran and passed is a green row.
+while IFS='|' read -r files want; do
+  rm -rf -- "${T:?}/shard/suite"
+  mkdir -p "$T/shard/suite"
+  for f in $files; do cp "$T/shard/pkg/$f" "$T/shard/suite/$f"; done
+  got="$(cd "$T/shard" && TMP_BASE="$T/shard" && head_() { :; } && ok() { echo "ok $*"; } && fail_step() { echo "red $*"; } &&
+    checks_python_suite 'planted suite' suite | grep -E '^(ok|red) ')"
+  if [ "$got" = "$want" ]; then ok "python suite of '${files:-no file}' reads: ${want%% *}"
+  else bad "python suite of '${files:-no file}'" "$got" "$want"; fi
+done <<'ROWS'
+a_test.py b_test.py|ok planted suite tests hold (Ran 5 tests)
+a_test.py red_test.py|red planted suite tests FAILED — a behaviour regressed, or python3 could not run the suite (see output)
+skip_test.py|red planted suite tests SKIPPED — a skipped test is a named gap, never a pass
+empty_test.py|red planted suite tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass
+|red planted suite tests NOT RUN — suite/ holds no *_test.py
+ROWS
 
 # checks_templates_output_styles: an outputStyle key, a style directory, an unreadable settings file
 # or an unreadable git listing is red; only a tree with none of them passes.

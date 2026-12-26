@@ -182,6 +182,7 @@ func listLocalChats(
 		rows = append(rows, link.Chat{
 			Name: row.ListedName(), Session: handle, State: state, Presence: listed.PresenceOf(index),
 			Dir: strings.Replace(row.CWD, listed.Home, "~", 1), LastPrompt: row.LastPrompt, Note: row.LostNote,
+			Address: pfmchat.FromRow(*row).Handle(),
 		})
 	}
 	return rows, listed, nil

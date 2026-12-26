@@ -69,7 +69,11 @@ func (c *Client) ListChats(
 		return Listing{}, err
 	}
 	for index := range response.Chats {
-		response.Chats[index].Machine = name
+		chat := &response.Chats[index]
+		chat.Machine = name
+		if chat.Address != "" {
+			chat.Address = Address{Link: name, Chat: chat.Address}.String()
+		}
 	}
 	return Listing{Chats: response.Chats, Stderr: response.Stderr}, nil
 }

@@ -1,6 +1,6 @@
 ---
 name: pfm
-description: Operates the fleet CLI — `pfm` verb map, adopter updates (`pfm doctor --project-updates`, `pfm update adopt|pin|ignore|drop|accept`), `pfm install --yes`, `pfm doctor`, chat MCP; load for any `pfm` verb or question. Not for editing framework files → the `pcm` agent; setting a project up → /pfm:init.
+description: Operates the fleet CLI — `pfm` verb map, adopter updates (`pfm doctor --project-updates`, `pfm update adopt|pin|ignore|drop|accept`), `pfm install --yes`, `pfm doctor`, chat MCP, one Python script over many chats; load for any `pfm` verb or question. Not for editing framework files → the `pcm` agent; setting a project up → /pfm:init.
 argument-hint: [verb|question]
 ---
 
@@ -73,11 +73,24 @@ The status-line source daemon, one service per user (`pfm-statusline.service`, l
 
 ## Chat: MCP first, shell for the rest
 
-Inside a chat, the `mcp__chat-professor__*` MCP tools are preferred for `call`, `last`, `ls`, `status`, `whoami`, `new`, and `save`. `ask`, `end`, `modal`, `watch`, `stream`, `recover`, and `history` are shell-only `pfm chat` commands. `pfm chat call` refuses `/compact`: pfm never types a compaction. `pfm chat call --to a,b` (or repeated `--to`; MCP `call{targets:[…]}`) broadcasts in parallel, one report per target in the order given, and exits 6 unless every target took it. Exit codes: 0 done · 2 usage · 3 chat dead · 4 no such chat · 5 answer timed out · 6 message not delivered.
+Inside a chat, one action, or a few independent ones sent in one message, goes through the `mcp__chat-professor__*` MCP tools, preferred over the shell for `call`, `last`, `ls`, `status`, `whoami`, `new`, `kill`, and `save`; more is § Several chats. `ask`, `end`, `modal`, `watch`, `stream`, `recover`, and `history` are shell-only `pfm chat` commands. `pfm chat call` refuses `/compact`: pfm never types a compaction. `pfm chat call --to a,b` (or repeated `--to`; MCP `call{targets:[…]}`) broadcasts in parallel, one report per target in the order given, and exits 6 unless every target took it. Exit codes: 0 done · 2 usage · 3 chat dead · 4 no such chat · 5 answer timed out · 6 message not delivered.
 
-A chat on a linked machine is `{link}:{chat}` (`devbox:api-work`) in `ls`, `status`, `last`, `read`, `call`, `ask`, `new`, `open`, `kill` and the MCP tools; `X:Y` is remote only when `X` is a link name, and `{self}:{chat}`, `{self}` this machine's name as the listing's machine column shows it, is the local chat, `call --to` included. `pfm chat ls` leads each row with its machine (this one's self name included) and adds each link's chats in a repo of the same directory name, `--all` every chat; `{link}: unreachable (…)` is a failed read, never no chats. A tool or voice go-between reads `pfm chat ls [--all] --json` in place of the table's columns: one object, `{"chats":[{"machine","name","session","state","presence","dir","lastPrompt","note"}],"failures":[{"machine","error"}]}`, a link it could not list under `failures`, exiting as the table does. A message from another machine carries a reply line naming `{link}:{chat}`: `call` that address to answer. `pfm chat new --name {link}:{name}` without `--cwd` starts in the link's copy of this directory (the same path under its home), else its home.
+A chat on a linked machine is `{link}:{chat}` (`devbox:api-work`) in `ls`, `status`, `last`, `read`, `call`, `ask`, `new`, `open`, `kill` and the MCP tools; `X:Y` is remote only when `X` is a link name, and `{self}:{chat}`, `{self}` this machine's name as the listing's machine column shows it, is the local chat, `call --to` included. `pfm chat ls` leads each row with its machine (this one's self name included) and adds each link's chats in a repo of the same directory name, `--all` every chat; `{link}: unreachable (…)` is a failed read, never no chats. A tool or voice go-between reads `pfm chat ls [--all] --json` in place of the table's columns: one object, `{"chats":[{"machine","name","session","state","presence","dir","lastPrompt","note","address"}],"failures":[{"machine","error"}]}`, a link it could not list under `failures`, exiting as the table does. A message from another machine carries a reply line naming `{link}:{chat}`: `call` that address to answer. `pfm chat new --name {link}:{name}` without `--cwd` starts in the link's copy of this directory (the same path under its home), else its home.
 
 `chat.router` in `{clone}/pfm.config.json` is `pfm` (default) or `crosschat`, `PFM_CHAT_ROUTER` overriding it for one command: `crosschat` hands the chat verbs and chat MCP tools to the crosschat plugin, one `crosschat mcp` tool call per command, its binary run directly only to attach or follow (`open`, `switch`, `new --attach`, `stream`); output shapes and exit codes stay pfm's. The binary is `CROSSCHAT_BIN`, else `chat.crosschat_bin`, else `crosschat` on PATH; none found exits 1 naming both fixes, never falling back to pfm. crosschat's exit 4 (no such chat) or 9 (no terminal it drives) runs that one command on pfm's own code, and pfm keeps `modal`, `whoami`, `help`, `status` (every form, its MCP tool too), `watch`, `ls --reap`, a `new` born in Herdr (`auto` included), a workbench or OpenCode or given `--account` or `--cache`, a target named `self` or `me` (pfm resolves it to the caller), an MCP `call` whose caller's identity did not bind, and every pfm-only flag (`reload --hide|--sock`, `--agent-role`, `ask --json|--progress`).
+
+### Several chats: one Python script
+
+To loop over, filter or join several chats, or run dependent chat steps whose next move needs no judgment, send one script over `pfm.py` (`list`, `status`, `last`, `call`, `new`, `kill`) instead of a chain of tool calls: only what it prints enters your context. This run line works from any directory; as written it prints the full reference (signatures, fields, errors), read once before your first script:
+
+```bash
+PYTHONPATH="$(dirname "$(readlink -f ~/.claude/commands/pfm.md)")/../../../pfm/python" python3 - <<'PY'
+import pfm
+print(pfm.__doc__)
+PY
+```
+
+`call`, `new` and `kill` act on real chats: a script that sends or kills first prints whom it will touch, or filters exactly.
 
 ## Config
 

@@ -804,31 +804,40 @@ sys.exit(1 if red else 0)
 PY
 }
 
-checks_templates_skill_tests() {
-  local skill cp_out
-  for skill in codeprobe chatlog interaction-faults; do
-    head_ "templates — $skill skill tests"
-    cp_out="$TMP_BASE/templates/$skill.txt"
-    if ! compgen -G "templates/global/skills/$skill/*_test.py" >/dev/null; then
-      fail_step "$skill tests NOT RUN — templates/global/skills/$skill/ holds no *_test.py"
-    elif ! skill_unittest_sharded "$cp_out" "templates/global/skills/$skill/"*_test.py; then
-      cat "$cp_out"
-      if grep -Eq '^Ran 0 tests?' "$cp_out"; then
-        fail_step "$skill tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass"
-      else
-        fail_step "$skill tests FAILED — a verb or filter regressed, or python3 could not run the suite (see output)"
-      fi
-    elif ! grep -Eq '^Ran [1-9][0-9]* tests?' "$cp_out"; then
-      cat "$cp_out"
-      fail_step "$skill tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass"
-    elif grep -Eq 'skipped=[1-9]' "$cp_out"; then
-      cat "$cp_out"
-      fail_step "$skill tests SKIPPED — a skipped test is a named gap, never a pass"
+# checks_python_suite <label> <directory>: the *_test.py files of one directory; red when one fails, is skipped or none ran.
+checks_python_suite() {
+  local label="$1" directory="$2" out="$TMP_BASE/templates/${1// /-}.txt"
+  head_ "templates — $label tests"
+  mkdir -p "$TMP_BASE/templates"
+  if ! compgen -G "$directory/*_test.py" >/dev/null; then
+    fail_step "$label tests NOT RUN — $directory/ holds no *_test.py"
+  elif ! skill_unittest_sharded "$out" "$directory/"*_test.py; then
+    cat "$out"
+    if grep -Eq '^Ran 0 tests?' "$out"; then
+      fail_step "$label tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass"
     else
-      ok "$skill skill tests hold ($(grep -Eo '^Ran [0-9]+ tests?' "$cp_out" | tail -1))"
+      fail_step "$label tests FAILED — a behaviour regressed, or python3 could not run the suite (see output)"
     fi
-  done
+  elif ! grep -Eq '^Ran [1-9][0-9]* tests?' "$out"; then
+    cat "$out"
+    fail_step "$label tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass"
+  elif grep -Eq 'skipped=[1-9]' "$out"; then
+    cat "$out"
+    fail_step "$label tests SKIPPED — a skipped test is a named gap, never a pass"
+  else
+    ok "$label tests hold ($(grep -Eo '^Ran [0-9]+ tests?' "$out" | tail -1))"
+  fi
+}
 
+checks_templates_skill_tests() {
+  local skill
+  for skill in codeprobe chatlog interaction-faults; do
+    checks_python_suite "$skill skill" "templates/global/skills/$skill"
+  done
+}
+
+checks_templates_pfm_python_tests() {
+  checks_python_suite "pfm python library" pfm/python
 }
 
 checks_templates_output_styles() {
@@ -884,7 +893,7 @@ checks_templates_steps() { # <callback>: callback <step name> <command> [args...
   for name in test gate unit-path; do
     "$add" "templates.$name-tests" checks_templates_unit_script "$name" || return 1
   done
-  checks_named_template_steps "$add" engine-sync-action-tests install-ping-tests skill-tests
+  checks_named_template_steps "$add" engine-sync-action-tests install-ping-tests skill-tests pfm-python-tests
 }
 
 checks_templates_step_serial() { shift; "$@"; }

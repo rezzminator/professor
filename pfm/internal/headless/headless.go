@@ -25,6 +25,7 @@ package headless
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -90,7 +91,8 @@ type Chat struct {
 
 // Handle preserves a resolved conversation across calls and waits. A native
 // socket hosts many seats. Its durable seat survives replacement of a planner's
-// provisional thread id; a tmux socket is dedicated to one chat.
+// provisional thread id; a tmux socket is dedicated to one chat. A chat with
+// no socket answers to its id, which a namesake does not share.
 func (chat Chat) Handle() string {
 	if chat.Backend == "herdr" {
 		if chat.SeatID != "" {
@@ -101,10 +103,7 @@ func (chat Chat) Handle() string {
 		}
 		return chat.Name
 	}
-	if chat.Socket != "" {
-		return chat.Socket
-	}
-	return chat.Name
+	return cmp.Or(chat.Socket, chat.ID, chat.Name)
 }
 
 // Status is the machine-readable verdict. Field names are a contract — a

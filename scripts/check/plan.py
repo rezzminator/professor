@@ -216,8 +216,12 @@ class Plan:
             self.job(path, label=test, run="script", argv=["python3", test])
             return
         pick = [] if selector is None else ["-k", selector]
+        folder = os.path.dirname(test) or "."
+        # unittest imports a/b/c_test.py as a.b.c_test: a module b/a.py on the path would stand in for the folder a
+        first = test.split("/")[0]
+        hides = any(self.exists(f"{folder}/{name}") for name in (f"{first}.py", f"{first}/__init__.py"))
         self.job(path, label=test if selector is None else f"{test}::{selector}", run="unittest",
-                 argv=["python3", "-m", "unittest", test, *pick], pythonpath=os.path.dirname(test) or ".")
+                 argv=["python3", "-m", "unittest", test, *pick], **({} if hides else {"pythonpath": folder}))
 
     def sourced(self, path):
         """Every tracked shell test naming the helper; for the wait door also through a file sourcing it."""

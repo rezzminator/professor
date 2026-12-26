@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -54,6 +56,17 @@ func TestChatLSScopesByRepositoryNotByPathPrefix(t *testing.T) {
 	if got := list(fixture.Repo); !strings.Contains(got, socket) {
 		t.Fatalf("chat ls from the repo root omits the worktree seat %q:\n%s", socket, got)
 	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"chat", "ls", "--json"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("chat ls --json code=%d stderr=%q", code, stderr.String())
+	}
+	var listing struct{ Chats []link.Chat }
+	if err := json.Unmarshal(stdout.Bytes(), &listing); err != nil {
+		t.Fatalf("chat ls --json printed %q: %v", stdout.String(), err)
+	}
+	if len(listing.Chats) != 1 || listing.Chats[0].Address != socket {
+		t.Fatalf("chat ls --json = %+v, want the one seat addressed by its socket %q", listing.Chats, socket)
+	}
 	if got := list(fixture.Other); strings.Contains(got, socket) ||
 		!strings.Contains(got, "(+1 live in other dirs") {
 		t.Fatalf("chat ls from another repository = %q, want the seat counted as elsewhere", got)
@@ -61,7 +74,8 @@ func TestChatLSScopesByRepositoryNotByPathPrefix(t *testing.T) {
 
 	// A working directory pfm cannot name has no repository to scope to: ls lists every repo and says so.
 	testjail.ChdirUnnamable(t)
-	var stdout, stderr bytes.Buffer
+	stdout.Reset()
+	stderr.Reset()
 	if code := run([]string{"chat", "ls"}, &stdout, &stderr); code != 0 {
 		t.Fatalf(
 			"chat ls from an unnamable directory code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String(),

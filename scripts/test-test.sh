@@ -109,7 +109,12 @@ echo x >"$R/docs/x.md"
 echo x >"$R/docs/only.md"
 echo x >"$R/docs/gone.md"
 echo x >"$R/docs/plain.txt"
-mkdir -p "$R/pfm/internal/py" "$R/pfm/internal/js"
+mkdir -p "$R/pfm/internal/py" "$R/pfm/internal/js" "$R/pfm/python"
+echo 'print(1)' >"$R/pfm/python/pfm.py"
+mkdir -p "$R/pfm/internal/pkg/pfm"
+echo >"$R/pfm/internal/pkg/pfm/__init__.py"
+echo 'import unittest' >"$R/pfm/internal/pkg/z_test.py"
+echo 'import unittest' >"$R/pfm/python/pfm_test.py"
 echo 'print(1)' >"$R/pfm/internal/py/browser.py"
 echo 'from unittest import TestCase' >"$R/pfm/internal/py/browser_test.py"
 echo 'print("ok test_a")' >"$R/pfm/internal/py/plain_test.py"
@@ -390,6 +395,11 @@ rc_is "a green derived python run is green" 0
 run "$R" pfm/internal/py/browser_test.py
 rec_has "a pfm _test.py runs under unittest" python3 -m unittest pfm/internal/py/browser_test.py
 env_has "a _test.py runs with its own directory on PYTHONPATH" "python3 PYTHONPATH=pfm/internal/py -m unittest pfm/internal/py/browser_test.py"
+run "$R" pfm/python/pfm.py
+env_has "a directory whose module would hide the test's own package stays off PYTHONPATH" "python3 PYTHONPATH= -m unittest pfm/python/pfm_test.py"
+run "$R" pfm/internal/pkg/z_test.py
+env_has "a directory whose package would hide the test's own package stays off PYTHONPATH" "python3 PYTHONPATH= -m unittest pfm/internal/pkg/z_test.py"
+run "$R" pfm/internal/py/browser_test.py
 out_has "a pfm _test.py is its own TEST line" "TEST PASS pfm/internal/py/browser_test.py"
 run "$R" pfm/internal/py/browser_test.py::case
 rec_has "a pfm _test.py selector is -k" python3 -m unittest pfm/internal/py/browser_test.py -k case

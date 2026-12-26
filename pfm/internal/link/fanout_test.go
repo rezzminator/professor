@@ -66,13 +66,16 @@ func TestListChats(t *testing.T) {
 			command = remote
 			return deps.RunResult{
 				Stdout: []byte(
-					`{"protocol":1,"self":"devbox","chats":[{"name":"builder","session":"abc","state":"idle"}],"stderr":"warn\n"}`,
+					`{"protocol":1,"self":"devbox","chats":[{"name":"builder","session":"abc","state":"idle","address":"seat:7"},{"name":"old","session":"def","state":"idle"}],"stderr":"warn\n"}`,
 				),
 			}, nil
 		})
 		got, err := client.ListChats(context.Background(), "dev", devbox, row.all, ".professor")
 		want := Listing{
-			Chats:  []Chat{{Machine: "dev", Name: "builder", Session: "abc", State: "idle"}},
+			Chats: []Chat{
+				{Machine: "dev", Name: "builder", Session: "abc", State: "idle", Address: "dev:seat:7"},
+				{Machine: "dev", Name: "old", Session: "def", State: "idle"}, // a linked pfm without addresses
+			},
 			Stderr: "warn\n",
 		}
 		if err != nil || !reflect.DeepEqual(got, want) || command != row.want {

@@ -93,6 +93,23 @@ func TestStateComesFromTheTranscriptNotAClock(t *testing.T) {
 }
 
 // TestAMissingChatIsLoud: the one behaviour the whole package exists for.
+func TestHandleNamesExactlyOneChat(t *testing.T) {
+	for _, row := range []struct {
+		name string
+		chat Chat
+		want string
+	}{
+		{"its own tmux server", Chat{Name: "a", ID: "id-1", Socket: "cc-1"}, "cc-1"},
+		{"no socket, so never the shared name", Chat{Name: "a", ID: "id-1"}, "id-1"},
+		{"nothing but a name", Chat{Name: "a"}, "a"},
+		{"a Herdr seat", Chat{Name: "a", ID: "id-1", Backend: "herdr", SeatID: "7"}, "seat:7"},
+	} {
+		if got := row.chat.Handle(); got != row.want {
+			t.Errorf("%s: Handle() = %q, want %q", row.name, got, row.want)
+		}
+	}
+}
+
 func TestAMissingChatIsLoud(t *testing.T) {
 	status := Missing("ghost")
 	if status.State != StateMissing || status.Alive() {

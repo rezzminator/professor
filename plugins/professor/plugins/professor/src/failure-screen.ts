@@ -13,7 +13,8 @@ const MAX_WINDOWS = 200;
 
 /** A hook failure's cause: the engine's `HookFailure` kind and message. */
 export type FailureCause = { readonly kind: string; readonly message?: string };
-/** A hooks worker ended over `culprit`, known from Claude Code's plugin list and not from a failed hook. */
+/** A hooks worker ended over `culprit`, known from Claude Code's plugin list and not from a failed hook: a plugin, or
+ * each it may have been. */
 export type KillCause = { readonly culprit: string };
 
 /** What one failure says beyond its log row: lines to show now, a window opened at that time (to be closed by a
@@ -63,7 +64,7 @@ export class FailureScreen {
     this.plugin = plugin;
   }
 
-  /** `cause`: a hook failure's, or the text of any other cause. `outcome`: a kill's, undefined with no automatic reload.
+  /** `cause`: a hook failure's, a kill's, or the text of any other cause. `outcome`: a kill's, undefined with no automatic reload.
    * A kill whose outcome changed closes the window and says its own line. */
   offer(cause: FailureCause | KillCause | string, line: string, now: number, outcome?: KillOutcome): FailureSaid {
     const culprit = culpritOf(cause);

@@ -51,11 +51,41 @@ export function failedPlugins(list: readonly { name: string; state: string }[] |
   return list === undefined ? undefined : [...new Set(list.filter((plugin) => plugin.state === 'failed').map((plugin) => plugin.name))];
 }
 
-/** The plugins Claude Code ended with the worker that left `note`: those `failed` now and not then. None without a
- * note (a process's first start) or while a reload ran. */
-export function killedPlugins(note: unknown, failed: readonly string[]): string[] {
-  const { failed: before, reloading } = (typeof note === 'object' && note !== null ? note : {}) as Partial<WorkerNote>;
-  return Array.isArray(before) && reloading === false ? failed.filter((plugin) => !before.includes(plugin)) : [];
+/** Between the names of a kill's culprit when it may have been any of several; no plugin's name holds a space. */
+const KILL_OR = ' or ';
+
+/** The culprit of the kill that ended the worker before this one, which left `note`; `age`: how many milliseconds this
+ * worker has run. It is the plugin `failed` now and not then or, in a worker younger than the noted one, so surely
+ * another, failed then too; each such name when there are several. Undefined without a note (a process's first start),
+ * and at a new copy of this plugin a reload brought into the same worker. */
+export function killedPlugin(note: unknown, failed: readonly string[], age: number): string | undefined {
+  const { failed: before, reloading, age: noted } = (typeof note === 'object' && note !== null ? note : {}) as Partial<WorkerNote>;
+  const replaced = typeof noted === 'number' && age < noted;
+  if (!Array.isArray(before) || (reloading !== false && !replaced)) return undefined;
+  const newly = failed.filter((plugin) => !before.includes(plugin));
+  const names = newly.length === 0 && replaced ? failed : newly;
+  return names.length === 0 ? undefined : names.join(KILL_OR);
+}
+
+/** The plugins a kill's `culprit` names: one, or each it may have been. */
+export function killNames(culprit: string): string[] {
+  return culprit.split(KILL_OR);
+}
+
+/** Whether Claude Code's plugin list has every plugin of the kills over `culprits` running again. */
+export function killsBack(culprits: readonly string[], list: readonly { name: string; state: string }[] | undefined): boolean {
+  const back = (name: string) => {
+    const rows = (list ?? []).filter((plugin) => plugin.name === name);
+    return rows.length > 0 && rows.every((plugin) => plugin.state === 'enabled');
+  };
+  return culprits.length > 0 && culprits.flatMap(killNames).every(back);
+}
+
+/** Whether `now` is written over `note`: it says something else, another worker left it, or this worker has run twice
+ * as long since, so a new worker's start reads younger than the note at the cost of few writes. */
+export function noteDue(note: unknown, now: WorkerNote): boolean {
+  const { failed, reloading, age } = (note ?? {}) as Partial<WorkerNote>;
+  return JSON.stringify([failed, reloading]) !== JSON.stringify([now.failed, now.reloading]) || !(typeof age === 'number' && age <= now.age && now.age < 2 * age);
 }
 
 /** Whether the stored ask `asked` still waits: a reload `made` at or after it answered it. */

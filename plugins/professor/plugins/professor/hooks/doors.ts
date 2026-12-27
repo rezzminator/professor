@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code';
 import { DOOR_TIMEOUT_MS, doorPrograms, doorThrown, DoorThrow, type DoorResult } from '../src/door';
 import { FAILURE_WINDOW_MS, FailureScreen, message, culpritOf, runawayCulprit, type FailureCause, type KillCause, type KillOutcome } from '../src/failure-screen';
-import { reloadAskKey, reloadKillKey, reloadKillRepeated, RELOAD_KILL_SAME_MS, RELOAD_KILL_WINDOW_MS } from '../src/reload';
+import { killNames, reloadAskKey, reloadKillKey, reloadKillRepeated, RELOAD_KILL_SAME_MS, RELOAD_KILL_WINDOW_MS } from '../src/reload';
 import { VERSION } from '../src/version';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, pluginLogDir, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 
@@ -124,8 +124,8 @@ async function doorCwd($: EngineInterface, state: DoorsState): Promise<'/' | und
   }
 }
 
-// A failure whose row is already written, onto the screen. A hooks worker a runaway ended first asks for this chat's
-// reload, and its line waits to say what became of that.
+// A failure onto the screen: a failed hook's, its row already written, or a kill known from the plugin list, which has
+// none. A hooks worker a runaway ended first asks for this chat's reload, and its line waits to say what became of that.
 export function failureShown($: EngineInterface, state: DoorsState, cause: FailureCause | KillCause | string, line: string, hook: string, file: string): void {
   const culprit = culpritOf(cause)?.plugin;
   const ask = state.kills.ask;
@@ -153,7 +153,9 @@ async function decideKill($: EngineInterface, state: DoorsState, culprit: string
   let session: string;
   try {
     session = await $.session.id();
-    if (reloadKillRepeated(await $.store.get(reloadKillKey(session, culprit)), Date.now())) {
+    let repeated = false;
+    for (const name of killNames(culprit)) repeated ||= reloadKillRepeated(await $.store.get(reloadKillKey(session, name)), Date.now());
+    if (repeated) {
       logWrite($, state, 'warning', 'reload-kill-refused', `${PLUGIN}: ${culprit} was killed again within ${RELOAD_KILL_WINDOW_MS / 60_000} minutes of the automatic reload; no second one`, hook, { culprit }, file);
       return 'again';
     }
@@ -172,9 +174,9 @@ async function decideKill($: EngineInterface, state: DoorsState, culprit: string
 }
 
 /** A hooks worker replaced over `culprit`, read off Claude Code's plugin list: reported as a hook in flight reports one,
- * unless one did, or its reload is already asked for. */
+ * unless one did, or its reload is already asked for, over any plugin it may have been. */
 export function killFound($: EngineInterface, state: DoorsState, culprit: string, hook: string, file: string): void {
-  if (!state.kills.answers.has(culprit)) failureShown($, state, { culprit }, '', hook, file);
+  if (![culprit, ...killNames(culprit)].some((name) => state.kills.answers.has(name))) failureShown($, state, { culprit }, '', hook, file);
 }
 
 /** Marks a culprit's reload as asked for and not yet run. */

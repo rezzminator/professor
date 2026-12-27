@@ -1,5 +1,5 @@
 import { describe as suite, expect, it } from 'vitest';
-import { failedPlugins, killedPlugins, readSignal, reloadAction, reloadKillRepeated, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
+import { failedPlugins, killedPlugin, killNames, killsBack, noteDue, readSignal, reloadAction, reloadKillRepeated, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
 
 suite('reload signal file', () => {
   it.each([
@@ -101,15 +101,47 @@ suite('reload watch', () => {
   });
 
   it.each([
-    [undefined, ['a'], []],
-    [{ failed: [], reloading: false }, ['a', 'b'], ['a', 'b']],
-    [{ failed: ['a'], reloading: false }, ['a', 'b'], ['b']],
-    [{ failed: ['a'], reloading: false }, [], []],
-    [{ failed: [], reloading: true }, ['a'], []],
-    [{ failed: 'a', reloading: false }, ['a'], []],
-    ['x', ['a'], []],
-  ])('with the note %j and %j failed now, takes %j as ended with the worker', (note, failed, killed) => {
-    expect(killedPlugins(note, failed)).toEqual(killed);
+    // The same worker, or one that cannot be told from it: what newly failed, and nothing while a reload ran.
+    [undefined, ['a'], 900, undefined],
+    [null, ['a'], 900, undefined],
+    ['x', ['a'], 900, undefined],
+    [{ failed: 'b', reloading: false, age: 1000 }, ['a'], 900, undefined],
+    [{ failed: [], age: 1000 }, ['a'], 1000, undefined],
+    [{ failed: [], reloading: false }, ['a'], 900, 'a'],
+    [{ failed: [], reloading: false, age: 1000 }, ['a'], 1000, 'a'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, ['a', 'b'], 1000, 'b'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, ['a'], 1000, undefined],
+    [{ failed: ['a'], reloading: false }, ['a'], 900, undefined],
+    [{ failed: [], reloading: true, age: 1000 }, ['a'], 1000, undefined],
+    [{ failed: [], reloading: true }, ['a'], 900, undefined],
+    // A worker younger than the noted one replaced it: a reload hides nothing, and a plugin failed before may be the one.
+    [{ failed: [], reloading: true, age: 1000 }, ['a'], 999, 'a'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, ['a', 'b'], 999, 'b'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, ['a'], 999, 'a'],
+    [{ failed: ['a', 'b'], reloading: true, age: 1000 }, ['a', 'b'], 999, 'a or b'],
+    [{ failed: [], reloading: false, age: 1000 }, ['a', 'b'], 999, 'a or b'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, [], 999, undefined],
+  ])('with the note %j and %j failed now, a worker %j ms old takes %j as ended with the one before', (note, failed, age, killed) => {
+    expect(killedPlugin(note, failed, age)).toBe(killed);
+  });
+
+  it.each([
+    [undefined, true],
+    [{ failed: ['a'], reloading: false, age: 1000 }, false],
+    [{ failed: ['a'], reloading: false, age: 501 }, false],
+    [{ failed: ['a'], reloading: false, age: 500 }, true],
+    [{ failed: ['a'], reloading: false, age: 1001 }, true],
+    [{ failed: ['a'], reloading: false }, true],
+    [{ failed: [], reloading: false, age: 1000 }, true],
+    [{ failed: ['a'], reloading: true, age: 1000 }, true],
+  ])('a worker 1000 ms old, plugin a failed, writes over the note %j: %j', (note, due) => {
+    expect(noteDue(note, { failed: ['a'], reloading: false, age: 1000 })).toBe(due);
+  });
+
+  it('takes a kill as answered once Claude Code lists every plugin it may have ended as enabled', () => {
+    const list = [{ name: 'a', state: 'enabled' }, { name: 'b', state: 'enabled' }, { name: 'c', state: 'failed' }, { name: 'a c', state: 'disabled' }];
+    expect([[], ['a'], ['a', 'b'], ['a or b'], ['a or c'], ['a', 'c'], ['a c'], ['gone']].map((culprits) => killsBack(culprits, list))).toEqual([false, true, true, true, false, false, false, false]);
+    expect([killsBack(['a'], undefined), killNames('a or b'), killNames('a')]).toEqual([false, ['a', 'b'], ['a']]);
   });
 
   it('reads the failed plugins off the list, each once, and an absent list as unread', () => {

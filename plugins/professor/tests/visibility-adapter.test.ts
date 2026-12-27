@@ -187,6 +187,8 @@ function engine(files: Record<string, string>, options: Options = {}) {
     tool: (tool: string, input: Record<string, unknown> = {}, agentId?: string, signal?: AbortSignal) =>
       call('tool.call', { tool, tool_use_id: 't1', ...input, agentId }, Object.assign(async () => RAN, { signal })),
     startSession: () => call('session.start', {}, async () => ({})),
+    // The start of a conversation: a /clear or a resume inside the process raises this alone, never session.start.
+    conversation: (source: string) => call('classic.SessionStart', { source }, async () => ({})),
     // The band above the prompt, asked of the plugin with the view on screen; resolves to what the hook answered and what its next got.
     band: async (view?: unknown, hasSurvey = false) => {
       let passed: unknown;
@@ -1800,11 +1802,20 @@ suite('reload', () => {
     suite('with none of its own hooks in flight', () => {
       const RECORDED = `professor: Claude Code ended the hooks worker over ${CULPRIT}`;
       type Plugins = NonNullable<Options['plugins']>;
+      /** How long the hooks worker has run, as every plugin in it reads it off `performance`; a replaced one starts again. */
+      const worker = { age: 0 };
+      beforeEach(() => { worker.age = 60_000; vi.spyOn(performance, 'now').mockImplementation(() => worker.age); });
+      afterEach(() => { vi.restoreAllMocks(); });
       const listed = (state: string): Plugins => [{ name: 'professor', scope: 'user', state: 'enabled' }, { name: CULPRIT, scope: 'user', state }, { name: 'broken', scope: 'user', state: 'failed' }];
       /** One chat's process: its session's values, the plugins Claude Code lists and the plugin's store. */
       const chat = (options: Options = {}): Options & { plugins: Plugins } => ({ store: new Map(), state: new Map(), ...options, plugins: listed('enabled') });
       // Claude Code starts a new worker with every plugin but the one it ended, which it lists as failed, and raises session.start in it.
       const replaced = async (options: Options, files: Record<string, string> = {}) => {
+        worker.age = 100;
+        return broken(options, files);
+      };
+      // A new copy of this plugin in the same worker, another plugin failed at the same reload.
+      const broken = async (options: Options, files: Record<string, string> = {}) => {
         options.plugins = listed('failed');
         const run = await open(files, options);
         await flush();
@@ -1862,11 +1873,98 @@ suite('reload', () => {
         expect([held, run.commands()]).toEqual([[], [RELOAD]]);
       });
 
-      it('finds a kill after a /clear, whose new session starts with none of the values kept', async () => {
+      it.each<{ noted: string; act: (before: ReturnType<typeof engine>) => Promise<unknown> }>([
+        { noted: 'at the watch\'s next look', act: (before) => ticks(before, 1) },
+        ...['clear', 'resume', 'fork'].map((source) => ({ noted: `at once, at the conversation's start (${source})`, act: (before: ReturnType<typeof engine>) => before.conversation(source) })),
+      ])('finds a kill after a new conversation dropped the values kept, noted again $noted', async ({ act }) => {
         const options = chat();
         const before = await open({}, options);
         options.state!.clear();
-        await ticks(before, 1);
+        await act(before);
+        const run = await replaced(options);
+        await ticks(run);
+        expect(run.commands()).toEqual([RELOAD]);
+      });
+
+      it('finds a kill a conversation\'s start is heard before in the new worker', async () => {
+        const options = chat();
+        await open({}, options);
+        worker.age = 100;
+        options.plugins = listed('failed');
+        const run = engine({}, options);
+        await run.conversation('clear');
+        await run.startSession();
+        await flush();
+        await ticks(run);
+        expect(run.commands()).toEqual([RELOAD]);
+      });
+
+      it.each<{ reload: string; back: boolean; commands: unknown[]; act: (before: ReturnType<typeof engine>, options: Options, kill: () => Promise<void>) => Promise<unknown> }>([
+        { reload: 'a typed reload that did not bring the plugin back', back: false, commands: [RELOAD], act: (before, _options, kill) => before.command('reload-plugins', async () => { await kill(); return {}; }) },
+        { reload: 'a typed reload that brought the plugin back', back: true, commands: [], act: (before, _options, kill) => before.command('reload-plugins', async () => { await kill(); return {}; }) },
+        { reload: 'its own reload that did not bring the plugin back', back: false, commands: [RELOAD], act: async (before, options, kill) => {
+          options.onCommand = async () => { options.onCommand = undefined; await kill(); };
+          await before.tool(TOOL, { scope: 'self' });
+          await ticks(before, 1);
+        } },
+      ])('answers a kill during $reload with the reloads $commands', async ({ back, commands, act }) => {
+        const options = chat();
+        const before = await open({}, options);
+        let run!: ReturnType<typeof engine>;
+        await act(before, options, async () => { run = await replaced(options); if (back) options.plugins = listed('enabled'); });
+        await ticks(run, 3);
+        expect([run.commands(), run.logs]).toEqual([commands, [`${RECORDED}; this chat reloads its plugins by itself`]]);
+      });
+
+      it('finds a kill of a plugin listed as failed before it, names every one it may have been, and bounds the next', async () => {
+        const options = chat();
+        options.plugins = listed('failed');
+        await open({}, options);
+        const first = await replaced(options);
+        await ticks(first, 3);
+        const either = `professor: Claude Code ended the hooks worker over ${CULPRIT} or broken`;
+        expect([first.commands(), first.logs, options.store!.get(KEY), options.store!.get('reloadKill:5f0c2a:broken')]).toEqual([[RELOAD], [`${either}; this chat reloads its plugins by itself`], T0, T0]);
+        worker.age = 60_000;
+        await ticks(first, 1);
+        const second = await replaced(options);
+        await ticks(second);
+        expect([second.commands(), second.logs]).toEqual([[], [`${either}; ${CULPRIT} or broken was killed again within 10 minutes of the automatic reload, so this chat does not reload by itself; type /reload-plugins`]]);
+      });
+
+      it('reloads once for a kill of a plugin failed before that a hook in flight reports too', async () => {
+        const options = chat();
+        options.plugins = listed('failed');
+        await open({}, options);
+        worker.age = 100;
+        const run = engine({}, options);
+        await kill(run);
+        await run.startSession();
+        await flush();
+        await ticks(run, 3);
+        run.fireTimers();
+        expect([run.commands(), run.logs]).toEqual([[RELOAD], [BY_ITSELF]]);
+      });
+
+      it('takes an ask over one of several plugins up again in a replaced worker, unless its reload was recorded', async () => {
+        const asked = `reloadAsk:5f0c2a:${CULPRIT} or broken`;
+        const commands = async (store: Map<string, unknown>) => { const run = await open({}, { store }); await ticks(run); return run.commands(); };
+        expect([await commands(new Map([[asked, T0]])), await commands(new Map([[asked, T0], [KEY, T0]]))]).toEqual([[RELOAD], []]);
+      });
+
+      it('finds the next kill when the write that ends a reload failed', async () => {
+        let failing = false;
+        class Failing extends Map<string, unknown> {
+          override set(key: string, value: unknown) {
+            if (failing) throw new Error('state unwritable');
+            return super.set(key, value);
+          }
+        }
+        const options = chat({ state: new Failing() });
+        const before = await open({}, options);
+        await before.command('reload-plugins', async () => { failing = true; return {}; });
+        await ticks(before, 2);
+        failing = false;
+        expect(options.state!.get('professor.worker')).toEqual({ failed: ['broken'], reloading: true, age: 60_000 });
         const run = await replaced(options);
         await ticks(run);
         expect(run.commands()).toEqual([RELOAD]);
@@ -1900,32 +1998,32 @@ suite('reload', () => {
       it.each<{ start: string; act: (options: Options) => Promise<ReturnType<typeof engine>> }>([
         { start: 'an ordinary start, a plugin failing at it', act: async (options) => replaced(options) },
         { start: 'a resume in a new process, the store kept', act: async (options) => { await open({}, options); options.state = new Map(); return replaced(options); } },
-        { start: 'a new copy of this plugin alone', act: async (options) => { await open({}, options); return open({}, options); } },
-        { start: 'a /clear', act: async (options) => { const run = await open({}, options); options.state!.clear(); return run; } },
+        { start: 'a new copy of this plugin alone', act: async (options) => { await open({}, options); worker.age += 1; return open({}, options); } },
+        { start: 'a /clear', act: async (options) => { const run = await open({}, options); options.state!.clear(); await run.conversation('clear'); return run; } },
         { start: 'a typed /reload-plugins that brings a new copy of this plugin and breaks another', act: async (options) => {
           const run = await open({}, options);
           let fresh!: ReturnType<typeof engine>;
-          await run.command('reload-plugins', async () => { fresh = await replaced(options); return {}; });
+          await run.command('reload-plugins', async () => { fresh = await broken(options); return {}; });
           return fresh;
         } },
         { start: 'a typed /reload-plugins still running at a look', act: async (options) => {
           const run = await open({}, options);
           let fresh!: ReturnType<typeof engine>;
-          await run.command('reload-plugins', async () => { await ticks(run, 1); fresh = await replaced(options); return {}; });
+          await run.command('reload-plugins', async () => { await ticks(run, 1); fresh = await broken(options); return {}; });
           return fresh;
         } },
         { start: 'its own reload that brings a new copy of this plugin and breaks another', act: async (options) => {
           const run = await open({}, options);
           let fresh!: ReturnType<typeof engine>;
-          options.onCommand = async () => { options.onCommand = undefined; fresh = await replaced(options); };
+          options.onCommand = async () => { options.onCommand = undefined; fresh = await broken(options); };
           await run.tool(TOOL, { scope: 'self' });
           await ticks(run, 1);
           return fresh;
         } },
-        { start: 'a new worker after a typed /reload-plugins broke another plugin', act: async (options) => {
+        { start: 'a new copy of this plugin after a typed /reload-plugins broke another', act: async (options) => {
           const run = await open({}, options);
           await run.command('reload-plugins', async () => { options.plugins = listed('failed'); return {}; });
-          return replaced(options);
+          return broken(options);
         } },
         { start: 'an exit, then a new process', act: async (options) => { const run = await open({}, options); await run.endSession(); options.state = new Map(); return replaced(options); } },
       ])('takes $start for no kill', async ({ act }) => {
@@ -1939,7 +2037,7 @@ suite('reload', () => {
         let written: unknown;
         const $ = { state: { get: async (ref: { plugin: string }) => { if (ref.plugin !== 'engine') reloading = true; return { value: ref.plugin === 'engine' ? [] : undefined }; }, set: async (_ref: unknown, value: unknown) => { written = value; } } };
         await workerNote($ as never, newDoorsState(), () => reloading);
-        expect(written).toEqual({ failed: [], reloading: true });
+        expect(written).toEqual({ failed: [], reloading: true, age: 60_000 });
       });
 
       it('keeps the chat as it was on a build that lists no plugins, one debug row saying a kill would go unseen', async () => {

@@ -104,7 +104,7 @@ func TestGitGuardAllowsOnlyExactNativeWriterIdentities(t *testing.T) {
 func TestGitGuardMainChatWorktreeAddNamesTheRightWay(t *testing.T) {
 	withScript := t.TempDir()
 	for _, dir := range []string{
-		filepath.Join(withScript, ".git"), filepath.Join(withScript, ".claude", "scripts"), filepath.Join(withScript, "pfm"),
+		filepath.Join(withScript, ".git", "objects"), filepath.Join(withScript, ".claude", "scripts"), filepath.Join(withScript, "pfm"),
 	} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
@@ -494,7 +494,7 @@ func TestGitGuardAllowsCheckoutOfANarrowGlob(t *testing.T) {
 // level and every element after it is all-star.
 func TestGitGuardAnyWideJudgesWholeTreeGlobs(t *testing.T) {
 	top := t.TempDir()
-	if err := os.Mkdir(filepath.Join(top, ".git"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(top, ".git", "objects"), 0o700); err != nil {
 		t.Fatalf("mkdir .git: %v", err)
 	}
 	for pathspec, want := range map[string]bool{

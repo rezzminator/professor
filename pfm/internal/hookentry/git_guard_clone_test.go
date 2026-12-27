@@ -10,7 +10,9 @@ import (
 // TestGitGuardClone holds both guards to one verdict on `git clone`: allowed for every caller into a folder
 // outside every git repository, else refused with the reason and the way out. In a row, {repo} is a checkout,
 // {bare} a bare repository, {out} a folder outside both, {link} a symlink in {out} to a folder inside {repo},
-// {dangling} a symlink to nothing and {home} the home.
+// {dangling} a symlink to nothing, {husk} a folder
+// whose .git is an empty directory, which git reads as no repository, {wt} a worktree whose .git is a file, which
+// cannot be read as a directory, and {home} the home.
 func TestGitGuardClone(t *testing.T) {
 	f := engineGuardFixture(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -18,15 +20,22 @@ func TestGitGuardClone(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo, bare, out := filepath.Join(root, "repo"), filepath.Join(root, "bare.git"), filepath.Join(root, "out")
-	link, dangling := filepath.Join(out, "link"), filepath.Join(out, "dangling")
+	link, dangling, husk := filepath.Join(out, "link"), filepath.Join(out, "dangling"), filepath.Join(out, "husk")
+	worktree := filepath.Join(out, "wt")
 	for _, dir := range []string{
 		filepath.Join(repo, ".git"), filepath.Join(repo, "sub"), filepath.Join(bare, "objects"), out,
+		filepath.Join(husk, ".git"), filepath.Join(repo, "husk", ".git"), worktree,
 	} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(bare, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+	for _, gitDir := range []string{bare, filepath.Join(repo, ".git")} {
+		if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for from, to := range map[string]string{link: filepath.Join(repo, "sub"), dangling: filepath.Join(repo, "gone")} {
@@ -36,6 +45,7 @@ func TestGitGuardClone(t *testing.T) {
 	}
 	fill := strings.NewReplacer(
 		"{repo}", repo, "{bare}", bare, "{out}", out, "{link}", link, "{dangling}", dangling, "{home}", f.home,
+		"{husk}", husk, "{wt}", worktree,
 	).Replace
 
 	const wayOut = " Clone into a new folder outside every git repository (the scratch or temp directory), with the" +
@@ -55,6 +65,16 @@ func TestGitGuardClone(t *testing.T) {
 		why, part string
 	}{
 		{name: "absolute destination from a repository", cwd: "{repo}", command: "git clone " + url + " {out}/c"},
+		{name: "beside an empty .git", cwd: "{repo}", command: "git clone " + url + " {husk}/c"},
+		{
+			name: "past an empty .git inside a repository", cwd: "{out}", command: "git clone " + url + " {repo}/husk/c",
+			why: inRepo("{repo}/husk/c"),
+		},
+		{
+			name: "a .git that is no directory", cwd: "{out}", command: "git clone " + url + " {wt}/c",
+			why: "its destination {wt}/c lies inside the git repository {wt}",
+		},
+		{name: "no submodules", cwd: "{out}", command: "git clone --no-recurse-submodules " + url},
 		{name: "default destination outside", cwd: "{out}", command: "git clone " + url},
 		{name: "default destination inside", cwd: "{repo}", command: "git clone " + url, why: inRepo("{repo}/y")},
 		{

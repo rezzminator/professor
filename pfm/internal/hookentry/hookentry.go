@@ -4,6 +4,9 @@
 // secret_intercept.go stores a typed /secret value in a private file the model never sees and tells the model its path on the next prompt.
 // epic_inject_manifest.go finds the epic manifest a chat's window names and records it injected once per session.
 // engine_guard_codex.go tells a Codex main chat from a sub-agent by its rollout, for the worktree script.
+// engine_guard_script.go finds the script file a command runs and whether the engine could have changed it.
+// pcm_guard_bound.go bounds one call's reading: each program judged once per state, the whole at one cost.
+// pcm_guard_py.go reads one python program and follows its names to the paths they are bound to.
 // git_guard_worktree.go judges a main chat's run of the worktree script, a project's own or the machine-global one.
 // git_guard_settings.go judges whether git holds, unchanged, that script and what a project's settings have it run.
 // git_guard_clone.go judges a `git clone`, every caller's into a folder outside every git repository;

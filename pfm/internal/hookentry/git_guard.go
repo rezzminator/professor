@@ -1,6 +1,7 @@
 package hookentry
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -556,13 +557,15 @@ func gitGuardJoin(dir, p string) string {
 
 // gitGuardTopLevel walks up from dir to the directory holding a .git entry
 // (a directory, or a worktree's .git file) without running git; empty when
-// none is found.
+// none is found. An empty .git directory, which git reads as no repository
+// and Codex's sandbox leaves in the temp directory, does not count.
 func gitGuardTopLevel(dir string) string {
 	if !filepath.IsAbs(dir) {
 		return ""
 	}
 	for current := filepath.Clean(dir); ; {
-		if _, err := os.Lstat(filepath.Join(current, ".git")); err == nil {
+		entry := filepath.Join(current, ".git")
+		if _, err := os.Lstat(entry); err == nil && !gitGuardEmptyDir(entry) {
 			return current
 		}
 		parent := filepath.Dir(current)
@@ -571,6 +574,18 @@ func gitGuardTopLevel(dir string) string {
 		}
 		current = parent
 	}
+}
+
+// gitGuardEmptyDir reports a directory read and found empty; one that cannot
+// be read is not known to be empty.
+func gitGuardEmptyDir(path string) bool {
+	dir, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = dir.Close() }()
+	_, err = dir.Readdirnames(1)
+	return errors.Is(err, io.EOF)
 }
 
 // gitGuardReason is the one deny message: every blocked part as written, the

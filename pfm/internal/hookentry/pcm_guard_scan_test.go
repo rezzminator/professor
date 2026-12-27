@@ -56,7 +56,12 @@ func TestPcmGuardPyValueFollowsOneBinding(t *testing.T) {
 		{"p = sys.argv[1]", "p", "", false},
 		{"", "Path('a').parent", "", false},
 	} {
-		if got, ok := pcmGuardPyValue(tc.code, tc.expr, 0); got != tc.want || ok != tc.ok {
+		if got, ok := pcmGuardPyValue(
+			pcmGuardPyRead(tc.code, (&pcmGuardJudge{}).charge),
+			tc.expr,
+			0,
+		); got != tc.want ||
+			ok != tc.ok {
 			t.Errorf("pcmGuardPyValue(%q, %q) = %q, %v; want %q, %v", tc.code, tc.expr, got, ok, tc.want, tc.ok)
 		}
 	}
@@ -72,12 +77,12 @@ func TestPcmGuardWritesSurviveTruncatedCode(t *testing.T) {
 		pcmGuardPerl: `open(my $f, ">", "x") or die; unlink "a", 'b' if 1; copy("a", "b");`,
 		pcmGuardRuby: `File.open("x", "w") { |f| f.puts 1 }; FileUtils.cp "a", "b", verbose: true; open("y")`,
 	} {
-		whole, ok := pcmGuardWrites(lang, code)
+		whole, ok := pcmGuardWrites(lang, code, (&pcmGuardJudge{}).charge)
 		if !ok || len(whole) == 0 {
 			t.Fatalf("%s: pcmGuardWrites(whole) = %q, %v; want its writes", lang, whole, ok)
 		}
 		for i := range len(code) {
-			pcmGuardWrites(lang, code[:i])
+			pcmGuardWrites(lang, code[:i], (&pcmGuardJudge{}).charge)
 		}
 	}
 }
@@ -99,7 +104,12 @@ func TestPcmGuardWritesReadTheExtendedTables(t *testing.T) {
 		{pcmGuardPerl, `use Path::Tiny; path("CLAUDE.md")->spew("x")`, nil, false},
 		{pcmGuardNode, `const {writeFileSync} = require('fs')`, nil, false},
 	} {
-		if got, ok := pcmGuardWrites(tc.lang, tc.code); !slices.Equal(got, tc.want) || ok != tc.ok {
+		if got, ok := pcmGuardWrites(
+			tc.lang,
+			tc.code,
+			(&pcmGuardJudge{}).charge,
+		); !slices.Equal(got, tc.want) ||
+			ok != tc.ok {
 			t.Errorf("pcmGuardWrites(%s, %q) = %q, %v; want %q, %v", tc.lang, tc.code, got, ok, tc.want, tc.ok)
 		}
 	}

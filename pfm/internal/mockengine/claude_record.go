@@ -142,6 +142,22 @@ func (session *claudeSession) recordUser(text string) error {
 	return session.write(session.userRecord(text, false))
 }
 
+// recordAsked records a headless turn's prompt; "" is a turn a Stop hook went on with, whose text stop recorded.
+func (session *claudeSession) recordAsked(prompt string) error {
+	if prompt == "" {
+		return nil
+	}
+	return session.recordUser(prompt)
+}
+
+// recordTurn records a headless turn: what was asked, then its reply.
+func (session *claudeSession) recordTurn(prompt, reply string, usage Tokens) error {
+	if err := session.recordAsked(prompt); err != nil {
+		return err
+	}
+	return session.recordAssistant(reply, usage)
+}
+
 func (session *claudeSession) recordAssistant(reply string, usage Tokens) error {
 	session.turnUsage, session.answer = usage, reply
 	return session.write(session.assistantRecord([]contentPart{{Type: blockText, Text: reply}}, usage, false))

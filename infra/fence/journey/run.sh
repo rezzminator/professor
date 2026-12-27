@@ -106,15 +106,19 @@ cleanup() {
   set +e
   # The machine's pfm logs travel with its results: the owner's log roots (pfm's paths.LogRoot: the clone
   # its install recorded, the default clone once the uninstall took the record, and the state fallback)
-  # into logs/tester/{clone|state}/. No other home: the tree's mount path can put the host's own under /home.
+  # into logs/tester/{clone|state}/, and crosschat's state folder, its database and logs, into
+  # logs/tester/crosschat/. No other home: the tree's mount path can put the host's own under /home.
   if docker container inspect "$NAME" >/dev/null 2>&1 && ! docker exec -u 0 "$NAME" bash -c '
     home=$1
     repo=$(cat "$home/.local/share/pfm/install/source-repo" 2>/dev/null) || repo="$home/.professor"
-    for pair in "clone:$repo/tmp/logs/pfm" "state:$home/.local/state/pfm/log"; do
+    status=0 # a root that cannot be copied leaves the later ones still to be copied
+    for pair in "clone:$repo/tmp/logs/pfm" "state:$home/.local/state/pfm/log" \
+      "crosschat:$home/.local/state/crosschat"; do
       to="/artifacts/logs/${home##*/}/${pair%%:*}"
-      [ ! -d "${pair#*:}" ] || { mkdir -p "$to" && cp -R "${pair#*:}/." "$to/"; } || exit 1
-    done' _ "$OWNER_HOME"; then
-    echo "journey: warning: cleanup: cannot copy the machine's pfm logs into $RUN_DIR/artifacts/logs (above)" >&2
+      [ ! -d "${pair#*:}" ] || { mkdir -p "$to" && cp -R "${pair#*:}/." "$to/"; } || status=1
+    done
+    exit "$status"' _ "$OWNER_HOME"; then
+    echo "journey: warning: cleanup: cannot copy the machine's pfm logs and crosschat state into $RUN_DIR/artifacts/logs (above)" >&2
   fi
   if docker container inspect "$NAME" >/dev/null 2>&1 && ! docker exec -u 0 "$NAME" bash -c '
     [ -z "$(ls -A "$1")" ] || cp -R "$1" /artifacts/covdata' _ "$COVER_DIR"; then

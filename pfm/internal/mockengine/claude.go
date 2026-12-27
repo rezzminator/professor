@@ -623,39 +623,48 @@ func (session *claudeSession) headless() int {
 		return session.headlessAPIError(prompt, Step{Type: StepAPIError, Reply: refusal})
 	}
 	started := proc.clock().Now()
-	running := proc.script.forPrompt(prompt)
-	step := running.next()
-	for !step.terminal() {
-		if step.sideEffecting() {
-			warn(proc.stderr, "-p fast-forwards past the scripted %s step — no hook fires, nothing is recorded "+
-				"for it in headless mode", step.Type)
-		}
+	running := proc.answering(prompt)
+	var (
+		step  Step
+		reply string
+		usage Tokens
+	)
+	for { // one turn for the prompt, then one for each text a Stop hook told the model
 		step = running.next()
-	}
-	if step.Type == StepCrash {
-		return step.ExitCode
-	}
-	if step.Type == StepAPIError {
-		return session.headlessAPIError(prompt, step)
-	}
-	reply, busyMS, usage := running.turnReply(step)
-	if !proc.wait(proc.ctx, time.Duration(busyMS)*time.Millisecond) {
-		return ExitUsage
-	}
-	if !session.call.noSessionPersistence {
-		if err := session.recordUser(prompt); err != nil {
-			warn(proc.stderr, "%v", err)
+		for !step.terminal() {
+			if step.sideEffecting() {
+				warn(proc.stderr, "-p fast-forwards past the scripted %s step — no hook fires, nothing is recorded "+
+					"for it in headless mode", step.Type)
+			}
+			step = running.next()
+		}
+		if step.Type == StepCrash {
+			return step.ExitCode
+		}
+		if step.Type == StepAPIError {
+			return session.headlessAPIError(prompt, step)
+		}
+		var busyMS int
+		reply, busyMS, usage = running.turnReply(step)
+		if !proc.wait(proc.ctx, time.Duration(busyMS)*time.Millisecond) {
 			return ExitUsage
 		}
-		if err := session.recordAssistant(reply, usage); err != nil {
-			warn(proc.stderr, "%v", err)
-			return ExitUsage
+		if !session.call.noSessionPersistence {
+			if err := session.recordTurn(prompt, reply, usage); err != nil {
+				warn(proc.stderr, "%v", err)
+				return ExitUsage
+			}
 		}
-	}
-	if step.Type == StepTurn {
-		if err := session.stop(); err != nil {
-			warn(proc.stderr, "Stop: %v", err)
+		if step.Type == StepTurn {
+			if err := session.stop(); err != nil {
+				warn(proc.stderr, "Stop: %v", err)
+			}
 		}
+		told, more := proc.nextUnplayed()
+		if !more {
+			break
+		}
+		prompt, running = "", proc.script.forPrompt(told)
 	}
 	if session.call.outputFormat != "json" {
 		fmt.Fprintln(proc.stdout, reply)

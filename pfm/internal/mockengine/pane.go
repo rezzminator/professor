@@ -465,7 +465,7 @@ func (loop *paneLoop) submit(line string) (int, bool) {
 	if err := loop.engine.recordUser(line); err != nil {
 		warn(proc.stderr, "record prompt: %v", err)
 	}
-	code, exited := loop.turn(proc.script.forPrompt(line))
+	code, exited := loop.turn(proc.answering(line))
 	if exited {
 		return code, true
 	}
@@ -589,7 +589,7 @@ func (loop *paneLoop) interrupted() (int, bool) {
 			warn(loop.proc.stderr, "record interrupt: %v", err)
 		}
 	}
-	loop.screen.footer = ""
+	loop.screen.footer, loop.proc.unplayed = "", nil
 	loop.screen.say("⎿ Interrupted")
 	loop.paint()
 	return 0, false

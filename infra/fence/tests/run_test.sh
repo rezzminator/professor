@@ -24,7 +24,9 @@ for home in tester host; do
   echo "$home clone" >"$T/machine/home/$home/.professor/tmp/logs/pfm/pfm.jsonl"
   echo "$home state" >"$T/machine/home/$home/.local/state/pfm/log/pfm.jsonl"
 done
-mkdir "$T/machine/coverage"
+mkdir -p "$T/machine/coverage" "$T/machine/home/tester/.local/state/crosschat/logs"
+echo 'tester messages' >"$T/machine/home/tester/.local/state/crosschat/crosschat.db"
+echo 'tester errors' >"$T/machine/home/tester/.local/state/crosschat/logs/errors.jsonl"
 cat >"$T/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_LOG"
@@ -52,7 +54,13 @@ cat >"$T/bin/rm" <<'STUB'
 for a in "$@"; do [ "$a" != "${STUB_RM_REFUSES:-}" ] || exit 1; done
 exec /bin/rm "$@"
 STUB
-chmod +x "$T/bin/docker" "$T/bin/rm"
+# cp refuses the source STUB_CP_REFUSES, as for a log the machine's copy cannot read.
+cat >"$T/bin/cp" <<'STUB'
+#!/bin/sh
+for a in "$@"; do [ "$a" != "${STUB_CP_REFUSES:-}" ] || exit 1; done
+exec /bin/cp "$@"
+STUB
+chmod +x "$T/bin/docker" "$T/bin/rm" "$T/bin/cp"
 export STUB_LOG="$T/docker.log" STUB_DIR="$T/machine" STUB_RUNS="$RUNS"
 
 # journey: one run, its exit status in RC, its run id in ID.
@@ -74,9 +82,9 @@ is 'the machine: bounded memory, no network, a module cache it cannot write' \
 want="GOFLAGS=-trimpath '-gcflags=github.com/rezzminator/professor/pfm/...=-dwarf=false -l' -e XDG"
 is 'prepare and the suite compile with the same flags' \
   "$(grep -F "$want" "$STUB_LOG" | grep -c -e ' test -tags journey ' -e '/prepare.sh ')" 2
-is "the profile holds the owner's logs alone, both roots" \
+is "the profile holds the owner's logs alone, both roots, and his crosschat's database and logs" \
   "$(cd "$R/tmp/journey/$ID/logs" && find . -type f | LC_ALL=C sort | xargs grep -H .)" \
-  $'./tester/clone/pfm.jsonl:tester clone\n./tester/state/pfm.jsonl:tester state'
+  $'./tester/clone/pfm.jsonl:tester clone\n./tester/crosschat/crosschat.db:tester messages\n./tester/crosschat/logs/errors.jsonl:tester errors\n./tester/state/pfm.jsonl:tester state'
 is 'the profile holds the raw coverage counters' "$(cat "$R/tmp/journey/$ID/covdata/covcounters.1")" counters
 is 'the suite writes its counters where cleanup reads them' \
   "$(grep -F ' test -tags journey ' "$STUB_LOG" | grep -c -F -e '-e GOCOVERDIR=/coverage ')" 1
@@ -89,6 +97,11 @@ journey --keep
 is "the recorded clone's logs travel" "$(cat "$R/tmp/journey/$ID/logs/tester/clone/pfm.jsonl")" 'tester recorded'
 is '--keep keeps a green run dir' "$(ls "$RUNS")" "$ID"
 /bin/rm -rf "${RUNS:?}/$ID" "$T/machine/home/tester/.local/share/pfm/install/source-repo"
+
+STUB_CP_REFUSES="$T/machine/home/tester/.professor/tmp/logs/pfm/." journey
+is "a log root that cannot be copied leaves crosschat's state still saved, and says so" \
+  "$(cat "$R/tmp/journey/$ID/logs/tester/crosschat/crosschat.db"; grep -c 'cannot copy the machine' "$T/out")" \
+  $'tester messages\n1'
 
 # Run dirs: the newest five stay. No process has the pid 99999999; this shell's own runs.
 old() { printf '2025010%sT000000Z-%s' "$1" "${2:-99999999}"; }

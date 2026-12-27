@@ -80,7 +80,7 @@ func (loop *paneLoop) failTurn(running *script, step Step, started time.Time) (i
 	if err != nil {
 		warn(loop.proc.stderr, "record API error: %v", err)
 	}
-	loop.screen.footer = ""
+	loop.screen.footer, loop.proc.unplayed = "", nil
 	loop.screen.say("⎿ " + text)
 	loop.paint()
 	return 0, false
@@ -109,7 +109,7 @@ func (session *claudeSession) headlessAPIError(prompt string, step Step) int {
 		text = defaultAPIErrorText
 	}
 	if !session.call.noSessionPersistence {
-		if err := session.recordUser(prompt); err != nil {
+		if err := session.recordAsked(prompt); err != nil {
 			warn(proc.stderr, "%v", err)
 			return ExitUsage
 		}
@@ -133,12 +133,14 @@ func (session *claudeSession) headlessAPIError(prompt string, step Step) int {
 	return 1
 }
 
+// stop fires Stop at the turn's end and keeps the answers; a block's reason joins the transcript and is played next.
 func (session *claudeSession) stop() error {
 	if session.proc.script.Quiet || len(session.hooks[hookStop]) == 0 {
 		return nil
 	}
 	payload := session.payload(hookStop)
-	payload.LastAnswer = session.answer
+	active := session.proc.stopBlocks > 0
+	payload.LastAnswer, payload.StopHookActive = session.answer, &active
 	answers, fireErr := session.fire(hookStop, "", payload)
 	type recordedAnswer struct {
 		ExitCode int        `json:"exit_code"`
@@ -157,6 +159,11 @@ func (session *claudeSession) stop() error {
 	}
 	if fireErr != nil {
 		record.Error = fireErr.Error()
+	}
+	if told := session.proc.goOn(answers); told != "" && !session.call.noSessionPersistence {
+		feedback := session.userRecord("Stop hook feedback:\n"+told, true)
+		feedback.PromptSource = ""
+		fireErr = errors.Join(fireErr, session.write(feedback))
 	}
 	encoded, err := json.Marshal(record)
 	if err != nil {

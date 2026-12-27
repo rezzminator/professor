@@ -501,7 +501,7 @@ func activity(c *harness.Ctx, from, to time.Time) []string {
 }
 
 // evidence saves what a failed step's owner would look at: every terminal its path opened, its log
-// slice, the chat list, Herdr's panes and the engine processes.
+// slice, the chat list, Herdr's panes, the engine processes, and crosschat's database and logs.
 func evidence(c *harness.Ctx, records []string) {
 	for _, term := range c.Terminals() {
 		c.Logf("terminal %s at the failure:\n%s", term.Name(), term.Screen())
@@ -523,6 +523,28 @@ func evidence(c *harness.Ctx, records []string) {
 		fmt.Fprintf(&table, "%d %d %s\n", p.Pid, p.Ppid, p.Args)
 	}
 	c.Artifact("processes.txt", []byte(table.String()))
+	crosschatEvidence(c)
+}
+
+// crosschatEvidence saves crosschat's database, which says who claimed each message and when, as one file read
+// through SQLite (the live one keeps its newest rows in its WAL), and every log it wrote, named by file. A part
+// that cannot be read leaves the reason in its place.
+func crosschatEvidence(c *harness.Ctx) {
+	state := ownerHome + "/.local/state/crosschat"
+	copied := ownerHome + "/" + c.Unique("evidence") + ".db"
+	save := func(name string, r harness.Result) {
+		if r.Code != 0 {
+			name, r.Stdout = name+".unread.txt", fmt.Sprintf("exit %d\n%s%s", r.Code, r.Stdout, r.Stderr)
+		}
+		c.Artifact(name, []byte(r.Stdout))
+	}
+	read := c.Read("sqlite3", "-readonly", "-cmd", ".timeout 5000", state+"/crosschat.db", ".backup '"+copied+"'")
+	if read.Code == 0 {
+		read = c.Read("cat", copied)
+	}
+	save("crosschat.db", read)
+	c.Read("rm", "-f", copied)
+	save("crosschat-logs.txt", c.Read("sh", "-c", `cd "$1" && tail -n +1 -- * /dev/null`, "sh", state+"/logs"))
 }
 
 // jobsAtRest waits for pfm's name-sync and schedule jobs to be at rest before a step installs or

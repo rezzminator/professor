@@ -20,6 +20,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/mockengine/control/controltest"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -372,16 +373,125 @@ func matcherHook(matcher, command string) map[string]any {
 	return map[string]any{"matcher": matcher, "hooks": []any{map[string]any{"type": "command", "command": command}}}
 }
 
-func TestClaudeInlineStopFiresAtEveryTurnEnd(t *testing.T) {
-	fix := play(t, Scenario{SessionID: fixtureSession})
-	stop := filepath.Join(fix.recordDir, "inline-stop")
-	session := fix.inline(map[string]any{hookStop: commandHook(`printf 'stop\n' >> "` + stop + `"`)})
-	session.ask("one", "⏺ ok")
-	session.typeLine("two")
-	session.waitFrame("second reply", func(_ string) bool { return strings.Count(session.out.all(), "⏺ ok") >= 2 })
-	session.quit()
-	if got := readFile(t, stop); got != "stop\nstop\n" {
-		t.Fatalf("Stop ran %q, want %q", got, "stop\nstop\n")
+// handedMail is a message as crosschat hands it over: its text, then the line naming its sender.
+func handedMail(reply string) string {
+	return `mock-engine: {"type":"turn","reply":"` + reply + `"}` +
+		"\n\n— crosschat message from a shell (tester); it has no reply address."
+}
+
+// answerTimes is a hook command that gives answer on descriptor to and exits with code, the first times it runs.
+func answerTimes(t *testing.T, fix *fixture, answer string, to, code, times int) string {
+	t.Helper()
+	path, ran := filepath.Join(fix.root, "hook-answer"), filepath.Join(fix.root, "hook-ran")
+	writeFile(t, path, answer)
+	return fmt.Sprintf(`cat >/dev/null; printf x >> %q; [ "$(wc -c < %q)" -gt %d ] || { cat %q >&%d; exit %d; }`,
+		ran, ran, times, path, to, code)
+}
+
+// A real engine goes on with what a hook puts before its model: a blocking Stop hook's reason, and the context a
+// prompt hook adds. crosschat hands messages over in both, and one the fake leaves unplayed is a message reported
+// as delivered that nobody answers (escape call/script).
+func TestEnginesAnswerTheMessagesTheirHooksHandOver(t *testing.T) {
+	encode := func(value any) string { return string(mustJSON(t, value)) }
+	block := func(reason string) string { return encode(map[string]string{"decision": "block", "reason": reason}) }
+	added := func(text string) string {
+		return encode(map[string]any{"hookSpecificOutput": map[string]string{
+			"hookEventName": hookUserPromptSubmit, "additionalContext": text,
+		}})
+	}
+	two := handedMail("first mail") + "\n-----\n" + handedMail("second mail")
+	capped := []string{"own"}
+	cappedActive := []bool{false}
+	for range 8 {
+		capped, cappedActive = append(capped, "mailed"), append(cappedActive, true)
+	}
+	for _, row := range []struct {
+		name, event, answer string
+		to, code, times     int
+		replies             []string
+		told                string // what each feedback record of a Claude chat holds
+		active              []bool // stop_hook_active of each Stop
+	}{
+		{"a Stop hook's message", hookStop, block(handedMail("mailed")), 1, 0, 1, []string{"own", "mailed"}, handedMail("mailed"), []bool{false, true}},
+		{"two messages at one Stop", hookStop, block(two), 1, 0, 1, []string{"own", "first mail", "second mail"}, two, []bool{false, true, false}},
+		{"a Stop hook blocking by exit 2", hookStop, handedMail("mailed"), 2, 2, 1, []string{"own", "mailed"}, handedMail("mailed"), []bool{false, true}},
+		{"a failed Stop hook's decision", hookStop, block(handedMail("mailed")), 1, 1, 1, []string{"own"}, "", []bool{false}},
+		{"a Stop answer that is no JSON", hookStop, `{"decision":"block",`, 1, 0, 1, []string{"own"}, "", []bool{false}},
+		{"a Stop hook blocking nine times running", hookStop, block(handedMail("mailed")), 1, 0, 9, capped, handedMail("mailed"), cappedActive},
+		{"two messages beside a prompt", hookUserPromptSubmit, added(two), 1, 0, 1, []string{"own", "first mail", "second mail"}, "", []bool{false, false, false}},
+		{"context that only quotes a directive", hookUserPromptSubmit, added(`mock-engine: {"type":"turn","reply":"quoted"}`), 1, 0, 1, []string{"own"}, "", []bool{false}},
+	} {
+		for _, engine := range []string{engineClaude, engineCodex} {
+			t.Run(row.name+"/"+engine, func(t *testing.T) {
+				fix := play(t, Scenario{
+					SessionID: fixtureSession,
+					Steps:     []Step{{Type: StepTurn, Reply: "own"}, {Type: StepTurn, Reply: "after"}},
+				})
+				record := filepath.Join(fix.recordDir, "Stop.jsonl")
+				keep := `cat >> "` + record + `"; printf '\n' >> "` + record + `"`
+				answer := answerTimes(t, fix, row.answer, row.to, row.code, row.times)
+				var session *tui
+				if engine == engineCodex {
+					fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, Steps: []Step{
+						{Type: StepTurn, Reply: "own"}, {Type: StepTurn, Reply: "after"},
+					}})
+					writeCodexHooks(
+						t,
+						fix,
+						[]codexHandler{{hookStop, "", keep}, {row.event, "", answer}},
+						[]bool{true, true},
+					)
+					session = fix.codex()
+				} else {
+					fix.project(map[string]any{row.event: commandHook(answer)})
+					session = fix.inline(map[string]any{hookStop: commandHook(keep)})
+				}
+				session.ask("go", "⏺ own")
+				session.ask("again", "⏺ after")
+				session.quit()
+
+				var active []bool
+				for _, stop := range fix.recorded(hookStop) {
+					active = append(active, decode[struct {
+						Active bool `json:"stop_hook_active"`
+					}](t, stop).Active)
+				}
+				if want := slices.Concat(row.active, []bool{false}); !slices.Equal(active, want) {
+					t.Errorf("stop_hook_active of each Stop = %v, want %v (%s)", active, want, record)
+				}
+				path, parser := fix.claudeTranscript(fixtureSession), string(pfmengine.Claude)
+				if engine == engineCodex {
+					path, parser = fix.rolloutPath(), string(pfmengine.Codex)
+				}
+				var got, told []string
+				for _, line := range lines(readFile(t, path)) {
+					entry, ok := transcript.Parse([]byte(line), parser)
+					if feedback, isFeedback := strings.CutPrefix(entry.Text, "Stop hook feedback:\n"); isFeedback {
+						told = append(told, feedback)
+					} else if ok {
+						got = append(got, entry.Role+":"+entry.Text)
+					}
+				}
+				want := []string{"user:go"}
+				for _, reply := range row.replies {
+					want = append(want, "assistant:"+reply)
+				}
+				want = append(want, "user:again", "assistant:after")
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("chat %s = %q, want %q", path, got, want)
+				}
+				wantTold := 0 // Codex's is a developer message, which no reader shows
+				if engine == engineClaude {
+					wantTold = len(
+						slices.DeleteFunc(slices.Clone(row.active), func(active bool) bool { return !active }),
+					)
+				}
+				if len(told) != wantTold ||
+					slices.ContainsFunc(told, func(text string) bool { return text != row.told }) {
+					t.Errorf("Stop hook feedback in %s = %q, want %d times %q", path, told, wantTold, row.told)
+				}
+			})
+		}
 	}
 }
 
@@ -491,6 +601,32 @@ func TestClaudeInlinePromptBlockAndToolDenial(t *testing.T) {
 			}
 		}
 	})
+	t.Run("a refused prompt's context is never answered", func(t *testing.T) {
+		fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{{Type: StepTurn, Reply: "own"}}})
+		addedPath := filepath.Join(fix.root, "context")
+		writeFile(t, addedPath, string(mustJSON(t, map[string]any{"hookSpecificOutput": map[string]string{
+			"hookEventName": hookUserPromptSubmit, "additionalContext": handedMail("mailed"),
+		}})))
+		once := func(name, then string) map[string]any {
+			ran := filepath.Join(fix.root, name)
+			command := fmt.Sprintf(`cat >/dev/null; [ -e %q ] || { : >%q; %s; }`, ran, ran, then)
+			return map[string]any{hookUserPromptSubmit: commandHook(command)}
+		}
+		fix.account(once("added", fmt.Sprintf("cat %q", addedPath)))
+		session := fix.inline(once("refused", `printf 'inline refused\n' >&2; exit 2`))
+		session.ask("refused prompt", "inline refused")
+		session.ask("again", "⏺ own")
+		session.quit()
+		var got []string
+		for _, line := range lines(readFile(t, fix.claudeTranscript(fixtureSession))) {
+			if entry, ok := transcript.Parse([]byte(line), string(pfmengine.Claude)); ok {
+				got = append(got, entry.Role+":"+entry.Text)
+			}
+		}
+		if want := []string{"user:again", "assistant:own"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("chat = %q, want %q", got, want)
+		}
+	})
 	t.Run("inline tool denial and matching id", func(t *testing.T) {
 		fix := play(t, toolThen("Bash", "finished"))
 		payloadFile := filepath.Join(fix.recordDir, "pre-payload")
@@ -537,7 +673,7 @@ func TestClaudeProjectHooksMergeWithSeatHooksAndStopEachTurn(t *testing.T) {
 		"PreToolUse": command("seat-pre", "seat-pre",
 			`printf '%s\n' '{"hookSpecificOutput":{"permissionDecision":"allow"}}'`),
 		"Stop": command("seat-stop", "Stop",
-			`printf '%s\n' '{"decision":"block","reason":"ignored stop answer"}'; printf 'Stop failure\n' >&2; exit 2`),
+			`printf '%s\n' '{"decision":"block","reason":"ignored stop answer"}'; printf 'Stop failure\n' >&2; exit 1`),
 	})
 	fix.project(map[string]any{
 		"PreToolUse": command("project-pre", "project-pre", denyHook("project denied")),
@@ -571,7 +707,7 @@ func TestClaudeProjectHooksMergeWithSeatHooksAndStopEachTurn(t *testing.T) {
 		t.Fatalf("hook order/env=%q, want %q", got, want)
 	}
 	got := readFile(t, filepath.Join(fix.recordDir, "hook-Stop.json"))
-	if !strings.Contains(got, "Stop failure") || !strings.Contains(got, `"exit_code":2`) {
+	if !strings.Contains(got, "Stop failure") || !strings.Contains(got, `"exit_code":1`) {
 		t.Fatalf("Stop failure telemetry=%s", got)
 	}
 }
@@ -597,5 +733,28 @@ func TestClaudeHeadlessStopRunsOnceAfterTheAssistant(t *testing.T) {
 	last := jsonRecords(t, readFile(t, filepath.Join(fix.recordDir, "stop-assistant")), "role", "assistant", "content")
 	if want := "[{\"text\":\"ok\",\"type\":\"text\"}]"; len(fix.recorded("Stop")) != 1 || last != want {
 		t.Fatalf("Stop runs %d, the last record before it = %q, want %q", len(fix.recorded("Stop")), last, want)
+	}
+
+	// A message its Stop hook hands over is one more turn, whose answer is the run's.
+	mailed := play(t, Scenario{SessionID: fixtureSession})
+	reason := string(mustJSON(t, map[string]string{"decision": "block", "reason": handedMail("mailed")}))
+	mailed.account(map[string]any{hookStop: commandHook(answerTimes(t, mailed, reason, 1, 0, 1))})
+	if code, stdout, stderr = runOnce(
+		mailed,
+		engineClaude,
+		[]string{"-p"},
+		"hello",
+	); code != 0 ||
+		stdout != "mailed\n" {
+		t.Fatalf("exit %d stdout %q stderr %q, want 0 and the message's answer", code, stdout, stderr)
+	}
+	path, chat := mailed.claudeTranscript(fixtureSession), []string{
+		"user:hello", "assistant:ok", "user:Stop hook feedback:\n" + handedMail("mailed"), "assistant:mailed",
+	}
+	if got := entries(t, path); !slices.Equal(got, chat) {
+		t.Fatalf("chat %s = %q, want %q", path, got, chat)
+	}
+	if ran := readFile(t, filepath.Join(mailed.root, "hook-ran")); ran != "xx" {
+		t.Fatalf("Stop hook runs %q, want one per turn: xx", ran)
 	}
 }

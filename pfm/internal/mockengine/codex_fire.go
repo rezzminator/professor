@@ -123,18 +123,24 @@ func (session *codexSession) fire(event, subject string, fields map[string]any) 
 func (session *codexSession) foldContext(answers []hookAnswer) error {
 	for index := range answers {
 		additional := answers[index].Specific.AdditionalContext
-		if additional == "" {
-			continue
-		}
-		if err := session.write(codexRecord{Type: recordResponseItem, Payload: codexMessage{
-			Type:    payloadMessage,
-			Role:    roleDeveloper,
-			Content: []codexContent{{Type: blockInputText, Text: additional}},
-		}}); err != nil {
+		if err := session.foldText(additional); err != nil {
 			return err
 		}
+		session.proc.queueMail(additional)
 	}
 	return nil
+}
+
+// foldText writes what a hook told the model as a developer message, which no pfm reader takes for a prompt.
+func (session *codexSession) foldText(text string) error {
+	if text == "" {
+		return nil
+	}
+	return session.write(codexRecord{Type: recordResponseItem, Payload: codexMessage{
+		Type:    payloadMessage,
+		Role:    roleDeveloper,
+		Content: []codexContent{{Type: blockInputText, Text: text}},
+	}})
 }
 
 // prompt fires UserPromptSubmit: a handler's block refuses the prompt with its reason, and its
@@ -195,11 +201,10 @@ func (session *codexSession) tool(step Step) (string, error) {
 	}})
 }
 
-// stop fires Stop at the turn's end. A handler's block would have Codex continue the turn, a beat this
-// fake does not play: its answers are not read.
+// stop fires Stop at the turn's end; a handler's block has Codex go on with its reason, played next.
 func (session *codexSession) stop() error {
-	_, err := session.fire(hookStop, "", map[string]any{
-		"stop_hook_active": false, "last_assistant_message": session.lastAnswer,
+	answers, err := session.fire(hookStop, "", map[string]any{
+		"stop_hook_active": session.proc.stopBlocks > 0, "last_assistant_message": session.lastAnswer,
 	})
-	return err
+	return errors.Join(err, session.foldText(session.proc.goOn(answers)))
 }

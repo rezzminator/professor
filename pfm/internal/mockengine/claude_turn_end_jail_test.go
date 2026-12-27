@@ -5,6 +5,7 @@ package mockengine
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,6 +50,11 @@ func TestClaudeTurnEndsShortOfAReply(t *testing.T) {
 			t.Chdir(fix.work)
 			stopped := filepath.Join(fix.root, "stopped")
 			project := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"touch ` + stopped + `"}]}]}}`
+			// A message the cut-short turn's prompt hook handed over ends with that turn.
+			mailed := string(mustJSON(t, map[string]any{"hookSpecificOutput": map[string]string{
+				"hookEventName": hookUserPromptSubmit, "additionalContext": handedMail("mailed"),
+			}}))
+			fix.account(map[string]any{hookUserPromptSubmit: commandHook(answerTimes(t, fix, mailed, 1, 0, 1))})
 			if err := os.MkdirAll(filepath.Join(fix.work, ".claude"), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -81,6 +87,10 @@ func TestClaudeTurnEndsShortOfAReply(t *testing.T) {
 			session.ask("again", "⏺ after")
 			if _, err := os.Stat(stopped); err != nil {
 				t.Fatalf("the next turn's Stop hook did not run: %v", err)
+			}
+			want := slices.Concat(tc.entries, []string{"user:again", "assistant:after"})
+			if got := entries(t, path); strings.Join(got, "\n") != strings.Join(want, "\n") {
+				t.Fatalf("transcript %s entries after the next turn = %q, want %q", path, got, want)
 			}
 		})
 	}

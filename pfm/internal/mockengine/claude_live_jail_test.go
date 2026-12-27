@@ -43,7 +43,7 @@ func TestClaudeRunsItsPluginsAndTakesPromptsFromItsSocket(t *testing.T) {
 	writeFile(t, filepath.Join(fix.configDir, "settings.json"), `{"enabledPlugins":{"on@m":true,"off@m":false}}`)
 	fix.write(Scenario{
 		SessionID: fixtureSession, Plugins: map[string]string{"on@m": plugin, "off@m": off},
-		Steps: []Step{{Type: StepTurn, Reply: "violet"}, {Type: StepAPIError}},
+		Steps: []Step{{Type: StepTurn, Reply: "violet"}, {Type: StepTurn, Reply: "indigo"}, {Type: StepAPIError}},
 	})
 	session := fix.claude()
 	recordPath := filepath.Join(fix.configDir, "sessions", strconv.Itoa(os.Getpid())+".json")
@@ -65,16 +65,23 @@ func TestClaudeRunsItsPluginsAndTakesPromptsFromItsSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = connection.Close() }()
-	if err := json.NewEncoder(connection).Encode(map[string]any{
-		"type": roleUser, "message": map[string]any{"role": roleUser, "content": "from outside"},
-	}); err != nil {
-		t.Fatal(err)
+	send := func(text string) {
+		t.Helper()
+		if err := json.NewEncoder(connection).Encode(map[string]any{
+			"type": roleUser, "message": map[string]any{"role": roleUser, "content": text},
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	send("from outside")
 	session.see("> from outside", "⏺ violet")
 	waitFile(t, seen("stop"), func(content string) bool { return json.Valid([]byte(content)) })
 	if got := payload("stop").LastAnswer; got != "violet" {
 		t.Errorf("Stop told the plugin the answer %q, want violet", got)
 	}
+	// crosschat's waker delivers messages that wait together in one prompt: each is answered.
+	send("no script" + mailSeparator + handedMail("second mail"))
+	session.see("⏺ indigo", "⏺ second mail")
 	session.ask("again", "⎿ "+defaultAPIErrorText)
 	waitFile(t, seen("failure"), func(content string) bool { return json.Valid([]byte(content)) })
 	if got := payload("failure"); got.Error != defaultAPIErrorKind || got.LastAnswer != defaultAPIErrorText {

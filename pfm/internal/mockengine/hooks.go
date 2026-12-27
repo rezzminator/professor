@@ -75,6 +75,7 @@ type hookPayload struct {
 	DurationMS     *int64          `json:"duration_ms,omitempty"`
 	LastAnswer     string          `json:"last_assistant_message,omitempty"`
 	Error          string          `json:"error,omitempty"`
+	StopHookActive *bool           `json:"stop_hook_active,omitempty"` // on Stop alone
 }
 
 func (session *claudeSession) payload(event string) hookPayload {
@@ -115,6 +116,10 @@ func (session *claudeSession) prompt(text string) (string, error) {
 		if err := session.foldContext(&answers[index]); err != nil {
 			return "", err
 		}
+	}
+	// Queued only once no handler refused the prompt: a refused prompt's context never reaches the model.
+	for index := range answers {
+		session.proc.queueMail(answers[index].Specific.AdditionalContext)
 	}
 	return "", nil
 }
@@ -306,17 +311,6 @@ func (set hookSet) fire(
 		}
 	}
 	return answers, failures
-}
-
-// blocks reports whether a UserPromptSubmit answer stops the prompt, and why.
-func (answer hookAnswer) blocks() (bool, string) {
-	if answer.Decision == "block" {
-		return true, answer.Reason
-	}
-	if answer.exitCode == 2 {
-		return true, answer.stderr
-	}
-	return false, ""
 }
 
 // denies reports whether a PreToolUse answer refuses the tool, and why.

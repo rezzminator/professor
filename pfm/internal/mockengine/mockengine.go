@@ -35,6 +35,7 @@
 //   - claude_shell_snapshot.go: the tool shell — Claude's zsh snapshot of the owner's shell, sh otherwise.
 //   - hooks.go: the settings hook documents and the answers a hook gives.
 //   - hooks_run.go: running one hook command under its timeout, its output in files an orphan cannot hold.
+//   - hook_continue.go: the turn that goes on with what a hook told the model — a Stop block, crosschat's messages.
 //   - statusline.go: a settings layer's statusLine and one run of its command, aborted as Claude aborts it.
 //   - session_end.go: SessionEnd hooks that outlive a hangup on every engine, and Claude's session end.
 //   - codex.go: Codex — its pane, rollout, app-server and MCP handshake.
@@ -117,6 +118,10 @@ type process struct {
 	abort context.CancelCauseFunc
 	// hostLinks hold the write ends of the links a bg-spare reads its host's life from.
 	hostLinks []*os.File
+	// unplayed are the texts put before the model that no turn has answered yet, stopBlocks the blocks in a row the
+	// Stop hooks of this turn answered (hook_continue.go).
+	unplayed   []string
+	stopBlocks int
 }
 
 // Main is the whole mock: argv0 selects the engine, args are its command line,

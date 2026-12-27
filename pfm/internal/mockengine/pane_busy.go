@@ -96,18 +96,29 @@ func (loop *paneLoop) show(status string) {
 	}
 }
 
-// turn plays one turn and publishes what the engine does during and after it.
+// turn plays one turn, then what hooks told the model meanwhile, and publishes what the engine does during and
+// after it.
 func (loop *paneLoop) turn(running *script) (int, bool) {
-	loop.show(claudeBusy)
-	code, exited := loop.playSteps(running)
-	switch {
-	case exited:
-	case loop.screen.menu != nil:
-		loop.show(claudeWaiting)
-	default:
-		loop.show(claudeIdle)
+	loop.proc.stopBlocks = 0
+	for {
+		loop.show(claudeBusy)
+		code, exited := loop.playSteps(running)
+		if exited {
+			return code, true
+		}
+		if loop.screen.menu != nil {
+			loop.show(claudeWaiting)
+			return code, false
+		}
+		told, more := loop.proc.nextUnplayed()
+		if !more {
+			loop.show(claudeIdle)
+			return code, false
+		}
+		loop.screen.say("⎿ " + told)
+		loop.paint()
+		running = loop.proc.script.forPrompt(told)
 	}
-	return code, exited
 }
 
 func (loop *paneLoop) peekStep() *Step {

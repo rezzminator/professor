@@ -2,6 +2,7 @@
 // engines, MCP, the index, crumbs, hooks, the harness prompt, and the
 // external plugin runtime, with healthy, broken, and could-not-look kept distinct.
 //
+// chat_memory.go: the chat_memory rows, whether chat.memoryLimitGB is in force on every live chat.
 // project_open_clock.go: the clock seam of the open-project ledger deadline.
 // project_open_roots.go: the open-project ledger's roots, each chat cwd mapped to the baselined project owning it.
 // crosschat.go: crosschat's own doctor rows, or one failure when the chat engine is missing or broken.

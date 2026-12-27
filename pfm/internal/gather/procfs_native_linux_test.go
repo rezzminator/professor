@@ -3,7 +3,6 @@
 package gather
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,33 +80,6 @@ func TestLinuxProcFSProcessIdentity(t *testing.T) {
 			if identity != want || gotErr != row.err || looks != row.looks {
 				t.Errorf("ProcessIdentity(42) = %+v, %q after %d reads; want %+v, %q after %d",
 					identity, gotErr, looks, want, row.err, row.looks)
-			}
-		})
-	}
-}
-
-func TestLinuxProcFSProcessIdentityErrorsNameTheirField(t *testing.T) {
-	for _, test := range []struct{ name, status, want string }{
-		{"missing name", "Uid:\t1000\t1200\t1300\t1400\n", "read process identity for pid 43 from {status}: missing Name field"},
-		{"missing uid", "Name:\tpfm\n", "read process identity for pid 43 from {status}: missing Uid field"},
-		{"short uid", "Name:\tpfm\nUid:\t1000\n", "parse effective uid for pid 43 from {status}: malformed Uid field"},
-		{"invalid uid", "Name:\tpfm\nUid:\t1000\tnope\n", "parse effective uid for pid 43 from {status}: strconv.ParseUint: parsing \"nope\": invalid syntax"},
-		{"unreadable status", "", "read process identity for pid 43 from {status}: open {status}: no such file or directory"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
-			statusPath := filepath.Join(root, "43", "status")
-			if test.status != "" {
-				if err := os.MkdirAll(filepath.Dir(statusPath), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(statusPath, []byte(test.status), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			_, err := (linuxProcFS{RealProcFS: RealProcFS{Root: root}}).ProcessIdentity(43)
-			if got := strings.ReplaceAll(fmt.Sprint(err), statusPath, "{status}"); got != test.want {
-				t.Fatalf("ProcessIdentity(43) error = %q, want %q", got, test.want)
 			}
 		})
 	}

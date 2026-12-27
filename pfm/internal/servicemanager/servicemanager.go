@@ -1,3 +1,12 @@
+// Package servicemanager is pfm's one door to the per-user service managers, systemd's and launchd's. The
+// installer, restart, themesync, chatmemory and doctor all ask through it; it imports none of them.
+//
+//   - servicemanager.go: which manager this host has, and the transient scope a command is started in.
+//   - native_linux.go, native_darwin.go: that choice, one line each.
+//   - launchd.go: a command's Answer; launchd's gui/<uid> domain, `launchctl print`, `bootout` confirmed by
+//     print, `bootstrap` retried over a teardown in flight.
+//   - systemd.go: `systemctl --user`.
+//   - scope.go: transient scopes of running processes over busctl, unit properties, linger.
 package servicemanager
 
 import (
@@ -23,6 +32,11 @@ const (
 	LaunchctlBinary  = "launchctl"
 	SystemctlBinary  = "systemctl"
 	SystemdRunBinary = "systemd-run"
+	BusctlBinary     = "busctl"
+	LoginctlBinary   = "loginctl"
+
+	// userFlag turns each of them to the caller's own manager.
+	userFlag = "--user"
 )
 
 // Native is this host's per-user service manager.
@@ -54,7 +68,7 @@ func ScopeArgv(
 			err,
 		)
 	}
-	return append([]string{systemdRun, "--user", "--collect", "--scope", "--"}, argv...), nil
+	return append([]string{systemdRun, userFlag, "--collect", "--scope", "--"}, argv...), nil
 }
 
 // WithoutInvocationID is environment minus systemd's invocation marker: a

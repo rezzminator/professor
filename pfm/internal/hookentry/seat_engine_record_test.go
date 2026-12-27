@@ -36,7 +36,7 @@ func TestHerdrStateStartMovesTheLaunchToTheSession(t *testing.T) {
 			}
 			jail, now := newHerdrJail(t), int64(0)
 			env := herdrPaneEnv(newFakeHerdr(t), "w1:p1")
-			env[crosschatChatEnv] = "chat-1"
+			env[paths.EnvCrosschatChat] = "chat-1"
 			hook := jail.deps(env, &now)
 			hook.seatPaths = &values
 			var stderr bytes.Buffer

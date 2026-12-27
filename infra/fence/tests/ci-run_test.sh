@@ -195,7 +195,9 @@ FAKE_GH_HANG=1 JOURNEY_CI_POLL_S=1 python3 -c 'import os, signal, sys; signal.si
 pid=$!
 set +m
 shtest_wait_until 'run.sh makes its first status poll' grep -q '^run view' "$S/gh.log"
-kill -INT "$pid"
+# A terminal's Ctrl-C reaches the whole foreground group: the INT goes there, so a child run.sh is waiting on
+# dies of it too and bash cannot leave the trap pending
+kill -INT -- "-$pid"
 # run.sh ends on the INT; one that ignores it polls a hung run forever, so past the door's hung-only limit its
 # process group is KILLed and named
 if ! shtest_wait_gone 'run.sh ends on its INT' "$pid"; then

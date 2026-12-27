@@ -98,7 +98,7 @@ func FoundAddress(found headless.Chat, values paths.Values) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("address pane %s: %w", found.Pane, err)
 	}
-	return "tmux:" + socket + ":" + found.Pane, nil
+	return TmuxTerminal(socket, found.Pane), nil
 }
 
 func (verbs Verbs) connect(ctx context.Context) (*conn, error) {
@@ -235,3 +235,6 @@ func (verbs Verbs) Keys(ctx context.Context, target string, request chat.KeysReq
 	}
 	return keyed, err
 }
+
+// TmuxTerminal is a tmux pane as crosschat names a chat's terminal.
+func TmuxTerminal(socket, pane string) string { return "tmux:" + socket + ":" + pane }

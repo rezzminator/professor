@@ -440,4 +440,11 @@ func TestDepsOptionsProbesEveryConfiguredEngineBinary(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("engine row commands = %v, want %v", got, want)
 	}
+	// The memory limit's commands are probed only while it has one.
+	for limit, omit := range map[int]bool{0: true, 24: false} {
+		runtime.Config.Chat.MemoryLimitGB = limit
+		if got := runtime.DepsOptions().OmitChatMemory; got != omit {
+			t.Errorf("limit %d GB: OmitChatMemory = %t, want %t", limit, got, omit)
+		}
+	}
 }

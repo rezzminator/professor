@@ -225,7 +225,7 @@ func TestSeatEngineKeepsTheChatAndBecomesItsEngine(t *testing.T) {
 				socket = "cc-1-2-3"
 			}
 			environment := map[string]string{
-				chatrouter.EnvSeatRecipe: string(raw), crosschatChatEnv: "chat-1",
+				chatrouter.EnvSeatRecipe: string(raw), paths.EnvCrosschatChat: "chat-1",
 				"TMUX": filepath.Join(values.TmuxDir, socket) + ",1,0", "TMUX_PANE": "%0",
 				"CACHE_LIVE_CONTROL_MAIN_TTL": test.cache, "CODEX_HOME": filepath.Join(home, ".codex"),
 				"CLAUDE_CONFIG_DIR": filepath.Join(home, ".cc", "2"),

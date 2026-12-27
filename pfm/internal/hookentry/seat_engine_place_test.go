@@ -92,7 +92,7 @@ func seatEngineInHerdr(t *testing.T, rebound, reloaded string) {
 		&stderr,
 		config.Runtime{Paths: values},
 		&paths.MapEnv{Values: map[string]string{
-			chatrouter.EnvSeatRecipe: string(raw), crosschatChatEnv: "chat-1", "HERDR_ENV": "1",
+			chatrouter.EnvSeatRecipe: string(raw), paths.EnvCrosschatChat: "chat-1", "HERDR_ENV": "1",
 			"HERDR_PANE_ID": "w1:p1", "HERDR_WORKSPACE_ID": "w1", "HERDR_SOCKET_PATH": socket,
 		}},
 		&adopted{},

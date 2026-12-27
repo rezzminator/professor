@@ -81,6 +81,7 @@ func Keys() []KeyDefault {
 		{keyTheme, "default"},
 		{"chat.backend", DefaultChatBackend},
 		{"chat.herdrTabStatus", DefaultHerdrTabStatus},
+		{KeyChatMemoryLimitGB, nil},
 		{KeyHerdrKeys, nil},
 		// herdr.settings defaults to pfm's shipped Herdr settings (the installer's herdrSettingsDefault),
 		// whose test holds the example's value to them.

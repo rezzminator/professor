@@ -384,7 +384,7 @@ func (reporter *herdrReporter) run(ctx context.Context, payload herdrPayload) (r
 			returnErr = errors.Join(returnErr, reporter.tmuxExitClose(ctx, payload))
 		}()
 	}
-	if chat := reporter.deps.getenv(crosschatChatEnv); chat != "" && payload.SessionID != "" &&
+	if chat := reporter.deps.getenv(paths.EnvCrosschatChat); chat != "" && payload.SessionID != "" &&
 		reporter.options.event == herdr.EventStart && reporter.deps.seatPaths != nil {
 		// Codex picks its own session id: the launcher kept the launch by the chat's until now.
 		if err := fleetdb.MoveLaunch(ctx, *reporter.deps.seatPaths, reporter.options.engine, chat, payload.SessionID,

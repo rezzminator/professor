@@ -5,6 +5,7 @@
 // RealRunner and FakeRunner (runner.go), runs one; Probe (probe.go) reads the installed versions.
 // Files:
 //   - registry.go: the command registry and its version parsers.
+//   - registry_chat_memory.go: its entries for the per-chat memory limit.
 //   - resolve.go: Resolve and Executable, the one lookup door and its cache; the platform gate
 //     Resolve and RealRunner share; LookPathIn, a lookup on another process's PATH.
 //   - runner.go: the process runner, real and fake: run, start, detach, kill, group signals.

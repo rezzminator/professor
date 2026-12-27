@@ -1,0 +1,18 @@
+[Unit]
+Description=Hold each chat's programs to chat.memoryLimitGB (pfm internal chat-memory)
+# No start limit: systemd's default would leave a crash loop down for good.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# The one search path every pfm unit shares (paths.ServicePath): crosschat, which carries the message to a
+# chat whose program was stopped, is found on it.
+Environment=PATH=__PFM_SERVICE_PATH__
+Environment=PFM_INSTALL_MARK=__PFM_INSTALL_MARK__
+ExecStart=%h/.local/bin/pfm internal chat-memory
+# A chat started while this is down has no limit, so it comes back from any exit.
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

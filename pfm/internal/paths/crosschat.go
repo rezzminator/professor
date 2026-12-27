@@ -5,6 +5,9 @@ import "path/filepath"
 // EnvCrosschatHome moves the crosschat plugin's own directory, for its launcher and for pfm alike.
 const EnvCrosschatHome = "CROSSCHAT_HOME"
 
+// EnvCrosschatChat is the chat crosschat started a process for.
+const EnvCrosschatChat = "CROSSCHAT_CHAT"
+
 // CrosschatBinary is the crosschat every caller runs: the stable link `make host-install` and the
 // plugin's launcher keep at the installed version.
 func CrosschatBinary(env Env, home string) string {

@@ -12,6 +12,9 @@
 // Many options of a tmux server are read at once in tmuxoptions.go.
 // A Claude server's panes and its chat's screen are read in one tmux process in panescreens.go.
 // A Linux-shaped proc table reads each /proc/<pid> file in procfs_read.go, a process exiting mid-read reading as gone.
+// What a /proc/<pid>/status file says of who a process is is parsed in procstatus.go.
+// Linux control groups, who runs in them, a process's memory and its standing when the kernel must kill one are in
+// cgroup.go, a group's memory and its limits in cgroup_memory.go.
 package gather
 
 import (

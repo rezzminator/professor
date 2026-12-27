@@ -177,13 +177,13 @@ func (systemdScheduler) wire(ctx context.Context, installer *engine, unitAssetCh
 	if installer.apply && installer.options.schedulerGateUnprobed {
 		installer.skip(nameSyncGateUnprobedNote)
 	}
-	refreshStatusline := installer.planStatuslineUnit(ctx)
+	refreshServices := installer.planServiceUnits(ctx)
 	unitChanged, err := installer.wireUnits(ctx)
 	installer.deferFailure(err)
 	changed := unitAssetChanged || unitChanged
 	enable := changed
 	if !enable && installer.apply {
-		for _, unit := range []string{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit, statuslineUnitName} {
+		for _, unit := range append(installer.stampedUnits(), nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit) {
 			state, err := fleetUnitState(ctx, installer.options.Runner, unit)
 			if err != nil || state != unitStateActive {
 				enable = true
@@ -194,7 +194,7 @@ func (systemdScheduler) wire(ctx context.Context, installer *engine, unitAssetCh
 	if enable {
 		installer.reloadUnits(ctx, changed)
 	}
-	installer.deferFailure(refreshStatusline(ctx))
+	installer.deferFailure(refreshServices(ctx))
 }
 
 // refreshMCPDaemon restarts the enabled daemon: a host build replaces the binary without

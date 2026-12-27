@@ -179,6 +179,9 @@ func TestEveryServiceUnitTakesTheOneServicePath(t *testing.T) {
 		"systemd/pfm-mcp.service": {
 			unitPath, unitMark, "ExecStart=%h/.local/bin/pfm mcp serve", "WantedBy=default.target",
 		},
+		"systemd/pfm-chat-memory.service": {
+			unitPath, unitMark, "ExecStart=%h/.local/bin/pfm internal chat-memory", "WantedBy=default.target",
+		},
 		"systemd/pfm-statusline.service": {
 			unitPath, unitMark, "ExecStart=%h/.local/bin/pfm internal statusline-source", "WantedBy=default.target",
 		},

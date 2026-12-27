@@ -21,6 +21,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/accounts"
 	"github.com/rezzminator/professor/pfm/internal/cachedline" // answers a served status line tick from its init
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatmemory"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/config"
@@ -93,7 +94,7 @@ var internalSubcommands = []string{
 	"hook-event", "kill-exit", "launch", "pcm-guard", "seat-engine", "seat-host", "restart-run",
 	"command-intercept", "launcher-repair", "orchestrator-wait", "primary-get", "primary-set", "resume-unkill",
 	"rr-dir", staleCommand, statuslineCommand, "store-guard", "tmux-title-renudge", "update-check",
-	linkCommand, "statusline-source",
+	linkCommand, "statusline-source", chatmemory.Verb,
 }
 
 func main() {
@@ -556,6 +557,9 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 	if len(args) != 0 && args[0] == "statusline-source" {
 		return statusline.SourceEntry(args[1:], stderr, runtime, paths.OSEnv{})
 	}
+	if len(args) != 0 && args[0] == "chat-memory" {
+		return chatmemory.Entry(args[1:], stdout, stderr, runtime, commandRunner, paths.OSEnv{})
+	}
 	if len(args) != 0 && args[0] == "primary-set" {
 		flags := cli.NewFlagSet("internal primary-set", "usage: pfm internal primary-set <account>", stderr)
 		if code, ok := cli.ParseFlags(flags, args[1:]); !ok {
@@ -580,7 +584,7 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|codex-typed|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|hook-event|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|restart-run|schedule-fire|resume-unkill|rr-dir|seat-engine|seat-host|stale|statusline|statusline-source|store-guard|tmux-title-renudge|update-check|link [options]",
+			"usage: pfm internal agent-open|chat-memory|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|codex-typed|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|hook-event|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|restart-run|schedule-fire|resume-unkill|rr-dir|seat-engine|seat-host|stale|statusline|statusline-source|store-guard|tmux-title-renudge|update-check|link [options]",
 		)
 		return 2
 	}

@@ -48,8 +48,8 @@ type Options struct {
 	ClaudeBinary   string
 	CodexBinary    string
 	OpenCodeBinary string
-	GOOS           string
-	GOARCH         string
+	GOOS, GOARCH   string
+	OmitChatMemory bool // no per-chat memory limit: nothing asks for its commands
 }
 
 var fixedCommands = []Entry{
@@ -242,7 +242,7 @@ func Registry(options ...Options) []Entry {
 	if resolved.GOOS == "" {
 		resolved.GOOS, resolved.GOARCH = runtime.GOOS, runtime.GOARCH
 	}
-	entries := append([]Entry(nil), fixedCommands...)
+	entries := append(append([]Entry(nil), fixedCommands...), chatMemory(resolved)...)
 	engineBinaries := map[pfmengine.ID]string{
 		pfmengine.Claude: strings.TrimSpace(resolved.ClaudeBinary),
 		pfmengine.Codex:  strings.TrimSpace(resolved.CodexBinary),
@@ -294,7 +294,7 @@ func Registry(options ...Options) []Entry {
 // use that pfm runs without: what pfm install records it found and pfm
 // doctor re-checks for one that appeared since.
 func OptionalCommands() []Entry {
-	entries := Registry(Options{Home: "."})
+	entries := Registry(Options{Home: ".", OmitChatMemory: true})
 	var optional []Entry
 	for index := range entries {
 		if entry := &entries[index]; !entry.Required && entry.Engine == "" && entry.AppliesTo(runtime.GOOS) {

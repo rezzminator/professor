@@ -1,8 +1,3 @@
-// Package servicemanager is pfm's one door to the per-user service managers:
-// launchd's gui/<uid> domain and its targets, `launchctl print`, `bootout`
-// confirmed by print and `bootstrap` retried over a teardown in flight, and
-// `systemctl --user`. The installer, restart, themesync and doctor all ask
-// through it; it imports none of them.
 package servicemanager
 
 import (

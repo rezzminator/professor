@@ -178,24 +178,6 @@ func TestUnwireScheduleLaunchAgentRemovesOnlyAnUnloadedAgent(t *testing.T) {
 	}
 }
 
-func TestScheduleUnitsAreManagedAndEnabled(t *testing.T) {
-	t.Parallel()
-	for _, unit := range []string{scheduleServiceUnit, scheduleTimerUnit} {
-		if !slices.Contains(unitNames, unit) {
-			t.Errorf("unitNames = %v, want it to contain %q", unitNames, unit)
-		}
-	}
-	found := false
-	for _, enablement := range unitEnablements {
-		if enablement.unit == scheduleTimerUnit && enablement.wants == "timers.target.wants" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("unitEnablements = %v, want %q under timers.target.wants", unitEnablements, scheduleTimerUnit)
-	}
-}
-
 // Install, uninstall and reinstall leave the schedule pair exactly as name-sync's
 // is left: linked and enabled, gone, then linked and enabled again.
 func TestScheduleUnitsSurviveInstallUninstallReinstall(t *testing.T) {

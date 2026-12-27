@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The machine-global worktree.sh, run through a link as pfm install leaves it, against throwaway projects that
 # each hold their own settings file: every settings refusal, what a project without one keeps, the check
-# before a commit and a landing, and each verb's safety.
+# before a commit and a landing, each verb's safety, and what each verb pushes to a bare repository.
 set -uo pipefail
 SOURCE_ROOT="${SOURCE_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 SUT="${1:-$SOURCE_ROOT/templates/global/scripts/worktree.sh}"
@@ -17,6 +17,8 @@ if [[ "$*" == *'worktree remove'* && "${FAIL_REMOVE:-0}" == 1 ]]; then echo 'syn
 if [[ "$*" == *'worktree list'* && "${FAIL_LIST:-0}" == 1 ]]; then echo 'synthetic enumeration failure' >&2; exit 3; fi
 if [[ "$*" == *'submodule update'* && "${FAIL_SUBMODULE:-0}" == 1 ]]; then echo 'synthetic submodule failure' >&2; exit 3; fi
 if [[ "$*" == *'hash-object --stdin'* && "${FAIL_HASH:-0}" == 1 ]]; then echo 'synthetic content hash failure' >&2; exit 3; fi
+# The stall bound at one second, for the one case whose remote never answers.
+if [[ "${QUICK_STALL:-0}" == 1 ]]; then exec /usr/bin/git "${@/#http.lowSpeedTime=120/http.lowSpeedTime=1}"; fi
 exec /usr/bin/git "$@"
 EOF
 cat > "$T/bin/npm" <<'EOF'
@@ -60,7 +62,7 @@ EOF
   trace="$T/trace-$seq"
 }
 invoke_in() { # invoke_in <dir> <arguments>...
-  (cd "$1" && env PATH="$T/bin:$PATH" ALLOC_TRACE="$trace" FAIL_REMOVE="${FAIL_REMOVE:-0}" FAIL_LIST="${FAIL_LIST:-0}" FAIL_SUBMODULE="${FAIL_SUBMODULE:-0}" FAIL_FREE="${FAIL_FREE:-0}" FAIL_HASH="${FAIL_HASH:-0}" FAIL_INSTALL="${FAIL_INSTALL:-0}" CHECK_DOES="${CHECK_DOES:-}" bash "$LINK" "${@:2}") > "$T/out" 2>&1
+  (cd "$1" && env PATH="$T/bin:$PATH" ALLOC_TRACE="$trace" FAIL_REMOVE="${FAIL_REMOVE:-0}" FAIL_LIST="${FAIL_LIST:-0}" FAIL_SUBMODULE="${FAIL_SUBMODULE:-0}" FAIL_FREE="${FAIL_FREE:-0}" FAIL_HASH="${FAIL_HASH:-0}" FAIL_INSTALL="${FAIL_INSTALL:-0}" CHECK_DOES="${CHECK_DOES:-}" QUICK_STALL="${QUICK_STALL:-0}" bash "$LINK" "${@:2}") > "$T/out" 2>&1
   rc=$?; out="$(cat "$T/out")"
 }
 invoke() { invoke_in "$repo" "$@"; }
@@ -441,7 +443,7 @@ if [[ "$rc" -ne 0 && "$out" == "Error: vendor is checked out at ${pinned:0:12}, 
 else bad 'land: -m with a submodule checkout behind its pin refuses in one line, staging, committing and landing nothing' "rc=$rc; out=$out"; fi
 w="$repo/.worktrees/follow-sync"
 invoke sync follow-sync
-if [[ "$rc" -eq 0 && "$out" == *'Synced pipeline/follow-sync with main: 1 commits' && "$(fgit "$w/vendor" rev-parse HEAD)" == "$moved_pin" && -z "$(fgit "$w" status --porcelain --untracked-files=no --ignore-submodules=none)" ]]; then
+if [[ "$rc" -eq 0 && "$out" == *'Synced pipeline/follow-sync with main: 1 commits'$'\n'"Not pushed: $w has no remote" && "$(fgit "$w/vendor" rev-parse HEAD)" == "$moved_pin" && -z "$(fgit "$w" status --porcelain --untracked-files=no --ignore-submodules=none)" ]]; then
   ok 'sync: a clean submodule checkout at the old pin follows the merged pin'
 else bad 'sync: a clean submodule checkout at the old pin follows the merged pin' "rc=$rc; out=$out; vendor at $(fgit "$w/vendor" rev-parse HEAD 2>&1)"; fi
 # The pipeline's own submodule commit, ahead of its pin and on the remote, so removal keeps nothing.
@@ -532,7 +534,7 @@ above=$'hook refused\n' refuses 'what a hook refuses, a new file among the paths
 printf '#!/bin/sh\ngit add fresh.txt\n' > "$hook" || exit 2
 invoke commit -m widened -- base.txt
 sha="$(fgit "$repo" rev-parse --short=12 HEAD)"
-if [[ "$rc" -eq 1 && "$out" == "Committed: $sha widened on main"*"Error: $sha does not hold exactly the named paths (a hook?): unnamed fresh.txt; the commit stands on main" ]]; then
+if [[ "$rc" -eq 1 && "$out" == "Committed: $sha widened on main"*"Error: $sha does not hold exactly the named paths (a hook?): unnamed fresh.txt; the commit stands on main, not pushed" ]]; then
   ok 'commit: a commit a hook widened is an error naming the extra path'
 else bad 'commit: a commit a hook widened is an error naming the extra path' "rc=$rc; out=$out"; fi
 rm "$hook" || exit 2
@@ -591,6 +593,7 @@ env-port = .env PORT|: env-port takes an env file, a key and a {NAME}_PORT, not 
 env-port = .env PORT APP|: env-port takes an env file, a key and a {NAME}_PORT, not '.env PORT APP'
 discard = yes|: discard is on or off, not 'yes'
 worktrees = no|: worktrees is on or off, not 'no'
+push = yes|: push is on or off, not 'yes'
 branch-prefix = -x|: branch-prefix is no branch name: -x
 protected-branch = a..b|: protected-branch is no branch name: a..b
 teardown = . nuke all|: teardown takes a directory and a make target, not '. nuke all'
@@ -632,7 +635,7 @@ for verb in 'create x' 'sync x' 'land x' 'remove x' prune prove; do
   says "no settings: $verb refuses" 1 "Error: ${verb% x} needs this project's settings, and $repo has no $CONF; nothing done" invoke $verb
 done
 invoke commit -m 'bare commit' -- base.txt
-if [[ "$rc" -eq 0 && "$out" == "Committed: $(fgit "$repo" rev-parse --short=12 HEAD) bare commit on main"$'\nM\tbase.txt\nLeft uncommitted: 0 paths' ]]; then ok 'no settings: commit runs'
+if [[ "$rc" -eq 0 && "$out" == "Committed: $(fgit "$repo" rev-parse --short=12 HEAD) bare commit on main"$'\nM\tbase.txt\nLeft uncommitted: 0 paths\n'"Not pushed: main goes out only on the user's order" ]]; then ok 'no settings: commit runs'
 else bad 'no settings: commit runs' "rc=$rc; out=$out"; fi
 own=.claude/scripts/worktree.sh; printf 'x\n' > "$repo/$own" && printf 'next\n' > "$repo/base.txt" || exit 2
 own_first="Error: $repo runs its own $own until it has $CONF; nothing done"
@@ -751,8 +754,211 @@ w="$repo/.worktrees/ignored-env"
 printf 'moved\n' > "$repo/moved.txt" && fgit "$repo" add moved.txt && fgit "$repo" commit -q -m moved && printf 'dirty\n' > "$w/base.txt" && printf 'new\n' > "$w/new.txt" || exit 2
 export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
 invoke sync ignored-env
-if [[ "$rc" -eq 0 && "$out" == 'Synced pipeline/ignored-env with main: 1 commits' && "$(cat "$w/base.txt" "$w/new.txt" "$w/moved.txt" "$w/.env.test")" == $'dirty\nnew\nmoved\nPORT=12345' ]]; then ok 'sync: dirty work rides the merge beside git-ignored env files'
+if [[ "$rc" -eq 0 && "$out" == 'Synced pipeline/ignored-env with main: 1 commits'$'\n'"Not pushed: $w has no remote" && "$(cat "$w/base.txt" "$w/new.txt" "$w/moved.txt" "$w/.env.test")" == $'dirty\nnew\nmoved\nPORT=12345' ]]; then ok 'sync: dirty work rides the merge beside git-ignored env files'
 else bad 'sync: dirty work rides the merge beside git-ignored env files' "rc=$rc; out=$out"; fi
+
+# The push: every branch a verb moved goes to its remote, here a bare repository beside the project.
+main_stays="Not pushed: main goes out only on the user's order"
+hub_for() { hub="$T/hub $seq.git"; /usr/bin/git init -q --bare -b develop "$hub" && fgit "$repo" remote add origin "$hub" || exit 2; }
+# push_fixture <settings line>...: main and develop pushed, develop checked out and its flights' main-branch.
+push_fixture() {
+  fixture; hub_for
+  fgit "$repo" switch -q -c develop && put_settings 'main-branch = develop' 'branch-prefix = pipeline' "$@" && fgit "$repo" push -q -u origin develop main || exit 2
+}
+# edit <checkout>: the change the next commit takes.
+edit() { seen=$((seen + 1)); printf 'edit %s\n' "$seen" > "$1/base.txt" || exit 2; }
+# pushes <label> <exit code> <last lines> <refs of the hub> <command>...: the hub holds exactly these refs
+# afterwards, each `<ref>=<revision of the project>`, a full sha standing for itself.
+pushes() {
+  local label="$1" code="$2" want="$3" refs="$4" pair held wanted; shift 4
+  "$@"
+  wanted="$(for pair in $refs; do echo "${pair%%=*} $(fgit "$repo" rev-parse "${pair#*=}")"; done | sort)"
+  held="$(fgit "$hub" for-each-ref --format='%(refname:short) %(objectname)' | sort)"
+  if [[ "$rc" -eq "$code" && $'\n'"$out" == *$'\n'"$want" && "$held" == "$wanted" ]]; then ok "$label"
+  else bad "$label" "rc=$rc; out=$out" "want rc=$code; $want" "hub: $held" "want: $wanted"; fi
+}
+# another <branch>: someone else's commit on the hub's branch, its sha in theirs.
+another() {
+  local at="$T/another $seq"
+  [[ -d "$at" ]] || /usr/bin/git clone -q "$hub" "$at" || exit 2
+  fgit "$at" fetch -q && fgit "$at" checkout -q --detach "origin/$1" && fgit "$at" commit -q --allow-empty -m theirs && fgit "$at" push -q origin "HEAD:refs/heads/$1" || exit 2
+  theirs="$(fgit "$at" rev-parse HEAD)" || exit 2
+}
+# refusing <repository>: its pre-push hook says why on two lines and refuses.
+refusing() { mkdir -p "$1/hooks" && printf '#!/bin/sh\necho "scanning"\necho "the gate is red" >&2\nexit 1\n' > "$1/hooks/pre-push" && chmod +x "$1/hooks/pre-push" || exit 2; }
+# stands <label> <checkout> <sha>: its branch holds one commit on top of <sha>, the one whose push failed.
+stands() { if [[ "$(fgit "$2" rev-parse HEAD^)" == "$3" ]]; then ok "$1"; else bad "$1" "$(fgit "$2" log --oneline -3)"; fi; }
+
+push_fixture; old="$(fgit "$repo" rev-parse develop)"
+fgit "$repo" commit -q --allow-empty -m "another chat's" && fgit "$repo" tag -a -m v v9 && fgit "$repo" config push.followTags true && edit "$repo" || exit 2
+pushes 'push: --dry-run pushes nothing' 0 'Would commit: 1 paths on develop' "develop=$old main=main" \
+  invoke commit --dry-run -m m -- base.txt
+pushes "push: a commit goes out with the ones other chats left, the count named, no tag beside them" 0 'Pushed: develop to origin/develop (2 commits)' 'develop=develop main=main' \
+  invoke commit -m m -- base.txt
+fgit "$repo" config --unset push.followTags || exit 2
+refusing "$repo/.git"; old="$(fgit "$repo" rev-parse develop)"; edit "$repo"
+pushes "push: a pre-push hook that refuses is exit 3, its output passed on and its last line the reason" 3 $'scanning\nthe gate is red\nError: committed on develop, but the push failed: the gate is red' "develop=$old main=main" \
+  invoke commit -m m -- base.txt
+stands 'push: the commit a hook kept back stands' "$repo" "$old"
+printf '#!/bin/sh\ngit add extra.txt\n' > "$repo/.git/hooks/pre-commit" && chmod +x "$repo/.git/hooks/pre-commit" && rm "$repo/.git/hooks/pre-push" && printf 'x\n' > "$repo/extra.txt" && edit "$repo" || exit 2
+invoke commit -m widened -- base.txt
+if [[ "$rc" -eq 1 && "$out" == *'the commit stands on develop, not pushed' && "$(fgit "$hub" rev-parse develop)" == "$old" ]]; then ok 'push: a commit a hook widened stays here'
+else bad 'push: a commit a hook widened stays here' "rc=$rc; out=$out"; fi
+
+# Another process switches the shared checkout while git commits: the commit is on a branch nobody pushes.
+push_fixture; old="$(fgit "$repo" rev-parse develop)"; fgit "$repo" branch -q other || exit 2
+printf '#!/bin/sh\ngit symbolic-ref HEAD refs/heads/other\n' > "$repo/.git/hooks/pre-commit" && chmod +x "$repo/.git/hooks/pre-commit" && edit "$repo" || exit 2
+invoke commit -m m -- base.txt
+if [[ "$rc" -eq 1 && "$out" == "Error: committed $(fgit "$repo" rev-parse --short=12 other), but not on develop (the checkout switched branches), so it is not pushed" && "$(fgit "$hub" rev-parse develop)" == "$old" ]]; then ok 'push: a commit that landed on another branch is named, nothing pushed'
+else bad 'push: a commit that landed on another branch is named, nothing pushed' "rc=$rc; out=$out"; fi
+
+# A remote that takes the connection and never answers: git's own bound ends the push, the commit stands.
+push_fixture; old="$(fgit "$repo" rev-parse develop)"; edit "$repo"
+python3 -c 'import signal, socket, sys
+s = socket.create_server(("127.0.0.1", 0)); print(s.getsockname()[1], file=open(sys.argv[1], "w")); signal.pause()' "$T/mute.port" & mute=$!
+shtest_wait_until 'the mute remote listens' test -s "$T/mute.port"
+fgit "$repo" remote set-url origin "http://127.0.0.1:$(cat "$T/mute.port")/hub.git" || exit 2
+QUICK_STALL=1 invoke commit -m m -- base.txt
+kill "$mute"; wait "$mute" 2>/dev/null
+if [[ "$rc" -eq 3 && "$out" == *$'\nError: committed on develop, but the push failed: fatal: '*'Operation too slow'* ]]; then ok 'push: a remote that stalls is exit 3, never a hang'
+else bad 'push: a remote that stalls is exit 3, never a hang' "rc=$rc; out=$out"; fi
+stands 'push: the commit whose push stalled stands' "$repo" "$old"
+
+push_fixture; another develop; old="$(fgit "$repo" rev-parse develop)"; edit "$repo"
+pushes "push: a remote that moved is exit 3, nothing forced" 3 'Error: committed on develop, but the push failed: origin/develop holds commits develop lacks' "develop=$theirs main=main" \
+  invoke commit -m m -- base.txt
+stands 'push: the commit the remote refused stands' "$repo" "$old"
+fgit "$repo" fetch -q && edit "$repo" || exit 2
+pushes "push: the same once its commits are fetched" 3 'Error: committed on develop, but the push failed: origin/develop holds commits develop lacks' "develop=$theirs main=main" \
+  invoke commit -m m -- base.txt
+/usr/bin/git init -q --bare "$T/fork.git" && fgit "$repo" remote add fork "$T/fork.git" && fgit "$repo" switch -q -c topic main && fgit "$repo" config branch.topic.remote fork && edit "$repo" || exit 2
+fgit "$repo" checkout -q develop -- "$CONF" && fgit "$repo" commit -q -m settings "$CONF" || exit 2
+invoke commit -m m -- base.txt
+if [[ "$rc" -eq 0 && "$out" == *$'\nPushed: topic to fork/topic ('*' commits)' && "$(fgit "$T/fork.git" rev-parse topic)" == "$(fgit "$repo" rev-parse topic)" ]]; then ok "push: the upstream's remote is taken before origin"
+else bad "push: the upstream's remote is taken before origin" "rc=$rc; out=$out"; fi
+fgit "$repo" switch -q -c lone && fgit "$repo" remote remove origin && edit "$repo" || exit 2
+pushes 'push: remotes without an origin or an upstream are exit 3' 3 "Error: committed on lone, but the push failed: $repo has no remote named origin" "develop=$theirs main=main" \
+  invoke commit -m m -- base.txt
+
+for name in main master; do
+  push_fixture; old="$(fgit "$repo" rev-parse main)"
+  fgit "$repo" switch -q -C "$name" develop && fgit "$repo" branch -q "--set-upstream-to=origin/develop" && edit "$repo" || exit 2
+  pushes "push: $name stays, whatever its upstream" 0 "Not pushed: $name goes out only on the user's order" "develop=develop main=$old" \
+    invoke commit -m m -- base.txt
+done
+push_fixture 'push = off'; old="$(fgit "$repo" rev-parse develop)"; edit "$repo"
+pushes 'push: push = off keeps the commit here' 0 "Not pushed: push = off in $CONF" "develop=$old main=main" invoke commit -m m -- base.txt
+
+# A flight branch whose upstream is main: the push writes its own name and never main.
+push_fixture; fgit "$repo" worktree add -q --track -b pipeline/up "$repo/.worktrees/up" origin/main || exit 2
+w="$repo/.worktrees/up"; edit "$w"
+pushes "push: a branch that tracks origin/main goes out under its own name, main left alone" 0 'Pushed: pipeline/up to origin/pipeline/up (1 commits)' 'develop=develop main=main pipeline/up=pipeline/up' \
+  invoke commit --repo "$w" -m m -- base.txt
+if [[ "$(fgit "$repo" config branch.pipeline/up.merge)" == refs/heads/pipeline/up ]]; then ok 'push: the first push sets the upstream'
+else bad 'push: the first push sets the upstream' "$(fgit "$repo" config --get-regexp '^branch\.')"; fi
+old="$(fgit "$repo" rev-parse pipeline/up)"; edit "$repo"
+invoke commit -m 'develop moves' -- base.txt
+fgit "$w" checkout -q HEAD^ -- base.txt && fgit "$w" commit -q -m back || exit 2
+pushes 'push: sync pushes the branch it merged into' 0 $'Synced pipeline/up with develop: 2 commits\nPushed: pipeline/up to origin/pipeline/up (4 commits)' 'develop=develop main=main pipeline/up=pipeline/up' \
+  invoke sync up
+invoke sync up
+if [[ "$rc" -eq 0 && "$out" == 'pipeline/up is current with develop' ]]; then ok 'push: a sync that moved nothing says nothing of a push'
+else bad 'push: a sync that moved nothing says nothing of a push' "rc=$rc; out=$out"; fi
+edit "$repo"; invoke commit -m 'develop moves on' -- base.txt
+refusing "$repo/.git"; old="$(fgit "$repo" rev-parse pipeline/up)"
+pushes 'push: a sync whose push a hook refuses is exit 3, the merge kept' 3 'Error: merged on pipeline/up, but the push failed: the gate is red' "develop=develop main=main pipeline/up=$old" \
+  invoke sync up
+stands 'push: the merge a hook kept back stands' "$w" "$old"
+
+# flight <name>: a flight whose one commit the script made, and so pushed; pushed here when it did not, so what
+# follows judges its own act.
+flight() {
+  invoke create "$1"; w="$repo/.worktrees/$1"; edit "$w"
+  invoke commit --repo "$w" -m "$1" -- base.txt
+  [[ "$out" == *"Pushed: pipeline/$1 to origin/pipeline/$1 (1 commits)" ]] || { bad "push: the first commit of flight $1 goes out" "rc=$rc; out=$out"; fgit "$w" push -q -u origin "pipeline/$1" || exit 2; }
+  tip="$(fgit "$w" rev-parse HEAD)" || exit 2
+}
+push_fixture; flight clean
+pushes 'push: land pushes develop and deletes the pushed flight branch' 0 'Pushed: develop to origin/develop (1 commits)' "develop=$tip main=main" invoke land clean
+if [[ "$out" == *$'\nRemote branch deleted: origin/pipeline/clean\n'* && ! -d "$w" ]] && ! has_branch clean; then ok 'push: land names the branch it deleted on the remote'
+else bad 'push: land names the branch it deleted on the remote' "$out"; fi
+flight shared; another pipeline/shared
+pushes "push: land leaves a flight branch someone else added a commit to" 0 'Pushed: develop to origin/develop (1 commits)' "develop=$tip main=main pipeline/shared=$theirs" invoke land shared
+if [[ "$out" == *$'\n'"Remote branch kept: origin/pipeline/shared (its ${theirs:0:12} is not proven to be in origin/develop)"$'\n'* ]]; then ok 'push: land names the branch it left there and why'
+else bad 'push: land names the branch it left there and why' "$out"; fi
+flight red; refusing "$repo/.git"; old="$(fgit "$hub" rev-parse develop)"
+pushes 'push: a landing whose push a hook refuses is exit 3, the flight branch left on the remote' 3 'Error: landed on develop, but the push failed: the gate is red' "develop=$old main=main pipeline/red=$tip pipeline/shared=$theirs" invoke land red
+if [[ "$(fgit "$repo" rev-parse develop)" == "$tip" && ! -d "$w" ]] && ! has_branch red; then ok 'push: the landing stands and its worktree is closed'
+else bad 'push: the landing stands and its worktree is closed' "$out"; fi
+rm "$repo/.git/hooks/pre-push" || exit 2
+flight open; old="$(fgit "$hub" rev-parse develop)"
+pushes 'push: remove keeps a pushed branch that never landed, here and on the remote' 1 $'Error: branch deletion failed (unmerged?), branch kept: pipeline/open\nError: cleanup of open finished with failures (see above)' "develop=$old main=main pipeline/open=pipeline/open pipeline/red=$(fgit "$hub" rev-parse pipeline/red) pipeline/shared=$theirs" \
+  invoke remove open --delete-branch
+
+fixture; hub_for; fgit "$repo" push -q -u origin main || exit 2
+old="$(fgit "$repo" rev-parse main)"; flight release
+pushes 'push: land onto main pushes nothing and leaves the flight branch on the remote' 0 "$main_stays" "main=$old pipeline/release=$tip" invoke land release
+if [[ "$(fgit "$repo" rev-parse main)" == "$tip" && ! -d "$w" ]]; then ok 'push: that landing is complete here'
+else bad 'push: that landing is complete here' "$out"; fi
+
+# Submodules: a parent never names a commit its submodule's remote lacks. Both hubs write to one list.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+order="$T/order"
+listing() { printf '#!/bin/sh\nwhile read -r _ _ ref; do echo "%s $ref"; done >> "%s"\n' "$2" "$order" > "$1/hooks/post-receive" && chmod +x "$1/hooks/post-receive" || exit 2; }
+push_fixture; lib="$T/lib.git"
+/usr/bin/git init -q --bare -b main "$lib" && /usr/bin/git init -q -b main "$T/seed" && fgit "$T/seed" commit -q --allow-empty -m lib && fgit "$T/seed" push -q "$lib" main || exit 2
+fgit "$repo" submodule add -q "$lib" vendor && fgit "$repo" commit -q -m vendor && fgit "$repo" push -q || exit 2
+listing "$hub" parent; listing "$lib" vendor
+invoke create pins; w="$repo/.worktrees/pins"
+# bump: a commit in the flight's submodule that no remote has; pin is its sha.
+bump() { fgit "$w/vendor" commit -q --allow-empty -m bump && pin="$(fgit "$w/vendor" rev-parse HEAD)" || exit 2; }
+fgit "$w/vendor" switch -q -c feature && bump || exit 2
+pushes "push: a submodule's commit goes out before the parent that names it" 0 $'Submodule pushed first: vendor, feature to origin/feature (1 commits)\nPushed: pipeline/pins to origin/pipeline/pins (1 commits)' 'develop=develop main=main pipeline/pins=pipeline/pins' \
+  invoke commit --repo "$w" -m m -- vendor
+if [[ "$(cat "$order" 2>&1)" == $'vendor refs/heads/feature\nparent refs/heads/pipeline/pins' && "$(fgit "$lib" rev-parse feature)" == "$pin" ]]; then ok 'push: the remotes saw them in that order'
+else bad 'push: the remotes saw them in that order' "$(cat "$order" 2>&1)"; fi
+kept="$(fgit "$repo" rev-parse pipeline/pins)"
+gitdir="$(fgit "$w/vendor" rev-parse --absolute-git-dir)"; refusing "$gitdir"; bump
+pushes "push: a submodule whose push is refused holds its parent back, exit 3" 3 "Error: committed on pipeline/pins, but the push failed: submodule vendor at ${pin:0:12} is not on its remote: the gate is red" "develop=develop main=main pipeline/pins=$kept" \
+  invoke commit --repo "$w" -m m -- vendor
+rm "$gitdir/hooks/pre-push" && fgit "$w/vendor" checkout -q --detach && bump || exit 2
+pushes "push: a submodule commit on no branch holds its parent back, exit 3" 3 "Error: committed on pipeline/pins, but the push failed: submodule vendor at ${pin:0:12} is not on its remote: no checkout here has it on a branch" "develop=develop main=main pipeline/pins=$kept" \
+  invoke commit --repo "$w" -m m -- vendor
+fgit "$w/vendor" switch -q -C main && bump || exit 2
+pushes "push: a submodule on main waits for the user's order, and its parent with it" 0 "Not pushed: submodule vendor at ${pin:0:12} is not on its remote: main goes out only on the user's order" "develop=develop main=main pipeline/pins=$kept" \
+  invoke commit --repo "$w" -m m -- vendor
+if [[ "$(fgit "$lib" rev-parse main)" == "$(fgit "$T/seed" rev-parse main)" ]]; then ok "push: the submodule's main stayed on its remote as it was"
+else bad "push: the submodule's main stayed on its remote as it was" "$(fgit "$lib" for-each-ref)"; fi
+fgit "$w/vendor" switch -q -C feature || exit 2
+pushes "push: a landing sends the submodule's commit before develop" 0 'Pushed: develop to origin/develop (4 commits)' 'develop=develop main=main' invoke land pins
+if [[ "$out" == *$'\nSubmodule pushed first: vendor, feature to origin/feature (3 commits)\n'* && "$(fgit "$lib" rev-parse feature)" == "$pin" ]]; then ok 'push: that landing names the submodule it sent first'
+else bad 'push: that landing names the submodule it sent first' "$out"; fi
+# A branch the submodule's remote dropped leaves its tracking ref here: the remote is asked, never the ref.
+invoke create stale; w="$repo/.worktrees/stale"; fgit "$w/vendor" switch -q -c gone && bump && refusing "$repo/.git" || exit 2
+invoke commit --repo "$w" -m m -- vendor
+[[ "$rc" -eq 3 && "$(fgit "$lib" rev-parse gone)" == "$pin" ]] || bad 'push: setup, the submodule goes out and its parent is refused' "rc=$rc; out=$out"
+rm "$repo/.git/hooks/pre-push" && fgit "$lib" update-ref -d refs/heads/gone && edit "$w" || exit 2
+invoke commit --repo "$w" -m m -- base.txt
+if [[ "$rc" -eq 0 && "$out" == *$'\nSubmodule pushed first: vendor, gone to origin/gone ('* && "$(fgit "$lib" rev-parse gone)" == "$pin" ]]; then ok 'push: a submodule commit its remote dropped goes out again before the parent'
+else bad 'push: a submodule commit its remote dropped goes out again before the parent' "rc=$rc; out=$out"; fi
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+
+# A create cut short after a submodule lost its copied origin: the resumed one names the real one again.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_0=always
+INSTALL_CASE=1 submodule_repo
+FAIL_INSTALL=1 invoke create cut; w="$repo/.worktrees/cut"
+fgit "$w/vendor" remote remove origin || exit 2
+invoke create cut
+if [[ "$rc" -eq 0 && "$(fgit "$w/vendor" config remote.origin.url)" == "$T/sub $seq" ]]; then ok 'create: a resumed create restores a submodule origin'
+else bad 'create: a resumed create restores a submodule origin' "rc=$rc; out=$out; origin=$(fgit "$w/vendor" config remote.origin.url 2>&1)"; fi
+
+# A submodule git skips has no checkout, so its directory is the parent's: the parent gains no remote.
+submodule_repo
+fgit "$repo" config -f .gitmodules submodule.vendor.update none && fgit "$repo" add .gitmodules && fgit "$repo" commit -q -m skip || exit 2
+invoke create skipped
+if [[ "$rc" -eq 0 && -e "$repo/vendor/.git" && ! -e "$repo/.worktrees/skipped/vendor/.git" && -z "$(fgit "$repo" remote)" ]]; then ok 'create: a skipped submodule gives its parent no remote'
+else bad 'create: a skipped submodule gives its parent no remote' "rc=$rc; out=$out; remotes=$(fgit "$repo" remote -v)"; fi
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 
 # The fixed interface: the header and the case dispatch name one verb set (git-guard keys on it).
 source "$SOURCE_ROOT/scripts/worktree-verbs.sh"

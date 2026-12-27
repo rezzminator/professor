@@ -6,6 +6,7 @@
 # or Codex main chat alone while all are unchanged from HEAD: this file in the Professor clone, the project's
 # settings file, each script that names; sub-agents but Claude's gitter are denied. Every refusal exits non-zero
 # with one stderr line: a red check is fixed and rerun, every other refusal goes to gitter, on Codex to the user.
+# Exit 3 is no refusal: the commit or merge stands and only its push failed. Never commit again; gitter pushes.
 #
 #   ~/.claude/scripts/worktree.sh create <name> [base]        # base defaults to main-branch
 #   ~/.claude/scripts/worktree.sh sync <name>                 # merge main-branch into the flight's branch
@@ -27,6 +28,7 @@
 #   protected-branch = <branch>     commit refuses on it
 #   worktrees = on|off              default on; off leaves commit and the project's own verbs alone
 #   discard = on|off                default off; on lets remove take --discard
+#   push = on|off                   default on; off leaves every push to the user's order
 #   check = <script>                must exit 0 before a commit and before a landing (below)
 #   install = <dir> <command>       repeats, in order: a package manager and its arguments, or a script of
 #                                   the project (a path with a /), run in the worktree's <dir>
@@ -61,14 +63,26 @@
 # sync prints one line: `Synced <branch> with <main-branch>: <n> commits`, or `<branch> is current with
 # <main-branch>`.
 #
+# commit, sync and land push the branch they moved (land: main-branch), with every commit its remote still lacked,
+# to the branch of the same name on its upstream's remote, else on origin; hooks run, nothing is forced. An HTTP(S)
+# transfer stalled for two minutes fails, a remote's own silent check included; a pre-push hook has no limit. Last line:
+#   Pushed: <branch> to <remote>/<branch> (<n> commits)
+#   Not pushed: <reason>                 main or master, push = off, no remote; the exit code stays
+#   Error: committed on <branch>, but the push failed: <reason>      on stderr, exit 3; merged for sync, landed
+#                                        for land, which still closes the worktree
+# A submodule commit the push would name goes first, by the same rules, from the submodule's checked-out branch
+# (`Submodule pushed first: ...`); one that may not or cannot go holds its parent back, named in the reason.
+# A flight's own branch deleted here is deleted on the remote too, only while the remote's main-branch holds
+# what it holds: `Remote branch deleted: <remote>/<branch>`, or `Remote branch kept: ...` with the reason.
+#
 # commit records exactly the files named, hooks running, and leaves every other staged or changed file as
 # it is. <dir> is the checkout the current directory lies in (the default), ROOT, a worktree under its
 # .worktrees/, or a submodule checkout inside either; a <path> is literal, relative to <dir> or absolute
 # inside it, one file or one submodule's gitlink, never a directory; both sides of a rename are named. An
 # env file create provisions is refused in a worktree. It prints `Committed: <sha12> <subject> on <branch>`,
 # the name-status lines, then `Left uncommitted: <n> paths` (what git status lists). A commit a hook widened
-# or narrowed stands, with an Error line naming the difference and exit 1. --dry-run makes every refusal but
-# the check's and commits nothing.
+# or narrowed stands unpushed, with an Error line naming the difference and exit 1. --dry-run makes every
+# refusal but the check's, and commits and pushes nothing.
 
 set -euo pipefail
 # The project comes from the current directory alone, never from a caller's or a hook's Git environment.
@@ -77,7 +91,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY G
 SETTINGS=.claude/scripts/worktree.conf
 OWN_SCRIPT=.claude/scripts/worktree.sh
 ROOT="" HERE=""
-MAIN_BRANCH="" BRANCH_PREFIX=flight PROTECTED_BRANCH="" WORKTREES=on DISCARD=off CHECK="" PORTS="" TEARDOWN="" RESIDUE=tmp
+MAIN_BRANCH="" BRANCH_PREFIX=flight PROTECTED_BRANCH="" WORKTREES=on DISCARD=off PUSH=on CHECK="" PORTS="" TEARDOWN="" RESIDUE=tmp
 INSTALLS=() ENV_FILES=() ENV_PORTS=() VERBS=()
 
 refuse() { echo "Error: ${1//$'\n'/ }; nothing done" >&2; exit 1; }
@@ -148,7 +162,7 @@ load_settings() {
     value="${line#*=}"; value="${value#"${value%%[![:space:]]*}"}"
     case "$key" in
       install|env|env-port|verb) ;;
-      main-branch|branch-prefix|protected-branch|worktrees|discard|check|ports|teardown|residue)
+      main-branch|branch-prefix|protected-branch|worktrees|discard|push|check|ports|teardown|residue)
         [[ "$seen" != *" $key "* ]] || refuse "$at repeats $key"
         seen+="$key " ;;
       *) refuse "$at: unknown setting '$key'" ;;
@@ -160,9 +174,9 @@ load_settings() {
       main-branch) is_branch "$value" || refuse "$at: $key is no branch name: $value"; MAIN_BRANCH="$value" ;;
       branch-prefix) is_branch "$value" || refuse "$at: $key is no branch name: $value"; BRANCH_PREFIX="$value" ;;
       protected-branch) is_branch "$value" || refuse "$at: $key is no branch name: $value"; PROTECTED_BRANCH="$value" ;;
-      worktrees|discard)
+      worktrees|discard|push)
         [[ "$value" == on || "$value" == off ]] || refuse "$at: $key is on or off, not '$value'"
-        if [[ "$key" == discard ]]; then DISCARD="$value"; else WORKTREES="$value"; fi ;;
+        case "$key" in worktrees) WORKTREES="$value" ;; discard) DISCARD="$value" ;; push) PUSH="$value" ;; esac ;;
       check|ports)
         is_path "$value" || refuse "$at: $key names one script inside the project, never a command line: $value"
         if [[ "$key" == check ]]; then CHECK="$value"; else PORTS="$value"; fi ;;
@@ -387,7 +401,8 @@ init_submodules() {
   fi
   while read -r key path <&3; do
     name="${key#submodule.}"; name="${name%.path}"
-    err="$(git -C "$wt" submodule update --init --recursive -- "$path" 2>&1 >/dev/null)" && continue
+    # A create cut short between dropping and naming a submodule's origin left it none: resumed here.
+    err="$(git -C "$wt" submodule update --init --recursive -- "$path" 2>&1 >/dev/null)" && { submodule_origin "$wt" "$path"; continue; }
     printf '%s\n' "$err" >&2
     pin="$(git -C "$wt" rev-parse --short=12 "HEAD:$path" 2>/dev/null || echo unknown)"
     if [ ! -e "$ROOT/$path/.git" ]; then
@@ -404,15 +419,26 @@ init_submodules() {
   done 3<<< "$entries"
 }
 
+# submodule_origin <worktree> <path>: give a submodule with no remote its main clone's origin, if that has one.
+submodule_origin() {
+  local url
+  # A submodule git skipped (update = none) has no checkout: git in that directory is the parent's.
+  [ -e "$1/$2/.git" ] && [ -z "$(git -C "$1/$2" remote)" ] && [ -e "$ROOT/$2/.git" ] && url="$(git -C "$ROOT/$2" config remote.origin.url)" || return 0
+  git -C "$1/$2" remote add origin "$url"
+}
+
 # init_from_main_clone <worktree> <name> <path>: populate one submodule from the main checkout's clone.
 # A remote clone that landed without the gitlink keeps its remote and fetches the clone's HEAD and
-# branches; with no clone, the submodule clones from the main checkout's, which hands over every object.
+# branches; with no clone, the submodule clones from the main checkout's, which hands over every object, and
+# then takes that clone's own origin: a push to the main checkout's copy would reach no remote.
 init_from_main_clone() {
   if [ -e "$1/$3/.git" ]; then
     git -C "$1/$3" fetch -q "$ROOT/$3" HEAD 'refs/heads/*:refs/remotes/main-checkout/*' &&
       git -C "$1" submodule update --recursive -- "$3"
   else
-    git -C "$1" -c protocol.file.allow=always -c "submodule.$2.url=$ROOT/$3" submodule update --init --recursive -- "$3"
+    git -C "$1" -c protocol.file.allow=always -c "submodule.$2.url=$ROOT/$3" submodule update --init --recursive -- "$3" || return 1
+    git -C "$1/$3" remote remove origin || return 1
+    submodule_origin "$1" "$3"
   fi
 }
 
@@ -504,13 +530,160 @@ cmd_create() {
   (( ${#SUBMODULE_WARNINGS[@]} == 0 )) || printf '%s\n' "${SUBMODULE_WARNINGS[@]}"
 }
 
+# ask_remote <dir> <git arguments>...: the one way a verb pushes or asks a remote what it holds, no password prompt.
+# An HTTP(S) transfer under 1000 bytes a second for two minutes ends as a failure; the bound runs only while git
+# transfers, so never against a pre-push hook, and SSH keeps the user's own settings.
+ask_remote() {
+  GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=120 -C "$@" < /dev/null
+}
+
+# push_remote <dir> <branch>: print the remote <branch> goes to, its upstream's or origin; status 1 prints why none serves.
+push_remote() {
+  local name url
+  name="$(git -C "$1" config "branch.$2.remote" 2>/dev/null)" || name=""
+  [[ -n "$name" && "$name" != . ]] || name=origin
+  if ! url="$(git -C "$1" remote get-url --push "$name" 2>/dev/null)"; then echo "$1 has no remote named $name"; return 1; fi
+  # A submodule once cloned from the main checkout's copy: what lands there has reached no remote.
+  [[ "$url/" != "$ROOT/"* ]] || { echo "$name of $1 is the main checkout's copy, $url"; return 1; }
+  echo "$name"
+}
+
+# pushed_pins <dir> <branch> <remote>: one `<sha> <path>` line per gitlink a commit the remote lacks would carry, newest first.
+pushed_pins() {
+  git -C "$1" -c core.quotePath=false -c log.showRoot=true log --format= --raw --no-abbrev --no-renames -m \
+    --ignore-submodules=none "refs/heads/$2" --not --remotes="$3" |
+    awk -F'\t' '$1 ~ /^:[0-7]+ 160000 / { split($1, f, " "); if (!seen[f[4], $2]++) print f[4], $2 }'
+}
+
+# pin_tracked <clone> <sha>: whether a branch last seen on the clone's remote holds the commit.
+pin_tracked() {
+  local head remote
+  head="$(git -C "$1" symbolic-ref -q --short HEAD)" || head=""
+  remote="$(push_remote "$1" "$head")" &&
+    [ -n "$(git -C "$1" for-each-ref --count=1 --contains "$2" "refs/remotes/$remote" 2>/dev/null)" ]
+}
+
+# pin_served <clone> <sha>: ask the remote itself, never a tracking ref it may have dropped or rewritten since: a
+# branch holding the commit, or a ref on it, a tag's too.
+pin_served() {
+  local head remote
+  head="$(git -C "$1" symbolic-ref -q --short HEAD)" || head=""
+  remote="$(push_remote "$1" "$head")" || return 1
+  if ask_remote "$1" fetch -q --prune --no-tags --no-recurse-submodules "$remote" >&2 && pin_tracked "$1" "$2"; then return 0; fi
+  ask_remote "$1" ls-remote "$remote" | awk -v sha="$2" '$1 == sha { found = 1 } END { exit !found }'
+}
+
+# push_pin <path> <clone> <other clone> <sha>: bring a submodule commit to its remote unless it is there, pushing the
+# branch checked out in the clone that holds it. On status 1 PUSH_STATE and PUSH_NOTE say why the parent stays.
+push_pin() {
+  local path="$1" sha="$4" clone head other state="" note="no checkout here has it on a branch"
+  local -a clones=()
+  # A directory never populated is its parent's checkout to git.
+  [ ! -e "$2/.git" ] || clones+=("$2")
+  [[ "$3" == "$2" || ! -e "$3/.git" ]] || clones+=("$3")
+  for clone in "${clones[@]+"${clones[@]}"}"; do pin_served "$clone" "$sha" && return 0; done
+  for clone in "${clones[@]+"${clones[@]}"}"; do
+    head="$(git -C "$clone" symbolic-ref -q --short HEAD)" && git -C "$clone" merge-base --is-ancestor "$sha" HEAD 2>/dev/null || continue
+    other="$2"; [[ "$clone" != "$2" ]] || other="$3"
+    push_branch "$clone" "$head" "$other"
+    if [[ "$PUSH_STATE" == pushed ]]; then echo "Submodule pushed first: $path, $PUSH_NOTE"; return 0; fi
+    [[ "$state" == failed ]] || { state="$PUSH_STATE"; note="$PUSH_NOTE"; }
+  done
+  PUSH_STATE="${state:-failed}" PUSH_NOTE="submodule $path at ${sha:0:12} is not on its remote: $note"
+  return 1
+}
+
+# push_branch <dir> <branch> <other dir>: push <branch> of the repository at <dir>, the one way a verb pushes;
+# <other dir> is the other checkout of it whose submodules may hold a commit to push first. Its status is always 0,
+# since the commit stands: PUSH_STATE is pushed, held (a push only the user orders) or failed (one that was due),
+# PUSH_NOTE the words for it.
+PUSH_STATE="" PUSH_NOTE=""
+push_branch() {
+  local dir="$1" branch="$2" other="$3" ref="refs/heads/$2" remotes remote pins pin path n log row range rc=0
+  local -a upstream=()
+  PUSH_STATE=held
+  [[ "$PUSH" == on ]] || { PUSH_NOTE="push = off in $SETTINGS"; return 0; }
+  # The push writes the branch's own name on the remote, so this one test judges both.
+  case "$branch" in main|master) PUSH_NOTE="$branch goes out only on the user's order"; return 0 ;; esac
+  if ! remotes="$(git -C "$dir" remote)"; then PUSH_STATE=failed PUSH_NOTE="could not read the remotes of $dir"; return 0; fi
+  [ -n "$remotes" ] || { PUSH_NOTE="$dir has no remote"; return 0; }
+  PUSH_STATE=failed
+  if ! remote="$(push_remote "$dir" "$branch")"; then PUSH_NOTE="$remote"; return 0; fi
+  if ! pins="$(pushed_pins "$dir" "$branch" "$remote")" || ! n="$(git -C "$dir" rev-list --count "$ref" --not --remotes="$remote")"; then
+    PUSH_NOTE="could not list the commits $remote lacks"; return 0
+  fi
+  while read -r pin path <&3; do
+    [ -z "$pin" ] || push_pin "$path" "$dir/$path" "$other/$path" "$pin" || return 0
+  done 3<<< "$pins"
+  PUSH_STATE=failed
+  if ! git -C "$dir" config "branch.$branch.merge" > /dev/null || ! git -C "$dir" show-ref --verify -q "refs/remotes/$remote/$branch"; then
+    upstream=(--set-upstream)
+  fi
+  # A file, never $( ): a hook's background child would hold the pipe open.
+  log="$(mktemp)" || { PUSH_NOTE="no temporary file for git's output"; return 0; }
+  # Neither a configured followTags nor a recursive submodule push widens it.
+  ask_remote "$dir" push --porcelain --no-follow-tags --recurse-submodules=no "${upstream[@]+"${upstream[@]}"}" \
+    "$remote" "$ref:$ref" > "$log" 2>&1 || rc=$?
+  row="$(awk -F'\t' -v refs="$ref:$ref" '$2 == refs { print $1 "\t" $3 }' "$log")"
+  # What the hooks and the remote said, without git's own report.
+  awk -F'\t' -v refs="$ref:$ref" '$2 != refs && !/^(To |Done$|branch .* set up to track |hint: |error: failed to push some refs )/' "$log" > "$log.said" || :
+  cat "$log.said" >&2
+  if [ "$rc" -eq 0 ]; then
+    case "$row" in
+      $' \t'*) range="${row#*$'\t'}"; n="$(git -C "$dir" rev-list --count "$range")" || n='?' ;;
+      =*) n=0 ;;
+    esac
+    PUSH_STATE=pushed PUSH_NOTE="$branch to $remote/$branch ($n commits)"
+  else
+    case "$row" in
+      *'fetch first'*|*non-fast-forward*) PUSH_NOTE="$remote/$branch holds commits $branch lacks" ;;
+      *) PUSH_NOTE="$(awk -v row="${row#*$'\t'}" '/^fatal: / && fatal == "" { fatal = $0 } NF { last = $0 }
+           END { print fatal != "" ? fatal : row != "" ? row : last }' "$log.said")"
+         PUSH_NOTE="${PUSH_NOTE:-git gave no reason (exit $rc)}" ;;
+    esac
+  fi
+  rm -f "$log" "$log.said"
+}
+
+# push_report <committed|merged|landed> <branch>: the last line of a verb that moved <branch>; status 3 when the
+# push was due and failed.
+push_report() {
+  case "$PUSH_STATE" in
+    pushed) echo "Pushed: $PUSH_NOTE" ;;
+    held) echo "Not pushed: $PUSH_NOTE" ;;
+    failed) echo "Error: $1 on $2, but the push failed: $PUSH_NOTE" >&2; return 3 ;;
+  esac
+}
+
+# drop_remote_branch <remote> <branch>: delete a landed flight's branch on the remote while the remote's
+# main-branch holds the very commit it stands on, a lease on that commit.
+drop_remote_branch() {
+  local at="$1/$2" rows sha ref held="" landed=""
+  [[ "$PUSH" == on ]] || { echo "Remote branch kept: $at (push = off in $SETTINGS)"; return 0; }
+  [[ "$PUSH_STATE" != failed ]] || { echo "Remote branch kept: $at ($MAIN_BRANCH is not pushed)"; return 0; }
+  if ! rows="$(ask_remote "$ROOT" ls-remote "$1" "refs/heads/$2" "refs/heads/$MAIN_BRANCH")"; then
+    echo "Error: could not ask $1 for its branches (see git above); remote branch kept: $at" >&2; return 1
+  fi
+  while read -r sha ref; do
+    case "$ref" in "refs/heads/$2") held="$sha" ;; "refs/heads/$MAIN_BRANCH") landed="$sha" ;; esac
+  done <<< "$rows"
+  [ -n "$held" ] || return 0
+  if [ -z "$landed" ] || ! git -C "$ROOT" merge-base --is-ancestor "$held" "$landed" 2>/dev/null; then
+    echo "Remote branch kept: $at (its ${held:0:12} is not proven to be in $1/$MAIN_BRANCH)"; return 0
+  fi
+  if ! ask_remote "$ROOT" push -q --no-follow-tags --recurse-submodules=no "--force-with-lease=refs/heads/$2:$held" "$1" ":refs/heads/$2" >&2; then
+    echo "Error: deleting $at failed (see git above); remote branch kept" >&2; return 1
+  fi
+  echo "Remote branch deleted: $at"
+}
+
 # Remove a clean worktree. --force is passed only once the worktree is proven clean and every submodule in
 # it holds no work its private Git directory alone keeps: its status clean or only staged deletions (a
 # half-populated checkout), no stash, and every local commit on a remote branch, a tag or in ROOT's copy.
 cmd_remove() {
   local name="$1"
   shift
-  local delete_branch="" discard="" status unsafe gitdir head rc=0
+  local delete_branch="" discard="" status unsafe gitdir head remote="" rc=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --delete-branch) delete_branch=1 ;;
@@ -572,10 +745,22 @@ cmd_remove() {
   # ports and the stack are cleaned, never instead of cleaning them.
   if [ -z "$delete_branch" ]; then
     echo "Branch kept: $branch (pass --delete-branch to delete)"
-  elif git -C "$ROOT" branch -q -d "$branch"; then
-    echo "Branch deleted: $branch"
   else
-    echo "Error: branch deletion failed (unmerged?), branch kept: $branch" >&2; rc=1
+    # Only a flight's own branch, once pushed, is this script's to delete on the remote; read before its settings go.
+    if [[ "$branch" == "${BRANCH_PREFIX}/${name}" ]] && remote="$(push_remote "$ROOT" "$branch")"; then
+      git -C "$ROOT" show-ref --verify -q "refs/remotes/$remote/$branch" ||
+        [ "$(git -C "$ROOT" config "branch.$branch.merge")" = "refs/heads/$branch" ] || remote=""
+    else
+      remote=""
+    fi
+    # Judged by what the main checkout holds: `branch -d` would judge a pushed branch by its upstream, which
+    # holds an unlanded one and lacks a landed one's last commits.
+    if git -C "$ROOT" merge-base --is-ancestor "refs/heads/$branch" HEAD && git -C "$ROOT" branch -q -D "$branch"; then
+      echo "Branch deleted: $branch"
+      [ -z "$remote" ] || drop_remote_branch "$remote" "$branch" || rc=1
+    else
+      echo "Error: branch deletion failed (unmerged?), branch kept: $branch" >&2; rc=1
+    fi
   fi
   free_ports "$name" || rc=1
   nuke_flight_stack "$name" || rc=1
@@ -680,7 +865,8 @@ land_state() {
 
 # Land a flight: run the project's check on what would land, commit its leftover work when -m names a
 # message, fast-forward main-branch in the main checkout to its branch, then remove the worktree and delete
-# the branch. Anything but a fast-forward is refused, the branch keeping its commits: `sync` brings it up to
+# the branch, main-branch pushed in between while the worktree's submodules still hold what it may have to push
+# first. Anything but a fast-forward is refused, the branch keeping its commits: `sync` brings it up to
 # main-branch. A submodule checkout behind its pin is refused before anything is staged (pin_guard).
 cmd_land() {
   local name="$1"
@@ -696,7 +882,7 @@ cmd_land() {
     shift
   done
   local branch="${BRANCH_PREFIX}/${name}" worktree_dir="${ROOT}/.worktrees/${name}"
-  local head status gitdir
+  local head status was rc=0
   if ! is_flight "$worktree_dir"; then
     echo "Error: no worktree at $worktree_dir; nothing landed" >&2; return 1
   fi
@@ -739,10 +925,20 @@ cmd_land() {
       return 1
     fi
   fi
+  was="$(git -C "$ROOT" rev-parse -q --verify HEAD)" || was=""
   if ! git -C "$ROOT" merge --ff-only -q "$branch"; then
     echo "Error: fast-forward of $MAIN_BRANCH to $branch refused (see git above); nothing landed" >&2; return 1
   fi
   echo "Landed: $branch on $MAIN_BRANCH"
+  [ "$(git -C "$ROOT" rev-parse -q --verify HEAD)" = "$was" ] || push_branch "$ROOT" "$MAIN_BRANCH" "$worktree_dir"
+  land_close "$name" "$branch" "$worktree_dir" || rc=1
+  push_report landed "$MAIN_BRANCH" || rc=$?
+  return "$rc"
+}
+
+# land_close <name> <branch> <worktree>: remove a landed flight's worktree and branch, or keep a locked one.
+land_close() {
+  local name="$1" branch="$2" worktree_dir="$3" gitdir
   if ! gitdir="$(git -C "$worktree_dir" rev-parse --absolute-git-dir)"; then
     echo "Error: $branch landed on $MAIN_BRANCH, but its worktree's Git directory is unreadable; worktree kept: $worktree_dir" >&2
     return 1
@@ -781,20 +977,20 @@ follow_pins() {
       lagging+=", $path (status unreadable)"; continue
     fi
     [ -z "$st" ] || continue
-    git -C "$wt" submodule --quiet update --recursive -- "$path" >&2 || lagging+=", $path at ${sha:0:12} behind its pin ${pin:0:12}"
+    git -C "$wt" submodule --quiet update --recursive -- "$path" >&2 || init_from_main_clone "$wt" "" "$path" >&2 || lagging+=", $path at ${sha:0:12} behind its pin ${pin:0:12}"
   done 3<<< "$rows"
   printf '%s' "${lagging#, }"
 }
 
 # Sync a flight: merge MAIN_BRANCH into its branch, never a rebase, its uncommitted and untracked
 # work stashed around the merge, the env files create provisioned left in place and each clean
-# submodule brought to its merged pin. A conflict aborts the merge and restores the work, the branch
+# submodule brought to its merged pin, then push the branch. A conflict aborts the merge and restores the work, the branch
 # unchanged.
 cmd_sync() {
   local name="$1"
   local branch="${BRANCH_PREFIX}/${name}"
   local worktree_dir="${ROOT}/.worktrees/${name}"
-  local head n status old pre lagging stash="" conflicts
+  local head n status old pre lagging stash="" conflicts rc=0
   if ! is_flight "$worktree_dir"; then
     echo "Error: no worktree at $worktree_dir; nothing synced" >&2; return 1
   fi
@@ -855,13 +1051,16 @@ cmd_sync() {
   lagging="$(follow_pins "$worktree_dir" "$pre")"
   if [ -n "$stash" ] && ! sync_unstash "$worktree_dir" "$stash"; then
     echo "Error: $branch synced with $MAIN_BRANCH ($n commits), but restoring the stashed work conflicted: it stays in $SYNC_STASH, markers left in $worktree_dir${lagging:+; behind their pin: $lagging}" >&2
-    return 1
-  fi
-  if [ -n "$lagging" ]; then
+    rc=1
+  elif [ -n "$lagging" ]; then
     echo "Error: $branch synced with $MAIN_BRANCH ($n commits), but not every submodule followed its pin: $lagging (see git above) — run git -C $worktree_dir submodule update" >&2
-    return 1
+    rc=1
+  else
+    echo "Synced $branch with $MAIN_BRANCH: $n commits"
   fi
-  echo "Synced $branch with $MAIN_BRANCH: $n commits"
+  push_branch "$worktree_dir" "$branch" "$ROOT"
+  push_report merged "$branch" || rc=$?
+  return "$rc"
 }
 
 cmd_prune() {
@@ -1067,7 +1266,7 @@ commit_undo() {
   done
 }
 
-# Commit exactly the files named. Pathspecs are spelled :(top,literal), never --literal-pathspecs, which
+# Commit exactly the files named, then push the branch. Pathspecs are spelled :(top,literal), never --literal-pathspecs, which
 # git exports to the hooks.
 cmd_commit() {
   local repo="$HERE" msg="" have_msg="" dry_run="" dir branch old sums p spec row name imode hmode parent top gitdirs out sha extra="" missing=""
@@ -1162,14 +1361,17 @@ cmd_commit() {
   if ! out="$(git -C "$dir" commit --only -F - -- "${specs[@]}" <<< "$msg")"; then
     [ -z "$out" ] || printf '%s\n' "$out" >&2
     if [ "$(git -C "$dir" rev-parse HEAD)" != "$old" ]; then
-      echo "Error: git commit failed, yet $branch moved from ${old:0:12}; read its log" >&2; return 1
+      echo "Error: git commit failed, yet $branch moved from ${old:0:12}, not pushed; read its log" >&2; return 1
     fi
     commit_refuse "git commit refused (see above)"
   fi
   trap - EXIT
   # The commit git named, not HEAD: another chat may have committed since.
   if ! [[ "$out" =~ ^\[[^\ ]+\ ([0-9a-f]+)\] ]] || ! sha="$(git -C "$dir" rev-parse -q --verify "${BASH_REMATCH[1]}^{commit}")"; then
-    echo "Error: committed on $branch, but git named no commit to prove: ${out%%$'\n'*}" >&2; return 1
+    echo "Error: committed on $branch, but git named no commit to prove, so it is not pushed: ${out%%$'\n'*}" >&2; return 1
+  fi
+  if ! git -C "$dir" merge-base --is-ancestor "$sha" "refs/heads/$branch"; then
+    echo "Error: committed ${sha:0:12}, but not on $branch (the checkout switched branches), so it is not pushed" >&2; return 1
   fi
   echo "Committed: ${sha:0:12} $(git -C "$dir" log -1 --format=%s "$sha") on $branch"
   git -C "$dir" -c core.quotePath=false diff-tree -r --no-commit-id --no-renames --ignore-submodules=none --name-status "$sha"
@@ -1180,9 +1382,11 @@ cmd_commit() {
   done < <(git -C "$dir" diff-tree -r -z --no-commit-id --no-renames --ignore-submodules=none --name-only "$sha")
   for name in "${paths[@]}"; do in_list "$name" "${held[@]+"${held[@]}"}" || missing+=", $name"; done
   if [[ -n "$extra$missing" ]]; then
-    echo "Error: ${sha:0:12} does not hold exactly the named paths (a hook?):${extra:+ unnamed ${extra#, }}${missing:+ missing ${missing#, }}; the commit stands on $branch" >&2
+    echo "Error: ${sha:0:12} does not hold exactly the named paths (a hook?):${extra:+ unnamed ${extra#, }}${missing:+ missing ${missing#, }}; the commit stands on $branch, not pushed" >&2
     return 1
   fi
+  push_branch "$dir" "$branch" "$ROOT${dir#"$COMMIT_TREE"}"
+  push_report committed "$branch"
 }
 
 [[ $# -gt 0 ]] || usage

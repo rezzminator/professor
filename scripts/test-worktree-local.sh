@@ -15,6 +15,8 @@ export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.file.allow GIT_CONFIG_VALUE_
 g() { /usr/bin/git -C "$1" -c commit.gpgsign=false "${@:2}"; }
 remote="$T/plugin-remote"; repo="$T/repo space"
 g "$T" init -q -b develop "$remote" && printf 'v1\n' > "$remote/lib.txt" && g "$remote" add lib.txt && g "$remote" commit -q -m v1 || exit 2
+# It has develop checked out and takes a push to it all the same, as a bare remote would.
+g "$remote" config receive.denyCurrentBranch ignore || exit 2
 g "$T" init -q -b develop "$repo" && printf 'base\n' > "$repo/base.txt" || exit 2
 mkdir -p "$repo/.claude/scripts" && cp "$CONF" "$repo/.claude/scripts/worktree.conf" || exit 2
 printf '.worktrees/\n' > "$repo/.gitignore"
@@ -55,6 +57,8 @@ invoke create offline
 if [[ "$rc" -eq 0 && "$(g "$repo/.worktrees/offline/plugins/p" rev-parse HEAD 2>&1)" == "$local_sha" ]] && warned "$local_warn"; then
   ok "create: a plugin whose remote cannot be cloned at all clones from the main checkout's copy"
 else bad "create: a plugin whose remote cannot be cloned at all clones from the main checkout's copy" "rc=$rc; out=$out"; fi
+if [[ "$(g "$repo/.worktrees/offline/plugins/p" remote get-url origin)" == "$remote" ]]; then ok "create: that plugin's origin is its remote, never the main checkout's copy a push would end in"
+else bad "create: that plugin's origin is its remote, never the main checkout's copy a push would end in" "$(g "$repo/.worktrees/offline/plugins/p" remote -v)"; fi
 mv "$repo/plugins/p/.git" "$T/p.git.away" || exit 2
 invoke create unserved
 mv "$T/p.git.away" "$repo/plugins/p/.git" && mv "$remote.gone" "$remote" || exit 2
@@ -130,7 +134,7 @@ if [[ "$rc" -ne 0 && "$out" == "Error: plugins/p is checked out at ${pinned:0:12
 else bad 'land: -m with a plugin checkout behind its pin refuses in one line, staging, committing and landing nothing' "rc=$rc; out=$out"; fi
 w="$repo/.worktrees/follow"
 invoke sync follow
-if [[ "$rc" -eq 0 && "$out" == *'Synced flight/follow with develop: 1 commits' && "$(g "$w/plugins/p" rev-parse HEAD)" == "$moved_pin" && -z "$(g "$w" status --porcelain --ignore-submodules=none)" ]]; then
+if [[ "$rc" -eq 0 && "$out" == *'Synced flight/follow with develop: 1 commits'$'\n'"Not pushed: $w has no remote" && "$(g "$w/plugins/p" rev-parse HEAD)" == "$moved_pin" && -z "$(g "$w" status --porcelain --ignore-submodules=none)" ]]; then
   ok 'sync: a clean plugin checkout at the old pin follows the merged pin'
 else bad 'sync: a clean plugin checkout at the old pin follows the merged pin' "rc=$rc; out=$out; plugin at $(g "$w/plugins/p" rev-parse HEAD 2>&1)"; fi
 # The flight's own plugin commit, ahead of its pin and on the remote, so removal keeps nothing.
@@ -180,7 +184,7 @@ printf 'later\n' > "$repo/theirs.txt" && printf 'edit\n' > "$repo/loose.txt" && 
 theirs="$(g "$repo" status --porcelain)"; staged="$(g "$repo" diff --cached)"
 for f in base 'sub dir/a b' '[slug]*'; do printf 'mine\n' > "$repo/$f.txt"; done && rm "$repo/gone.txt" || exit 2
 invoke commit -m 'plain commit' -- base.txt 'sub dir/a b.txt' '[slug]*.txt' "$repo/sub dir/../gone.txt" ./base.txt
-want="Committed: $(g "$repo" rev-parse --short=12 HEAD) plain commit on develop"$'\nA\t[slug]*.txt\nM\tbase.txt\nD\tgone.txt\nA\tsub dir/a b.txt\nLeft uncommitted: 4 paths'
+want="Committed: $(g "$repo" rev-parse --short=12 HEAD) plain commit on develop"$'\nA\t[slug]*.txt\nM\tbase.txt\nD\tgone.txt\nA\tsub dir/a b.txt\nLeft uncommitted: 4 paths\n'"Not pushed: $repo has no remote"
 if [[ "$rc" -eq 0 && "$out" == "$want" && "$(g "$repo" status --porcelain)" == "$theirs" && "$(g "$repo" diff --cached)" == "$staged" ]]; then
   ok "commit: a new, a modified and a deleted file, one with a space, one spelled like a glob, beside another chat's staged and unstaged work left as it was"
 else bad "commit: a new, a modified and a deleted file, one with a space, one spelled like a glob, beside another chat's staged and unstaged work left as it was" "rc=$rc; out=$out" "$(g "$repo" status --porcelain)"; fi
@@ -230,7 +234,7 @@ printf '#!/bin/sh\ngit add slug.txt\n' > "$hook" || exit 2
 was="$(g "$repo" rev-parse HEAD)"
 invoke commit -m widened -- base.txt
 sha="$(g "$repo" rev-parse --short=12 HEAD)"
-if [[ "$rc" -eq 1 && "$(g "$repo" rev-parse HEAD^)" == "$was" && "$out" == "Committed: $sha widened on develop"*"Error: $sha does not hold exactly the named paths (a hook?): unnamed slug.txt; the commit stands on develop" ]]; then
+if [[ "$rc" -eq 1 && "$(g "$repo" rev-parse HEAD^)" == "$was" && "$out" == "Committed: $sha widened on develop"*"Error: $sha does not hold exactly the named paths (a hook?): unnamed slug.txt; the commit stands on develop, not pushed" ]]; then
   ok 'commit: a commit a hook widened is an error naming the extra path'
 else bad 'commit: a commit a hook widened is an error naming the extra path' "rc=$rc; out=$out"; fi
 rm "$hook" || exit 2

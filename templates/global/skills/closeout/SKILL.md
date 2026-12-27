@@ -25,7 +25,7 @@ A check that could not run (no tool, an error) is an open item, never a clean on
 ## 2. Sort
 
 - Do: the request or the project's rules already settle it — finish it now.
-- Ask: only the user can rule — a choice between real alternatives, a change of scope, and every outward-facing or destructive act (push, publish, deploy, delete beyond this chat's own scratch, send a message, spend money, change an account) the user has not authorized in this chat.
+- Ask: only the user can rule — a choice between real alternatives, a change of scope, and every outward-facing or destructive act (a push to `main`, a tag, publish, deploy, delete beyond this chat's own scratch, send a message, spend money, change an account) the user has not authorized in this chat.
 - Tell: nothing to do, but the user must know it — a risk, a caveat, a dissent, a cost.
 
 ## 3. Do
@@ -55,9 +55,9 @@ On "exit", the report message goes out first, then `mcp__chat-professor__exit` i
 
 Turn 4 said "I'll add a test for the empty case later" and no later turn did. Do: a foreman writes the test, seen failing against the unfixed code where that still applies; run it green, list it under Done.
 
-### Example — a green change that is not published
+### Example — a green commit that is not on the remote
 
-The fix is committed on the work branch, tests watched green, nothing pushed. The commit stays as it is; the push is an Ask, unless the user asked for it in this chat.
+On a work branch its push failed. Do: `gitter` finishes the push. On `main` the commit stays as it is; the push is an Ask, unless the user asked for it in this chat.
 
 ### Example — an agent still running
 

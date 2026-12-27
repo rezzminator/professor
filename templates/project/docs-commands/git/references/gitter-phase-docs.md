@@ -29,4 +29,4 @@ EOF
 fi
 ```
 
-Confirm per template.
+Push per core § Remote Publication Boundary, then confirm per template.

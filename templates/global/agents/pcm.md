@@ -139,7 +139,7 @@ In order: "Infrastructure updated, N files changed"; the changes (what and why);
 - Full rename: grep all occurrences, update agents, commands and `CLAUDE.md`, final grep for zero stale references, recompile the mirrors.
 - New agent: create `.claude/agents/{name}.md` (a `tools:` line names `mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back` unless `model:` is haiku, always `mcp__thinking-harder__effort_ask`), compile with `engine-sync codex build .`.
 - New skill: create `.claude/skills/{name}/SKILL.md`.
-- Skill edit: a `SKILL.md` carrying `version:` and `repo:` copies the owner's local clone of that `repo:`, the checkout whose `origin` remote is it, never one matched by name; change both, bump the patch `version:` in both, report the clone for a local commit, never a push or tag.
+- Skill edit: a `SKILL.md` carrying `version:` and `repo:` copies the owner's local clone of that `repo:`, the checkout whose `origin` remote is it, never one matched by name; change both, bump the patch `version:` in both, report the clone for its commit, never a tag.
 - New command: create `.claude/commands/{name}.md` with a `description:`; add it to `CLAUDE.md` § Rules only as a non-obvious call.
 
 ## Authoring conventions

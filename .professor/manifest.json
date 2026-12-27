@@ -56,7 +56,7 @@
     },
     "sacred_ground": [
       "the leak line — no private brand, user PII, client domain content, or machine-absolute path in any tracked file",
-      "the publication line — push/tag/release only on an explicit in-turn request"
+      "the publication line — every commit is pushed unasked, but to main or master, under push = off or without a remote; a tag, a release or a push to main only on an explicit in-turn request"
     ],
     "tier_b_roles": [],
     "codex": true,

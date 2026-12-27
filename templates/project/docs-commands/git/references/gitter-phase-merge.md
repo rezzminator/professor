@@ -42,7 +42,7 @@ Git's per-file refusal to overwrite a dirty tracked or untracked path is a STOP 
 
 **Branch merge conflicts** — `gitter.md` § Conflicts, then commit: type `merge($PIPELINE)`, desc "resolve conflicts for $PIPELINE".
 
-Verify with `git log --oneline -5`.
+Verify with `git log --oneline -5`, then push `main` only where the brief names that push (core § Remote Publication Boundary); else the confirmation says `Not pushed: main goes out only on the user's order`.
 
 ## 4. Propagate new .env fields
 

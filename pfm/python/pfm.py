@@ -301,7 +301,7 @@ def _last(chat):
     if code == 3:  # pfm's exit for a chat that never answered, running or dead
         raise (NoAnswer if before.alive else DeadChat)(_said(err, out, code), chat, err, code)
     if code == 1 and "mid-turn" in err:
-        raise StillWriting(_said(err, out, code), chat, "", code)
+        raise StillWriting(_said(err, out, code), chat, _line_cut(out), code)
     if code:
         raise _refused("last", chat, code, out, err)
     after, text = _status(chat), _line_cut(out)
@@ -461,7 +461,7 @@ def _pfm(verb, *args, chat=None, limit=None):
         done = subprocess.run(["pfm", "chat", verb, *args], stdin=subprocess.DEVNULL, capture_output=True,
                               timeout=limit)
     except subprocess.TimeoutExpired as error:
-        raise TimedOut(f"pfm chat {verb} printed nothing for {limit} seconds", chat) from error
+        raise TimedOut(f"pfm chat {verb} did not finish in {limit} seconds", chat) from error
     except FileNotFoundError as error:
         raise PfmFailed("there is no pfm on PATH; install it, or put its directory on PATH", chat) from error
     except OSError as error:

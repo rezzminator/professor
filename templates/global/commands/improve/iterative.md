@@ -50,7 +50,7 @@ Quality is graded by an agent that did not design the change: blind A/B with the
 6. Record: a lesson row (what went wrong → what fixed it), the ledger rows, the rewritten brief.
 7. Climb: a rung won or tied hands the next round a harder, different rung, for a many-world target in a different world, never the one the last round tuned on; a lost rung stays until it is won or its cause is named.
 
-Stop when two consecutive rounds gain nothing beyond the spread on the hardest rung reached and a whole look finds only polish, at the brief's round or spend cap, or on the user's word.
+Stop when two consecutive rounds gain nothing beyond the spread on the hardest rung reached and a whole look finds only polish, at the round or spend cap, or on the user's word.
 
 On stop, every worktree and branch a probe left ends one way, recorded in `lab.md`: landed, removed with its reason, or listed in the report as real work the lab did not land (what it fixes, its worktree, what finishing takes). A probe that fixed a real defect is never removed unlisted.
 
@@ -77,6 +77,6 @@ A reaction to the delivered work is read by its content, never by its tone; an a
 - Any other sub-agent runs, measures, grades blind or audits, and reports what it found — never a fix, a next step or an edit; a fix its report carries anyway is no input.
 - A round changes one thing, and a change is kept only on repeated runs.
 - A fact the work needs that sits on disk is read, never asked for. A fact only the user holds is never invented: build around it and name it in the report; ask only for one the work cannot stand without, in one question.
-- A spend cap the brief sets binds, and the report names what it cut.
-- Before the first paid run of the baseline and of each round, tell the user the run count and the projected USD and wait for their go; god speed does not waive it.
+- A spend cap binds, the user's or one you set, and the report names what it cut.
+- A spend cap or budget the user gave, in the request, the brief or earlier in the chat, is their go for every run inside it, the baseline and all rounds: state each round's run count and projected USD, then start without waiting; a run that would pass it needs their go. With none given, tell the run count and the projected USD before the first paid run of the baseline and of each round and wait for their go; under god speed, set a small cap yourself, record it as a ruling made for the user, and start.
 - Iterative improvement raises the target, never the permissions: every project rule, gate, Git writer and publication boundary holds, and a framework file changes only through its owner (the `pcm` agent).

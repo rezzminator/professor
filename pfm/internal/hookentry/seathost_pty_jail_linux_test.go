@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -429,7 +430,16 @@ func TestSeatHostPTY(t *testing.T) {
 				}
 				testwait.Until(t, "the end worker to retire the hung-up supervisor's seat", func() (bool, string) {
 					seat, found, err := db.Seat(context.Background(), "native-seat")
-					return err == nil && !found, fmt.Sprintf("seat %+v err=%v", seat, err)
+					var worker []byte
+					walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+						if err != nil || entry.Name() != paths.SIDEndLogPrefix+"native-seat.log" {
+							return err
+						}
+						worker, err = os.ReadFile(path)
+						return err
+					})
+					state := fmt.Sprintf("worker log (%v):\n%s\nseat %+v err=%v", walkErr, worker, seat, err)
+					return err == nil && !found, state
 				})
 				return
 			}

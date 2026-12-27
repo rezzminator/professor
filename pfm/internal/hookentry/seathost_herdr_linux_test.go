@@ -17,7 +17,7 @@ import (
 )
 
 // seatFixturePaneClosed plays, once the engine reported in root has ended, a pane closed under its
-// supervisor: it hangs the supervisor up and reports whether that one is gone, its pane with it.
+// supervisor: it hangs the supervisor up and reports whether it did.
 func seatFixturePaneClosed(t *testing.T, root string) bool {
 	raw, err := os.ReadFile(filepath.Join(root, "engine-report"))
 	if os.IsNotExist(err) {
@@ -31,7 +31,11 @@ func seatFixturePaneClosed(t *testing.T, root string) bool {
 	if syscall.Kill(report.PID, 0) == nil {
 		return false
 	}
-	return errors.Is(syscall.Kill(report.SupervisorPID, syscall.SIGHUP), syscall.ESRCH)
+	if err := syscall.Kill(report.SupervisorPID, syscall.SIGHUP); err != nil && !errors.Is(err, syscall.ESRCH) {
+		t.Error(err)
+		return false
+	}
+	return true
 }
 
 // This supervisor fixture supplies native identity, enumeration and shell proof.
@@ -47,6 +51,7 @@ func newSeatHostHerdr(t *testing.T, roots ...string) *fakeHerdr {
 	go func() {
 		proofReads := 0
 		screenRead := false // the supervisor's look at the pane an engine left, its last act before the end
+		paneClosed := false // end-hangup's pane, closed for good: Herdr never lists it again
 		currentPane := "w6:p3"
 		text := "❯ "
 		for {
@@ -99,8 +104,11 @@ func newSeatHostHerdr(t *testing.T, roots ...string) *fakeHerdr {
 					pane := testjail.HerdrPaneInfo(currentPane)["pane"].(map[string]any)
 					pane["terminal_id"] = "stable-terminal"
 					result = map[string]any{"type": "pane_list", "panes": []any{pane}}
-					if len(roots) > 1 && roots[1] == "end-hangup" && screenRead && seatFixturePaneClosed(t, roots[0]) {
+					// The listing that closes the pane still shows it: it is the supervisor's own proof for the end.
+					if paneClosed {
 						result["panes"] = []any{}
+					} else if len(roots) > 1 && roots[1] == "end-hangup" && screenRead {
+						paneClosed = seatFixturePaneClosed(t, roots[0])
 					}
 				case "pane.process_info":
 					shell := 0

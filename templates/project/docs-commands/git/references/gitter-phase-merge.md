@@ -4,15 +4,15 @@ Gitter phase card — every core `gitter.md` rule (Remote Publication Boundary, 
 
 ## 0. Acquire the merge lock + check for concurrent merges
 
-The advisory lock guards `main` against two pipelines merging at once; busy = another pipeline is mid-merge — report busy, retry shortly. Released in Step 6b. Then check concurrency:
+The advisory lock guards `main` against two pipelines merging at once; busy = another's lock: the phase ends here — report busy; no later step runs, Step 6b's release included. Released in Step 6b. Then check concurrency:
 
 ```bash
-bash .claude/scripts/git-lock.sh acquire "pipeline/$PIPELINE"
+bash .claude/scripts/git-lock.sh acquire "pipeline/$PIPELINE" || exit 1
 git status --short  # main may carry uncommitted WIP — a flight can launch dirty; expected
 ls .worktrees/*/MERGING 2>/dev/null && echo "CONCURRENT MERGE DETECTED" || echo "Clear"
 ```
 
-If another pipeline is actively merging, wait and retry.
+On `CONCURRENT MERGE DETECTED`, wait and rerun that `ls` check alone: the lock is already yours.
 
 ## 1. Validate preconditions
 

@@ -47,7 +47,7 @@ git diff --cached --quiet -- <explicit files> || { printf '%s\n' "$MESSAGE" | gi
 Variables per § 1. If the parent tracks `.professor` as a gitlink, that repository's remote must hold the referenced commit first: push it there, and when that push may not or cannot go, the parent is not pushed: name the repository and commit. `-u` on a branch with no upstream; never `--no-verify`. On any push failure, release the lock. Non-fast-forward: fetch, merge the remote branch (core § Conflicts), run this block again, which takes the lock again; any other refusal leaves the commit standing: report git's or the hook's reason.
 
 ```bash
-bash .claude/scripts/git-lock.sh acquire "push"  # MERGE holds its own lock: it skips both lock lines
+bash .claude/scripts/git-lock.sh acquire "push" || exit 1  # MERGE holds its own lock: it skips both lock lines; busy = another's lock: nothing pushed or released
 pin=$(git ls-files -s -- .professor | awk '$1 == 160000 { print $2 }')
 if [ -e .professor/.git ] && [ -n "${PROFESSOR_REMOTE:-}" ]; then
   git -C .professor push $(git -C .professor rev-parse -q --verify '@{upstream}' >/dev/null || echo -u) "$PROFESSOR_REMOTE" "$PROFESSOR_REF"

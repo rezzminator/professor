@@ -487,7 +487,7 @@ checks_templates_generated_agents() {
       fail_step "generated agents: $rendered of $declared declaration(s) rendered — missing: $missing"
     elif [[ -n "$unknown" ]]; then
       printf '%s\n' "$unknown"
-      fail_step "generated agents: engine-sync dropped MCP tools from OpenCode twins ($(grep -c 'unknown MCP server' <<<"$unknown") distinct 'unknown MCP server' warning(s), above) — list the server in templates/global/engine-sync.json mcp.globalServers, or fix the engine-sync machine path that ignores it"
+      fail_step "generated agents: engine-sync dropped MCP tools from OpenCode twins ($(grep -c 'unknown MCP server' <<<"$unknown") distinct 'unknown MCP server' warning(s), above) — list the server in templates/global/engine-sync.json, mcp.globalServers, or mcp.claudeOnly when only Claude Code has it, or fix the engine-sync machine path that ignores it"
     elif [[ -n "$unmapped" ]]; then
       printf '%s\n' "$unmapped"
       fail_step "generated agents: engine-sync omitted the model of an OpenCode twin ($(grep -c 'unmapped OpenCode model alias' <<<"$unmapped") distinct 'unmapped OpenCode model alias' warning(s), above) — add the alias to templates/global/engine-sync.json opencode.modelMap, or give the agent an engines.opencode.model alias it maps"

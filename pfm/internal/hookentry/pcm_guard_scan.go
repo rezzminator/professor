@@ -10,12 +10,13 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
-func pcmGuardPythonWrites(code string) ([]string, bool) {
+func pcmGuardPythonWrites(py *pcmGuardPySource) ([]string, bool) {
+	code := py.code
 	var targets []string
 	complete := true
 	masked := pcmGuardPyMask(code) // calls are found outside strings, read in code
 	for _, m := range pcmGuardPyOpen.FindAllStringSubmatchIndex(masked, -1) {
-		found, ok := pcmGuardPyOpenCall(code, m[3])
+		found, ok := pcmGuardPyOpenCall(py, m[3])
 		if !ok {
 			complete = false
 			continue
@@ -31,7 +32,7 @@ func pcmGuardPythonWrites(code string) ([]string, bool) {
 		case pcmGuardPyModules[receiver] != nil:
 			if n, hit := pcmGuardPyModules[receiver][name]; hit {
 				var groups [][]string
-				groups, ok = pcmGuardPyPathGroups(code, m[3], n)
+				groups, ok = pcmGuardPyPathGroups(py, m[3], n)
 				found = slices.Concat(groups...)
 				if into, copying := pcmGuardPyCopies[receiver+"."+name]; ok && copying {
 					found = pcmGuardCopyTargets(groups, into)
@@ -39,16 +40,16 @@ func pcmGuardPythonWrites(code string) ([]string, bool) {
 			}
 		case name == pcmGuardOpen && slices.Contains(pcmGuardPyOpeners, receiver),
 			name == "ZipFile" && receiver == "zipfile", name == "FileIO" && receiver == "io":
-			found, ok = pcmGuardPyOpenCall(code, m[3])
+			found, ok = pcmGuardPyOpenCall(py, m[3])
 		case name == pcmGuardOpen:
-			found, ok = pcmGuardPyOpenCall(code, m[3], receiver)
+			found, ok = pcmGuardPyOpenCall(py, m[3], receiver)
 		default:
 			n, hit := pcmGuardPyPathMethods[name]
 			if !hit && pathlib {
 				n, hit = pcmGuardPyRenames[name]
 			}
 			if hit {
-				found, ok = pcmGuardPyPaths(code, m[3], n, receiver)
+				found, ok = pcmGuardPyPaths(py, m[3], n, receiver)
 			}
 		}
 		if !ok {
@@ -81,15 +82,15 @@ func pcmGuardCopyTargets(groups [][]string, into bool) []string {
 
 // pcmGuardPyPaths reads the call after code[:end]: lead (a receiver) and its
 // first n positional arguments are the paths it writes.
-func pcmGuardPyPaths(code string, end, n int, lead ...string) ([]string, bool) {
-	groups, ok := pcmGuardPyPathGroups(code, end, n, lead...)
+func pcmGuardPyPaths(py *pcmGuardPySource, end, n int, lead ...string) ([]string, bool) {
+	groups, ok := pcmGuardPyPathGroups(py, end, n, lead...)
 	return slices.Concat(groups...), ok
 }
 
 // pcmGuardPyPathGroups is pcmGuardPyPaths with each argument's values kept
 // apart, in argument order.
-func pcmGuardPyPathGroups(code string, end, n int, lead ...string) ([][]string, bool) {
-	args, ok := pcmGuardCallAt(code, end, pcmGuardPython)
+func pcmGuardPyPathGroups(py *pcmGuardPySource, end, n int, lead ...string) ([][]string, bool) {
+	args, ok := pcmGuardCallAt(py.code, end, pcmGuardPython, py.charge)
 	if !ok {
 		return nil, false
 	}
@@ -99,7 +100,7 @@ func pcmGuardPyPathGroups(code string, end, n int, lead ...string) ([][]string, 
 	}
 	groups := make([][]string, 0, len(lead)+n)
 	for _, expr := range append(lead, positional[:n]...) {
-		values, ok := pcmGuardPyValues(code, []string{expr})
+		values, ok := pcmGuardPyValues(py, []string{expr})
 		if !ok {
 			return nil, false
 		}
@@ -111,8 +112,8 @@ func pcmGuardPyPathGroups(code string, end, n int, lead ...string) ([][]string, 
 // pcmGuardPyOpenCall reads an open call after code[:end]: its target when
 // its mode writes (w, a, x or +), none for a read. With a receiver
 // (Path.open) the receiver is the target and the mode comes first.
-func pcmGuardPyOpenCall(code string, end int, receiver ...string) ([]string, bool) {
-	args, ok := pcmGuardCallAt(code, end, pcmGuardPython)
+func pcmGuardPyOpenCall(py *pcmGuardPySource, end int, receiver ...string) ([]string, bool) {
+	args, ok := pcmGuardCallAt(py.code, end, pcmGuardPython, py.charge)
 	if !ok {
 		return nil, false
 	}
@@ -146,7 +147,7 @@ func pcmGuardPyOpenCall(code string, end int, receiver ...string) ([]string, boo
 	if !strings.ContainsAny(value, "wax+") {
 		return nil, true
 	}
-	return pcmGuardPyValues(code, []string{target})
+	return pcmGuardPyValues(py, []string{target})
 }
 
 // pcmGuardForeignOpen reports an X.open call whose first argument is a
@@ -161,18 +162,18 @@ func pcmGuardForeignOpen(positional []string) bool {
 
 // pcmGuardPyValues reads each expression as the paths it can hold; a name
 // bound only by plain assignments holds each of their values in turn.
-func pcmGuardPyValues(code string, exprs []string) ([]string, bool) {
+func pcmGuardPyValues(py *pcmGuardPySource, exprs []string) ([]string, bool) {
 	values := make([]string, 0, len(exprs))
 	for _, expr := range exprs {
 		if name := strings.TrimSpace(expr); pcmGuardIdent.MatchString(name) {
-			bound, ok := pcmGuardPyBindings(code, name, 0)
-			if !ok {
+			bound, ok := pcmGuardPyBindings(py, name, 0)
+			if !ok || !py.charge(len(bound)*pcmGuardWordCost) {
 				return nil, false
 			}
 			values = append(values, bound...)
 			continue
 		}
-		value, ok := pcmGuardPyValue(code, expr, 0)
+		value, ok := pcmGuardPyValue(py, expr, 0)
 		if !ok {
 			return nil, false
 		}
@@ -184,7 +185,7 @@ func pcmGuardPyValues(code string, exprs []string) ([]string, bool) {
 // pcmGuardPyValue reads a python expression as a path: a plain string
 // literal, Path(...) or os.path.join(...) over such values, or a name bound
 // exactly once in the code, by a plain assignment, to one.
-func pcmGuardPyValue(code, expr string, depth int) (string, bool) {
+func pcmGuardPyValue(py *pcmGuardPySource, expr string, depth int) (string, bool) {
 	expr = strings.TrimSpace(expr)
 	if value, ok := pcmGuardLiteral(pcmGuardPython, expr); ok {
 		return value, true
@@ -193,7 +194,7 @@ func pcmGuardPyValue(code, expr string, depth int) (string, bool) {
 		return "", false
 	}
 	if pcmGuardIdent.MatchString(expr) {
-		return pcmGuardPyBinding(code, expr, depth)
+		return pcmGuardPyBinding(py, expr, depth)
 	}
 	paren := strings.IndexByte(expr, '(')
 	if paren < 0 || !slices.Contains(pcmGuardPyPathCalls, strings.Join(strings.Fields(expr[:paren]), "")) ||
@@ -202,7 +203,7 @@ func pcmGuardPyValue(code, expr string, depth int) (string, bool) {
 	}
 	joined := ""
 	for _, arg := range pcmGuardSplitTop(expr[paren+1:len(expr)-1], pcmGuardPython) {
-		part, ok := pcmGuardPyValue(code, arg, depth+1)
+		part, ok := pcmGuardPyValue(py, arg, depth+1)
 		if !ok {
 			return "", false
 		}
@@ -211,62 +212,11 @@ func pcmGuardPyValue(code, expr string, depth int) (string, bool) {
 		} else {
 			joined = filepath.Join(joined, part)
 		}
+		if len(joined) > pcmGuardMaxPath {
+			return "", false
+		}
 	}
 	return joined, joined != ""
-}
-
-// pcmGuardPyBinding follows name to the value of its one binding.
-func pcmGuardPyBinding(code, name string, depth int) (string, bool) {
-	values, ok := pcmGuardPyBindings(code, name, depth)
-	if !ok || len(values) != 1 {
-		return "", false
-	}
-	return values[0], true
-}
-
-// pcmGuardPyBindings follows name to the value of each of its bindings. Every
-// way python binds a name counts, over-counted rather than missed; a binding
-// other than `name = value`, or none, leaves it unread.
-func pcmGuardPyBindings(code, name string, depth int) ([]string, bool) {
-	quoted := regexp.QuoteMeta(name)
-	word := regexp.MustCompile(`\b` + quoted + `\b`)
-	assigned := 0
-	var rhs []string
-	statements := pcmGuardStatements(pcmGuardPyDecomment(code))
-	for _, stmt := range statements {
-		eqs := pcmGuardAssigns(stmt)
-		if len(eqs) == 0 {
-			continue
-		}
-		lhs := stmt[:eqs[len(eqs)-1]]
-		hits := len(word.FindAllStringIndex(lhs, -1))
-		assigned += hits
-		if hits == 1 && len(eqs) == 1 && strings.TrimSpace(lhs) == name {
-			rhs = append(rhs, stmt[eqs[0]+1:])
-		}
-	}
-	// Text-wide, an assignment the statement split may have missed still counts.
-	bound := max(assigned, len(pcmGuardBinder(pcmGuardPyAssign, quoted).FindAllStringIndex(code, -1)))
-	// A bracketed statement may span lines (def f(\n p):), so each binder is
-	// also counted on the statements with their inner newlines flattened.
-	flat := strings.ReplaceAll(strings.Join(statements, "\x00"), "\n", " ")
-	flat = strings.ReplaceAll(flat, "\x00", "\n")
-	for _, binder := range pcmGuardPyBinders {
-		re := pcmGuardBinder(binder, quoted)
-		bound += max(len(re.FindAllStringIndex(code, -1)), len(re.FindAllStringIndex(flat, -1)))
-	}
-	if bound == 0 || bound != len(rhs) {
-		return nil, false
-	}
-	values := make([]string, 0, len(rhs))
-	for _, each := range rhs {
-		value, ok := pcmGuardPyValue(code, each, depth+1)
-		if !ok {
-			return nil, false
-		}
-		values = append(values, value)
-	}
-	return values, true
 }
 
 // pcmGuardPyMask blanks the text of python's comments and of its strings but
@@ -451,13 +401,17 @@ func pcmGuardLiteral(lang, text string) (string, bool) {
 
 // pcmGuardCallAt returns the arguments of the bracketed call right after
 // code[:end]; ok is false when none follows or it never closes.
-func pcmGuardCallAt(code string, end int, lang string) ([]string, bool) {
+func pcmGuardCallAt(code string, end int, lang string, charge func(int) bool) ([]string, bool) {
 	i := end + len(code[end:]) - len(strings.TrimLeft(code[end:], " \t"))
-	if i >= len(code) || code[i] != '(' {
+	if i >= len(code) || code[i] != '(' || !charge(0) { // past the bound nothing is walked
 		return nil, false
 	}
 	closeAt := pcmGuardClose(code, i+1, lang)
 	if closeAt < 0 {
+		charge(len(code) - i) // an open bracket is walked to the end, each one again
+		return nil, false
+	}
+	if !charge(closeAt - i) {
 		return nil, false
 	}
 	return pcmGuardSplitTop(code[i+1:closeAt], lang), true
@@ -467,14 +421,17 @@ func pcmGuardCallAt(code string, end int, lang string) ([]string, bool) {
 // code[:end], bracketed or not: unbracketed, they run to the end of the
 // statement, a block or a low-precedence operator. An unclosed bracket
 // gives none, which no write accepts.
-func pcmGuardLooseArgs(code string, end int, lang string) []string {
-	if args, ok := pcmGuardCallAt(code, end, lang); ok {
+func pcmGuardLooseArgs(code string, end int, lang string, charge func(int) bool) []string {
+	if args, ok := pcmGuardCallAt(code, end, lang, charge); ok {
 		return args
 	}
-	if rest := strings.TrimLeft(code[end:], " \t"); strings.HasPrefix(rest, "(") {
+	if rest := strings.TrimLeft(code[end:], " \t"); strings.HasPrefix(rest, "(") || !charge(0) {
 		return nil
 	}
 	stop, _ := pcmGuardTopLevel(code, end, lang, func(i int) bool { return pcmGuardBareEnd(code[i:]) })
+	if !charge(stop - end) {
+		return nil
+	}
 	return pcmGuardSplitTop(code[end:stop], lang)
 }
 
@@ -578,8 +535,10 @@ func pcmGuardSkipQuote(code string, i int, triple bool) int {
 
 // pcmGuardReceiver returns the expression the attribute at code[dot] is read
 // on: names, dots and the bracketed calls, indexes and strings between them;
-// "" when a bracket or quote does not match.
+// "" when a bracket or quote does not match, or it is longer than pcmGuardMaxReceiver.
 func pcmGuardReceiver(code string, dot int) string {
+	cut := max(0, dot-pcmGuardMaxReceiver)
+	code, dot = code[cut:], dot-cut
 	end := len(strings.TrimRight(code[:dot], " \t"))
 	i := end
 	for i > 0 {
@@ -597,6 +556,9 @@ func pcmGuardReceiver(code string, dot int) string {
 		default:
 			return code[i:end]
 		}
+	}
+	if cut > 0 {
+		return ""
 	}
 	return code[i:end]
 }

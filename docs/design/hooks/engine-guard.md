@@ -54,6 +54,7 @@ One message names every denied write and the ban (`engineGuardGitBan`, `engineGu
 - **Payload unreadable or undecodable, or empty:** one `pfm internal engine-guard: … (fail-open)` stderr line, the call allowed.
 - **The parser itself errors:** fail-open the same way.
 - **A command it cannot read that names a framework file** (a part that does not parse, a parse bound, an unreadable `-c` string): denied with the unreadable line. One that names none is allowed.
+- **More code than one call may hold:** scripts are followed into the scripts they run, each judged once per directory, arguments and heredoc files, so one that runs itself ends; a call whose reading costs more than `pcmGuardMaxCost` is denied whatever it names, since a script past the bound went unread. A judgment still running after `engineGuardDeadline` (8 s, inside Codex's 10 s hook timeout, past which Codex runs the tool unjudged) is denied with the same line.
 - **The pfm binary missing, or the guard failing or timing out:** the call runs unjudged. Codex treats a failed hook as no hook; the OpenCode plugin logs `engine guard did not run (fail-open)` and returns.
 - **The deny cannot be written:** stderr line and exit 1.
 
@@ -67,7 +68,7 @@ One message names every denied write and the ban (`engineGuardGitBan`, `engineGu
 
 ## Tests
 
-`pfm/internal/hookentry/engine_guard_test.go` (`TestEngineGuardGit`, `TestEngineGuardFrameworkFiles`, `TestEngineGuardEngineFlag`); `pfm/internal/installer/opencode_plugins_test.go` (`TestOpenCodePluginsRoundTrip`); the Codex rows in `pfm/internal/installer/hook_probe_test.go` and `expected_hooks_test.go`.
+`pfm/internal/hookentry/engine_guard_test.go` (`TestEngineGuardGit`, `TestEngineGuardFrameworkFiles`, `TestEngineGuardEngineFlag`); `pcm_guard_bound_test.go` (the reading bound of both guards); `pfm/internal/installer/opencode_plugins_test.go` (`TestOpenCodePluginsRoundTrip`); the Codex rows in `pfm/internal/installer/hook_probe_test.go` and `expected_hooks_test.go`.
 
 ## Surfaces that stay in sync
 

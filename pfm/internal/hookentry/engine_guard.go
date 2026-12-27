@@ -19,7 +19,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/installer"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -155,6 +154,25 @@ func EngineGuardWith(args []string, input io.Reader, stdout, stderr io.Writer, g
 	if !filepath.IsAbs(cwd) {
 		cwd = ""
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(engineGuardDeadline))
+	defer cancel()
+	reason := judgeWithin(ctx, func() string { return engineGuardJudge(id, kind, hook, raw, cwd, stderr, git) })
+	if reason == "" {
+		return 0
+	}
+	return writeDeny("pfm internal engine-guard", stdout, stderr, reason)
+}
+
+// engineGuardJudge is the deny reason of one call of kind, "" to allow it.
+func engineGuardJudge(
+	id pfmengine.ID,
+	kind engineGuardKind,
+	hook engineGuardHookInput,
+	raw []byte,
+	cwd string,
+	stderr io.Writer,
+	git deps.Runner,
+) string {
 	// No agent: an engine caller's agent_type is never an exemption, and
 	// engineClass reports no theme, so every framework path lands in pcmOnly.
 	judge := &pcmGuardJudge{scope: pcmGuardNewScope(stderr, true), git: git}
@@ -169,9 +187,7 @@ func EngineGuardWith(args []string, input io.Reader, stdout, stderr io.Writer, g
 		if err := judge.bash(command, cwd, cmdparse.Script{}, 0); err != nil {
 			fmt.Fprintf(stderr, "pfm internal engine-guard: parse command (fail-open): %v\n", err)
 		}
-		read := append([]string{command}, judge.read...)
-		judge.unreadable = judge.unreadable &&
-			slices.ContainsFunc(read, func(text string) bool { return pcmGuardMentions(text, engineGuardMentionNames) })
+		judge.unreadable = judge.unreadable && !judge.budget.overrun && judge.engineMentions(command)
 	case engineGuardPatch:
 		for _, target := range engineGuardPatchTargets(cmp.Or(hook.ToolInput.PatchText, hook.ToolInput.Command)) {
 			judge.path(filepath.Clean(gitGuardJoin(cmp.Or(cwd, pcmGuardUnknownRoot), target)))
@@ -181,14 +197,10 @@ func EngineGuardWith(args []string, input io.Reader, stdout, stderr io.Writer, g
 			judge.path(filepath.Clean(gitGuardJoin(cmp.Or(cwd, pcmGuardUnknownRoot), target)))
 		}
 	}
-	if len(judge.pcmOnly) > 0 || len(judge.blind) > 0 || judge.unreadable {
+	if len(judge.pcmOnly) > 0 || len(judge.blind) > 0 || judge.unreadable || judge.budget.overrun {
 		reasons = append(reasons, judge.reason())
 	}
-	reason := strings.Join(slices.DeleteFunc(reasons, func(r string) bool { return r == "" }), "\n")
-	if reason == "" {
-		return 0
-	}
-	return writeDeny("pfm internal engine-guard", stdout, stderr, reason)
+	return strings.Join(slices.DeleteFunc(reasons, func(r string) bool { return r == "" }), "\n")
 }
 
 // engineGuardEngine reads `--engine codex|opencode`, the only engines the
@@ -315,8 +327,8 @@ func (judge *pcmGuardJudge) enginePart(part *cmdparse.Part, base, dir string, de
 }
 
 // engineScript judges the script file a shell or interpreter part runs: its
-// first operand naming a regular file (later operands are the script's
-// arguments), else a `<` redirection's file. A part with no code, operand,
+// first operand naming a regular file, or a folder python runs (later operands
+// are the script's arguments), else a `<` redirection's file. A part with no code, operand,
 // heredoc or here-string reads its program from a terminal or a pipe the
 // guard cannot see, and is blind.
 func (judge *pcmGuardJudge) engineScript(part *cmdparse.Part, base, lang, dir string, depth int, written string) {
@@ -333,9 +345,10 @@ func (judge *pcmGuardJudge) engineScript(part *cmdparse.Part, base, lang, dir st
 	}
 	read := false
 	for _, source := range sources {
-		if text, ok := judge.readFile(source, dir); ok {
+		file := judge.programFile(lang, source, dir)
+		if text, ok := judge.readFile(file, dir); ok {
 			script := cmdparse.Script{}
-			script.Path, _ = judge.resolve(source, dir)
+			script.Path, _ = judge.resolve(file, dir)
 			if at := slices.Index(part.Args, source); at >= 0 {
 				script.Args = part.Args[at+1:]
 			}
@@ -346,7 +359,7 @@ func (judge *pcmGuardJudge) engineScript(part *cmdparse.Part, base, lang, dir st
 	}
 	// A module run (python -m) names no file: an accepted open way, as a
 	// build tool is. Any other script the guard cannot read (not yet
-	// written, a directory) is blind, as an unread patch is.
+	// written, a folder with no program) is blind, as an unread patch is.
 	module := lang == pcmGuardPython && slices.Contains(part.Args, "-m")
 	bodies, words := pcmGuardStdin(part)
 	if !read && !module && len(bodies)+len(words) == 0 {
@@ -419,99 +432,6 @@ func (judge *pcmGuardJudge) shebang(program string, args []string, dir string, d
 	}
 }
 
-// engineGuardIsScript reports a regular file that opens with #!.
-func engineGuardIsScript(abs string) bool {
-	if info, err := os.Stat(abs); err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	file, err := os.Open(abs)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = file.Close() }()
-	head := make([]byte, 2)
-	n, _ := io.ReadFull(file, head)
-	return n == 2 && string(head) == "#!"
-}
-
-// run judges code the script file holds, as program judges inline code; the
-// shell code reads `$0` and its arguments from script.
-//
-// A script file the engine could not have changed is trusted: one it may not write (a framework file or a
-// plugin copy pfm install made) or one git tracks with HEAD's content (the engine cannot commit). Its own
-// unreadable and blind parts do not count and its text is no mention, so the repo's test entries run; what
-// it plainly writes still lands in pcmOnly (runTrusted), and an untrusted script it runs is judged in full.
-func (judge *pcmGuardJudge) run(lang, code, dir string, script cmdparse.Script, depth int) {
-	if !judge.trusts(script.Path) {
-		unreadable, blind := judge.unreadable, len(judge.blind)
-		judge.runCode(lang, code, dir, script, depth)
-		if judge.trusting > 0 {
-			judge.escapedUnreadable = judge.escapedUnreadable || (judge.unreadable && !unreadable)
-			judge.escapedBlind = append(judge.escapedBlind, judge.blind[blind:]...)
-		}
-		return
-	}
-	unreadable, blind := judge.unreadable, len(judge.blind)
-	if i := slices.Index(judge.read, code); i >= 0 {
-		judge.read = slices.Delete(judge.read, i, i+1)
-	}
-	judge.trusting++
-	judge.runTrusted(lang, code, dir, script, depth)
-	judge.trusting--
-	if i := slices.Index(judge.read, code); i >= 0 {
-		judge.read = slices.Delete(judge.read, i, i+1)
-	}
-	judge.unreadable = unreadable || judge.escapedUnreadable
-	kept := judge.blind[:blind]
-	for _, b := range judge.blind[blind:] {
-		if slices.Contains(judge.escapedBlind, b) && !slices.Contains(kept, b) {
-			kept = append(kept, b)
-		}
-	}
-	judge.blind = kept
-}
-
-// trusts reports a script file the engine could not have changed.
-func (judge *pcmGuardJudge) trusts(abs string) bool {
-	if abs == "" || !judge.scope.engine {
-		return false
-	}
-	if protected, _ := judge.scope.class(abs); protected {
-		return true
-	}
-	if trusted, ok := judge.trusted[abs]; ok {
-		return trusted
-	}
-	if judge.trusted == nil {
-		judge.trusted = map[string]bool{}
-	}
-	judge.trusted[abs] = engineGuardCommitted(abs, judge.git)
-	return judge.trusted[abs]
-}
-
-// engineGuardCommitted reports a file git tracks whose content on disk is
-// HEAD's. Any failure (no repo, untracked, git missing) is untrusted.
-func engineGuardCommitted(abs string, git deps.Runner) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(engineGuardGitTimeout))
-	defer cancel()
-	run := obs.Runner(git)
-	dir, base := filepath.Dir(abs), filepath.Base(abs)
-	head, err := run.Run(
-		ctx,
-		[]string{gitProgram, "-C", dir, "rev-parse", "--verify", "-q", "HEAD:./" + base},
-		deps.RunOptions{},
-	)
-	if err != nil || head.ExitCode != 0 {
-		return false
-	}
-	disk, err := run.Run(ctx, []string{gitProgram, "-C", dir, "hash-object", "--", base}, deps.RunOptions{})
-	if err != nil || disk.ExitCode != 0 {
-		return false
-	}
-	sum := strings.TrimSpace(string(head.Stdout))
-	return sum != "" && sum == strings.TrimSpace(string(disk.Stdout))
-}
-
 // runCode dispatches code to the shell reading or the interpreter reading.
 func (judge *pcmGuardJudge) runCode(lang, code, dir string, script cmdparse.Script, depth int) {
 	if lang == pcmGuardSh {
@@ -557,6 +477,9 @@ func (judge *pcmGuardJudge) diffs(part *cmdparse.Part, files []string, dir, root
 		return
 	}
 	for _, text := range texts {
+		if !judge.spend(len(text)) {
+			return
+		}
 		for _, target := range engineGuardPatchTargets(text) {
 			judge.word(target, root)
 			if _, rest, ok := strings.Cut(target, "/"); ok && rest != "" {
@@ -570,7 +493,7 @@ func (judge *pcmGuardJudge) diffs(part *cmdparse.Part, files []string, dir, root
 // earlier in the call left there, else the disk's, bounded by
 // engineGuardMaxRead; past the bound it is unread, and each caller holds
 // its part blind, whatever the file names. What it reads from disk
-// joins the texts a mention is looked for in.
+// joins the texts a mention is looked for in (engineMentions).
 func (judge *pcmGuardJudge) readFile(word, dir string) (string, bool) {
 	abs, ok := judge.resolve(word, dir)
 	if !ok {
@@ -579,19 +502,39 @@ func (judge *pcmGuardJudge) readFile(word, dir string) (string, bool) {
 	if text, ok := judge.heredocs[abs]; ok {
 		return text, true // the heredoc is in the command, already a read text
 	}
+	if text, ok := judge.texts[abs]; ok {
+		return text, true
+	}
 	info, err := os.Stat(abs)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", false
 	}
-	if info.Size() > engineGuardMaxRead {
+	if info.Size() > engineGuardMaxRead || !judge.spend(int(info.Size())) {
 		return "", false
 	}
-	raw, err := os.ReadFile(abs)
+	raw, err := engineGuardReadUpTo(abs, info.Size())
 	if err != nil {
 		return "", false
 	}
-	judge.read = append(judge.read, string(raw))
+	if judge.texts == nil {
+		judge.texts = map[string]string{}
+	}
+	judge.texts[abs] = string(raw)
 	return string(raw), true
+}
+
+// engineGuardReadUpTo reads path, refusing one that holds more than size bytes by now: it was charged size.
+func engineGuardReadUpTo(path string, size int64) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(file, size+1))
+	if err == nil && int64(len(raw)) > size {
+		err = fmt.Errorf("%s grew past %d bytes while read", path, size)
+	}
+	return raw, err
 }
 
 // engineHeredoc records what one part leaves in the files it writes, so a
@@ -633,12 +576,24 @@ func (judge *pcmGuardJudge) engineHeredoc(part *cmdparse.Part, base string, word
 					continue
 				}
 			}
-			texts[abs] = prior + body
+			if judge.spend(len(prior) + len(body)) {
+				texts[abs] = prior + body
+			}
 		}
 	}
 	for _, word := range words {
-		if abs, ok := judge.resolve(word, dir); ok {
+		abs, ok := judge.resolve(word, dir)
+		if _, recorded := judge.heredocs[abs]; !ok || !recorded {
+			continue
+		}
+		if _, again := texts[abs]; !again {
 			delete(judge.heredocs, abs)
+			judge.budget.heredocs++
+		}
+	}
+	for abs, text := range texts {
+		if prior, recorded := judge.heredocs[abs]; !recorded || prior != text {
+			judge.budget.heredocs++
 		}
 	}
 	if judge.heredocs == nil {
@@ -647,7 +602,11 @@ func (judge *pcmGuardJudge) engineHeredoc(part *cmdparse.Part, base string, word
 	maps.Copy(judge.heredocs, texts)
 }
 
+// blindTo records a part the guard cannot read, unless it is a trusted script's own.
 func (judge *pcmGuardJudge) blindTo(written string) {
+	if judge.inTrusted {
+		return
+	}
 	if named := "`" + written + "`"; !slices.Contains(judge.blind, named) {
 		judge.blind = append(judge.blind, named)
 	}
@@ -724,6 +683,9 @@ func (judge *pcmGuardJudge) engineReason() string {
 	}
 	if len(judge.blind) > 0 {
 		lines = append(lines, "engine-guard blocked "+strings.Join(judge.blind, ", ")+": "+engineGuardBlindLine)
+	}
+	if judge.budget.overrun {
+		lines = append(lines, engineGuardOverrun)
 	}
 	if judge.unreadable {
 		lines = append(lines, engineGuardUnreadable)

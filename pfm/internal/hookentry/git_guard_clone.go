@@ -28,7 +28,7 @@ var (
 		" --no-local --no-hardlinks --shared --dissociate --single-branch --no-single-branch --tags --no-tags" +
 		" --sparse --shallow-submodules --no-shallow-submodules --remote-submodules --no-remote-submodules" +
 		" --also-filter-submodules --reject-shallow --no-reject-shallow --ipv4 --ipv6 --recurse-submodules" +
-		" --recursive")
+		" --no-recurse-submodules --recursive")
 	gitGuardCloneValued = strings.Fields("--depth --branch --origin --jobs --filter --shallow-since" +
 		" --shallow-exclude --reference --reference-if-able --revision --ref-format --server-option")
 	// gitGuardCloneGlobals are git's own options allowed before clone, -C apart.

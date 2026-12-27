@@ -5,7 +5,7 @@ description: 'Clears every `pfm doctor` warning — `/pfm:happy`, or asks like "
 
 # PFM Happy
 
-Bring `pfm doctor` on this host to exit 0, each warning cleared at its cause. No push.
+Bring `pfm doctor` on this host to exit 0, each warning cleared at its cause.
 
 **This command can silence the owner's prompt-drift alarm.** Nothing else may, his plain order to re-pin the baselines aside (`.claude/rules/prompt-baselines.md`).
 
@@ -23,7 +23,7 @@ Bring `pfm doctor` on this host to exit 0, each warning cleared at its cause. No
 ## Cures
 
 - pfm build BEHIND: `/pfm:update` steps 2, 4 and 5 alone, installing with `pfm install --yes --skip-links`; another machine is updated only on the user's word.
-- Project template updates: per project, a `pcm` ports what `pfm doctor --project-updates --root {project}` lists (`/pfm` holds the verbs), then `~/.claude/scripts/worktree.sh commit`, run from the project, commits them locally; a red check is fixed and rerun, every other refusal goes to `gitter`. Files another chat holds stay uncommitted, the project named.
+- Project template updates: per project, a `pcm` ports what `pfm doctor --project-updates --root {project}` lists (`/pfm` holds the verbs), then `~/.claude/scripts/worktree.sh commit`, run from the project, commits them; a red check is fixed and rerun, every other refusal goes to `gitter`. Files another chat holds stay uncommitted, the project named.
 - Orphaned kill records: `sqlite3 ~/.local/state/pfm/pfm.db ".backup 'DIR/pfm.db'"`, then `pfm archive --prune-orphans --yes`.
 - Stale `.claude.json.tmp.*` files, dead locks, dead sockets, stranded fallback log rows: prove the owning pid gone, then move them into `DIR`, never delete, even where `fix:` says `rm`.
 - callmeter self-check, coverage, redact-check: run `callmeter selfcheck` to its end in the background; the binary is `~/.local/state/callmeter/bin/{version}/callmeter`, `{version}` the installed plugin's. If redact-check then finds values:
@@ -41,4 +41,4 @@ Bring `pfm doctor` on this host to exit 0, each warning cleared at its cause. No
 1. On DRIFT, first: what Anthropic added, removed and changed in its built-in prompt, in plain words per model, and whether the baselines were re-pinned. The alarm exists to tell him this.
 2. `pfm doctor`'s true exit code from the last run.
 3. Rows cleared, each with how; the redacted or found count.
-4. Rows left, each with why and what clears it; commits made, not pushed.
+4. Rows left, each with why and what clears it; commits made, any not pushed with why.

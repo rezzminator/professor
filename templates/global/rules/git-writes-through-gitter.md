@@ -16,4 +16,5 @@ Binds the main chat on every engine and every loop where `visible-to` is inert, 
 - Hand off on Claude: spawn `gitter` with absolute repo path, phase or exact change, passing check.
 - On Codex and OpenCode no loop writes git beyond these scripts, gitter included: hand the user the exact change.
 - A denied git command is handed off as written: never retried, rephrased, split or wrapped.
-- Push, tag, release: through gitter, only on the user's explicit ask that turn.
+- Script and gitter push every commit at once, unasked, unless your brief keeps it local, the branch is `main` or `master`, or `worktree.conf` says `push = off`. Script exit 3: the commit stands; brief gitter to push the branch its error line names.
+- A push to those, a tag, a release: through gitter, only on the user's explicit ask that turn.

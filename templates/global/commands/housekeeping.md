@@ -41,16 +41,16 @@ A worktree holding initialised submodules is removable only when, per submodule 
 One `gitter` dispatch carries every local removal. Per item: the path, the branch, the tip to re-verify (a moved tip stops that item), the evidence line, and the command:
 
 - the removal: `cd {repo} && ~/.claude/scripts/worktree.sh remove {name}` only when `{repo}` has `.claude/scripts/worktree.conf` without `worktrees = off` and the physical path is exactly `{repo}/.worktrees/{name}` (one direct child; it frees ports, tears the stack down and judges submodules), with `--discard`, which the settings must allow (`discard = on`), named only for dirty files classified same or older; a repository tracking its own `.claude/scripts/worktree.sh` instead runs that one; every other path uses `git worktree remove {path}` without port or stack teardown, with `--force` named only for those files or submodules § 3 cleared
-- `git branch -d` for MERGED or LANDED; `git branch -D` for TRANSPLANTED, its landing commit named; a KEPT item enters this dispatch only after the user's done ruling, with `git worktree unlock {path}` before removal
+- `git -c branch.{branch}.remote=none branch -d {branch}` for MERGED or LANDED, the override because `-d` judges a pushed branch by its upstream, which it equals; `git branch -D` for TRANSPLANTED, its landing commit named; a KEPT item enters this dispatch only after the user's done ruling, with `git worktree unlock {path}` before removal
 - `git worktree prune` last
 
-Out of scope in that brief: pushes, remote branches, stashes, `{base}` and the main checkout's untracked files. A refusal `gitter` returns is traced to its cause; a cause the evidence clears goes back with that evidence, any other cause makes the item WAITING.
+Out of scope in that brief: pushes, remote branches but a removed LANDED one's own copy, stashes, `{base}` and the main checkout's untracked files. A refusal `gitter` returns is traced to its cause; a cause the evidence clears goes back with that evidence, any other cause makes the item WAITING.
 
 ## 5. Remote branches and stashes
 
 Both are listed for the user before anything happens: a remote branch with its tip matched to the removed local tip, a stash with its branch, message and `--stat`. Each runs only on the user's answer.
 
-- A remote delete is a push: `gitter` gets it with the user's ask quoted from their current message. When `gitter` still refuses, give the user the line to run from their own prompt: `! git push origin --delete {branch} && git fetch --prune origin`.
+- A remote delete: `gitter` gets it with the user's ask quoted from their current message. When `gitter` still refuses, give the user the line to run from their own prompt: `! git push origin --delete {branch} && git fetch --prune origin`.
 - A dropped stash's report carries its recovery line, `git stash store -m '{message}' {sha}`, the sha taken from `gitter`'s `Dropped … ({sha})` output.
 
 ## 6. WAITING work

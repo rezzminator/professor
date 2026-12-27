@@ -2,22 +2,24 @@
 
 Gitter phase card — every core `gitter.md` rule (Remote Publication Boundary, Scoped-commit discipline, BANNED commands, commit convention) binds here.
 
-Invoked only by a `Phase: PUSH` dispatch carrying a direct user request that explicitly asks to push/publish to remote/origin. Orchestrator may provide `$MESSAGE`.
+A `Phase: PUSH` brief runs every step; a phase whose commit still needs its push runs § 4 alone. Orchestrator may provide `$MESSAGE`.
 
-**Hard gate:** before any `git push`, verify this invocation carries explicit user push authority per core § Remote Publication Boundary; if it was triggered automatically or by an implicit "publish after success" workflow, refuse and stop with that section's refusal message.
+**Hard gate:** a push core § Remote Publication Boundary never makes unasked needs the brief naming it; without one, stop with that section's line.
 
 ## 1. Survey changes
 
-Set `PUSH_REMOTE` and `PUSH_REF` to the parent's authorized remote and branch from the brief and configured upstream; survey that comparison. A missing upstream needs an explicit target, not an assumed branch.
+`PUSH_BRANCH` = the branch the brief names, else the one that moved; `PUSH_REMOTE` = its upstream remote, else `origin`; `PUSH_REF` = `refs/heads/$PUSH_BRANCH:refs/heads/$PUSH_BRANCH`. A repository with no remote skips the comparison below and § 4: `Not pushed: no remote`.
 
 ```bash
 git status --short
-git log '@{upstream}..HEAD' --oneline  # when an upstream exists
+known=$(git rev-parse -q --verify "refs/remotes/$PUSH_REMOTE/$PUSH_BRANCH")  # empty = never pushed
+git rev-list --count "$PUSH_BRANCH" --not ${known:---remotes="$PUSH_REMOTE"}
+git log --oneline -30 "$PUSH_BRANCH" --not ${known:---remotes="$PUSH_REMOTE"}
 ```
 
-An optional `.professor` repository is applicable only when `.professor/.git` exists and its reported top-level is `.professor` itself, not the parent. Inspect its current branch/upstream; report failed probes as errors. Set `PROFESSOR_REMOTE` and `PROFESSOR_REF` only for that repository's target authorized by the push brief, with the ref verified against its actual branch. Detached HEAD or a missing target stops its publication. An ordinary `.professor` directory is not another repository.
+An optional `.professor` repository is applicable only when `.professor/.git` exists and its reported top-level is `.professor` itself, not the parent. Inspect its current branch/upstream; report failed probes as errors. Set `PROFESSOR_REMOTE` and `PROFESSOR_REF` by the same rules, the ref verified against its actual branch. A detached HEAD stops its push. An ordinary `.professor` directory is not another repository.
 
-If clean and no unpushed commits for the applicable authorized targets: "Nothing to push — working tree is clean and in sync with its push targets." Stop.
+If clean and every applicable target was pushed before (`known` set) and lacks no commit: "Nothing to push — working tree is clean and in sync with its push targets." Stop.
 
 ## 2. Review for dangerous files
 
@@ -42,14 +44,19 @@ git diff --cached --quiet -- <explicit files> || { printf '%s\n' "$MESSAGE" | gi
 
 ## 4. Push
 
-If the parent tracks `.professor` as a gitlink, its referenced commit must be available on that repository's authorized remote before publishing the parent pointer. If this requires an unauthorized secondary push, stop and report the missing authority. Push an applicable, authorized secondary target first; otherwise leave it untouched. On any push failure, release the lock, stop immediately, and report.
+Variables per § 1. If the parent tracks `.professor` as a gitlink, that repository's remote must hold the referenced commit first: push it there, and when that push may not or cannot go, the parent is not pushed: name the repository and commit. `-u` on a branch with no upstream; never `--no-verify`. On any push failure, release the lock. Non-fast-forward: fetch, merge the remote branch (core § Conflicts), run this block again, which takes the lock again; any other refusal leaves the commit standing: report git's or the hook's reason.
 
 ```bash
-bash .claude/scripts/git-lock.sh acquire "push"
+bash .claude/scripts/git-lock.sh acquire "push"  # MERGE holds its own lock: it skips both lock lines
+pin=$(git ls-files -s -- .professor | awk '$1 == 160000 { print $2 }')
 if [ -e .professor/.git ] && [ -n "${PROFESSOR_REMOTE:-}" ]; then
-  git -C .professor push "$PROFESSOR_REMOTE" "$PROFESSOR_REF"
+  git -C .professor push $(git -C .professor rev-parse -q --verify '@{upstream}' >/dev/null || echo -u) "$PROFESSOR_REMOTE" "$PROFESSOR_REF"
+fi &&
+if [ -n "$pin" ] && ! { git -C .professor fetch -q --prune && [ -n "$(git -C .professor branch -r --contains "$pin")" ]; }; then
+  echo "Not pushed: .professor at $pin is not on its remote"
+else
+  git push $(git rev-parse -q --verify "$PUSH_BRANCH@{upstream}" >/dev/null || echo -u) "$PUSH_REMOTE" "$PUSH_REF"
 fi
-git push "$PUSH_REMOTE" "$PUSH_REF"
 bash .claude/scripts/git-lock.sh release
 ```
 

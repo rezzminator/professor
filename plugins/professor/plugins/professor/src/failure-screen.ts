@@ -13,6 +13,8 @@ const MAX_WINDOWS = 200;
 
 /** A hook failure's cause: the engine's `HookFailure` kind and message. */
 export type FailureCause = { readonly kind: string; readonly message?: string };
+/** A hooks worker ended over `culprit`, known from Claude Code's plugin list and not from a failed hook. */
+export type KillCause = { readonly culprit: string };
 
 /** What one failure says beyond its log row: lines to show now, a window opened at that time (to be closed by a
  * timer), or a warning row for a hooks worker another plugin ended. */
@@ -42,6 +44,11 @@ export function runawayCulprit(failure: Pick<FailureCause, 'message'>): { plugin
   return found ? { plugin: found[1]!, times: Number(found[2]) } : undefined;
 }
 
+/** The plugin a cause names as the one Claude Code ended the hooks worker over; `times` only where a hook's failure says it. */
+export function culpritOf(cause: FailureCause | KillCause | string): { plugin: string; times?: number } | undefined {
+  return typeof cause === 'string' ? undefined : 'culprit' in cause ? { plugin: cause.culprit } : runawayCulprit(cause);
+}
+
 export class FailureScreen {
   /** Open windows by cause: when each opened and how many failures came after its first. */
   private readonly windows = new Map<string, { openedAt: number; more: number }>();
@@ -58,10 +65,11 @@ export class FailureScreen {
 
   /** `cause`: a hook failure's, or the text of any other cause. `outcome`: a kill's, undefined with no automatic reload.
    * A kill whose outcome changed closes the window and says its own line. */
-  offer(cause: FailureCause | string, line: string, now: number, outcome?: KillOutcome): FailureSaid {
-    const culprit = typeof cause === 'string' ? undefined : runawayCulprit(cause);
+  offer(cause: FailureCause | KillCause | string, line: string, now: number, outcome?: KillOutcome): FailureSaid {
+    const culprit = culpritOf(cause);
     if (culprit === undefined) return this.counted(cause, line, now);
-    const ended = `${this.plugin}: Claude Code ended its hooks worker because ${culprit.plugin} ignored its abort signal ${culprit.times} times in a row; every ${this.plugin} hook in flight failed, each written to errors.jsonl`;
+    const ended = culprit.times === undefined ? `${this.plugin}: Claude Code ended the hooks worker over ${culprit.plugin}`
+      : `${this.plugin}: Claude Code ended its hooks worker because ${culprit.plugin} ignored its abort signal ${culprit.times} times in a row; every ${this.plugin} hook in flight failed, each written to errors.jsonl`;
     const own = culprit.plugin === this.plugin;
     const advice = outcome === 'reloads' ? '; this chat reloads its plugins by itself'
       : outcome === 'again' ? `; ${culprit.plugin} was killed again within ${RELOAD_KILL_WINDOW_MS / 60_000} minutes of the automatic reload, so this chat does not reload by itself; type /reload-plugins`
@@ -80,7 +88,7 @@ export class FailureScreen {
   }
 
   /** The window logic of one cause: its first failure's line, then a count. */
-  private counted(cause: FailureCause | string, line: string, now: number): FailureSaid {
+  private counted(cause: FailureCause | KillCause | string, line: string, now: number): FailureSaid {
     const key = this.key(cause);
     const window = this.windows.get(key);
     if (window !== undefined && now - window.openedAt < FAILURE_WINDOW_MS) {
@@ -98,7 +106,7 @@ export class FailureScreen {
 
   /** Closes the window of a cause opened at `openedAt`: its count line, or undefined when nothing followed its first
    * failure or that window is already closed. */
-  close(cause: FailureCause | string, openedAt: number): string | undefined {
+  close(cause: FailureCause | KillCause | string, openedAt: number): string | undefined {
     const key = this.key(cause);
     const window = this.windows.get(key);
     if (window === undefined || window.openedAt !== openedAt) return undefined;
@@ -117,10 +125,10 @@ export class FailureScreen {
   size(): number { return this.windows.size; }
 
   /** A runaway's key is its culprit, whatever the times count or the hook; any other cause its text. */
-  private key(cause: FailureCause | string): string {
-    const culprit = typeof cause === 'string' ? undefined : runawayCulprit(cause);
+  private key(cause: FailureCause | KillCause | string): string {
+    const culprit = culpritOf(cause);
     if (culprit !== undefined) return `${culprit.plugin} ran away in the hooks worker`;
-    const text = typeof cause === 'string' ? cause : causeText(cause);
+    const text = typeof cause === 'string' ? cause : causeText(cause as FailureCause);
     return text.startsWith(`${this.plugin}: `) ? text.slice(this.plugin.length + 2) : text;
   }
 

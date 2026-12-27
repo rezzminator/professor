@@ -19,6 +19,7 @@ import { abortOnly, untilAborted } from '../src/abort';
 // A failure is logged with its context and drawn on the row, never an empty row.
 // Bare `/pfm` opens the chat menu (menu.ts), its pfm calls through the same door.
 // doors.ts — the plugin log and the pfm program lookup both hooks share.
+// worker.ts — a hooks worker Claude Code replaced, told from its plugin list at the next session.start.
 // menu.ts — the chat menu's hooks; menu-surface.ts — its drawing thread.
 
 /** How long the first drawing of a list waits for pfm's first answer, inside the 300 ms the engine holds a new row. */

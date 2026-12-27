@@ -1,5 +1,5 @@
 import { describe as suite, expect, it } from 'vitest';
-import { readSignal, reloadAction, reloadKillRepeated, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
+import { failedPlugins, killedPlugins, readSignal, reloadAction, reloadKillRepeated, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
 
 suite('reload signal file', () => {
   it.each([
@@ -98,6 +98,23 @@ suite('reload watch', () => {
     watch.loaded(2000);
     watch.giveBack();
     expect(watch.take(undefined)).toBe(undefined);
+  });
+
+  it.each([
+    [undefined, ['a'], []],
+    [{ failed: [], reloading: false }, ['a', 'b'], ['a', 'b']],
+    [{ failed: ['a'], reloading: false }, ['a', 'b'], ['b']],
+    [{ failed: ['a'], reloading: false }, [], []],
+    [{ failed: [], reloading: true }, ['a'], []],
+    [{ failed: 'a', reloading: false }, ['a'], []],
+    ['x', ['a'], []],
+  ])('with the note %j and %j failed now, takes %j as ended with the worker', (note, failed, killed) => {
+    expect(killedPlugins(note, failed)).toEqual(killed);
+  });
+
+  it('reads the failed plugins off the list, each once, and an absent list as unread', () => {
+    const row = (name: string, state: string) => ({ name, scope: 'user', state });
+    expect([failedPlugins([row('a', 'failed'), row('b', 'enabled'), row('c', 'disabled'), row('a', 'failed')]), failedPlugins([]), failedPlugins(undefined)]).toEqual([['a'], [], undefined]);
   });
 
   it("holds a kill's reload for an idle chat's next message, and off the foot like any other", () => {

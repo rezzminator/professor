@@ -89,6 +89,14 @@ describe('FailureScreen', () => {
     expect(screen.offer(runaway('professor'), 'line 5', 4, 'unread')).toEqual({ show: [`${ended('professor')}; type /reload-plugins`], opened: 4 });
   });
 
+  it('says a kill known from Claude Code\'s plugin list alone without naming failed hooks, as one cause with a hook\'s report of it', () => {
+    const screen = new FailureScreen('professor');
+    const reloads = 'professor: Claude Code ended the hooks worker over some-plugin; this chat reloads its plugins by itself';
+    expect(screen.offer({ culprit: 'some-plugin' }, '', 0, 'reloads')).toEqual({ show: [reloads], opened: 0, warning: { culprit: 'some-plugin', msg: reloads } });
+    expect(screen.offer(runaway('some-plugin'), 'line 1', 1, 'reloads')).toEqual({ show: [] });
+    expect(screen.close({ culprit: 'some-plugin' }, 0)).toBe(count(1, 'some-plugin ran away in the hooks worker'));
+  });
+
   it('keeps a named cause and a line that is its own cause apart, the count naming each without the plugin prefix', () => {
     const screen = new FailureScreen('professor');
     const cause = 'checking calls failed: lock held; they go through';

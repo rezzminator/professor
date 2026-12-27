@@ -73,6 +73,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
       },
       fill: async (args: unknown) => { filled.push(args); return { isFilled: true }; },
     },
+    state: { get: async () => ({ value: [], version: 1 }), set: async () => ({ isSet: true, version: 2 }) },
     store: { get: async (key: string) => store.get(key), set: async (key: string, value: unknown) => { store.set(key, JSON.parse(JSON.stringify(value))); return { isSet: true, version: 1 }; } },
     ui: {
       log: (text: string) => { screen.push(text); },

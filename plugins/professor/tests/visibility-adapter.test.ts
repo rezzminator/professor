@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe as suite, expect, it, vi } from 'vitest';
+import { newDoorsState } from '../plugins/professor/hooks/doors.ts';
+import { workerNote } from '../plugins/professor/hooks/worker.ts';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -35,7 +37,7 @@ const DEFERRED = ['The following deferred tools are now available via ToolSearch
 const TOOLS = ['Bash', 'Read', 'WebFetch', 'mcp__harvester__search_web', 'mcp__harvester__read', 'mcp__chat__ls', 'mcp__chat__call', 'mcp__docs__read', 'mcp__my__srv__read'];
 const RAN = { result: 'ran', text: 'ran' };
 
-type Options = { latency?: number; failReads?: string[]; env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; onCommand?: () => Promise<void>; store?: Map<string, unknown>; busy?: boolean; build?: string | null; box?: string; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
+type Options = { latency?: number; failReads?: string[]; env?: Record<string, string>; failRead?: string; missingRead?: string; failList?: boolean; failListAt?: string; failAgentList?: boolean; root?: string; failRoot?: boolean; failSessionId?: boolean; failClock?: boolean; failEnv?: boolean; failEnvName?: string; failRegister?: boolean | string; failCommand?: boolean | string; onCommand?: () => Promise<void>; store?: Map<string, unknown>; state?: Map<string, unknown>; plugins?: Array<{ name: string; scope: string; state: string }> | null; busy?: boolean; build?: string | null; box?: string; holdRoot?: Promise<void>; holdAgentList?: Promise<void>; runProcess?: (argv: readonly string[], init?: { timeoutMs?: number }) => Promise<{ exitCode: number; stdout: string; stderr: string }> };
 
 function engine(files: Record<string, string>, options: Options = {}) {
   const hooks = new Map<string, Hook>();
@@ -53,6 +55,7 @@ function engine(files: Record<string, string>, options: Options = {}) {
   const box: string[] = [];
   const redraws: string[] = [];
   const stored = options.store ?? new Map<string, unknown>();
+  const values = options.state ?? new Map<string, unknown>();
   const sleeps: Array<{ ms: number; resolve: () => void; reject: (error: Error) => void }> = [];
   let asleep = () => {};
   // latency: every file call waits this long on the fake clock; `fly` counts the calls waiting now, `peak` the most at once, `total` all.
@@ -73,6 +76,14 @@ function engine(files: Record<string, string>, options: Options = {}) {
     env: { get: async (name: string) => { if (options.failEnv || name === options.failEnvName) throw new Error('env unreadable'); return (options.env ?? { HOME })[name]; } },
     session: { root: async () => { if (options.holdRoot) await options.holdRoot; if (options.failRoot) throw new Error('policy root unreadable'); return options.root ?? ROOT; }, version: async () => { if (options.build === null) throw new Error('session.version is not a function'); return { base: options.build ?? '2.1.340', version: `${options.build ?? '2.1.340'}-dev` }; }, id: async () => { if (options.failSessionId) throw new Error('session id unreadable'); return '5f0c2a'; }, info: async () => ({ state: { status: options.busy ? 'busy' : 'idle' } }) },
     store: { get: async (key: string) => stored.get(key), set: async (key: string, value: unknown) => { stored.set(key, value); return { isSet: true, version: 1 }; }, keys: async () => [...stored.keys()], delete: async (key: string) => { stored.delete(key); } },
+    // Claude Code's own named values and the plugin's, held by the session past a replaced hooks worker; `plugins: null` is a build with none.
+    state: {
+      get: async (ref: { plugin: string; key: string }) => {
+        if (options.plugins === null) throw new Error("Cannot read properties of undefined (reading 'get')");
+        return ref.plugin === 'engine' ? { value: options.plugins ?? [], version: 1 } : { value: values.get(`${ref.plugin}.${ref.key}`), version: 1 };
+      },
+      set: async (ref: { plugin: string; key: string }, value: unknown) => { values.set(`${ref.plugin}.${ref.key}`, structuredClone(value)); return { isSet: true, version: 1 }; },
+    },
     prompt: { read: async () => { box.push('read'); return { text: options.box ?? '', cursor: 0 }; }, fill: async () => { box.push('fill'); return { isFilled: true }; } },
     clock: { now: async () => { if (options.failClock) throw new Error('clock unreadable'); return 1791991231123; }, after: (_ms: number, fn: () => void) => { timers.push(fn); return { cancel: () => {} }; }, sleep: (ms: number) => new Promise<void>((resolve, reject) => { sleeps.push({ ms, resolve, reject }); asleep(); }) },
     // `mv` is the operating system's step: the stand-in file system takes it.
@@ -1784,6 +1795,162 @@ suite('reload', () => {
       await kill(run);
       await ticks(run);
       expect([run.commands(), run.logs]).toEqual([[], [`${ended}; type /reload-plugins`]]);
+    });
+
+    suite('with none of its own hooks in flight', () => {
+      const RECORDED = `professor: Claude Code ended the hooks worker over ${CULPRIT}`;
+      type Plugins = NonNullable<Options['plugins']>;
+      const listed = (state: string): Plugins => [{ name: 'professor', scope: 'user', state: 'enabled' }, { name: CULPRIT, scope: 'user', state }, { name: 'broken', scope: 'user', state: 'failed' }];
+      /** One chat's process: its session's values, the plugins Claude Code lists and the plugin's store. */
+      const chat = (options: Options = {}): Options & { plugins: Plugins } => ({ store: new Map(), state: new Map(), ...options, plugins: listed('enabled') });
+      // Claude Code starts a new worker with every plugin but the one it ended, which it lists as failed, and raises session.start in it.
+      const replaced = async (options: Options, files: Record<string, string> = {}) => {
+        options.plugins = listed('failed');
+        const run = await open(files, options);
+        await flush();
+        return run;
+      };
+
+      it('reloads this chat alone, once, says so and writes no signal', async () => {
+        const files: Record<string, string> = {};
+        const options = chat();
+        const before = await open(files, options);
+        const run = await replaced(options, files);
+        await ticks(run, 3);
+        expect([before.commands(), run.commands(), files, run.logs]).toEqual([[], [RELOAD], {}, [`${RECORDED}; this chat reloads its plugins by itself`]]);
+      });
+
+      it('reloads once for a kill a hook in flight reports too', async () => {
+        const options = chat();
+        await open({}, options);
+        const run = engine({}, options);
+        await kill(run);
+        options.plugins = listed('failed');
+        await run.startSession();
+        await flush();
+        await ticks(run, 3);
+        // The kill's window closes with nothing more to count.
+        run.fireTimers();
+        expect([run.commands(), run.logs]).toEqual([[RELOAD], [BY_ITSELF]]);
+      });
+
+      it.each([
+        { after: WINDOW - 1, commands: [], line: `${RECORDED}; ${CULPRIT} was killed again within 10 minutes of the automatic reload, so this chat does not reload by itself; type /reload-plugins` },
+        { after: WINDOW, commands: [RELOAD], line: `${RECORDED}; this chat reloads its plugins by itself` },
+      ])('bounds a second kill $after ms after its reload to the reloads $commands', async ({ after, commands, line }) => {
+        const options = chat();
+        options.onCommand = async () => { options.plugins = listed('enabled'); };
+        await open({}, options);
+        const first = await replaced(options);
+        await ticks(first);
+        expect([first.commands(), options.store!.get(KEY)]).toEqual([[RELOAD], T0]);
+        vi.setSystemTime(T0 + after);
+        const run = await replaced(options);
+        await ticks(run);
+        expect([run.commands(), run.logs]).toEqual([commands, [line]]);
+      });
+
+      it('waits for the next message in a chat inactive for 5 hours', async () => {
+        const options = chat();
+        await open({}, options);
+        vi.setSystemTime(T0 + 5 * 60 * 60 * 1000);
+        const run = await replaced(options);
+        await ticks(run);
+        const held = run.commands();
+        await run.activity('turn.complete');
+        await ticks(run);
+        expect([held, run.commands()]).toEqual([[], [RELOAD]]);
+      });
+
+      it('finds a kill after a /clear, whose new session starts with none of the values kept', async () => {
+        const options = chat();
+        const before = await open({}, options);
+        options.state!.clear();
+        await ticks(before, 1);
+        const run = await replaced(options);
+        await ticks(run);
+        expect(run.commands()).toEqual([RELOAD]);
+      });
+
+      it('finds a kill right after a typed /reload-plugins, before the next look', async () => {
+        const options = chat();
+        const before = await open({}, options);
+        await before.command('reload-plugins');
+        const run = await replaced(options);
+        await ticks(run);
+        expect(run.commands()).toEqual([RELOAD]);
+      });
+
+      it.each([
+        { turn: 'running from the start', idleReads: 0 },
+        { turn: 'started while the reload was being made ready', idleReads: 1 },
+      ])('finds a kill while its own reload waits for the end of a turn $turn', async ({ idleReads }) => {
+        const options = chat();
+        let reads = 0;
+        Object.defineProperty(options, 'busy', { get: () => reads++ >= idleReads });
+        const before = await open({}, options);
+        let run!: ReturnType<typeof engine>;
+        options.onCommand = async () => { options.onCommand = undefined; run = await replaced(options); };
+        await before.tool(TOOL, { scope: 'self' });
+        await ticks(before, 1);
+        await ticks(run);
+        expect(run.commands()).toEqual([RELOAD]);
+      });
+
+      it.each<{ start: string; act: (options: Options) => Promise<ReturnType<typeof engine>> }>([
+        { start: 'an ordinary start, a plugin failing at it', act: async (options) => replaced(options) },
+        { start: 'a resume in a new process, the store kept', act: async (options) => { await open({}, options); options.state = new Map(); return replaced(options); } },
+        { start: 'a new copy of this plugin alone', act: async (options) => { await open({}, options); return open({}, options); } },
+        { start: 'a /clear', act: async (options) => { const run = await open({}, options); options.state!.clear(); return run; } },
+        { start: 'a typed /reload-plugins that brings a new copy of this plugin and breaks another', act: async (options) => {
+          const run = await open({}, options);
+          let fresh!: ReturnType<typeof engine>;
+          await run.command('reload-plugins', async () => { fresh = await replaced(options); return {}; });
+          return fresh;
+        } },
+        { start: 'a typed /reload-plugins still running at a look', act: async (options) => {
+          const run = await open({}, options);
+          let fresh!: ReturnType<typeof engine>;
+          await run.command('reload-plugins', async () => { await ticks(run, 1); fresh = await replaced(options); return {}; });
+          return fresh;
+        } },
+        { start: 'its own reload that brings a new copy of this plugin and breaks another', act: async (options) => {
+          const run = await open({}, options);
+          let fresh!: ReturnType<typeof engine>;
+          options.onCommand = async () => { options.onCommand = undefined; fresh = await replaced(options); };
+          await run.tool(TOOL, { scope: 'self' });
+          await ticks(run, 1);
+          return fresh;
+        } },
+        { start: 'a new worker after a typed /reload-plugins broke another plugin', act: async (options) => {
+          const run = await open({}, options);
+          await run.command('reload-plugins', async () => { options.plugins = listed('failed'); return {}; });
+          return replaced(options);
+        } },
+        { start: 'an exit, then a new process', act: async (options) => { const run = await open({}, options); await run.endSession(); options.state = new Map(); return replaced(options); } },
+      ])('takes $start for no kill', async ({ act }) => {
+        const run = await act(chat());
+        await ticks(run);
+        expect([run.commands(), run.logs]).toEqual([[], []]);
+      });
+
+      it('notes a reload that began while the plugin list and the note were read', async () => {
+        let reloading = false;
+        let written: unknown;
+        const $ = { state: { get: async (ref: { plugin: string }) => { if (ref.plugin !== 'engine') reloading = true; return { value: ref.plugin === 'engine' ? [] : undefined }; }, set: async (_ref: unknown, value: unknown) => { written = value; } } };
+        await workerNote($ as never, newDoorsState(), () => reloading);
+        expect(written).toEqual({ failed: [], reloading: true });
+      });
+
+      it('keeps the chat as it was on a build that lists no plugins, one debug row saying a kill would go unseen', async () => {
+        const dir = await logTemp();
+        const run = await open({}, { plugins: null, env: { HOME, PLUGIN_LOG_DIR: dir }, runProcess: realProcess });
+        await ticks(run, 3);
+        await run.endSession();
+        expect([run.commands(), run.logs, (await logRows(join(dir, 'professor'), 'debug')).map((row) => [row.event, row.msg])]).toEqual([[], [], [
+          ['worker-record-unread', "professor: the plugins Claude Code lists could not be read or noted: Cannot read properties of undefined (reading 'get'); a plugin it ends with no hook of this plugin in flight does not reload this chat"],
+        ]]);
+      });
     });
   });
 

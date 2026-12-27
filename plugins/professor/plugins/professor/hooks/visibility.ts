@@ -27,7 +27,8 @@ import {
   type ScopeFile,
 } from '../src/visibility-policy';
 import { SpawnCalls } from '../src/visibility-spawns';
-import { failureShown, hookFailureEvent, killPending, killsPending, logIo, message, PLUGIN, show, type DoorsState } from './doors';
+import { failureShown, hookFailureEvent, killFound, killPending, killsPending, logIo, message, PLUGIN, show, type DoorsState } from './doors';
+import { workerKilled, workerNote } from './worker';
 
 // Tool visibility's adapter, registered from professor.ts: every decision lives in src/visibility-*.ts and the
 // plugin-wide src/reload.ts. A failure is logged with its context, and the listing, the call or the spawn goes on as
@@ -55,7 +56,7 @@ type LogState = { logger?: Promise<Logger>; work: Promise<void>; failing: boolea
  * `submitting`: how many prompts are on their way in, their turn not yet started.
  * `refusedSaid`: a host mode that takes no tools was said once, for the module's life. `failing` names the streak's kind:
  * a stopped session's refusal does not hide a real failure after it. */
-type Reload = { watch: ReloadWatch; tool?: string; watching: boolean; failing: false | 'stopped' | 'absent' | 'failed'; refusedSaid: boolean; waiting?: { mark: number; line: string }; submitting: number };
+type Reload = { watch: ReloadWatch; tool?: string; watching: boolean; failing: false | 'stopped' | 'absent' | 'failed'; refusedSaid: boolean; waiting?: { mark: number; line: string }; submitting: number; reloading: boolean };
 /** `doors`: the plugin's failure screen and log doors, shared with its other features. */
 export type VisibilityState = Cache;
 type Cache = { policy?: Promise<Policy>; missing: Set<string>; types: AgentTypes; spawns: SpawnCalls; log: LogState; logDrain: Promise<void>; reload: Reload; doors: DoorsState };
@@ -721,7 +722,8 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
   const at = signal !== undefined && 'at' in signal ? signal.at : undefined;
   const killedAt = cache.reload.watch.killedAt;
   const cause = cache.reload.watch.take(at);
-  const action = cause === undefined ? undefined : reloadAction(cause, await chatBusy($), cache.reload.watch.isIdle(Date.now()), cache.reload.watch.isOffFoot());
+  const busy = cause !== undefined && (await chatBusy($));
+  const action = cause === undefined ? undefined : reloadAction(cause, busy, cache.reload.watch.isIdle(Date.now()), cache.reload.watch.isOffFoot());
   const mark = cause === 'kill' ? killedAt : at;
   // A reload already waiting was checked and logged when the wait began.
   const line = cause === 'kill' ? RELOAD_KILL_WAITING_LINE : RELOAD_WAITING_LINE;
@@ -747,6 +749,9 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
     const kept = new Set<string>();
     try {
       await keepKills($, cache, kept);
+      // Not in a working chat: the command waits for its turn's end, and a kill in that wait must not pass for the reload.
+      // Asked again here: a turn can start or end during the reads above.
+      if (!(await chatBusy($))) await workerNote($, cache.doors, () => true);
       // A prompt submitted while the record was written: its turn comes first.
       if (cache.reload.submitting > 0) {
         due = true;
@@ -765,6 +770,7 @@ async function reloadTick($: EngineInterface, cache: Cache): Promise<void> {
       }
       throw error;
     } finally {
+      await workerNote($, cache.doors, () => cache.reload.reloading);
       if (!due) await answerKills($, cache, ran);
       forgetPolicy(cache);
     }
@@ -788,6 +794,7 @@ async function watchReloads($: EngineInterface, cache: Cache): Promise<void> {
       return;
     }
     try {
+      await workerNote($, cache.doors, () => cache.reload.reloading);
       await reloadTick($, cache);
       cache.reload.failing = false;
     } catch (error) {
@@ -813,7 +820,7 @@ function hookFailed($: EngineInterface, cache: Cache, hook: string, failure: Hoo
  * state for the hooks the engine takes once per plugin (session.start, session.end, classic.SubagentStart, classic.SubagentStop), which
  * hooks/professor.ts registers and runs visibilityStart, visibilityEnd and visibilityLearn from. */
 export function registerVisibility(on: On, doors: DoorsState, started: { visibility?: VisibilityState }): void {
-  const cache: Cache = { missing: new Set(), types: new AgentTypes(), spawns: new SpawnCalls(), log: newLog(), logDrain: Promise.resolve(), reload: { watch: new ReloadWatch(Date.now()), watching: false, failing: false, refusedSaid: false, submitting: 0 }, doors };
+  const cache: Cache = { missing: new Set(), types: new AgentTypes(), spawns: new SpawnCalls(), log: newLog(), logDrain: Promise.resolve(), reload: { watch: new ReloadWatch(Date.now()), watching: false, failing: false, refusedSaid: false, submitting: 0, reloading: false }, doors };
 
   // This plugin's own row of the band (the matcher names no `plugin`, so other plugins' rows never come here): records the
   // view on screen, which a scroll flip or a view switch asks again, for the reload watch to hold by, and draws the
@@ -832,9 +839,13 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
     // Every reload answers the signals sent before it, whoever asked for it.
     cache.reload.watch.loaded(Date.now());
     await answerKills($, cache);
+    cache.reload.reloading = true;
+    await workerNote($, cache.doors, () => true);
     try {
       return await next(e);
     } finally {
+      cache.reload.reloading = false;
+      await workerNote($, cache.doors);
       setWaiting($, cache, undefined);
       forgetPolicy(cache);
     }
@@ -907,6 +918,7 @@ export async function visibilityStart($: EngineInterface, cache: VisibilityState
   cache.log = newLog();
   await registerReloadTool($, cache);
   await restoreActivity($, cache);
+  for (const culprit of await workerKilled($, cache.doors)) killFound($, cache.doors, culprit, 'session.start', FILE);
   if (!cache.reload.watching) {
     cache.reload.watching = true;
     void watchReloads($, cache);

@@ -4,6 +4,8 @@
 // chat also reloads itself alone when Claude Code ends its hooks worker over a
 // plugin, once per kill and not twice within RELOAD_KILL_WINDOW_MS.
 
+import type { WorkerNote } from '../contract';
+
 /** How often a chat looks at the signal file. */
 export const RELOAD_POLL_MS = 5000;
 
@@ -43,6 +45,18 @@ export function reloadAskKey(session: string, culprit: string): string {
   return `${RELOAD_ASK_PREFIX}${session}:${culprit}`;
 }
 export const RELOAD_ASK_PREFIX = 'reloadAsk:';
+
+/** The names Claude Code's plugin list marks failed, each once; undefined when it gives no list. */
+export function failedPlugins(list: readonly { name: string; state: string }[] | undefined): string[] | undefined {
+  return list === undefined ? undefined : [...new Set(list.filter((plugin) => plugin.state === 'failed').map((plugin) => plugin.name))];
+}
+
+/** The plugins Claude Code ended with the worker that left `note`: those `failed` now and not then. None without a
+ * note (a process's first start) or while a reload ran. */
+export function killedPlugins(note: unknown, failed: readonly string[]): string[] {
+  const { failed: before, reloading } = (typeof note === 'object' && note !== null ? note : {}) as Partial<WorkerNote>;
+  return Array.isArray(before) && reloading === false ? failed.filter((plugin) => !before.includes(plugin)) : [];
+}
 
 /** Whether the stored ask `asked` still waits: a reload `made` at or after it answered it. */
 export function reloadAskDue(asked: unknown, made: unknown): boolean {

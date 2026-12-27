@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code';
 import { DOOR_TIMEOUT_MS, doorPrograms, doorThrown, DoorThrow, type DoorResult } from '../src/door';
-import { FAILURE_WINDOW_MS, FailureScreen, message, runawayCulprit, type FailureCause, type KillOutcome } from '../src/failure-screen';
+import { FAILURE_WINDOW_MS, FailureScreen, message, culpritOf, runawayCulprit, type FailureCause, type KillCause, type KillOutcome } from '../src/failure-screen';
 import { reloadAskKey, reloadKillKey, reloadKillRepeated, RELOAD_KILL_SAME_MS, RELOAD_KILL_WINDOW_MS } from '../src/reload';
 import { VERSION } from '../src/version';
 import { levelRow, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, pluginLogDir, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
@@ -126,8 +126,8 @@ async function doorCwd($: EngineInterface, state: DoorsState): Promise<'/' | und
 
 // A failure whose row is already written, onto the screen. A hooks worker a runaway ended first asks for this chat's
 // reload, and its line waits to say what became of that.
-export function failureShown($: EngineInterface, state: DoorsState, cause: FailureCause | string, line: string, hook: string, file: string): void {
-  const culprit = typeof cause === 'string' ? undefined : runawayCulprit(cause)?.plugin;
+export function failureShown($: EngineInterface, state: DoorsState, cause: FailureCause | KillCause | string, line: string, hook: string, file: string): void {
+  const culprit = culpritOf(cause)?.plugin;
   const ask = state.kills.ask;
   if (culprit === undefined || ask === undefined) { failureSaid($, state, cause, line, hook, file); return; }
   const revived = reviveAfterKill($, state, culprit, ask, hook, file);
@@ -171,6 +171,12 @@ async function decideKill($: EngineInterface, state: DoorsState, culprit: string
   return 'reloads';
 }
 
+/** A hooks worker replaced over `culprit`, read off Claude Code's plugin list: reported as a hook in flight reports one,
+ * unless one did, or its reload is already asked for. */
+export function killFound($: EngineInterface, state: DoorsState, culprit: string, hook: string, file: string): void {
+  if (!state.kills.answers.has(culprit)) failureShown($, state, { culprit }, '', hook, file);
+}
+
 /** Marks a culprit's reload as asked for and not yet run. */
 export function killPending(state: DoorsState, culprit: string): void {
   const answer = state.kills.answers.get(culprit);
@@ -184,10 +190,10 @@ export function killsPending(state: DoorsState): string[] {
 
 // What failure-screen.ts says for it: its lines on screen, a warning row for a hooks worker another plugin ended, and a
 // timer closing the window it opens, which shows the window's count line.
-function failureSaid($: EngineInterface, state: DoorsState, cause: FailureCause | string, line: string, hook: string, file: string, outcome?: KillOutcome): void {
+function failureSaid($: EngineInterface, state: DoorsState, cause: FailureCause | KillCause | string, line: string, hook: string, file: string, outcome?: KillOutcome): void {
   const said = state.failures.offer(cause, line, Date.now(), outcome);
   for (const text of said.show) show($, text);
-  if (said.warning !== undefined) logWrite($, state, 'warning', 'hooks-worker-ended', said.warning.msg, hook, { culprit: said.warning.culprit, ...(typeof cause === 'string' ? {} : { error: cause.message }) }, file);
+  if (said.warning !== undefined) logWrite($, state, 'warning', 'hooks-worker-ended', said.warning.msg, hook, { culprit: said.warning.culprit, ...(typeof cause === 'string' || 'culprit' in cause ? {} : { error: cause.message }) }, file);
   const openedAt = said.opened;
   if (openedAt === undefined) return;
   try {

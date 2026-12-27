@@ -85,10 +85,5 @@ func endSeated(c *harness.Ctx, sock string, run func(argv ...string)) {
 	for session := range seatsWhere(c, "state = 'live' and session_id not in (select uuid from hidden)"+onSocket(sock)) {
 		run("pfm", "chat", "end", session)
 	}
-	phase(c, func() {
-		c.Poll("no live seat on "+sock, func() (bool, string) {
-			seats := liveSeats(c, sock)
-			return len(seats) == 0, fmt.Sprintf("%v", seats)
-		})
-	})
+	phase(c, func() { awaitNoSeat(c, "no live seat on "+sock, sock) })
 }

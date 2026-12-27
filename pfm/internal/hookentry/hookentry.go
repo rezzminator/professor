@@ -32,6 +32,7 @@
 // pcm_guard_inline.go reads the inline code an interpreter call carries (python -c, node -e,
 // --eval) by the paths it names, for pcm-guard, the literal paths a program's write calls name, and a
 // trusted script's code by those writes alone.
+// launch_kind.go asks Claude Code's help whether a one-word prompt is a command newer than pfm's list of them.
 // launch_typed.go starts the Claude chat launch.go decided a person typed, through crosschat (chatrouter.Verbs.Typed);
 // launch_wait.go waits for the end of one typed with no terminal to show it in, and gives its exit code.
 // codex_typed.go is the shell's cx: a Codex chat in the terminal it is typed in.

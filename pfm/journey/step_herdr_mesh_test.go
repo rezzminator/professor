@@ -257,9 +257,6 @@ func meshUnnamed(c *harness.Ctx, s State) State {
 				answers[index].Text, problem)
 		}
 	}
-	c.Poll(handle+" exited, no live seat left on "+sock, func() (bool, string) {
-		seats := liveSeats(c, sock)
-		return len(seats) == 0, fmt.Sprintf("seats %v", seats)
-	})
+	awaitNoSeat(c, handle+" exited, no live seat left on "+sock, sock)
 	return s
 }

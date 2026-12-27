@@ -469,6 +469,12 @@ func TestMainAnswersWithoutStartingAnEngine(t *testing.T) {
 			"", DefaultClaudeVersion,
 		},
 		{"agents listing", "claude", []string{"agents", "--json"}, nil, "", "[]"},
+		{
+			"claude help", "claude",
+			[]string{"--help"},
+			nil, "",
+			"Usage: claude [options] [command] [prompt]\n\nCommands:\n  agents [options]  Manage background agents",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fix := newFixture(t)

@@ -79,6 +79,17 @@ type typedFlag struct {
 	empty       bool // it takes a value and has none
 }
 
+// valueEnd is the index of the last word of the value of the flag at args[index], index itself when it has none.
+func valueEnd(args []string, index int, words flagWords) int {
+	for words != noWord && index+1 < len(args) && (words == oneWord || !strings.HasPrefix(args[index+1], "-")) {
+		index++
+		if words != manyWords {
+			break
+		}
+	}
+	return index
+}
+
 // typedFlags splits args, a Claude argv without its binary. A word belonging to
 // no flag is the birth prompt or a path and is left out.
 func typedFlags(args []string) []typedFlag {
@@ -95,12 +106,9 @@ func typedFlags(args []string) []typedFlag {
 		if !kept {
 			words, flag.known = renderedFlags[flag.name]
 		}
-		for !inline && words != noWord && index+1 < len(args) &&
-			(words == oneWord || !strings.HasPrefix(args[index+1], "-")) {
-			index++
-			if words != manyWords {
+		if !inline {
+			if index = valueEnd(args, index, words); index > flag.start && words != manyWords {
 				flag.value = args[index]
-				break
 			}
 		}
 		flag.end = index + 1

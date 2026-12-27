@@ -11,10 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 const (
@@ -121,7 +123,7 @@ func TestProvedListingNeverRetiresUnprovedDeath(t *testing.T) {
 			t.Parallel()
 			server := herdrSplit(t, retireListing, tc.get)
 			seat := chatSeat("legacy", server.socket, "w1:p9", "", 0)
-			seat.EndPending = tc.pending
+			seat.EndPending, seat.UpdatedAt = tc.pending, time.Now().Unix()
 			db, _ := openState(t, seat)
 			rows := listSeats(db, tc.proc, false, seat)
 			if len(rows) != 1 || rows[0].Err == nil ||
@@ -135,21 +137,34 @@ func TestProvedListingNeverRetiresUnprovedDeath(t *testing.T) {
 	}
 }
 
-// A dead live row retires; a row no longer live never does.
+// A dead live row retires, one whose end never finished once that end's grace is over; a row no longer
+// live, or whose end may still finish, never does. No parallel: the grace reads the process clock.
 func TestRetireDeadHerdrSeatState(t *testing.T) {
-	t.Parallel()
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	testwait.ProcessClock(t, clock.NewFake(now))
+	const orphanNote = "retired by pfm scan: saved supervisor exited before its end finished; resume recipe retained"
 	for _, tc := range []struct {
 		name    string
 		state   string
+		pending bool
+		age     time.Duration
+		note    string
 		retired bool
 	}{
-		{name: "live-row", state: "live", retired: true},
+		{name: "live-row", state: "live", note: retireLostNote, retired: true},
 		{name: "failed-row", state: "failed"},
+		{name: "end just recorded", state: "live", pending: true},
+		{name: "end inside its grace", state: "live", pending: true, age: 2*time.Minute - time.Second},
+		{name: "end at its grace", state: "live", pending: true, age: 2 * time.Minute, note: orphanNote, retired: true},
+		{name: "end past its grace", state: "live", pending: true, age: time.Hour, note: orphanNote, retired: true},
+		{name: "end stamped just ahead of a stepped-back clock", state: "live", pending: true, age: -time.Minute},
+		{name: "end stamped a grace ahead", state: "live", pending: true, age: -2 * time.Minute, note: orphanNote, retired: true},
+		{name: "failed row with an old end", state: "failed", pending: true, age: time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			seat := chatSeat("born", "/tmp/herdr.sock", "", "", 0)
-			seat.State, seat.HerdrWorkspace, seat.UpdatedAt = tc.state, "w1", time.Now().Unix()
+			seat.State, seat.HerdrWorkspace, seat.UpdatedAt = tc.state, "w1", now.Add(-tc.age).Unix()
+			seat.EndPending = tc.pending
 			if tc.state != "live" {
 				seat.LostNote = "kept"
 			}
@@ -157,9 +172,12 @@ func TestRetireDeadHerdrSeatState(t *testing.T) {
 			got, err := retireDeadHerdrSeat(context.Background(), db, seat, herdrHostExited)
 			must(t, err)
 			stored := storedSeat(t, db, seat.SeatID)
-			retired := stored.State == "lost" && stored.LostNote == retireLostNote
-			if retired != tc.retired || got != stored {
-				t.Fatalf("stored %+v returned %+v (want retired=%t)", stored, got, tc.retired)
+			want := seat
+			if tc.retired {
+				want.State, want.LostNote, want.EndPending = "lost", tc.note, false
+			}
+			if stored != want || got != stored {
+				t.Fatalf("stored %+v returned %+v, want %+v", stored, got, want)
 			}
 		})
 	}

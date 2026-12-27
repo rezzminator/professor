@@ -5,6 +5,7 @@ package journey
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/gather"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
@@ -111,6 +113,32 @@ func liveChats(c *harness.Ctx, sock string) (rows map[string][2]string, listed [
 // liveSeats is the state database's live seats on sock: session id -> seat id, Herdr pane.
 func liveSeats(c *harness.Ctx, sock string) map[string][2]string {
 	return seatsWhere(c, "state = 'live'"+onSocket(sock))
+}
+
+// awaitNoSeat waits for what: no live seat left on sock. A killed chat's pane can close before its supervisor
+// retires the seat; the row then stays live until a listing proves the supervisor dead, so while one is left
+// each look lists the fleet as the owner does. `pfm ls` may exit 1 while a pane closes: a state the wait
+// outlasts. The wait's last look is every seat left, its whole row, beside what that listing said and what
+// each seat's end worker logged. A seat a listing retired as an end nobody finished fails the step.
+func awaitNoSeat(c *harness.Ctx, what, sock string) {
+	c.Poll(what, func() (bool, string) {
+		if len(liveSeats(c, sock)) == 0 {
+			return true, ""
+		}
+		ls := c.Read("pfm", "ls", "--tsv")
+		seen := fmt.Sprintf("%spfm ls --tsv exit %d: %s",
+			stateSQL(c, "-header", "select * from seat where state = 'live'"+onSocket(sock)), ls.Code, ls.Stderr)
+		for _, seat := range strings.Fields(stateSQL(c, "select seat_id from seat where state = 'live'"+onSocket(sock))) {
+			log := filepath.Join(paths.SIDDirFrom(paths.OSEnv{}), paths.SIDEndLogPrefix+seat+".log")
+			body, err := os.ReadFile(log)
+			seen += fmt.Sprintf("\n%s (%v): %s", log, err, body)
+		}
+		return false, seen
+	})
+	if unfinished := stateSQL(c, "select seat_id, lost_note from seat where lost_note like '%before its end finished%'"+
+		onSocket(sock)); unfinished != "" {
+		c.Failf("%s: an end nobody finished: %s", what, unfinished)
+	}
 }
 
 // onSocket is the seat query's filter for sock, empty for the whole machine.

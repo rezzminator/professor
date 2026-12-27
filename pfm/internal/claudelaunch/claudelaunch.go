@@ -8,6 +8,7 @@
 //   - render.go renders one managed launch (Render) and checks an account's config dir.
 //   - owner_settings.go folds the project's and the account's claude.settings and the caller's --settings into the
 //     launch's one.
+//   - kind.go is the one rule for what a Claude command line starts: a chat, a headless session or a command.
 //   - parse.go decodes a Claude command line; remote_control.go reapplies Remote Control to argv;
 //     kept_choices.go reads a recorded one for the person's own choices, which a relaunch keeps;
 //     permission_cap.go holds a restore to the permissions the chat had.

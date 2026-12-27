@@ -25,14 +25,17 @@ func TestEndHerdrClosesOnlyItsSeat(t *testing.T) {
 		{name: "lost missing pane", state: "lost", refusal: "pane_not_found", want: 1},
 		{name: "failed missing pane", state: "failed", refusal: "pane_not_found", want: 1},
 		{name: "close error", state: "live", refusal: "permission_denied", want: 1},
+		{name: "end recorded long ago", state: "live", want: 0},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			testjail.Fleet(t)
 			calls := make(chan nativeChatRequest, 8)
+			var atClose func()
 			socket := nativeChatSocket(t, func(req nativeChatRequest) (any, string) {
 				if value, code, ok := nativeChatProof(req, "w6:p3"); ok {
 					return value, code
 				}
+				atClose()
 				calls <- req
 				return map[string]any{"type": "ok"}, scenario.refusal
 			})
@@ -42,6 +45,20 @@ func TestEndHerdrClosesOnlyItsSeat(t *testing.T) {
 				seat.SessionID = ""
 				if err := db.PutSeat(context.Background(), seat); err != nil {
 					t.Fatal(err)
+				}
+			}
+			if scenario.name == "end recorded long ago" {
+				seat.EndPending, seat.UpdatedAt = true, 1
+				if err := db.PutSeat(context.Background(), seat); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// The end's grace (gather's herdrEndGrace) runs from a stamp the closing worker renews.
+			atClose = func() {
+				current, found, err := db.Seat(context.Background(), seat.SeatID)
+				if err != nil || !found || !current.EndPending || current.UpdatedAt <= 1 {
+					t.Errorf("row at pane.close found=%v pending=%v updated=%d err=%v",
+						found, current.EndPending, current.UpdatedAt, err)
 				}
 			}
 			other := seat

@@ -137,7 +137,7 @@ func TestSeatHostPTY(t *testing.T) {
 	for _, mode := range []string{
 		"exit", "ordinary-stdio", "redirected-stdin", "hup", "int", "launch", "failed-missing-recipe", "failed-malformed-recipe", "failed-missing-executable",
 		"ledger-on", "ledger-off", "launch-ledger-on", "launch-ledger-off",
-		"end-replaced", "retry", "retry-ledger-on", "retry-close", "move-retry", "move-start", "raw-codex", "raw-opencode", "hangup-exit-one", "failed-hangup", "resume-dies",
+		"end-replaced", "retry", "retry-ledger-on", "retry-close", "move-retry", "move-start", "raw-codex", "raw-opencode", "hangup-exit-one", "failed-hangup", "resume-dies", "end-hangup",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			root, environment := testjail.FleetEnv(t)
@@ -420,6 +420,19 @@ func TestSeatHostPTY(t *testing.T) {
 				return
 			}
 			err = <-done
+			if mode == "end-hangup" {
+				// The pane closes while the ended engine's end is being recorded: the hangup never parts the
+				// recorded end from the worker that finishes it.
+				if got := command.ProcessState.ExitCode(); got != 129 {
+					t.Fatalf("hung up while its end was recorded: %v, want exit 129; output=%s requests=%s",
+						err, &output, server.requests())
+				}
+				testwait.Until(t, "the end worker to retire the hung-up supervisor's seat", func() (bool, string) {
+					seat, found, err := db.Seat(context.Background(), "native-seat")
+					return err == nil && !found, fmt.Sprintf("seat %+v err=%v", seat, err)
+				})
+				return
+			}
 			if mode == "resume-dies" {
 				// A resumed engine that died at start failed its start: the seat, its recipe and the
 				// pane stay, the exit and the pane's lines its loss note.

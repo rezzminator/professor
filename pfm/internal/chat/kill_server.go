@@ -64,12 +64,10 @@ func ScheduleHerdrEnd(ctx context.Context, chat headless.Chat, runtime pfmconfig
 		return fmt.Errorf("open end worker log: %w", err)
 	}
 	defer func() { returnErr = errors.Join(returnErr, log.Close()) }()
-	if !seat.EndPending {
-		before := seat
-		seat.EndPending = true
-		if err := db.UpdateSeat(ctx, before, seat); err != nil {
-			return fmt.Errorf("persist native end intent: %w", err)
-		}
+	before := seat
+	seat = endRecorded(seat)
+	if err := db.UpdateSeat(ctx, before, seat); err != nil {
+		return fmt.Errorf("persist native end intent: %w", err)
 	}
 	argv := []string{image}
 	if runtime.Config.Path != "" {
@@ -85,6 +83,13 @@ func ScheduleHerdrEnd(ctx context.Context, chat headless.Chat, runtime pfmconfig
 		return fmt.Errorf("release native end worker: %w", err)
 	}
 	return nil
+}
+
+// endRecorded is seat with its end in flight from now on: a scan leaves it to that end for a grace
+// (gather's herdrEndGrace), then retires a seat whose end nobody finished.
+func endRecorded(seat fleetdb.Seat) fleetdb.Seat {
+	seat.EndPending, seat.UpdatedAt = true, clock.Real.Now().Unix()
+	return seat
 }
 
 // EndNativeWorker consumes only an exact durable seat id, never ambient pane identity, and writes each
@@ -178,12 +183,11 @@ func endHerdrSteps(
 		endStep(steps, "terminal absent confirmed")
 	} else {
 		endStep(steps, "owner proved")
-		if !seat.EndPending {
-			before := seat
-			seat.EndPending = true
-			if err := state.UpdateSeat(ctx, before, seat); err != nil {
-				return fmt.Errorf("record end intent: %w", err)
-			}
+		// Stamped again even when already pending: the grace covers this close, however late the worker got here.
+		before := seat
+		seat = endRecorded(seat)
+		if err := state.UpdateSeat(ctx, before, seat); err != nil {
+			return fmt.Errorf("record end intent: %w", err)
 		}
 		endStep(steps, "pane.close sending: %s", seat.HerdrPane)
 		body, err := herdr.SeatRequest(

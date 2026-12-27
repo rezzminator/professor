@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"strings"
 	"syscall"
 	"time"
@@ -85,7 +87,8 @@ func sameSeatHost(stored, host fleetdb.Seat) bool {
 }
 
 // closeSeat keeps the supervisor alive while an independent worker closes the
-// pane. HUP is restoration, not end; an already pending worker owns cleanup.
+// pane, until the seat is retired or the pane hangs up. HUP is restoration, not
+// end; an already pending worker owns cleanup.
 func closeSeat(
 	ctx context.Context,
 	db *fleetdb.Store,
@@ -114,6 +117,11 @@ func closeSeat(
 		fmt.Fprintf(stderr, "pfm internal seat-host: end runtime: %v\n", err)
 		return 1
 	}
+	// The pane may close under this host while its end is recorded (crosschat closes a killed chat's pane
+	// itself). A hangup is held until the worker runs: dying between the two leaves an end nobody finishes.
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	defer signal.Stop(hangup)
 	if !current.EndPending {
 		if err := pfmchat.ScheduleHerdrEnd(
 			ctx,
@@ -139,6 +147,8 @@ func closeSeat(
 		case <-ctx.Done():
 			fmt.Fprintf(stderr, "pfm internal seat-host: wait for retirement: %v\n", ctx.Err())
 			return 1
+		case <-hangup:
+			return 128 + int(syscall.SIGHUP) // the pane is gone, and the worker retires the seat alone
 		case <-deadline.C():
 			fmt.Fprintln(stderr, "pfm internal seat-host: retirement unconfirmed; pending owner retained")
 			return 1

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
@@ -51,7 +52,7 @@ func TestProvedListingRetiresSeatOfVanishedSocket(t *testing.T) {
 				must(t, listener.Close())
 			}
 			seat := chatSeat("legacy", socket, "w1:p9", "", 0)
-			seat.EndPending = tc.pending
+			seat.EndPending, seat.UpdatedAt = tc.pending, time.Now().Unix()
 			if tc.unbound {
 				seat.HerdrPane, seat.HerdrWorkspace = "", ""
 			}

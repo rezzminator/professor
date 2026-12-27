@@ -91,6 +91,9 @@ func setEndPending(
 	defer func() { returnErr = errors.Join(returnErr, unlock()) }()
 	after := seat
 	after.EndPending = pending
+	if pending {
+		after = endRecorded(after)
+	}
 	if err := state.UpdateSeat(ctx, seat, after); err != nil {
 		return seat, fmt.Errorf("update seat %s: %w", seat.SeatID, err)
 	}

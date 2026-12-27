@@ -16,6 +16,16 @@ import (
 // reserved whose host has not started yet, or a pane its restarted Herdr server restored.
 const herdrStartGrace = 2 * time.Minute
 
+// herdrEndGrace is how long a recorded end may still finish once the seat's supervisor is dead: its worker,
+// or pfm restart, is on its last steps. Past it the one that recorded the end died with it.
+const herdrEndGrace = 2 * time.Minute
+
+// herdrEndLanding reports whether seat's end is in flight: recorded within herdrEndGrace of now, on either
+// side, so a clock stepped back never holds an end for as long as the step.
+func herdrEndLanding(seat fleetdb.Seat) bool {
+	return seat.EndPending && clock.Real.Now().Sub(time.Unix(seat.UpdatedAt, 0)).Abs() < herdrEndGrace
+}
+
 // herdrSeatLive is the one durable state a scan may retire.
 const herdrSeatLive = "live"
 
@@ -25,7 +35,9 @@ const herdrSeatLost = "lost"
 // retireDeadHerdrSeat writes the lost state pfm's restart retire writes, through
 // UpdateSeat's compare-and-set on the row the proof read: a concurrent bind,
 // restore or end changes that row and refuses this write. Only a live row
-// retires; a seat with an end in flight belongs to that lifecycle.
+// retires; a seat with an end in flight (herdrEndLanding) belongs to that
+// lifecycle, and an end nobody finished is cleared, or nothing would ever
+// retire or reopen the seat.
 // reason says how the death was proved (herdrHostExited, herdrSocketGone).
 func retireDeadHerdrSeat(
 	ctx context.Context,
@@ -33,11 +45,14 @@ func retireDeadHerdrSeat(
 	seat fleetdb.Seat,
 	reason string,
 ) (fleetdb.Seat, error) {
-	if seat.State != herdrSeatLive || seat.EndPending {
+	if seat.State != herdrSeatLive || herdrEndLanding(seat) {
 		return seat, nil
 	}
 	before := seat
-	seat.State = herdrSeatLost
+	if seat.EndPending {
+		reason += " before its end finished"
+	}
+	seat.State, seat.EndPending = herdrSeatLost, false
 	seat.LostNote = "retired by pfm scan: " + reason + "; resume recipe retained"
 	if err := db.UpdateSeat(ctx, before, seat); err != nil {
 		return before, fmt.Errorf("retire dead seat %s: %w", seat.SeatID, err)
@@ -59,11 +74,11 @@ func herdrReservationErr(seat fleetdb.Seat) error {
 // row the proof read, and logs one WARN naming the seat. A read-only listing, or a seat whose end is
 // in flight, leaves the row as it is; a refused write is the listing's error.
 func retireFailedHerdrBirth(ctx context.Context, db *fleetdb.Store, seat fleetdb.Seat, readOnly bool) error {
-	if readOnly || seat.State != herdrSeatLive || seat.EndPending {
+	if readOnly || seat.State != herdrSeatLive || herdrEndLanding(seat) {
 		return nil
 	}
 	before := seat
-	seat.State = "failed"
+	seat.State, seat.EndPending = "failed", false
 	seat.LostNote = "retired by pfm scan: birth failed: it names no pane"
 	if err := db.UpdateSeat(ctx, before, seat); err != nil {
 		return fmt.Errorf("HERDR ERROR %s: retire failed birth of seat %s: %w", seat.HerdrSocket, seat.SeatID, err)

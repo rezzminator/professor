@@ -4,15 +4,35 @@ package hookentry
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
+
+// seatFixturePaneClosed plays, once the engine reported in root has ended, a pane closed under its
+// supervisor: it hangs the supervisor up and reports whether that one is gone, its pane with it.
+func seatFixturePaneClosed(t *testing.T, root string) bool {
+	raw, err := os.ReadFile(filepath.Join(root, "engine-report"))
+	if os.IsNotExist(err) {
+		return false
+	}
+	var report seatFixtureReport
+	if err := errors.Join(err, json.Unmarshal(raw, &report)); err != nil {
+		t.Error(err)
+		return false
+	}
+	if syscall.Kill(report.PID, 0) == nil {
+		return false
+	}
+	return errors.Is(syscall.Kill(report.SupervisorPID, syscall.SIGHUP), syscall.ESRCH)
+}
 
 // This supervisor fixture supplies native identity, enumeration and shell proof.
 // The older bridge fixture has no native pane.get contract.
@@ -26,6 +46,7 @@ func newSeatHostHerdr(t *testing.T, roots ...string) *fakeHerdr {
 	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
 		proofReads := 0
+		screenRead := false // the supervisor's look at the pane an engine left, its last act before the end
 		currentPane := "w6:p3"
 		text := "❯ "
 		for {
@@ -63,6 +84,8 @@ func newSeatHostHerdr(t *testing.T, roots ...string) *fakeHerdr {
 				switch req.Method {
 				case "ping":
 					result = map[string]any{"type": "pong", "version": "fixture", "protocol": 22}
+				case "pane.read":
+					screenRead = true
 				case "pane.get":
 					result = testjail.HerdrPaneInfo(pane)
 					result["pane"].(map[string]any)["terminal_id"] = "stable-terminal"
@@ -76,6 +99,9 @@ func newSeatHostHerdr(t *testing.T, roots ...string) *fakeHerdr {
 					pane := testjail.HerdrPaneInfo(currentPane)["pane"].(map[string]any)
 					pane["terminal_id"] = "stable-terminal"
 					result = map[string]any{"type": "pane_list", "panes": []any{pane}}
+					if len(roots) > 1 && roots[1] == "end-hangup" && screenRead && seatFixturePaneClosed(t, roots[0]) {
+						result["panes"] = []any{}
+					}
 				case "pane.process_info":
 					shell := 0
 					proc := gather.NewProcFS("/proc")

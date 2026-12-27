@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -68,6 +69,13 @@ var (
 	// --remote-control's chat name (internal/claudelaunch/remote_control.go), never a launch prompt.
 	claudeOptionalValueFlags = map[string]bool{"--resume": true, "-r": true, "--remote-control": true}
 )
+
+// claudeHelp is the shape of Claude Code's help: its commands, two blanks in, under their heading.
+const claudeHelp = `Usage: claude [options] [command] [prompt]
+
+Commands:
+  agents [options]  Manage background agents
+`
 
 func parseClaudeArgs(args []string) claudeInvocation {
 	var call claudeInvocation
@@ -242,6 +250,11 @@ const launchCrashed = 1
 const launchCrashBoot = 500 * time.Millisecond
 
 func serveClaude(proc *process) int {
+	if slices.Contains(proc.args, "--help") {
+		// internal/hookentry/launch_kind.go reads the commands of `claude --help`.
+		fmt.Fprint(proc.stdout, claudeHelp)
+		return 0
+	}
 	call := parseClaudeArgs(proc.args)
 	if call.subcommand == "agents" {
 		// internal/reap/busy.go:103 asks `claude agents --json` for the

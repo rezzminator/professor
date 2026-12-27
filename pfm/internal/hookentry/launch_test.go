@@ -43,7 +43,8 @@ func TestLaunchPassThroughPredicate(t *testing.T) {
 		{name: "version long", arguments: []string{"--version"}, want: true},
 		{name: "agents subcommand", arguments: []string{"agents", "--json"}, want: true},
 		{name: "subcommand after flags", arguments: []string{"--verbose", "doctor"}, want: true},
-		{name: "option value is first nonflag", arguments: []string{"--model", "opus", "agents"}},
+		{name: "subcommand after an option's value", arguments: []string{"--model", "opus", "agents"}, want: true},
+		{name: "subcommand's name as an option's value", arguments: []string{"--name", "agents", "hello"}},
 		{name: "ordinary prompt", arguments: []string{"hello"}},
 		{name: "already in claude socket", tmux: "/tmp/tmux-1000/cc-1-2-3,123,0", want: true},
 		{name: "already in codex socket", tmux: "/tmp/tmux-1000/cx-1-2-3,123,0", want: true},
@@ -52,8 +53,9 @@ func TestLaunchPassThroughPredicate(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
+			kind, _ := claudelaunch.KindOf(test.arguments)
 			if got := launchPassThrough(
-				test.arguments,
+				kind,
 				resolve.Identity{Backend: "tmux", SocketPath: pfmtmux.SocketPath(test.tmux)},
 				test.forced,
 			); got != test.want {
@@ -289,6 +291,7 @@ func TestLaunchPassthroughDecidesTheCostLedgerOfASessionOnly(t *testing.T) {
 		{"output-format is print mode", []string{"--output-format=json", "hi"}, true, 0},
 		{"a subcommand starts no session", []string{"mcp", "list"}, true, 0},
 		{"help starts no session", []string{"--help"}, true, 0},
+		{"a background agent is no chat here", []string{"--bg", "hi"}, true, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var enabled []bool
@@ -348,6 +351,7 @@ func TestLaunchPassthroughDropsTheHerdrPaneOfAHeadlessRunOnly(t *testing.T) {
 		{"output format", "", "", []string{"--output-format=json", "hi"}, true},
 		{"non-interactive subcommand", "", "", []string{"mcp", "list"}, true},
 		{"help", "", "", []string{"--help"}, true},
+		{"background agent", "", "", []string{"--bg", "hi"}, true},
 		{"version", "", "", []string{"--version"}, true},
 		{"forced pass-through", "", "1", []string{"--resume", "X"}, false},
 		{"forced pass-through of a print run", "", "1", []string{"-p", "hi"}, false},

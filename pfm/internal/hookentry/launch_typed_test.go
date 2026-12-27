@@ -37,6 +37,8 @@ type typing struct {
 	ran                  []string // what the process became, nil for nothing
 	environ              []string
 	stdout, stderr       bytes.Buffer
+	help                 deps.RunResult // what /opt/claude --help answers
+	helped               int            // how often it was asked
 }
 
 // typeIn is a typing whose chats go where choice says, by the environment when it is nil.
@@ -94,6 +96,16 @@ func typeIn(t *testing.T, choice *spawn.BackendChoice) *typing {
 	}}
 	host := &deps.FakeRunner{}
 	host.ScriptLookPath("codex", "/opt/codex", nil)
+	host.Handle([]string{"/opt/claude", "--help"}, func(_ context.Context, call deps.RunCall) (deps.RunResult, error) {
+		rig.helped++
+		if !slices.Contains(call.Opts.Env, "DISABLE_AUTOUPDATER=1") {
+			t.Error("Claude Code is asked for its help with its updater on")
+		}
+		return rig.help, nil
+	})
+	rig.help.Stdout = []byte(
+		"Usage: claude [options] [command] [prompt]\n\nCommands:\n  mcp      Configure MCP servers\n",
+	)
 	rig.runner = rig.fake.Runner(rig.crosschat, host)
 	previousExec, previousContext, previousTerminal := LaunchExec, launchContext, typedAtTerminal
 	t.Cleanup(func() { LaunchExec, launchContext, typedAtTerminal = previousExec, previousContext, previousTerminal })
@@ -176,6 +188,7 @@ const (
 // the chat's tmux server, with pfm's part after the fence, the person's words as typed, each as one --first, and
 // the environment by name alone.
 func TestATypedChatBecomesCrosschat(t *testing.T) {
+	idleProcessClock(t)
 	inPane := &spawn.BackendChoice{
 		Backend: spawn.BackendHerdr, HerdrSocket: "/h.sock", HerdrPane: "w1:p1", HerdrWorkspace: "w1", InPlace: true,
 		Places: func(context.Context) (*place.Fleet, error) { return &place.Fleet{}, nil },
@@ -332,6 +345,7 @@ func TestATypedChatBecomesCrosschat(t *testing.T) {
 // the shell comes back at once, a new chat takes the space of the chat it was typed in, one that goes on keeps
 // its own, and only cx goes to its tab. A start crosschat refuses is told.
 func TestATypedChatWithoutItsPaneGetsATab(t *testing.T) {
+	idleProcessClock(t)
 	for _, test := range []struct {
 		name    string
 		codex   bool
@@ -426,6 +440,7 @@ func TestATypedChatWithoutItsPaneGetsATab(t *testing.T) {
 
 // What stops a typed launch is told and starts nothing.
 func TestATypedChatIsRefusedAloud(t *testing.T) {
+	idleProcessClock(t)
 	t.Run("no crosschat", func(t *testing.T) {
 		rig := typeIn(t, nil)
 		if err := os.Remove(rig.crosschat); err != nil {

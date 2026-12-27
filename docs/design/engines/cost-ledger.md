@@ -91,7 +91,7 @@ A Claude started with no marker is one pfm did not launch, or a `claude -p` run:
 | Door | Ledger |
 | --- | --- |
 | Render doors (`PlanClaude`, agent-open's resume, the typed `claude`) | `Launch.Wrapper`; the marker `off` or `failed` rides `Launch.Env` when there is no wrapper |
-| Managed launcher passthrough that starts a session (`pfm internal launch`, `pfm/internal/hookentry/launch.go`) | `costsink.PrepareCurrent` before the exec; a print-mode run (`-p`, `--print`, `--output-format`) is not armed |
+| Managed launcher passthrough that starts a session (`pfm internal launch`, `pfm/internal/hookentry/launch.go`) | `costsink.PrepareCurrent` before the exec; a print-mode run (`-p`, `--print`, `--output-format`) or a background agent (`--bg`, `--background`) is not armed |
 | Headless (`pfm headless exec`, `pfm ask`) and `PurposeQuery` | none: no chat to meter |
 
 A passthrough start (for example a `claude` run inside an existing pfm tmux socket) therefore arms through the passthrough door, not the wrapper; both end in `Prepare`.

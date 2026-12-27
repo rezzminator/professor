@@ -39,13 +39,8 @@ var LaunchExec = syscall.Exec
 // passes: no binary classification is needed.
 const claudeLaunchPIDEnv = "PFM_CLAUDE_LAUNCH_PID"
 
-var nonInteractiveClaudeSubcommands = map[string]bool{
-	"agents": true, "mcp": true, "update": true, "install": true,
-	"doctor": true, "setup-token": true, "plugin": true, "config": true,
-}
-
-func launchPassThrough(arguments []string, caller resolve.Identity, forced bool) bool {
-	return forced || launchInsidePfmSocket(caller) || launchRunsNonInteractive(arguments)
+func launchPassThrough(kind claudelaunch.Kind, caller resolve.Identity, forced bool) bool {
+	return forced || launchInsidePfmSocket(caller) || kind != claudelaunch.KindChat
 }
 
 // launchInsidePfmSocket reports a launch from inside a pfm-managed tmux socket.
@@ -57,67 +52,16 @@ func launchInsidePfmSocket(caller resolve.Identity) bool {
 	return ok
 }
 
-// launchRunsNonInteractive reports a run its arguments make no chat: print mode, help, a version
-// query or a non-interactive subcommand.
-func launchRunsNonInteractive(arguments []string) bool {
-	for _, argument := range arguments {
-		switch argument {
-		case "-p", "--print", "--output-format", "-h", helpFlag, versionFlag, "-v":
-			return true
-		}
-		if strings.HasPrefix(argument, "--output-format=") {
-			return true
-		}
-	}
-	for _, argument := range arguments {
-		if argument == "--" || strings.HasPrefix(argument, "-") {
-			continue
-		}
-		return nonInteractiveClaudeSubcommands[argument]
-	}
-	return false
-}
-
 // launchNeedsCaller reports a launch whose caller decides something. A run that makes no chat passes
 // through whoever asks, and the caller then only says whether its Herdr pane names stay: with none
 // in environ, the lookup, which can ask every tmux server on the box, is skipped.
-func launchNeedsCaller(arguments, environ []string) bool {
-	return !launchRunsNonInteractive(arguments) || len(herdr.StripPane(environ)) != len(environ)
-}
-
-func launchStartsSession(arguments []string) bool {
-	for _, argument := range arguments {
-		switch argument {
-		case "-h", helpFlag, versionFlag, "-v":
-			return false
-		}
-	}
-	for _, argument := range arguments {
-		if argument == "--" || strings.HasPrefix(argument, "-") {
-			continue
-		}
-		return !nonInteractiveClaudeSubcommands[argument]
-	}
-	return true
+func launchNeedsCaller(kind claudelaunch.Kind, environ []string) bool {
+	return kind == claudelaunch.KindChat || len(herdr.StripPane(environ)) != len(environ)
 }
 
 // armCostLedger decides the ledger in the process owning the session lifetime; a seam so
 // the launcher tests never start a sink.
 var armCostLedger = costsink.PrepareCurrent
-
-// launchIsHeadless reports a print-mode run: one prompt in, one answer out, no chat to meter.
-func launchIsHeadless(arguments []string) bool {
-	for _, argument := range arguments {
-		if argument == "--" {
-			return false
-		}
-		if argument == "-p" || argument == "--print" || argument == "--output-format" ||
-			strings.HasPrefix(argument, "--output-format=") {
-			return true
-		}
-	}
-	return false
-}
 
 // LaunchWith is Launch, the managed Claude launcher entry, with the runner that looks up tmux; nil is the real one.
 func LaunchWith(
@@ -153,9 +97,14 @@ func LaunchWith(
 	}
 	forcedPassThrough := env.Get(claudelaunch.LaunchPassThroughEnv) == "1"
 	ctx := launchContext()
+	kind, word := claudelaunch.KindOf(arguments)
+	if !forcedPassThrough && kind == claudelaunch.KindChat &&
+		launchNamesNewCommand(ctx, runner, *realBinary, word, stderr) {
+		kind = claudelaunch.KindCommand
+	}
 	var caller resolve.Identity
 	var callerErr error
-	if !forcedPassThrough && launchNeedsCaller(arguments, os.Environ()) {
+	if !forcedPassThrough && launchNeedsCaller(kind, os.Environ()) {
 		environment := resolve.CallerEnvironmentFrom(env)
 		identifier, err := resolve.NewWhoami(
 			resolve.WhoamiDependencies{Environment: &environment, CodexSeats: chat.CodexSeats(&runtime)},
@@ -168,13 +117,13 @@ func LaunchWith(
 		ctx = chat.WithCaller(ctx, "hook.launch", caller, spawn.ProvenCaller(environment, caller, callerErr))
 		ctx = chat.WithHerdrServer(ctx, spawn.HerdrServerFrom(env))
 	}
-	if launchPassThrough(arguments, caller, forcedPassThrough) {
+	if launchPassThrough(kind, caller, forcedPassThrough) {
 		environment := os.Environ()
 		if !forcedPassThrough && !launchInsidePfmSocket(caller) {
-			// A print, help or subcommand run is never the chat bound to the parent's Herdr pane.
+			// A print, background, help or subcommand run is never the chat bound to the parent's Herdr pane.
 			environment = herdr.StripPane(environment)
 		}
-		if launchStartsSession(arguments) {
+		if kind != claudelaunch.KindCommand {
 			accountID := runtime.Config.AccountOwningConfigDir(config.AmbientClaudeConfigDir())
 			prefs := runtime.Config.EffectiveClaude(accountID)
 			environment = paths.ApplyEnv(environment, runtime.Config.ForeignAccountEnv(accountID), nil)
@@ -203,10 +152,8 @@ func LaunchWith(
 			}
 			filtered = append(filtered, sessionEnv...)
 			environment = filtered
-			if !launchRunsNonInteractive(arguments) {
+			if kind == claudelaunch.KindChat { // the one kind with a chat to control and to meter
 				arguments = claudelaunch.RefreshRemoteControl(arguments, prefs.RemoteControl, "")
-			}
-			if !launchIsHeadless(arguments) {
 				environment, _ = armCostLedger(environment, env, prefs.CostLedger, stderr)
 			}
 		}
@@ -219,7 +166,7 @@ func LaunchWith(
 		stamped = append(stamped, claudeLaunchPIDEnv+"="+ownPID)
 		environment = stamped
 		var guard *gather.AccountGuard
-		if launchStartsSession(arguments) {
+		if kind != claudelaunch.KindCommand {
 			account := claudelaunch.ConfigDirFromEnv(environment)
 			if account == "" {
 				account = config.AmbientClaudeConfigDir()

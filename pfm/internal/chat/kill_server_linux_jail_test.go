@@ -67,7 +67,7 @@ func TestNativeSelfEndWorkerSurvivesPTYSessionDeath(t *testing.T) {
 				state := fleetdb.OpenSharedState(context.Background(), values)
 				current, found, readErr := state.Seat(context.Background(), "restore-seat")
 				_ = state.Close()
-				if readErr != nil || !found || !current.EndPending {
+				if readErr != nil || !found || !current.EndPending || current.UpdatedAt == 0 {
 					t.Errorf("close before durable intent: %+v %v %v", current, found, readErr)
 				}
 				// Herdr tears down the pane's session BEFORE its success acknowledgement.

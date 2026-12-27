@@ -31,6 +31,8 @@ shift 2
 sock='' sid=''
 alive() { tmux -L "$sock" has-session -t chat 2>/dev/null; }
 pane() { tmux -L "$sock" capture-pane -p -t chat 2>/dev/null || true; }
+# Whether the screen text <pane> shows a dialog whose cursor sits on "1. Yes", which Enter would accept.
+dialog_in() { grep -qE '❯ *1\. Yes' <<<"$1"; }
 fail() {
   pane > "$dir/pane-fail.txt"
   echo "claude-chat: $1; pane in $dir/pane-fail.txt" >&2
@@ -133,7 +135,7 @@ open(sys.argv[1], "w").write(json.dumps(dict(zip(k, v))) + "\n")' \
     if grep -qE 'trust this (folder|repository)' <<<"$p"; then
       if grep -q '❯.*Yes, I trust' <<<"$p"; then tmux -L "$sock" send-keys -t chat Enter; else tmux -L "$sock" send-keys -t chat Down; fi
       seen=0
-    elif grep -q '❯' <<<"$p" && ! grep -q 'Do you want to' <<<"$p"; then
+    elif grep -q '❯' <<<"$p" && ! dialog_in "$p"; then
       seen=$((seen + 1))
       [ "$seen" -lt 2 ] || break
     else
@@ -145,13 +147,19 @@ open(sys.argv[1], "w").write(json.dumps(dict(zip(k, v))) + "\n")' \
   echo "started: session $sid, claude $version, socket $sock"
 }
 
+# A dialog on screen fails the say before its next key: Enter on an empty composer accepts the dialog.
+# Still open: a dialog raised in the milliseconds after the look is answered by a re-sent Enter or a lone digit.
+refuse_dialog() { if dialog_in "$(pane)"; then fail "a permission prompt holds the turn"; fi; }
+
 cmd_say() {
   local text=${1:?usage: say <run-dir> <text> [timeout-s]} limit=${2:-1500} base ups='' stop_at='' deadline p
   load_run
   alive || { echo "claude-chat: the chat is gone (tmux server $sock)" >&2; exit 3; }
+  refuse_dialog
   base=$(marks_n)
   tmux -L "$sock" send-keys -t chat -l -- "$text"
   sleep 1
+  refuse_dialog
   tmux -L "$sock" send-keys -t chat Enter
   # Sent only once its UserPromptSubmit mark landed: one bounded re-send of Enter if the composer kept the text.
   for attempt in 1 2; do
@@ -160,14 +168,14 @@ cmd_say() {
       sleep 1
       ups=$(mark_after "$base" UserPromptSubmit)
     done
-    [ -n "$ups" ] || [ "$attempt" = 2 ] || tmux -L "$sock" send-keys -t chat Enter
+    [ -n "$ups" ] || [ "$attempt" = 2 ] || { refuse_dialog; tmux -L "$sock" send-keys -t chat Enter; }
   done
   [ -n "$ups" ] || fail "the line never submitted: no UserPromptSubmit mark after 40s"
   deadline=$((SECONDS + limit))
   until stop_at=$(mark_after "$ups" Stop) && [ -n "$stop_at" ]; do
     alive || { echo "claude-chat: the chat is gone mid-turn (tmux server $sock)" >&2; exit 3; }
     p=$(pane)
-    if grep -q 'Do you want to' <<<"$p"; then fail "a permission prompt holds the turn"; fi
+    if dialog_in "$p"; then fail "a permission prompt holds the turn"; fi
     if grep -qiE 'usage limit|rate limit|limit reached|limit will reset|out of extra usage' <<<"$p"; then fail "a usage or rate limit is on screen"; fi
     [ $SECONDS -lt $deadline ] || fail "the turn did not end within ${limit}s" 5
     sleep 2
@@ -199,10 +207,16 @@ holders() {
 cmd_stop() {
   local left sig
   load_run
-  if alive; then
+  # Enter would accept a dialog, so it is sent only once the composer shows /exit (a no-break space follows its ❯);
+  # else the server kill below ends the chat. A dialog already up swallows /exit; one that opens over a composer
+  # holding text waits until the text is sent, so this Enter sends /exit and never answers it.
+  if alive && ! dialog_in "$(pane)"; then
     tmux -L "$sock" send-keys -t chat -l -- "/exit"
-    tmux -L "$sock" send-keys -t chat Enter
-    for _ in $(seq 1 30); do alive || break; sleep 1; done
+    sleep 1
+    if grep -qE '❯[^0-9]{0,3}/exit' <<<"$(pane)"; then
+      tmux -L "$sock" send-keys -t chat Enter
+      for _ in $(seq 1 30); do alive || break; sleep 1; done
+    fi
   fi
   tmux -L "$sock" kill-server 2>/dev/null || true
   sleep 1

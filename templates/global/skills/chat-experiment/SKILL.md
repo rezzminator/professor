@@ -38,7 +38,7 @@ Launch every Claude chat through `~/.claude/skills/chat-experiment/scripts/claud
 | --- | --- |
 | `start {run} [-- {claude args…}]` | `ws` with `git init`, hook-mark settings, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, the trust dialog answered, waits for the prompt |
 | `say {run} {text} [timeout-s]` | Sent once its UserPromptSubmit mark lands, done at the Stop mark after it, never at pane silence; prints the transcript path; exit 0 done, 5 timeout, 3 chat gone, 1 a failure with the pane in `{run}/pane-fail.txt` |
-| `stop {run}` | `/exit`, kills the tmux server and every process holding `{run}`, kills the session's pfm fleet row; exit 0 only once 0 of either is left |
+| `stop {run}` | `/exit`, entered only once the composer shows it; kills the tmux server and every process holding `{run}`, kills the session's pfm fleet row; exit 0 only once 0 of either is left |
 
 - Seat: the user's own config by default, its settings, plugins and hooks loading as in the user's chats; never a copied credentials file, as a token rotation can revoke the real seat. pfm lists every transcript in a seat as a fleet row, hence `stop`'s row kill; a throwaway `CLAUDE_CONFIG_DIR` keeps rows out but needs its own sign-in and first-run setup. `-- --setting-sources project` keeps the seat's settings out; the arm then needs its own `--permission-mode`, as a permission prompt fails the turn.
 - Caller inputs: `CHAT_EXPERIMENT_SETTINGS`, a JSON object merged into the run's `--settings`; `CHAT_EXPERIMENT_ENV`, `KEY=VALUE` lines added to the chat's environment, which is built from an allowlist so no other host variable reaches it.

@@ -62,11 +62,13 @@ func hostRule(c *harness.Ctx, s *State) {
 	out, errs, code := typedRun(c, owner, "outside-new",
 		"cd $HOME/work/demo && HERDR_SESSION="+s.Session+" pfm chat new --engine cc --name "+outside)
 	born := regexp.MustCompile(`^cc\t` + regexp.QuoteMeta(outside) + `\therdr\t` + regexp.QuoteMeta(sock) +
-		`\tw[0-9A-Za-z]+:p[0-9A-Za-z]+\tstarting\n$`)
+		`\t(w[0-9A-Za-z]+:p[0-9A-Za-z]+)\tstarting\n$`)
 	if code != 0 || !born.MatchString(out) || errs != "" {
 		c.Failf("pfm chat new from a plain terminal while Herdr session %s runs: exit %d, stdout %q, stderr %q; "+
 			"want exit 0, stdout matching %s", s.Session, code, out, errs, born)
 	}
+	// `starting` is not yet listed: the fleet is judged once the chat is, or a seat can outrun its row.
+	listedOnSeat(c, sock, outside, born.FindStringSubmatch(out)[1])
 	fleetConsistent(c, *s)
 	// The steps after this one read the branch's fleet as it was before it: its chats end here.
 	for _, name := range []string{tmuxChat, fork, outside} {
@@ -83,6 +85,22 @@ func hostRule(c *harness.Ctx, s *State) {
 	c.Poll("the ended fork "+again+"'s lineage under seat "+seat+" gone", func() (bool, string) {
 		lineage := forkLineage(c, seat)
 		return lineage == "", fmt.Sprintf("lineage %q", lineage)
+	})
+}
+
+// listedOnSeat waits until the Claude chat named name is listed live on sock under its session's own id,
+// with a live seat on pane.
+func listedOnSeat(c *harness.Ctx, sock, name, pane string) {
+	c.Poll(name+" listed live with its seat on "+pane, func() (bool, string) {
+		rows, seats := namedChats(c, sock), liveSeats(c, sock)
+		seen := fmt.Sprintf("chats %v, seats %v", rows, seats)
+		for session, row := range rows {
+			if row == [2]string{"live-claude", name} && !strings.HasPrefix(session, "pending:") &&
+				seats[session][1] == pane {
+				return true, seen
+			}
+		}
+		return false, seen
 	})
 }
 

@@ -130,7 +130,7 @@ The digger reads a stranger's repository while holding `Bash`. Its prompt treats
 | A `blob:none` history clone | Each old file version is fetched over the network, one request at a time, the first time `git log -S` or `-p` touches it: a pickaxe over one repository's history ran past 120 s in every dig of a trial, where the `blob:limit=1m` clone answers in under a second |
 | A clone verb in the harvester | It would take `Bash` away from a reader of untrusted code and give Codex a sandbox-independent clone, at the price of engine work; the digger clones with `git` itself |
 | A lane in plain `rr` | The cheap map stays cheap; `rr-pro` and `rr-pro-max` pay for an `opus` digger and a clone by design |
-| A commit `Ref:` | Every git command that materializes an arbitrary commit — `fetch`, `remote add`, `checkout` of a commit — is blocked by the fleet's git-guard hook (`pfm/internal/hookentry/git_guard.go`, `gitGuardBlocks`); running one inside a heredoc the guard does not parse would route around it. `git clone --branch` takes a branch or tag and is not guarded |
+| A commit `Ref:` | Every git command that materializes an arbitrary commit — `fetch`, `remote add`, `checkout` of a commit — is blocked by the fleet's git-guard hook (`pfm/internal/hookentry/git_guard.go`, `gitGuardBlocks`); running one inside a heredoc the guard does not parse would route around it. `git clone --branch` takes a branch or tag, and the guard allows a clone into a folder outside every git repository |
 | Absolute paths in the return | A caller's document cites web URLs; the paths live in the result file |
 
 ## Surfaces that stay in sync

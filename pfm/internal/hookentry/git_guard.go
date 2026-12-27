@@ -104,6 +104,9 @@ type gitGuardBlock struct {
 	// note is the line saying why a main chat's run of the worktree script
 	// was refused, where it could mend that (scriptRun).
 	note string
+	// clone is why a `git clone` was refused; its line carries its own way
+	// out, so the block takes no gitter or engine route.
+	clone string
 }
 
 // GitGuard is the PreToolUse hook on Bash that denies a write to shared git
@@ -114,6 +117,8 @@ type gitGuardBlock struct {
 // runs unchanged from HEAD (scriptRun). A read or decode failure is fail-open to stderr; a command
 // that mentions git (gitGuardMentionsGit) but does not parse is denied, and
 // so is every command holding git or worktree.sh that hits a parse bound.
+// `git clone` into a folder outside every git repository is every caller's
+// (cloneRefusal).
 func GitGuard(input io.Reader, stdout, stderr io.Writer) int {
 	return GitGuardWith(input, stdout, stderr, nil)
 }
@@ -238,35 +243,12 @@ func gitGuardPart(
 		return gitGuardBlock{}, false
 	}
 	repoDir, sub, rest := gitGuardSplit(part.Args, dir)
+	if sub == gitGuardVerbClone {
+		why := caller.cloneRefusal(part, part.Args[:len(part.Args)-len(rest)], rest, dir, lost)
+		return gitGuardBlock{command: written, clone: why}, why != ""
+	}
 	blocked, worktree := gitGuardBlocks(sub, rest, repoDir, caller.engine, stderr, git)
 	return gitGuardBlock{command: written, worktree: worktree, stash: sub == "stash", repoDir: repoDir}, blocked
-}
-
-// gitGuardChdir is the directory a lasting `cd` run in dir moves to: home
-// for a bare cd or `~`, a literal path joined onto dir. ok is false for one
-// it cannot follow: a pushd or popd, a cd that is not Lasting (a subshell, a
-// -c string, a condition), `cd -`, or a target the parse could not know.
-// shortcut: CDPATH is not read, so a relative target CDPATH would redirect
-// is judged against dir; read it if a relative cd ever reaches a script.
-func gitGuardChdir(part *cmdparse.Part, dir, home string) (string, bool) {
-	if filepath.Base(part.Program) != "cd" || !part.Lasting {
-		return "", false
-	}
-	operands, _ := pcmGuardSplit(part.Args)
-	target := home
-	if len(operands) > 0 {
-		target = operands[0]
-	}
-	if target == "-" || strings.ContainsAny(target, "$`") {
-		return "", false
-	}
-	if target == "~" || strings.HasPrefix(target, "~/") {
-		target = home + target[1:]
-	}
-	if !filepath.IsAbs(target) && !filepath.IsAbs(dir) {
-		return "", false
-	}
-	return filepath.Clean(gitGuardJoin(dir, target)), true
 }
 
 // gitGuardSplit skips git's global options and returns the repository
@@ -602,13 +584,19 @@ func gitGuardReason(blocks []gitGuardBlock, unreadable, bounded, engine bool, ho
 	if engine {
 		route = engineGuardGitBan
 	}
-	var lines []string
-	if len(blocks) > 0 {
-		named := make([]string, 0, len(blocks))
-		for _, block := range blocks {
+	var lines, named []string
+	for _, block := range blocks {
+		if block.clone == "" {
 			named = append(named, "`"+block.command+"`")
 		}
+	}
+	if len(named) > 0 {
 		lines = append(lines, "git-guard blocked "+strings.Join(named, ", ")+".", route)
+	}
+	for _, block := range blocks {
+		if block.clone != "" {
+			lines = append(lines, "git-guard blocked `"+block.command+"`: "+block.clone+". "+gitGuardCloneWayOut)
+		}
 	}
 	for _, block := range blocks {
 		if engine || !block.worktree {

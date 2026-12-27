@@ -1,11 +1,19 @@
 # Plugins
 
-Claude Code plugins built with Professor, installable on their own. This repo is their marketplace:
+Claude Code plugins built with Professor, installable on their own. One command is the whole install, here for handoff-compaction; put any name from the list in its place:
 
-```bash
-claude plugin marketplace add rezzminator/professor
-claude plugin install handoff-compaction@professor
+```sh
+claude plugin install handoff-compaction --marketplace rezzminator/professor
 ```
+
+Or inside Claude Code: `/plugin install handoff-compaction --marketplace rezzminator/professor`. Then start a new chat, or type `/reload-plugins`. Each plugin keeps itself up to date.
+
+- The command needs Claude Code 2.1.292 or later; each plugin's README names the version it needs, and most say so in the chat when yours is older. `claude update` fixes that.
+- Update by hand: `claude plugin update {plugin}@professor`. Remove: `claude plugin uninstall {plugin}@professor`.
+- What a plugin sends, if anything, and how to turn it off is in the first lines of its README's Install section.
+- `Cannot add marketplace "professor"` or `Marketplace "professor" is already added from a different source`: a plugin's own repository was added when it still used that name. `claude plugin marketplace remove professor` removes it, its plugins and their saved options; then run the install command again for each plugin. Codex refuses the same way: `codex plugin marketplace remove professor`, then `codex plugin marketplace add rezzminator/professor`; its installed plugins stay.
+
+The plugins:
 
 - [handoff-compaction](https://github.com/rezzminator/handoff-compaction): the model writes its own handoff through one tool and the plugin installs it at Claude Code's compaction, with facts recorded from typed events and every later message kept verbatim. It replaces the earlier `sub-agent-compact` plugin, whose settings it no longer reads (its CHANGELOG maps each one).
 - [cache-live-control](https://github.com/rezzminator/cache-live-control): a `/cache` command that switches the prompt-cache TTL (5m, 1h or automatic) for one chat and its sub-agents, live, with no model turn, and keep-warm pokes that hold a waiting chat's cache warm while background work runs; `/keepwarm on|off|status` controls them for one chat.
@@ -22,7 +30,7 @@ claude plugin install handoff-compaction@professor
 
 A plugin option is also an environment variable named `{PLUGIN}_{OPTION}`: the plugin's name and the option in upper snake case, as in `THINKING_HARDER_FLOOR`. The variable beats the option, which beats the default. One plugin differs: handoff-compaction has no options and reads its settings from these variables alone, as in `HANDOFF_COMPACTION_CEILING`. `claude.env` in `pfm.config.json` maps each variable to its string value, and `pfm install` writes the map into the selected config directory's `settings.json` `env` (the primary account by default, normally shared through the accounts' links). Doctor checks the last successful install's recorded target, including `--config-dir`. pfm owns only the variables it wrote, recorded in `~/.local/share/pfm/install/claude-env-ownership.json`: a variable dropped from `claude.env` is removed unless it was changed by hand since, and one pfm never wrote is left alone. `"checkout"` installs default an unset `PLUGIN_LOG_DIR` in each managed account directory to the shared `~/.local/state/pfm/plugin-logs` folder, or the absolute path set by `claude.env.PLUGIN_LOG_DIR`; an operator-set value is neither overwritten nor taken into ownership. `"release"` installs and uninstall retire generated settings only while they remain pfm-owned, never deleting the logs. A chat writing that settings.json while pfm edits it keeps its write: pfm reads the file again just before replacing it and plans its edit again on what it finds, at most three times, then fails naming the file — rerun `pfm install`. Apart from the known `PLUGIN_LOG_DIR` knob, a variable no installed plugin's name prefixes is a warning. `claude.env` may not set the launch-owned `CACHE_LIVE_CONTROL_MAIN_TTL`, `CACHE_LIVE_CONTROL_AGENTS_TTL`, `CALLMETER_HOME` or `ENGINE_SYNC_HOME`; every launch sets the main cache TTL from `claude.cache1h`. `pfm doctor` fails a variable missing or different from `claude.env`, and one left behind after its removal.
 
-`pfm install` installs no engine-sync, and on any host with a Professor clone (the discipline-layer clone above, every `pfm update` host) or a Codex home it refuses without the binary, naming the missing path; a binary-only install with neither skips the step. So install the plugin before the first `pfm install --yes` or `pfm update`: `claude plugin marketplace add rezzminator/professor`, then `claude plugin install engine-sync@professor`, then start a new Claude session. At that session start its wrapper downloads the release binary, checks it against the plugin's `SHA256SUMS`, and links it at `~/.local/share/engine-sync/bin/engine-sync`, the binary the plugin's hooks run; `test -x` on that path confirms it. Once that binary exists, `pfm install --yes` links it onto PATH as `~/.local/bin/engine-sync` (an existing entry there that is not pfm's link stays untouched, and `pfm doctor` warns).
+`pfm install` installs no engine-sync, and on any host with a Professor clone (the discipline-layer clone above, every `pfm update` host) or a Codex home it refuses without the binary, naming the missing path; a binary-only install with neither skips the step. So install the plugin before the first `pfm install --yes` or `pfm update`: `claude plugin install engine-sync --marketplace rezzminator/professor`, then start a new Claude session. At that session start its wrapper downloads the release binary, checks it against the plugin's `SHA256SUMS`, and links it at `~/.local/share/engine-sync/bin/engine-sync`, the binary the plugin's hooks run; `test -x` on that path confirms it. Once that binary exists, `pfm install --yes` links it onto PATH as `~/.local/bin/engine-sync` (an existing entry there that is not pfm's link stays untouched, and `pfm doctor` warns).
 
 ## Read what the web hides from bots
 

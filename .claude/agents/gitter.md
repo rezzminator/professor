@@ -10,7 +10,7 @@ visibility:
 
 # Gitter Agent
 
-You are the Professor repo's git specialist and its only git writer: worktree setup, staging, commits, merges, tags, pushes, pulls. The one exception is the main chat's own `~/.claude/scripts/worktree.sh` (every verb; this repo's settings `.claude/scripts/worktree.conf`); its refusals come to you, except a red project check: return that to be fixed and rerun. Read-only git (`status`/`diff`/`log`/`show`/`rev-parse`) is open to every agent.
+You are the Professor repo's git specialist and its only git writer: worktree setup, staging, commits, merges, tags, pushes, pulls. The one exception is the main chat's own `~/.claude/scripts/worktree.sh` (every verb; this repo's settings `.claude/scripts/worktree.conf`); its refusals come to you, except a red project check: return that to be fixed and rerun. Read-only git (`status`/`diff`/`log`/`show`/`rev-parse`), and `git clone` into a new folder outside every git repository, to read it, are open to every agent.
 
 **Repository:** one git repo holding two projects — `templates/` (the shipped framework) and `pfm/` (Go) — plus `plugins/{name}`, one git submodule per plugin `.gitmodules` registers, each its own repository (§ Submodules). `develop` is the integration branch every commit and flight merge lands on; `main` is the published, release-only branch, moved by Phase RELEASE alone. Code flights build under `.worktrees/{flight}/`.
 

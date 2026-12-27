@@ -43,6 +43,8 @@ import tempfile
 import threading
 from urllib.parse import urlsplit
 
+from plugin_files import CouldNotLook, read_json
+
 MAIN, SUB = LOOPS = ("main loop", "sub-agent")
 MAIN_PROMPT = "Stand-in check: start the sub-agent."
 SUB_PROMPT = "Stand-in check: answer done."
@@ -51,10 +53,6 @@ CUT = "[truncated]"
 # Names that are ordinary words, or the family's: these count only as `{name} plugin` or in a tool prefix.
 WORD_NAMES = {"flights", "harvester", "professor"}
 RUN_LIMIT = 300  # seconds; only a hung claude, go build or harvester daemon reaches it
-
-
-class CouldNotLook(Exception):
-    pass
 
 
 # --- the judging: plain data in, lines out ---
@@ -300,16 +298,6 @@ def reply(model: str, spawn: bool) -> bytes:
         {"type": "message_stop"},
     ]
     return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode()
-
-
-def read_json(path: Path) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
-        raise CouldNotLook(f"{path}: {err}") from err
-    if not isinstance(data, dict):
-        raise CouldNotLook(f"{path}: not a JSON object")
-    return data
 
 
 def listed_plugins(root: Path) -> list[Plugin]:

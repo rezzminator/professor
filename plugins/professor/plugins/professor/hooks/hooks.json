@@ -1,1 +1,8 @@
-{ "modules": ["./professor.ts"] }
+{
+  "modules": ["./professor.ts"],
+  "hooks": {
+    "SessionStart": [
+      { "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/old-claude-code.sh\" professor 2.1.335", "timeout": 10 }] }
+    ]
+  }
+}

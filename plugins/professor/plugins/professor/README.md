@@ -216,6 +216,27 @@ A Claude Code build that refuses one feature's hooks loses that feature alone an
 
 ## Install
 
-Install with `/plugin install professor --marketplace rezzminator/professor`. Requires function hooks (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`), Claude Code 2.1.335 or later (an older build rejects the menu's Enter hook and with it the whole plugin, the agent rows included), and `pfm` on `PATH` or at `~/.local/bin/pfm`, where `pfm install` links it (a hook's `PATH` can lack that folder). Remove it with `claude plugin uninstall professor@professor`. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor [--since <RFC3339 UTC>]` checks them read-only, one `ok`, `WARN` or `FAIL` line per check: the log folder, the error and warning events since then (24 hours by default) with their fixes, a stale writer lock, the level files' size, the log writer, pfm and the reload signal folder.
+```sh
+claude plugin install professor --marketplace rezzminator/professor
+```
+
+Or inside Claude Code: `/plugin install professor --marketplace rezzminator/professor`. Then start a new chat, or type `/reload-plugins`. It keeps itself up to date.
+
+- Needs Claude Code 2.1.335 or later, and `pfm` on `PATH` or at `~/.local/bin/pfm`.
+- Update by hand: `claude plugin update professor@professor`. Remove: `claude plugin uninstall professor@professor`.
+- Sends nothing.
+
+`pfm install` links `pfm` at `~/.local/bin/pfm`; a hook's `PATH` can lack that folder. An older Claude Code rejects the menu's Enter hook and with it the whole plugin, the agent rows included. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor [--since <RFC3339 UTC>]` checks them read-only, one `ok`, `WARN` or `FAIL` line per check: the log folder, the error and warning events since then (24 hours by default) with their fixes, a stale writer lock, the level files' size, the log writer, pfm and the reload signal folder.
+
+## For agents
+
+- Install: `claude plugin install professor --marketplace rezzminator/professor`. It ends with `✔ Successfully installed plugin: professor@professor (scope: user)`. Every option is optional.
+- Version: `claude --version` must print 2.1.335 or later; `claude update` fixes an older one.
+- Runs: a module inside Claude Code that asks `pfm` for the rows it draws. Nothing of it keeps running once the chat ends.
+- Writes: `~/.local/state/professor/` (logs). Once, in `~/.claude/settings.json`, it turns on Claude Code's auto-update for the marketplace it came from (with `FORCE_AUTOUPDATE_PLUGINS=1` when Claude Code's own updater is off; switch it off in `/plugin` → Marketplaces).
+- Sends: nothing.
+- Check: `claude plugin list` shows `professor@professor` with `Status: ✔ enabled`; bare `/pfm` in a chat opens the chat menu.
+- Remove: `claude plugin uninstall professor@professor`. `~/.local/state/professor/` stays until you delete it.
+- `Cannot add marketplace "professor"` or `Marketplace "professor" is already added from a different source`: another repository was added under that name. `claude plugin marketplace remove professor` removes it, its plugins and their saved options; then run the install command again for each plugin.
 
 Built and maintained with [Professor](https://github.com/rezzminator/professor).

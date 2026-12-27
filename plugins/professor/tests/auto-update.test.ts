@@ -47,12 +47,12 @@ function updater(options: { settings?: string | null; installed?: string | null;
     },
     exists: async (path) => existsSync(path),
     read: async (path) => readFileSync(path, 'utf8'),
-    run: async (argv) => {
-      const out = spawnSync(argv[0]!, argv.slice(1), { encoding: 'utf8' });
+    run: async (argv, _timeoutMs, input) => {
+      const out = spawnSync(argv[0]!, argv.slice(1), { encoding: 'utf8', input });
       return { exitCode: out.status ?? 1, stdout: out.stdout, stderr: out.stderr };
     },
   };
-  return { settings, real, home, stamp: join(home, '.local', 'state', 'professor', `auto-update-enabled-${createHash('sha256').update(config).digest('hex').slice(0, 12)}`), run: () => autoUpdateRun(io) };
+  return { settings, real, home, stamp: join(home, '.local', 'state', 'professor', `auto-update-enabled-${createHash('sha256').update(config).digest('hex').slice(0, 12)}`), run: () => autoUpdateRun(io), io };
 }
 
 describe('marketplace auto-update', () => {
@@ -147,5 +147,48 @@ describe('marketplace auto-update', () => {
     expect(result).toEqual({ outcome: 'failed', enabled: [], forced: false, failures: [{ path: known, error: `no source for marketplace market in ${known}; its auto-update is not turned on` }] });
     expect(existsSync(u.settings)).toBe(false);
     expect(existsSync(u.stamp)).toBe(false);
+  });
+});
+
+// The settings file is every plugin's and Claude Code's: a write never carries what was read before another writer's change.
+describe('the settings write beside another writer', () => {
+  const MARKET = { source: SOURCE, autoUpdate: true };
+  it('keeps a change made between the read and the write, and leaves no lock', async () => {
+    const u = updater({ settings: '{}' });
+    const run = u.io.run;
+    let writes = 0;
+    u.io.run = async (argv, timeoutMs, stdin) => {
+      if (argv.includes(u.settings) && writes++ === 0) writeFileSync(u.settings, '{"theme":"dark"}');
+      return run(argv, timeoutMs, stdin);
+    };
+    expect(await u.run()).toEqual({ outcome: 'enabled', enabled: ['market'], forced: false, failures: [] });
+    expect(JSON.parse(readFileSync(u.settings, 'utf8'))).toEqual({ theme: 'dark', extraKnownMarketplaces: { market: MARKET } });
+    expect(existsSync(`${u.settings}.autoupdate-lock`)).toBe(false);
+  });
+
+  it('writes again when the file lost the keys right after the write, and stamps only once they stay', async () => {
+    const rows = [{ lose: 1, outcome: 'enabled', stamped: true, left: { theme: 'dark', extraKnownMarketplaces: { market: MARKET } } }, { lose: 99, outcome: 'failed', stamped: false, left: { theme: 'dark' } }];
+    for (const row of rows) {
+      const u = updater({ settings: '{}' });
+      const run = u.io.run;
+      let writes = 0;
+      u.io.run = async (argv, timeoutMs, stdin) => {
+        const out = await run(argv, timeoutMs, stdin);
+        if (argv.includes(u.settings) && writes++ < row.lose) writeFileSync(u.settings, '{"theme":"dark"}');
+        return out;
+      };
+      expect((await u.run()).outcome, String(row.lose)).toBe(row.outcome);
+      expect(JSON.parse(readFileSync(u.settings, 'utf8')), String(row.lose)).toEqual(row.left);
+      expect(existsSync(u.stamp), String(row.lose)).toBe(row.stamped);
+    }
+  });
+
+  it('never replaces a setting that is not a JSON object', async () => {
+    for (const settings of ['null', '{"env":"A=b","autoUpdates":false}', '{"extraKnownMarketplaces":[]}', '{"extraKnownMarketplaces":{"market":"off"}}']) {
+      const u = updater({ settings });
+      expect((await u.run()).outcome, settings).toBe('failed');
+      expect(readFileSync(u.settings, 'utf8'), settings).toBe(settings);
+      expect(existsSync(u.stamp), settings).toBe(false);
+    }
   });
 });

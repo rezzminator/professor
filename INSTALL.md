@@ -41,7 +41,7 @@ When required but unavailable, the binary produces `engine-sync binary unavailab
 
 `pfm install` never installs engine-sync. Produce the binary before the first `pfm install --yes` or `pfm update` on a clone host:
 
-1. Install the plugin: `claude plugin marketplace add rezzminator/professor`, then `claude plugin install engine-sync@professor`.
+1. Install the plugin: `claude plugin install engine-sync --marketplace rezzminator/professor` (Claude Code 2.1.292 or later).
 2. Start a new Claude session. The plugin's `SessionStart` hook runs its wrapper, which downloads the release binary for the plugin's version, checks it against the plugin's `SHA256SUMS` and links it at the stable path above. A failed download backs off for a minute and is retried by a later session start.
 3. Confirm: `test -x ~/.local/share/engine-sync/bin/engine-sync && echo ok` (use the resolved path above if you configured another engine-sync home).
 

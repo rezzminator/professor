@@ -210,3 +210,30 @@ func gitGuardWorktreeHint(dir, home string) string {
 	}
 	return gitGuardNoSetupHint
 }
+
+// gitGuardChdir is the directory a lasting `cd` run in dir moves to: home
+// for a bare cd or `~`, a literal path joined onto dir. ok is false for one
+// it cannot follow: a pushd or popd, a cd that is not Lasting (a subshell, a
+// -c string, a condition), `cd -`, or a target the parse could not know.
+// shortcut: CDPATH is not read, so a relative target CDPATH would redirect
+// is judged against dir; read it if a relative cd ever reaches a script.
+func gitGuardChdir(part *cmdparse.Part, dir, home string) (string, bool) {
+	if filepath.Base(part.Program) != "cd" || !part.Lasting {
+		return "", false
+	}
+	operands, _ := pcmGuardSplit(part.Args)
+	target := home
+	if len(operands) > 0 {
+		target = operands[0]
+	}
+	if target == "-" || strings.ContainsAny(target, "$`") {
+		return "", false
+	}
+	if target == "~" || strings.HasPrefix(target, "~/") {
+		target = home + target[1:]
+	}
+	if !filepath.IsAbs(target) && !filepath.IsAbs(dir) {
+		return "", false
+	}
+	return filepath.Clean(gitGuardJoin(dir, target)), true
+}

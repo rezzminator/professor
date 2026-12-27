@@ -1,4 +1,4 @@
-# plugins — the Claude Code plugins professor tracks, each a git submodule except the in-tree `professor/`, all but citadel, crosschat and gpt-gateway listed in its marketplace
+# plugins — the Claude Code plugins professor tracks, each a git submodule except the in-tree `professor/`, all but citadel and gpt-gateway listed in its marketplace
 
 Professor tracks only each submodule plugin's commit: an edit under `{name}/` belongs to that plugin's public repository, and a professor gitlink to a commit the plugin's remote lacks breaks every other clone.
 
@@ -51,7 +51,9 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 
 ## Identity
 
-- Every plugin belongs to Professor and installs as `{name}@professor`, from Professor's marketplace or from its own repo's root `.claude-plugin/marketplace.json`, which is named `professor` too.
+- Every plugin belongs to Professor; a listed one installs as `{name}@professor` from Professor's marketplace.
+- A plugin repo's own `.claude-plugin/marketplace.json` is named after the plugin: Claude Code refuses two marketplaces of one name from different sources · guard `../scripts/check-plugin-install.py`, run by `make plugin-check`
+- The Codex listings (`.agents/plugins/marketplace.json`) of flights and harvester stay named `professor`: Codex refuses to upgrade a renamed marketplace.
 
 ## Native first
 

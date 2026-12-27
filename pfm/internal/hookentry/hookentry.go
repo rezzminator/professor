@@ -6,6 +6,8 @@
 // engine_guard_codex.go tells a Codex main chat from a sub-agent by its rollout, for the worktree script.
 // git_guard_worktree.go judges a main chat's run of the worktree script, a project's own or the machine-global one.
 // git_guard_settings.go judges whether git holds, unchanged, that script and what a project's settings have it run.
+// git_guard_clone.go judges a `git clone`, every caller's into a folder outside every git repository;
+// git_guard_clone_path.go finds that folder and the repository holding it.
 // herdr_background.go counts the background work a Claude Stop hook lists and names it for the pane.
 // herdr_activity_record.go keeps each Claude session's Herdr activity record and hands the
 // native Claude panes an older build reported under herdr:claude back to Herdr (pfm install's cutover).

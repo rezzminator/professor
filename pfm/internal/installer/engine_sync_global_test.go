@@ -196,7 +196,7 @@ func TestWireEngineSyncGlobalWithoutTheBinaryFailsTheStep(t *testing.T) {
 					t.Fatalf("wireEngineSyncGlobal = %v, want it to wrap the UnavailableError", err)
 				}
 				for _, repair := range []string{
-					"claude plugin install engine-sync@professor",
+					"claude plugin install engine-sync --marketplace rezzminator/professor",
 					"start a new Claude session",
 					"pfm update",
 					"pfm install --yes",
@@ -226,8 +226,8 @@ func TestInstallWithoutEngineSyncNamesTheRepair(t *testing.T) {
 	})
 	binary := filepath.Join(home, ".local", "share", "engine-sync", "bin", "engine-sync")
 	want := "engine-sync binary unavailable: " + binary + ": stat " + binary + ": no such file or directory" +
-		" — install the engine-sync plugin: run `claude plugin marketplace add rezzminator/professor`," +
-		" then `claude plugin install engine-sync@professor`, start a new Claude session so the plugin wrapper" +
+		" — install the engine-sync plugin: run `claude plugin install engine-sync --marketplace rezzminator/professor`," +
+		" start a new Claude session so the plugin wrapper" +
 		" downloads and links the binary, then rerun pfm update (or pfm install --yes)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("Run = %v, want the step failure %q\n%s", err, want, output.String())

@@ -659,6 +659,11 @@ checks_templates_plugin_prompts() {
   run "templates: plugin prompt check fixtures" -- python3 "$REPO_ROOT/scripts/test-check-plugin-prompts.py"
 }
 
+checks_templates_plugin_install() {
+  head_ "templates — plugin install check fixtures"
+  run "templates: plugin install check fixtures" -- python3 "$REPO_ROOT/scripts/test-check-plugin-install.py"
+}
+
 checks_templates_worktree_script() {
   head_ "templates — machine-global worktree.sh safety"
   if bash "$REPO_ROOT/scripts/test-worktree.sh"; then
@@ -888,7 +893,7 @@ checks_named_template_steps() { # <callback> <name>...: register the matching ch
 checks_templates_steps() { # <callback>: callback <step name> <command> [args...]
   local add="$1" name
   checks_named_template_steps "$add" mirrors clone leak plugin-logs plugin-lab placeholders scratch-paths descriptions \
-    generated-agents harness-prompts release-check refresh-scope plugin-workflows plugin-prompts worktree-script dev-report \
+    generated-agents harness-prompts release-check refresh-scope plugin-workflows plugin-prompts plugin-install worktree-script dev-report \
     format-md theme-glyphs shtest-clock || return 1
   for name in test gate unit-path; do
     "$add" "templates.$name-tests" checks_templates_unit_script "$name" || return 1

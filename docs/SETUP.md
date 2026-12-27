@@ -353,7 +353,7 @@ Before creating the `professor: install` commit, close the update ledger per [Re
 
 ## After install
 
-- Keep the ground rules the root `CLAUDE.md` was written with as they stand: only `gitter` and the main chat's `~/.claude/scripts/worktree.sh` write git, code changes on worktree branches only, nothing merges before its gate.
+- Keep the ground rules the root `CLAUDE.md` was written with as they stand: only `gitter` and the main chat's `~/.claude/scripts/worktree.sh` write git, any loop's `git clone` into a new folder outside every git repository apart, code changes on worktree branches only, nothing merges before its gate.
 - Verify the statusline shows model, fleet counts, context %, and git branch in a pfm-launched Claude chat; its command rides the launch settings. `pfm doctor` names missing or displaced host wiring.
 - Send code with judgment left in its edits, whatever its size, to a `flights:foreman` tier, land it with `flights:lander`, and meter it with `/flights:doctor`. Dispatch the `pcm` agent to evolve the pipeline. Run the Professor analysis for cross-disciplinary analysis.
 

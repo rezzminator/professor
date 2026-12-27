@@ -121,7 +121,7 @@ function autoUpdateIo($: EngineInterface): AutoUpdateIo {
     env: { xdgStateHome: () => $.env.get('XDG_STATE_HOME'), home: () => $.env.get('HOME'), configDir: () => $.env.get('CLAUDE_CONFIG_DIR'), disableAutoupdater: () => $.env.get('DISABLE_AUTOUPDATER') },
     exists: (path) => $.fs.exists(path),
     read: (path) => $.fs.read(path),
-    run: (argv, timeoutMs) => $.process.run(argv, { timeoutMs }),
+    run: (argv, timeoutMs, stdin) => $.process.run(argv, stdin === undefined ? { timeoutMs } : { timeoutMs, stdin }),
   };
 }
 

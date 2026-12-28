@@ -89,7 +89,7 @@ flight abandoned without merge -> writers stopped -> main chat -> worktree.sh re
 4. **Land.** Once every foreman on a worktree has returned, the main chat spawns one `flights:lander`. The lander:
    1. syncs the worktree to TARGET's tip;
    2. has the whole change read by the `review` tool and judges what comes back;
-   3. fixes every real HIGH and MEDIUM finding, the LOW ones left unjudged;
+   3. fixes every real HIGH and MEDIUM finding, the LOW ones left unjudged unless the brief says `LOW: fix`;
    4. runs the affected tests until green, unless the project's full gate keeps the verdicts of steps whose files did not change;
    5. runs the full gate, fixing every red until every suite is green but for a red on the base; a gate the testing manual lets start while files change is started beside the review ([flights-lander.md](flights-lander.md#fix-test-gate));
    6. returns.

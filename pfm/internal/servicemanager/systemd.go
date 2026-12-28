@@ -5,7 +5,7 @@ import "context"
 // UserSystemctlArgv is the argv of `systemctl --user args…`, for a caller that
 // names the command before it runs.
 func UserSystemctlArgv(args ...string) []string {
-	return append([]string{SystemctlBinary, "--user"}, args...)
+	return append([]string{SystemctlBinary, userFlag}, args...)
 }
 
 // UserSystemctl runs `systemctl --user args…` once through runner.

@@ -48,12 +48,13 @@ type scheduleSource interface {
 }
 
 // printSupervisionDoctor prints the supervision rows: the MCP daemon, the
-// status-line source daemon, the schedule timer and the launch agents' launcher. It returns their warnings.
+// status-line source daemon, the chat memory limit, the schedule timer and the launch agents' launcher. It returns their warnings.
 func printSupervisionDoctor(
 	ctx context.Context, stdout io.Writer, dependencies Dependencies, runtime config.Runtime,
 ) int {
 	return printServiceManagerDoctor(ctx, stdout, dependencies.Runner, runtime) +
 		printStatuslineServiceDoctor(ctx, stdout, dependencies.Runner) +
+		hostChatMemoryProbe(stdout, dependencies, runtime).print(ctx, stdout, runtime.Config.Chat.MemoryLimitGB) +
 		printScheduleDoctor(ctx, stdout, dependencies.Runner, runtime.Paths, dependencies.Clock.Now()) +
 		printLaunchAgentsDoctor(stdout, runtime.Paths.Home)
 }

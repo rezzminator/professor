@@ -71,14 +71,6 @@ func TestNameSyncIntervalRendersIntoEverySchedulerSurface(t *testing.T) {
 	}
 }
 
-// The timer the renderer names and the unit the installer links are one unit.
-func TestNameSyncTimerUnitIsAManagedUnit(t *testing.T) {
-	t.Parallel()
-	if !slices.Contains(unitNames, nameSyncTimerUnit) {
-		t.Fatalf("unitNames = %v, want it to contain %q", unitNames, nameSyncTimerUnit)
-	}
-}
-
 // The staged unit is the one systemd reads (wireUnits links it), so the marker
 // must be gone by the time the file lands in the managed root — an unrendered
 // OnUnitInactiveSec is a unit systemd refuses to load at all.

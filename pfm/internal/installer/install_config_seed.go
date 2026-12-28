@@ -22,16 +22,18 @@ var seedNewClaudeKeys = []string{
 	"statusLine",
 }
 
-// The machine file's doctor block and its agentTools key, as the seed's JSON names them.
+// The machine file's doctor and chat blocks and their newest keys, as the seed's JSON names them.
 const (
-	keyDoctor           = "doctor"
-	keyDoctorAgentTools = "agentTools"
+	keyDoctor            = "doctor"
+	keyDoctorAgentTools  = "agentTools"
+	keyChat              = "chat"
+	keyChatMemoryLimitGB = "memoryLimitGB"
 )
 
 // seedWithoutDefaultNewKeys is the seed a first install writes: the example's
 // bytes, less each key of seedNewClaudeKeys that config.Marshal would leave out
 // at its default, less each scope key (envs, harnessPrompt, claude.settings)
-// that changes no launch, less installPing at its default true, less doctor.agentTools at the shipped list, and less an unset herdr block. A fresh config then rolls back to the last release as
+// that changes no launch, less installPing at its default true, less doctor.agentTools at the shipped list, less an unset chat.memoryLimitGB, and less an unset herdr block. A fresh config then rolls back to the last release as
 // `pfm config init`'s does; a key the example sets away from its default stays.
 // The probe marshals the loaded config as if the file had not set those keys,
 // so the omission rule stays marshalClaude's alone.
@@ -84,18 +86,20 @@ func seedWithoutDefaultNewKeys(loaded pfmconfig.Config) ([]byte, error) {
 	}
 	// doctor.agentTools at the shipped list follows later releases' list only while unset, and a pfm
 	// before the key refuses it.
-	if rawDoctor, present := document[keyDoctor]; present &&
-		reflect.DeepEqual(loaded.Doctor.AgentTools, pfmconfig.DefaultAgentTools()) {
-		var doctor map[string]json.RawMessage
-		if err := json.Unmarshal(rawDoctor, &doctor); err != nil {
-			return nil, fmt.Errorf("read the seed doctor block: %w", err)
+	if reflect.DeepEqual(loaded.Doctor.AgentTools, pfmconfig.DefaultAgentTools()) {
+		dropped, err := dropSeedBlockKey(document, keyDoctor, keyDoctorAgentTools)
+		if err != nil {
+			return nil, err
 		}
-		delete(doctor, keyDoctorAgentTools)
-		var err error
-		if document[keyDoctor], err = marshalSeedInOrder(rawDoctor, doctor); err != nil {
-			return nil, fmt.Errorf("encode the seed doctor block: %w", err)
+		removed = removed || dropped
+	}
+	// An unset chat.memoryLimitGB is no limit, and a pfm before the key refuses it.
+	if loaded.Chat.MemoryLimitGB == 0 {
+		dropped, err := dropSeedBlockKey(document, keyChat, keyChatMemoryLimitGB)
+		if err != nil {
+			return nil, err
 		}
-		removed = true
+		removed = removed || dropped
 	}
 	raw, found := document[claudeKey]
 	if found {
@@ -146,6 +150,28 @@ func seedWithoutDefaultNewKeys(loaded pfmconfig.Config) ([]byte, error) {
 		return nil, fmt.Errorf("format the seed config: %w", err)
 	}
 	return append(formatted.Bytes(), '\n'), nil
+}
+
+// dropSeedBlockKey leaves key out of the document's block of that name; false when the seed holds neither.
+func dropSeedBlockKey(document map[string]json.RawMessage, block, key string) (bool, error) {
+	raw, present := document[block]
+	if !present {
+		return false, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return false, fmt.Errorf("read the seed %s block: %w", block, err)
+	}
+	if _, present := fields[key]; !present {
+		return false, nil
+	}
+	delete(fields, key)
+	kept, err := marshalSeedInOrder(raw, fields)
+	if err != nil {
+		return false, fmt.Errorf("encode the seed %s block: %w", block, err)
+	}
+	document[block] = kept
+	return true, nil
 }
 
 // marshalSeedInOrder emits the retained fields in the validated seed's order.

@@ -42,8 +42,19 @@ func TestChatSummaryIncludesResolvedTabStatus(t *testing.T) {
 		}
 	}
 	got := Defaults(t.TempDir(), nil)
-	wantEqual(t, "default summary", got.ChatSummary(),
-		"config chat.backend=auto (default)\nconfig chat.herdrTabStatus=emoji (default)\n")
+	wantEqual(
+		t,
+		"default summary",
+		got.ChatSummary(),
+		"config chat.backend=auto (default)\nconfig chat.herdrTabStatus=emoji (default)\nconfig chat.memoryLimitGB=off (default)\n",
+	)
+	limited := loadBody(t, t.TempDir(), `{"version":2,"chat":{"memoryLimitGB":12}}`)
+	wantEqual(
+		t,
+		"limited summary",
+		limited.ChatSummary(),
+		"config chat.backend=auto (default)\nconfig chat.herdrTabStatus=emoji (default)\nconfig chat.memoryLimitGB=12 (file)\n",
+	)
 }
 
 func TestChatBackendConfiguration(t *testing.T) {

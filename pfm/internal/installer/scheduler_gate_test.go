@@ -2,6 +2,7 @@ package installer
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,7 +40,9 @@ type fakeRunner struct {
 	mcpState string
 	// statuslineState is pfm-statusline.service's ActiveState. "" is what a
 	// host answers: inactive until enabled, then active.
-	statuslineState   string
+	statuslineState string
+	// chatMemoryState is pfm-chat-memory.service's, "" read as active.
+	chatMemoryState   string
 	statuslineEnabled bool
 	// statuslinePrintsLost is how many statusline `launchctl print` reads fail
 	// without an answer before launchctl answers again.
@@ -170,6 +173,9 @@ func (runner *fakeRunner) Output(_ context.Context, name string, args ...string)
 			return []byte("inactive\n"), nil
 		}
 		return []byte(runner.statuslineState + "\n"), nil
+	}
+	if runner.manager && call == "systemctl --user show --property=ActiveState --value pfm-chat-memory.service" {
+		return []byte(cmp.Or(runner.chatMemoryState, "active") + "\n"), nil
 	}
 	return nil, errors.New("fakeRunner: no output for " + call)
 }

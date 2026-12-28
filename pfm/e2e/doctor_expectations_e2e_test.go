@@ -221,6 +221,7 @@ func (h *e2eHarness) assertInstalled(home string) {
 	if runtime.GOOS == "linux" {
 		h.requirePaths(
 			managed,
+			"systemd/pfm-chat-memory.service",
 			"systemd/pfm-name-sync.path",
 			"systemd/pfm-name-sync.service",
 			"systemd/pfm-name-sync.timer",

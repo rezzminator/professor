@@ -27,11 +27,7 @@ import (
 	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
-const (
-	seatEngineVerb = "pfm internal seat-engine"
-	// crosschatChatEnv is the chat crosschat started this process for.
-	crosschatChatEnv = "CROSSCHAT_CHAT"
-)
+const seatEngineVerb = "pfm internal seat-engine"
 
 // SeatEngine is what crosschat runs as the engine of every chat pfm starts, at its birth, its reload and its
 // resume (chatrouter.SeatRecipe): in the chat's own terminal it keeps what pfm knows of the chat, its launch
@@ -80,9 +76,9 @@ func launchSeatEngine(
 		return err
 	}
 	birth := seatBirth{recipe: recipe, runtime: runtime, stderr: stderr}
-	birth.session = cmp.Or(sessionOfArgs(recipe.Engine, args), env.Get(crosschatChatEnv))
+	birth.session = cmp.Or(sessionOfArgs(recipe.Engine, args), env.Get(paths.EnvCrosschatChat))
 	if birth.session == "" {
-		return errors.New("neither its arguments nor " + crosschatChatEnv + " name the chat")
+		return errors.New("neither its arguments nor " + paths.EnvCrosschatChat + " name the chat")
 	}
 	// A new chat, by what crosschat hands its engine, keeps the space it is born in; a later start has its own.
 	born := recipe.Engine == pfmengine.Claude && slices.Contains(args, claudelaunch.FlagSessionID) ||
@@ -93,7 +89,7 @@ func launchSeatEngine(
 		return fmt.Errorf("find the chat's folder: %w", err)
 	}
 	var assigned []string
-	for _, name := range append(slices.Clone(recipe.Env), crosschatChatEnv) {
+	for _, name := range append(slices.Clone(recipe.Env), paths.EnvCrosschatChat) {
 		if value := env.Get(name); value != "" {
 			assigned = append(assigned, name+"="+value)
 		}

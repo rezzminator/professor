@@ -327,18 +327,23 @@ func StampHerdrHost(proc ProcFS, seat *fleetdb.Seat, pid int) error {
 
 // Older native launches supervised in-process; their generated seat id is not argv.
 func exactSeatHost(argv []string, id string) bool {
-	if len(argv) < 4 {
-		return false
-	}
-	name := filepath.Base(argv[0])
-	if name != "pfm" && name != "pfm.dev" {
-		return false
+	seat, found := SeatHostID(argv)
+	return found && seat == id
+}
+
+// SeatHostID is the Herdr seat a seat-host's command line hosts, found false for any other program's.
+func SeatHostID(argv []string) (id string, found bool) {
+	if len(argv) < 4 || filepath.Base(argv[0]) != "pfm" && filepath.Base(argv[0]) != "pfm.dev" {
+		return "", false
 	}
 	args := argv[1:]
 	if len(args) >= 2 && args[0] == "--config" {
 		args = args[2:]
 	}
-	return len(args) == 3 && args[0] == "internal" && args[1] == "seat-host" && args[2] == id
+	if len(args) != 3 || args[0] != "internal" || args[1] != "seat-host" {
+		return "", false
+	}
+	return args[2], true
 }
 
 func belowHerdrShell(proc ProcFS, pid, shell int) (member bool, _ error) {

@@ -519,6 +519,7 @@ func defaultsWithMCPServers(
 		"ask.engine":                                         SourceDefault,
 		"chat.backend":                                       SourceDefault,
 		"chat.herdrTabStatus":                                SourceDefault,
+		KeyChatMemoryLimitGB:                                 SourceDefault,
 		KeyHerdrKeys:                                         SourceDefault,
 		KeyHerdrSettings:                                     SourceDefault,
 		"tmux.titles.enabled":                                SourceDefault,

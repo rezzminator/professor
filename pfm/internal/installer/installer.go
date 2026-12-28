@@ -4,7 +4,10 @@
 // codex_hook_trust.go: Codex's trust of pfm's hooks and of engine-sync's rule-delivery hooks.
 // claude_entries.go: which top-level Claude entries are shared, per account or ignored (EntryClass).
 // codex_servers.go: what pfm writes under each of its [mcp_servers] tables of a Codex home.
-// statusline_service.go: the status-line source daemon's service, restarted when the pfm binary changed.
+// statusline_service.go: the status-line source daemon's service.
+// chat_memory_service.go: the service holding each chat to chat.memoryLimitGB, on Linux while that key is set.
+// service_stamp.go: what a running service was started from, so it restarts when the pfm binary changed.
+// systemd_units.go: the systemd user units install links, enables and retires.
 // herdr_claude.go: Herdr's own Claude integration, once per Claude settings store.
 // claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline; the per-scope plugin update.
 // claude_plugins_gobinary.go: a plugin's Go binary built from its checkout before its copy is refreshed.
@@ -56,6 +59,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -691,21 +695,30 @@ func (installer *engine) uninstall(ctx context.Context) error {
 		return err
 	}
 	// Deferred: a record left behind must not leave the service running.
-	installer.deferFailure(installer.removeStatuslineStamp())
+	installer.deferFailure(installer.removeServiceStamp(statuslineService))
+	installer.deferFailure(installer.removeServiceStamp(chatMemoryService))
 	managerAvailable := installer.options.jobScheduler().managerAvailable(ctx, installer)
 	if managerAvailable && installer.apply {
 		// systemctl disables none of the units it is named when one has no unit file, and the chat MCP unit
 		// exists only where the chat server is enabled. The units stop before they are disabled: disabling
 		// a linked timer reloads the manager while it still runs, it loses its service and stays failed.
 		units := []string{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}
-		for _, name := range []string{mcpUnitName, statuslineUnitName} {
+		for _, name := range []string{mcpUnitName, statuslineUnitName, chatMemoryUnitName} {
 			if _, err := os.Lstat(filepath.Join(paths.SystemdUserDir(installer.options.Home), name)); err == nil {
 				units = append(units, name)
 			}
 		}
 		installer.runSystemctl(ctx, append([]string{"stop"}, units...)...)
 		installer.runSystemctl(ctx, append([]string{"disable"}, units...)...)
+		// A service whose unit file is gone may still run, and would put the limit back.
+		if !slices.Contains(units, chatMemoryUnitName) {
+			state, err := fleetUnitState(ctx, installer.options.Runner, chatMemoryUnitName)
+			if active, _ := unitStateRunning(state); err == nil && active {
+				installer.runSystemctl(ctx, "stop", chatMemoryUnitName)
+			}
+		}
 	}
+	installer.deferFailure(installer.liftForUninstall(ctx))
 	if _, err := installer.retireUnitEnablements(
 		paths.SystemdUserDir(installer.options.Home),
 		installer.retiredUnitNames(),
@@ -723,7 +736,7 @@ func (installer *engine) uninstall(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, name := range append(append([]string(nil), unitNames...), mcpUnitName) {
+	for _, name := range slices.Concat(unitNames, optionalUnitNames) {
 		if err := installer.unlinkOne(
 			filepath.Join(paths.SystemdUserDir(installer.options.Home), name),
 		); err != nil {
@@ -1135,209 +1148,6 @@ func (installer *engine) retireEmptyDirTolerant(path string) error {
 	}
 	installer.ok("removed empty " + path)
 	return nil
-}
-
-var unitNames = []string{
-	nameSyncPathUnit,
-	"pfm-name-sync.service",
-	nameSyncTimerUnit,
-	scheduleServiceUnit,
-	scheduleTimerUnit,
-	statuslineUnitName,
-}
-
-const (
-	mcpUnitName         = "pfm-mcp.service"
-	systemdDefaultWants = "default.target.wants"
-)
-
-// retiredUnitNames are the units pfm renamed away from (the retired lists'
-// units). A failed read is deferred once by Run.
-func (installer *engine) retiredUnitNames() []string {
-	lists, _ := installer.retiredLists()
-	return lists.Units
-}
-
-var unitEnablements = []struct {
-	unit  string
-	wants string
-}{
-	{unit: nameSyncPathUnit, wants: systemdDefaultWants},
-	{unit: nameSyncTimerUnit, wants: "timers.target.wants"},
-	{unit: scheduleTimerUnit, wants: "timers.target.wants"},
-	{unit: mcpUnitName, wants: systemdDefaultWants},
-	{unit: statuslineUnitName, wants: systemdDefaultWants},
-}
-
-// retireRenamedUnits disables each unit pfm renamed away from (a unit file in
-// directory or one the manager still knows) and unlinks its file, reporting
-// whether a file was removed. Install and uninstall both retire them.
-func (installer *engine) retireRenamedUnits(
-	ctx context.Context,
-	directory string,
-	managerAvailable bool,
-) (bool, error) {
-	changed := false
-	for _, name := range installer.retiredUnitNames() {
-		target := filepath.Join(directory, name)
-		_, statErr := os.Lstat(target)
-		if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
-			return changed, fmt.Errorf("inspect retired unit %s: %w", target, statErr)
-		}
-		known := statErr == nil
-		if managerAvailable && !known {
-			known = installer.unitKnown(ctx, name)
-		}
-		if !known {
-			continue
-		}
-		if managerAvailable && installer.apply {
-			installer.runSystemctl(ctx, "disable", "--now", name)
-			installer.runSystemctl(ctx, "reset-failed", name)
-		}
-		if statErr == nil {
-			if err := installer.retire(target, "superseded by a renamed pfm unit"); err != nil {
-				return changed, err
-			}
-			changed = true
-		}
-	}
-	return changed, nil
-}
-
-func (installer *engine) wireUnits(ctx context.Context) (bool, error) {
-	directory := paths.SystemdUserDir(installer.options.Home)
-	installer.say("systemd user units -> %s", directory)
-	managerAvailable := installer.userManagerAvailable(ctx)
-	changed := false
-	enablementChanged, err := installer.retireUnitEnablements(directory, installer.retiredUnitNames())
-	if err != nil {
-		return false, err
-	}
-	changed = changed || enablementChanged
-	retiredChanged, err := installer.retireRenamedUnits(ctx, directory, managerAvailable)
-	if err != nil {
-		return false, err
-	}
-	changed = changed || retiredChanged
-	managedNames := append([]string(nil), unitNames...)
-	if installer.options.MCPEnabled[chatName] {
-		managedNames = append(managedNames, mcpUnitName)
-	} else {
-		mcpTarget := filepath.Join(directory, mcpUnitName)
-		if _, err := os.Lstat(mcpTarget); err == nil {
-			if managerAvailable && installer.apply {
-				installer.runSystemctl(ctx, "disable", "--now", mcpUnitName)
-			}
-			if err := installer.unlinkOne(mcpTarget); err != nil {
-				return false, err
-			}
-			changed = true
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return false, err
-		}
-	}
-	for _, name := range managedNames {
-		source := filepath.Join(installer.managedRoot, "systemd", name)
-		target := filepath.Join(directory, name)
-		linkChanged, err := installer.ensureLink(source, target)
-		if err != nil {
-			return false, err
-		}
-		changed = changed || linkChanged
-	}
-	for _, enablement := range unitEnablements {
-		source := filepath.Join(directory, enablement.unit)
-		target := filepath.Join(directory, enablement.wants, enablement.unit)
-		if enablement.unit == mcpUnitName && !installer.options.MCPEnabled[chatName] {
-			info, err := os.Lstat(target)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return false, err
-			}
-			if info.Mode()&os.ModeSymlink == 0 {
-				installer.skip("unexpected non-symlink MCP enablement left untouched: " + target)
-				continue
-			}
-			if err := installer.change("remove "+target, func() error {
-				return os.Remove(target)
-			}); err != nil {
-				return false, err
-			}
-			changed = true
-			continue
-		}
-		linkChanged, err := installer.ensureLink(source, target)
-		if err != nil {
-			return false, err
-		}
-		changed = changed || linkChanged
-	}
-	if !managerAvailable {
-		installer.skip("systemd --user unavailable; units are staged and enabled for next login but not started now")
-	}
-	installer.say("")
-	return changed, nil
-}
-
-func (installer *engine) retireUnitEnablements(directory string, names []string) (bool, error) {
-	changed := false
-	for _, wants := range []string{systemdDefaultWants, "timers.target.wants"} {
-		for _, name := range names {
-			target := filepath.Join(directory, wants, name)
-			info, err := os.Lstat(target)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return false, fmt.Errorf("inspect retired enablement %s: %w", target, err)
-			}
-			if info.Mode()&os.ModeSymlink == 0 {
-				installer.skip("unexpected non-symlink retired enablement left untouched: " + target)
-				continue
-			}
-			if err := installer.retire(target, "superseded systemd enablement"); err != nil {
-				return false, err
-			}
-			changed = true
-		}
-	}
-	return changed, nil
-}
-
-// reloadUnits starts and enables the units; the manager rereads its files only
-// when one changed.
-func (installer *engine) reloadUnits(ctx context.Context, changed bool) {
-	if !installer.apply || !installer.userManagerAvailable(ctx) {
-		return
-	}
-	if changed {
-		installer.runSystemctl(ctx, "daemon-reload")
-	}
-	enablements := [][]string{{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}, {statuslineUnitName}}
-	if installer.options.MCPEnabled[chatName] {
-		enablements = append(enablements, []string{mcpUnitName})
-	}
-	for _, units := range enablements {
-		args := append([]string{"enable", "--now"}, units...)
-		if err := installer.userSystemctl(ctx, args...).Err(); err != nil {
-			installer.deferFailure(installer.fail(
-				fmt.Errorf("systemctl --user enable --now %s: %w", strings.Join(units, " "), err),
-			))
-		}
-	}
-	// Enabling a timer is not evidence that it is ticking. A silent failed
-	// start would strand every due wake until another install repaired it.
-	state, err := fleetUnitState(ctx, installer.options.Runner, scheduleTimerUnit)
-	if err != nil {
-		installer.deferFailure(installer.fail(fmt.Errorf("verify schedule timer after enable --now: %w", err)))
-	} else if state != unitStateActive {
-		installer.deferFailure(installer.fail(fmt.Errorf(
-			"schedule timer %s is %s after enable --now; due wakes will not run", scheduleTimerUnit, state,
-		)))
-	}
 }
 
 func (installer *engine) userManagerAvailable(ctx context.Context) bool {

@@ -67,6 +67,7 @@ func TestHookPlannedExitIsNoFailure(t *testing.T) {
 		{"then", 129, "error", slog.LevelError},
 		{"statusline-source", 75, "replaced", slog.LevelInfo},
 		{"statusline-source", 1, "error", slog.LevelError},
+		{"chat-memory", 75, "replaced", slog.LevelInfo},
 		{"then", 75, "error", slog.LevelError},
 	} {
 		t.Run(fmt.Sprintf("%s exits %d", test.name, test.exit), func(t *testing.T) {

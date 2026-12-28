@@ -12,6 +12,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/restart"
@@ -150,9 +151,10 @@ type Options struct {
 	// called once per apply on a Herdr host with Home; nil skips it.
 	ReleaseNativeClaudeReports func(ctx context.Context, home string) error
 
-	MCPEnabled    map[string]bool
-	MCPPort       int
-	MCPConfigPath string
+	cgroups                    gather.Cgroups // stands in for the kernel's in tests
+	MCPEnabled                 map[string]bool
+	MCPPort, ChatMemoryLimitGB int // the latter chat.memoryLimitGB; 0 installs no service for it
+	MCPConfigPath              string
 	// OpenCodeConfigPath is the machine-scope JSONC registry OpenCode reads.
 	// Command callers always resolve it from the effective home; direct legacy
 	// callers may leave it empty to opt out of OpenCode wiring.

@@ -276,7 +276,7 @@ func newInstallerOptions(
 		if options.CodexBinary == "" {
 			options.CodexBinary = pfmengine.MustLookup(pfmengine.Codex).Binary
 		}
-		options.NameSyncInterval = runtime.Config.NameSync.Interval
+		options.NameSyncInterval, options.ChatMemoryLimitGB = runtime.Config.NameSync.Interval, runtime.Config.Chat.MemoryLimitGB
 		options.CodexHomes = runtime.Config.CodexHomes()
 		options.ClaudeRosterHost = len(runtime.Config.Accounts) > 0
 		for _, account := range runtime.Config.Accounts {

@@ -34,7 +34,7 @@ request + returns -> sync to TARGET's tip -> `review` (one to six minutes) -> cl
 ## Input
 
 - WORKTREE, BASE (the sha the change is measured against), TARGET (the branch or sha it lands on, `develop` when absent).
-- MANUALS: each touched project with its testing manual path.
+- COMMANDS: each touched project's affected-test command and full gate, where the root contract lacks them.
 - INTENT: the request and the foremen's returns, their decisions included, read as claims to test, as text or as the paths of the files that hold them.
 - STOP_AT `review` (optional): write the report and return after the review; no fix, test or gate.
 - REPORT_PATH (optional): default `flights/{flight}/review.md` in the project's flights folder (`.professor/.flights/` where the project has `.professor/`, else `.flights/`), the flight directory that also holds the spec phase's `requirements.md`, `spec.md` and `research/`.
@@ -62,8 +62,8 @@ Each HIGH, MEDIUM and OPEN is read at its code in one or two calls; unless the b
 ## Fix, test, gate
 
 - Fixes come first, with the review still in context. Why: a fix needs the lines the review already read; a bench landing that shed the review before fixing spent 41 requests and $1.45 re-reading, against 6 requests and $0.23 where the fixes came first.
-- The affected tests of the change and the fixes run first, with the testing manual's command. Where the manual says its full gate keeps the verdicts of steps whose files did not change, the lander skips that run and goes straight to the gate, which runs those tests.
-- The full gate runs every suite of each touched project's testing manual after the fixes.
+- The affected tests of the change and the fixes run first, with the project's affected-test command. Where the project says its full gate keeps the verdicts of steps whose files did not change, the lander skips that run and goes straight to the gate, which runs those tests.
+- The full gate runs every suite of each touched project after the fixes.
 - **Early gate:** where the manual says its full gate may start while files still change, the lander starts it in the background in the same message as the review call (never under STOP_AT `review`), waits for it at the gate step, and reruns the same command if it fixed anything since that start, the gate's own reds included.
 - **A red** is the lander's, inside the change or outside it: fixed at its cause, its own tests greened (that run skipped where the gate keeps verdicts) and that suite rerun.
 - **A red on the base:** one the gate's own output names as red on the base too, by the same failure, goes to RESIDUALS as `red on the base` with its test named. The lander does not search it, and it does not make the landing `FAIL`. The commit gate of gitter stays strict: the main chat mends the base before such a landing merges.

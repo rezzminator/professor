@@ -2,7 +2,7 @@
 
 This repo is the framework, not an app that uses it: everything under `templates/` is shipped source, one clone away from an adopter's live agent prompts, so every prompt line is production code.
 
-Where Vocabulary, Runtime or On demand disagrees with the code on a path, command or convention, follow the code and name each mismatch in your reply; `# Rules` binds regardless.
+Where Vocabulary or Runtime disagrees with the code on a path, command or convention, follow the code and name each mismatch in your reply; `# Rules` binds regardless.
 
 # Vocabulary
 
@@ -21,7 +21,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - host assets: files `pfm install` stages onto the host, owned here alone · `pfm/internal/installer/assets/`
 - harvester: standalone web and document harvester over a pinned Python conversion sidecar · `plugins/harvester/`
 - flights: foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, tracer, its tracetree kit and manual, reviewer, meter `/flights:doctor`, life-cycle rule (the `open-flights` tool's description) · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules}/` · design `docs/design/flights/`
-- flights coding rule, flights observability rule, flights testing rule: held by foremen, lander, speccer; other loops open the file · `plugins/flights/plugins/flights/agent-rules/{persona,observability,testing}.md`
+- flights code rule: how code is written, what it logs, how tests are written; held by foremen and lander; other loops open the file · `plugins/flights/plugins/flights/agent-rules/code.md`
 - laws: the `/law:{x}` commands, the rule set every prompt and orientation-file edit but a line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
 - fence: the shared `pfm-dev` container, own namespaces, HOME and `/tmp` per call, and the `pfm-sim` browser target · `infra/fence/` · design `docs/dev/isolated-dev-foundation.md`
 - install record: this repo's pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`
@@ -69,7 +69,8 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 ## Fence
 
 - `.claude/scripts/dev.sh iso {install|build|typecheck|verify|test|cover|all|status|e2e|shell} [project]`, `iso gate` or `iso {run|sim} {command…}` runs in the fence against the invoking checkout (the main one or `.worktrees/{flight}/`), mounted read-only; needs a reachable docker daemon.
-- After each edit: `.claude/scripts/test.sh`, no argument: formats, tests, checks and proves all the branch changed; exit 3 = still running, type it again. Narrower: `.claude/scripts/test.sh <path>[::<selector>]…`; full gate, what done requires: `.claude/scripts/test.sh --full`.
+- After each edit: `.claude/scripts/test.sh`, no argument: formats, tests, checks and proves all the branch changed; exit 3 = still running, type it again. Narrower: `.claude/scripts/test.sh <path>[::<selector>]…`; full gate, what done requires: `.claude/scripts/test.sh --full`; it keeps untouched steps' verdicts and may start while files change.
+- After a change to a marked `INSTALL.md` block or to the install or update path: `.claude/scripts/dev.sh iso run 'bash scripts/fresh-install-test.sh'`.
 - `bash infra/fence/journey/run.sh --ci-linux|--ci-mac` runs that OS's journey and installer e2e jobs on CI from a temporary branch on origin; who and when: `.claude/rules/journey-ci-publication.md`.
 
 ## CI
@@ -82,10 +83,6 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 ## Host
 
 - The host mirror build is `make -C pfm host-install`.
-
-# On demand
-
-- Before testing a change on `pfm/`: read `.claude/commands/pfm-testing-manual.md`.
 
 # Rules
 
@@ -105,7 +102,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 
 - A dispatch carries all four, unless the agent's description or rule names what to pass instead: the goal in one sentence and the artifact it returns, its shape named; the boundary, in scope and explicitly out; the tier and effort, plus a budget when the task can run away; what its own failure looks like — a dead end, an empty result, a tool that would not run.
 - All sibling agents of a round go in one message; agents dispatched and reports received must match; a missing report is a named coverage hole.
-- An invariant enforced across layers (Go + shell + prompt): the brief names it and that it spans layers; the builder maps all its doors closed-world before the first edit, per the flights coding rule.
+- An invariant enforced across layers (Go + shell + prompt): the brief names it and that it spans layers; the builder lists every place that enforces it before the first edit.
 - Agent reports are evidence: verify a claim yourself before relaying it.
 
 ## Prompt & template code
@@ -116,7 +113,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 - No dangling pointers: grep before you cite; a pointer to a file, agent or command the install lacks is deleted, or its target ships.
 - The judge is never the thing being judged: read the artifact from disk, never a verdict asserted in a brief; an empty enumeration is clean only once the enumerator provably ran, and the parent reports which.
 - Surgical changes: every changed line traces to the task; fix broken things you hit; remove dead code, references and deps end to end, including `README.md`, `docs/SETUP.md` and `templates/refresh-map.json`.
-- No duplication: grep for the existing rule or section and reference it; code and scripts follow the flights coding rule.
+- No duplication: grep for the existing rule or section and reference it; code and scripts follow the flights code rule.
 - Twins move together: a `.claude/**` change any adopter could use lands in its `templates/{project|global}/**` twin in the same pass, the commit message carrying the adopter-facing change; one only this repo wants stays local; unsure → ask.
 - Right-size and finish: the simplest thing that works, no speculative abstractions, no stubs or deferred TODOs; where correct and convenient diverge, take correct, even at re-architecting cost.
 
@@ -139,5 +136,5 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 
 ## Testing
 
-- Tests run as `.claude/commands/pfm-testing-manual.md` § Run commands says; only a suite you watched run is reported.
+- Tests run as § Fence says; only a suite you watched run is reported.
 - A skipped or filtered suite is a named gap in the report, never a pass.

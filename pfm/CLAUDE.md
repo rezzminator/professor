@@ -6,7 +6,7 @@ It reads and writes the user's real chat state: a destructive operation on a liv
 
 - fake engine: what it plays and the real-engine flows no suite plays · `internal/mockengine/README.md`
 - CLI adapters: stdlib `flag` dispatch plus the end-to-end jail tests; a file name starts with its unit (`chat_` is the one multi-file unit), so `ls cmd/pfm/{unit}_*` lists a unit; `pfm help` lists the subcommands · `cmd/pfm/`
-- package map: each package's front door, `{package}.go` (`main.go` for `package main`), opens with its `// Package` menu per the flights coding rule, C31 ratcheting it; `go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/...` prints the map · `internal/doctor/`, `internal/hookentry/`, `internal/picker/`, `internal/update/`, `internal/professor/`
+- package map: each package's front door, `{package}.go` (`main.go` for `package main`), opens with its `// Package` menu of the other files, C31 ratcheting it; `go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/...` prints the map · `internal/doctor/`, `internal/hookentry/`, `internal/picker/`, `internal/update/`, `internal/professor/`
 - tagged e2e: the `-tags e2e` tier · `e2e/`
 - journey: the live tier, one tree of owner steps on a disposable machine · `journey/`
 - jail: a test run with every filesystem location redirected by `PFM_*` overrides (§ Environment Variables); fixtures `testdata/{claude-store|codex-store|crumbs|proc|golden}/`
@@ -35,7 +35,7 @@ It reads and writes the user's real chat state: a destructive operation on a liv
 
 - The full gate, `.claude/scripts/test.sh --full`, runs vet, fmt-check, lint-new (lines changed since the Makefile's `LINT_BASE`, origin/main: a develop base judges nothing on a push to develop), the architecture ratchet, the gate scripts' own `scripts/*_test.sh`, and unit plus tagged e2e, each against its timing budget, with the templates rows as concurrent steps in one run, the jail tests sharded by `scripts/test-shard.sh`, the unit tests run by `scripts/unit-proof.sh`, and records a per-step table.
 - A package's tests: `.claude/scripts/test.sh internal/{pkg}/{file}.go`; a probe it does not cover: `.claude/scripts/dev.sh iso run '{command}'`, the lint burn-down view `iso run 'make -C pfm lint'`.
-- `.claude/scripts/test.sh` formats the files it checks in place; the whole module's `make -C pfm fmt` runs in the fence and lands as a patch: root `.claude/commands/pfm-testing-manual.md` § Run commands.
+- `.claude/scripts/test.sh` formats the files it checks in place; the whole module's `make -C pfm fmt` runs on a scratch copy in the fence (`iso run`) and lands as a patch.
 
 ## Environment Variables
 
@@ -49,7 +49,7 @@ It reads and writes the user's real chat state: a destructive operation on a liv
 
 ## Live chat state (sacred ground)
 
-- **Tests NEVER touch a live `cc-*` / `cx-*` socket or the real `/tmp/cc-sid`:** every test sets `TMUX_TMPDIR = t.TempDir()`.
+- **Tests NEVER touch a live `cc-*` / `cx-*` socket or the real `/tmp/cc-sid`:** every test points `TMUX_TMPDIR` at a temporary directory of its own.
 - **Destructive commands default to a dry run, and the dry run IS the apply's preview:** `reap`, `archive` and `heal` classify identically with and without `--apply`; every unknown — an unanswerable busy query, a silent socket, a chat writing its transcript right now — resolves toward keeping what exists.
 - **No suite runs a real engine or a real credential:** a flow the fake engine cannot play is named `UNPLAYED` in `internal/mockengine/README.md` § Flows the fake engine does not yet play, never run against a real engine and never left quietly uncovered.
 
@@ -85,6 +85,6 @@ It reads and writes the user's real chat state: a destructive operation on a liv
 
 ## Testing Rules
 
-- Package tests sit beside every package; the end-to-end jail tests under `cmd/pfm/`; tiers per `.claude/commands/pfm-testing-manual.md` § Tiers.
-- Keep scratch socket paths short: a long `TMUX_TMPDIR` hits "File name too long", and the failure looks like a tmux bug.
+- Before writing or running a test: read `.claude/rules/pfm-testing.md`; before writing one: `.claude/rules/pfm-test-waits.md` and, for a unit test, `.claude/rules/pfm-unit-test-isolation.md`.
+- Package tests sit beside every package; the end-to-end jail tests under `cmd/pfm/`.
 - Every K3 rule gets table-driven tests; every emitted shell line a golden file.

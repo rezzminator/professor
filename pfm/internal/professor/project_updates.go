@@ -318,23 +318,6 @@ func runPostUpdate(
 	return 0
 }
 
-// writeProjectMovedRow is a MOVED item's report row: the renamed template's
-// successor and the verbs that carry the adopter's file over.
-func writeProjectMovedRow(stdout io.Writer, item projectReportItem) {
-	fmt.Fprintf(
-		stdout,
-		"    %s   %s — moved upstream to %s (%s): keep your file, move it to %s, then pfm update pin --template %s %s and pfm update drop %s\n",
-		item.Local,
-		item.Template,
-		item.MovedTo,
-		item.MovedLocal,
-		item.MovedLocal,
-		item.MovedTo,
-		item.MovedLocal,
-		item.Local,
-	)
-}
-
 func projectReportExit(reviewRequired, failed bool) int {
 	if failed {
 		return 3

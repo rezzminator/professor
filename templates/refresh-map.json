@@ -181,9 +181,6 @@
         ".claude/commands/audit/security.md": "9e31c001184143838657407a8ce251cd50511209e0ddc4c99c8c8a680167f877"
       }
     },
-    "project/commands/per-project/testing-manual.md": {
-      "curated": true
-    },
     "project/docs-commands/git/references/gitter-history.md": {
       "sources": {
         "docs/commands/git/references/gitter-history.md": "efc3cb1c8f6510a0272738c05795c1449a09960959e70073260b2ee25d5357f2"
@@ -219,6 +216,9 @@
       "curated": true
     },
     "project/pfm.config.json": {
+      "curated": true
+    },
+    "project/rules/per-project/testing.md": {
       "curated": true
     },
     "project/rumdl-policy.toml": {

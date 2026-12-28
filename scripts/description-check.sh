@@ -79,7 +79,7 @@ python3 - "$list_file" <<'PY'
 import pathlib, re, sys, yaml
 
 # A template's frontmatter still carries its install placeholders, and a token in
-# value position ({project}-testing-manual) opens a YAML flow mapping that the
+# value position ({project}-testing) opens a YAML flow mapping that the
 # adopter's substituted file never contains. Parse the raw text first; only when
 # THAT fails do we retry with the tokens filled, so this stays strict for every
 # file that has no placeholder to blame. docs/PLACEHOLDERS.md rules which tokens

@@ -545,15 +545,15 @@ func (h *e2eHarness) assertInit(project, source string) {
 			mapping.target, filepath.ToSlash(filepath.Join("project", mapping.source)), sha,
 		)
 	}
-	for _, mapping := range []struct{ source, target, skip string }{
-		{"commands", ".claude/commands", "per-project"},
-		{"agents", ".claude/agents", ""},
-		{"scripts", ".claude/scripts", ""},
-		{"skills", ".claude/skills", ""},
-		{"epics", "docs/epics", ""},
-		{"codex", ".codex", ""},
-		{"docs-commands", "docs/commands", ""},
-		{"docs-hub", "docs", ""},
+	for _, mapping := range []struct{ source, target string }{
+		{"commands", ".claude/commands"},
+		{"agents", ".claude/agents"},
+		{"scripts", ".claude/scripts"},
+		{"skills", ".claude/skills"},
+		{"epics", "docs/epics"},
+		{"codex", ".codex"},
+		{"docs-commands", "docs/commands"},
+		{"docs-hub", "docs"},
 	} {
 		sourceDir := filepath.Join(templates, mapping.source)
 		targetDir := filepath.Join(project, mapping.target)
@@ -563,9 +563,6 @@ func (h *e2eHarness) assertInit(project, source string) {
 				return err
 			}
 			if entry.IsDir() {
-				if mapping.skip != "" && path == filepath.Join(sourceDir, mapping.skip) {
-					return filepath.SkipDir
-				}
 				return nil
 			}
 			relative, relErr := filepath.Rel(sourceDir, path)

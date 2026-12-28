@@ -429,8 +429,8 @@ func buildScaffoldStoreFixture(t *testing.T, root string) []string {
 			content: "---\nname: gitter\n---\nbody\n",
 			mode:    0o600,
 		},
-		"templates/project/commands/per-project/testing-manual.md": {
-			content: "---\nname: testing-manual\n---\nbody\n",
+		"templates/project/rules/per-project/testing.md": {
+			content: "---\nname: testing\n---\nbody\n",
 			mode:    0o600,
 		},
 		"templates/project/scripts/format-md.sh": {

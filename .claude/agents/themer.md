@@ -73,7 +73,7 @@ Tests: `themesync/*_test.go` (`profile_dir_test.go` and `vscode_theme_derive_tes
 
 ## Go
 
-- Only inside the caller's worktree; none given is `BLOCKED — no fence worktree`. Builds `.claude/scripts/dev.sh iso build pfm`, tests `.claude/scripts/test.sh {paths}` from the worktree root, the affected tests per `.claude/commands/pfm-testing-manual.md`; a regression test counts once watched failing against the unfixed code. The full gate is the lander's.
+- Only inside the caller's worktree; none given is `BLOCKED — no fence worktree`. Builds `.claude/scripts/dev.sh iso build pfm`, tests `.claude/scripts/test.sh {paths}` from the worktree root, the affected tests alone; a regression test counts once watched failing against the unfixed code. The full gate is the lander's.
 - A behaviour change keeps `docs/design/engines/theme-sync.md` and `templates/themes/README.md` true in the same change.
 
 ## Boundaries

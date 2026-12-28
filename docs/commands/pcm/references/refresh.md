@@ -32,7 +32,7 @@ Cross-conversation context persists via **Epics** — initiative-level manifest 
 
 ### Tier assignments
 
-**Tier A** — `Professor` (persona), `/pfm` (with its `update` and `release` subcommands), `/flights:doctor`, `/save` **Tier C** — root agents (gitter), scripts (alloc-ports.sh), the worktree settings (worktree.conf), per-project testing manuals (`/{project}-testing-manual`) and the optional per-project specialists (ui-ux, db-admin, devops, ai-engineer)
+**Tier A** — `Professor` (persona), `/pfm` (with its `update` and `release` subcommands), `/flights:doctor`, `/save` **Tier C** — root agents (gitter), scripts (alloc-ports.sh), the worktree settings (worktree.conf), per-project testing rules (`.claude/rules/{project}-testing.md`) and the optional per-project specialists (ui-ux, db-admin, devops, ai-engineer)
 
 ### Preservation (untouchable across tiers)
 
@@ -102,7 +102,7 @@ Exports an interview Claude conducts before touching files. Structure:
 6. Compliance frame (regulation, jurisdiction, legal-entity type)
 7. Sacred ground ("do no harm" in your domain)
 
-**Phase 2 — Customization:** Rewrite every template replacing placeholders with interview answers. The per-project blocks MUST be materialized from the actual project roster: one testing manual per entry, a specialist block only where that project wants one; delete every block for a project the roster does not list, and fail if any referenced agent or manual path does not exist.
+**Phase 2 — Customization:** Rewrite every template replacing placeholders with interview answers. The per-project blocks MUST be materialized from the actual project roster: one testing rule per entry with a testing fact beyond its commands, a specialist block only where that project wants one; delete every block for a project the roster does not list, and fail if any referenced agent or rule path does not exist.
 
 **Phase 2.5 — Skill Knowledge Hydration (domain-hydrated skills):**
 
@@ -133,7 +133,7 @@ Skills ship as **empty shells** when their content is project-specific — the s
 
 **Phase 2.6 — Blueprint repo target:** If the user has push access to the canonical repo, set `{BLUEPRINT_REPO}`/`{GH_USER}`/`{BLUEPRINT_CLONE_PATH}` to it; otherwise have them fork it and use the fork. The git-host bridge is the machine-global `/h:gh` (`templates/global/commands/h/gh.md`, GitHub only), never a project file: the interview writes no `.claude/commands/h/` or `.claude/skills/host-*`.
 
-**Phase 3 — Smoke test:** Run each roster entry's test command from its testing manual, then one tiny `flights:foreman-sonnet` fix and watch its project checks.
+**Phase 3 — Smoke test:** Run each roster entry's test command from its `CLAUDE.md` § Runtime, then one tiny `flights:foreman-sonnet` fix and watch its project checks.
 
 ## 5. Public README
 

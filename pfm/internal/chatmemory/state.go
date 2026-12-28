@@ -15,7 +15,8 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// What a restart or an update must not lose: the kills already counted and those no chat was told of yet.
+// What a restart or an update must not lose: the kills already counted and those no chat was told of yet,
+// and since when what a chat left behind is seen so.
 
 type savedJob struct {
 	PID   int      `json:"pid"`
@@ -30,6 +31,23 @@ type savedScope struct {
 	Unnamed uint64     `json:"unnamed,omitempty"`
 	Told    time.Time  `json:"told"`
 	Limit   uint64     `json:"limit,omitempty"`
+	Ended   time.Time  `json:"ended,omitzero"`
+	// Deleted is since when each ownerless job is seen in a deleted folder.
+	Deleted map[savedKey]time.Time `json:"deleted,omitempty"`
+}
+
+// savedKey is a processKey as a JSON key: "pid-start".
+type savedKey struct{ processKey }
+
+func (key savedKey) MarshalText() ([]byte, error) {
+	return fmt.Appendf(nil, "%d-%d", key.pid, key.start), nil
+}
+
+func (key *savedKey) UnmarshalText(text []byte) error {
+	if _, err := fmt.Sscanf(string(text), "%d-%d", &key.pid, &key.start); err != nil {
+		return fmt.Errorf("process key %q: %w", text, err)
+	}
+	return nil
 }
 
 func statePath(values paths.Values) string {
@@ -53,6 +71,15 @@ func (keeper *Keeper) load() error {
 		return fmt.Errorf("read the kills left untold in %s: %w", keeper.State, err)
 	}
 	for name, one := range saved {
+		if !one.Ended.IsZero() {
+			keeper.ended[name] = one.Ended
+		}
+		for key, since := range one.Deleted {
+			keeper.leftovers[key.processKey] = leftover{scope: name, deleted: since}
+		}
+		if keeper.Preview {
+			continue // the kills are the service's to tell
+		}
 		state := &scope{kills: one.Kills, last: one.Told, limit: one.Limit, dead: losses{unnamed: one.Unnamed}}
 		for _, named := range one.Named {
 			state.dead.named = append(state.dead.named, job{
@@ -67,7 +94,7 @@ func (keeper *Keeper) load() error {
 
 // save writes State when it changed. A message still on its way counts as untold.
 func (keeper *Keeper) save() error {
-	if keeper.State == "" {
+	if keeper.State == "" || keeper.Preview {
 		return nil
 	}
 	saved := map[string]savedScope{}
@@ -75,6 +102,15 @@ func (keeper *Keeper) save() error {
 		dead := state.sending.with(state.dead)
 		one := savedScope{
 			Kills: state.kills - state.owed, Unnamed: dead.unnamed, Told: state.last, Limit: state.limit,
+			Ended: keeper.ended[name],
+		}
+		for key, known := range keeper.leftovers {
+			if known.scope == name && !known.deleted.IsZero() {
+				if one.Deleted == nil {
+					one.Deleted = map[savedKey]time.Time{}
+				}
+				one.Deleted[savedKey{key}] = known.deleted
+			}
 		}
 		for _, named := range dead.named {
 			one.Named = append(one.Named, savedJob{named.pid, named.start, named.argv, named.bytes})

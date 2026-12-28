@@ -183,7 +183,8 @@ func liftAll(
 	return errors.Join(faults...)
 }
 
-// lift is a pass with the limit off: what the kernel killed is still named and told, the jobs' marks go.
+// lift is a pass with the limit off: what the kernel killed is still named and told, the jobs' marks go,
+// and what chats left behind in the scopes there are is ended.
 func (keeper *Keeper) lift(ctx context.Context, table *table, found map[string]held, inside map[string][]*process) {
 	chats, err := table.chats(keeper.Runtime)
 	keeper.fault(err)
@@ -198,6 +199,7 @@ func (keeper *Keeper) lift(ctx context.Context, table *table, found map[string]h
 		}
 	}
 	keeper.fault(unweighSlice(ctx, keeper.Runner, keeper.Groups, keeper.UID))
+	keeper.endLeftovers(table, chats, found)
 	keeper.forget(table, found)
 	clear(keeper.weighed)
 	keeper.enforced, keeper.tight = false, false

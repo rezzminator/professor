@@ -17,6 +17,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/gather"
+	"github.com/rezzminator/professor/pfm/internal/gather/gathertest"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -39,6 +40,7 @@ type running struct {
 	score       int
 	uid         int
 	exe         string
+	cwd         string // where its working folder leads, none when empty
 }
 
 // fakeHost is a Linux-shaped process table and control group tree with a systemd user manager over it.
@@ -59,6 +61,7 @@ type fakeHost struct {
 	before   func(method string) // runs as the manager takes a call
 	messages chan string         // what chats were sent, target first
 	refuse   error               // the message door's answer
+	kernel   *gathertest.Kernel  // takes the signals
 }
 
 // hostClock steps on every sleep, and a move systemd still owes comes nearer.
@@ -159,7 +162,7 @@ func newHost(t *testing.T, limitGB int, processes ...running) *fakeHost {
 	root := t.TempDir()
 	host := &fakeHost{
 		t: t, groups: gather.Cgroups{Proc: filepath.Join(root, "proc"), Root: filepath.Join(root, "groups")},
-		runner: &deps.FakeRunner{}, messages: make(chan string, 9),
+		runner: &deps.FakeRunner{}, messages: make(chan string, 9), kernel: &gathertest.Kernel{},
 	}
 	host.clock = &hostClock{clock.NewFake(time.Unix(1_800_000_000, 0)), host}
 	host.groups.Write = host.control
@@ -185,11 +188,26 @@ func (host *fakeHost) newKeeper(limitGB int) *Keeper {
 		Alarm:   &host.alarm,
 		Env:     &paths.MapEnv{},
 		UID:     testUID,
+		Door: gather.Door{
+			Procs: ownedProcs{gather.RealProcFS{Root: host.groups.Proc}, host.groups}, Kernel: host.kernel,
+			Clock: host.clock, UID: testUID, Self: 1 << 30,
+		},
 		Send: func(_ context.Context, target, message string) error {
 			host.messages <- target + " " + message
 			return host.refuse
 		},
 	}
+}
+
+// ownedProcs is the fake process table with its owners, which the native table alone reads.
+type ownedProcs struct {
+	gather.RealProcFS
+	groups gather.Cgroups
+}
+
+func (procs ownedProcs) ProcessIdentity(pid int) (gather.ProcessIdentity, error) {
+	status, err := procs.groups.Status(pid)
+	return status.ProcessIdentity, err
 }
 
 func (host *fakeHost) path(name string) string {
@@ -250,10 +268,19 @@ func (host *fakeHost) start(one running) {
 	host.write(directory+"environ", strings.Join(one.env, "\x00")+"\x00")
 	host.write(directory+"cgroup", "0::"+one.group+"\n")
 	host.write(directory+"oom_score_adj", strconv.Itoa(one.score)+"\n")
-	if one.exe != "" {
-		if err := os.Symlink(one.exe, host.path(directory+"exe")); err != nil {
-			host.t.Fatal(err)
+	for name, target := range map[string]string{"exe": one.exe, "cwd": one.cwd} {
+		if target != "" {
+			host.link(directory+name, target)
 		}
+	}
+}
+
+// link points name at target, whatever it was before.
+func (host *fakeHost) link(name, target string) {
+	host.t.Helper()
+	removeAll(host.t, host.path(name))
+	if err := os.Symlink(target, host.path(name)); err != nil {
+		host.t.Fatal(err)
 	}
 }
 

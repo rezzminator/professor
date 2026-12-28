@@ -66,6 +66,9 @@ The existing `professor.indicators` plugin, linked by the Herdr theme-sync surfa
 It works on Linux with a systemd user manager only; elsewhere the key does nothing. Setting it the first time needs one `pfm install --yes`, which adds `pfm-chat-memory.service`. A later change of the number applies within 2 s. `null` lifts the limit within 2 s, and the next install removes the service.
 
 - The kernel enforces the limit, so a stopped service leaves existing chats limited. Programs started while it is stopped are held only by the limit plus the room.
+- The service also ends a job nobody owns any more (its parent is gone) together with all below it, SIGTERM first and SIGKILL 10 s later, on one of two rules: every process of it has worked in a deleted folder for 10 minutes on end, or its chat ended 24 hours ago and every process of it works in a temporary folder. Whatever else an ended chat left stays, since it may run on purpose.
+- It runs where the service does: a host that never set the limit has none, and after `null` the next install removes it.
+- It never ends a chat, its engine or host, a tmux or Herdr server, pfm's and crosschat's own programs, or a job with one of those below it.
 - Memory a chat already held when the limit was switched on is not counted, because Linux never moves a charge between groups.
 - Not limited: Docker containers a chat starts, units it starts through `systemd-run`, another install's chats, and all chats added together.
 - Choose at least 4: below that an ordinary build or test run meets the limit.

@@ -24,6 +24,8 @@ type process struct {
 	group   string // the control group it runs in
 	bytes   uint64
 	below   []*process
+	// stranger marks another user's process: of it only its parent is known.
+	stranger bool
 }
 
 func (one *process) program() string {
@@ -54,7 +56,9 @@ type table struct {
 	// What chats finds: the carriers, which several chats share, and the roots no chat's tree reaches into.
 	carriers []*process
 	apart    map[*process]bool
-	own      func(executable string) bool // tells the pfm and the crosschat of the install whose chats these are
+	// strangers are the pids with another user's process right below them.
+	strangers map[int]bool
+	own       func(executable string) bool // tells the pfm and the crosschat of the install whose chats these are
 }
 
 // readTable reads uid's processes. One that cannot be read is left out and named in the error; a table that
@@ -68,12 +72,16 @@ func readTable(groups gather.Cgroups, uid int) (*table, error) {
 	if err != nil {
 		return nil, err
 	}
-	table := &table{procs: procs, processes: map[int]*process{}}
+	table := &table{procs: procs, processes: map[int]*process{}, strangers: map[int]bool{}}
 	var faults []error
 	for _, pid := range pids {
 		one, err := readProcess(groups, procs, pid, uid)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			faults = append(faults, fmt.Errorf("read pid %d: %w", pid, err))
+		}
+		if err == nil && one != nil && one.stranger {
+			table.strangers[one.parent] = true
+			continue
 		}
 		if err == nil && one != nil {
 			table.processes[pid] = one
@@ -94,15 +102,18 @@ func readTable(groups gather.Cgroups, uid int) (*table, error) {
 	return table, errors.Join(faults...)
 }
 
-// readProcess is nil for another user's process and for one that ended, the pid's next holder included.
+// readProcess is nil for a process that ended, the pid's next holder included, and a stranger for another user's.
 func readProcess(groups gather.Cgroups, procs gather.ProcFS, pid, uid int) (*process, error) {
 	stat, err := procs.Stat(pid)
 	if err != nil {
 		return nil, err
 	}
 	status, err := groups.Status(pid)
-	if err != nil || status.Zombie || int(status.EffectiveUID) != uid {
+	if err != nil || status.Zombie {
 		return nil, err
+	}
+	if int(status.EffectiveUID) != uid {
+		return &process{processKey: processKey{pid, stat.StartTime}, parent: stat.ParentPID, stranger: true}, nil
 	}
 	argv, err := procs.Cmdline(pid)
 	if err != nil {

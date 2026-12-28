@@ -1,6 +1,7 @@
 // Package chatmemory holds the programs each live chat starts, together, to chat.memoryLimitGB: every chat's
 // processes sit in one scope of the systemd user manager, its jobs in a group of their own there, whose memory
-// limit the kernel enforces, so a job dies without the chat's engine.
+// limit the kernel enforces, so a job dies without the chat's engine. The jobs a chat left behind that nobody can
+// need any more are ended.
 //
 //   - chatmemory.go: Entry, `pfm internal chat-memory`; Keeper and its Pass, one look at every chat.
 //   - table.go: the process table a pass reads.
@@ -12,6 +13,8 @@
 //   - part.go: a scope's two groups, chat and jobs: who belongs in which, and how much jobs may hold.
 //   - spare.go: which process of a chat the kernel kills first.
 //   - report.go: naming what the kernel killed.
+//   - leftovers.go: which jobs nobody owns any more are to end: in a deleted folder or a temporary one.
+//   - leftoversend.go: the signals that end them, and the log of each.
 //   - state.go: what a restart must not lose.
 //   - message.go: the words and telling the chat.
 //   - preview.go: --dry-run, a pass that only prints.
@@ -63,11 +66,12 @@ type Keeper struct {
 	Alarm   io.Writer // the faults and the kills again, pfm's own log; nil for none
 	Env     paths.Env
 	UID     int
+	Door    gather.Door // signals what a chat left behind
 	// Send gives a chat a message; its error leaves the message for a later try.
 	Send func(ctx context.Context, target, message string) error
 	// Only, when not 0, is the one chat host a pass may touch.
 	Only int
-	// State keeps what a next Keeper must know of the kills; "" keeps nothing.
+	// State keeps what a next Keeper must know of the kills and of what chats left behind; "" keeps nothing.
 	State string
 	// Preview prints what a pass would do and does nothing. Runner and Groups.Write must be a preview's too.
 	Preview bool
@@ -79,10 +83,12 @@ type Keeper struct {
 	weighed map[processKey]int // the kill score each process was given
 	// newcomers is the most a process held that this pass moved into the jobs of each scope.
 	newcomers map[string]uint64
-	enforced  bool // a pass has already held the limit
-	noPolicy  bool // this systemd knows no OOMPolicy on a scope
-	noWeight  bool // the slice's processor weight cannot be read
-	tight     bool // a chat holds over half its limit
+	ended     map[string]time.Time    // since when each scope is seen without its chat
+	leftovers map[processKey]leftover // the jobs nobody owns
+	enforced  bool                    // a pass has already held the limit
+	noPolicy  bool                    // this systemd knows no OOMPolicy on a scope
+	noWeight  bool                    // the slice's processor weight cannot be read
+	tight     bool                    // a chat holds over half its limit
 	sent      chan delivery
 	inFlight  int
 	faults    []error
@@ -145,13 +151,14 @@ func (keeper *Keeper) start() {
 	if keeper.scopes == nil {
 		keeper.scopes, keeper.origins = map[string]*scope{}, map[string]string{}
 		keeper.weighed, keeper.newcomers = map[processKey]int{}, map[string]uint64{}
+		keeper.ended, keeper.leftovers = map[string]time.Time{}, map[processKey]leftover{}
 		keeper.sent = make(chan delivery, 1)
 	}
 }
 
 // Pass looks at every chat once: its processes into its scope and each into its part of it, the jobs to the
-// limit, the engine last to be killed, and what the kernel killed since the pass before told. What failed is
-// told and returned; the rest of the pass goes on.
+// limit, the engine last to be killed, what the kernel killed since the pass before told, and what chats left
+// behind ended. What failed is told and returned; the rest of the pass goes on.
 func (keeper *Keeper) Pass(ctx context.Context) error {
 	keeper.start()
 	keeper.collect()
@@ -222,6 +229,7 @@ func (keeper *Keeper) Pass(ctx context.Context) error {
 		keeper.weigh(table, chat, inside[chat.scope()])
 	}
 	keeper.remember(inside, found, limit)
+	keeper.endLeftovers(table, chats, found)
 	keeper.forget(table, found)
 	keeper.enforced = true
 	return keeper.settled()
@@ -266,12 +274,13 @@ func Entry(args []string, stdout, stderr io.Writer, runtime config.Runtime, runn
 	keeper := &Keeper{
 		Runtime: runtime, Runner: runner, Clock: clock.Real, UID: servicemanager.UID(), Only: *only, Preview: *preview,
 		Log: stderr, Alarm: obs.WarnLines(ctx, "chatmemory.warn"), Env: env,
+		Door: gather.NewDoor(gather.NewProcFS("")),
 	}
 	if *preview {
 		keeper.Log, keeper.Alarm = stdout, nil
 		keeper.Runner, keeper.Groups.Write = previewRunner{stdout}, previewWrite(stdout)
 	}
-	if !*once && !*preview {
+	if !*once || *preview { // a preview reads since when things are as they are, and writes nothing
 		keeper.State = statePath(runtime.Paths)
 	}
 	keeper.Send = keeper.sender(runner, env, stderr)

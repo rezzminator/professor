@@ -113,9 +113,9 @@ func call(c *harness.Ctx, s State) State {
 		got := entries(c, child)
 		return slices.Equal(got, grown), fmt.Sprintf("%+v\nwant %+v", got, grown)
 	})
-	if line := composerLine(term.Screen()); line != "❯ "+draft {
-		c.Failf("the child's composer after the call = %q, want the draft %q kept", line, "❯ "+draft)
-	}
+	term.WaitScreen("the child's composer keeping the draft "+draft+" after the call", func(screen string) bool {
+		return composerLine(screen) == "❯ "+draft
+	})
 	for range draft {
 		term.Press(harness.Backspace)
 	}

@@ -191,7 +191,8 @@ func (keeper *Keeper) gone(one *process) bool {
 		return false
 	}
 	now, err := readProcess(keeper.Groups, gather.RealProcFS{Root: keeper.Groups.Proc}, one.pid, keeper.UID)
-	return errors.Is(err, fs.ErrNotExist) || err == nil && (now == nil || now.processKey != one.processKey)
+	return errors.Is(err, fs.ErrNotExist) ||
+		err == nil && (now == nil || now.stranger || now.processKey != one.processKey)
 }
 
 func (keeper *Keeper) await(ctx context.Context, name, below string, moving []*process) error {

@@ -100,9 +100,9 @@ func opencodeCall(c *harness.Ctx, s State) State {
 		got := opencodeTexts(c, s)
 		return slices.Equal(got, held), fmt.Sprintf("%+v\nwant %+v", got, held)
 	})
-	if screen := term.Screen(); !strings.Contains(screen, "┃  "+draft) {
-		c.Failf("the draft %q left the message box after the call:\n%s", draft, screen)
-	}
+	term.WaitScreen("the OpenCode message box keeping the draft "+draft+" after the call", func(screen string) bool {
+		return strings.Contains(screen, "┃  "+draft)
+	})
 	for range draft {
 		term.Press(harness.Backspace)
 	}

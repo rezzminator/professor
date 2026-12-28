@@ -1,9 +1,10 @@
-# Whoever starts it keeps it apart and cleans it up, and no failing test eats the machine's memory
+# Whoever starts it keeps it apart, gives it its own end and cleans it up, and no failing test eats the machine's memory
 
 Binds every loop.
 
 - Sub-agents of one chat share one scratchpad: each keeps its files there, helper scripts included, in a folder named after its own task.
-- Before your work ends, stop every process you started and no longer need (server, watcher, headless browser, background shell, test run) and delete your throwaway copies; only your own, never another chat's or the user's. Your final report names what must keep running.
-- Kill a PID only behind a check of its full args: `ps -o args= -p {pid} | grep -qF '{expected args}' && kill {pid}`.
+- A process you start in the background, by hand, in a script or in a test, ends without you, since a killed or timed-out starter never runs its cleanup: a deadline as long as its need (`timeout 600 tail -f {log}`, a loop with a last round) or a tie to its starter that a reused pid cannot fake (a read on a pipe the starter holds open); not a bare `tail -f {log}` or `while [ ! -e {file} ]; do sleep 1; done`.
+- Before your work ends, still stop every process you started and no longer need (server, watcher, headless browser, background shell, test run) and delete your throwaway copies; only your own, never another chat's or the user's. Your final report names what must keep running.
+- Kill a PID only behind a check of its full args, its children first: `ps -o args= -p {pid} | grep -qF '{expected args}' && { pkill -P {pid}; kill {pid}; }`; one that leads its process group goes with its whole group at once: `kill -- -{pid}` behind the same check. `pkill -P` reaches direct children only and a `setsid` descendant leaves the group, so after either, list what survived and end each behind its own check. Not `kill {pid}; pkill -P {pid}`: a dead parent's children belong to init, so `-P` finds none.
 - A test never deep-compares, or puts in an assertion message, a big array, a typed array or an object linked to parents or children; it asserts a count or a short mapped list, whatever another rule says of exact values: `assert.equal(tiles.filter((t) => t.h).length, 0, 'no tile keeps its heights')`, not `assert.deepEqual(tiles.filter((t) => t.h), [])`. On failure Node's diff takes about 8 × lines² bytes outside its heap (200,000 lines: 320 GB), so `--max-old-space-size` does not stop it.
 - Before breaking code on purpose to see a test fail, check its assertions for this: that run prints the diff.

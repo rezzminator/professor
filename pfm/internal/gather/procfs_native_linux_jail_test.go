@@ -4,7 +4,10 @@ package gather
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -21,6 +24,7 @@ func TestLinuxProcFSStartedPlacesTheSpawnOnTheWallClock(t *testing.T) {
 	before := time.Now()
 	hold := testwait.HoldArgv()
 	command := exec.Command(hold[0], hold[1:]...)
+	command.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} // a killed runner runs no cleanup
 	if err := command.Start(); err != nil {
 		t.Fatalf("start tail: %v", err)
 	}
@@ -49,4 +53,38 @@ func TestLinuxProcFSStartedPlacesTheSpawnOnTheWallClock(t *testing.T) {
 		identity, err := identities.ProcessIdentity(command.Process.Pid)
 		return err == nil && identity.Zombie, fmt.Sprintf("%+v, %v", identity, err)
 	})
+}
+
+// The kernel's own answer for a folder removed under a process, and for one that lives under the name the kernel
+// gives a removed one.
+func TestLinuxWorkingDirectoryOfARemovedFolder(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		remove bool
+	}{{"gone", true}, {"kept", false}, {"named (deleted)", false}} {
+		folder := filepath.Join(t.TempDir(), test.name)
+		if err := os.Mkdir(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		hold := testwait.HoldArgv()
+		command := exec.Command(hold[0], hold[1:]...)
+		command.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} // a killed runner runs no cleanup
+		command.Dir = folder
+		if err := command.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+		})
+		if test.remove {
+			if err := os.Remove(folder); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := NewProcFS("").(ProcWorkingDirectory).WorkingDirectory(command.Process.Pid)
+		if want := (WorkingDirectory{Path: folder, Deleted: test.remove}); err != nil || got != want {
+			t.Errorf("%s: WorkingDirectory = %+v, %v; want %+v", test.name, got, err, want)
+		}
+	}
 }

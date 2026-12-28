@@ -8,6 +8,7 @@
   check.py supervise <folder>                  the detached half, started by run.py
 
 change.py  what changed, and digests of the checkout   plan.py    which tests, checks and proofs that brings
+embeds.py  what pfm packages go:embed, and who imports them
 keep.py    verdicts that still stand                   run.py     hold, join, start and stop
 supervise.py  the detached half                          gate.py    the full gate, followed: which steps run,
               stop, stand; tree.py what a step stands on, blind.py what it cannot see, proof.py its Go packages

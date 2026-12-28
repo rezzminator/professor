@@ -6,6 +6,8 @@
                              whose //go:build line names jail unnegated the jail tag; any other none
   pfm/**/*.go                its whole package: untagged, then its jail files' funcs under the jail tag
                              (darwin-only ones left out); a deleted one too, while the package stands
+  pfm/** but *.go a package  that package whole and, unless its test files alone embed it, each package importing it
+    go:embeds (embeds.py)     directly, by its build or its tests; a new or deleted file too
   pfm/journey/*.go           go vet under its tag for Linux and macOS: the suite runs on its own machine only
   any pfm file but *.md      every sweep: a test reading the whole module (it imports testjail/sourcesweep,
                              or SWEEPS names it)
@@ -22,6 +24,7 @@ import re
 import subprocess
 
 import change
+import embeds
 
 # Whole-module tests that walk it without the sourcesweep helper: deps' own reads "..", "..".
 SWEEPS = ("pfm/internal/deps/guard_test.go",)
@@ -80,6 +83,7 @@ class Plan:
     def __init__(self, root, files, deleted=(), what=None, prove=False):
         """`files` are repository-relative, each `path` or `path::selector`; `what` the branch's Change."""
         self.root, self.jobs, self.uncovered, self.notes, self.go = root, [], [], [], {}
+        self.embeds = None  # read on the first pfm file that is not Go
         self.files = [name.split("::", 1)[0] for name in files]
         self.files = list(dict.fromkeys(self.files))
         self.deleted, self.change = list(deleted), what
@@ -93,6 +97,7 @@ class Plan:
                 if path not in self.uncovered and not any(path in job.get("of", ()) for job in self.jobs):
                     self.uncovered.append(path)
         for path in self.deleted:
+            self.embedded(path)
             folder = os.path.dirname(path)
             if path.startswith("pfm/") and path.endswith(".go") and not path.endswith("_test.go") and \
                     any(name.endswith(".go") for name in self.listing(folder)):
@@ -143,9 +148,10 @@ class Plan:
         base = os.path.basename(path)
         stem, _, kind = base.rpartition(".")
         folder = os.path.dirname(path)
+        self.embedded(path)
         if path.startswith("pfm/journey/") and path.count("/") == 2 and kind == "go":
             self.no_selector(path, selector, "the journey suite takes no selector (it is only vetted)", "::")
-            self.job(path, label="pfm/journey/", run="journey-vet", argv=[])
+            self.journey(path)
         elif path.startswith("pfm/") and path.endswith("_test.go"):
             self.go_test_file(path, selector)
         elif path.startswith("pfm/") and kind == "go":
@@ -165,6 +171,20 @@ class Plan:
             if selector is not None:
                 raise Usage(f"{path}::{selector}: only a test file takes a selector")
             self.source_file(path, folder, stem, kind)
+
+    def journey(self, path):
+        self.job(path, label="pfm/journey/", run="journey-vet", argv=[])
+
+    def embedded(self, path):
+        """The tests of each package a changed embedded file can break: vet says nothing about data."""
+        if not path.startswith("pfm/") or path.endswith(".go"):
+            return
+        self.embeds = self.embeds or embeds.Embeds(self.root, self.module)
+        for folder in self.embeds.selects(path):
+            if folder == "pfm/journey":
+                self.journey(path)
+            else:
+                self.whole_package(folder, path)
 
     @staticmethod
     def no_selector(path, selector, why, joined=None):

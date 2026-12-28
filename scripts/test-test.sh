@@ -71,7 +71,31 @@ printf '//go:build jail\n\npackage k\n\nfunc TestK(t *testing.T) {}\n' >"$R/pfm/
 mkdir -p "$R/pfm/internal/sweep"
 printf 'package sweep\n\nimport _ "example.test/pfm/internal/testjail/sourcesweep"\n\nfunc TestSweep(t *testing.T) {}\n' >"$R/pfm/internal/sweep/sweep_test.go"
 printf 'package e2e\n\nfunc TestE2E(t *testing.T) {}\n' >"$R/pfm/e2e/x_test.go"
-printf 'package journey\n\nfunc TestTree(t *testing.T) {}\n' >"$R/pfm/journey/tree_test.go"
+printf 'package journey\n\nimport _ "example.test/pfm/internal/emb"\n\nfunc TestTree(t *testing.T) {}\n' >"$R/pfm/journey/tree_test.go"
+# Embedded files: emb embeds data.json and, for its tests alone, golden.txt; imp imports it (both tiers),
+# timp by its tests alone, bom behind a byte order mark and an indent, a folder named node_modules (go reads
+# it), far only through imp, bare has no test, the journey imports it too. dir embeds a directory, a quoted name, a glob and, with all:, a hidden file.
+gofile() { mkdir -p "$(dirname "$R/pfm/$1")"; printf '%s\n' "${@:2}" >"$R/pfm/$1"; } # gofile <pfm path> <line>...
+gofile internal/emb/emb.go 'package emb' '' 'import _ "embed"' '' '//go:embed data.json gone.json' 'var data []byte'
+gofile internal/emb/emb_test.go 'package emb' '' '//go:embed golden.txt' 'var golden []byte' '' 'func TestEmb(t *testing.T) {}'
+gofile internal/imp/imp.go 'package imp' '' '// a word' 'import (' '	"fmt" // a ) in a comment' '	alias "example.test/pfm/internal/emb"' ')'
+gofile internal/imp/imp_test.go 'package imp' '' 'func TestImp(t *testing.T) {}'
+gofile internal/imp/imp_jail_test.go '//go:build jail' '' 'package imp' '' 'func TestImpJail(t *testing.T) {}'
+gofile internal/timp/timp.go 'package timp'
+gofile internal/timp/timp_test.go 'package timp_test' '' 'import "testing"' 'import _ "example.test/pfm/internal/emb"' '' 'func TestTimp(t *testing.T) {}'
+gofile internal/bom/bom.go $'\xef\xbb\xbf  package bom' '' 'import "example.test/pfm/internal/emb"'
+gofile internal/bom/bom_test.go 'package bom' '' 'func TestBom(t *testing.T) {}'
+gofile internal/node_modules/nm.go 'package nm' '' 'import "example.test/pfm/internal/emb"'
+gofile internal/node_modules/nm_test.go 'package nm' '' 'func TestNm(t *testing.T) {}'
+gofile internal/far/far.go 'package far' '' 'import "example.test/pfm/internal/imp"' '' 'const src = `' 'import "example.test/pfm/internal/emb"' '`'
+gofile internal/far/far_test.go 'package far' '' 'func TestFar(t *testing.T) {}'
+gofile internal/bare/bare.go 'package bare' '' 'import "example.test/pfm/internal/emb"'
+gofile internal/dir/dir.go 'package dir' '' 'var (' '	//go:embed assets "two words.txt" more/*.tpl' '	a embed.FS' '	//go:embed all:whole' '	b embed.FS' ')'
+gofile internal/dir/dir_test.go 'package dir' '' 'func TestDir(t *testing.T) {}'
+for f in emb/data.json emb/gone.json emb/golden.txt emb/loose.json dir/assets/sub/deep.md dir/assets/.hidden \
+  "dir/two words.txt" dir/more/a.tpl dir/more/deeper/b.txt dir/whole/.hidden; do
+  mkdir -p "$(dirname "$R/pfm/internal/$f")"; echo x >"$R/pfm/internal/$f"
+done
 printf 'module example.test/pfm\n\ngo 1.22\n' >"$R/pfm/go.mod"
 printf "SHARDS = {\n    PREFIX + 'internal/j': 'PFM_FENCE_SHARDS_CMD',\n}\n" >"$R/pfm/scripts/test-shard.sh"
 printf '# header\nexample.test/pfm/internal/a\tTestListed\thelper\tre-exec fixture\n' >"$R/pfm/scripts/known-skips.tsv"
@@ -346,6 +370,39 @@ rec_has "and the rest beside it, none left out" "${GO_JJ[@]}" -run '^(TestM|Fuzz
 run "$R" pfm/internal/k/k.go
 rec_has "a package of jail files alone runs them under the jail tag" go -C pfm test -v -count=1 -timeout 30m -tags jail ./internal/k/ -run '^(TestK)$'
 rec_lacks "a package of jail files alone has no untagged run" 'go -C pfm test -v -count=1 -timeout 30m \./internal/k/'
+
+# An embedded file, which vet says nothing about: its package's tests, and for a production embed those of
+# each direct importer.
+unit_of() { rec_line go -C pfm test -v -count=1 -timeout 30m -exec "$R/scripts/check/testlog.sh" "./internal/$1/"; }
+ran_pkgs() { sed -n 's/^go -C pfm test -v .* \.\/internal\/\([a-z_]*\)\/.*/\1/p' "$REC" | grep -vx sweep | sort | paste -sd' ' -; }
+pkgs() { # pkgs <name> <path> <packages whose tests run>
+  run "$R" "$2"
+  if [ "$RC $(ran_pkgs)" = "0 $3" ]; then ok "$1"; else bad "$1" "rc=$RC packages run: $(ran_pkgs), want: $3" "$OUT"; fi
+}
+pkgs "an embedded file runs its package and each direct importer, by build or by tests alone, no importer's importer and none without a test" \
+  pfm/internal/emb/data.json 'bom emb imp imp node_modules timp'
+if [ -n "$(unit_of emb)" ] && [ -n "$(unit_of imp)" ] && [ -n "$(unit_of timp)" ]; then ok "each of them runs whole"; else bad "each of them runs whole" "$(cat "$REC")"; fi
+rec_has "and in every tier of the package" go -C pfm test -v -count=1 -timeout 30m -tags jail ./internal/imp/ -run '^(TestImpJail)$'
+if [ "$(grep -cxF 'go -C pfm vet -tags journey ./journey/...' "$REC")" = 2 ]; then ok "a journey importer of an embed is vetted, never run"; else bad "a journey importer of an embed is vetted, never run" "$(cat "$REC")"; fi
+out_lacks "a covered embedded file is not called uncovered" "not covered: no test covers pfm/internal/emb/data.json"
+pkgs "a file only the tests embed runs that package alone" pfm/internal/emb/golden.txt 'emb'
+pkgs "a file in an embedded directory's folder without Go, an .md too" pfm/internal/dir/assets/sub/deep.md 'dir'
+pkgs "a quoted pattern with a space" "pfm/internal/dir/two words.txt" 'dir'
+pkgs "a glob pattern's file" pfm/internal/dir/more/a.tpl 'dir'
+pkgs "all: takes a hidden file" pfm/internal/dir/whole/.hidden 'dir'
+pkgs "a glob does not reach a deeper folder" pfm/internal/dir/more/deeper/b.txt ''
+pkgs "an embedded directory leaves its hidden files out" pfm/internal/dir/assets/.hidden ''
+pkgs "a file beside an embed that no pattern names runs nothing" pfm/internal/emb/loose.json ''
+out_has "and is named uncovered" "not covered: no test covers pfm/internal/emb/loose.json"
+pkgs "a changed .go file of the embedding package runs no importer's tests" pfm/internal/emb/emb.go 'emb'
+rm "$R/pfm/internal/emb/gone.json"
+pkgs "a deleted embedded file is still its package's, and its importers'" pfm/internal/emb/gone.json 'bom emb imp imp node_modules timp'
+echo x >"$R/pfm/internal/emb/gone.json"
+ln -s nowhere.go "$R/pfm/internal/emb/broken.go"
+run "$R" pfm/internal/emb/data.json
+if [ "$RC" = 2 ] && grep -q '^COULD NOT TELL .*what pfm embeds.*broken\.go' <<<"$OUT"; then ok "a source that cannot be read is said, never 'nothing embeds it'"
+else bad "a source that cannot be read is said, never 'nothing embeds it'" "rc=$RC" "$OUT"; fi
+rm "$R/pfm/internal/emb/broken.go"
 run "$R" "pfm/internal/a/a.go::TestOne"
 expect "a non-test Go file takes no selector, exit 2" 2 "$U"
 out_has "the selector refusal names the file" "test.sh: pfm/internal/a/a.go: a non-test Go file (its whole package runs) takes no selector"
@@ -743,6 +800,8 @@ put pfm/.golangci.yml 'version: "2"' 'formatters:' '  enable: [gofmt]'
 put pfm/scripts/known-skips.tsv '# header'
 put pfm/scripts/test-shard.sh '# none'
 put pfm/internal/lib/lib.go 'package lib' '' 'func Name() string { return "old" }'
+put pfm/internal/lib/data.go 'package lib' '' 'import _ "embed"' '' '//go:embed data.txt' 'var data string'
+put pfm/internal/lib/data.txt one
 put pfm/internal/lib/testdata/note.txt one
 put pfm/internal/user/user.go 'package user' '' 'import "example.test/pfm/internal/lib"' '' 'func Hello() string { return "hello " + lib.Name() }'
 put pfm/internal/user/ugly.go 'package user' '' 'var   Ugly  = 1'
@@ -867,6 +926,14 @@ like "a panic is a red with its place" "  ${LIB}more.go:3  .*panic: boom"
 live
 if [ "$RC" = 1 ] && [ "$DEVS" -ge 1 ]; then ok "a red verdict is never kept"; else bad "a red verdict is never kept" "rc=$RC fence calls=$DEVS" "$ANSWER"; fi
 rm "$L/${LIB}more.go"
+live
+put "${LIB}data.txt" two; live "${LIB}data.txt"
+reran "a changed embedded file runs its package's tests, the real go" "$LIB" yes
+reran "and the importing package's" "pfm/internal/user/" yes
+live "${LIB}data.txt"
+like "typed again, the embed's verdicts are kept" 'kept from [0-9]{2}:[0-9]{2}: everything'
+is "and no fence run starts for them" "$RC $DEVS" "0 0"
+put "${LIB}data.txt" one
 
 # Every fault of one call at once, within the screen.
 cp "$L/${LIB}lib_test.go" "$T/lib_test.go"; cp "$L/$USERS" "$T/user_test.go"

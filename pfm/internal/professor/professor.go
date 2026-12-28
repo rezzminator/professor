@@ -7,6 +7,7 @@
 // project_decisions.go: the keep and accept decisions on report rows and their human output.
 // project_gone.go: goneOrMoved and the DEPRECATED rows, a template the store no longer holds.
 // project_open.go: OpenProjectRowsWithContext, the rows a project's report still holds open.
+// project_renamed.go: the MOVED rows, a template a release renamed, and where the project's copy goes.
 // project_updates.go: RunProjectUpdates, each UPDATED row's diff and the commits since its pin.
 // render.go: RenderScaffold, filling a scaffold's tokens from the manifest answers.
 // render_tokens.go: finding, substituting and reporting install-time tokens, a shell ${NAME} left alone.

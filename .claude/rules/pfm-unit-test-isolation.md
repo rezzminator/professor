@@ -5,7 +5,7 @@ paths:
 
 # A pfm unit test touches only memory and its own temp directory
 
-Binds every agent writing a `pfm/**/*_test.go` except `pfm/journey/**`, `pfm/e2e/**` and `*_jail_test.go`, the fenced tiers that run real resources by design (`pfm-testing-manual` § Tiers).
+Binds every agent writing a `pfm/**/*_test.go` except `pfm/journey/**`, `pfm/e2e/**` and `*_jail_test.go`, the fenced tiers that run real resources by design.
 
 - Touch: process memory and the test's own temporary directory (`t.TempDir()`, or a `testjail` home built in one).
 - Fake at the seam production code calls: a child process through `deps.Runner` (`deps.FakeRunner`, `Handle` for an answer computed at call time; engine-sync `testjail.FakeEngineSyncRunner`; git `fakegit.Runner` in `pfm/internal/testjail/fakegit`, fixtures through `Must`; the professor store's git `professor.StubStoreRunnerForTest`) handed in at the package's runner seam (`tmux.WithClientRunner`, `stats.ackRunner`, `usagehook.usageRunner`, `agentopen.ExecCommands.Runner`, hookentry `GitGuardWith`/`EngineGuardWith`/`LaunchWith`/`SeatHostWith`/`CodexLaunchWith`, cmd/pfm `commandRunner` and `scriptManagers`, `installer.NewCommandRunner`); a lookup through the runner the code holds (`runner.LookPath`, scripted by `deps.FakeRunner.ScriptLookPath`), never `exec.LookPath` or `deps.Resolve` beside it; an executable the code only resolves or stats through `testjail.WriteExecutableNeverRun`; the clock and every sleep, timer or ticker through `clock.Clock` (`clock.Fake`); `$HOME`, `~/.config` and `~/.local/state/pfm` through `paths.Env` (`paths.MapEnv`) or the `PFM_*` overrides pointed into the temp directory.

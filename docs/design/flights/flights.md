@@ -91,7 +91,7 @@ flight abandoned without merge -> writers stopped -> main chat -> worktree.sh re
    2. has the whole change read by the `review` tool and judges what comes back;
    3. fixes every real HIGH and MEDIUM finding, the LOW ones left unjudged unless the brief says `LOW: fix`;
    4. runs the affected tests until green, unless the project's full gate keeps the verdicts of steps whose files did not change;
-   5. runs the full gate, fixing every red until every suite is green but for a red on the base; a gate the testing manual lets start while files change is started beside the review ([flights-lander.md](flights-lander.md#fix-test-gate));
+   5. runs the full gate, fixing every red until every suite is green but for a red on the base; a gate the project lets start while files change is started beside the review ([flights-lander.md](flights-lander.md#fix-test-gate));
    6. returns.
 
    One worktree gets one lander: no separate reviewer, no second round, no second lander.
@@ -107,7 +107,7 @@ flight abandoned without merge -> writers stopped -> main chat -> worktree.sh re
 Flights links no rule into `~/.claude/rules`. At each main-chat session start it removes the `flights-{stem}.md` symlinks to a `rules/{stem}.md` that earlier versions left there; a user's own file or other link stays.
 
 - The build-and-land rule (`plugins/flights/plugins/flights/rules/life-cycle.md`) is the description of the tool `open-flights`, offered to the main chat and `flights:speccer` only. A call lists the repository's open worktrees with branch and uncommitted state (package `open_flights`).
-- The coding, observability and testing rules (`plugins/flights/plugins/flights/agent-rules/{persona,observability,testing}.md`) stand verbatim in the definitions of `flights:foreman`, `flights:foreman-sonnet`, `flights:lander` and `flights:speccer`, rendered by the plugin's `scripts/agent-rules.py`. The main chat and other loops hold none of them.
+- The flights code rule (`plugins/flights/plugins/flights/agent-rules/code.md`: how code is written, what it records about itself, how tests are written) stands verbatim in the definitions of `flights:foreman`, `flights:foreman-sonnet` and `flights:lander`, rendered by the plugin's `scripts/agent-rules.py`. The main chat and other loops, `flights:speccer` included, do not hold it.
 
 Reasons, Codex and OpenCode delivery: `docs/design/rules/rules.md` § Flights-owned rules.
 
@@ -131,7 +131,7 @@ In the build/land lifecycle:
 - **A foreman's brief carries:**
   - the work and its acceptance;
   - where to work;
-  - the testing manual path, if one exists;
+  - the project's test commands, where its root contract lacks them;
   - a tracer run path, when one exists.
 - **A foreman's return:**
   - first line `DONE {name}` or `PARTIAL {name}: {what is left}`;
@@ -175,10 +175,10 @@ In the build/land lifecycle:
 
 - **Who runs what:**
   - a foreman runs the new tests red on the unchanged code and then the affected tests and static checks, never the whole unit suite, also where the acceptance names it (that row goes under `OPEN` as `lander's gate`); a red in a file it did not touch goes under `OUTSIDE`; the full gate is the lander's;
-  - on a flight, only the lander runs the full gate, for the merge of its worktree, after every HIGH and MEDIUM finding is fixed and the affected tests are green, those tests left to the gate where it keeps the verdicts of steps whose files did not change; a gate the testing manual lets start while files change starts beside the review instead (never under STOP_AT `review`). The gate reruns after a fixed red, or after any fix since an early start;
+  - on a flight, only the lander runs the full gate, for the merge of its worktree, after every HIGH and MEDIUM finding is fixed and the affected tests are green, those tests left to the gate where it keeps the verdicts of steps whose files did not change; a gate the project lets start while files change starts beside the review instead (never under STOP_AT `review`). The gate reruns after a fixed red, or after any fix since an early start;
   - on small code work, the main chat runs the full gate when the change spans layers or the project's done-gate requires it, then commits through `worktree.sh commit` once the check passes, gitter on a refusal other than a red check.
 - **A red full gate:** a red anywhere, inside the change or outside it, is the lander's: it fixes the cause, gets the failing tests green with the affected-test command (skipped where the gate keeps verdicts), then reruns that gate, until every suite is green, with no repeat cap. The one exception is a red the gate's own output names as red on the base too, by the same failure: it goes to RESIDUALS as `red on the base` with its test named, unsearched, and does not make the landing `FAIL`. The commit gate of gitter stays strict: the main chat mends the base before such a landing merges.
-- **The testing manual:** a project's testing manual, where one exists (this repo's `.claude/commands/pfm-testing-manual.md`), names the affected-test command and the full gate. Without one, agents use the project's documented test commands.
+- **A project's test commands:** its root `CLAUDE.md` names the affected-test command and the full gate (this repo's § Fence). Its path-scoped testing rule, where one exists (this repo's `.claude/rules/pfm-testing.md`), arrives by itself once an agent opens a test file or names the test runner.
 - **Where tests run:** this repo runs every test in the fence through `.claude/scripts/test.sh`.
 
 ## Effort buttons

@@ -57,7 +57,7 @@ Why: on the list rung, 2 of 3 runs of an earlier text ("the rounds are the whole
 
 The repository is read by small readers behind the [`scout`](flights.md#scout) tool, and code prints the lines, numbered, as they stand on disk.
 
-1. **Open:** one message with `scout` and its second page, the testing manual's run commands grepped and, for a thing to remove or rename, a `git grep` for it, and the `CLAUDE.md` or `AGENTS.md` of each directory below the root the brief points to, where there is one (one the answer adds is read in step 2). The foreman opens no other file before the answer is in.
+1. **Open:** one message with `scout` and its second page and, for a thing to remove or rename, a `git grep` for it, and the `CLAUDE.md` or `AGENTS.md` of each directory below the root the brief points to, where there is one (one the answer adds is read in step 2). The foreman opens no other file before the answer is in.
 2. **Look further:** only for what an edit needs and the answer lacks, a third page included when the answer says there is one. The foreman first goes through the whole build and puts every name and place still missing into one `scout` with `show`; often nothing is missing.
 
 What it still lacks after that `show` it finds out by running the tests.
@@ -130,7 +130,7 @@ Why no buttons: 0 presses in 85 bench runs, 37 presses in 922 runs over 40 days.
 - the compaction tools hold a long run;
 - `effort_ask` asks the loop that spawned it for another effort level, which only that loop grants; every flights agent lists it.
 
-Absent on purpose: `Skill` (a testing manual is grepped as a file), `Agent` ([Children: none](#children-none)), `ToolSearch` and its deferred-tool list, `Grep` and `Glob` (0 calls in 922 runs: foremen search through Bash), the effort buttons that move its own level ([Effort](#effort)), every other MCP tool.
+Absent on purpose: `Skill` (test commands stand in the root contract, test rules load by path), `Agent` ([Children: none](#children-none)), `ToolSearch` and its deferred-tool list, `Grep` and `Glob` (0 calls in 922 runs: foremen search through Bash), the effort buttons that move its own level ([Effort](#effort)), every other MCP tool.
 
 Why a list at all: a foreman's first request was 29.9k to 36.2k tokens across five repositories with every tool, and 22.9k to 28.9k with the list of an earlier protocol, 20% to 23% less.
 
@@ -140,7 +140,7 @@ The brief:
 
 - the work and its acceptance (absent: one acceptance row per thing the work asks for);
 - where to work (absent: the current directory);
-- the testing manual.
+- the project's test commands, where the root contract lacks them.
 
 The root contract is already in context, so a foreman never opens the root `CLAUDE.md` or `AGENTS.md`; the ones below the root it reads with its opening calls ([Reading](#reading)).
 

@@ -23,9 +23,8 @@ You are the Professor Change Manager. The brief carries an owner ruling, a chang
 - `CLAUDE.md`: the orientation file (Vocabulary, Runtime, Rules)
 - `.claude/commands/**/*.md`: project slash commands; machine-global commands (`/pfm`, `/pfm:workbench`) live in `~/.claude/commands/`, symlinked to `{clone}` by `pfm install`; `/flights:*` ship in the flights plugin
 - `.claude/agents/*.md`: the project's own agents (`ls`), among them any `{proj}-{role}` specialist wrapper; machine-global agents, this one too, in `~/.claude/agents/`
-- `.claude/commands/{project}-testing-manual.md`: a project's testing law where it has one, read by the flights agents
 - `.claude/skills/*/SKILL.md`: reusable skills
-- `.claude/rules/*.md`: project rules; machine-global rules live in `~/.claude/rules/`, symlinked to `{clone}` by `pfm install`
+- `.claude/rules/*.md`: project rules, `{project}-testing.md` a project's testing law where it has one; machine-global rules live in `~/.claude/rules/`, symlinked to `{clone}` by `pfm install`
 - `.claude/scripts/*.{sh,mjs}`: the project's scripts (`ls`); `worktree.conf` there: its settings for the machine-global `~/.claude/scripts/worktree.sh`
 - the engine-sync plugin's hooks (`hook claude mark|stop|start|rules`): registered by the plugin's own `hooks.json`, no file under `.claude/scripts/`
 - `{project}/.claude/agents/*.md`, `{project}/CLAUDE.md`: child project agents and conventions. A `{project}` held as a git submodule lands its commits in the child repo; the root repo pins a pointer.

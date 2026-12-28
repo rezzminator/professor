@@ -44,20 +44,7 @@ func goneOrMoved(templates, root, local, template string, pinned map[string]bool
 			return projectDeprecated, move, err
 		}
 	}
-	for _, renamed := range renamedProjectTemplates {
-		if renamed.oldTemplate != template {
-			continue
-		}
-		successor := filepath.Join(templates, filepath.FromSlash(renamed.newTemplate))
-		if _, err := os.Stat(successor); errors.Is(err, fs.ErrNotExist) {
-			break
-		} else if err != nil {
-			return "", projectMove{}, fmt.Errorf("UNREADABLE %s: %w", successor, err)
-		}
-		pinned[renamed.newTemplate] = true
-		return projectMoved, projectMove{MovedTo: renamed.newTemplate, MovedLocal: renamed.newTarget}, nil
-	}
-	return projectGoneUpstream, projectMove{}, nil
+	return renamedMove(templates, root, local, template, pinned)
 }
 
 // deprecatedMove is a DEPRECATED row's successor and whether its file is on

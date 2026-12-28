@@ -19,7 +19,7 @@ Every build runs through `dev.sh`, every test through `test.sh`:
 .claude/scripts/test.sh --full           # the full gate + the Markdown lint, right before the merge
 ```
 
-- `pfm/` is the Go fleet engine (version in `pfm/go.mod`); how it is tested is written down in [`.claude/commands/pfm-testing-manual.md`](.claude/commands/pfm-testing-manual.md).
+- `pfm/` is the Go fleet engine (version in `pfm/go.mod`); its test commands stand in [`CLAUDE.md`](CLAUDE.md) § Fence, its testing rules in [`.claude/rules/pfm-testing.md`](.claude/rules/pfm-testing.md).
 - A bug fix carries a regression test you watched fail before the fix.
 - Arm the git hooks once per clone: `git config core.hooksPath .githooks`. The pre-push hook is the leak gate; the commit, merge and push hooks also sync maintainers' private files (`.githooks/private-overlay`) and do nothing for anyone else.
 

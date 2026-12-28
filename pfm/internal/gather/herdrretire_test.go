@@ -220,6 +220,8 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 				return s
 			}
 			past := time.Now().Add(-herdrStartGrace - time.Minute)
+			own := herdrOwner(t, listAnswer(paneJSON("w1:p1", "exiting", "/jail/exiting")), "w1:p1", 10)
+			exiting := chatSeat("exiting", own.socket, "w1:p1", "exiting", 80)
 			seats := []fleetdb.Seat{
 				chatSeat("healthy", socket, "w1:p1", "healthy", 20),
 				chatSeat("dead", socket, "w1:p2", "dead-terminal", 30),
@@ -230,6 +232,8 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 				chatSeat("stale-reserved", socket, "", "", 0),
 				// Its pane is closed and its supervisor has not exited yet.
 				chatSeat("closed", socket, "w1:p6", "closed", 70),
+				// Its saved supervisor is exiting: the kernel has dropped its argv and not reaped it yet.
+				exiting,
 				// Two seats whose listed pane runs no seat-host of theirs: one bound inside its start window, its
 				// seat-host not started yet; one long past it, its supervisor gone from a pane that still runs.
 				unbound("starting", time.Now()),
@@ -240,6 +244,7 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 			must(t, db.DeleteSeat(ctx, gone.SeatID))
 			processes := hostProcs(map[int]string{20: "healthy"})
 			processes.processes[70] = supervisor("closed", 1)
+			processes.processes[80] = fakeProcess{stat: ProcStat{ParentPID: 10, StartTime: 9}}
 			proofDB := db
 			if readOnly {
 				proofDB = readOnlyState(t, values)
@@ -250,7 +255,7 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 				listed = append(listed, row.Seat.SeatID)
 			}
 			// A reservation that names no pane is a failed birth: never listed.
-			want := "healthy dead unknown stopped-dead stopped-alive closed orphaned"
+			want := "healthy dead unknown stopped-dead stopped-alive closed exiting orphaned"
 			if strings.Join(listed, " ") != want {
 				t.Fatalf("listed seats %q, want %q", listed, want)
 			}
@@ -258,11 +263,15 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 			if rows[5].Err == nil || rows[5].Err.Error() != want || rows[5].Seat.State != "lost" {
 				t.Fatalf("seat whose pane is closed under a running supervisor = %+v, want lost with %q", rows[5], want)
 			}
+			want = "HERDR DEAD exiting: saved supervisor exited"
+			if rows[6].Err == nil || rows[6].Err.Error() != want {
+				t.Fatalf("seat whose supervisor is exiting = %+v, want %q", rows[6], want)
+			}
 			want = "HERDR ERROR " + seats[len(seats)-1].HerdrSocket + ": seat orphaned supervisor ownership unproved: " +
 				"its pane runs no seat-host past the 2m0s start window"
-			if rows[6].Err == nil || rows[6].Err.Error() != want || rows[6].Seat.State != "live" {
+			if rows[7].Err == nil || rows[7].Err.Error() != want || rows[7].Seat.State != "live" {
 				t.Fatalf("seat whose pane runs no seat-host past its start window = %+v,\nwant live with %q",
-					rows[6], want)
+					rows[7], want)
 			}
 			// A writable listing retires the failed birth and says so once; a read-only one leaves it be.
 			var warned []string
@@ -308,7 +317,7 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 				state, note := "live", ""
 				switch {
 				case readOnly:
-				case seat.SeatID == "dead":
+				case seat.SeatID == "dead", seat.SeatID == "exiting":
 					state, note = "lost", retireLostNote
 				case seat.SeatID == "stopped-dead":
 					state, note = "lost", "retired by pfm scan: "+goneNote+"; resume recipe retained"

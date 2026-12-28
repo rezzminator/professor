@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -106,10 +107,19 @@ func (verbs Verbs) Chats(ctx context.Context, request ChatsRequest) (Chats, erro
 		}
 		lost = lostSeats(held, listing.Chats)
 	}
-	if len(lost) > 0 { // a lost chat's record is found however old
-		flags["all"], flags[keyUncapped] = true, true
-		if listing, err = listChats(ctx, server, flags); err != nil {
-			return Chats{}, err
+	// A lost chat's record is found however old, asked for by session id alone: the store holds every chat
+	// ever. An ended or killed listing already holds all it shows.
+	if len(lost) > 0 && !request.Ended && !request.Killed {
+		records, err := listChats(ctx, server, map[string]any{
+			flagJSON: true, "all": true, keyUncapped: true, keySession: slices.Sorted(maps.Keys(lost)),
+		})
+		if err != nil { // a crosschat that refuses the question still has its running chats listed
+			out.Warnings = append(out.Warnings, fmt.Sprintf("read the lost chats: %v", err))
+		}
+		for index := range records.Chats {
+			if records.Chats[index].State == stateEnded { // a running one is listed already
+				listing.Chats = append(listing.Chats, records.Chats[index])
+			}
 		}
 	}
 	if !request.Killed {

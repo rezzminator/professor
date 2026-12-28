@@ -204,6 +204,11 @@ func proveHerdrSeatSnapshot(
 	if err != nil {
 		return seat, false, fmt.Errorf("read seat host %d argv: %w", pid, err)
 	}
+	// An exiting process loses its argv before it is reaped, its birth still
+	// readable: the saved supervisor is gone, never a different program.
+	if len(argv) == 0 && seat.SeatHostStart > 0 && pid == seat.SeatHostPID {
+		return seat, false, nil
+	}
 	if !HerdrSupervisorArgv(argv, seat.SeatID) {
 		return seat, false, fmt.Errorf("seat %s supervisor argv mismatch", seat.SeatID)
 	}
@@ -300,29 +305,6 @@ func HerdrHostDead(proc ProcFS, seat fleetdb.Seat) (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-// StampHerdrHost records the kernel birth of a supervisor at its trusted bind.
-// It does not itself authorize a pane mutation.
-func StampHerdrHost(proc ProcFS, seat *fleetdb.Seat, pid int) error {
-	stat, err := proc.Stat(pid)
-	if err != nil {
-		return fmt.Errorf("stamp seat host %d: %w", pid, err)
-	}
-	if stat.StartTime == 0 {
-		return fmt.Errorf("stamp seat host %d: missing kernel birth", pid)
-	}
-	seat.SeatHostPID = pid
-	seat.SeatHostStart = stat.StartTime
-	seat.SeatHostBirth = 0
-	if birther, ok := proc.(ProcBirth); ok {
-		birth, err := birther.Birth(pid)
-		if err != nil {
-			return fmt.Errorf("stamp seat host wall birth: %w", err)
-		}
-		seat.SeatHostBirth = birth
-	}
-	return nil
 }
 
 // Older native launches supervised in-process; their generated seat id is not argv.

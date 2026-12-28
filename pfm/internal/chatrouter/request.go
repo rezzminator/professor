@@ -18,6 +18,7 @@ const (
 	flagNew     = "new"
 	keyKilled   = "killed"   // the end reason of a killed chat, and the ls flag that lists them
 	keyUncapped = "uncapped" // the ls flag that lifts the cap on ended and killed chats
+	keySession  = "session"  // the ls flag, repeatable, that keeps the chats of these session ids
 	// flagReplyVia is read off the command line before a verb parses it, so it travels among the words.
 	flagReplyVia = "reply-via"
 )

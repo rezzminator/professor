@@ -106,7 +106,7 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 			must(t, err)
 			original := `{"version":2,"claude":{"plugins":["` + tc.from + `"],"env":` + string(encodedEnv) + `}}`
 			writeFixture(t, config, original)
-			inst.options.MCPConfigPath = config
+			inst.options.ConfigPath = config
 			inst.options.ClaudePlugins = bareList(tc.from)
 			inst.options.ClaudeEnv = maps.Clone(env)
 			logs := filepath.Join(home, "plugin-logs")

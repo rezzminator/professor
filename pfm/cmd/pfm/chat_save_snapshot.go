@@ -6,7 +6,6 @@ import (
 	"io"
 	"strings"
 
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 )
 
@@ -14,7 +13,6 @@ import (
 // exit, exactly as the bare subprocess error it replaces reported only one
 // cause per command.
 func writeRepositorySnapshot(ctx context.Context, writer io.Writer, runner deps.Runner) {
-	self, _ := pfmchat.ScopedSelf(ctx)
 	gitPath, err := runner.LookPath("git")
 	if err != nil {
 		fmt.Fprintf(writer, "(repository snapshot failed: resolve git: %v)\n", err)
@@ -24,7 +22,7 @@ func writeRepositorySnapshot(ctx context.Context, writer io.Writer, runner deps.
 		result, err = runner.Run(
 			ctx,
 			append([]string{gitPath}, args...),
-			deps.RunOptions{Dir: self.CWD},
+			deps.RunOptions{},
 		)
 		if err == nil && result.ExitCode != 0 {
 			err = fmt.Errorf("exit status %d", result.ExitCode)

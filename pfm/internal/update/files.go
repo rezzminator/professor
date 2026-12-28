@@ -13,6 +13,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 type updateFileKind string
@@ -72,6 +73,7 @@ func snapshotUpdateOwnedFiles(runtime config.Runtime) ([]updateFileSnapshot, err
 		)
 	}
 	candidates = append(candidates,
+		candidate{paths.CrosschatSettings(paths.OSEnv{}, home), updateConfigFile},
 		candidate{installer.OpenCodeConfigPath(home), updateMCPRegistration},
 		candidate{filepath.Join(managedRoot, "mcp-ownership.json"), updateMCPRegistration},
 	)

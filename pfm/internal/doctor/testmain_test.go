@@ -20,7 +20,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/index"
 	"github.com/rezzminator/professor/pfm/internal/installer"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/stats"
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -155,9 +154,6 @@ func TestMain(m *testing.M) {
 	// The doctor reads a roomy volume, never the machine's real free space.
 	diskspace.Of = func(string) (diskspace.Volume, error) {
 		return diskspace.Volume{Free: 10 * diskspace.Floor, Total: 20 * diskspace.Floor, Device: 1}, nil
-	}
-	DaemonReachabilityOverride = func(config.Runtime) (mcpserv.DaemonStatus, error) {
-		return mcpserv.DaemonStatus{}, fmt.Errorf("%w: jailed test never probes a live daemon", mcpserv.ErrDaemonAbsent)
 	}
 	PrePushGateProbeOverride = func(context.Context) PrePushGate { return PrePushGate{State: "outside-repository"} }
 	// The jail reaches no user service manager: macOS always has launchctl,

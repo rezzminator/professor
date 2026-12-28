@@ -107,6 +107,7 @@ func TestHostChecksDoctorTallies(t *testing.T) {
 			runtime := buildCleanDoctorHome(t)
 			account := stageExternalDoctorAccount(t, runtime.Paths.Home)
 			runtime.Config.Accounts = []config.Account{{ID: 1, ConfigDir: account}}
+			wireCrosschat(t, runtime)
 			now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 			var path, body string
 			switch scenario.name {

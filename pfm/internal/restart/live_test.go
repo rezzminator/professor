@@ -21,20 +21,15 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-func TestLiveDepsReadsTheDaemonFromConfig(t *testing.T) {
+func TestLiveDepsCarriesItsLauncherAndJail(t *testing.T) {
 	runtime := config.Runtime{Paths: paths.Values{StateDB: "/jail/state/fleet.db", Home: "/jail"}}
 	plain := LiveDeps(runtime, &bytes.Buffer{}, []int{9}, chatAddress{Socket: "pfm-cc-a"})
-	if plain.DaemonProbe != nil || plain.LaunchedFrom.Socket != "pfm-cc-a" ||
+	if plain.LaunchedFrom.Socket != "pfm-cc-a" ||
 		!slices.Equal(plain.Spare, []int{9}) {
 		t.Fatalf("plain deps = %+v", plain)
 	}
 	if plain.LogDir != "/jail/.local/state/pfm/log/restart" {
 		t.Fatalf("log dir = %q, want the jailed home's log root", plain.LogDir)
-	}
-	runtime.Config.MCPServers = map[string]config.MCPServer{"chat": {Enabled: true}}
-	configured := LiveDeps(runtime, &bytes.Buffer{}, nil, chatAddress{})
-	if configured.DaemonProbe == nil {
-		t.Fatalf("configured deps: daemon probe set %v", configured.DaemonProbe != nil)
 	}
 }
 

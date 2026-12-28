@@ -39,7 +39,7 @@ const (
 // whose installed file name match accepts, as units that stop and start
 // through that manager.
 type ServiceManager interface {
-	Units(ctx context.Context, family string, match func(name string) bool, verify Verifier) (
+	Units(ctx context.Context, family string, match func(name string) bool) (
 		units []Unit, detail string, err error)
 }
 
@@ -60,18 +60,6 @@ func nativeServiceManager(
 		return NewSystemdManager(runner, clk, home)
 	}
 	return nil
-}
-
-// Verifier returns one more proof that the named unit is up after its manager
-// says it is, or nil when the manager's word is the whole proof.
-type Verifier func(name string) func(context.Context) error
-
-// check is the verifier's probe for name; a nil verifier has none.
-func (verify Verifier) check(name string) func(context.Context) error {
-	if verify == nil {
-		return nil
-	}
-	return verify(name)
 }
 
 // serviceTools is what both managers run on: the command runner and the clock
@@ -179,12 +167,12 @@ func NewLaunchdManager(runner deps.Runner, clk clock.Clock, home string, uid int
 	}
 }
 
-// Units lists every matching plist as a launch agent unit. The MCP daemon,
-// which every other agent's chats reach, is ordered last so it starts first.
+// Units lists every matching plist as a launch agent unit. A KeepAlive
+// agent, a daemon the others may read, is ordered last so it starts first.
 // An agent is up when launchd has it loaded — a job launchd runs or schedules,
 // a KeepAlive one whatever its state word; one not loaded stays stopped.
 func (manager LaunchdManager) Units(
-	ctx context.Context, family string, match func(string) bool, verify Verifier,
+	ctx context.Context, family string, match func(string) bool,
 ) ([]Unit, string, error) {
 	if absent, err := manager.missing(servicemanager.LaunchctlBinary); absent || err != nil {
 		return nil, "no launchctl on this host — no launch agents to restart", err
@@ -208,7 +196,7 @@ func (manager LaunchdManager) Units(
 			continue
 		}
 		keepAlive := launchdKeepAlive(body)
-		unit := manager.unit(family, label, path, loaded, keepAlive, verify.check(label))
+		unit := manager.unit(family, label, path, loaded, keepAlive)
 		if keepAlive {
 			daemons = append(daemons, unit)
 		} else {
@@ -270,14 +258,11 @@ func (manager LaunchdManager) loaded(ctx context.Context, label string) (bool, e
 }
 
 func (manager LaunchdManager) unit(
-	family, label, path string, loaded, keepAlive bool, verify func(context.Context) error,
+	family, label, path string, loaded, keepAlive bool,
 ) Unit {
 	upWord := launchdLoaded
 	if keepAlive {
 		upWord = "loaded and state = running"
-	}
-	if verify != nil {
-		upWord += ", then its own health probe"
 	}
 	before := "not loaded"
 	if loaded {
@@ -295,7 +280,7 @@ func (manager LaunchdManager) unit(
 			return manager.stop(ctx, label)
 		},
 		Start: func(ctx context.Context) (string, error) {
-			return manager.start(ctx, label, path, keepAlive, verify)
+			return manager.start(ctx, label, path, keepAlive)
 		},
 	}
 	if !loaded {
@@ -332,7 +317,7 @@ func (manager LaunchdManager) stop(ctx context.Context, label string) (string, e
 }
 
 func (manager LaunchdManager) start(
-	ctx context.Context, label, path string, keepAlive bool, verify func(context.Context) error,
+	ctx context.Context, label, path string, keepAlive bool,
 ) (string, error) {
 	// A bootout's teardown can still be in flight: bootstrap retries until the
 	// label reads loaded, whatever each bootstrap's exit.
@@ -364,30 +349,7 @@ func (manager LaunchdManager) start(
 		}
 		detail = "loaded, state = running"
 	}
-	if verify != nil {
-		if err := manager.probeUp(ctx, verify); err != nil {
-			return "", fmt.Errorf("%s, but its health probe failed: %w", detail, err)
-		}
-		detail += ", health probe answered"
-	}
 	return detail, nil
-}
-
-// probeUp polls a started service's health probe until it answers or
-// serviceStartWithin elapses: a daemon its manager reads up may not serve yet.
-func (tools serviceTools) probeUp(ctx context.Context, probe func(context.Context) error) error {
-	var last error
-	up, err := tools.waitFor(ctx, serviceStartWithin, func() (bool, error) {
-		last = probe(ctx)
-		return last == nil, nil
-	})
-	if err != nil {
-		return err
-	}
-	if !up {
-		return fmt.Errorf("%w, still %s after start", last, serviceStartWithin)
-	}
-	return nil
 }
 
 // SystemdManager supervises systemd user units.
@@ -408,10 +370,10 @@ func NewSystemdManager(runner deps.Runner, clk clock.Clock, home string) Systemd
 // unit is built. A service a .timer or .path of the same name triggers, and
 // that trigger was up, stops but is not started directly: its trigger starts
 // it. One whose triggers all stay stopped starts directly.
-// Order: triggers, triggered services, then standalone services (the MCP
+// Order: triggers, triggered services, then standalone services (a
 // daemon), so start brings the standalone ones up first.
 func (manager SystemdManager) Units(
-	ctx context.Context, family string, match func(string) bool, verify Verifier,
+	ctx context.Context, family string, match func(string) bool,
 ) ([]Unit, string, error) {
 	if absent, err := manager.missing(servicemanager.SystemctlBinary); absent || err != nil {
 		return nil, "no systemctl on this host — no user units to restart", err
@@ -468,7 +430,7 @@ func (manager SystemdManager) Units(
 		}
 		switch {
 		case filepath.Ext(name) != ".service":
-			triggers = append(triggers, manager.unit(family, name, states[name], up[name], "", verify.check(name)))
+			triggers = append(triggers, manager.unit(family, name, states[name], up[name], ""))
 		case installed[stem+".timer"] || installed[stem+".path"]:
 			trigger := ""
 			if up[stem+".timer"] || up[stem+".path"] {
@@ -476,10 +438,10 @@ func (manager SystemdManager) Units(
 			}
 			triggered = append(
 				triggered,
-				manager.unit(family, name, states[name], up[name], trigger, verify.check(name)),
+				manager.unit(family, name, states[name], up[name], trigger),
 			)
 		default:
-			standalone = append(standalone, manager.unit(family, name, states[name], up[name], "", verify.check(name)))
+			standalone = append(standalone, manager.unit(family, name, states[name], up[name], ""))
 		}
 	}
 	units := append(append(triggers, triggered...), standalone...)
@@ -521,7 +483,7 @@ func systemdUp(name, state string) (bool, error) {
 // up too (trigger names how it comes back) is stopped and left to it; any
 // other up unit stops and starts.
 func (manager SystemdManager) unit(
-	family, name, state string, up bool, trigger string, verify func(context.Context) error,
+	family, name, state string, up bool, trigger string,
 ) Unit {
 	unit := Unit{
 		Family:  family,
@@ -540,10 +502,7 @@ func (manager SystemdManager) unit(
 		return unit
 	}
 	unit.StartHow = "systemctl --user start " + name + "; verified: ActiveState active"
-	if verify != nil {
-		unit.StartHow += ", then its own health probe"
-	}
-	unit.Start = func(ctx context.Context) (string, error) { return manager.start(ctx, name, verify) }
+	unit.Start = func(ctx context.Context) (string, error) { return manager.start(ctx, name) }
 	return unit
 }
 
@@ -571,7 +530,6 @@ func (manager SystemdManager) stop(ctx context.Context, name string) (string, er
 func (manager SystemdManager) start(
 	ctx context.Context,
 	name string,
-	verify func(context.Context) error,
 ) (string, error) {
 	result, err := ran(servicemanager.UserSystemctl(ctx, manager.runner, "start", name))
 	if err != nil {
@@ -589,12 +547,6 @@ func (manager SystemdManager) start(
 	if !active {
 		return "", fmt.Errorf("ActiveState=%s %s after systemctl --user start (exit %d: %s) — journalctl --user -u %s",
 			state, serviceStartWithin, result.ExitCode, strings.TrimSpace(string(result.Stderr)), name)
-	}
-	if verify != nil {
-		if err := manager.probeUp(ctx, verify); err != nil {
-			return "", fmt.Errorf("ActiveState=active, but its health probe failed: %w", err)
-		}
-		return "ActiveState=active, health probe answered", nil
 	}
 	return "ActiveState=active", nil
 }

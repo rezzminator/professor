@@ -116,12 +116,12 @@ func TestUsageHookOnABrokenConfigRunsOnDefaults(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"--config", configPath, mcpCommand, "chat", "disable"}, &stdout, &stderr); code != 1 {
-		t.Fatalf("broken config mcp chat disable code=%d stdout=%q stderr=%q, want 1", code, stdout.String(),
+	if code := run([]string{"--config", configPath, "link", "remove", "desk"}, &stdout, &stderr); code != 1 {
+		t.Fatalf("broken config link remove code=%d stdout=%q stderr=%q, want 1", code, stdout.String(),
 			stderr.String())
 	}
 	if got := string(mustReadFile(t, configPath)); got != "{" {
-		t.Fatalf("broken config %s after mcp chat disable = %q, want %q", configPath, got, "{")
+		t.Fatalf("broken config %s after link remove = %q, want %q", configPath, got, "{")
 	}
 }
 

@@ -153,6 +153,33 @@ func TestSeatEngineKeepsTheChatAndBecomesItsEngine(t *testing.T) {
 			want: kept{launch: &fleetdb.Launch{Engine: pfmengine.Codex, Account: 1}, adopted: []spawn.ChatServer{codexServer}},
 		},
 		{
+			name: "the app server of a Codex chat, which is no chat", session: "chat-1",
+			args: []string{"-c", "k=v", "app-server", "--listen", "unix:///s"},
+			change: func(recipe *chatrouter.SeatRecipe) {
+				recipe.Engine, recipe.Binary, recipe.Env = pfmengine.Codex, "codex", []string{"CODEX_HOME"}
+			},
+		},
+		{
+			name: "the app server of a Codex chat crosschat starts by its own settings", raw: "-", session: "chat-1",
+			args:     []string{"--engine", "codex", "app-server", "--listen", "unix:///s"},
+			change:   func(recipe *chatrouter.SeatRecipe) { recipe.Engine, recipe.Binary = pfmengine.Codex, "codex" },
+			wantArgs: []string{"app-server", "--listen", "unix:///s"},
+		},
+		{
+			name: "a new Codex chat on that server", args: []string{"--remote", "unix:///s", "--yolo"}, session: "chat-1",
+			change: func(recipe *chatrouter.SeatRecipe) {
+				recipe.Engine, recipe.Binary, recipe.Env = pfmengine.Codex, "codex", []string{"CODEX_HOME"}
+			},
+			want: kept{launch: &fleetdb.Launch{Engine: pfmengine.Codex, Account: 1}, adopted: []spawn.ChatServer{codexServer}},
+		},
+		{
+			name: "a stored Codex chat on that server", args: []string{"resume", seatChat, "--remote", "unix:///s"},
+			change: func(recipe *chatrouter.SeatRecipe) {
+				recipe.Engine, recipe.Binary, recipe.Env = pfmengine.Codex, "codex", []string{"CODEX_HOME"}
+			},
+			want: kept{launch: &fleetdb.Launch{Engine: pfmengine.Codex, Account: 1}, adopted: []spawn.ChatServer{codexServer}},
+		},
+		{
 			name: "in a server of another", args: []string{"--session-id", seatChat}, socket: "default", cache: "1h",
 			change: func(recipe *chatrouter.SeatRecipe) { recipe.Parent = seatParent },
 			want:   kept{launch: &fleetdb.Launch{Account: 2, Cache1H: true}},
@@ -175,6 +202,19 @@ func TestSeatEngineKeepsTheChatAndBecomesItsEngine(t *testing.T) {
 				recipe.Engine, recipe.Binary, recipe.Env = pfmengine.Codex, "codex", []string{"CODEX_HOME"}
 			},
 			want: kept{launch: &fleetdb.Launch{Engine: pfmengine.Codex, Account: 1}},
+		},
+		{
+			name: "a chat crosschat starts by its own settings", raw: "-", socket: "crosschat", cache: "5m",
+			args: []string{"--engine", "claude", "--session-id", seatChat, "-n", "w1", "--", "hi"},
+			want: kept{launch: &fleetdb.Launch{Account: 1, Cache1H: true}},
+			wantArgs: []string{
+				"--remote-control", "w1", "--settings", "{settings}", "--allow-dangerously-skip-permissions",
+				"--dangerously-skip-permissions", "--session-id", seatChat, "-n", "w1", "--", "hi",
+			},
+		},
+		{
+			name: "one it asks an engine pfm has not", raw: "-", args: []string{"--engine", "gemini"}, wantCode: 1,
+			wantStderr: "pfm internal seat-engine: unknown engine \"gemini\" (want cc/claude, cx/codex, ox/opencode)\n",
 		},
 		{
 			name: "no recipe", raw: "-", args: []string{"--session-id", seatChat}, wantCode: 1,
@@ -202,10 +242,20 @@ func TestSeatEngineKeepsTheChatAndBecomesItsEngine(t *testing.T) {
 			machine := config.Defaults(home, []string{
 				filepath.Join(home, ".cc", "1", "projects"), filepath.Join(home, ".cc", "2", "projects"),
 			}, filepath.Join(home, ".codex"))
-			if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o700); err != nil {
+			for _, dir := range []string{".codex", ".cc/1"} {
+				if err := os.MkdirAll(filepath.Join(home, dir), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := atomicfile.Write(
+				filepath.Join(home, ".codex", "auth.json"),
+				[]byte(`{"OPENAI_API_KEY":"k"}`),
+				0o600,
+			); err != nil {
 				t.Fatal(err)
 			}
 			machine.CodexAccounts = []config.CodexAccount{{ID: 1, Home: filepath.Join(home, ".codex")}}
+			machine.Claude.SystemPrompt = config.SystemPromptProduction // no fleet prompt is staged here
 			if test.prompted {
 				path := filepath.Join(home, ".cc", "2", "projects", "-p", seatChat+".jsonl")
 				if err := atomicfile.Write(path, []byte("{}\n"), 0o600); err != nil {
@@ -341,6 +391,9 @@ func TestSeatEngineKeepsTheChatAndBecomesItsEngine(t *testing.T) {
 					wantRan[index] = names.Replace(wantRan[index])
 				}
 			}
+			if at := slices.Index(ran, "--settings"); at >= 0 && json.Valid([]byte(ran[at+1])) {
+				ran[at+1] = "{settings}"
+			}
 			if !slices.Equal(ran, wantRan) {
 				t.Errorf("started %q, want %q", ran, wantRan)
 			}
@@ -357,8 +410,12 @@ func TestSeatEngineKeepsTheChatAndBecomesItsEngine(t *testing.T) {
 					held[name] = value
 				}
 			}
-			if want := map[string]string{claudelaunch.LaunchPassThroughEnv: "1"}; !reflect.DeepEqual(held, want) {
-				t.Errorf("the engine's environment holds %v of its launcher's, want %v", held, want)
+			wantHeld := map[string]string{claudelaunch.LaunchPassThroughEnv: "1"}
+			if slices.Contains(test.args, codexServerVerb) { // the chat's hooks run in it and find the pane by it
+				wantHeld = map[string]string{herdr.EnvPane: "w1:p1"}
+			}
+			if !reflect.DeepEqual(held, wantHeld) {
+				t.Errorf("the engine's environment holds %v of its launcher's, want %v", held, wantHeld)
 			}
 		})
 	}

@@ -10,9 +10,8 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/headless"
 )
 
-// A chat function has two doors, `pfm chat {verb}` and the chat MCP tool of the same name. Every outcome
-// either door answers is decided here, once; a door only wraps it in its envelope (the CLI's stderr line and
-// exit code, the MCP's receipt). A refusal is a pfmcall.Refusal, whose wording lives in package call.
+// Every outcome `pfm chat {verb}` answers is decided here, once; the command only wraps it in its stderr
+// line and exit code. A refusal is a pfmcall.Refusal, whose wording lives in package call.
 
 // The status words of a refusal only these verbs answer.
 const (
@@ -20,7 +19,7 @@ const (
 	statusUnsupported = "unsupported"
 )
 
-// TargetRefusal is a verb's target failure as both doors answer it: a name nothing answers to is
+// TargetRefusal is a verb's target failure as `pfm chat` answers it: a name nothing answers to is
 // pfmcall.UnknownChat, a name several chats answer to an ambiguous refusal listing them; a scan that could not
 // look stays the error it is.
 func TargetRefusal(err error, name string) error {
@@ -77,7 +76,7 @@ type Keyed struct {
 	Landed bool
 }
 
-// LastRefusal is a last answer's failure as both doors answer it, given what LastAnswer returned; a failure
+// LastRefusal is a last answer's failure as `pfm chat` answers it, given what LastAnswer returned; a failure
 // that is no refusal (a step that could not run) stays the error it is.
 func LastRefusal(err error, result LastResult, name string) error {
 	var target *TargetError
@@ -97,7 +96,7 @@ func LastRefusal(err error, result LastResult, name string) error {
 	return err
 }
 
-// StatusCode is a status's code at both doors: 0 for a chat that is alive, pfmcall.CodeDead for one that is not.
+// StatusCode is a status's code: 0 for a chat that is alive, pfmcall.CodeDead for one that is not.
 func StatusCode(status headless.Status) int {
 	if status.Alive() {
 		return 0
@@ -116,19 +115,15 @@ type (
 	CallRequest = pfmcall.Request
 	// CallResult is a call delivery's outcome.
 	CallResult = pfmcall.Result
-	// Refusal is a chat function's refusal as both its doors answer it.
+	// Refusal is a chat function's refusal.
 	Refusal = pfmcall.Refusal
 )
 
-// CallSender is who a call is from, as far as its door knows.
+// CallSender is who a call is from: zero is this process's own chat, its stated CHAT_SENDER_SESSION, else the
+// chat it runs inside.
 type CallSender struct {
-	// Session is the sending chat's session id.
-	Session string
 	// ReplyVia is a sender on another machine, {link}:{chat}.
 	ReplyVia string
-	// Ambient allows the sender to be this process's own chat: its stated CHAT_SENDER_SESSION, else the
-	// chat it runs inside. A shared daemon, whose process is no sender, leaves it false.
-	Ambient bool
 	// AllowUnsigned sends even when no sender is found.
 	AllowUnsigned bool
 }
@@ -147,7 +142,7 @@ const (
 	StatusError     = pfmcall.StatusError
 )
 
-// LookupFailed is a target lookup that could not look, as both doors answer it (pfmcall.LookupFailed).
+// LookupFailed is a target lookup that could not look, as `pfm chat` answers it (pfmcall.LookupFailed).
 var LookupFailed = pfmcall.LookupFailed
 
 // UnknownChat refuses a name no chat answers to (pfmcall.UnknownChat).

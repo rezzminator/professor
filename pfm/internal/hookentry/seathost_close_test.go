@@ -3,11 +3,13 @@ package hookentry
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/chatrouter"
@@ -33,6 +35,10 @@ func TestSeatEngineEnded(t *testing.T) {
 		leads       bool
 		wantRetired bool
 		wantExec    []string
+		// wrapped plays a seat host whose parent, crosschat's Codex screen wrapper, leads the pane; wantLeft
+		// is the program it leaves that wrapper.
+		wrapped  bool
+		wantLeft []string
 	}{
 		{name: "hangup keeps the seat", stored: true, status: 129, wantCode: 129},
 		{name: "absent seat ends with the engine's status", status: 7, wantCode: 7},
@@ -41,6 +47,10 @@ func TestSeatEngineEnded(t *testing.T) {
 			wantStderr: "pfm internal seat-host: ended supervisor binding changed\n",
 		},
 		{name: "plain exit typed in a shell retires the seat and returns to it", stored: true, wantRetired: true},
+		{
+			name: "plain exit under a screen wrapper leaves it the login shell", stored: true, wrapped: true,
+			wantRetired: true, wantLeft: []string{"/fixture/bin/zsh", "-zsh"},
+		},
 		{
 			name: "plain exit in the pane's own command becomes the login shell", stored: true, leads: true,
 			wantRetired: true, wantCode: 1, wantExec: []string{"/fixture/bin/zsh", "-zsh"},
@@ -70,9 +80,17 @@ func TestSeatEngineEnded(t *testing.T) {
 			})
 			t.Chdir(root)
 			previousLeads, previousShell, previousExec := seatHostLeadsSession, seatAccountShell, LaunchExec
+			previousParent := seatParentLeadsSession
 			t.Cleanup(func() {
 				seatHostLeadsSession, seatAccountShell, LaunchExec = previousLeads, previousShell, previousExec
+				seatParentLeadsSession = previousParent
 			})
+			seatParentLeadsSession = func() bool { return tc.wrapped }
+			left := ""
+			if tc.wrapped {
+				left = filepath.Join(root, "then.json")
+			}
+			t.Setenv(paths.EnvCrosschatScreenThen, left)
 			seatHostLeadsSession = func() bool { return tc.leads }
 			seatAccountShell = func(context.Context) (string, error) { return "/fixture/bin/zsh", nil }
 			t.Setenv("PFM_AUTO_OPEN", "pfm")
@@ -140,6 +158,26 @@ func TestSeatEngineEnded(t *testing.T) {
 						cwd,
 						wantEnv,
 					)
+				}
+			}
+			if tc.wantLeft != nil {
+				raw, err := os.ReadFile(left)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var then screenThen
+				if err := json.Unmarshal(raw, &then); err != nil {
+					t.Fatal(err)
+				}
+				wantEnv := []string{"SHELL=/fixture/bin/zsh", "PWD=" + cwd}
+				kept := slices.ContainsFunc(then.Env, func(entry string) bool {
+					return strings.HasPrefix(entry, "PFM_AUTO_OPEN=") ||
+						strings.HasPrefix(entry, paths.EnvCrosschatScreenThen+"=")
+				})
+				if got := append([]string{then.Path}, then.Argv...); !slices.Equal(got, tc.wantLeft) ||
+					then.Dir != cwd || kept || !slices.Equal(then.Env[len(then.Env)-2:], wantEnv) {
+					t.Fatalf("left %q in %s, env tail %q (cleared names kept %t); want %q in %s, %q",
+						got, then.Dir, then.Env[max(0, len(then.Env)-2):], kept, tc.wantLeft, cwd, wantEnv)
 				}
 			}
 			if code != tc.wantCode || stderr.String() != tc.wantStderr ||

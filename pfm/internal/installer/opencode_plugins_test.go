@@ -239,3 +239,79 @@ func TestOpenCodePluginLogDirPluginFollowsTheClaudeSettings(t *testing.T) {
 		t.Errorf("uninstall left %s: %v", plugin, err)
 	}
 }
+
+// TestOpenCodeCrosschatPluginFile: crosschat's plugin is staged as
+// crosschat.js, the name OpenCode lists it by; pfm's former file goes on every
+// run, and a crosschat.js pfm did not write is kept as it is.
+func TestOpenCodeCrosschatPluginFile(t *testing.T) {
+	t.Parallel()
+	const foreign = "export const Mine = async () => ({})\n"
+	for _, row := range []struct {
+		name, held string
+		mode       Mode
+		legacy     bool
+		want       string // what crosschat.js holds after: "pfm", "" absent, else itself
+	}{
+		{name: "install stages it", mode: ModeApply, want: "pfm"},
+		{name: "install replaces the former file", mode: ModeApply, legacy: true, want: "pfm"},
+		{name: "install keeps a foreign file", held: foreign, mode: ModeApply, want: foreign},
+		{name: "uninstall keeps a foreign file", held: foreign, mode: ModeUninstall, legacy: true, want: foreign},
+		{name: "uninstall removes pfm's own", held: "export const PfmCrosschat = 1\n", mode: ModeUninstall},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			dir := filepath.Join(home, ".config", "opencode", "plugins")
+			current, former := filepath.Join(dir, "crosschat.js"), filepath.Join(dir, "pfm-crosschat.js")
+			if row.held != "" {
+				writeFixture(t, current, row.held)
+			}
+			if row.legacy {
+				writeFixture(t, former, "old\n")
+			}
+			var output bytes.Buffer
+			e := &engine{apply: true, options: Options{
+				Mode: row.mode, Home: home, OpenCodeConfigPath: OpenCodeConfigPath(home), Stdout: &output,
+				ClaudeAccounts: []pfmconfig.Account{{ID: 1, ConfigDir: filepath.Join(home, ".claude")}},
+			}}
+			if err := e.wireOpenCodePlugins(); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(current)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal(err)
+			}
+			got := string(raw)
+			if strings.Contains(got, "\nexport const PfmCrosschat = async (input) => {\n") {
+				got = "pfm"
+			}
+			if got != row.want {
+				t.Fatalf("%s holds %q, want %q\noutput:\n%s", current, got, row.want, output.String())
+			}
+			if _, err := os.Stat(former); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("former plugin %s left behind: %v\noutput:\n%s", former, err, output.String())
+			}
+			kept := "  warn    keep " + current + " as it is: pfm did not write it\n"
+			if strings.Contains(output.String(), kept) != (row.held == foreign) {
+				t.Fatalf("output lacks or wrongly has %q:\n%s", kept, output.String())
+			}
+			if row.held == foreign {
+				rows := probeOpenCodePlugins(home, []string{filepath.Join(home, ".claude")})
+				var states []string
+				for _, probed := range rows {
+					if probed.Hook.File == current {
+						states = append(states, probed.State)
+					}
+				}
+				if got := strings.Join(states, ","); got != "stale" {
+					t.Fatalf("probe of a foreign file pfm's plugin belongs at = %q, want stale", got)
+				}
+				for _, probed := range probeOpenCodePlugins(home, nil) {
+					if probed.Hook.File == current {
+						t.Fatalf("probe with nothing to stage judges a foreign file: %+v", probed)
+					}
+				}
+			}
+		})
+	}
+}

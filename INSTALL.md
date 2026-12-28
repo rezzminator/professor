@@ -2,7 +2,7 @@
 
 Two independent things live in this repo. Install what you need.
 
-- **`pfm`** — the host fleet CLI: statusline, `/pfm:reload`, the `chat-professor` MCP server and multi-account tooling. Binary or source, touches only your `$HOME`, no project files. Harvester is an independent plugin; see its [native install guide](plugins/harvester/README.md).
+- **`pfm`** — the host fleet CLI: statusline, `/pfm:reload`, the picker, the `pfm chat` verbs and multi-account tooling. Binary or source, touches only your `$HOME`, no project files. Harvester is an independent plugin; see its [native install guide](plugins/harvester/README.md).
 - **Professor, the discipline layer** — `CLAUDE.md`, agents, commands, the pipeline. Installed into YOUR project through a Claude-guided interview.
 
 Shortest path first.
@@ -162,7 +162,7 @@ A `null` for any key in `claude.settings` removes that shipped default; `"tui": 
 }
 ```
 
-`pfm config validate` checks the file. `pfm config claude` prints the value each launch knob resolves to and where it came from, then an `extra claude.settings:` section listing every other `claude.settings` key a launch carries. An edit reaches each chat started after it, chats started through the `chat-professor` MCP server included; a running chat keeps its launch until it is reloaded.
+`pfm config validate` checks the file. `pfm config claude` prints the value each launch knob resolves to and where it came from, then an `extra claude.settings:` section listing every other `claude.settings` key a launch carries. An edit reaches each chat started after it, chats a model starts through the crosschat plugin's `new` tool included; a running chat keeps its launch until it is reloaded.
 
 `claude.plugins` unset is the default list: cache-live-control, handoff-compaction, thinking-harder, god-speed, engine-sync, flights, crosschat and professor, each enabled. Set the key to choose another set; a default a later release adds joins your list once at the next install, and removing it again keeps it out; a plugin you disable by hand while the list names it is enabled again at the next install. Under `"claude.pluginSource": "checkout"` (default `"release"`), every other plugin in the clone's marketplace is installed and kept disabled. The full plugin rules are in the [plugins guide](docs/guide/plugins.md#plugins).
 
@@ -369,7 +369,7 @@ One writer per surface — the law that keeps the two installers from fighting o
 | Project discipline layer | `pfm init` scaffolds and pins; the interview owns later local adaptation and writes every `CLAUDE.md` with `/law:claude-md write` | `CLAUDE.md`, `.claude/`, `docs/`, `.professor/`, per-project `CLAUDE.md` + `.claude/` |
 | Host-level opt-ins chosen during the interview | `pfm install`, invoked on your behalf | Lands inside the host-fleet surfaces above — the interview never writes them directly |
 | Themes, the Professor profiles (default; `--skip-themes` opts out) | `pfm install` | `~/.claude/themes/{profile}.json` for every profile directory in `templates/themes/`, their whole copies under `~/.local/share/pfm/install/themes/`, and one VS Code colour theme each in the Professor extension's `themes/`; exact ownership is recorded in the install ledger |
-| MCP client registrations (`chat-professor`) | `pfm install` | Claude receives the enabled PFM server and `mcp.thirdParty` through `--mcp-config` on managed non-query launches; query launches omit them. Install writes no entry into any Claude MCP registry. Codex receives the owned chat `mcp_servers` entry in `config.toml`; OpenCode receives its chat entry in `opencode.jsonc`. The native Harvester plugins manage their own registrations. |
+| MCP client registrations and crosschat's settings | `pfm install` | pfm serves no MCP tools: the chat tools are the crosschat plugin's. Claude receives `mcp.thirdParty` through `--mcp-config` on managed non-query launches; query launches omit it, and install writes no entry into any Claude MCP registry. Codex receives the owned `crosschat` `mcp_servers` entry in `config.toml`. `~/.config/crosschat/settings.json` names pfm's accounts and launchers, so a chat started through crosschat's `new` lands on the named account with pfm's launch line; homes you name there yourself stay. Where Claude Code has the Harvester plugin enabled, install also registers its MCP server as `harvester` on each other engine present (Codex `mcp_servers`, OpenCode `mcp`), takes its own entries back once the plugin is disabled or uninstalled, and leaves a registration you made yourself. |
 
 `pfm install --config-dir DIR` retargets the `~/.claude`-rooted writes to a different config directory — the only supported override.
 
@@ -410,7 +410,7 @@ A fresh clone of the blueprint itself carries none of these outputs — `AGENTS.
 
 `make -C pfm host-install`, run in the clone, first builds engine-sync from `plugins/engine-sync` and links it at its stable path, so the clone needs that submodule (`git submodule update --init`; without it the target stops with that line). It then builds and smoke-tests the new pfm binary, stamped with the clone's `VERSION`, and runs its `pfm install --check` before the atomic swap. That check covers host checks, existence of an explicit `--config`, required dependencies, and the scheduler, then stops before the config seed and the installer's own plan pass; exit 0 does not promise that `pfm install --yes` will not refuse. Any refusing check keeps the installed binary untouched. A host-check refusal prints each blocking row's fix; for any other refusal, build with `make -C pfm build` and run the built binary's doctor for the fixes. Then retry. `SKIP_INSTALL_CHECK=1` explicitly skips this check; `FORCE=1` controls only the downgrade guard.
 
-The swap keeps the previous binary as `pfm.prev`. `make -C pfm rollback` restores it atomically, reruns that restored binary's `install --yes`, then restarts the MCP daemon. It reports a failed install or restart with the next command to inspect. `make install` restarts the daemon and sweeps stale processes after the swap; a failed restart restores the previous binary before the sweep.
+The swap keeps the previous binary as `pfm.prev`. `make -C pfm rollback` restores it atomically, then reruns that restored binary's `install --yes`, and reports a failed install with the next command to inspect. `make install` sweeps stale processes after the swap.
 
 The project flow is deliberately non-destructive:
 

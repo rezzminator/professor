@@ -1,4 +1,5 @@
 // Package gather probes live tmux and process state without indexing files.
+// The screen of a Codex chat that runs on an app server of its own is paired with it in codexscreen.go.
 // The durable Herdr seats are listed, and their proofs run, in herdrlisting.go.
 // A native Herdr seat's pane is the one holding its saved terminal (herdrpanes.go).
 // A seat is judged dead, its supervisor exited or its Herdr socket file gone, in herdrgone.go.
@@ -6,7 +7,6 @@
 // The Gatherer, its Dependencies and New, which builds it from the caller's paths, live in gatherer.go.
 // A recorded native seat is read in herdrseat.go.
 // What Claude records of a process of its own, a background agent among them, is read in agents_bgjob.go.
-// The conversation a pane's breadcrumb names is read in crumb_session.go.
 // What an OpenCode terminal title says of its chat is read in opencodetitle.go.
 // A polling loop's hint that a process ended is GoneWake, in gonewake.go.
 // Many options of a tmux server are read at once in tmuxoptions.go.

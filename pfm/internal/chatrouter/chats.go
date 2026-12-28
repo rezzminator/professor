@@ -11,7 +11,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/chat"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/gitroot"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -80,32 +79,6 @@ func listChats(ctx context.Context, server *conn, flags map[string]any) (chatLis
 	return listing, nil
 }
 
-// deliberateEnds: the end reasons of `end`, `kill` and `reload --new`; a chat pfm's restart ended stays listed.
-var deliberateEnds = []string{stateEnded, keyKilled, "replaced"}
-
-// lostSeats is the Herdr presence of each seat no running chat holds, by session id: the chat went with its
-// pane or its server and never ended.
-func lostSeats(held []fleetdb.Seat, running []listedFacts) map[string]string {
-	lost := map[string]string{}
-	for index := range held {
-		seat := &held[index]
-		if seat.Backend != spawn.BackendHerdr || seat.SessionID == "" || seat.EndPending {
-			continue
-		}
-		state := "LOST" // a live seat too: nothing marked it before its server went
-		if seat.State != "live" {
-			state = strings.ToUpper(seat.State)
-		}
-		lost[seat.SessionID] = strings.TrimSpace(fmt.Sprintf("HERDR %s %s: %s", state, seat.HerdrSocket, seat.LostNote))
-	}
-	for index := range running {
-		if running[index].State != stateEnded {
-			delete(lost, running[index].SessionID)
-		}
-	}
-	return lost
-}
-
 // Chats lists this machine's chats.
 func (verbs Verbs) Chats(ctx context.Context, request ChatsRequest) (Chats, error) {
 	server, err := verbs.connect(ctx)
@@ -142,12 +115,15 @@ func (verbs Verbs) Chats(ctx context.Context, request ChatsRequest) (Chats, erro
 	if !request.Killed {
 		out.KilledCount = listing.KilledCount
 	}
+	type keptRow struct {
+		listed Listed
+		isLost bool
+		loss   string
+	}
+	var kept []keptRow
 	roots := map[string]string{}
-	panes := map[string]map[string]PaneFacts{}
-	herdrShown := map[string]map[string]HerdrPane{}
-	var seats []herdr.Seat
-	var tmuxRows []int
-	stopped := map[string]bool{} // tmux sockets whose server ended since crosschat listed their chat
+	panes := byServer[map[string]PaneFacts]{}
+	herdrShown := byServer[map[string]HerdrPane]{}
 	for index := range listing.Chats {
 		row := &listing.Chats[index]
 		killed := row.KilledAt != 0
@@ -181,18 +157,34 @@ func (verbs Verbs) Chats(ctx context.Context, request ChatsRequest) (Chats, erro
 		if row.State != stateEnded { // the terminal of an ended chat is gone or another's
 			listed.Seat = seatOf(row.Terminal)
 		}
-		if socket := listed.Seat.SocketPath; !isLost && listed.Seat.Backend == terminalTmux {
-			if _, asked := panes[socket]; !asked {
-				known, err := verbs.Panes(ctx, socket)
-				if stopped[socket] = gather.TmuxServerGone(err); err != nil && !stopped[socket] {
-					out.Warnings = append(
-						out.Warnings,
-						fmt.Sprintf("read the tmux session of %s: %v", listed.Name, err),
-					)
-				}
-				panes[socket] = known
+		switch socket := listed.Seat.SocketPath; {
+		case isLost:
+		case listed.Seat.Backend == terminalTmux:
+			panes.ask(ctx, socket, verbs.Panes)
+		case listed.Seat.Backend == spawn.BackendHerdr && verbs.HerdrPanes != nil:
+			herdrShown.ask(ctx, socket, verbs.HerdrPanes)
+		}
+		kept = append(kept, keptRow{listed, isLost, loss})
+	}
+	var seats []herdr.Seat
+	var tmuxRows []int
+	warned := map[string]bool{} // by socket: a server that failed is named once
+	for index := range kept {
+		listed, isLost, loss := kept[index].listed, kept[index].isLost, kept[index].loss
+		socket := listed.Seat.SocketPath
+		var tmuxPanes map[string]PaneFacts
+		if !isLost && listed.Seat.Backend == terminalTmux {
+			known, err := panes[socket]()
+			tmuxPanes = known
+			stopped := gather.TmuxServerGone(err) // since crosschat listed its chat
+			if err != nil && !stopped && !warned[socket] {
+				warned[socket] = true
+				out.Warnings = append(
+					out.Warnings,
+					fmt.Sprintf("read the tmux session of %s: %v", listed.Name, err),
+				)
 			}
-			if stopped[socket] { // its chat ended with it
+			if stopped { // its chat ended with it
 				if !request.Ended && !request.Killed {
 					continue
 				}
@@ -203,8 +195,7 @@ func (verbs Verbs) Chats(ctx context.Context, request ChatsRequest) (Chats, erro
 		case isLost:
 			listed.Session, listed.Presence = listed.Name, loss
 		case listed.Seat.Backend == terminalTmux:
-			socket := listed.Seat.SocketPath
-			pane := panes[socket][listed.Seat.Pane]
+			pane := tmuxPanes[listed.Seat.Pane]
 			listed.Session = pane.Session
 			if listed.Session == "" {
 				listed.Session = filepath.Base(socket)
@@ -215,14 +206,13 @@ func (verbs Verbs) Chats(ctx context.Context, request ChatsRequest) (Chats, erro
 			}
 			seats, tmuxRows = append(seats, seat), append(tmuxRows, len(out.Rows))
 		case listed.Seat.Backend == spawn.BackendHerdr:
-			socket := listed.Seat.SocketPath
 			listed.Session, listed.Presence = listed.Name, "native"
-			shown, asked := herdrShown[socket]
-			if !asked && verbs.HerdrPanes != nil {
-				if shown, err = verbs.HerdrPanes(ctx, socket); err != nil {
+			var shown map[string]HerdrPane
+			if answer := herdrShown[socket]; answer != nil {
+				if shown, err = answer(); err != nil && !warned[socket] {
+					warned[socket] = true
 					out.Warnings = append(out.Warnings, fmt.Sprintf("read the Herdr panes of %s: %v", socket, err))
 				}
-				herdrShown[socket] = shown
 			}
 			pane := shown[listed.Seat.Pane]
 			listed.Seat.Pane, listed.State = cmp.Or(pane.ID, listed.Seat.Pane), pane.stateIn(listed.State)

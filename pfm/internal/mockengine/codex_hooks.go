@@ -57,7 +57,7 @@ func codexHookRPC(proc *process, method string, params json.RawMessage) (any, er
 		for _, cwd := range input.CWDs {
 			data = append(data, map[string]any{"cwd": cwd, "hooks": hooks})
 		}
-		return map[string]any{"data": data}, nil
+		return map[string]any{codexListKey: data}, nil
 	}
 	var input struct {
 		KeyPath string `json:"keyPath"`

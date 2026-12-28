@@ -57,8 +57,8 @@ func seedStaleHome(t *testing.T, runtime config.Runtime) map[string]string {
 	seeded := map[string]string{}
 	seeded[filepath.Join(store, "settings.json"+staleStamp)] = "install-backup"
 	seeded[filepath.Join(home, ".zshrc"+staleStamp)] = "install-backup"
-	seeded[filepath.Join(home, "Library", "LaunchAgents", "com.professor.pfm.mcp.plist"+staleStamp)] = "install-backup"
-	seeded[filepath.Join(home, ".config", "systemd", "user", "pfm-mcp.service"+staleStamp)] = "install-backup"
+	seeded[filepath.Join(home, "Library", "LaunchAgents", "com.professor.pfm.statusline.plist"+staleStamp)] = "install-backup"
+	seeded[filepath.Join(home, ".config", "systemd", "user", "pfm-statusline.service"+staleStamp)] = "install-backup"
 	seeded[runtime.Paths.StateDB+".bak-before-v7"] = "migration-backup"
 	seeded[filepath.Join(installer.RetiredStoreArchive(home), ".last-update-result.json"+staleStamp)] = "retired-archive"
 	seeded[filepath.Join(home, ".local", "state", "pfm", "retired-commands", "cc-ls"+staleStamp)] = "retired-archive"

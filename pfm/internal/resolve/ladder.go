@@ -64,12 +64,11 @@ type SessionReader interface {
 
 // Ladder owns the one target-resolution order shared by every chat surface.
 type Ladder struct {
-	Roster          RosterResolver
-	Raw             RawResolver
-	Self            SelfIdentifier
-	RequestIdentity *Identity
-	Env             Environment
-	Session         SessionReader
+	Roster  RosterResolver
+	Raw     RawResolver
+	Self    SelfIdentifier
+	Env     Environment
+	Session SessionReader
 }
 
 // Resolve applies empty, self, raw-pane, roster and raw namespace rungs.
@@ -87,15 +86,7 @@ func (ladder Ladder) Resolve(
 	}
 	if IsRawPane(name) {
 		socket := ""
-		if ladder.RequestIdentity != nil {
-			if ladder.RequestIdentity.Backend == nativeHerdrBackend {
-				return Seat{}, CodeUnknown, "raw tmux pane targets are unavailable to a Herdr caller; use a chat name or self", nil
-			}
-			socket = ladder.RequestIdentity.SocketPath
-			if socket == "" {
-				return Seat{}, CodeUnknown, "raw pane target request identity has no socket", nil
-			}
-		} else if ladder.Self != nil {
+		if ladder.Self != nil {
 			identity, err := ladder.Self.Identify(ctx)
 			if err != nil {
 				return Seat{}, CodeUndelivered, "", err

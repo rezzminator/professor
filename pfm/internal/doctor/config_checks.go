@@ -62,21 +62,6 @@ func PrintConfig(stdout io.Writer, runtime config.Runtime) (int, int) {
 		runtime.Config.Codex.Binary,
 		runtime.Config.Source("codex.binary"),
 	)
-	for _, name := range config.RegisteredMCPServers() {
-		fmt.Fprintf(
-			stdout,
-			"doctor: config %s=%t (%s)\n",
-			config.MCPServerKey(name),
-			runtime.Config.MCPServers[name].Enabled,
-			runtime.Config.MCPServerSource(name),
-		)
-	}
-	fmt.Fprintf(
-		stdout,
-		"doctor: config mcp.http.port=%d (%s)\n",
-		runtime.Config.MCP.HTTP.Port,
-		runtime.Config.Source("mcp.http.port"),
-	)
 	for _, account := range runtime.Config.CodexAccounts {
 		path := filepath.Join(account.Home, "auth.json")
 		if err := config.CodexLoginError(account.Home); err != nil {

@@ -114,7 +114,7 @@ func TestConfigCLIRejectsGlobalConfigSyntaxAndLoadErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--config", path, "mcp", "ls"}, &stdout, &stderr); code != 1 {
+	if code := run([]string{"--config", path, "index"}, &stdout, &stderr); code != 1 {
 		t.Fatalf(
 			"run(malformed config) code=%d stdout=%q stderr=%q, want config failure",
 			code,
@@ -129,121 +129,6 @@ func TestConfigCLIRejectsGlobalConfigSyntaxAndLoadErrors(t *testing.T) {
 			stdout.String(),
 			stderr.String(),
 		)
-	}
-}
-
-func TestConfigCLIMCPListReportsConfiguredStateAndSource(t *testing.T) {
-	root := jailTest(t)
-	path := writeConfigFixture(t, root, `{
-  "version": 1,
-  "mcp": {"servers": {"chat": {"enabled": true}}}
-}`)
-
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"--config", path, "mcp", "ls"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("run(mcp ls) code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	if got, want := stdout.String(), "chat\ttrue\tfile\n"; got != want {
-		t.Fatalf("run(mcp ls) stdout=%q, want %q", got, want)
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("run(mcp ls) stderr=%q, want empty", stderr.String())
-	}
-}
-
-func TestConfigCLIMCPStdioRefusesADisabledFamily(t *testing.T) {
-	root := jailTest(t)
-	path := writeConfigFixture(t, root, `{
-  "version": 1,
-  "mcp": {"servers": {"chat": {"enabled": false}}}
-}`)
-
-	var stdout, stderr bytes.Buffer
-	if code := run(
-		[]string{"--config", path, "mcp", "serve", "--stdio", "--family", "chat"},
-		&stdout,
-		&stderr,
-	); code != 1 {
-		t.Fatalf("run(disabled mcp serve --stdio) code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	want := "pfm mcp: chat is disabled; enable with: pfm mcp chat enable"
-	if stdout.Len() != 0 || strings.TrimSpace(stderr.String()) != want {
-		t.Fatalf(
-			"run(disabled mcp serve --stdio) stdout=%q stderr=%q, want actionable message %q",
-			stdout.String(),
-			stderr.String(),
-			want,
-		)
-	}
-}
-
-// Every form outside ls, serve [--stdio --family chat] and <server> enable|disable prints
-// the usage line and exits 2 — a bare server name included.
-func TestConfigCLIMCPUnknownFormsPrintUsage(t *testing.T) {
-	root := jailTest(t)
-	path := writeConfigFixture(t, root, `{"version": 1}`)
-	const usage = "usage: pfm mcp ls | pfm mcp serve [--stdio --family chat] | pfm mcp <server> enable|disable"
-	for _, args := range [][]string{{"chat"}, {"serve", "--http"}} {
-		var stdout, stderr bytes.Buffer
-		argv := append([]string{"--config", path, "mcp"}, args...)
-		if code := run(argv, &stdout, &stderr); code != 2 || strings.TrimSpace(stderr.String()) != usage {
-			t.Errorf("run(mcp %q) code=%d stderr=%q, want 2 and %q", args, code, stderr.String(), usage)
-		}
-	}
-}
-
-func TestConfigCLIMCPEnableDisableAreIdempotentWithoutStartingStdio(t *testing.T) {
-	root := jailTest(t)
-	path := writeConfigFixture(t, root, `{
-  "version": 1,
-  "mcp": {"servers": {"chat": {"enabled": false}}}
-}`)
-
-	assertMCPToggle := func(action, wantState string) []byte {
-		t.Helper()
-		var stdout, stderr bytes.Buffer
-		if code := run([]string{"--config", path, "mcp", "chat", action}, &stdout, &stderr); code != 0 {
-			t.Fatalf("run(mcp chat %s) code=%d stdout=%q stderr=%q", action, code, stdout.String(), stderr.String())
-		}
-		want := "chat\t" + action + "d\t" + wantState + "\n"
-		if stdout.String() != want || stderr.Len() != 0 {
-			t.Fatalf(
-				"run(mcp chat %s) stdout=%q stderr=%q, want stdout %q and empty stderr",
-				action,
-				stdout.String(),
-				stderr.String(),
-				want,
-			)
-		}
-		content, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return content
-	}
-
-	initial, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertMCPToggle("enable", "updated")
-	beforeRepeatEnable := mustReadFile(t, path)
-	afterEnable := assertMCPToggle("enable", "unchanged")
-	if !bytes.Equal(beforeRepeatEnable, afterEnable) {
-		t.Fatal("idempotent enable changed the config")
-	}
-	if bytes.Equal(initial, afterEnable) {
-		t.Fatal("enable did not update the config")
-	}
-
-	assertMCPToggle("disable", "updated")
-	beforeRepeatDisable := mustReadFile(t, path)
-	afterDisable := assertMCPToggle("disable", "unchanged")
-	if !bytes.Equal(beforeRepeatDisable, afterDisable) {
-		t.Fatal("idempotent disable changed the config")
-	}
-	if bytes.Equal(afterEnable, afterDisable) {
-		t.Fatal("disable did not update the config")
 	}
 }
 

@@ -173,7 +173,7 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 	}
 	own := []string{flagSettings, payload}
 	if request.Purpose != PurposeQuery {
-		encoded, err := renderMCPPayload(request.Home, machine)
+		encoded, err := renderMCPPayload(machine)
 		if err != nil {
 			return Launch{}, err
 		}
@@ -228,6 +228,18 @@ const (
 
 // PromptCacheEnv is a launch's environment entry for the prompt cache word 1h or 5m (promptCacheTTL).
 func PromptCacheEnv(ttl string) string { return envCacheLiveControlMainTTL + "=" + ttl }
+
+// PromptCacheAsked is the cache mode Claude Code's own variables in given ask for, true for 1h, nil for none.
+func PromptCacheAsked(given func(name string) string) *bool {
+	on := func(name string) bool { return !slices.Contains([]string{"", "0", "false"}, given(name)) }
+	switch {
+	case on(envCache5M):
+		return new(false)
+	case on(envCache1H):
+		return new(true)
+	}
+	return nil
+}
 
 // promptCacheTTL is the main chat's starting prompt-cache TTL word, handed to
 // the cache-live-control plugin as CACHE_LIVE_CONTROL_MAIN_TTL. The plugin sets
@@ -302,27 +314,11 @@ func hookSettings(templates []Hook) map[string]any {
 	return events
 }
 
-// mcpConfig combines third-party entries with the professor registration
-// when the chat family is enabled.
-func mcpConfig(home string, machine pfmconfig.Config) map[string]any {
-	servers := make(map[string]any, len(machine.MCP.ThirdParty)+1)
+// mcpConfig is the machine config's third-party entries, nil with none.
+func mcpConfig(machine pfmconfig.Config) map[string]any {
+	servers := make(map[string]any, len(machine.MCP.ThirdParty))
 	for name, entry := range machine.MCP.ThirdParty {
 		servers[name] = entry
-	}
-	for _, family := range []string{pfmconfig.MCPServerChat} {
-		if !machine.MCPServers[family].Enabled {
-			continue
-		}
-		command := installedPfm(home)
-		args := []string{knobMCP, "serve", "--stdio", "--family", family}
-		servers[pfmconfig.MCPRegistrationName(family)] = map[string]any{
-			typeWord:    "stdio",
-			commandWord: command,
-			"args":      args,
-		}
-	}
-	if len(servers) == 0 {
-		return nil
 	}
 	return servers
 }

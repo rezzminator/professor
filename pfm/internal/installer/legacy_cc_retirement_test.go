@@ -46,7 +46,7 @@ func TestApplyRetiresLegacyCCCommandsAcrossConfiguredAccounts(t *testing.T) {
 	writeFixture(t, accountData, "keep\n")
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath:  testConfigPath(t),
+		ConfigPath:     testConfigPath(t),
 		Mode:           ModeApply,
 		Home:           home,
 		ClaudeAccounts: []pfmconfig.Account{{ID: 4, ConfigDir: configDirs[1]}, {ID: 7, ConfigDir: configDirs[2]}},
@@ -84,7 +84,7 @@ func TestApplyQuarantinesExactNamedOperatorFilesBeforeRetirement(t *testing.T) {
 	must(t, os.Symlink(target, link))
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath:  testConfigPath(t),
+		ConfigPath:     testConfigPath(t),
 		Mode:           ModeApply,
 		Home:           home,
 		ClaudeAccounts: []pfmconfig.Account{{ID: 4, ConfigDir: config}},

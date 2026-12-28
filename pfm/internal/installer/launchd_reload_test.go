@@ -42,10 +42,10 @@ func (r *loadedRunner) Run(_ context.Context, name string, args ...string) error
 // regression: a healthy, already-loaded daemon whose plist did not change
 // must survive an ordinary install untouched. Before the fix this reloaded
 // (bootout then bootstrap) unconditionally, which is exactly what killed a
-// running `pfm mcp serve` on this host. Checked for both launchd labels.
+// running daemon on this host. Checked for every launchd label.
 func TestReloadLaunchAgentLoadedUnchangedRestartsNothing(t *testing.T) {
 	t.Parallel()
-	for _, label := range []string{mcpLaunchdLabel, launchdLabel, scheduleLaunchdLabel, "com.professor.pfm.statusline"} {
+	for _, label := range []string{launchdLabel, scheduleLaunchdLabel, statuslineLaunchdLabel} {
 		t.Run(label, func(t *testing.T) {
 			runner := &loadedRunner{}
 			installer := engine{
@@ -89,7 +89,7 @@ func TestReloadLaunchAgentLoadedChangedReloads(t *testing.T) {
 	if err := installer.reloadLaunchAgentWithLabel(
 		context.Background(),
 		"/fixture/agent.plist",
-		mcpLaunchdLabel,
+		statuslineLaunchdLabel,
 		true,
 	); err != nil {
 		t.Fatalf("reload of a loaded, changed agent returned %v, want nil", err)
@@ -143,7 +143,7 @@ func TestReloadLaunchAgentNotLoadedBootstrapsWithoutBootout(t *testing.T) {
 	if err := installer.reloadLaunchAgentWithLabel(
 		context.Background(),
 		"/fixture/agent.plist",
-		mcpLaunchdLabel,
+		statuslineLaunchdLabel,
 		false,
 	); err != nil {
 		t.Fatalf("reload of a not-loaded agent returned %v, want nil", err)
@@ -207,7 +207,7 @@ func TestReloadLaunchAgentRetriesBootstrapThroughATeardownInFlight(t *testing.T)
 	if err := installer.reloadLaunchAgentWithLabel(
 		context.Background(),
 		"/fixture/agent.plist",
-		mcpLaunchdLabel,
+		statuslineLaunchdLabel,
 		true,
 	); err != nil {
 		t.Fatalf("reload returned %v, want nil — the retry should have ridden out the in-flight teardown", err)
@@ -249,11 +249,16 @@ func TestReloadLaunchAgentNeverLoadedBootstrapFailureStaysPlain(t *testing.T) {
 		options: Options{Runner: runner, Stdout: io.Discard, Sleep: func(time.Duration) {}},
 		apply:   true,
 	}
-	err := installer.reloadLaunchAgentWithLabel(context.Background(), "/fixture/agent.plist", mcpLaunchdLabel, false)
+	err := installer.reloadLaunchAgentWithLabel(
+		context.Background(),
+		"/fixture/agent.plist",
+		statuslineLaunchdLabel,
+		false,
+	)
 	if err == nil {
 		t.Fatal("want an error, got nil")
 	}
-	want := "launchctl bootstrap com.professor.pfm.mcp failed; agent file is installed but service is not loaded:" +
+	want := "launchctl bootstrap com.professor.pfm.statusline failed; agent file is installed but service is not loaded:" +
 		" launchctl exited 5: Bootstrap failed: 5: Input/output error"
 	if err.Error() != want {
 		t.Fatalf("error=%q, want the plain not-loaded wording %q — nothing was running to stop", err.Error(), want)
@@ -329,7 +334,7 @@ func TestReloadLaunchAgentLoadedUnchangedReloadsOnlyAWedgedJob(t *testing.T) {
 				apply:   true,
 			}
 			if err := installer.reloadLaunchAgentWithLabel(
-				context.Background(), "/fixture/agent.plist", mcpLaunchdLabel, false,
+				context.Background(), "/fixture/agent.plist", statuslineLaunchdLabel, false,
 			); err != nil {
 				t.Fatalf("reload returned %v, want nil", err)
 			}
@@ -377,7 +382,7 @@ func (r *bootoutRunner) Run(_ context.Context, name string, args ...string) erro
 // reloaded or as a service the installer took DOWN.
 func TestReloadLaunchAgentKeepsAJobBootoutCouldNotUnload(t *testing.T) {
 	t.Parallel()
-	target := "gui/" + strconv.Itoa(os.Getuid()) + "/" + mcpLaunchdLabel
+	target := "gui/" + strconv.Itoa(os.Getuid()) + "/" + statuslineLaunchdLabel
 	runner := &bootoutRunner{
 		bootout: commandExitError{name: "launchctl", code: 5, text: "Boot-out failed: 5: Input/output error"},
 		prints:  []error{nil},
@@ -386,8 +391,13 @@ func TestReloadLaunchAgentKeepsAJobBootoutCouldNotUnload(t *testing.T) {
 		options: Options{Runner: runner, Stdout: io.Discard, Sleep: func(time.Duration) {}},
 		apply:   true,
 	}
-	err := installer.reloadLaunchAgentWithLabel(context.Background(), "/fixture/agent.plist", mcpLaunchdLabel, true)
-	want := "launchctl com.professor.pfm.mcp not reloaded: the new plist at /fixture/agent.plist is installed, " +
+	err := installer.reloadLaunchAgentWithLabel(
+		context.Background(),
+		"/fixture/agent.plist",
+		statuslineLaunchdLabel,
+		true,
+	)
+	want := "launchctl com.professor.pfm.statusline not reloaded: the new plist at /fixture/agent.plist is installed, " +
 		"but its loaded job could not be unloaded: launchctl bootout " + target +
 		" failed and the job is still loaded after 20 checks: launchctl exited 5: Boot-out failed: 5: Input/output error"
 	if err == nil || err.Error() != want {

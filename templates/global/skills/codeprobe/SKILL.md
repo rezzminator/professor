@@ -31,8 +31,8 @@ PATH is relative to ROOT; a directory PATH searches every file under it.
 
 ```bash
 python3 ~/.claude/skills/codeprobe/codeprobe.py collect ROOT --expect 1-2 <<'EOF'
-= 1 the Runtime struct in server.go, whole
-def pfm/internal/mcpserv/server.go Runtime
+= 1 the SeatPlan struct in seat_plan.go, whole
+def pfm/internal/chatrouter/seat_plan.go SeatPlan
 = 2 base.py lines 110-236, and the signature of parse_detail
 lines src/pkg/adapters/base.py 110 236
 sig src/pkg/adapters/base.py parse_detail

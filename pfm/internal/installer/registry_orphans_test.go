@@ -102,7 +102,7 @@ func TestRegistryDeadLinksUninstall(t *testing.T) {
 	}
 	if _, err := Run(
 		context.Background(),
-		Options{Mode: ModeUninstall, Home: home, Runner: &fakeRunner{}, MCPConfigPath: testConfigPath(t)},
+		Options{Mode: ModeUninstall, Home: home, Runner: &fakeRunner{}, ConfigPath: testConfigPath(t)},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestRegistryOwnershipUninstall(t *testing.T) {
 	symlinkFixture(t, foreign, mine)
 	if _, err := Run(
 		context.Background(),
-		Options{Mode: ModeUninstall, Home: home, Runner: &fakeRunner{}, MCPConfigPath: testConfigPath(t)},
+		Options{Mode: ModeUninstall, Home: home, Runner: &fakeRunner{}, ConfigPath: testConfigPath(t)},
 	); err != nil {
 		t.Fatal(err)
 	}

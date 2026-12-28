@@ -117,15 +117,11 @@ func callOrigin(ctx context.Context, runtimes []commandRuntime, stderr io.Writer
 	return link.Origin{Machine: machine, Label: sender.Label, ID: sender.UUID}
 }
 
-// messageSender is who a message is from: the chat an MCP request pinned, the sender an answering pfm
-// received over a link, or this process's own chat.
+// messageSender is who a message is from: the sender a pfm answering a link was handed, else this process's own chat.
 func messageSender(ctx context.Context, runtimes []commandRuntime) pfmchat.CallSender {
-	if self, ok := pfmchat.ScopedSelf(ctx); ok && self.ID != "" {
-		return pfmchat.CallSender{Session: self.ID}
-	}
 	origin, ok := link.OriginFrom(ctx)
 	if !ok {
-		return pfmchat.CallSender{Ambient: true}
+		return pfmchat.CallSender{}
 	}
 	from := cmp.Or(link.BackLink(runtimeLinks(firstRuntime(runtimes)), origin.Machine), origin.Machine)
 	if chat := cmp.Or(origin.Label, origin.ID); chat != "" {

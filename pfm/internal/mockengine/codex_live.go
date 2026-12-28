@@ -30,7 +30,7 @@ type codexLive struct {
 	server *mcp.ClientSession
 	queue  net.Listener
 	record string // names the queue's socket under the thread's id
-	frames chan string
+	frames chan<- string
 }
 
 func codexQueueRecord(home, thread string) string { return filepath.Join(home, "queue", thread) }
@@ -56,7 +56,10 @@ func (session *codexSession) goLive() error {
 	if err != nil {
 		return fmt.Errorf("open the thread's queue: %w", err)
 	}
-	live := &codexLive{queue: queue, record: record, frames: make(chan string, 64)}
+	if session.frames == nil {
+		session.frames = make(chan string, 64)
+	}
+	live := &codexLive{queue: queue, record: record, frames: session.frames}
 	session.live = live
 	if err := os.WriteFile(record, []byte(socket), 0o600); err != nil {
 		return fmt.Errorf("write %s: %w", record, err)
@@ -89,13 +92,11 @@ func (live *codexLive) listen() {
 	}
 }
 
-// incoming is the prompts queued for the thread.
-func (session *codexSession) incoming() <-chan string {
-	if session.live == nil {
-		return nil
-	}
-	return session.live.frames
-}
+// incoming is the prompts others give the thread.
+func (session *codexSession) incoming() <-chan string { return session.frames }
+
+// renamed is the names others give the thread.
+func (session *codexSession) renamed() <-chan string { return session.renames }
 
 // goDark ends the thread's server and closes its queue.
 func (session *codexSession) goDark() error {
@@ -123,6 +124,9 @@ func codexQueue(proc *process, call codexInvocation) int {
 			return fmt.Errorf("reach thread %s: %w", call.threadID, err)
 		}
 		defer func() { _ = connection.Close() }()
+		if err := proc.recorder.write("queued-"+call.threadID, call.prompt); err != nil {
+			return err
+		}
 		if _, err := io.WriteString(connection, call.prompt); err != nil {
 			return fmt.Errorf("queue on thread %s: %w", call.threadID, err)
 		}

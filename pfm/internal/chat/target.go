@@ -88,11 +88,6 @@ func ResolveIn(
 ) (headless.Chat, bool, error) {
 	normalized := resolve.NormalizeTarget(name)
 	selfTarget := normalized == "self" || normalized == "me"
-	if selfTarget {
-		if self, ok := ScopedSelf(ctx); ok {
-			return self, true, nil
-		}
-	}
 	identifier, err := resolve.NewWhoami(resolve.WhoamiDependencies{CodexSeats: CodexSeats(runtime)})
 	if err != nil {
 		return headless.Chat{}, false, err
@@ -104,23 +99,6 @@ func ResolveIn(
 	values, err := targetPaths(runtime)
 	if err != nil {
 		return headless.Chat{}, false, err
-	}
-	var requestIdentity *resolve.Identity
-	if resolve.IsRawPane(normalized) {
-		if scoped, ok := ScopedSelf(ctx); ok {
-			identity := resolve.Identity{
-				Backend:        scoped.Backend,
-				SeatID:         scoped.SeatID,
-				HerdrWorkspace: scoped.HerdrWorkspace,
-			}
-			if scoped.Socket != "" {
-				identity.SocketPath, err = targetSocket(values, scoped.Backend, scoped.Socket)
-				if err != nil {
-					return headless.Chat{}, false, fmt.Errorf("resolve scoped caller socket: %w", err)
-				}
-			}
-			requestIdentity = &identity
-		}
 	}
 	var rosterMatch headless.Chat
 	roster := resolve.RosterFunc(func(
@@ -168,8 +146,7 @@ func ResolveIn(
 	})
 	seat, code, detail, err := (resolve.Ladder{
 		Roster: roster, Raw: raw, Self: identifier,
-		RequestIdentity: requestIdentity,
-		Env:             paths.OSEnv{}, Session: pfmcall.TmuxCaller{},
+		Env: paths.OSEnv{}, Session: pfmcall.TmuxCaller{},
 	}).Resolve(ctx, name, resolve.LadderOptions{})
 	if err != nil {
 		return headless.Chat{}, false, err

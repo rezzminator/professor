@@ -7,7 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
@@ -72,6 +77,61 @@ func TestCrosschatRowsAreItsOwnOrOneFailure(t *testing.T) {
 		if stdout.String() != test.want || tally.warnings != test.wantWarnings || tally.failures != test.wantFailures {
 			t.Errorf("%s: rows %q, %d warnings, %d failures; want %q, %d, %d", test.name, stdout.String(),
 				tally.warnings, tally.failures, test.want, test.wantWarnings, test.wantFailures)
+		}
+	}
+}
+
+func TestCrosschatWiringRow(t *testing.T) {
+	home := t.TempDir()
+	settings := filepath.Join(home, ".config", "crosschat", "settings.json")
+	runtime := pfmconfig.Runtime{
+		Paths:  paths.Values{Home: home, StateDB: filepath.Join(home, "pfm.db")},
+		Config: pfmconfig.Config{Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: filepath.Join(home, ".cc", "1")}}},
+	}
+	launcher := runtime.Paths.EngineLauncher("claude")
+	for _, test := range []struct {
+		name, file   string
+		launcher     []byte
+		want         string
+		wantFailures int
+	}{
+		{
+			name: "nothing wired",
+			want: "doctor: crosschat_settings FAIL the launcher " + launcher + " is missing or not what install writes; " +
+				settings + " does not name pfm's accounts and launchers as they are now — run pfm install --yes\n",
+			wantFailures: 1,
+		},
+		{
+			name: "no JSON", file: "{",
+			want: "doctor: crosschat_settings FAIL crosschat's settings " + settings + " are not JSON pfm can add to: " +
+				"unexpected end of JSON input — repair it, then run pfm install --yes\n",
+			wantFailures: 1,
+		},
+		{
+			name:     "as install writes it",
+			file:     `{"engines":{"claude":{"bin":"` + launcher + `","default":"1","homes":{"1":"` + filepath.Join(home, ".cc", "1") + `"}}}}`,
+			launcher: chatrouter.EngineLauncher(filepath.Join(home, ".local", "bin", "pfm"), runtime.Config, pfmengine.Claude),
+			want:     "doctor: crosschat_settings ok — " + settings + " names 1 accounts and 1 launchers\n",
+		},
+	} {
+		if test.file != "" {
+			must(t, atomicfile.Write(settings, []byte(test.file), 0o600))
+		}
+		if test.launcher != nil {
+			must(t, atomicfile.Write(launcher, test.launcher, 0o700))
+		}
+		var stdout bytes.Buffer
+		tally := &doctorTally{}
+		printCrosschatWiringDoctor(&stdout, installer.CrosschatWiringOf(&paths.MapEnv{}, runtime, 1), tally)
+		if stdout.String() != test.want || tally.failures != test.wantFailures {
+			t.Errorf(
+				"%s: %q, %d failures; want %q, %d",
+				test.name,
+				stdout.String(),
+				tally.failures,
+				test.want,
+				test.wantFailures,
+			)
 		}
 	}
 }

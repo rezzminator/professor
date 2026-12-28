@@ -35,7 +35,7 @@ func CodexKeptChoices(args []string) (model, effort, instructions string, droppe
 				return model, effort, instructions, dropped
 			}
 			index++
-		case pfmengine.CodexNoDaemon, codexBypassFlag, "--full-auto":
+		case pfmengine.CodexNoDaemon, CodexBypassFlag, "--full-auto":
 			continue
 		default:
 			if strings.HasPrefix(flag, "-") {
@@ -70,7 +70,7 @@ func CapCodexPosture(saved, rendered []string) []string {
 	bypassed, sandbox := false, codexSandboxWorkspace
 	for index := 0; index < len(saved) && saved[index] != "--"; index++ {
 		switch saved[index] {
-		case codexBypassFlag:
+		case CodexBypassFlag:
 			bypassed = true
 		case codexModelFlag, "-c":
 			index++

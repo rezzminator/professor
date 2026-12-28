@@ -31,11 +31,19 @@ const stateWaiting = "waiting"
 // be had is an error beside whatever the other one gave.
 func (verbs Verbs) Live(ctx context.Context) (LiveReading, error) {
 	reading := LiveReading{States: map[string]string{}, Fired: map[string]bool{}}
-	states, statesErr := verbs.states(ctx)
-	if statesErr == nil {
-		reading.States = states
+	server, err := verbs.connect(ctx)
+	if err != nil {
+		return reading, err
 	}
-	schedules, _, schedulesErr := verbs.ScheduleList(ctx)
+	defer server.close()
+	running, statesErr := states(ctx, server)
+	if statesErr == nil {
+		reading.States = running
+	}
+	if server.stopped {
+		return reading, statesErr
+	}
+	schedules, _, schedulesErr := verbs.schedulesOn(ctx, server)
 	for index := range schedules {
 		if row := &schedules[index]; row.Unseen == "yes" {
 			reading.Fired[row.Session] = true
@@ -45,12 +53,7 @@ func (verbs Verbs) Live(ctx context.Context) (LiveReading, error) {
 }
 
 // states is each running chat's state by session id.
-func (verbs Verbs) states(ctx context.Context) (map[string]string, error) {
-	server, err := verbs.connect(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer server.close()
+func states(ctx context.Context, server *conn) (map[string]string, error) {
 	answer, err := server.ask(ctx, newRequest("ls", map[string]any{flagJSON: true}))
 	if err != nil {
 		return nil, err

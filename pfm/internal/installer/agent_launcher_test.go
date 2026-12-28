@@ -17,11 +17,10 @@ import (
 func launcherInstaller(home string, runner CommandRunner, apply bool) *engine {
 	return &engine{
 		options: Options{
-			Home:       home,
-			Stdout:     io.Discard,
-			MCPEnabled: map[string]bool{"chat": true},
-			Runner:     runner,
-			Sleep:      func(time.Duration) {},
+			Home:   home,
+			Stdout: io.Discard,
+			Runner: runner,
+			Sleep:  func(time.Duration) {},
 		},
 		managedRoot: managedRootForHome(home),
 		apply:       apply,
@@ -35,7 +34,6 @@ func wireAllLaunchAgents(t *testing.T, installer *engine) {
 	for name, wire := range map[string]func(context.Context) error{
 		"name-sync":  installer.wireLaunchAgent,
 		"schedule":   installer.wireScheduleLaunchAgent,
-		"mcp":        installer.wireMCPLaunchAgent,
 		"statusline": installer.wireStatuslineLaunchAgent,
 	} {
 		if err := wire(ctx); err != nil {
@@ -54,7 +52,6 @@ func TestEveryLaunchAgentRunsThroughTheStableLauncher(t *testing.T) {
 	for name, path := range map[string]string{
 		"name-sync": installer.launchAgentPath(),
 		"schedule":  installer.scheduleLaunchAgentPath(),
-		"mcp":       installer.mcpLaunchAgentPath(),
 	} {
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -86,7 +83,6 @@ func TestReinstallLeavesLauncherPlistsAndLoadedAgentsUntouched(t *testing.T) {
 		agentlauncher.Program(home),
 		filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist"),
 		filepath.Join(home, "Library", "LaunchAgents", scheduleLaunchdLabel+".plist"),
-		filepath.Join(home, "Library", "LaunchAgents", mcpLaunchdLabel+".plist"),
 	}
 	old := time.Unix(1_700_000_000, 0)
 	before := map[string]os.FileInfo{}
@@ -169,7 +165,7 @@ func TestUninstallRemovesTheLauncher(t *testing.T) {
 	for range 2 {
 		if _, err := Run(
 			context.Background(),
-			Options{Mode: ModeUninstall, Home: home, Runner: &fakeRunner{}, MCPConfigPath: testConfigPath(t)},
+			Options{Mode: ModeUninstall, Home: home, Runner: &fakeRunner{}, ConfigPath: testConfigPath(t)},
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -204,22 +200,22 @@ func TestLaunchAgentLauncherDrift(t *testing.T) {
 		{"no agents installed", func(*testing.T, string) {}, 0, 0, "", ""},
 		{"all on the launcher", func(t *testing.T, home string) {
 			wireAllLaunchAgents(t, launcherInstaller(home, &loadedRunner{}, true))
-		}, 4, 0, "", ""},
+		}, 3, 0, "", ""},
 		{"follower on the raw binary, sync on", func(t *testing.T, home string) {
 			rawFollower(t, home)
 			syncState(t, home, `{"enabled":true}`)
-		}, 5, 1, "not the launcher", installFix},
+		}, 4, 1, "not the launcher", installFix},
 		{"follower on the raw binary, sync off", func(t *testing.T, home string) {
 			rawFollower(t, home)
 			syncState(t, home, `{"enabled":false}`)
-		}, 5, 1, "not the launcher", "pfm theme off"},
-		{"follower on the raw binary, no sync state", rawFollower, 5, 1, "not the launcher", "launchctl bootout"},
+		}, 4, 1, "not the launcher", "pfm theme off"},
+		{"follower on the raw binary, no sync state", rawFollower, 4, 1, "not the launcher", "launchctl bootout"},
 		{"launcher missing", func(t *testing.T, home string) {
 			wireAllLaunchAgents(t, launcherInstaller(home, &loadedRunner{}, true))
 			must(t, os.Remove(agentlauncher.Program(home)))
-		}, 4, 1, "missing or differs", installFix},
+		}, 3, 1, "missing or differs", installFix},
 		{"unparsable plist", func(t *testing.T, home string) {
-			writeFixture(t, filepath.Join(agentsDir(home), mcpLaunchdLabel+".plist"), "bplist00\x00")
+			writeFixture(t, filepath.Join(agentsDir(home), scheduleLaunchdLabel+".plist"), "bplist00\x00")
 			if _, err := agentlauncher.Ensure(home); err != nil {
 				t.Fatal(err)
 			}

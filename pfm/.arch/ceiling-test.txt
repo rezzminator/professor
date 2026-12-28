@@ -1,4 +1,4 @@
 cmd/pfm/reconcile_codex_panes_jail_test.go 1238
-internal/installer/installer_test.go 1108
+internal/installer/installer_test.go 1062
 internal/kill/kill_test.go 1124
 internal/stats/limits_test.go 1841

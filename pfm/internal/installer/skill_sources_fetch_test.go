@@ -406,7 +406,7 @@ func TestSourceFetchedSkillsSwapFailure(t *testing.T) {
 			}
 			var output bytes.Buffer
 			_, err := Run(context.Background(), Options{
-				Mode: ModeApply, Home: home, MCPConfigPath: testConfigPath(t), Stdout: &output, Runner: &fakeRunner{},
+				Mode: ModeApply, Home: home, ConfigPath: testConfigPath(t), Stdout: &output, Runner: &fakeRunner{},
 				ProcessRunner: skillGit{},
 			})
 			if restoreFails {
@@ -480,7 +480,7 @@ func TestSourceFetchedSkillsInterruptedSwap(t *testing.T) {
 			}
 			var output bytes.Buffer
 			_, err := Run(context.Background(), Options{
-				Mode: ModeApply, Home: home, MCPConfigPath: testConfigPath(t), Stdout: &output, Runner: &fakeRunner{},
+				Mode: ModeApply, Home: home, ConfigPath: testConfigPath(t), Stdout: &output, Runner: &fakeRunner{},
 				ProcessRunner: skillGit{},
 			})
 			if restoreFails {

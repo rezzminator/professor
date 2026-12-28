@@ -22,18 +22,15 @@ var unitNames = []string{
 }
 
 const (
-	mcpUnitName         = "pfm-mcp.service"
 	systemdDefaultWants = "default.target.wants"
 	systemdTimerWants   = "timers.target.wants"
 )
 
 // optionalUnitNames are the units a config key turns on (unitWanted).
-var optionalUnitNames = []string{mcpUnitName, chatMemoryUnitName}
+var optionalUnitNames = []string{chatMemoryUnitName}
 
 func (installer *engine) unitWanted(name string) bool {
 	switch name {
-	case mcpUnitName:
-		return installer.options.MCPEnabled[chatName]
 	case chatMemoryUnitName:
 		return installer.options.ChatMemoryLimitGB > 0
 	default:
@@ -42,10 +39,10 @@ func (installer *engine) unitWanted(name string) bool {
 }
 
 // retiredUnitNames are the units pfm renamed away from (the retired lists'
-// units). A failed read is deferred once by Run.
+// units) and the retired chat server's. A failed read is deferred once by Run.
 func (installer *engine) retiredUnitNames() []string {
 	lists, _ := installer.retiredLists()
-	return lists.Units
+	return append([]string{retiredChatUnit}, lists.Units...)
 }
 
 var unitEnablements = []struct {
@@ -55,7 +52,6 @@ var unitEnablements = []struct {
 	{unit: nameSyncPathUnit, wants: systemdDefaultWants},
 	{unit: nameSyncTimerUnit, wants: systemdTimerWants},
 	{unit: scheduleTimerUnit, wants: systemdTimerWants},
-	{unit: mcpUnitName, wants: systemdDefaultWants},
 	{unit: statuslineUnitName, wants: systemdDefaultWants},
 	{unit: chatMemoryUnitName, wants: systemdDefaultWants},
 }
@@ -87,7 +83,7 @@ func (installer *engine) retireRenamedUnits(
 			installer.runSystemctl(ctx, "reset-failed", name)
 		}
 		if statErr == nil {
-			if err := installer.retire(target, "superseded by a renamed pfm unit"); err != nil {
+			if err := installer.retire(target, "pfm no longer runs it"); err != nil {
 				return changed, err
 			}
 			changed = true

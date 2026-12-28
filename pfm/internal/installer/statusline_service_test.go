@@ -43,7 +43,7 @@ func TestStatuslineServiceLifecycle(t *testing.T) {
 			run := func(mode Mode) ([]string, error) {
 				runner.calls = nil
 				_, err := Run(context.Background(), Options{
-					MCPConfigPath: testConfigPath(t), Sleep: func(time.Duration) {},
+					ConfigPath: testConfigPath(t), Sleep: func(time.Duration) {},
 					Mode: mode, Home: home, Runner: runner, scheduler: schedulerFor(kind),
 				})
 				var calls []string

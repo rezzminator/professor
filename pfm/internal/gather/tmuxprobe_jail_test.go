@@ -168,8 +168,8 @@ esac
 	return TmuxProbe{Binary: binary, TmuxDir: filepath.Join(root, "sockets")}, state, commands
 }
 
-// TestProbeTmuxFailsWholeWhenTmuxCannotRun is the regression for the shared
-// MCP daemon going deaf: launchd started it with /usr/bin:/bin:/usr/sbin:/sbin,
+// TestProbeTmuxFailsWholeWhenTmuxCannotRun is the regression for a
+// launchd service going deaf: launchd starts one with /usr/bin:/bin:/usr/sbin:/sbin,
 // tmux lives outside that PATH, and every socket's list-panes failed to START.
 // Each failure was filed as a per-socket warning, so the probe returned zero
 // panes and no error — every call from a Codex chat then read "matched

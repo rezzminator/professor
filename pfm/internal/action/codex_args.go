@@ -82,7 +82,9 @@ func codexSeatRun(
 }
 
 const (
-	codexBypassFlag       = "--dangerously-bypass-approvals-and-sandbox"
+	// CodexBypassFlag is yolo; Codex refuses it beside a sandbox or approval of the caller's.
+	// CodexBypassFlag is yolo, which Codex refuses beside a sandbox or an approval policy.
+	CodexBypassFlag       = "--dangerously-bypass-approvals-and-sandbox"
 	codexModelFlag        = "--model"
 	codexSandboxFlag      = "--sandbox"
 	codexSandboxWorkspace = "workspace-write"
@@ -91,7 +93,7 @@ const (
 func codexAutonomyArgs(yolo bool) []string {
 	args := []string{pfmengine.CodexNoDaemon}
 	if yolo {
-		return append(args, codexBypassFlag)
+		return append(args, CodexBypassFlag)
 	}
 	return append(args, codexSandboxFlag, codexSandboxWorkspace)
 }

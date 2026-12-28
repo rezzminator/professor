@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
@@ -37,7 +36,7 @@ var codexPassthrough = map[string]bool{
 // codexValueFlags are Codex's top-level options that take the next argument as their value, so a
 // value spelled like a subcommand (`--cd sandbox`, `-m review`) is never read as one.
 var codexValueFlags = map[string]bool{
-	"-c": true, "--config": true, "--enable": true, "--disable": true, "-i": true, "--image": true,
+	"-c": true, codexConfigFlag: true, "--enable": true, "--disable": true, "-i": true, "--image": true,
 	"-m": true, "--model": true, "-p": true, "--profile": true, "-s": true, "--sandbox": true,
 	"-a": true, "--ask-for-approval": true, "-C": true, "--cd": true, "--add-dir": true,
 	"--local-provider": true, "--remote": true, "--remote-auth-token-env": true,
@@ -148,7 +147,8 @@ func CodexLaunchWith(args []string, stderr io.Writer, runtime config.Runtime, ru
 		// not find the parent's Herdr pane, by Herdr name or by tmux pane.
 		env = herdr.StripReporter(env)
 	}
-	if err := LaunchExec(line.binary, slices.Concat([]string{line.binary}, line.own, args), env); err != nil {
+	argv := codexLaunchArgv(line.binary, line.own, args, stderr, runner)
+	if err := LaunchExec(argv[0], argv, env); err != nil {
 		fmt.Fprintf(stderr, "launch Codex: %v\n", err)
 		return 1
 	}

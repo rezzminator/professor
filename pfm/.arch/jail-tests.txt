@@ -3,7 +3,6 @@ cmd/pfm/attach_jail_test.go 2
 cmd/pfm/booting_row_jail_test.go 3
 cmd/pfm/call_cli_jail_test.go 3
 cmd/pfm/chat_call_compact_jail_test.go 1
-cmd/pfm/chat_doors_jail_test.go 1
 cmd/pfm/chat_herdr_self_jail_test.go 1
 cmd/pfm/chat_keys_jail_test.go 1
 cmd/pfm/chat_ls_scope_jail_test.go 2
@@ -27,7 +26,6 @@ cmd/pfm/kill_cli_engine_jail_test.go 2
 cmd/pfm/lineage_jail_test.go 1
 cmd/pfm/lineage_member_kill_jail_test.go 1
 cmd/pfm/main_jail_test.go 2
-cmd/pfm/mcp_list_filter_jail_test.go 3
 cmd/pfm/namesync_titles_regression_jail_test.go 4
 cmd/pfm/namesync_verify_jail_test.go 3
 cmd/pfm/picker_cancel_jail_test.go 1
@@ -136,11 +134,6 @@ internal/kill/stress_jail_test.go 1
 internal/kill/tmux_close_jail_test.go 1
 internal/kill/tmux_jail_test.go 2
 internal/link/probe_jail_test.go 1
-internal/mcpserv/herdr_jail_test.go 1
-internal/mcpserv/metadata_identity_jail_test.go 9
-internal/mcpserv/server_jail_test.go 2
-internal/mcpserv/server_stress_jail_test.go 1
-internal/mcpserv/stdio_jail_test.go 3
 internal/mockengine/agents_jail_test.go 1
 internal/mockengine/claude_background_job_jail_test.go 1
 internal/mockengine/claude_jail_test.go 5
@@ -156,6 +149,7 @@ internal/mockengine/codex_fire_jail_test.go 1
 internal/mockengine/codex_hooks_jail_test.go 1
 internal/mockengine/codex_jail_test.go 6
 internal/mockengine/codex_live_jail_test.go 1
+internal/mockengine/codex_serve_screen_jail_test.go 1
 internal/mockengine/hooks_jail_test.go 15
 internal/mockengine/opencode_live_jail_test.go 1
 internal/mockengine/opencode_plugin_jail_test.go 1
@@ -176,7 +170,7 @@ internal/restart/launch_jail_test.go 2
 internal/spawn/tmux_titles_jail_test.go 5
 internal/sqlitedb/memory_jail_test.go 1
 internal/sqlitedb/sqlitedb_jail_test.go 5
-internal/stale/stale_jail_test.go 2
+internal/stale/stale_jail_test.go 1
 internal/stats/stats_darwin_jail_test.go 1
 internal/statusline/cache_window_jail_test.go 1
 internal/statusline/git_source_jail_test.go 1

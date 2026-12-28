@@ -18,9 +18,8 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
-// runChatLS is `pfm chat ls`: the running, unkilled chats of the current directory's repository, or with
-// --all of every repository, then each link's chats in a repository of the same directory name, or with --all
-// all of them, every row led by its machine. MCP ls's `all` differs: it adds killed rows as well.
+// runChatLS is `pfm chat ls`: the running, unkilled chats of this repo and each link's same-named one (--all: every
+// chat), led by machine; this machine's rows print before any link answers, --json waits for every link.
 func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtimes ...commandRuntime) int {
 	clk = defaultClock(clk)
 	all, asJSON := false, false
@@ -56,7 +55,6 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 		remote <- listAcrossLinks(context.Background(), clk, links, all, filepath.Base(request.Repo))
 	}()
 	rows, listed, err := listLocalChats(context.Background(), runtime, request, stderr)
-	outcomes := <-remote
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat ls: %v\n", err)
 		return 1
@@ -69,6 +67,23 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 	for index := range rows {
 		rows[index].Machine = self
 	}
+	width := 0 // of the machine column: known before any link answers
+	if len(rows) > 0 {
+		width = len(self)
+	}
+	for _, named := range link.Sorted(links) {
+		width = max(width, len(named.Name))
+	}
+	if !asJSON { // this machine's rows never wait for a link
+		title := "live chats in this repo (machine · name · session · state · herdr · last activity):"
+		if all {
+			title = "live chats everywhere (machine · name · session · state · herdr · dir · last activity):"
+		}
+		fmt.Fprintln(stdout, title)
+		printChatRows(stdout, rows, all, width)
+	}
+	local := len(rows)
+	outcomes := <-remote
 	var failures []link.Failure
 	for _, outcome := range outcomes {
 		if outcome.Err != nil {
@@ -93,12 +108,7 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 		}
 		return code
 	}
-	if all {
-		fmt.Fprintln(stdout, "live chats everywhere (machine · name · session · state · herdr · dir · last activity):")
-	} else {
-		fmt.Fprintln(stdout, "live chats in this repo (machine · name · session · state · herdr · last activity):")
-	}
-	printChatRows(stdout, rows, all)
+	printChatRows(stdout, rows[local:], all, width)
 	if len(rows) == 0 {
 		fmt.Fprintln(stdout, "  (none)")
 	}
@@ -167,11 +177,7 @@ func listLocalChats(
 	return rows, listed, nil
 }
 
-func printChatRows(stdout io.Writer, rows []link.Chat, all bool) {
-	width := 0
-	for index := range rows {
-		width = max(width, len(rows[index].Machine))
-	}
+func printChatRows(stdout io.Writer, rows []link.Chat, all bool, width int) {
 	for index := range rows {
 		row := &rows[index]
 		location := row.Presence + "  "

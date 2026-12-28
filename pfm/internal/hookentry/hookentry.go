@@ -40,9 +40,10 @@
 // launch_kind.go asks Claude Code's help whether a one-word prompt is a command newer than pfm's list of them.
 // launch_typed.go starts the Claude chat launch.go decided a person typed, through crosschat (chatrouter.Verbs.Typed);
 // launch_wait.go waits for the end of one typed with no terminal to show it in, and gives its exit code.
+// codex_screen.go runs a Codex TUI pfm starts itself on a server of its own, through crosschat.
 // codex_typed.go is the shell's cx: a Codex chat in the terminal it is typed in.
-// seat_engine.go is what crosschat starts as the engine of a chat pfm launched: it keeps pfm's records of the
-// start and becomes the engine, or the native seat's host in Herdr (seat_engine_place.go: its pane or tmux server; seat_engine_record.go: what it keeps).
+// seat_engine.go is what crosschat starts as the engine of a chat pfm launched, and, as its settings say, of one it starts itself, which it plans first: it keeps pfm's records of the
+// start and becomes the engine, or the native seat's host in Herdr (seat_engine_place.go: its pane or tmux server; seat_engine_record.go: what it keeps; seat_engine_codex_server.go: a Codex chat's own app server, no seat).
 // seathost_close.go decides what an ended engine does to its seat: restart the reload it awaits, hand its pane to the user's shell, or close it.
 // seat_engine_replaced.go retires, at a start, the seats of chats `reload --new` replaced.
 // seathost_shell.go hands the pane of a chat ended by a plain /exit to the user's shell, retiring its seat.

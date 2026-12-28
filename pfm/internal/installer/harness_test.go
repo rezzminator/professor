@@ -42,11 +42,11 @@ func (host *installHost) path(parts ...string) string {
 func (host *installHost) options(mode Mode, mutate ...func(*Options)) Options {
 	host.t.Helper()
 	options := Options{
-		MCPConfigPath: testConfigPath(host.t),
-		Mode:          mode,
-		Home:          host.Home,
-		Runner:        host.Runner,
-		Stdout:        host.Out,
+		ConfigPath: testConfigPath(host.t),
+		Mode:       mode,
+		Home:       host.Home,
+		Runner:     host.Runner,
+		Stdout:     host.Out,
 	}
 	for _, change := range mutate {
 		change(&options)

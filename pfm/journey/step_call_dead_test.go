@@ -61,7 +61,7 @@ func callDead(c *harness.Ctx, s State) State {
 // deadChat: from his plain terminal the owner starts a Claude chat by name and ends it before its
 // first prompt, so its transcript holds its title alone, and calls it: pfm answers that the call waits
 // until the chat is opened, and its transcript stays as it was (escape chat-mesh/call-dead-refused,
-// never another transcript matched instead). The chat then plays the dead chat at both doors.
+// never another transcript matched instead). The chat then plays every function on the dead chat.
 func deadChat(c *harness.Ctx, s *State) {
 	owner := c.Terminal(meshOwner)
 	owner.WaitFor(prompt)

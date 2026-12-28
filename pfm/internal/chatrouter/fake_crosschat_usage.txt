@@ -17,6 +17,7 @@ usage:
   crosschat recover THREAD_ID|ROLLOUT_PATH
   crosschat doctor [--json] [--since TIME]
   crosschat version 
+  crosschat codex-screen -- CODEX_COMMAND_LINE
   crosschat hook ENGINE
   crosschat mcp [--engine ENGINE]
   crosschat tool NAME --engine ENGINE --caller SESSION_ID | tool --list

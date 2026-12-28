@@ -78,9 +78,9 @@ func TestApplyStagesTheTimerWithTheConfiguredInterval(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	if _, err := Run(context.Background(), Options{
-		scheduler:     schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
+		scheduler:  schedulerFor(servicemanager.KindSystemd),
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{},
 		NameSyncInterval: 4 * time.Minute,
 	}); err != nil {
 		t.Fatal(err)

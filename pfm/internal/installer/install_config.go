@@ -108,7 +108,7 @@ func (installer *engine) seedConfig() error {
 	if installer.options.ConfigSeed == "" {
 		return nil
 	}
-	example, target := installer.options.ConfigSeed, installer.options.MCPConfigPath
+	example, target := installer.options.ConfigSeed, installer.options.ConfigPath
 	return installer.change("seed "+target+" from "+example, func() error {
 		content := installer.options.ConfigSeedContent
 		if content == nil {

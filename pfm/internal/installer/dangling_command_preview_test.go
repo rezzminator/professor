@@ -40,11 +40,11 @@ func TestCommandPreviewSurvivesDanglingGlobalCommandLink(t *testing.T) {
 			linkFixture(t, filepath.Join(source, "p"), dangling)
 
 			if _, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t),
-				Mode:          mode.mode,
-				Home:          home,
-				ConfigDir:     filepath.Join(home, ".claude"),
-				Runner:        &fakeRunner{},
+				ConfigPath: testConfigPath(t),
+				Mode:       mode.mode,
+				Home:       home,
+				ConfigDir:  filepath.Join(home, ".claude"),
+				Runner:     &fakeRunner{},
 			}); err != nil {
 				t.Fatalf("install aborted on a dangling global-command link it was about to retire: %v", err)
 			}

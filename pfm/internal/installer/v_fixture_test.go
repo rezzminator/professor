@@ -69,7 +69,7 @@ func themeRun(t *testing.T, mode Mode, home, repo string, mutate ...func(*Option
 	t.Helper()
 	var output bytes.Buffer
 	options := Options{
-		MCPConfigPath: testConfigPath(t), Mode: mode, Home: home, SourceRepo: repo, Stdout: &output,
+		ConfigPath: testConfigPath(t), Mode: mode, Home: home, SourceRepo: repo, Stdout: &output,
 		Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{}, InstallThemes: true,
 	}
 	for _, change := range mutate {

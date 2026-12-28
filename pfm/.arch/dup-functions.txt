@@ -9,4 +9,3 @@ place: internal/spawn/backend.go internal/testjail/place.go
 render: internal/claudelaunch/render.go internal/statusline/render.go
 resolve: internal/agentrole/agentrole.go internal/claudelaunch/resolve.go internal/deps/resolve.go internal/headless/run/run.go internal/paths/paths.go
 run: cmd/pfm/main.go internal/doctor/doctor.go internal/headless/run/run.go internal/installer/installer.go internal/picker/picker.go internal/stale/stale.go internal/testjail/testjail.go internal/update/run.go
-socketpath: internal/paths/paths.go internal/tmux/tmux.go

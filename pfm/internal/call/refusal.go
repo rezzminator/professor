@@ -6,9 +6,8 @@ import (
 	"strings"
 )
 
-// Refusal is a chat function's refusal as both of its doors answer it: `pfm chat {verb}` prints Message on its
-// verb's stderr line and exits Code; the chat MCP tool returns a receipt of Status, Code and Message. Each
-// refusal is worded here once, so the two doors can never word one refusal two ways.
+// Refusal is a chat function's refusal: `pfm chat {verb}` prints Message on its verb's stderr line and exits
+// Code. Each refusal is worded here once, so two verbs can never word one refusal two ways.
 type Refusal struct {
 	Status  string
 	Code    int

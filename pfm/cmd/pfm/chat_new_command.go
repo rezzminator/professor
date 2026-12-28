@@ -255,7 +255,7 @@ func runRun(
 		LaunchInput: chatrouter.LaunchInput{
 			Engine: engineName, Account: selectedAccount, Directory: directory, Name: *name, Automatic: poolName,
 			Cache1H: cache1H, Model: *model, Effort: *effort, PromptChannel: promptChannel,
-			Parent: parentChatID(ctx, env),
+			Parent: parentChatID(env),
 		},
 		Terminal: terminal, Prompt: prompt, Await: *await && prompt != "", Timeout: *timeout, Settle: *settle,
 		Attach: *attach, Clock: clk,
@@ -388,10 +388,7 @@ func resolveRunEngineIDAccount(
 	return id, account, nil
 }
 
-func parentChatID(ctx context.Context, env paths.Env) string {
-	if self, ok := pfmchat.ScopedSelf(ctx); ok {
-		return self.ID
-	}
+func parentChatID(env paths.Env) string {
 	_, id := resolve.CallerEnvironmentFrom(env).EngineSession()
 	return id
 }

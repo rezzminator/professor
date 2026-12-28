@@ -117,6 +117,9 @@ func (verbs Verbs) dropSeat(ctx context.Context, row resolved, drop func(*fleetd
 	}
 }
 
+// isSelf reports a target crosschat finds by the process that asks.
+func isSelf(target string) bool { return target == "self" || target == "me" }
+
 // Kill hides the chat and stops it, at once unless it is the calling chat, which stops when the turn
 // that asked ends. The line it returns says what was closed.
 func (verbs Verbs) Kill(ctx context.Context, target string) (string, error) {

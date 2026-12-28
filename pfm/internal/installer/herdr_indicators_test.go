@@ -107,7 +107,7 @@ func TestInstallRefreshesStaleHerdrIndicators(t *testing.T) {
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
 		Mode: ModeApply, Home: home,
-		MCPConfigPath: testConfigPath(t), Runner: &fakeRunner{}, Stdout: &output,
+		ConfigPath: testConfigPath(t), Runner: &fakeRunner{}, Stdout: &output,
 		herdrIndicatorDeps: &dependencies,
 	})
 	if err != nil {
@@ -159,7 +159,7 @@ func TestInstallHerdrIndicatorConvergenceNoopsAndErrors(t *testing.T) {
 			var output bytes.Buffer
 			_, err = Run(context.Background(), Options{
 				Mode: mode, Home: home,
-				MCPConfigPath: testConfigPath(t), Runner: &fakeRunner{}, Stdout: &output,
+				ConfigPath: testConfigPath(t), Runner: &fakeRunner{}, Stdout: &output,
 				herdrIndicatorDeps: &dependencies,
 			})
 			if name == "unreadable" {

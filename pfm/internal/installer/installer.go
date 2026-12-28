@@ -4,6 +4,8 @@
 // codex_hook_trust.go: Codex's trust of pfm's hooks and of engine-sync's rule-delivery hooks.
 // claude_entries.go: which top-level Claude entries are shared, per account or ignored (EntryClass).
 // codex_servers.go: what pfm writes under each of its [mcp_servers] tables of a Codex home.
+// crosschat.go: crosschat's settings file kept on pfm's accounts and launchers.
+// chat_server_retired.go: every trace of the chat MCP server pfm once ran, taken off the host.
 // statusline_service.go: the status-line source daemon's service.
 // chat_memory_service.go: the service holding each chat to chat.memoryLimitGB, on Linux while that key is set.
 // service_stamp.go: what a running service was started from, so it restarts when the pfm binary changed.
@@ -14,6 +16,8 @@
 // claude_plugins_gobinary_place.go: that binary put in place under its wrapper's lock, and its stable link.
 // claude_plugins_release.go: an enabled plugin a release build takes from a marketplace brought to its current version.
 // claude_plugins_harvester.go: where harvester's launcher keeps its binary and its lock.
+// harvester_mcp.go: harvester's MCP server on Codex and OpenCode, following its plugin in Claude Code.
+// harvester_mcp_opencode.go: OpenCode's mcp.harvester entry, beside a registration the user made by hand.
 // claude_plugins_service.go: a plugin's running service replaced by the build just installed, read back.
 // claude_plugins_service_command.go: the commands of the installed binary that swap and report the service.
 // claude_plugins_unwire.go: uninstall takes back what install wrote into the Claude settings and plugin records.
@@ -342,6 +346,7 @@ func (installer *engine) install(ctx context.Context) error {
 	// scheduler's files would leave an operator with a ~/.config/systemd/user
 	// full of units nothing will ever read.
 	installer.options.jobScheduler().wire(ctx, installer, systemdAssetChanged)
+	installer.deferFailure(installer.retireChatAssets())
 	installer.deferFailure(installer.wireAdoptedProjects())
 	// The global file first: engine-sync global unions its targets'
 	// capabilities with the flags, so a stale list would keep an opted-out
@@ -360,9 +365,8 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.deferFailure(installer.wireCodexHooks())
 	installer.retireStateDirs()
 	installer.expireStateBackups()
-	mcpErr := installer.wireMCP()
-	installer.options.jobScheduler().refreshMCPDaemon(ctx, installer)
-	installer.deferFailure(mcpErr)
+	installer.deferFailure(installer.wireCrosschat(false))
+	installer.deferFailure(installer.wireMCP())
 	installer.deferFailure(installer.wireOpenCodeInstructions())
 	installer.deferFailure(installer.wireOpenCodePlugins())
 	installer.deferFailure(installer.wireLogDefault())
@@ -700,11 +704,10 @@ func (installer *engine) uninstall(ctx context.Context) error {
 	installer.deferFailure(installer.removeServiceStamp(chatMemoryService))
 	managerAvailable := installer.options.jobScheduler().managerAvailable(ctx, installer)
 	if managerAvailable && installer.apply {
-		// systemctl disables none of the units it is named when one has no unit file, and the chat MCP unit
-		// exists only where the chat server is enabled. The units stop before they are disabled: disabling
+		// systemctl disables none of the units it is named when one has no unit file. The units stop before they are disabled: disabling
 		// a linked timer reloads the manager while it still runs, it loses its service and stays failed.
 		units := []string{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit}
-		for _, name := range []string{mcpUnitName, statuslineUnitName, chatMemoryUnitName} {
+		for _, name := range []string{statuslineUnitName, chatMemoryUnitName} {
 			if _, err := os.Lstat(filepath.Join(paths.SystemdUserDir(installer.options.Home), name)); err == nil {
 				units = append(units, name)
 			}
@@ -748,9 +751,11 @@ func (installer *engine) uninstall(ctx context.Context) error {
 		installer.runSystemctl(ctx, "daemon-reload")
 	}
 	installer.deferFailure(installer.wireCodexHooks())
+	installer.deferFailure(installer.retireChatAssets())
 	if err := installer.wireMCP(); err != nil {
 		return err
 	}
+	installer.deferFailure(installer.wireCrosschat(true))
 	if err := installer.removeCodexDeveloperInstructions(); err != nil {
 		return err
 	}
@@ -832,9 +837,6 @@ func (installer *engine) stageAssets(assets []assetFile) (bool, error) {
 	installer.say("embedded assets -> %s", installer.managedRoot)
 	systemdChanged := false
 	for _, asset := range assets {
-		if mcpSchedulerAsset(asset.path) && !installer.options.MCPEnabled[chatName] {
-			continue
-		}
 		content, err := readAsset(asset.path)
 		if err != nil {
 			return false, fmt.Errorf("read embedded asset %s: %w", asset.path, err)
@@ -862,26 +864,6 @@ func (installer *engine) stageAssets(assets []assetFile) (bool, error) {
 			return atomicfile.Write(target, content, asset.mode)
 		}); err != nil {
 			return false, err
-		}
-	}
-	if !installer.options.MCPEnabled[chatName] {
-		for _, relative := range []string{"systemd/pfm-mcp.service", "launchd/com.professor.pfm.mcp.plist"} {
-			mcpAsset := filepath.Join(installer.managedRoot, filepath.FromSlash(relative))
-			if _, err := os.Lstat(mcpAsset); err == nil {
-				message := fmt.Sprintf(
-					"remove %s (chat MCP server is disabled in %s)",
-					mcpAsset,
-					installer.options.MCPConfigPath,
-				)
-				if err := installer.change(message, func() error {
-					return os.Remove(mcpAsset)
-				}); err != nil {
-					return false, err
-				}
-				systemdChanged = systemdChanged || strings.HasPrefix(relative, "systemd/")
-			} else if !errors.Is(err, fs.ErrNotExist) {
-				return false, err
-			}
 		}
 	}
 	installer.say("")
@@ -1153,24 +1135,6 @@ func (installer *engine) retireEmptyDirTolerant(path string) error {
 
 func (installer *engine) userManagerAvailable(ctx context.Context) bool {
 	return installer.userSystemctl(ctx, "show-environment").OK()
-}
-
-// restartMCPUnit restarts pfm-mcp.service, waits the settle and verifies it
-// came back active; a restart that fails or does not come back is an error,
-// reported at once, never a skip.
-func (installer *engine) restartMCPUnit(ctx context.Context) error {
-	err := installer.userSystemctl(ctx, "restart", mcpUnitName).Err()
-	if err != nil {
-		err = fmt.Errorf("systemctl --user restart %s: %w", mcpUnitName, err)
-	} else {
-		installer.pause(fleetUnitSettle)
-		err = verifyFleetUnitsActive(ctx, installer.options.Runner, []string{mcpUnitName})
-	}
-	if err != nil {
-		return installer.fail(err)
-	}
-	installer.ok("systemctl --user restart " + mcpUnitName)
-	return nil
 }
 
 func (installer *engine) unitKnown(ctx context.Context, unit string) bool {

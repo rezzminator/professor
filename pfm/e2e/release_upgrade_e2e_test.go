@@ -249,6 +249,7 @@ if [ "${1-}" = queue ] && [ "${2-}" = --help ]; then exit 0; fi
 if [ "${1-}" = doctor ] && [ "${2-}" = --help ]; then printf 'usage: codex doctor\n'; exit 0; fi
 if [ "${1-}" = doctor ]; then printf 'auth: not logged in, run codex login\n'; exit 1; fi
 if [ "${1-}" = login ]; then printf 'Not logged in\n'; exit 1; fi
+if [ "$*" = 'mcp list --json' ]; then printf '[]\n'; exit 0; fi
 exit 2
 `
 
@@ -307,9 +308,11 @@ func TestUpdateOnALivedInHostE2E(t *testing.T) {
 	h.requireSuccess("update of a lived-in host from "+tag, result)
 	h.requireVersion(home, candidate)
 	// The gateway variable lives in the login shell alone: doctor names the
-	// chats the MCP service spawns, which would start without it (#34).
+	// chats a schedule starts, which would start without it (#34). The Codex on
+	// PATH is outside pfm's roster, so it has no crosschat, which crosschat names.
 	h.requireInstalledDoctorWarnings(h.pfm(home, "doctor"), "doctor: engine-sync WARN "+standingWarning,
-		"host-check: WARN shell-claude-env ")
+		"host-check: WARN shell-claude-env ",
+		"doctor: crosschat WARN plugin.codex: codex does not have the crosschat plugin on")
 	if _, err := os.Lstat(filepath.Join(home, e2eCodexHooks)); err == nil {
 		t.Fatalf("update wrote %s on a host whose codex.homes is empty", e2eCodexHooks)
 	}

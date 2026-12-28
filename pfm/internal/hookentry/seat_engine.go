@@ -20,11 +20,11 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/heal"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/launchnotice"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
-	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
 const seatEngineVerb = "pfm internal seat-engine"
@@ -33,7 +33,9 @@ const seatEngineVerb = "pfm internal seat-engine"
 // resume (chatrouter.SeatRecipe): in the chat's own terminal it keeps what pfm knows of the chat, its launch
 // record first, and becomes the engine, args being the engine's own. In Herdr the pane becomes a native seat,
 // whose host runs the engine and then leaves the user a shell; in tmux the server becomes a chat server and
-// the engine is the pane's process.
+// the engine is the pane's process. After chatrouter.EngineFlag and an engine the chat is one crosschat started by
+// its own settings, a model's `new`, and pfm plans it here, at each start anew, as its own launch would.
+// The app server crosschat starts beside a Codex chat's screen runs in place (seat_engine_codex_server.go).
 func SeatEngine(args []string, stderr io.Writer, runtime config.Runtime, env paths.Env) int {
 	return seatEngineWith(args, stderr, runtime, env, spawn.TmuxAdopter{
 		TmuxDir: runtime.Paths.TmuxDir, Titles: &runtime.Config.Tmux.Titles,
@@ -71,7 +73,15 @@ func launchSeatEngine(
 	ctx context.Context, args []string, stderr io.Writer, runtime config.Runtime, env paths.Env,
 	tmux serverAdopter, runner deps.Runner,
 ) error {
-	recipe, err := chatrouter.DecodeSeatRecipe(env.Get(chatrouter.EnvSeatRecipe))
+	var recipe chatrouter.SeatRecipe
+	var err error
+	planned := len(args) > 1 && args[0] == chatrouter.EngineFlag
+	if planned {
+		recipe.Engine, err = pfmengine.Parse(args[1])
+		args = args[2:]
+	} else {
+		recipe, err = chatrouter.DecodeSeatRecipe(env.Get(chatrouter.EnvSeatRecipe))
+	}
 	if err != nil {
 		return err
 	}
@@ -83,12 +93,31 @@ func launchSeatEngine(
 	// A new chat, by what crosschat hands its engine, keeps the space it is born in; a later start has its own.
 	born := recipe.Engine == pfmengine.Claude && slices.Contains(args, claudelaunch.FlagSessionID) ||
 		sessionOfArgs(recipe.Engine, args) == ""
+	serves := recipe.Engine == pfmengine.Codex && codexServer(args)
+	server := args
+	if serves {
+		args = nil
+	}
 	args = birth.resumable(ctx, args, env)
 	directory, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("find the chat's folder: %w", err)
 	}
+	turn := headlessTurn(recipe.Engine, args)
 	var assigned []string
+	var plan chatrouter.SeatPlan
+	if planned {
+		plan, err = chatrouter.NewVerbs(&runtime, runner, env, stderr).PlanSeat(chatrouter.SeatStart{
+			Engine: recipe.Engine, Session: birth.session, Directory: directory, Args: args, Resumed: !born,
+			Primary: launchPrimaryAccount(runtime, stderr),
+		})
+		if err != nil {
+			return err
+		}
+		launchnotice.Print(stderr, seatEngineVerb, plan.Warnings)
+		recipe, args, assigned, env = plan.Recipe, plan.Args, plan.Env, plan.Over(env)
+		birth.recipe = recipe
+	}
 	for _, name := range append(slices.Clone(recipe.Env), paths.EnvCrosschatChat) {
 		if value := env.Get(name); value != "" {
 			assigned = append(assigned, name+"="+value)
@@ -97,6 +126,9 @@ func launchSeatEngine(
 	birth.run = fleetdb.SeatRun{
 		Binary: recipe.Binary, Args: args, CWD: directory, CostLedger: recipe.CostLedger,
 	}.WithEnvDelta(assigned, append(slices.Clone(recipe.Unset), chatrouter.EnvSeatRecipe))
+	if serves {
+		return birth.becomeCodexServer(runner, server, plan)
+	}
 	birth.recordLaunch(ctx, env)
 	if recipe.Space != "" && born {
 		birth.shared(ctx, "record the chat's space", func(state *fleetdb.Store) error {
@@ -104,7 +136,6 @@ func launchSeatEngine(
 		})
 	}
 	here := resolve.CallerEnvironmentFrom(env)
-	turn := headlessTurn(recipe.Engine, args)
 	if !turn && recipe.Terminal == spawn.BackendHerdr {
 		return birth.inHerdr(ctx, spawn.BackendChoice{
 			Backend: spawn.BackendHerdr, HerdrSocket: here.HerdrSocket, HerdrPane: here.HerdrPane,
@@ -130,42 +161,6 @@ func launchSeatEngine(
 		return fmt.Errorf("start %s: %w", recipe.Binary, err)
 	}
 	return nil
-}
-
-// command is what a tmux pane runs with args: the engine, behind pfm's Claude launcher where the recipe names
-// Claude Code itself, and for a launcher that waits for its end the shell line that tells it.
-func (birth seatBirth) command(runner deps.Runner, args []string, socketPath string) (string, []string, error) {
-	find := func(binary string) (string, error) {
-		path, err := runner.LookPath(binary)
-		if err != nil {
-			return "", fmt.Errorf("find %s: %w", binary, err)
-		}
-		return path, nil
-	}
-	path, err := find(birth.recipe.Binary)
-	if err != nil {
-		return "", nil, err
-	}
-	argv := append([]string{birth.recipe.Binary}, args...)
-	if birth.recipe.Real {
-		words := append([]string{"internal", "launch", "--real", path, "--"}, args...)
-		if path, argv, err = pfmCommand(birth.runtime, words...); err != nil {
-			return "", nil, err
-		}
-	}
-	if birth.recipe.Waiter == nil {
-		return path, argv, nil
-	}
-	tmux, err := find(pfmtmux.Binary)
-	if err != nil {
-		return "", nil, err
-	}
-	shell, err := find("sh")
-	if err != nil {
-		return "", nil, err
-	}
-	argv[0] = path
-	return shell, []string{"sh", "-c", awaited(*birth.recipe.Waiter, argv, tmux, socketPath)}, nil
 }
 
 // headlessTurn reports whether crosschat runs one turn of a closed chat, a schedule's or a waking call's: it has

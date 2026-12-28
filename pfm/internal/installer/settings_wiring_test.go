@@ -50,13 +50,13 @@ func TestInstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 	now := func() time.Time { return time.Date(2031, 2, 3, 4, 5, 6, 0, time.UTC) }
 	runner := &outputRunner{printOutput: "state = not running\n"}
 	if _, err := Run(context.Background(), Options{
-		Mode:          ModeApply,
-		Home:          home,
-		SourceRepo:    sourceRepo,
-		MCPConfigPath: configPath,
-		CodexHomes:    []string{},
-		Now:           now,
-		Runner:        runner,
+		Mode:       ModeApply,
+		Home:       home,
+		SourceRepo: sourceRepo,
+		ConfigPath: configPath,
+		CodexHomes: []string{},
+		Now:        now,
+		Runner:     runner,
 		// Herdr's own Claude integration writes its hook into the store on a
 		// Herdr host (herdr_claude_test.go); pfm's wiring is what is judged here.
 		ProcessRunner: noHerdrRunner{obs.Runner(deps.RealRunner{})},
@@ -87,7 +87,7 @@ func TestInstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 		Mode:          ModeApply,
 		Home:          home,
 		SourceRepo:    sourceRepo,
-		MCPConfigPath: configPath,
+		ConfigPath:    configPath,
 		CodexHomes:    []string{},
 		Now:           now,
 		Stdout:        &second,
@@ -99,14 +99,14 @@ func TestInstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 		t.Fatalf("second apply report=%#v err=%v\n%s", report, err, second.String())
 	}
 	if _, err := Run(context.Background(), Options{
-		Mode:          ModeUninstall,
-		Home:          home,
-		SourceRepo:    sourceRepo,
-		MCPConfigPath: configPath,
-		CodexHomes:    []string{},
-		Runner:        &fakeRunner{},
-		Now:           now,
-		scheduler:     schedulerFor(servicemanager.KindSystemd),
+		Mode:       ModeUninstall,
+		Home:       home,
+		SourceRepo: sourceRepo,
+		ConfigPath: configPath,
+		CodexHomes: []string{},
+		Runner:     &fakeRunner{},
+		Now:        now,
+		scheduler:  schedulerFor(servicemanager.KindSystemd),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestUninstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 	writeFixture(t, registry, registryRaw)
 	_, err := Run(context.Background(), Options{
 		Mode: ModeUninstall, Home: home, SourceRepo: sourceRepo,
-		MCPConfigPath: configPath, CodexHomes: []string{},
+		ConfigPath: configPath, CodexHomes: []string{},
 		Runner: &fakeRunner{nameSyncIdle: true},
 	})
 	must(t, err)

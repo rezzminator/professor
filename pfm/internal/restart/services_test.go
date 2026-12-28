@@ -23,7 +23,7 @@ func writeFiles(t *testing.T, dir string, names ...string) {
 	}
 	for _, name := range names {
 		body := "<plist/>"
-		if strings.HasSuffix(name, "mcp.plist") {
+		if strings.HasSuffix(name, "statusline.plist") {
 			body = keepAlivePlist
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
@@ -72,7 +72,7 @@ func newLaunchd(t *testing.T, loaded ...string) (LaunchdManager, *launchd, *host
 	t.Helper()
 	home := t.TempDir()
 	writeFiles(t, filepath.Join(home, "Library", "LaunchAgents"),
-		"com.professor.pfm.schedule.plist", "com.professor.pfm.mcp.plist", "com.example.other.plist")
+		"com.professor.pfm.schedule.plist", "com.professor.pfm.statusline.plist", "com.example.other.plist")
 	model := &launchd{loaded: map[string]bool{}, sticky: map[string]bool{}, stuck: map[string]bool{}}
 	for _, label := range loaded {
 		model.loaded[label] = true
@@ -86,13 +86,13 @@ func pfmService(name string) bool {
 }
 
 func TestLaunchdUnitsFindPfmAgentsWithTheDaemonStartingFirst(t *testing.T) {
-	manager, _, _ := newLaunchd(t, "com.professor.pfm.mcp")
-	units, detail, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	manager, _, _ := newLaunchd(t, "com.professor.pfm.statusline")
+	units, detail, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := unitNames(units)
-	want := []string{"services: launchd com.professor.pfm.schedule", "services: launchd com.professor.pfm.mcp"}
+	want := []string{"services: launchd com.professor.pfm.schedule", "services: launchd com.professor.pfm.statusline"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("units = %v, want %v (the KeepAlive daemon last, so it starts first)", got, want)
 	}
@@ -108,19 +108,8 @@ func TestLaunchdUnitsFindPfmAgentsWithTheDaemonStartingFirst(t *testing.T) {
 }
 
 func TestLaunchdStopAndStartVerifyEachState(t *testing.T) {
-	manager, model, _ := newLaunchd(t, "com.professor.pfm.mcp")
-	probed := 0
-	units, _, err := manager.Units(
-		context.Background(),
-		FamilyServices,
-		pfmService,
-		func(name string) func(context.Context) error {
-			if name != "com.professor.pfm.mcp" {
-				return nil
-			}
-			return func(context.Context) error { probed++; return nil }
-		},
-	)
+	manager, model, _ := newLaunchd(t, "com.professor.pfm.statusline")
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,75 +120,20 @@ func TestLaunchdStopAndStartVerifyEachState(t *testing.T) {
 	if detail, err := units[1].Stop(ctx); err != nil || !strings.HasPrefix(detail, "booted out") {
 		t.Fatalf("stop = %q, %v", detail, err)
 	}
-	if model.loaded["com.professor.pfm.mcp"] {
+	if model.loaded["com.professor.pfm.statusline"] {
 		t.Fatal("the agent is still loaded after its stop said booted out")
 	}
 	detail, err := units[1].Start(ctx)
-	if err != nil || detail != "loaded, state = running, health probe answered" || probed != 1 {
-		t.Fatalf("start = %q, %v (probed %d)", detail, err, probed)
-	}
-}
-
-// answersOnThirdProbe is a health probe for the unit named want that refuses
-// twice, then answers: a daemon its manager reads up before it serves.
-func answersOnThirdProbe(want string) Verifier {
-	calls := 0
-	return func(name string) func(context.Context) error {
-		if name != want {
-			return nil
-		}
-		return func(context.Context) error {
-			calls++
-			if calls < 3 {
-				return errors.New("connection refused")
-			}
-			return nil
-		}
-	}
-}
-
-func TestLaunchdStartWaitsForTheHealthProbe(t *testing.T) {
-	manager, _, _ := newLaunchd(t, "com.professor.pfm.mcp")
-	units, _, err := manager.Units(
-		context.Background(), FamilyServices, pfmService, answersOnThirdProbe("com.professor.pfm.mcp"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if detail, err := units[1].Start(
-		context.Background(),
-	); err != nil ||
-		detail != "loaded, state = running, health probe answered" {
-		t.Fatalf("start of a daemon that answers on its third probe = %q, %v", detail, err)
-	}
-}
-
-func TestSystemdStartWaitsForTheHealthProbe(t *testing.T) {
-	manager, _ := newSystemd(t)
-	units, _, err := manager.Units(
-		context.Background(), FamilyServices, pfmService, answersOnThirdProbe("pfm-mcp.service"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if detail, err := units[5].Start(
-		context.Background(),
-	); err != nil ||
-		detail != "ActiveState=active, health probe answered" {
-		t.Fatalf("start of a daemon that answers on its third probe = %q, %v", detail, err)
+	if err != nil || detail != "loaded, state = running" {
+		t.Fatalf("start = %q, %v", detail, err)
 	}
 }
 
 func TestLaunchdFailuresAreNamed(t *testing.T) {
-	manager, model, _ := newLaunchd(t, "com.professor.pfm.mcp", "com.professor.pfm.schedule")
-	model.sticky["com.professor.pfm.mcp"] = true
+	manager, model, _ := newLaunchd(t, "com.professor.pfm.statusline", "com.professor.pfm.schedule")
+	model.sticky["com.professor.pfm.statusline"] = true
 	model.stuck["com.professor.pfm.schedule"] = true
-	units, _, err := manager.Units(
-		context.Background(),
-		FamilyServices,
-		pfmService,
-		func(string) func(context.Context) error {
-			return func(context.Context) error { return errors.New("connection refused") }
-		},
-	)
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,23 +147,17 @@ func TestLaunchdFailuresAreNamed(t *testing.T) {
 	if _, err := units[0].Start(ctx); err == nil || !strings.Contains(err.Error(), "Input/output error") {
 		t.Fatalf("a bootstrap that did not take = %v", err)
 	}
-	if _, err := units[1].Start(
-		ctx,
-	); err == nil ||
-		err.Error() != "loaded, state = running, but its health probe failed: connection refused, still 15s after start" {
-		t.Fatalf("a failing health probe = %v", err)
-	}
 }
 
 func TestLaunchdAbsentIsNamedAndALookupFailureIsAnError(t *testing.T) {
 	manager, _, runner := newLaunchd(t)
 	delete(runner.paths, "launchctl")
-	units, detail, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	units, detail, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil || len(units) != 0 || detail != "no launchctl on this host — no launch agents to restart" {
 		t.Fatalf("no launchctl = %v, %q, %v", units, detail, err)
 	}
 	runner.lookErr = map[string]error{"launchctl": errors.New("permission denied")}
-	if _, _, err := manager.Units(context.Background(), FamilyServices, pfmService, nil); err == nil {
+	if _, _, err := manager.Units(context.Background(), FamilyServices, pfmService); err == nil {
 		t.Fatal("a failed lookup of launchctl read as no launchctl")
 	}
 	runner.lookErr = nil
@@ -241,7 +169,7 @@ func TestLaunchdAbsentIsNamedAndALookupFailureIsAnError(t *testing.T) {
 // own agent's stop step, named; the readable loaded agent restarts and the
 // plan exits 1.
 func TestLaunchdAnUnreadableAgentFailsAloneAndTheRestRestart(t *testing.T) {
-	manager, model, runner := newLaunchd(t, "com.professor.pfm.mcp")
+	manager, model, runner := newLaunchd(t, "com.professor.pfm.statusline")
 	plist := filepath.Join(manager.Dir, "com.professor.pfm.schedule.plist")
 	if err := os.Remove(plist); err != nil {
 		t.Fatal(err)
@@ -250,7 +178,7 @@ func TestLaunchdAnUnreadableAgentFailsAloneAndTheRestRestart(t *testing.T) {
 	if err := os.Symlink(gone, plist); err != nil { // dangling: unreadable even for root
 		t.Fatal(err)
 	}
-	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatalf("one unreadable plist failed the whole listing: %v", err)
 	}
@@ -258,17 +186,17 @@ func TestLaunchdAnUnreadableAgentFailsAloneAndTheRestRestart(t *testing.T) {
 	want := "stop   services       launchd com.professor.pfm.schedule  FAILED  state unreadable: read launch agent " +
 		plist + ": open " + plist + ": no such file or directory\n"
 	if code != 1 || !strings.Contains(executed, want) || !strings.Contains(executed, "restart: 1 step(s) FAILED\n") ||
-		!strings.Contains(executed, "start  services       launchd com.professor.pfm.mcp  ok  ") ||
-		!model.loaded["com.professor.pfm.mcp"] {
+		!strings.Contains(executed, "start  services       launchd com.professor.pfm.statusline  ok  ") ||
+		!model.loaded["com.professor.pfm.statusline"] {
 		t.Fatalf("code=%d printed:\n%s\nexecuted (want line %q):\n%s", code, printed, want, executed)
 	}
 	runner.handle = func([]string) (deps.RunResult, error) { return exitWith(1, "launchd is wedged") }
-	units, _, err = manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	units, _, err = manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil || len(units) != 2 {
 		t.Fatalf("a wedged launchctl print = %d units, %v; want both listed", len(units), err)
 	}
 	if _, err := units[1].Stop(context.Background()); err == nil ||
-		err.Error() != "state unreadable: launchctl print gui/501/com.professor.pfm.schedule: exit 1: launchd is wedged" {
+		err.Error() != "state unreadable: launchctl print gui/501/com.professor.pfm.statusline: exit 1: launchd is wedged" {
 		t.Fatalf("an unreadable launchctl print = %v, want the stop step to fail naming it", err)
 	}
 }
@@ -310,9 +238,9 @@ func newSystemd(t *testing.T) (SystemdManager, *systemd) {
 	t.Helper()
 	home := t.TempDir()
 	writeFiles(t, filepath.Join(home, ".config", "systemd", "user"),
-		"pfm-mcp.service", "pfm-name-sync.path", "pfm-name-sync.service", "pfm-name-sync.timer",
+		"pfm-statusline.service", "pfm-name-sync.path", "pfm-name-sync.service", "pfm-name-sync.timer",
 		"pfm-schedule.service", "pfm-schedule.timer", "other.service")
-	model := &systemd{state: map[string]string{"pfm-mcp.service": "active"}, broken: map[string]bool{}}
+	model := &systemd{state: map[string]string{"pfm-statusline.service": "active"}, broken: map[string]bool{}}
 	runner := &hostRunner{handle: model.run, paths: map[string]string{"systemctl": "/bin/systemctl"}}
 	return NewSystemdManager(runner, newTickClock(), home), model
 }
@@ -321,7 +249,7 @@ func TestSystemdUnitsOrderTriggersFirstAndStartTheDaemonFirst(t *testing.T) {
 	manager, model := newSystemd(t)
 	model.state["pfm-name-sync.path"] = "active"
 	model.state["pfm-name-sync.service"] = "active"
-	units, detail, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	units, detail, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +259,7 @@ func TestSystemdUnitsOrderTriggersFirstAndStartTheDaemonFirst(t *testing.T) {
 		"services: systemd pfm-schedule.timer",
 		"services: systemd pfm-name-sync.service",
 		"services: systemd pfm-schedule.service",
-		"services: systemd pfm-mcp.service",
+		"services: systemd pfm-statusline.service",
 	}
 	if got := unitNames(units); !slices.Equal(got, want) {
 		t.Fatalf("units =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -350,17 +278,7 @@ func TestSystemdUnitsOrderTriggersFirstAndStartTheDaemonFirst(t *testing.T) {
 func TestSystemdStopAndStartVerifyActiveState(t *testing.T) {
 	manager, model := newSystemd(t)
 	model.state["pfm-schedule.timer"] = "active"
-	units, _, err := manager.Units(
-		context.Background(),
-		FamilyServices,
-		pfmService,
-		func(name string) func(context.Context) error {
-			if name == "pfm-mcp.service" {
-				return func(context.Context) error { return nil }
-			}
-			return nil
-		},
-	)
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +287,7 @@ func TestSystemdStopAndStartVerifyActiveState(t *testing.T) {
 	if detail, err := daemon.Stop(ctx); err != nil || detail != "ActiveState=inactive" {
 		t.Fatalf("stop = %q, %v", detail, err)
 	}
-	if detail, err := daemon.Start(ctx); err != nil || detail != "ActiveState=active, health probe answered" {
+	if detail, err := daemon.Start(ctx); err != nil || detail != "ActiveState=active" {
 		t.Fatalf("start = %q, %v", detail, err)
 	}
 	model.broken["pfm-schedule.timer"] = true
@@ -425,8 +343,8 @@ func TestNativeServiceManagerIsLaunchdOnMacOSAndSystemdOnLinux(t *testing.T) {
 // when the plan was built is neither booted out nor bootstrapped, and both
 // the plan and the result lines name it; the loaded one restarts.
 func TestLaunchdAnAgentNotLoadedBeforeStaysStopped(t *testing.T) {
-	manager, model, runner := newLaunchd(t, "com.professor.pfm.mcp")
-	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	manager, model, runner := newLaunchd(t, "com.professor.pfm.statusline")
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,11 +360,11 @@ func TestLaunchdAnAgentNotLoadedBeforeStaysStopped(t *testing.T) {
 	if model.loaded["com.professor.pfm.schedule"] {
 		t.Fatal("an agent that was not loaded before is loaded after the restart")
 	}
-	if !model.loaded["com.professor.pfm.mcp"] {
+	if !model.loaded["com.professor.pfm.statusline"] {
 		t.Fatal("the agent that was loaded before is not loaded after the restart")
 	}
 	assertStaysStopped(t, printed, executed, "launchd com.professor.pfm.schedule", "not loaded")
-	if !strings.Contains(printed, "launchd com.professor.pfm.mcp  restart (was up: loaded)") {
+	if !strings.Contains(printed, "launchd com.professor.pfm.statusline  restart (was up: loaded)") {
 		t.Fatalf("the loaded agent is not planned as a restart:\n%s", printed)
 	}
 }
@@ -456,7 +374,7 @@ func TestLaunchdAnAgentNotLoadedBeforeStaysStopped(t *testing.T) {
 func TestSystemdAUnitInactiveBeforeStaysStopped(t *testing.T) {
 	manager, model := newSystemd(t)
 	model.state["pfm-name-sync.path"] = "active"
-	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +392,7 @@ func TestSystemdAUnitInactiveBeforeStaysStopped(t *testing.T) {
 	if model.state["pfm-schedule.timer"] == "active" || model.state["pfm-name-sync.timer"] == "active" {
 		t.Fatalf("a timer that was inactive before is active after the restart: %v", model.state)
 	}
-	if model.state["pfm-mcp.service"] != "active" || model.state["pfm-name-sync.path"] != "active" {
+	if model.state["pfm-statusline.service"] != "active" || model.state["pfm-name-sync.path"] != "active" {
 		t.Fatalf("a unit that was active before is not active after the restart: %v", model.state)
 	}
 	assertStaysStopped(t, printed, executed, "systemd pfm-schedule.timer", "ActiveState=inactive")
@@ -487,7 +405,7 @@ func TestSystemdAUnitInactiveBeforeStaysStopped(t *testing.T) {
 func TestSystemdAnUnreadableActiveStateFailsOnlyItsUnits(t *testing.T) {
 	manager, model := newSystemd(t)
 	model.state["pfm-schedule.timer"] = "bewildered"
-	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatalf("one unreadable ActiveState failed the whole listing: %v", err)
 	}
@@ -497,7 +415,7 @@ func TestSystemdAnUnreadableActiveStateFailsOnlyItsUnits(t *testing.T) {
 		"stop   services       systemd pfm-schedule.timer  FAILED  " + cause + "\n",
 		"stop   services       systemd pfm-schedule.service  FAILED  " + cause + "\n",
 		"restart: 2 step(s) FAILED\n",
-		"start  services       systemd pfm-mcp.service  ok  ActiveState=active\n",
+		"start  services       systemd pfm-statusline.service  ok  ActiveState=active\n",
 	} {
 		if !strings.Contains(executed, want) {
 			t.Errorf("result lines lack %q:\n%s", want, executed)
@@ -516,7 +434,7 @@ func TestSystemdATriggeredServiceThatWasUpComesBack(t *testing.T) {
 	model.state["pfm-schedule.service"] = "active"
 	model.state["pfm-name-sync.path"] = "active"
 	model.state["pfm-name-sync.service"] = "active"
-	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +465,7 @@ func TestSystemdATriggeredServiceThatWasUpComesBack(t *testing.T) {
 func TestSystemdATriggeredServiceInactiveBeforeStaysStopped(t *testing.T) {
 	manager, model := newSystemd(t)
 	model.state["pfm-schedule.timer"] = "active"
-	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,7 +484,7 @@ func TestSystemdATriggeredServiceInactiveBeforeStaysStopped(t *testing.T) {
 func TestSystemdAUnitInMaintenanceStaysStopped(t *testing.T) {
 	manager, model := newSystemd(t)
 	model.state["pfm-schedule.timer"] = "maintenance"
-	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService, nil)
+	units, _, err := manager.Units(context.Background(), FamilyServices, pfmService)
 	if err != nil {
 		t.Fatalf("a unit in maintenance failed the plan: %v", err)
 	}
@@ -575,7 +493,7 @@ func TestSystemdAUnitInMaintenanceStaysStopped(t *testing.T) {
 		printed+"--- executed\n"+executed,
 		manager.Dir,
 		"{units}",
-	), "restart plan: stop downstream first, then start upstream first only what was running before; chats are not brought back\nstop   1  services       systemd pfm-mcp.service\n          found: {units}/pfm-mcp.service, ActiveState=active\n          stop:  systemctl --user stop pfm-mcp.service; verified: ActiveState inactive or failed\nstart  1  services       systemd pfm-mcp.service  restart (was up: ActiveState=active)\n          start: systemctl --user start pfm-mcp.service; verified: ActiveState active\nkeep      services       systemd pfm-name-sync.path  stays stopped (was not running before: ActiveState=inactive)\n          found: {units}/pfm-name-sync.path, ActiveState=inactive\nkeep      services       systemd pfm-name-sync.timer  stays stopped (was not running before: ActiveState=inactive)\n          found: {units}/pfm-name-sync.timer, ActiveState=inactive\nkeep      services       systemd pfm-schedule.timer  stays stopped (was not running before: ActiveState=maintenance)\n          found: {units}/pfm-schedule.timer, ActiveState=maintenance\nkeep      services       systemd pfm-name-sync.service  stays stopped (was not running before: ActiveState=inactive)\n          found: {units}/pfm-name-sync.service, ActiveState=inactive\nkeep      services       systemd pfm-schedule.service  stays stopped (was not running before: ActiveState=inactive)\n          found: {units}/pfm-schedule.service, ActiveState=inactive\nlast      pfm            the worker\n--- executed\nstop   services       systemd pfm-mcp.service  ok  ActiveState=inactive\nstart  services       systemd pfm-mcp.service  ok  ActiveState=active\nkeep   services       systemd pfm-name-sync.path  stays stopped (was not running before: ActiveState=inactive)\nkeep   services       systemd pfm-name-sync.timer  stays stopped (was not running before: ActiveState=inactive)\nkeep   services       systemd pfm-schedule.timer  stays stopped (was not running before: ActiveState=maintenance)\nkeep   services       systemd pfm-name-sync.service  stays stopped (was not running before: ActiveState=inactive)\nkeep   services       systemd pfm-schedule.service  stays stopped (was not running before: ActiveState=inactive)\nrestart: ended 0 chat(s)\nlast   pfm            the worker\nrestart: every step verified\nrestart: exit 0\n"; got != want {
+	), "restart plan: stop downstream first, then start upstream first only what was running before; chats are not brought back\nstop   1  services       systemd pfm-statusline.service\n          found: {units}/pfm-statusline.service, ActiveState=active\n          stop:  systemctl --user stop pfm-statusline.service; verified: ActiveState inactive or failed\nstart  1  services       systemd pfm-statusline.service  restart (was up: ActiveState=active)\n          start: systemctl --user start pfm-statusline.service; verified: ActiveState active\nkeep      services       systemd pfm-name-sync.path  stays stopped (was not running before: ActiveState=inactive)\n          found: {units}/pfm-name-sync.path, ActiveState=inactive\nkeep      services       systemd pfm-name-sync.timer  stays stopped (was not running before: ActiveState=inactive)\n          found: {units}/pfm-name-sync.timer, ActiveState=inactive\nkeep      services       systemd pfm-schedule.timer  stays stopped (was not running before: ActiveState=maintenance)\n          found: {units}/pfm-schedule.timer, ActiveState=maintenance\nkeep      services       systemd pfm-name-sync.service  stays stopped (was not running before: ActiveState=inactive)\n          found: {units}/pfm-name-sync.service, ActiveState=inactive\nkeep      services       systemd pfm-schedule.service  stays stopped (was not running before: ActiveState=inactive)\n          found: {units}/pfm-schedule.service, ActiveState=inactive\nlast      pfm            the worker\n--- executed\nstop   services       systemd pfm-statusline.service  ok  ActiveState=inactive\nstart  services       systemd pfm-statusline.service  ok  ActiveState=active\nkeep   services       systemd pfm-name-sync.path  stays stopped (was not running before: ActiveState=inactive)\nkeep   services       systemd pfm-name-sync.timer  stays stopped (was not running before: ActiveState=inactive)\nkeep   services       systemd pfm-schedule.timer  stays stopped (was not running before: ActiveState=maintenance)\nkeep   services       systemd pfm-name-sync.service  stays stopped (was not running before: ActiveState=inactive)\nkeep   services       systemd pfm-schedule.service  stays stopped (was not running before: ActiveState=inactive)\nrestart: ended 0 chat(s)\nlast   pfm            the worker\nrestart: every step verified\nrestart: exit 0\n"; got != want {
 		t.Fatalf("plan and result = %q, want %q", got, want)
 	}
 }

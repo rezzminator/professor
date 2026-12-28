@@ -35,7 +35,7 @@ func TestDoctorConfigRenderingShowsEffectiveValuesAndSources(t *testing.T) {
 	must(t, os.WriteFile(
 		path,
 		[]byte(
-			`{"version":1,"accounts":[{"id":7,"configDir":"~/account-seven"}],"claude":{"permissionMode":"prompt","binary":"claude-fixture"},"codex":{"yolo":false,"binary":"codex-fixture"},"mcp":{"servers":{"chat":{"enabled":true}}}}`,
+			`{"version":1,"accounts":[{"id":7,"configDir":"~/account-seven"}],"claude":{"permissionMode":"prompt","binary":"claude-fixture"},"codex":{"yolo":false,"binary":"codex-fixture"}}`,
 		),
 		0o600,
 	))
@@ -43,11 +43,11 @@ func TestDoctorConfigRenderingShowsEffectiveValuesAndSources(t *testing.T) {
 	var stdout bytes.Buffer
 	PrintConfig(&stdout, config.Runtime{Config: loaded})
 	got := doctorRows(stdout.String(), "config version=") + doctorRows(stdout.String(), "config accounts=") +
-		doctorRows(stdout.String(), "mcp.servers.chat.enabled=")
+		doctorRows(stdout.String(), "config codex.yolo=")
 	if got, want := rooted(
 		got,
 		root,
-	), "doctor: config version=2 effective (input=1 file)\ndoctor: config accounts=7:{root}/config-home/account-seven (file)\ndoctor: config mcp.servers.chat.enabled=true (file)\n"; got != want {
+	), "doctor: config version=2 effective (input=1 file)\ndoctor: config accounts=7:{root}/config-home/account-seven (file)\ndoctor: config codex.yolo=false (file)\n"; got != want {
 		t.Errorf("config rows = %q, want %q", got, want)
 	}
 }

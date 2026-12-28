@@ -13,7 +13,7 @@ import (
 )
 
 // openCodeCrosschat is the file pfm stages to load crosschat's OpenCode plugin.
-const openCodeCrosschat = "pfm-crosschat.js"
+const openCodeCrosschat = "crosschat.js"
 
 // openCodeWatch plays crosschat's OpenCode plugin (plugins/crosschat/plugins/crosschat/opencode.js): one
 // `crosschat watch` child fed a JSON line for each thing the session does, whose own lines hand it prompts

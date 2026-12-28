@@ -54,6 +54,9 @@ func (loop *paneLoop) busy(started time.Time, duration time.Duration, gate strin
 				return false, nil
 			}
 			switch event.kind {
+			case keyResize:
+				screen.footer = loop.engine.busyLine(clk.Now().Sub(started), loop.proc.script.Tokens)
+				loop.repaint()
 			case keyEscape:
 				return false, nil
 			case keyEnter:
@@ -83,6 +86,23 @@ func (loop *paneLoop) incoming() <-chan string {
 		return nil
 	}
 	return engine.incoming()
+}
+
+// renamed is the names an engine's session takes from outside its terminal, nil for one that takes none.
+func (loop *paneLoop) renamed() <-chan string {
+	if engine, takes := loop.engine.(interface{ renamed() <-chan string }); takes {
+		return engine.renamed()
+	}
+	return nil
+}
+
+// takeName renames the session to name and repaints the status line that shows it.
+func (loop *paneLoop) takeName(name string) {
+	if err := loop.engine.rename(name); err != nil {
+		loop.warn("rename: %v", err)
+	}
+	loop.refreshStatus(loop.usage)
+	loop.paint()
 }
 
 // show publishes status in the record an engine keeps of its running session.

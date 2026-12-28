@@ -166,13 +166,13 @@ func TestInstallWritesTheComposedPromptIntoEveryCodexHome(t *testing.T) {
 		writeFixture(t, filepath.Join(account, "config.toml"), "model = 'personal'\n")
 	}
 	options := Options{
-		Mode:          ModeApply,
-		Home:          home,
-		SourceRepo:    clone,
-		MCPConfigPath: configPath,
-		CodexHomes:    accounts,
-		Runner:        &fakeRunner{},
-		Stdout:        io.Discard,
+		Mode:       ModeApply,
+		Home:       home,
+		SourceRepo: clone,
+		ConfigPath: configPath,
+		CodexHomes: accounts,
+		Runner:     &fakeRunner{},
+		Stdout:     io.Discard,
 	}
 	if _, err := Run(context.Background(), options); err != nil {
 		t.Fatal(err)

@@ -18,7 +18,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/doctor"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/installer"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -50,11 +49,9 @@ const attachHelperEnv = "PFM_ATTACH_HELPER"
 func TestMain(m *testing.M) {
 	flag.Parse()
 	binaryDir := ""
-	// This daemon test exercises its in-process handler and never starts the
-	// shared CLI binary. Its one-test run need not pay for a Go build.
 	// An armed unit binary starts no go build: only the jail tier's tests run the shared binary.
 	if flag.Lookup("test.list").Value.String() == "" && os.Getenv(attachHelperEnv) != "1" &&
-		!runningOnlyMCPDaemonMountedTest() && !testjail.UnitNetArmed() {
+		!testjail.UnitNetArmed() {
 		var err error
 		binaryDir, err = os.MkdirTemp(paths.TempRoot(), "pfm-cmd-test-binary-")
 		if err != nil {
@@ -90,9 +87,6 @@ func TestMain(m *testing.M) {
 	// capped scratch, which sits under diskspace.Floor.
 	diskspace.Of = func(string) (diskspace.Volume, error) {
 		return diskspace.Volume{Free: 10 * diskspace.Floor, Total: 20 * diskspace.Floor, Device: 1}, nil
-	}
-	doctor.DaemonReachabilityOverride = func(pfmconfig.Runtime) (mcpserv.DaemonStatus, error) {
-		return mcpserv.DaemonStatus{}, fmt.Errorf("%w: jailed test never probes a live daemon", mcpserv.ErrDaemonAbsent)
 	}
 	doctor.PrePushGateProbeOverride = func(context.Context) doctor.PrePushGate {
 		return doctor.PrePushGate{State: "outside-repository"}
@@ -149,14 +143,4 @@ func TestMain(m *testing.M) {
 		}
 	}
 	os.Exit(code)
-}
-
-func runningOnlyMCPDaemonMountedTest() bool {
-	const pattern = "^TestMCPDaemonMountedServersNeedNoAuthAndServeTools$"
-	for index, arg := range os.Args {
-		if arg == "-test.run="+pattern || arg == "-test.run" && index+1 < len(os.Args) && os.Args[index+1] == pattern {
-			return true
-		}
-	}
-	return false
 }

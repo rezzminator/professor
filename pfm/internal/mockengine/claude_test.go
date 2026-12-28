@@ -9,74 +9,42 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	"github.com/rezzminator/professor/pfm/internal/chatrouter"
-	"github.com/rezzminator/professor/pfm/internal/config"
-	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
-	codexengine "github.com/rezzminator/professor/pfm/internal/engine/codex"
-	opencodeengine "github.com/rezzminator/professor/pfm/internal/engine/opencode"
-	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/index"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 const fixtureSession = "b1111111-1111-4111-8111-111111111111"
 
-const verbsStdioProfessorArg = "mockengine-verbs-stdio-professor"
+// stdioChatServerArg re-executes this test binary as the stdio chat server a scripted mcp step calls.
+const stdioChatServerArg = "mockengine-stdio-chat-server"
 
 func init() {
-	if len(os.Args) < 2 || os.Args[1] != verbsStdioProfessorArg {
+	if len(os.Args) < 2 || os.Args[1] != stdioChatServerArg {
 		return
 	}
-	os.Exit(serveVerbsStdioProfessor())
+	os.Exit(serveStdioChatServer())
 }
 
-func serveVerbsStdioProfessor() int {
-	// This test subprocess is a composition root, like cmd/pfm/engines.go.
-	index.RegisterSource(pfmengine.Claude, claudeengine.Source{})
-	index.RegisterSource(pfmengine.Codex, codexengine.Source{})
-	index.RegisterSource(pfmengine.OpenCode, opencodeengine.Source{})
-	gather.RegisterMatcher(pfmengine.Claude, claudeengine.Matcher{})
-	gather.RegisterMatcher(pfmengine.Codex, codexengine.Matcher{})
-	resolved, err := paths.Resolve()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "verbs stdio professor: resolve paths: %v\n", err)
-		return 1
+// serveStdioChatServer serves two chat tools: last answers the chat it is asked for, whoami nobody.
+func serveStdioChatServer() int {
+	server := mcp.NewServer(&mcp.Implementation{Name: defaultMCPServer, Version: "test"}, nil)
+	for _, name := range []string{"last", "whoami"} {
+		server.AddTool(
+			&mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}},
+			func(_ context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return &mcp.CallToolResult{Content: []mcp.Content{
+					&mcp.TextContent{Text: name + " " + string(request.Params.Arguments) + " ok"},
+				}}, nil
+			},
+		)
 	}
-	crosschat := &chatrouter.FakeCrosschat{Answer: func(call chatrouter.FakeCall) chatrouter.FakeAnswer {
-		if call.Tool != "last" || call.Args != `{"args":["`+fixtureSession+`"],"json":true}` {
-			return chatrouter.FakeAnswer{Exit: 4, Text: "crosschat: no chat matches it", Failed: true}
-		}
-		return chatrouter.FakeAnswer{JSON: map[string]any{"address": fixtureSession, "answer": "ok", "answered_at": 1}}
-	}}
-	runner := crosschat.Runner(os.Getenv(chatrouter.EnvBin), deps.RealRunner{})
-	service, err := mcpserv.NewConfigured("test", os.Stderr, mcpserv.Runtime{
-		Paths: resolved, Chat: chatrouter.NewVerbs(&config.Runtime{Paths: resolved}, runner, paths.OSEnv{}, os.Stderr),
-		AllowAmbientIdentity: true,
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "verbs stdio professor: configure chat: %v\n", err)
-		return 1
-	}
-	defer func() {
-		if err := service.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "verbs stdio professor: close chat: %v\n", err)
-		}
-	}()
-	professor, err := mcpserv.NewFamilyServers(mcpserv.FamilyServerOptions{Version: "test", Chat: service})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "verbs stdio professor: %v\n", err)
-		return 1
-	}
-	if err := professor.RunStdio(context.Background(), os.Stdin, os.Stdout, mcpserv.StdioOptions{
-		Home: resolved.Home, SIDDir: resolved.SIDDir, Warnings: os.Stderr,
-	}); err != nil {
-		fmt.Fprintf(os.Stderr, "verbs stdio professor: %v\n", err)
+	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+		fmt.Fprintf(os.Stderr, "stdio chat server: %v\n", err)
 		return 1
 	}
 	return 0

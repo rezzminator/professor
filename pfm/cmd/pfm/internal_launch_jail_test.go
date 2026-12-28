@@ -85,6 +85,7 @@ func TestDoctorReportsClaudeLauncherMissingDisplacedAndOK(t *testing.T) {
 	root := jailTest(t)
 	home := filepath.Join(root, "home")
 	testjail.PinClaudeAsk(t, home)
+	stageCrosschatWiring(t)
 	canonical := filepath.Join(home, ".local", "bin", "claude")
 	managed := filepath.Join(home, ".local", "share", "pfm", "install", "bin", "claude")
 	native := filepath.Join(home, ".local", "share", "claude", "versions", "fixture")

@@ -118,7 +118,7 @@ func TestVSCodeSystemPromptMissingLawFailsOnlyItsStep(t *testing.T) {
 	clone := t.TempDir()
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
-		Mode: ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &output, MCPConfigPath: testConfigPath(t),
+		Mode: ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &output, ConfigPath: testConfigPath(t),
 		SourceRepo: clone, VSCode: true, vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
 	})
 	law := vscodeLawSource(clone)

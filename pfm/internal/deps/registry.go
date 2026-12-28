@@ -162,7 +162,7 @@ var fixedCommands = []Entry{
 		Platforms:   []string{platformLinux},
 		VersionArgs: []string{versionFlag},
 		Parse:       firstVersion,
-		InstallHint: "install systemd to spawn chats from the MCP service",
+		InstallHint: "install systemd to start chats from a schedule",
 	},
 	{
 		Name:        "vm_stat",

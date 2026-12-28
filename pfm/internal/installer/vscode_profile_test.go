@@ -29,8 +29,8 @@ func TestVSCodeCanonicalProfileCarriesIconAndColourAndUpgradesTheIconlessShape(t
 	})
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
 		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
 	}); err != nil {
 		t.Fatal(err)
@@ -61,8 +61,8 @@ func TestVSCodeCanonicalProfileCarriesIconAndColourAndUpgradesTheIconlessShape(t
 	)
 	writeFixture(t, settings, edited)
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
 		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
 	}); err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestVSCodeDevelopEraProfileUpgrade(t *testing.T) {
 				Path: settings, Platform: "linux", ProfileOwned: owned, DefaultOwned: true,
 			})
 			if _, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home,
+				ConfigPath: testConfigPath(t), Mode: ModeApply, Home: home,
 				Runner: &fakeRunner{}, Stdout: &bytes.Buffer{}, VSCode: !owned,
 				PrimaryConfigDir: filepath.Join(home, "primary"),
 				vscodePlatform:   "linux", vscodeSettingsPaths: []string{settings},
@@ -163,8 +163,8 @@ func TestVSCodeReclaimsARelinquishedPostM8ProfileUnderVSCode(t *testing.T) {
 
 	var output bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &output, VSCode: true,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &output, VSCode: true,
 		PrimaryConfigDir: primary,
 		vscodePlatform:   "linux", vscodeSettingsPaths: []string{settings},
 	}); err != nil {

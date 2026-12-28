@@ -5,9 +5,7 @@ import (
 	"context"
 	"testing"
 
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/headless"
 )
 
 type snapshotContextKey struct{}
@@ -102,7 +100,7 @@ func TestWriteRepositorySnapshotRendersEachPartItCouldRead(t *testing.T) {
 	}
 }
 
-func TestWriteRepositorySnapshotContextPassesCallerContextAndDirectoryToEveryGitProbe(t *testing.T) {
+func TestWriteRepositorySnapshotContextPassesTheCallersContextToEveryGitProbe(t *testing.T) {
 	git := "scripted-git"
 	runner := &snapshotContextRunner{FakeRunner: &deps.FakeRunner{}}
 	runner.ScriptLookPath("git", git, nil)
@@ -110,9 +108,7 @@ func TestWriteRepositorySnapshotContextPassesCallerContextAndDirectoryToEveryGit
 	runner.Script([]string{git, branchAction, "--show-current"}, deps.RunResult{ExitCode: 0}, nil)
 	runner.Script([]string{git, "status", "--short"}, deps.RunResult{ExitCode: 0}, nil)
 	runner.Script([]string{git, "worktree", "list"}, deps.RunResult{ExitCode: 0}, nil)
-	const callerDir = "/caller/repository"
 	ctx := context.WithValue(context.Background(), snapshotContextKey{}, "caller")
-	ctx = pfmchat.WithResolvedSelf(ctx, headless.Chat{CWD: callerDir})
 	var buf bytes.Buffer
 
 	writeRepositorySnapshot(ctx, &buf, runner)
@@ -122,26 +118,11 @@ func TestWriteRepositorySnapshotContextPassesCallerContextAndDirectoryToEveryGit
 		t.Fatalf("git calls=%d contexts=%d, want four of each", len(calls), len(runner.contexts))
 	}
 	for index := range calls {
-		if calls[index].Opts.Dir != callerDir {
-			t.Errorf("git call %d directory = %q, want %q", index, calls[index].Opts.Dir, callerDir)
+		if calls[index].Opts.Dir != "" {
+			t.Errorf("git call %d directory = %q, want this process's own", index, calls[index].Opts.Dir)
 		}
 		if got := runner.contexts[index].Value(snapshotContextKey{}); got != "caller" {
 			t.Errorf("git call %d context marker = %v, want caller", index, got)
 		}
-	}
-}
-
-func TestWriteRepositorySnapshotKeepsAmbientDirectoryEmpty(t *testing.T) {
-	git := "scripted-git"
-	runner := &deps.FakeRunner{}
-	runner.ScriptLookPath("git", git, nil)
-	runner.Script([]string{git, "rev-parse", "--is-inside-work-tree"}, deps.RunResult{ExitCode: 128}, nil)
-	var buf bytes.Buffer
-
-	writeRepositorySnapshot(context.Background(), &buf, runner)
-
-	calls := runner.Calls()
-	if len(calls) != 1 || calls[0].Opts.Dir != "" {
-		t.Fatalf("ambient snapshot calls = %+v, want one probe with an empty directory", calls)
 	}
 }

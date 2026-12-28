@@ -2,20 +2,13 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
-	"github.com/rezzminator/professor/pfm/internal/compose"
-	"github.com/rezzminator/professor/pfm/internal/headless"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 // A seat named positionally keeps every flag written after its name: the
@@ -80,49 +73,4 @@ func TestReservedSeatLabel(t *testing.T) {
 	if want := "2 pfm chat new: label \"seat:child\" is reserved for durable seat handles\n2 pfm chat name: label \"seat:child\" is reserved for durable seat handles\n2 pfm chat new: label \"SeAt:child\" is reserved for durable seat handles\n2 pfm chat name: label \"SeAt:child\" is reserved for durable seat handles\n"; got.String() != want {
 		t.Errorf("reserved labels = %q, want %q", got.String(), want)
 	}
-}
-
-// exitRecordingVerbs keeps every real chat verb but records exit's target
-// instead of running the detached exit choreography on the test process.
-type exitRecordingVerbs struct {
-	mcpserv.ChatVerbs
-	exits chan headless.Chat
-}
-
-func (verbs exitRecordingVerbs) Exit(_ context.Context, self headless.Chat) (string, error) {
-	verbs.exits <- self
-	return "recorded", nil
-}
-
-type chatNewCallerVerbs struct {
-	mcpserv.ChatVerbs // the verbs chat new never calls: a call panics
-	row               compose.Row
-}
-
-func (verbs chatNewCallerVerbs) Last(context.Context, pfmchat.LastRequest) (pfmchat.LastResult, error) {
-	return pfmchat.LastResult{}, errors.New("unexpected chat last")
-}
-
-func (verbs chatNewCallerVerbs) Status(context.Context, pfmchat.StatusRequest) (headless.Status, error) {
-	return headless.Status{}, errors.New("unexpected chat status")
-}
-
-func (verbs chatNewCallerVerbs) List(context.Context, pfmchat.ListRequest) (pfmchat.ListResult, error) {
-	return pfmchat.ListResult{Rows: []compose.Row{verbs.row}, Matched: 1}, nil
-}
-
-func (verbs chatNewCallerVerbs) Find(context.Context, pfmchat.FindRequest) ([]pfmchat.TranscriptMatch, error) {
-	return nil, errors.New("unexpected chat find")
-}
-
-func (verbs chatNewCallerVerbs) Read(
-	context.Context,
-	string,
-	int,
-) (headless.Chat, []transcript.Entry, bool, error) {
-	return headless.Chat{}, nil, false, errors.New("unexpected chat read")
-}
-
-func (verbs chatNewCallerVerbs) Exit(context.Context, headless.Chat) (string, error) {
-	return "", errors.New("unexpected chat exit")
 }

@@ -9,8 +9,8 @@ import (
 
 // Blocked reports whether some goroutine is blocked (any state goroutineWorking
 // does not name) with frames as consecutive calls on its stack, innermost first,
-// each matched as the suffix of a function name ("mcpserv.waitForProxyRequest",
-// "mcpserv.(*stdioProxy).forwardRequest"). Its state names the matching
+// each matched as the suffix of a function name ("tmux.awaitPane",
+// "tmux.(*Client).capture"). Its state names the matching
 // goroutine, or how many goroutines hold the frames and in which states. It
 // is a predicate for Until, never a wait of its own. A goroutine inside a
 // system call counts as blocked, one that returns at once too: Blocked waits

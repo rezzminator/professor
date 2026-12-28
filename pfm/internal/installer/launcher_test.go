@@ -27,8 +27,8 @@ func TestClaudeLauncherInstallDisplacementAndRepair(t *testing.T) {
 	apply := func() {
 		t.Helper()
 		if _, err := Run(context.Background(), Options{
-			MCPConfigPath: testConfigPath(t),
-			Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
+			ConfigPath: testConfigPath(t),
+			Mode:       ModeApply, Home: home, Runner: &fakeRunner{},
 		}); err != nil {
 			t.Fatal(err)
 		}

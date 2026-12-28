@@ -29,7 +29,7 @@ func (verbs Verbs) ScheduleSet(ctx context.Context, target string, when fleetdb.
 	defer server.close()
 	_ = verbs.moveSchedules(ctx, server) // what stayed behind is already named
 	if target == "" {
-		signer, err := verbs.signature(ctx, server, chat.CallSender{Ambient: true})
+		signer, err := verbs.signature(ctx, server, chat.CallSender{})
 		if err != nil {
 			return Answer{}, err
 		}
@@ -94,6 +94,10 @@ func (verbs Verbs) ScheduleList(ctx context.Context) ([]ScheduleRow, Answer, err
 		return nil, Answer{}, err
 	}
 	defer server.close()
+	return verbs.schedulesOn(ctx, server)
+}
+
+func (verbs Verbs) schedulesOn(ctx context.Context, server *conn) ([]ScheduleRow, Answer, error) {
 	_ = verbs.moveSchedules(ctx, server) // what stayed behind is already named
 	rows, answer, err := listSchedules(ctx, server, map[string]any{flagJSON: true, "fired": true})
 	if err != nil {

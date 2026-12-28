@@ -24,7 +24,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
-// Verbs is the chat verb layer both doors call, `pfm chat` and the chat MCP server. The verbs declared
+// Verbs is the chat verb layer `pfm chat` and pfm's other callers use. The verbs declared
 // here run on crosschat, whatever it answers; the embedded ones are pfm's own until they move.
 type Verbs struct {
 	chat.Verbs
@@ -115,14 +115,10 @@ func (verbs Verbs) connect(ctx context.Context) (*conn, error) {
 func (verbs Verbs) request(
 	ctx context.Context, server *conn, tool, target string, words []string, flags map[string]any, ok ...int,
 ) (Answer, error) {
-	address := target
-	if self, scoped := chat.ScopedSelf(ctx); scoped && self.ID != "" && isSelf(target) {
-		address = self.ID
-	}
 	send := func(address string) (Answer, error) {
 		return server.ask(ctx, newRequest(tool, flags, append([]string{address}, words...)...))
 	}
-	answer, err := send(address)
+	answer, err := send(target)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -131,7 +127,7 @@ func (verbs Verbs) request(
 		if err != nil {
 			return Answer{}, err
 		}
-		if session != "" && session != address {
+		if session != "" && session != target {
 			if answer, err = send(session); err != nil {
 				return Answer{}, err
 			}

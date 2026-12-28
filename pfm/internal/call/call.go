@@ -6,7 +6,7 @@
 //
 // Files, one line each:
 //   - engine.go is the Engine and this process's sender identity.
-//   - signature.go pins and reports the sender a message carried to another machine signs as.
+//   - signature.go reports the sender a message carried to another machine signs as.
 //   - types.go declares the Request, Result, Target, Sender and Dependencies types and the receipt codes.
 //   - refusal.go words each refusal of a chat function once, as both its CLI and its MCP door answer it.
 //   - guards.go reads a captured screen: busy footer, composer draft, selector and exit dialog.

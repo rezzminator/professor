@@ -13,3 +13,14 @@ func TestCrosschatBinaryIsTheStableLinkInItsOwnDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestIsEngineLauncherKnowsOnlyPfmsOwnNames(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/s/seat-engine-claude": true, "/old/seat-engine-codex": true, "/s/seat-engine-opencode": true,
+		"/s/seat-engine": false, "/me/seat-engine-mine": false, "/me/seat-engine-claude.sh": false,
+	} {
+		if got := IsEngineLauncher(path); got != want {
+			t.Errorf("IsEngineLauncher(%q) = %t, want %t", path, got, want)
+		}
+	}
+}

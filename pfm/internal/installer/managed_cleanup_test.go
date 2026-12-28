@@ -261,7 +261,7 @@ func TestInstallManagedCleanupInRun(t *testing.T) {
 			options := Options{
 				Home:                  home,
 				Mode:                  ModeApply,
-				MCPConfigPath:         testConfigPath(t),
+				ConfigPath:            testConfigPath(t),
 				ManagedSettingsDir:    dir,
 				RequireManagedCleanup: true,
 				Runner:                &fakeRunner{manager: true, nameSyncIdle: true, failSudo: true},

@@ -114,6 +114,27 @@ func TestHerdrCodexReportsOnlyToTheRegisteredPane(t *testing.T) {
 			logs: []string{"not an interactive Codex TUI"},
 		},
 		{
+			name: "the server crosschat runs for one chat registers that chat's pane",
+			setup: func(rig *chatRig) {
+				rig.jail.argv[codexTUI] = []string{"codex", "-c", "x=1", "app-server", "--listen", "unix:///s/codex/crosschat-42.sock"}
+			},
+			run: func(rig *chatRig) []herdrRun {
+				return []herdrRun{rig.codex("start", "x1", `,"source":"startup"`)}
+			},
+			calls:   []string{codexReportCall("w1:p1", "idle", "x1", "")},
+			records: []string{"x1"},
+		},
+		{
+			name: "an app server on any other socket registers nothing",
+			setup: func(rig *chatRig) {
+				rig.jail.argv[codexTUI] = []string{"codex", "-c", "x=1", "app-server", "--listen", "unix:///s/codex/other.sock"}
+			},
+			run: func(rig *chatRig) []herdrRun {
+				return []herdrRun{rig.codex("start", "x1", `,"source":"startup"`)}
+			},
+			logs: []string{"not an interactive Codex TUI"},
+		},
+		{
 			name: "a SessionStart whose hook runs under no Codex process registers nothing",
 			setup: func(rig *chatRig) {
 				rig.jail.procs = map[int]fakeProc{100: {91, "sh"}, 91: {codexTUI, "tcsh"}, codexTUI: {80, "codex"}, 80: {1, "-zsh"}}

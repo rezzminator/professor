@@ -54,17 +54,22 @@ func TestLaunchAgentBootstrapFailureAfterStopSaysTheServiceIsDown(t *testing.T) 
 		options: Options{Runner: runner, Stdout: io.Discard, Sleep: func(time.Duration) {}},
 		apply:   true,
 	}
-	err := installer.reloadLaunchAgentWithLabel(context.Background(), "/fixture/agent.plist", mcpLaunchdLabel, true)
+	err := installer.reloadLaunchAgentWithLabel(
+		context.Background(),
+		"/fixture/agent.plist",
+		statuslineLaunchdLabel,
+		true,
+	)
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
-	want := "launchctl bootstrap com.professor.pfm.mcp failed AFTER its running job was stopped to load the new plist;" +
+	want := "launchctl bootstrap com.professor.pfm.statusline failed AFTER its running job was stopped to load the new plist;" +
 		" the agent file is installed and the service is now DOWN — restart it with `launchctl bootstrap " + domain +
 		" /fixture/agent.plist`: bootstrap exit status 5"
 	if err == nil || err.Error() != want {
 		t.Fatalf("bootstrap failure = %v, want %q", err, want)
 	}
 	wantCalls := []string{
-		"launchctl print " + domain + "/com.professor.pfm.mcp",
-		"launchctl bootout " + domain + "/com.professor.pfm.mcp",
+		"launchctl print " + domain + "/com.professor.pfm.statusline",
+		"launchctl bootout " + domain + "/com.professor.pfm.statusline",
 		"launchctl bootstrap " + domain + " /fixture/agent.plist",
 	}
 	if !slices.Equal(runner.calls, wantCalls) {

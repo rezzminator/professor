@@ -150,7 +150,7 @@ func (installer *engine) offerDefaultPlugins() error {
 // write did unless it failed. No file, or one this install seeds from the
 // example, which lists every default, has nothing to add.
 func (installer *engine) addDefaultPlugins(offer []string, renames map[string]string) ([]string, error) {
-	path := installer.options.MCPConfigPath
+	path := installer.options.ConfigPath
 	if len(offer) == 0 || path == "" || (!installer.apply && installer.options.ConfigSeed != "") {
 		return nil, nil
 	}

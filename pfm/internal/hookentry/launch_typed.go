@@ -90,7 +90,7 @@ func launchTyped(
 	prefs := launcherPrefs(runtime.Config, request.Account, request.ConfigDir)
 	machine := config.Config{
 		Claude: prefs, Accounts: runtime.Config.Accounts,
-		MCPServers: runtime.Config.MCPServers, MCP: runtime.Config.MCP,
+		MCP: runtime.Config.MCP,
 	}
 	request.Account = 0 // ConfigDir already came from launcherSeatAccount.
 	request.Dir = cwd

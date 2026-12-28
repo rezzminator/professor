@@ -18,7 +18,6 @@ func TestUnitsAreManagedAndEnabled(t *testing.T) {
 		"pfm-schedule.service":    {"", false},
 		"pfm-schedule.timer":      {"timers.target.wants", false},
 		"pfm-statusline.service":  {"default.target.wants", false},
-		"pfm-mcp.service":         {"default.target.wants", true},
 		"pfm-chat-memory.service": {"default.target.wants", true},
 	} {
 		if always, optional := slices.Contains(
@@ -47,7 +46,7 @@ func TestUnitsAreManagedAndEnabled(t *testing.T) {
 			t.Errorf("%s is enabled under %q, want %q", unit, wants, want.wants)
 		}
 		for _, on := range []bool{false, true} {
-			installer := &engine{options: Options{MCPEnabled: map[string]bool{chatName: on}}}
+			installer := &engine{}
 			if on {
 				installer.options.ChatMemoryLimitGB = 1
 			}

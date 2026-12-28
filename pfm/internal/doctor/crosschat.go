@@ -63,3 +63,22 @@ func printCrosschatDoctor(ctx context.Context, stdout io.Writer, dependencies De
 		fmt.Fprintf(stdout, "doctor: crosschat %s\n", installer.EscapeControl(line))
 	}
 }
+
+// printCrosschatWiringDoctor holds crosschat's settings to pfm's accounts and launchers: a chat the chat tools start
+// takes both from there.
+func printCrosschatWiringDoctor(stdout io.Writer, wiring *installer.CrosschatWiring, tally *doctorTally) {
+	gaps, err := wiring.Gaps()
+	switch {
+	case err != nil:
+		tally.failures += printRow(
+			stdout,
+			"doctor: crosschat_settings FAIL %v — repair it, then run pfm install --yes\n",
+			err,
+		)
+	case len(gaps) > 0:
+		tally.failures += printRow(stdout, "doctor: crosschat_settings FAIL %s — run pfm install --yes\n",
+			strings.Join(gaps, "; "))
+	default:
+		fmt.Fprintf(stdout, "doctor: crosschat_settings ok — %s\n", wiring.Summary())
+	}
+}

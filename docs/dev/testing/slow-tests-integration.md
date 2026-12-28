@@ -40,14 +40,6 @@ newResolveJail; start/split create 60 real tmux servers and 200 panes; New.Resol
 
 A — resolution is measured against real tmux servers and pane output.
 
-### TestMCPHandshakeAndAllToolsOverJailedStdio
-
-**Source:** [pfm/internal/mcpserv/server_jail_test.go](../../../pfm/internal/mcpserv/server_jail_test.go) line 22 · **Observed:** 23.11s · **Class:** process/tmux/stdio
-
-newStdioJail starts tmux/Python fixtures; buildFleetBinary runs go build; mcp.CommandTransport runs binary and tools.
-
-A — real MCP binary, stdio, and jailed tmux round trip are the behavior.
-
 ### TestFourthEngineNeedsOnlyItsOwnPackage
 
 **Source:** [pfm/cmd/pfm/fourth_engine_test.go](../../../pfm/cmd/pfm/fourth_engine_test.go) line 29 · **Observed:** 4.55s · **Class:** process/re-exec
@@ -87,22 +79,6 @@ A — real subprocess timeout and quick non-zero cases cross the unit boundary.
 writeProbeStub; Probe -> boundedOutput; hung stub is /bin/sleep 30, broken stub exits 7.
 
 A — timeout-vs-broken is process behavior; the old CPU label is false.
-
-### TestMCPMalformedFrameReturnsJSONRPCError
-
-**Source:** [pfm/internal/mcpserv/server_stress_jail_test.go](../../../pfm/internal/mcpserv/server_stress_jail_test.go) line 14 · **Observed:** 3.64s · **Class:** process/stdio
-
-setupBackendPaths; buildFleetBinary; exec.Command(binary, ..., mcp); StdinPipe/StdoutPipe JSON-RPC.
-
-A — direct real MCP daemon process and pipes are under test.
-
-### TestMCPMetadataThreadIdentityRoutesDistinctCodexSeats
-
-**Source:** [pfm/internal/mcpserv/metadata_identity_jail_test.go](../../../pfm/internal/mcpserv/metadata_identity_jail_test.go) line 175 · **Observed:** 3.02s · **Class:** process/tmux plus MCP
-
-metadataIdentityService -> newStdioJail starts tmux/Python rows; in-memory MCP clients call capture/keys/call.
-
-A — MCP transport is in memory, but live seat fixtures are real tmux processes.
 
 ### TestBootingRowInteractivePickerJailed
 
@@ -159,14 +135,6 @@ A — screen-title writer behavior cannot be established with an in-process fake
 jailTest; startCodexStatusPane real tmux; temp SQLite store; fleet.ReconcileCodexPanes; indexer reruns.
 
 A — Codex pane status and retirement retry are coupled to real tmux output.
-
-### TestMCPMetadataSignsExplicitTargetWithoutRedirectingIt
-
-**Source:** [pfm/internal/mcpserv/metadata_identity_jail_test.go](../../../pfm/internal/mcpserv/metadata_identity_jail_test.go) line 473 · **Observed:** 1.41s · **Class:** process/tmux plus MCP
-
-metadataIdentityService -> real newStdioJail tmux/Python seats; in-memory MCP call; call capture.
-
-A — explicit target/provenance proof resolves and types into a real pane.
 
 ### TestJailedPickerEscDoesNotWritePendingKillOrPrimarySwitch
 

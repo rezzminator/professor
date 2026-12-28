@@ -68,7 +68,7 @@ func (fake *fakeNames) SenderName(context.Context, resolve.Identity) (string, bo
 	return fake.name, fake.name != "", fake.err
 }
 
-// TestOutgoingSender: who a delivery signs as. A pinned or stated sender wins
+// TestOutgoingSender: who a delivery signs as. A stated sender wins
 // over this process's own identity; the label is the roster's name, else the
 // pane's 🔖 statusline, else a Codex chat's tmux window name.
 func TestOutgoingSender(t *testing.T) {
@@ -81,19 +81,16 @@ func TestOutgoingSender(t *testing.T) {
 	stated := map[string]string{
 		SenderSessionEnv: "cx-9", SenderLabelEnv: "WAVE", SenderIDEnv: "019ffd1e",
 	}
-	remote := Sender{Label: "builder", UUID: "019ffd1e", Machine: "devbox", Link: "dev"}
 	for _, tc := range []struct {
 		name           string
 		env            map[string]string
 		identity       resolve.Identity
 		identifyErr    error
-		pin            *Sender
 		roster         fakeNames
 		screen, window string
 		want           Sender
 		warning        string
 	}{
-		{name: "pinned", pin: &remote, env: stated, identity: claude, want: remote},
 		{name: "stated", env: stated, identity: claude, want: Sender{Session: "cx-9", Label: "WAVE", UUID: "019ffd1e"}},
 		{
 			name: "no identity", identifyErr: resolve.ErrNotInChat,
@@ -129,11 +126,7 @@ func TestOutgoingSender(t *testing.T) {
 				Env:           &paths.MapEnv{Values: tc.env},
 				WarningWriter: &warnings,
 			})
-			ctx := context.Background()
-			if tc.pin != nil {
-				ctx = PinSender(ctx, *tc.pin)
-			}
-			if got := engine.OutgoingSender(ctx); got != tc.want || warnings.String() != tc.warning {
+			if got := engine.OutgoingSender(context.Background()); got != tc.want || warnings.String() != tc.warning {
 				t.Fatalf("OutgoingSender = %+v, warnings %q; want %+v, %q", got, warnings.String(), tc.want, tc.warning)
 			}
 		})

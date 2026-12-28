@@ -10,8 +10,7 @@
 //   - target.go resolves a target to a chat, and scans the fleet's rows.
 //   - index_store.go opens the store those verbs, ls and status read, or the one a test hands in, and scans it.
 //   - verbs.go is the Verbs bundle the surfaces call.
-//   - doors.go holds the verbs' request and result types and decides each outcome both doors answer.
-//   - liststate.go names the state word a listed chat shows at both ls doors.
+//   - doors.go holds the verbs' request and result types and decides each outcome `pfm chat` answers.
 //   - status.go and status_pane.go inspect a seat.
 //   - seat_inspector.go reads one seat, carrying each transcript read from one poll to the next.
 //   - list.go selects and presents the rows of `chat ls`.
@@ -36,26 +35,3 @@
 //   - opencode_window.go reaches an OpenCode chat in the Herdr window its user opened by hand, for every door.
 //   - herdr_name.go and herdr_name_sync.go name Herdr tabs.
 package chat
-
-import (
-	"context"
-
-	"github.com/rezzminator/professor/pfm/internal/headless"
-)
-
-type resolvedSelfKey struct{}
-
-// WithResolvedSelf binds an immutable, request-local caller seat. A shared MCP
-// daemon uses it to resolve self without consulting process-global identity.
-func WithResolvedSelf(ctx context.Context, self headless.Chat) context.Context {
-	return context.WithValue(ctx, resolvedSelfKey{}, self)
-}
-
-// ScopedSelf returns the exact request-local caller seat, when one was bound.
-func ScopedSelf(ctx context.Context) (headless.Chat, bool) {
-	if ctx == nil {
-		return headless.Chat{}, false
-	}
-	self, ok := ctx.Value(resolvedSelfKey{}).(headless.Chat)
-	return self, ok
-}

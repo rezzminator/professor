@@ -16,8 +16,6 @@ import (
 )
 
 const (
-	mcpCommand      = "mcp"
-	mcpServeCommand = "serve"
 	// termGrace is how long a process gets to exit on SIGTERM before SIGKILL.
 	termGrace = 5 * time.Second
 	// killGrace is how long the kernel gets to reap a SIGKILLed process.
@@ -131,26 +129,13 @@ func (finder *discoverer) pfmArgs(argv []string) ([]string, bool) {
 	return args, true
 }
 
-// helperKind names the per-chat helper argv is, or "" for none: a chat's cost
-// sink or its stdio MCP server.
+// helperKind names the per-chat helper argv is, a chat's cost sink, or "" for none.
 func (finder *discoverer) helperKind(argv []string) string {
-	if args, ok := finder.pfmArgs(argv); ok {
-		switch {
-		case len(args) >= 2 && args[0] == "internal" && args[1] == "cost-sink":
-			return "cost sink"
-		case len(args) >= 3 && args[0] == mcpCommand && args[1] == mcpServeCommand && args[2] == "--stdio":
-			return "stdio MCP server"
-		}
-		return ""
+	args, ok := finder.pfmArgs(argv)
+	if ok && len(args) >= 2 && args[0] == "internal" && args[1] == "cost-sink" {
+		return "cost sink"
 	}
 	return ""
-}
-
-// mcpDaemon reports whether argv is the loopback MCP daemon, `pfm mcp serve`.
-func (finder *discoverer) mcpDaemon(argv []string) bool {
-	args, ok := finder.pfmArgs(argv)
-	return ok && len(args) >= 2 && args[0] == mcpCommand && args[1] == mcpServeCommand &&
-		!slices.Contains(args, "--stdio")
 }
 
 type daemonOwnership uint8
@@ -331,7 +316,7 @@ func (stopper processStopper) verifiedSnapshot(proc process) (bool, error) {
 	return guard.same(proc)
 }
 
-// findHelpers is the chat-helpers family: every cost sink and stdio MCP server in the process table.
+// findHelpers is the chat-helpers family: every cost sink in the process table.
 func (finder *discoverer) findHelpers(table processTable) {
 	count, kept := 0, 0
 	var unowned []error
@@ -356,7 +341,7 @@ func (finder *discoverer) findHelpers(table processTable) {
 		count++
 	}
 	finder.found(FamilyHelpers, fmt.Sprintf(
-		"%d helper process(es) of %d listed — process table: pfm internal cost-sink, pfm mcp serve --stdio%s",
+		"%d helper process(es) of %d listed — process table: pfm internal cost-sink%s",
 		count,
 		table.Listed,
 		keptNote(kept),

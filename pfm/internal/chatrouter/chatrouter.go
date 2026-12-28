@@ -1,8 +1,8 @@
-// Package chatrouter is pfm's side of crosschat, the engine under `pfm chat` and the chat MCP tools:
+// Package chatrouter is pfm's side of crosschat, the engine under `pfm chat`:
 // a verb pfm moved onto it asks crosschat and answers in pfm's own types, codes and words.
 //
 // Entry points:
-//   - NewVerbs (verbs.go): Verbs, the chat verbs one command or MCP server calls: Last, Capture, Keys.
+//   - NewVerbs (verbs.go): Verbs, the chat verbs one command calls: Last, Capture, Keys.
 //   - Verbs.Call (call.go): one message, signed or refused, kept in the comms ledger.
 //   - Verbs.Status (reading.go), Whoami, Resolve (whoami.go), Chats (chats.go), Stream, Watch (reading_follow.go),
 //     Read, History, Recover, Save, Transcript (transcripts.go): the reads.
@@ -16,6 +16,7 @@
 //   - Verbs.BusySessions (busy.go): the sessions with a turn running, the busy probe of `pfm reap`.
 //   - Verbs.New (birth.go; birth_prompt.go: what its prompt came to), Branch (birth_branch.go): a chat started.
 //   - Verbs.Typed (birth_typed.go): a chat a person starts by typing its engine, in the terminal it is typed in.
+//   - Verbs.PlanSeat (seat_plan.go): the launch line of a chat crosschat starts by its own settings.
 //   - Verbs.Open, Switch (birth_open.go), Space (birth_space.go): a chat put before a person, or filed.
 //   - LocateCrosschat (this file): the crosschat binary, or the one error naming the fix.
 //   - Router.connect, conn.ask (this file): the one MCP client door, `crosschat mcp` over stdio.
@@ -24,6 +25,7 @@
 // acting_schedule_unseen.go: ScheduleList's mark of a fire since the chat was last opened.
 // background_agent.go: whether a chat is a Claude background agent, and its open through the agent opener.
 // birth_trust.go: whether a new Codex chat's folder is already trusted or refused.
+// chats_lost.go: which ended chats went with their Herdr pane; chats_servers.go: every terminal server asked at once.
 // killed.go: pfm's kill ledger kept true to crosschat's kills, and the chats a schedule wakes.
 // live.go: each running chat's state and unseen schedule fire, for the picker's rows.
 // seat.go: the pane of tmux or Herdr a chat's terminal is, as a person names it.
@@ -32,6 +34,7 @@
 // request.go: Request, one crosschat verb as a tool call or a command line.
 // shapes.go: crosschat's JSON read into pfm's own shapes (ls rows, last, call result, schedule).
 // launch.go: Launch, pfm's full launch line in crosschat's terms.
+// seat_args.go: the words crosschat and a caller spell for an engine, read apart for that plan.
 // seat_recipe.go: SeatRecipe, what a new chat's launcher is handed, and the launcher program itself.
 // fake.go: FakeCrosschat, crosschat's MCP server played in-process behind deps.Runner for tests (fake_usage.go: the flags it takes).
 package chatrouter

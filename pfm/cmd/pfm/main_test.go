@@ -659,7 +659,7 @@ func TestInstallWithMissingNamedConfig(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		args := append([]string{"--config", missing}, scenario.args...)
 		code := run(args, &stdout, &stderr)
-		want := scenario.prefix + "--config " + missing + " does not exist; refusing to converge host wiring on defaults (a missing explicit config would disable every MCP service it names)\n"
+		want := scenario.prefix + "--config " + missing + " does not exist; refusing to converge host wiring on defaults (a missing explicit config would unwire every account it names)\n"
 		output := stderr.String()
 		if scenario.code == 0 {
 			output = strings.SplitAfterN(stdout.String(), "\n", 2)[0]

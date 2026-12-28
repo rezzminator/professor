@@ -298,30 +298,30 @@ describe("scope", { concurrency: availableParallelism() }, () => {
     assert.deepEqual(r.out.split("\n").filter((l) => l.startsWith("REMOVED-ROLE ")), ["REMOVED-ROLE agent gone"], r.out);
   });
 
-  test("the mcp core and mcp_serve command are pfm-update tier 1", async () => {
+  test("crosschat's settings and the install command are pfm-update tier 1", async () => {
     const r0 = await repo();
     const base = await commit(r0, {
-      "pfm/internal/mcpserv/proxy.go": "package mcpserv\n",
-      "pfm/cmd/pfm/mcp_serve_command.go": "package main\n",
-      "pfm/cmd/pfm/mcp_serve_test.go": "package main\n",
+      "pfm/internal/crosschatsettings/part.go": "package crosschatsettings\n",
+      "pfm/cmd/pfm/install_command.go": "package main\n",
+      "pfm/cmd/pfm/install_command_test.go": "package main\n",
       "pfm/cmd/pfm/main.go": "package main\n",
     });
     await commit(r0, {
-      "pfm/internal/mcpserv/proxy.go": "package mcpserv\n\nfunc x() {}\n",
-      "pfm/cmd/pfm/mcp_serve_command.go": "package main\n\nfunc x() {}\n",
-      "pfm/cmd/pfm/mcp_serve_test.go": "package main\n\nfunc y() {}\n",
+      "pfm/internal/crosschatsettings/part.go": "package crosschatsettings\n\nfunc x() {}\n",
+      "pfm/cmd/pfm/install_command.go": "package main\n\nfunc x() {}\n",
+      "pfm/cmd/pfm/install_command_test.go": "package main\n\nfunc y() {}\n",
       "pfm/cmd/pfm/main.go": "package main\n\nfunc z() {}\n",
     });
     const r = await run(r0, "scope", "--base", base, "--head", "HEAD");
     assertClean(r, "scope");
     for (const line of [
-      "FILE M 1 tier1 pfm-update pfm/internal/mcpserv/proxy.go",
-      "FILE M 1 tier1 pfm-update pfm/cmd/pfm/mcp_serve_command.go",
-      "FILE M 1 tier1 pfm-update pfm/cmd/pfm/mcp_serve_test.go",
+      "FILE M 1 tier1 pfm-update pfm/internal/crosschatsettings/part.go",
+      "FILE M 1 tier1 pfm-update pfm/cmd/pfm/install_command.go",
+      "FILE M 1 tier1 pfm-update pfm/cmd/pfm/install_command_test.go",
       "FILE M 1 tier2 - pfm/cmd/pfm/main.go",
     ])
       assert.ok(r.out.split("\n").includes(line), `missing line ${JSON.stringify(line)}:\n${r.out}`);
-    assert.match(r.out, /^AREA pfm-update .*pfm\/internal\/mcpserv\/.*:\(glob\)pfm\/cmd\/pfm\/mcp_serve\*/m);
+    assert.match(r.out, /^AREA pfm-update .*pfm\/internal\/crosschatsettings\/.*:\(glob\)pfm\/cmd\/pfm\/install\*/m);
   });
 
   test("every pfm/internal package install and update run through is pfm-update tier 1 or named generic, and the doc table lists the same set", async () => {
@@ -339,7 +339,7 @@ describe("scope", { concurrency: availableParallelism() }, () => {
     }
     assert.ok(imported.has("enginesync") && imported.has("globallink"), `import scan lost its known imports: ${[...imported]}`);
     const generic = new Set([
-      "atomicfile", "chatmemory", "clock", "cli", "cmdparse", "deps", "engine", "filelock", "fleetdb", "gather", "lazyregexp", "obs", "paths",
+      "atomicfile", "chatmemory", "chatrouter", "clock", "cli", "cmdparse", "deps", "engine", "filelock", "fleetdb", "gather", "lazyregexp", "obs", "paths",
       "pricing", "pricing/modelcost", "reload", "restart", "schedule", "semver", "statusline/source", "store",
     ]);
     const script = readFileSync(SCRIPT, "utf8");

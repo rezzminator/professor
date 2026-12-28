@@ -117,3 +117,8 @@ func requestErrorText(err error) string {
 	}
 	return err.Error()
 }
+
+// alreadyGone is a DELETE answered 404: what it asked to remove is not there. It is no warning.
+func alreadyGone(method string, status int) bool {
+	return method == http.MethodDelete && status == http.StatusNotFound
+}

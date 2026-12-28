@@ -18,6 +18,9 @@ import (
 // RestartNote is the loss note of a Herdr chat `pfm restart` ended: it stays listed, to be opened again.
 const RestartNote = "retired by pfm restart; resume recipe retained"
 
+// stateLost is the liveness word of a Herdr seat whose pane is gone.
+const stateLost = "lost"
+
 // restartRetireLimit bounds the wait for an ended chat's supervisor to exit.
 const restartRetireLimit = 5 * time.Second
 

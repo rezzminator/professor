@@ -10,7 +10,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/headless"
 )
 
-// TestTailDropsTrailingBlankRowsThenKeepsTheLastRows pins the one tail both capture doors cut: a screen's unpainted
+// TestTailDropsTrailingBlankRowsThenKeepsTheLastRows pins the one tail a capture cuts: a screen's unpainted
 // bottom is never counted as a row, and the kept rows end in exactly one newline.
 func TestTailDropsTrailingBlankRowsThenKeepsTheLastRows(t *testing.T) {
 	t.Parallel()
@@ -40,7 +40,7 @@ func TestTailDropsTrailingBlankRowsThenKeepsTheLastRows(t *testing.T) {
 	}
 }
 
-// TestDoorRefusalsWordEachFailureOnce pins every failure the doors share to its one refusal: status, code and
+// TestDoorRefusalsWordEachFailureOnce pins every failure the verbs share to its one refusal: status, code and
 // message, or the error itself when the failure is a step that could not run.
 func TestDoorRefusalsWordEachFailureOnce(t *testing.T) {
 	t.Parallel()

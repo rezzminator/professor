@@ -113,7 +113,7 @@ func TestInstallRetiresStateAndAFailedRemovalOnlyWarns(t *testing.T) {
 	writeFixture(t, configPath, `{"version":2}`)
 	var output bytes.Buffer
 	options := Options{
-		Mode: ModeApply, Home: home, SourceRepo: sourceRepo, MCPConfigPath: configPath,
+		Mode: ModeApply, Home: home, SourceRepo: sourceRepo, ConfigPath: configPath,
 		CodexHomes: []string{}, Runner: &fakeRunner{nameSyncIdle: true},
 		Env: &paths.MapEnv{HomeDir: home, Values: map[string]string{
 			paths.EnvSIDDir:   filepath.Join(home, "sid"),

@@ -2,10 +2,14 @@ package fleet
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -41,8 +45,31 @@ func TestPrimaryAccountGoesThroughTheStateStore(t *testing.T) {
 		filepath.Join(home, ".cc", "2", "projects"),
 		filepath.Join(home, ".cc", "3", "projects"),
 	})
+	// crosschat's settings as install wrote them follow the choice; none are made where none are.
+	settings := paths.CrosschatSettings(paths.OSEnv{}, home)
+	if err := atomicfile.Write(
+		settings,
+		[]byte(`{"engines":{"claude":{"homes":{"1":"/old"},"default":"1"}}}`),
+		0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
 	if err := SetPrimaryAccount(values, machine, 3); err != nil {
 		t.Fatalf("SetPrimaryAccount() = %v", err)
+	}
+	var written struct {
+		Engines map[string]struct {
+			Homes   map[string]string
+			Default string
+		}
+	}
+	if raw, err := os.ReadFile(settings); err != nil || json.Unmarshal(raw, &written) != nil ||
+		written.Engines["claude"].Default != "3" ||
+		written.Engines["claude"].Homes["3"] != filepath.Join(home, ".cc", "3") {
+		t.Fatalf("crosschat's settings after the choice = %s, %v; want account 3 the default", raw, err)
+	}
+	if err := os.Remove(settings); err != nil {
+		t.Fatal(err)
 	}
 	if got, err := PrimaryAccount(values, machine); got != 3 || err != nil {
 		t.Fatalf("PrimaryAccount() = %d, %v", got, err)
@@ -72,6 +99,9 @@ func TestPrimaryAccountGoesThroughTheStateStore(t *testing.T) {
 	}
 	if err := SetPrimaryAccount(bareValues, machine, 2); err != nil {
 		t.Fatalf("fallback SetPrimaryAccount() = %v", err)
+	}
+	if _, err := os.Stat(settings); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a machine without crosschat's settings got some: %v", err)
 	}
 	if got, err := PrimaryAccount(bareValues, machine); got != 2 || err != nil {
 		t.Fatalf("fallback PrimaryAccount() = %d, %v", got, err)

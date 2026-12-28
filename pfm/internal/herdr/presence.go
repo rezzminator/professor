@@ -9,9 +9,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
-// What `pfm chat ls` and the chat MCP's ls show of a chat's Herdr presence,
+// What `pfm chat ls` shows of a chat's Herdr presence,
 // when it is not a pane: NoHerdr on a host without Herdr, NotInHerdr for a chat
 // no tmux client of it sits in a Herdr pane, AttachedOutside for a chat whose
 // every tmux client runs outside Herdr. A failed lookup is never any of them:
@@ -110,9 +111,15 @@ func (probe Probe) Presence(ctx context.Context, seats []Seat) []string {
 		}
 		return presence
 	}
+	reads := make([]tmuxRead, len(seats)) // each chat has a tmux server of its own: all are asked at once
+	var group sync.WaitGroup
+	for index := range seats {
+		group.Go(func() { reads[index] = probe.readTmux(ctx, seats[index]) })
+	}
+	group.Wait()
 	sockets := make(map[string]*socketView)
 	for index, seat := range seats {
-		text, err := probe.seatPresence(ctx, seat, sockets)
+		text, err := probe.seatPresence(ctx, seat, reads[index], sockets)
 		if ended := err != nil && probe.ServerGone != nil && probe.ServerGone(err); ended {
 			text = PresenceNotInHerdr // its tmux server ended after the listing found it
 		} else if err != nil {
@@ -140,45 +147,13 @@ func (probe Probe) warn(format string, args ...any) {
 	}
 }
 
-func (probe Probe) seatPresence(ctx context.Context, seat Seat, sockets map[string]*socketView) (string, error) {
-	if seat.Err != nil {
-		return "", seat.Err
+func (probe Probe) seatPresence(
+	ctx context.Context, seat Seat, read tmuxRead, sockets map[string]*socketView,
+) (string, error) {
+	if read.err != nil {
+		return "", read.err
 	}
-	if seat.SocketPath == "" {
-		return PresenceNotInHerdr, nil
-	}
-	target := seat.Session
-	if target == "" {
-		target = seat.Pane
-	}
-	if target == "" {
-		return "", fmt.Errorf(
-			"tmux server %s: the row names no session or pane to read %s from",
-			seat.SocketPath,
-			StoredOption,
-		)
-	}
-	if probe.Tmux == nil {
-		return "", fmt.Errorf("no tmux runner to read %s of %s", StoredOption, target)
-	}
-	output, err := probe.Tmux(ctx, seat.SocketPath, "show-options", "-qv", "-t", target, StoredOption)
-	if err != nil {
-		return "", fmt.Errorf("read %s of %s: %w", StoredOption, target, err)
-	}
-	// Registered clients that cannot be read are unplaced, never absent: the
-	// live tmux clients are still resolved, and the seat names what it lost.
-	var stored Stored
-	var unplaced []error
-	if raw := strings.TrimSpace(output); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &stored); err != nil {
-			stored = Stored{}
-			unplaced = append(unplaced, fmt.Errorf("decode %s of %s (%q): %w", StoredOption, target, raw, err))
-		}
-	}
-	live, err := probe.liveClients(ctx, seat, target)
-	if err != nil {
-		return "", err
-	}
+	target, stored, unplaced, live := read.target, read.stored, read.unplaced, read.live
 	pids := clientPIDs(stored, live)
 	if len(pids) == 0 {
 		if len(unplaced) > 0 {
@@ -193,6 +168,7 @@ func (probe Probe) seatPresence(ctx context.Context, seat Seat, sockets map[stri
 	for _, pid := range pids {
 		var hit presenceHit
 		var found bool
+		var err error
 		if client, registered := stored.Clients[pid]; registered {
 			if client.Socket == "" || (client.Pane == "" && client.Terminal == "") {
 				unplaced = append(unplaced, fmt.Errorf(
@@ -289,22 +265,6 @@ func (probe Probe) resolveLive(
 	}
 	hit, found = view.describe(Client{Pane: location.Pane, Terminal: location.Terminal, Socket: location.Socket})
 	return hit, found, outside, nil
-}
-
-// liveClients is the pids of the tmux clients attached to target now.
-func (probe Probe) liveClients(ctx context.Context, seat Seat, target string) (map[string]bool, error) {
-	output, err := probe.Tmux(ctx, seat.SocketPath, "list-clients", "-t", target, "-F", "#{client_pid}")
-	if err != nil {
-		return nil, fmt.Errorf("list tmux clients of %s: %w", target, err)
-	}
-	live := map[string]bool{}
-	for _, word := range strings.Fields(output) {
-		if _, err := strconv.Atoi(word); err != nil {
-			return nil, fmt.Errorf("list tmux clients of %s: client pid %q is not a number: %w", target, word, err)
-		}
-		live[word] = true
-	}
-	return live, nil
 }
 
 // clientPIDs is the registered clients' keys plus the live clients' pids, each

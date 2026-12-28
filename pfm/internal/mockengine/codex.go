@@ -1,7 +1,6 @@
 package mockengine
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
 // mcpTimeout bounds the mock's own MCP handshake against a dead or hanging
@@ -48,7 +46,7 @@ type codexInvocation struct {
 var codexValueFlags = map[string]bool{
 	flagModel: true, "-m": true, "-c": true, "--config": true, "--sandbox": true, "-s": true, "-a": true,
 	"--ask-for-approval": true, "--profile": true, "-p": true, "--cd": true, "-C": true, "--image": true, "-i": true,
-	"--output-schema": true, "--color": true,
+	"--output-schema": true, "--color": true, "--remote": true,
 }
 
 func parseCodexArgs(args []string) codexInvocation {
@@ -109,6 +107,8 @@ type codexSession struct {
 	mcpError    string
 	lastAnswer  string
 	live        *codexLive // codex_live.go
+	// frames are the prompts others give the thread, renames the names (a hosting server's alone).
+	frames, renames chan string
 }
 
 func serveCodex(proc *process) int {
@@ -123,6 +123,15 @@ func serveCodex(proc *process) int {
 	if call.subcommand == "queue" {
 		return codexQueue(proc, call)
 	}
+	if socket := codexUnixAddress(proc.args, "--remote"); socket != "" {
+		return codexRemoteScreen(proc, socket)
+	}
+	return runCodexSession(proc, call, nil)
+}
+
+// runCodexSession runs the session call names on proc's terminal; host is the server hosting it for a
+// screen, nil for one in this process.
+func runCodexSession(proc *process, call codexInvocation, host *codexHost) int {
 	codexHome := codexHomeDir(proc)
 	hooks, err := loadCodexHooks(codexHome)
 	if err != nil {
@@ -150,60 +159,11 @@ func serveCodex(proc *process) int {
 	if call.subcommand == codexExec {
 		return session.headless()
 	}
+	if host != nil {
+		session.frames, session.renames = host.frames, host.renames
+		return runPane(proc, codexHosted{session, host}, call.prompt, call.resumed)
+	}
 	return runPane(proc, session, call.prompt, call.resumed)
-}
-
-func codexAppServer(proc *process) int {
-	if len(proc.script.RateLimits) == 0 {
-		warn(proc.stderr, "codex app-server JSON-RPC is unpinned — supply rate_limits in the scenario")
-		return ExitUnpinned
-	}
-	scanner := bufio.NewScanner(proc.stdin)
-	scanner.Buffer(make([]byte, 64*1024), 1<<20)
-	encoder := json.NewEncoder(proc.stdout)
-	for scanner.Scan() {
-		var request struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-			Params json.RawMessage `json:"params"`
-		}
-		reply := map[string]any{"jsonrpc": "2.0"}
-		if err := json.Unmarshal(scanner.Bytes(), &request); err != nil {
-			warn(proc.stderr, "decode app-server request: %v", err)
-			reply["id"] = nil
-			reply["error"] = map[string]any{"code": -32700, "message": "parse app-server request: " + err.Error()}
-		} else {
-			if len(request.ID) == 0 {
-				continue
-			}
-			reply["id"] = request.ID
-			switch request.Method {
-			case "initialize":
-				reply["result"] = map[string]any{}
-			case "account/rateLimits/read":
-				reply["result"] = map[string]any{"rateLimits": proc.script.RateLimits}
-			case "hooks/list", "config/value/write":
-				result, err := codexHookRPC(proc, request.Method, request.Params)
-				if err != nil {
-					warn(proc.stderr, "%s: %v", request.Method, err)
-					reply["error"] = map[string]any{"code": -32602, "message": err.Error()}
-				} else {
-					reply["result"] = result
-				}
-			default:
-				reply["error"] = map[string]any{"code": -32601, "message": "unknown method " + request.Method}
-			}
-		}
-		if err := encoder.Encode(reply); err != nil {
-			warn(proc.stderr, "write app-server reply: %v", err)
-			return ExitUsage
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		warn(proc.stderr, "read app-server requests: %v", err)
-		return ExitUsage
-	}
-	return 0
 }
 
 func (session *codexSession) headless() int {
@@ -558,7 +518,7 @@ func (session *codexSession) background(step Step) (string, error) {
 }
 
 // mcp spawns the command the [mcp_servers.<server>] table pfm wrote into
-// config.toml names (`pfm mcp serve --stdio` in production), performs
+// config.toml names (crosschat's in production), performs
 // initialize + tools/list over its stdio, and records the tool names for the
 // test to compare against the server's. Closing the session closes the
 // child's stdin, which ends it.
@@ -600,7 +560,7 @@ func (session *codexSession) mcp(step Step) error {
 func (session *codexSession) callMCP(step Step) (*mcp.CallToolResult, error) {
 	name := step.Server
 	if name == "" {
-		name = pfmconfig.MCPRegistrationName(pfmconfig.MCPServerChat)
+		name = defaultMCPServer
 	}
 	server, err := session.mcpServer(name)
 	if err != nil {

@@ -300,7 +300,7 @@ var Knobs = sync.OnceValue(func() []Knob {
 			knobStatusLine, WireSettings, knobStatusLine, SourceConfig, statusLineDefault,
 			"Show fleet status, or run the claude.statusLine command.",
 		},
-		Knob{knobMCP, WireFlag, flagMCPConfig, SourceMachineConfig, nil, "Attach enabled fleet MCP servers."},
+		Knob{knobMCP, WireFlag, flagMCPConfig, SourceMachineConfig, nil, "Attach the third-party MCP servers."},
 		Knob{
 			knobPermissionMode,
 			WireFlag,

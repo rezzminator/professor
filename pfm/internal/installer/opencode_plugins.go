@@ -1,6 +1,7 @@
 package installer
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -42,7 +43,7 @@ var openCodePlugins = []openCodePlugin{
 		workbench.OpenCodePluginLogDirPluginBody, workbench.StageOpenCodePluginLogDirPlugin,
 	},
 	{
-		"pfm-crosschat.js", chatEnginePlugin, "load", openCodeInstalledPlugins,
+		"crosschat.js", chatEnginePlugin, "load", openCodeInstalledPlugins,
 		workbench.OpenCodeCrosschatPluginBody, workbench.StageOpenCodeCrosschatPlugin,
 	},
 }
@@ -100,7 +101,7 @@ func probeOpenCodePlugins(home string, claudeDirs []string) []HookProbeResult {
 		if err == nil {
 			raw, absent, err = readHookFile(path)
 		}
-		if err == nil && absent && carried == "" {
+		if err == nil && carried == "" && (absent || !plugin.owns(raw)) {
 			continue
 		}
 		if err == nil && !absent && carried != "" {
@@ -122,6 +123,27 @@ func probeOpenCodePlugins(home string, claudeDirs []string) []HookProbeResult {
 	return rows
 }
 
+// formerOpenCodeCrosschat is the name pfm staged crosschat's plugin under,
+// which OpenCode listed the server by; every run removes it.
+const formerOpenCodeCrosschat = "pfm-crosschat.js"
+
+func (installer *engine) removeFormerOpenCodeCrosschat(config string) error {
+	path := openCodePlugin{file: formerOpenCodeCrosschat}.staging(config)
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("look at the former OpenCode crosschat plugin %s: %w", path, err)
+	}
+	return installer.change("remove "+path, func() error { return os.Remove(path) })
+}
+
+// owns reports whether raw, found at the plugin's file, is pfm's to replace or
+// remove. A `pfm-` name is pfm's own; crosschat.js is not, so only a copy
+// exporting what pfm's exports is.
+func (plugin openCodePlugin) owns(raw []byte) bool {
+	return strings.HasPrefix(plugin.file, "pfm-") || bytes.Contains(raw, []byte("export const PfmCrosschat"))
+}
+
 // wireOpenCodePlugins stages the plugins beside the OpenCode config, or removes
 // them on uninstall. It runs after ensureClaudeEnv, whose PLUGIN_LOG_DIR one of
 // them carries: read back from the accounts' settings, or on a dry run, which
@@ -132,7 +154,7 @@ func (installer *engine) wireOpenCodePlugins() error {
 		installer.skip("no OpenCode config path configured — the OpenCode plugins have no home")
 		return nil
 	}
-	var failed error
+	failed := installer.removeFormerOpenCodeCrosschat(config)
 	for _, plugin := range openCodePlugins {
 		failed = errors.Join(failed, installer.wireOpenCodePlugin(plugin, config))
 	}
@@ -146,6 +168,10 @@ func (installer *engine) wireOpenCodePlugin(plugin openCodePlugin, config string
 		return fmt.Errorf("read OpenCode %s plugin %s: %w", plugin.name, path, err)
 	}
 	exists := err == nil
+	if exists && !plugin.owns(current) {
+		installer.warn(fmt.Sprintf("keep %s as it is: pfm did not write it", path), nil)
+		return nil
+	}
 	var carried string
 	if installer.options.Mode != ModeUninstall {
 		// RosterConfigDirs: a --config-dir install leaves ClaudeAccounts nil, and

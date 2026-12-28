@@ -60,10 +60,6 @@ type Sender struct {
 	Session string
 	Label   string
 	UUID    string
-	// Machine is the sender's machine self name when the message came from another machine's chat
-	// (empty: this machine). Link is this machine's link name for it, empty when no link leads back.
-	Machine string
-	Link    string
 }
 
 // SenderNamer is the roster read backwards: what the fleet calls the chat at

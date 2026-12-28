@@ -164,7 +164,7 @@ func TestVSCodeNewPathUsesLivePlatformNotAnOlderRecordsPlatform(t *testing.T) {
 	writeFixture(t, newPath, `{}`)
 	installer := engine{
 		options: Options{
-			MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, VSCode: true, Stdout: &bytes.Buffer{},
+			ConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, VSCode: true, Stdout: &bytes.Buffer{},
 			vscodePlatform: "linux", vscodeSettingsPaths: []string{newPath},
 		},
 		apply: true, managedRoot: managed, stamp: "fixture",

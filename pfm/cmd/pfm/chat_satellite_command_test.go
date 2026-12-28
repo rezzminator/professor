@@ -12,12 +12,10 @@ import (
 	"testing"
 	"time"
 
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -32,10 +30,6 @@ func TestChatSaveDispatchUsesScopedCallerRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(root, "saved.md")
-	callerCWD := filepath.Join(root, "caller-repository")
-	if err := os.MkdirAll(callerCWD, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	git := &deps.FakeRunner{}
 	git.ScriptLookPath("git", "scripted-git", nil)
 	git.Script(
@@ -63,7 +57,6 @@ func TestChatSaveDispatchUsesScopedCallerRepository(t *testing.T) {
 		}
 		return chatrouter.FakeAnswer{JSON: map[string]any{"file": target}}
 	})
-	ctx := pfmchat.WithResolvedSelf(context.Background(), headless.Chat{CWD: callerCWD})
 	var stdout, stderr bytes.Buffer
 	if code := runChatWithRuntime(
 		[]string{"save", target, transcriptPath},
@@ -71,7 +64,7 @@ func TestChatSaveDispatchUsesScopedCallerRepository(t *testing.T) {
 		&stdout,
 		&stderr,
 		commandRuntime{},
-		ctx,
+		context.Background(),
 	); code != 0 {
 		t.Fatalf("save code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -93,8 +86,8 @@ func TestChatSaveDispatchUsesScopedCallerRepository(t *testing.T) {
 		t.Fatalf("asked %q, want %q", got, want)
 	}
 	for index, call := range git.Calls() {
-		if call.Opts.Dir != callerCWD {
-			t.Errorf("git call %d ran in %q, want the caller repository %q", index, call.Opts.Dir, callerCWD)
+		if call.Opts.Dir != "" {
+			t.Errorf("git call %d ran in %q, want this process's own directory", index, call.Opts.Dir)
 		}
 	}
 	if len(git.Calls()) != 4 {

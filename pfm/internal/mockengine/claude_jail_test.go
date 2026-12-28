@@ -18,7 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
+func TestClaudeMCPStepCallsTheChatServer(t *testing.T) {
 	for _, fileConfig := range []bool{false, true} {
 		t.Run(fmt.Sprint(fileConfig), func(t *testing.T) {
 			fix := newFixture(t)
@@ -29,7 +29,7 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 				t.Fatal(err)
 			}
 			identityFile := filepath.Join(fix.recordDir, "mcp-identity")
-			config := string(mustJSON(t, map[string]any{"mcpServers": map[string]any{"chat-professor": map[string]any{
+			config := string(mustJSON(t, map[string]any{"mcpServers": map[string]any{"crosschat": map[string]any{
 				"type": "stdio", "command": "sh", "args": []string{
 					"-c",
 					fmt.Sprintf(
@@ -38,7 +38,7 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 					),
 					"fixture",
 					executable,
-					verbsStdioProfessorArg,
+					stdioChatServerArg,
 				},
 			}}}))
 			if fileConfig {
@@ -65,7 +65,7 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 			)
 			session.see("⏺ MCP finished")
 			result := readFile(t, filepath.Join(fix.recordDir, "mcp-call-last.json"))
-			if !strings.Contains(result, fixtureSession) || !strings.Contains(result, `"text":"ok"`) {
+			if !strings.Contains(result, `"text":"last {\"target\":\"`+fixtureSession+`\"} ok"`) {
 				t.Fatalf("pfm's tools/call answer=%s", result)
 			}
 			var uses, results int
@@ -212,10 +212,10 @@ func TestClaudeInlineHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 
 func TestClaudeMCPFailuresAreToolResultsAndKeepThePaneLive(t *testing.T) {
 	for _, row := range []struct{ name, config, tool, want string }{
-		{"missing server", `{"mcpServers":{}}`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"--mcp-config \\\\\\\"{\\\\\\\\\\\\\\\"mcpServers\\\\\\\\\\\\\\\":{}}\\\\\\\" has no stdio mcpServers.chat-professor command\\\"}],\\\"isError\\\":true}\""},
+		{"missing server", `{"mcpServers":{}}`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"neither --mcp-config \\\\\\\"{\\\\\\\\\\\\\\\"mcpServers\\\\\\\\\\\\\\\":{}}\\\\\\\" nor a plugin has a stdio mcpServers.crosschat command\\\"}],\\\"isError\\\":true}\""},
 		{"broken config", `{`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"decode --mcp-config \\\\\\\"{\\\\\\\": unexpected end of JSON input\\\"}],\\\"isError\\\":true}\""},
-		{"spawn", `{"mcpServers":{"chat-professor":{"command":"/tmp/mockengine-command-absent"}}}`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"initialize MCP chat-professor with /tmp/mockengine-command-absent: fork/exec /tmp/mockengine-command-absent: no such file or directory\\\"}],\\\"isError\\\":true}\""},
-		{"call", "", "unknown_fixture_tool", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tools/call unknown_fixture_tool on MCP chat-professor: calling \\\\\\\"tools/call\\\\\\\": unknown tool \\\\\\\"unknown_fixture_tool\\\\\\\"\\\"}],\\\"isError\\\":true}\""},
+		{"spawn", `{"mcpServers":{"crosschat":{"command":"/tmp/mockengine-command-absent"}}}`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"initialize MCP crosschat with /tmp/mockengine-command-absent: fork/exec /tmp/mockengine-command-absent: no such file or directory\\\"}],\\\"isError\\\":true}\""},
+		{"call", "", "unknown_fixture_tool", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tools/call unknown_fixture_tool on MCP crosschat: calling \\\\\\\"tools/call\\\\\\\": unknown tool \\\\\\\"unknown_fixture_tool\\\\\\\"\\\"}],\\\"isError\\\":true}\""},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			fix := newFixture(t)
@@ -231,9 +231,9 @@ func TestClaudeMCPFailuresAreToolResultsAndKeepThePaneLive(t *testing.T) {
 						t,
 						map[string]any{
 							"mcpServers": map[string]any{
-								"chat-professor": map[string]any{
+								"crosschat": map[string]any{
 									"command": executable,
-									"args":    []string{verbsStdioProfessorArg},
+									"args":    []string{stdioChatServerArg},
 								},
 							},
 						},

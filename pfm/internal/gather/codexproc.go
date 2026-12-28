@@ -75,10 +75,12 @@ func detectCodexThreadsInRootsFrom(
 	pids := sortedPIDs(cmdlines)
 	paneByPID := panesByPID(panes)
 
+	own := codexOwnPairsOf(cmdlines, binaries)
+
 	live := make([]LiveCodex, 0)
 	for _, pid := range pids {
 		cmdline := cmdlines[pid]
-		if !IsCodexCommand(cmdline, binaries...) {
+		if !IsCodexCommand(cmdline, binaries...) || own.screens[pid] {
 			continue
 		}
 		pane, found := paneForProcess(proc, pid, paneByPID)
@@ -132,6 +134,9 @@ func detectCodexThreadsInRootsFrom(
 		threadID := CodexRolloutID(rolloutPath)
 		if threadID == "" {
 			threadID = codexResumeArgv(cmdline)
+		}
+		if threadID == "" {
+			threadID = codexResumeArgv(own.attached[pid])
 		}
 		if threadID == "" && identify != nil {
 			threadID = codexThreadEnv(proc, pid)

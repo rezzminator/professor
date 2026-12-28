@@ -20,6 +20,7 @@ import (
 // the tmux pane names, so no reporter it fires finds the parent's pane. An
 // interactive launch, a resume included, keeps its whole environment.
 func TestCodexLaunchDropsThePaneOfAChildThatIsNoInteractiveChat(t *testing.T) {
+	noCrosschat(t)
 	root := testjail.ShortRoot(t)
 	binDir := filepath.Join(root, "bin")
 	binary := filepath.Join(binDir, "codex")
@@ -148,6 +149,7 @@ func TestCodexTransportArgs(t *testing.T) {
 // `cx` (and so the picker's fresh Codex chat) execs Codex with the transport decision right after the
 // binary, before every other argument; the user's own transport reaches Codex untouched.
 func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
+	noCrosschat(t)
 	root := testjail.ShortRoot(t)
 	binDir := filepath.Join(root, "bin")
 	binary := filepath.Join(binDir, "codex")
@@ -264,6 +266,7 @@ func TestCodexLaunchRunsTheChatInProcess(t *testing.T) {
 // with the rest of the persona and says what it left out; a workbench that
 // does not enable Codex stays refused, naming its fix.
 func TestCodexLaunchWorkbenchPersonaParts(t *testing.T) {
+	noCrosschat(t)
 	root := testjail.ShortRoot(t)
 	binDir := filepath.Join(root, "bin")
 	binary := filepath.Join(binDir, "codex")
@@ -335,4 +338,10 @@ func TestCodexLaunchWorkbenchPersonaParts(t *testing.T) {
 			}
 		})
 	}
+}
+
+// noCrosschat leaves a launch with no crosschat, so it starts Codex with no server of its own.
+func noCrosschat(t *testing.T) {
+	t.Helper()
+	t.Setenv("CROSSCHAT_BIN", filepath.Join(t.TempDir(), "crosschat"))
 }

@@ -16,7 +16,7 @@ One complaint about how a reply communicated or behaved becomes one committed ch
 
 ## Steps
 
-1. Diagnose: from the reply and COMPLAINT, write the failure as one behaviour sentence — what the reply did, what the user wanted instead. A reply named but not shown is fetched from its chat (chat-professor `last`, or the `chatlog` skill), never guessed.
+1. Diagnose: from the reply and COMPLAINT, write the failure as one behaviour sentence — what the reply did, what the user wanted instead. A reply named but not shown is fetched from its chat (crosschat's `last` tool, or the `chatlog` skill), never guessed.
 2. Read: load `law:prompt`, read every part in PARTS whole, then grep them for the behaviour's key noun before writing anything.
 3. Decide by what the grep finds:
    - A live rule covers it and the offending chat started before that rule reached GENERATED (the prompt is read once, at launch: compare the chat process's start time, `ps -o lstart= -p {pid}`, with `git log -1 --format=%cI -- pfm/harness-prompts/generated/claude.md` or the rule's commit) → no edit; skip to step 8, reporting that the chat needs a reload.

@@ -53,6 +53,7 @@ func TestDoctorEnumeratesExternalDependencies(t *testing.T) {
 	runtime := mustValue(pfmconfig.LoadRuntime(""))(t)
 	account := stageExternalDoctorAccount(t, runtime.Paths.Home)
 	runtime.Config.Accounts = []pfmconfig.Account{{ID: 1, ConfigDir: account}}
+	wireCrosschat(t, runtime)
 	var stdout, stderr bytes.Buffer
 	if code := runDoctor(nil, &stdout, &stderr, runtime); code != 0 {
 		t.Fatalf(

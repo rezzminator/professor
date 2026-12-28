@@ -5,7 +5,6 @@ package journey
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,21 +17,20 @@ import (
 // in the state the step holds: a chat alone (aloneDoors), the child working and then idle
 // (busyDoors, idleDoors), the child ended and reopened (deadChildDoors, reopenedDoors), a chat ended
 // before its first prompt (deadChatDoors), and the chats a chat starts, a Codex one among them
-// (startedDoors). Each function present at both doors is played at both, against
-// the same chat, so the pair's answers are read side by side.
+// (startedDoors). Each function is played through pfm's own command; crosschat's tools, whose
+// answers its own suite holds, are called where the chat starts, calls, kills or ends one.
 
 // aloneDoors: the chat, alone in its Herdr session and mid-turn, asks who it is, lists, inspects,
 // captures, resolves, saves and renames itself, reads its own transcript and history, and calls every
 // function on a name no chat holds.
 func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	sock, id, name := herdrSocket(*s), s.Chat.Session, s.Name
-	pane := liveSeats(c, sock)[id][1]
 	n := c.Unique("nosuch")
 	transcript := projectTranscript(s, id)
-	savedCLI, savedMCP := s.Home+"/"+c.Unique("saved-cli")+".md", s.Home+"/"+c.Unique("saved-mcp")+".md"
+	saved := s.Home + "/" + c.Unique("saved") + ".md"
 	c.Cleanup(func() {
-		if r := c.Read("rm", "-f", savedCLI, savedMCP); r.Code != 0 {
-			c.Logf("teardown: rm %s %s exited %d: %s", savedCLI, savedMCP, r.Code, r.Stderr)
+		if r := c.Read("rm", "-f", saved); r.Code != 0 {
+			c.Logf("teardown: rm %s exited %d: %s", saved, r.Code, r.Stderr)
 		}
 	})
 	// pfm logs a kill, unkill or end of no chat as a failed state transition: these are the refusals the
@@ -54,42 +52,8 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	selfStatus := func(step map[string]any, last string) door {
 		return door{step: step, check: oneOf(statusIs(0, withLast(busy, last)), statusIs(0, withLast(quiet, last)))}
 	}
-	// The MCP door lists the chat in the state it inspects, the word `pfm chat ls` says in the same
-	// turn: working or idle by Herdr's timing. The chats elsewhere and the killed ones are the other
-	// branches' too, so only their being counted is read.
-	host, err := os.Hostname()
-	if err != nil {
-		c.Failf("read this machine's host name: %v", err)
-	}
-	machine, _, _ := strings.Cut(host, ".")
-	selfListed := func(state string) func(answer) string {
-		return jsonIs(0, "", map[string]any{
-			"count": 1, "elsewhere": fleetCount, "killed_count": idleSeconds, "matched": 1, "scope": s.Project,
-			"rows": []any{
-				map[string]any{
-					"account":         1,
-					"backend":         "herdr",
-					"dir":             s.Project,
-					"engine":          "cc",
-					"herdr":           "native",
-					"herdr_workspace": strings.Split(pane, ":")[0],
-					"id":              id,
-					"kind":            "live-claude",
-					"machine":         machine,
-					"name":            name,
-					"pane":            pane,
-					"project":         filepath.Base(s.Project),
-					"session":         name,
-					"socket":          sock,
-					"state":           state,
-				},
-			},
-		})
-	}
 	gone := "{\n  \"name\": \"" + n + "\",\n  \"state\": \"not-found\",\n  \"idle_seconds\": 0,\n  \"engine\": \"\"\n}\n" +
 		"pfm chat: no chat named \"" + n + "\"\n"
-	noChat := fmt.Sprintf("no chat named %q", n)
-	saved := `Appended transcript \(1 user records\) \+ env snapshot -> %s \(\d+ bytes total\)`
 	answers := playDoors(
 		c,
 		term,
@@ -97,36 +61,19 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		"the chat alone",
 		cliIs("pfm whoami", 0, name+"\n"),
 		cliIs("pfm chat whoami", 0, name+"\n"),
-		mcpJSON("whoami", map[string]any{}, map[string]any{
-			"engine": "cc", "id": id, "pane": pane, "session": name, "socket_name": "herdr.sock",
-			"socket_path": sock, "source": "mcp-proxy", "status": "ok",
-		}),
 		selfStatus(cli("pfm chat status self --json"), `T Bash|{"command":"pfm chat status self --json"}`),
-		selfStatus(mcpStep("status", map[string]any{"target": "self"}), `T status|{"target":"self"}`),
 		door{
 			step: cli("pfm chat ls"),
 			check: cliRows("live chats in this repo (machine · name · session · state · herdr · last "+
 				"activity):", []string{name}, name+" "+name+" * native"),
 		},
-		door{step: mcpStep("ls", map[string]any{}), check: oneOf(selfListed("working"), selfListed("idle"))},
 		cliIs("pfm chat last self", 3, fmt.Sprintf("pfm chat last: %q has not answered yet\n", name)),
-		mcpNotAnswered("self", name),
 		cliIs("pfm chat capture self | tail -n 4 | head -n 3", 0, rule+"\n❯\n"+rule+"\n"),
-		door{
-			step:  mcpStep("capture", map[string]any{"target": "self", "tail_lines": 4}),
-			check: captureHead(pane, sock, 4, rule, "❯", rule),
-		},
 		cliIs("pfm chat resolve "+name, 0, sock+"\t"+name+"\t"+id+"\n"),
-		mcpJSON("resolve", map[string]any{"kind": "label", "name": name},
-			map[string]any{"code": 0, "pane": pane, "socket_path": sock, "status": "ok"}),
-		cliMatch("pfm chat save "+savedCLI, 0, fmt.Sprintf(saved, regexp.QuoteMeta(savedCLI))+"\n"),
-		door{
-			step:  mcpStep("save", map[string]any{"target": savedMCP}),
-			check: receiptMatch("ok", 0, fmt.Sprintf(saved, regexp.QuoteMeta(savedMCP))),
-		},
+		cliMatch("pfm chat save "+saved, 0, `Appended transcript \(1 user records\) \+ env snapshot -> `+
+			regexp.QuoteMeta(saved)+` \(\d+ bytes total\)\n`),
 		cliIs("pfm chat name self "+name+"-x", 0, "named "+id+" -> "+name+"-x\n"),
-		mcpJSON("name", map[string]any{"target": "self", "name": name},
-			map[string]any{"code": 0, "message": "named " + id + " -> " + name, "status": "ok"}),
+		cliIs("pfm chat name self "+name, 0, "named "+id+" -> "+name+"\n"),
 		door{step: cli("pfm chat read self --json --tail 1"), check: readTail(
 			name,
 			"cc",
@@ -139,58 +86,21 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 			},
 		)},
 		cliIs("pfm chat history "+id[:8]+" | head -n 1", 0, "== "+transcript+" · last 20 messages ==\n"),
-		// The chat addresses itself as self through both doors: resolve and open answer as for its name.
+		// The chat addresses itself as self: resolve and open answer as for its name.
 		cliIs("pfm chat resolve self", 0, sock+"\t"+name+"\t"+id+"\n"),
-		mcpJSON("resolve", map[string]any{"kind": "label", "name": "self"},
-			map[string]any{"code": 0, "pane": pane, "socket_path": sock, "status": "ok"}),
 		cliIs("pfm chat open self", 0, ""),
-		mcpJSON("open", map[string]any{"target": "self"}, map[string]any{"code": 0, "status": "ok", "message": "live " +
-			name + " on socket " + sock + " — " + name + " lives in Herdr pane " + pane + " (" + sock + ")"}),
 		cliIs("pfm chat find /dev/null", 2, "pfm chat find: excerpt has no line of 20+ characters to search for\n"),
 		cliIs("pfm chat status "+n+" --json", 4, gone),
-		mcpJSON("status", map[string]any{"target": n}, map[string]any{
-			"code": 4, "engine": "", "idle_seconds": 0, "message": noChat, "name": n, "state": "not-found",
-		}),
 		cliIs("pfm chat read "+n+" --json", 4, gone),
 		cliIs("pfm chat last "+n, 4, notFound(n)),
-		mcpJSON("last", map[string]any{"target": n},
-			map[string]any{"code": 4, "message": noChat, "status": "not_found", "target": n}),
 		cliIs("pfm chat capture "+n, 4, notFound(n)),
-		mcpJSON(
-			"capture",
-			map[string]any{"target": n},
-			map[string]any{"code": 4, "message": noChat, "status": "not_found"},
-		),
 		cliIs("pfm chat keys "+n+" Escape", 4, notFound(n)),
-		mcpJSON("keys", map[string]any{"target": n, "keys": []string{"Escape"}}, map[string]any{
-			"code": 4, "count": 0, "keys": []string{"Escape"}, "message": noChat, "status": "not_found",
-		}),
 		cliIs("pfm chat call "+n+" hi", 4, fmt.Sprintf("pfm chat: no chat named %q\n", n)),
-		mcpJSON("call", map[string]any{"target": n, "message": "hi"},
-			map[string]any{"code": 4, "message": noChat, "status": "not_found"}),
 		cliIs("pfm chat resolve "+n, 4, notFound(n)),
-		mcpJSON("resolve", map[string]any{"kind": "label", "name": n}, map[string]any{
-			"candidates": fmt.Sprintf("target %q matched no live chat", n), "code": 4, "message": noChat,
-			"status": "not_found",
-		}),
 		cliIs("pfm chat kill "+n, 4, notFound(n)),
-		mcpJSON(
-			"kill",
-			map[string]any{"target": n},
-			map[string]any{"code": 4, "message": noChat, "status": "not_found"},
-		),
 		cliIs("pfm chat unkill "+n, 4, notFound(n)),
-		mcpJSON("unkill", map[string]any{"target": n},
-			map[string]any{"code": 4, "message": noChat, "status": "not_found"}),
 		cliIs("pfm chat open "+n, 4, notFound(n)),
-		mcpJSON(
-			"open",
-			map[string]any{"target": n},
-			map[string]any{"code": 4, "message": noChat, "status": "not_found"},
-		),
 		cliIs("pfm chat name "+n+" zz", 4, notFound(n)),
-		mcpJSON("name", map[string]any{"target": n, "name": "zz"},
-			map[string]any{"code": 4, "message": noChat, "status": "not_found"}),
 		cliIs("pfm chat end "+n, 4, notFound(n)),
 		cliIs("pfm chat watch "+n+" --once", 4, notFound(n)),
 		cliIs("pfm chat ask "+n+" hi", 4, notFound(n)),
@@ -199,17 +109,15 @@ func aloneDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		cliIs("pfm chat recover "+n, 1,
 			fmt.Sprintf("pfm chat recover: no rollout found for thread %q under %s/.codex/sessions\n", n, s.Home)),
 	)
-	// Each door's save names the size it wrote; the file holds exactly that.
-	for at, path := range map[int]string{13: savedCLI, 14: savedMCP} {
-		size := regexp.MustCompile(`\((\d+) bytes total\)`).FindStringSubmatch(answers[at].Text)
-		if got := strings.TrimSpace(read(c, "sh", "-c", `wc -c <"$1"`, "sh", path)); len(size) != 2 || got != size[1] {
-			c.Failf("%s holds %s bytes, its save answered %q", path, got, answers[at].Text)
-		}
+	// The save names the size it wrote; the file holds exactly that.
+	const save = 7
+	size := regexp.MustCompile(`\((\d+) bytes total\)`).FindStringSubmatch(answers[save].Text)
+	if got := strings.TrimSpace(read(c, "sh", "-c", `wc -c <"$1"`, "sh", saved)); len(size) != 2 || got != size[1] {
+		c.Failf("%s holds %s bytes, its save answered %q", saved, got, answers[save].Text)
 	}
 }
 
-// busyDoors: the chat inspects its child while the child's first turn holds, then calls it through the
-// CLI door: the message reaches the working agent, where it queues behind the turn
+// busyDoors: the chat inspects its child while the child's first turn holds, then calls it: the message reaches the working agent, where it queues behind the turn
 // (escape chat-mesh/call-busy-queues).
 func busyDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued string) {
 	child, id, sock := s.Mesh.ChildName, s.Mesh.Child.Session, herdrSocket(*s)
@@ -220,12 +128,8 @@ func busyDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 	}
 	playDoors(c, term, s, "the child working",
 		cliStatus(child, 0, status),
-		mcpStatus(child, 0, status),
 		cliIs("pfm chat last "+child, 3, fmt.Sprintf("pfm chat last: %q has not answered yet\n", child)),
-		mcpNotAnswered(child, child),
 		cliIs("pfm chat resolve "+child, 0, sock+"\t"+child+"\t"+id+"\n"),
-		mcpJSON("resolve", map[string]any{"kind": "label", "name": child},
-			map[string]any{"code": 0, "pane": s.Mesh.ChildPane, "socket_path": sock, "status": "ok"}),
 		door{step: cli("pfm chat read " + child + " --json --tail 2"), check: readTail(child, "cc",
 			projectTranscript(s, id), false, map[string]any{"role": "user", "text": prompt})},
 		door{
@@ -236,8 +140,8 @@ func busyDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 }
 
 // idleDoors: once the child's first turn is released and the call queued behind it answered, the chat
-// inspects it again, captures it, sends it a key, watches and streams it, asks it and calls it through
-// the CLI door, then reads the answer at both doors. It leaves the child's turn over in Herdr's eyes,
+// inspects it again, captures it, sends it a key, watches and streams it, asks it and calls it, then
+// reads the answer. It leaves the child's turn over in Herdr's eyes,
 // as the call step meets it.
 func idleDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued string) {
 	child, id, sock, pane := s.Mesh.ChildName, s.Mesh.Child.Session, herdrSocket(*s), s.Mesh.ChildPane
@@ -256,24 +160,13 @@ func idleDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 		"the child idle",
 		cliMatch("pfm chat watch "+child+" --once", 0, watched),
 		cliStatus(child, 0, status),
-		mcpStatus(child, 0, status),
 		cliIs("pfm chat last "+child, 0, queued+"\n"),
-		mcpJSON("last", map[string]any{"target": child}, map[string]any{"target": child, "text": queued}),
 		cliIs("pfm chat capture "+child+" | tail -n 4 | head -n 3", 0, rule+"\n❯\n"+rule+"\n"),
-		door{
-			step:  mcpStep("capture", map[string]any{"target": child, "tail_lines": 4}),
-			check: captureHead(pane, sock, 4, rule, "❯", rule),
-		},
 		cliIs("pfm chat resolve "+child, 0, sock+"\t"+child+"\t"+id+"\n"),
-		mcpJSON("resolve", map[string]any{"kind": "label", "name": child},
-			map[string]any{"code": 0, "pane": pane, "socket_path": sock, "status": "ok"}),
 		door{step: cli("pfm chat read " + child + " --json --tail 2"), check: readTail(child, "cc",
 			projectTranscript(s, id), true, map[string]any{"role": "user", "text": queuedAsk + signature},
 			map[string]any{"role": "assistant", "text": queued})},
 		cliIs("pfm chat keys "+child+" Escape", 0, child+"\t1 key(s)\tEscape\n"),
-		mcpJSON("keys", map[string]any{"target": child, "keys": []string{"Escape"}}, map[string]any{
-			"code": 0, "count": 1, "keys": []string{"Escape"}, "pane": pane, "socket_path": sock, "status": "ok",
-		}),
 		cliIs(
 			"pfm chat stream "+child+" --from-start --no-follow",
 			0,
@@ -285,9 +178,10 @@ func idleDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 			step:  cli("pfm chat call " + child + " " + shellQuote(directive(turnStep(called)))),
 			check: delivered(child),
 		},
+		// `call` answers once crosschat holds the message, the turn not yet begun: an idle watched now is the old one.
+		cliIs("until pfm chat last "+child+" 2>&1 | grep -qx "+called+"; do :; done", 0, ""),
 		cliMatch("pfm chat watch "+child+" --once", 0, watched),
 		cliIs("pfm chat last "+child, 0, called+"\n"),
-		mcpJSON("last", map[string]any{"target": child}, map[string]any{"target": child, "text": called}),
 	)
 	// Herdr marks a turn over once its hook lands; a pane out of view whose turn ended reads done.
 	c.Poll("Herdr status idle or done for "+pane, func() (bool, string) {
@@ -297,7 +191,7 @@ func idleDoors(c *harness.Ctx, term *harness.Terminal, s *State, hold, queued st
 }
 
 // deadChildDoors: the chat inspects and captures the child the branch ended, dormant with turns,
-// lists it at both doors and reopens it through the MCP door.
+// lists it and reopens it, switching back to its own tab, where the next cells are typed.
 func deadChildDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	child, id := s.Mesh.ChildName, s.Mesh.Child.Session
 	var answered string
@@ -316,32 +210,20 @@ func deadChildDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		s,
 		"the ended child",
 		cliStatus(child, 3, childStatus),
-		mcpStatus(child, 3, childStatus),
 		cliIs("pfm chat last "+child, 0, answered+"\n"),
-		mcpJSON("last", map[string]any{"target": child}, map[string]any{"target": child, "text": answered}),
 		cliIs("pfm chat capture "+child, 3, fmt.Sprintf("pfm chat capture: %q is not running\n", child)),
-		mcpJSON("capture", map[string]any{"target": child},
-			map[string]any{"code": 3, "message": fmt.Sprintf("%q is not running", child), "status": "dead"}),
-		door{step: mcpStep("ls", map[string]any{"all": true}), check: mcpRows(map[string]string{
-			child: "resume-claude resumable", s.Name: "live-claude idle|live-claude working",
-		})},
 		door{
 			step: cli("pfm chat ls --all"),
 			check: cliRows("live chats everywhere (machine · name · session · state · herdr · "+
 				"dir · last activity):", []string{s.Name, s.Mesh.PeerName, child},
 				s.Name+" "+s.Name+" * native", s.Mesh.PeerName+" "+s.Mesh.PeerSock+" idle attached"),
 		},
-		door{
-			step: mcpStep("open", map[string]any{"target": child}),
-			// Where the reopened chat runs is the placement builder's (round3-notes.md): either form passes.
-			check: receiptMatch("ok", 0, "opened "+regexp.QuoteMeta(child)+` on socket \S+(?: — `+
-				regexp.QuoteMeta(child)+` lives in Herdr pane w[0-9A-Za-z]+:p[0-9A-Za-z]+ \(\S+\))?`),
-		},
+		cliIs("pfm chat open "+child+" && pfm chat switch "+s.Chat.Session+" > /dev/null", 0, ""),
 	)
 }
 
-// reopenedDoors: once the child deadChildDoors reopened and ended is dead, the chat reopens it through
-// the CLI door and ends it again.
+// reopenedDoors: once the child deadChildDoors reopened and ended is dead, the chat reopens it with
+// pfm chat open and ends it again.
 func reopenedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	child := s.Mesh.ChildName
 	c.Cleanup(func() {
@@ -362,7 +244,7 @@ func reopenedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 }
 
 // deadChatDoors: the chat inspects and calls the chat the owner ended before its first prompt, kills,
-// unkills and lists it at both doors.
+// unkills and lists it.
 func deadChatDoors(c *harness.Ctx, term *harness.Terminal, s *State, dead, deadID string) {
 	deadStatus := statusJSON{
 		"name": dead, "state": "dead", "idle_seconds": idleSeconds, "engine": "cc", "session_id": deadID,
@@ -374,22 +256,10 @@ func deadChatDoors(c *harness.Ctx, term *harness.Terminal, s *State, dead, deadI
 		s,
 		"the chat ended unprompted",
 		cliStatus(dead, 3, deadStatus),
-		mcpStatus(dead, 3, deadStatus),
 		cliIs("pfm chat last "+dead, 3, fmt.Sprintf("pfm chat last: %q has not answered yet\n", dead)),
-		mcpNotAnswered(dead, dead),
 		cliIs("pfm chat call "+dead+" hi", 0, waitsForReopen(dead)+"\n"),
-		mcpJSON("call", map[string]any{"target": dead, "message": "hi"},
-			map[string]any{"code": 0, "message": waitsForReopen(dead), "status": "queued"}),
 		cliIs("pfm chat kill "+dead, 0, "killed "+deadID+"\tde-listed only, no live pane closed\n"),
-		mcpJSON("unkill", map[string]any{"target": dead},
-			map[string]any{"code": 0, "message": "unkilled " + deadID, "status": "ok"}),
-		mcpJSON("kill", map[string]any{"target": dead}, map[string]any{
-			"code": 0, "message": "killed " + deadID + "\tde-listed only, no live pane closed", "status": "ok",
-		}),
 		cliIs("pfm chat unkill "+dead, 0, "unkilled "+deadID+"\n"),
-		door{step: mcpStep("ls", map[string]any{"all": true}), check: mcpRows(map[string]string{
-			dead: "resume-claude resumable", s.Name: "live-claude idle|live-claude working",
-		})},
 		door{
 			step: cli("pfm chat ls --all"),
 			check: cliRows("live chats everywhere (machine · name · session · state · herdr · "+
@@ -398,9 +268,9 @@ func deadChatDoors(c *harness.Ctx, term *harness.Terminal, s *State, dead, deadI
 	)
 }
 
-// startedDoors: the chat starts two Claude chats and a Codex chat through the CLI door; then it plays
-// every function on the Codex chat at both doors, kills one Claude chat through the MCP door, and has
-// the other exit itself through the MCP door. Each kill that says it closed a pane leaves neither
+// startedDoors: the chat starts two Claude chats and a Codex chat with pfm chat new; then it plays
+// every function on the Codex chat, kills one Claude chat through crosschat's kill tool, and has the
+// other end itself through its exit tool. Each kill that says it closed a pane leaves neither
 // that pane nor the chat's engine running (escape chat-mesh/kill-closes-pane).
 func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 	sock := herdrSocket(*s)
@@ -477,35 +347,22 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		s,
 		"a Codex chat",
 		cliStatus(codex, 0, cxStatus),
-		mcpStatus(codex, 0, cxStatus),
 		cliIs("pfm chat last "+codex, 3, fmt.Sprintf("pfm chat last: %q has not answered yet\n", codex)),
-		mcpNotAnswered(codex, codex),
 		cliIs("pfm chat capture "+codex+" | tail -n 2", 0, "\ncodex-fixture-model · "+s.Project+"\n"),
-		door{
-			step: mcpStep("capture", map[string]any{"target": codex, "tail_lines": 3}),
-			check: captureHead(cxPane, sock, 3, "› Ask Codex to do anything", "",
-				"codex-fixture-model · "+s.Project),
-		},
 		cliIs("pfm chat resolve "+codex, 0, sock+"\t"+codex+"\t"+cxID+"\n"),
-		mcpJSON("resolve", map[string]any{"kind": "label", "name": codex},
-			map[string]any{"code": 0, "pane": cxPane, "socket_path": sock, "status": "ok"}),
 		cliMatch("pfm chat read "+codex+" --json --tail 2", 0, `\{\n  "engine": "cx",\n  "entries": \[\],\n  "name": "`+
 			codex+`",\n  "path": "`+regexp.QuoteMeta(s.Home)+`/\.codex/sessions/\d{4}/\d\d/\d\d/rollout-[\dT-]+-`+cxID+
 			`\.jsonl",\n  "truncated": false\n\}\n`),
 		cliIs("pfm chat keys "+codex+" Escape", 0, codex+"\t1 key(s)\tEscape\n"),
-		mcpJSON("keys", map[string]any{"target": codex, "keys": []string{"Escape"}}, map[string]any{
-			"code": 0, "count": 1, "keys": []string{"Escape"}, "pane": cxPane, "socket_path": sock, "status": "ok",
-		}),
 		cliIs("pfm chat ask --settle 1 "+codex+" "+shellQuote(directive(turnStep(asked))), 0, asked+"\n"),
 		door{
-			step:  mcpStep("call", map[string]any{"target": codex, "message": directive(turnStep(called))}),
-			check: receiptMatch("delivered", 0, "delivered to "+regexp.QuoteMeta(codex)),
+			step:  cli("pfm chat call " + codex + " " + shellQuote(directive(turnStep(called)))),
+			check: delivered(codex),
 		},
 		// Codex takes a delivered message from its queue: until that turn has begun and answered, `last` refuses.
 		cliIs("until pfm chat last "+codex+" 2>&1 | grep -qx "+called+"; do :; done", 0, ""),
 		cliMatch("pfm chat watch "+codex+" --once", 0, `IDLE `+codex+` idle_seconds=\d+\n`),
 		cliIs("pfm chat last "+codex, 0, called+"\n"),
-		mcpJSON("last", map[string]any{"target": codex}, map[string]any{"target": codex, "text": called}),
 		cliIs(
 			"pfm chat stream "+codex+" --from-start --no-follow",
 			0,
@@ -534,17 +391,10 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 			`awk -v id="$id" '$1 == id { n++ } END { print n " listed" }' && pfm chat schedule rm "$id"`, 0,
 			`1 listed\nremoved schedule \d+\n`),
 		cliIs("pfm chat open "+codex, 0, ""),
-		mcpJSON("open", map[string]any{"target": codex}, map[string]any{"code": 0, "status": "ok", "message": "live " +
-			codex + " on socket " + sock + " — " + codex + " lives in Herdr pane " + cxPane + " (" + sock + ")"}),
-		// Named as the victim, two chats answer one name: resolve refuses it alike at both doors.
+		// Named as the victim, two chats answer one name: resolve refuses it.
 		cliIs("pfm chat name "+codex+" "+victim, 0, "named "+cxID+" -> "+victim+"\n"),
 		cliMatch("pfm chat resolve "+victim, 2, "pfm chat: "+twins+`\n`),
-		door{
-			step:  mcpStep("resolve", map[string]any{"kind": "label", "name": victim}),
-			check: receiptMatch("ambiguous", 2, twins),
-		},
-		mcpJSON("name", map[string]any{"target": cxID, "name": codex},
-			map[string]any{"code": 0, "message": "named " + cxID + " -> " + codex, "status": "ok"}),
+		cliIs("pfm chat name "+cxID+" "+codex, 0, "named "+cxID+" -> "+codex+"\n"),
 		cliIs("pfm chat recover "+cxID, 0, fmt.Sprintf("messages=4 carried=0 malformed=0\nrecovered thread %[2]s\n"+
 			"  %[1]s/brief.md\n  %[1]s/compaction-memory.md\n  %[1]s/transcript.md\n\nBrief a replacement seat with:\n"+
 			"  pfm chat call <socket> 'RECOVERY: read %[1]s/brief.md, then compaction-memory.md, then the end of "+
@@ -552,18 +402,9 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		cliMatch("pfm chat kill "+codex, 0, `killed `+cxID+`\tclosing pane `+cxPane+` on socket \S+\n`),
 		// A kill answers before its engine has closed: the cells after it judge a chat that is gone.
 		cliIs("until pfm chat status "+codex+" --json | grep -q '\"dead\"'; do :; done", 0, ""),
-		mcpJSON("unkill", map[string]any{"target": codex},
-			map[string]any{"code": 0, "message": "unkilled " + cxID, "status": "ok"}),
-		mcpJSON("kill", map[string]any{"target": codex}, map[string]any{
-			"code": 0, "message": "killed " + cxID + "\tde-listed only, no live pane closed", "status": "ok",
-		}),
 		cliIs("pfm chat unkill "+codex, 0, "unkilled "+cxID+"\n"),
 		cliIs("pfm chat end "+codex, 3, fmt.Sprintf("pfm chat end: %q is not running\n", codex)),
-		door{
-			step: mcpStep("kill", map[string]any{"target": victim}),
-			check: receiptMatch("ok", 0, "killed "+victimID+"\tclosing pane "+regexp.QuoteMeta(victimPane)+
-				` on socket \S+`),
-		},
+		mcpMatch("kill", map[string]any{"chat": victim}, killPending(victim)),
 		door{
 			step:  cli("pfm chat call " + claude + " " + shellQuote(directive(mcpStep("exit", map[string]any{})))),
 			check: delivered(claude),
@@ -585,23 +426,14 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		}
 		return len(alive) == 0, strings.Join(alive, ", ")
 	})
-	exit := regexp.MustCompile(
-		`^exit scheduled: killed [0-9a-f-]{36}\tclosing pane w[0-9A-Za-z]+:p[0-9A-Za-z]+ on socket \S+ — ` +
-			`reply one line and end this turn; the pane closes once the turn is over$`,
-	)
-	if got := mcpReceipt(
-		c,
-		claude,
-		ids[claude],
-	); got.Status != "ok" || got.Code != 0 ||
-		!exit.MatchString(got.Message) {
-		c.Failf("%s's MCP exit = %+v, want status ok, code 0, message matching %s", claude, got, exit)
+	if problem := matches(0, killPending(claude))(mcpSaid(c, claude, ids[claude])); problem != "" {
+		c.Failf("%s's exit through crosschat: %s", claude, problem)
 	}
 }
 
 // switchDoors: the chat shows its person a named chat, then an unnamed one it starts, each time switching
 // back to itself by its session id (the seat path that skips the fleet scan), as every later cell is typed
-// into the focused pane; then it ends the unnamed chat. pfm chat switch has no MCP twin.
+// into the focused pane; then it ends the unnamed chat.
 func switchDoors(c *harness.Ctx, term *harness.Terminal, s *State, named, namedPane, ownPane string) {
 	sock := herdrSocket(*s)
 	at := func(name, pane string) string {
@@ -652,7 +484,7 @@ func oneOf(checks ...func(answer) string) func(answer) string {
 	}
 }
 
-// delivered is a check that the CLI door's call reached the chat of that name.
+// delivered is a check that `pfm chat call` reached the chat of that name.
 func delivered(name string) func(answer) string {
 	return func(got answer) string {
 		pattern := callReceipt(name)
@@ -664,19 +496,15 @@ func delivered(name string) func(answer) string {
 	}
 }
 
-// receiptMatch is a check that the MCP door answered a receipt of status and code whose message the
-// pattern matches whole.
-func receiptMatch(status string, code int, pattern string) func(answer) string {
-	compiled := regexp.MustCompile("^(?:" + pattern + ")$")
-	return func(got answer) string {
-		var decoded receipt
-		err := json.Unmarshal([]byte(got.Text), &decoded)
-		if err != nil || got.Code != 0 || decoded.Status != status || decoded.Code != code ||
-			!compiled.MatchString(decoded.Message) {
-			return fmt.Sprintf("want status %s, code %d, message matching %s (%v)", status, code, compiled, err)
-		}
-		return ""
-	}
+// mcpMatch is crosschat's tool called with input, answering with no tool error a text pattern matches
+// whole.
+func mcpMatch(tool string, input map[string]any, pattern string) door {
+	return door{step: mcpStep(tool, input), check: matches(0, pattern)}
+}
+
+// killPending is the pattern of what crosschat's kill and exit answer for the running chat named name.
+func killPending(name string) string {
+	return `kill pending: "` + regexp.QuoteMeta(name) + `" \([0-9a-f-]+\) stops when its turn ends; unkill cancels it`
 }
 
 // cliRows is a check that `pfm chat ls` answered header and, of the chats named among, exactly rows,
@@ -718,35 +546,6 @@ func cliRows(header string, among []string, rows ...string) func(answer) string 
 		if !matched {
 			return fmt.Sprintf("want code 0, header %q, rows %q among the chats %q; rows read %q", header, rows,
 				among, seen)
-		}
-		return ""
-	}
-}
-
-// mcpRows is a check that MCP ls answered, for each name want holds, one row of that kind and state;
-// "|" parts a want's alternatives.
-func mcpRows(want map[string]string) func(answer) string {
-	return func(got answer) string {
-		var listed struct {
-			Rows []struct {
-				Name  string `json:"name"`
-				Kind  string `json:"kind"`
-				State string `json:"state"`
-			} `json:"rows"`
-		}
-		if err := json.Unmarshal([]byte(got.Text), &listed); err != nil || got.Code != 0 {
-			return fmt.Sprintf("want code 0 and a JSON listing (%v)", err)
-		}
-		seen := map[string]string{}
-		for _, row := range listed.Rows {
-			if _, wanted := want[row.Name]; wanted {
-				seen[row.Name] += row.Kind + " " + row.State
-			}
-		}
-		for name, row := range want {
-			if !slices.Contains(strings.Split(row, "|"), seen[name]) {
-				return fmt.Sprintf("want rows %v, read %v", want, seen)
-			}
 		}
 		return ""
 	}

@@ -10,5 +10,4 @@ internal/config/tmux_titles_render_jail_test.go 1
 internal/gather/tmux_jail_test.go 1
 internal/gather/tmuxprobe_jail_test.go 1
 internal/kill/tmux_jail_test.go 1
-internal/mcpserv/server_jail_test.go 1
 internal/resolve/tmux_jail_test.go 1

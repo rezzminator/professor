@@ -37,7 +37,7 @@ Fixed headings, fixed order. Detail lives in `pfm/CLAUDE.md` § Testing Rules, `
 - The tree's time (500 s) and each pfm process's CPU share (20 % of the tree's time) are judged outside the test, by `infra/fence/journey/budget.sh` over the run's `steps.tsv` and `cpu.tsv`: `run.sh` calls it on Linux, `ci.yml` on macOS; a process over its share fails the run, a tree over its time only prints a WARN, and no step fails or is cut short for its speed.
 - A step reads machine-wide state (schedules, the picker's rows, the chats list) only through an id it created: every branch of the day shares one machine.
 - A picker step moves to its row and reads it as the owner does (`newChatSelected`, `rowIs`), never assuming the cursor: a chat whose schedule fired unseen is pinned above "New chat" with the cursor on it.
-- Every chat function is played through both doors, `pfm chat {verb}` and the chat MCP tool, from inside a live Claude chat by the cells in `pfm/journey/doors_cells_test.go`; a new chat verb or MCP tool lands with its cells.
+- Every chat function is played through `pfm chat {verb}` from inside a live Claude chat by the cells in `pfm/journey/doors_cells_test.go`; crosschat's MCP tools, whose answers its own suite holds, only where a chat starts, calls, kills or ends one; a new chat verb lands with its cells.
 
 ## Mock boundary
 

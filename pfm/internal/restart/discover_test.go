@@ -27,7 +27,6 @@ func (services *fakeServices) Units(
 	_ context.Context,
 	family string,
 	match func(string) bool,
-	verify Verifier,
 ) ([]Unit, string, error) {
 	var units []Unit
 	for index := range services.units {
@@ -35,9 +34,6 @@ func (services *fakeServices) Units(
 		name := strings.TrimPrefix(strings.TrimPrefix(unit.Name, "launchd "), "systemd ")
 		if match(name) {
 			unit.Family = family
-			if probe := verify.check(name); probe != nil {
-				unit.StartHow += " + probe"
-			}
 			units = append(units, unit)
 		}
 	}
@@ -68,7 +64,7 @@ func fullHost(t *testing.T, order *[]string) (Deps, *hostRunner, *fakeKernel, *f
 	}
 	kernel := newKernel(
 		process{PID: 10, Argv: []string{"pfm", "internal", "cost-sink"}},
-		process{PID: 11, Argv: []string{"pfm", "mcp", "serve"}},
+		process{PID: 11, Argv: []string{"pfm", "chat", "watch"}},
 		process{PID: 12, Argv: []string{"pfm", "ls", "--watch"}},
 		process{PID: 13, Argv: []string{"pfm", "restart"}},
 		process{PID: herdrServerPID, Argv: []string{"/opt/bin/herdr", "server"}},
@@ -99,7 +95,6 @@ func fullHost(t *testing.T, order *[]string) (Deps, *hostRunner, *fakeKernel, *f
 	dependencies := testDeps(t, runner, kernel, fleet)
 	dependencies.Spare = []int{13}
 	dependencies.LaunchedFrom = chatAddress{Socket: "pfm-cc-launcher"}
-	dependencies.DaemonProbe = func(context.Context) error { return nil }
 	dependencies.Services = &fakeServices{units: []Unit{serviceUnit(order, "systemd pfm-schedule.timer")}}
 	return dependencies, runner, kernel, fleet
 }
@@ -120,7 +115,7 @@ func TestBuildPlanOrdersEveryFamilyDownstreamFirst(t *testing.T) {
 		"chat-helpers: cost sink pid 10",
 		"herdr: herdr server /run/herdr.sock",
 		"services: systemd pfm-schedule.timer",
-		"mcp-daemon: pfm mcp serve pid 11",
+		"pfm: pfm process pid 11",
 		"pfm: pfm process pid 12",
 	}
 	if got := unitNames(plan.Units); !slices.Equal(got, want) {
@@ -179,7 +174,7 @@ func TestDryRunNamesTheWorkerARealRunStarts(t *testing.T) {
 	}
 	for _, finding := range plan.Findings {
 		if finding.Family == FamilyPFM &&
-			finding.Detail != "1 other pfm process(es) of 5 listed — process table, argv[0] named pfm; the restart worker is last" {
+			finding.Detail != "2 other pfm process(es) of 5 listed — process table, argv[0] named pfm; the restart worker is last" {
 			t.Fatalf("dry-run pfm finding = %q", finding.Detail)
 		}
 	}
@@ -287,15 +282,17 @@ restart: brought back 3 chat(s)
 			if !slices.Equal(order, row.order) {
 				t.Fatalf("steps = %v, want %v", order, row.order)
 			}
-			if got := kernel.sent(); !slices.Equal(got, []string{"10 terminated", "11 terminated", "12 terminated"}) {
+			got := kernel.sent()
+			slices.Sort(got) // the pfm processes end side by side, in any order
+			if !slices.Equal(got, []string{"10 terminated", "11 terminated", "12 terminated"}) {
 				t.Fatalf("signals = %v (pid 13, the front, must be spared)", got)
 			}
 			var started []string
 			for _, call := range runner.starts {
 				started = append(started, strings.Join(call.Argv, " "))
 			}
-			if !slices.Equal(started, []string{"/opt/pfm/bin/pfm mcp serve", "/opt/bin/herdr server"}) {
-				t.Fatalf("starts = %v, want the daemon before Herdr", started)
+			if !slices.Equal(started, []string{"/opt/bin/herdr server"}) {
+				t.Fatalf("starts = %v, want the Herdr server alone", started)
 			}
 			text := out.String()
 			from, to := strings.Index(text, "restart: ended"), strings.Index(text, "last   pfm")
@@ -352,118 +349,12 @@ func TestAChatThatWillNotEndIsAFailedStep(t *testing.T) {
 	}
 }
 
-func TestASupervisedDaemonBelongsToItsServiceUnit(t *testing.T) {
-	var order []string
-	dependencies, _, _, _ := fullHost(t, &order)
-	dependencies.Services = &fakeServices{units: []Unit{serviceUnit(&order, "systemd "+mcpSystemdUnit)}}
-	plan := BuildPlan(context.Background(), dependencies)
-	names := unitNames(plan.Units)
-	if !slices.Contains(names, "services: systemd pfm-mcp.service") {
-		t.Fatalf("the daemon's unit is missing: %v", names)
-	}
-	for _, name := range names {
-		if strings.HasPrefix(name, "mcp-daemon:") || strings.Contains(name, "pid 11") {
-			t.Fatalf("a supervised daemon is stopped by pid too: %v", names)
-		}
-	}
-	for index := range plan.Units {
-		unit := &plan.Units[index]
-		if unit.Name == "systemd pfm-mcp.service" && unit.StartHow != "start + probe" {
-			t.Fatalf("the supervised daemon starts without its status probe: %q", unit.StartHow)
-		}
-	}
-}
-
 func TestFindServicesAFailedManagerIsAFailedFind(t *testing.T) {
 	dependencies := testDeps(t, &hostRunner{}, newKernel(), &fakeFleet{})
 	dependencies.Services = &fakeServices{err: errors.New("systemctl --user: no bus")}
 	finder := &discoverer{deps: dependencies}
-	if _, err := finder.findServices(context.Background()); err == nil {
-		t.Fatal("a failed service manager returned no error")
-	}
+	finder.findServices(context.Background())
 	if finder.plan.Findings[0].Err == nil {
 		t.Fatalf("a failed service manager = %+v", finder.plan.Findings)
-	}
-}
-
-func TestStartDaemonVerifiesItsStatusDocument(t *testing.T) {
-	runner := &hostRunner{}
-	dependencies := testDeps(t, runner, newKernel(), &fakeFleet{})
-	dependencies.ConfigPath = "/jail/pfm.config.json"
-	finder := &discoverer{deps: dependencies}
-	if _, err := finder.startDaemon(
-		context.Background(),
-	); err == nil ||
-		!strings.Contains(err.Error(), "no MCP server is enabled") {
-		t.Fatalf("a daemon with no port to prove = %v", err)
-	}
-	calls := 0
-	finder.deps.DaemonProbe = func(context.Context) error {
-		calls++
-		if calls < 3 {
-			return errors.New("connection refused")
-		}
-		return nil
-	}
-	detail, err := finder.startDaemon(context.Background())
-	if err != nil || detail != "pid 4242 serving; /status answered" {
-		t.Fatalf("start = %q, %v", detail, err)
-	}
-	if got := strings.Join(
-		runner.starts[0].Argv,
-		" ",
-	); got != "/opt/pfm/bin/pfm --config /jail/pfm.config.json mcp serve" ||
-		!runner.starts[0].Opts.Detach {
-		t.Fatalf("start argv = %q detach %v", got, runner.starts[0].Opts.Detach)
-	}
-	finder.deps.DaemonProbe = func(context.Context) error { return errors.New("connection refused") }
-	if _, err := finder.startDaemon(
-		context.Background(),
-	); err == nil ||
-		!strings.Contains(err.Error(), "mcp-serve.log") {
-		t.Fatalf("a daemon that never answers = %v, want its log named", err)
-	}
-}
-
-// TestADaemonUnitThatStaysStoppedSupervisesNothing: when the MCP daemon's
-// service unit was not up, a daemon run by hand beside it is restarted by
-// pid, never left to a unit the restart does not start.
-func TestADaemonUnitThatStaysStoppedSupervisesNothing(t *testing.T) {
-	var order []string
-	dependencies, _, _, _ := fullHost(t, &order)
-	down := Unit{
-		Name: "systemd " + mcpSystemdUnit, FoundBy: "fake", Before: "ActiveState=inactive", StaysStopped: true,
-	}
-	dependencies.Services = &fakeServices{units: []Unit{down}}
-	plan := BuildPlan(context.Background(), dependencies)
-	names := unitNames(plan.Units)
-	if !slices.Contains(names, "mcp-daemon: pfm mcp serve pid 11") {
-		t.Fatalf("a hand-run daemon beside a stopped daemon unit is not restarted by pid: %v", names)
-	}
-}
-
-// TestAnUnknownSupervisorLeavesTheDaemonRunning: when the services find
-// fails, whether a service unit supervises the MCP daemon is unknown; the
-// daemon is neither stopped by pid nor started by hand, and the mcp-daemon
-// find fails, named.
-func TestAnUnknownSupervisorLeavesTheDaemonRunning(t *testing.T) {
-	var order []string
-	dependencies, _, _, _ := fullHost(t, &order)
-	dependencies.Services = &fakeServices{err: errors.New("systemctl --user: no bus")}
-	plan := BuildPlan(context.Background(), dependencies)
-	for _, name := range unitNames(plan.Units) {
-		if strings.Contains(name, "pid 11") {
-			t.Fatalf("a daemon whose supervisor is unknown is in the plan: %v", unitNames(plan.Units))
-		}
-	}
-	var daemonErr error
-	for _, finding := range plan.Findings {
-		if finding.Family == FamilyMCPDaemon && finding.Err != nil {
-			daemonErr = finding.Err
-		}
-	}
-	if daemonErr == nil ||
-		daemonErr.Error() != "the services find failed, so whether a service unit supervises the daemon is unknown — 1 pfm mcp serve process(es) left running: systemctl --user: no bus" {
-		t.Fatalf("mcp-daemon find with its supervisor unknown = %v, want a failed find naming the daemon", daemonErr)
 	}
 }

@@ -12,6 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/agentlauncher"
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
+	"github.com/rezzminator/professor/pfm/internal/crosschatsettings"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
@@ -51,7 +55,21 @@ func buildCleanDoctorHome(t *testing.T) commandRuntime {
 	dirs, files := storeLayout()
 	runtime := testjail.CleanHome(t, dirs, files)
 	stageStorePlugins(t, runtime.Paths.Home)
+	wireCrosschat(t, runtime)
 	return runtime
+}
+
+// wireCrosschat leaves crosschat's settings and launchers as an install on runtime's accounts does.
+func wireCrosschat(t *testing.T, runtime commandRuntime) {
+	t.Helper()
+	part := crosschatsettings.PartOf(paths.OSEnv{}, runtime.Paths, runtime.Config, runtime.Config.ImplicitAccount())
+	for name, path := range part.Launchers() {
+		id := mustValue(engine.Parse(name))(t)
+		must(t, atomicfile.Write(
+			path, chatrouter.EngineLauncher(agentlauncher.ExecTarget(runtime.Paths.Home), runtime.Config, id), 0o700,
+		))
+	}
+	mustValue(part.Sync())(t)
 }
 
 func TestDoctorFreshTargetHomeIsClean(t *testing.T) {

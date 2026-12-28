@@ -75,12 +75,7 @@ func (installer *engine) refreshPluginService(
 	}
 	source := target.Checkout
 	if !target.Local {
-		source = installs[target.ID][0].InstallPath
-		for _, install := range installs[target.ID] {
-			if install.Scope == "user" {
-				source = install.InstallPath
-			}
-		}
+		source = userInstallPath(installs[target.ID])
 	}
 	version, err := goPluginCheckoutVersion(source)
 	if err != nil {

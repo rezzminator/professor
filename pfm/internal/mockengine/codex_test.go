@@ -21,8 +21,6 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless/run"
 	"github.com/rezzminator/professor/pfm/internal/index"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
@@ -218,47 +216,6 @@ func TestCodexTurnWritesARolloutPfmIndexesAndRenamesThroughSessionIndex(t *testi
 	}
 }
 
-// stdioProfessorArg re-executes this test binary as the stdio server a Codex
-// config.toml names: a chat-only professor server over RunStdio, no daemon.
-const stdioProfessorArg = "mockengine-stdio-professor"
-
-func init() {
-	if len(os.Args) < 2 || os.Args[1] != stdioProfessorArg {
-		return
-	}
-	os.Exit(serveStdioProfessor())
-}
-
-func serveStdioProfessor() int {
-	resolved, err := paths.Resolve()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "stdio professor: resolve paths: %v\n", err)
-		return 1
-	}
-	service, err := mcpserv.NewConfigured("test", os.Stderr, mcpserv.Runtime{Paths: resolved})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "stdio professor: configure chat: %v\n", err)
-		return 1
-	}
-	defer func() {
-		if err := service.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "stdio professor: close chat: %v\n", err)
-		}
-	}()
-	professor, err := mcpserv.NewFamilyServers(mcpserv.FamilyServerOptions{Version: "test", Chat: service})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "stdio professor: %v\n", err)
-		return 1
-	}
-	if err := professor.RunStdio(context.Background(), os.Stdin, os.Stdout, mcpserv.StdioOptions{
-		Home: resolved.Home, SIDDir: resolved.SIDDir, Warnings: os.Stderr,
-	}); err != nil {
-		fmt.Fprintf(os.Stderr, "stdio professor: %v\n", err)
-		return 1
-	}
-	return 0
-}
-
 func writeCodexConfig(t *testing.T, fix *fixture, table string) {
 	t.Helper()
 	writeFile(t, filepath.Join(fix.codexHome, "config.toml"),
@@ -348,12 +305,12 @@ func TestCodexCompactBusyDuration(t *testing.T) {
 func TestCodexMCPStepNamesATableWithoutCommand(t *testing.T) {
 	fix := newFixture(t)
 	t.Chdir(fix.work)
-	writeCodexConfig(t, fix, "[mcp_servers.chat-professor]\nurl = \"http://127.0.0.1:1/mcp/chat-professor\"\n")
+	writeCodexConfig(t, fix, "[mcp_servers.crosschat]\nurl = \"http://127.0.0.1:1/mcp\"\n")
 	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, Steps: []Step{{Type: StepMCP}}})
 	session := fix.codex()
 	session.typeLine("list the fleet tools")
 	session.wantExit(ExitUnpinned)
-	const want = "mock-engine: mcp: {root}/codex/config.toml has no [mcp_servers.chat-professor] command\n"
+	const want = "mock-engine: mcp: {root}/codex/config.toml has no [mcp_servers.crosschat] command\n"
 	if got := fix.rooted(session.stderr.String()); got != want {
 		t.Fatalf("stderr = %q, want %q", got, want)
 	}

@@ -178,7 +178,7 @@ func TestTargetErrorKeepsAScanFailureDistinctFromAbsence(t *testing.T) {
 	}
 }
 
-func TestScopedRawPaneUsesOnlyTheCallerSocket(t *testing.T) {
+func TestRawPaneRefusesAnUnprovenEnvironment(t *testing.T) {
 	memoryFleet(t)
 	values, err := paths.Resolve()
 	if err != nil {
@@ -188,50 +188,12 @@ func TestScopedRawPaneUsesOnlyTheCallerSocket(t *testing.T) {
 	t.Setenv("CHAT_CALL_SOCKET", daemonSocket)
 	t.Setenv("TMUX", filepath.Join(values.TmuxDir, "cc-other")+",123,0")
 
-	t.Run("scoped socket wins without copying caller identity", func(t *testing.T) {
-		ctx := WithResolvedSelf(
-			pfmtmux.WithClientRunner(context.Background(), testjail.AbsentTmuxRunner()),
-			headless.Chat{
-				Socket: "cx-caller", Session: "caller-session", Pane: "%1", ID: "thread-caller",
-			},
-		)
-		for _, target := range []string{"%2", " %2 ", `"%2"`} {
-			got, found, err := Resolve(ctx, target, io.Discard, nil)
-			if err != nil || !found || got.Socket != "cx-caller" || got.Pane != "%2" {
-				t.Fatalf("Resolve(scoped %q) = %+v found=%t err=%v", target, got, found, err)
-			}
-			if got.ID != "" || got.Session != "" {
-				t.Fatalf("scoped raw pane %q inherited caller identity: %+v", target, got)
-			}
-		}
-	})
-
-	t.Run("missing scoped socket refuses ambient fallback", func(t *testing.T) {
-		ctx := WithResolvedSelf(
-			pfmtmux.WithClientRunner(context.Background(), testjail.AbsentTmuxRunner()),
-			headless.Chat{
-				Session: "caller-session", Pane: "%1", ID: "thread-caller",
-			},
-		)
-		for _, target := range []string{"%2", " %2 ", `"%2"`} {
-			got, found, err := Resolve(ctx, target, io.Discard, nil)
-			if err != nil || found || got != (headless.Chat{}) {
-				t.Fatalf("Resolve(scoped %q without socket) = %+v found=%t err=%v", target, got, found, err)
-			}
-		}
-	})
-
-	t.Run("metadata-free raw pane refuses an unproved environment", func(t *testing.T) {
-		got, found, err := Resolve(
-			pfmtmux.WithClientRunner(context.Background(), testjail.AbsentTmuxRunner()),
-			"%3",
-			io.Discard,
-			nil,
-		)
-		if !errors.Is(err, resolve.ErrNotInChat) || found || got != (headless.Chat{}) {
-			t.Fatalf("Resolve(ambient %%3) = %+v found=%t err=%v", got, found, err)
-		}
-	})
+	got, found, err := Resolve(
+		pfmtmux.WithClientRunner(context.Background(), testjail.AbsentTmuxRunner()), "%3", io.Discard, nil,
+	)
+	if !errors.Is(err, resolve.ErrNotInChat) || found || got != (headless.Chat{}) {
+		t.Fatalf("Resolve(ambient %%3) = %+v found=%t err=%v", got, found, err)
+	}
 }
 
 func TestAmbientSelfEnrichmentRestoresTheRosterPaneAndSession(t *testing.T) {

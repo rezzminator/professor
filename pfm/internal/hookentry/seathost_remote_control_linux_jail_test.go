@@ -58,7 +58,7 @@ func runRemoteControlSeatHost(t *testing.T, enabled, corrupt bool) {
 		[]byte(
 			fmt.Sprintf(
 				`{"version":%d,"accounts":[],"claude":{"remoteControl":%t,"costLedger":false},`+
-					`"mcp":{"servers":{"chat":{"enabled":true}}}}`,
+					`"mcp":{"thirdParty":{"notes":{"command":"notes-mcp"}}}}`,
 				config.Version,
 				enabled,
 			),
@@ -147,8 +147,7 @@ func runRemoteControlSeatHost(t *testing.T, enabled, corrupt bool) {
 	if err != nil {
 		t.Fatalf("read the MCP file the engine saw (%s): %v; supervisor output: %s", mcpCopy, err, output.String())
 	}
-	wantMCP := `{"mcpServers":{"chat-professor":{"args":["mcp","serve","--stdio","--family","chat"],"command":"` +
-		filepath.Join(home, ".local", "bin", "pfm") + `","type":"stdio"}}}`
+	const wantMCP = `{"mcpServers":{"notes":{"command":"notes-mcp"}}}`
 	if string(mcp) != wantMCP {
 		t.Fatalf("engine MCP file %s =\n%s\nwant\n%s", mcpFile, mcp, wantMCP)
 	}

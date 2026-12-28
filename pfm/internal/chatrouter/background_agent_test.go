@@ -45,11 +45,6 @@ func TestOpenSendsABackgroundAgentToTheAgentOpener(t *testing.T) {
 			want: Opened{Name: "w1", Agent: true, line: "agent line", Warnings: []string{"moved"}}, account: 2,
 		},
 		{
-			name: "for an agent, shown to nobody", kind: "bg", asked: []string{look},
-			run:  func(verbs Verbs) (Opened, error) { return verbs.Open(context.Background(), DoorMCPOpen, "w1") },
-			want: Opened{Name: "w1", Agent: true},
-		},
-		{
 			name: "switched to from a chat that keeps its terminal", kind: "bg", asked: []string{look},
 			run:  func(verbs Verbs) (Opened, error) { return verbs.Switch(context.Background(), "w1") },
 			want: Opened{Name: "w1", Agent: true},

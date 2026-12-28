@@ -23,7 +23,7 @@ func TestCodexRunsCrosschatsServerAndTakesQueuedPrompts(t *testing.T) {
 		t,
 		filepath.Join(fix.codexHome, "config.toml"),
 		"[mcp_servers.crosschat]\ncommand = \"sh\"\nargs = [\"-c\", "+
-			strconv.Quote(`"$1" `+verbsStdioProfessorArg+`; : > "$2"`)+", \"server\", "+strconv.Quote(executable)+", "+
+			strconv.Quote(`"$1" `+stdioChatServerArg+`; : > "$2"`)+", \"server\", "+strconv.Quote(executable)+", "+
 			strconv.Quote(ended)+"]\n",
 	)
 	fix.write(Scenario{

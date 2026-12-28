@@ -4,15 +4,18 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/launchnotice"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
+	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
 // inHerdr reserves this pane's seat in place of the conversation's last one and becomes its host.
@@ -105,4 +108,40 @@ func (birth seatBirth) inTmux(ctx context.Context, socketPath, pane string, tmux
 		}
 		return err
 	})
+}
+
+// command is what a tmux pane runs with args: the engine, behind pfm's Claude launcher where the recipe names
+// Claude Code itself, and for a launcher that waits for its end the shell line that tells it.
+func (birth seatBirth) command(runner deps.Runner, args []string, socketPath string) (string, []string, error) {
+	find := func(binary string) (string, error) {
+		path, err := runner.LookPath(binary)
+		if err != nil {
+			return "", fmt.Errorf("find %s: %w", binary, err)
+		}
+		return path, nil
+	}
+	path, err := find(birth.recipe.Binary)
+	if err != nil {
+		return "", nil, err
+	}
+	argv := append([]string{birth.recipe.Binary}, args...)
+	if birth.recipe.Real {
+		words := append([]string{"internal", "launch", "--real", path, "--"}, args...)
+		if path, argv, err = pfmCommand(birth.runtime, words...); err != nil {
+			return "", nil, err
+		}
+	}
+	if birth.recipe.Waiter == nil {
+		return path, argv, nil
+	}
+	tmux, err := find(pfmtmux.Binary)
+	if err != nil {
+		return "", nil, err
+	}
+	shell, err := find("sh")
+	if err != nil {
+		return "", nil, err
+	}
+	argv[0] = path
+	return shell, []string{"sh", "-c", awaited(*birth.recipe.Waiter, argv, tmux, socketPath)}, nil
 }

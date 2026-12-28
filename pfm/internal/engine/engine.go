@@ -1,5 +1,6 @@
 // Package engine is the one place pfm knows which chat engines exist. Every
 // other package asks this one; none of them spells an engine name.
+// codex_own.go reads the private socket of a Codex screen and app server pair crosschat runs.
 package engine
 
 import (

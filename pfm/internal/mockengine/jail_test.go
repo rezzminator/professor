@@ -35,13 +35,10 @@ func TestJailBindingsAreWhatGatherReads(t *testing.T) {
 	if err != nil || environment["CLAUDE_CONFIG_DIR"] != fix.configDir {
 		t.Fatalf("environ = %v err=%v, want CLAUDE_CONFIG_DIR", environment, err)
 	}
-	id, transcriptPath, err := gather.SessionFromCrumb(fix.sidDir, "cc-1700000000-4242-7", "%0")
-	if err != nil || id != fixtureSession || transcriptPath != fix.claudeTranscript(fixtureSession) {
-		t.Fatalf("crumb = (%q, %q, %v), want the session and its transcript path", id, transcriptPath, err)
-	}
 	for _, name := range []string{"cc-1700000000-4242-7", "cc-1700000000-4242-7.%0"} {
-		if _, err := os.Stat(filepath.Join(fix.sidDir, name)); err != nil {
-			t.Fatalf("crumb %s missing: %v", name, err)
+		got := strings.TrimSpace(readFile(t, filepath.Join(fix.sidDir, name)))
+		if want := fix.claudeTranscript(fixtureSession); got != want {
+			t.Fatalf("crumb %s names %q, want %q", name, got, want)
 		}
 	}
 

@@ -16,7 +16,7 @@ func TestInstallFromAliasUsesPhysicalCloneForShellAndGlobalLinks(t *testing.T) {
 	record, engineSync := testjail.FakeEngineSyncRunner(t, `{"ok":true,"events":[],"error":""}`, 0)
 	if _, err := Run(context.Background(), Options{
 		EngineSyncRunner: engineSync,
-		MCPConfigPath:    testConfigPath(t), SourceRepo: alias,
+		ConfigPath:       testConfigPath(t), SourceRepo: alias,
 		Mode: ModeApply, Home: home, Runner: &fakeRunner{},
 	}); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestInstallFromAliasUsesPhysicalCloneForShellAndGlobalLinks(t *testing.T) {
 func TestInstallFromAliasAfterPhysicalCloneDoesNotRewriteShellOrGlobalLinks(t *testing.T) {
 	home, clone, alias := aliasInstallFixture(t)
 	options := Options{
-		MCPConfigPath: testConfigPath(t), SourceRepo: clone,
+		ConfigPath: testConfigPath(t), SourceRepo: clone,
 		Mode: ModeApply, Home: home, Runner: &fakeRunner{},
 	}
 	if _, err := Run(context.Background(), options); err != nil {

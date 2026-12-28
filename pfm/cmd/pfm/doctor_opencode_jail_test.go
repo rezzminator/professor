@@ -67,6 +67,7 @@ CREATE TABLE session_part (message_id TEXT NOT NULL, session_id TEXT NOT NULL, o
 				t.Fatal(err)
 			}
 
+			stageCrosschatWiring(t)
 			var stdout, stderr bytes.Buffer
 			code := run([]string{"doctor"}, &stdout, &stderr)
 			rows := strings.SplitAfter(stdout.String(), "\n")

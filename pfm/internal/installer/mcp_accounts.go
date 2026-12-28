@@ -1,14 +1,10 @@
 package installer
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -63,29 +59,6 @@ func ClaudeUserRegistries(home string, accounts []pfmconfig.Account, ambientConf
 		)
 	}
 	return registries
-}
-
-func (installer *engine) saveMCPOwnership(ownership mcpOwnership) error {
-	path := installer.mcpOwnershipPath()
-	if len(ownership.OpenCodeRegistrations) == 0 && len(ownership.OpenCodePending) == 0 {
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			return nil
-		} else if err != nil {
-			return err
-		}
-		return installer.change("remove "+path, func() error { return os.Remove(path) })
-	}
-	encoded, err := json.MarshalIndent(ownership, "", "  ")
-	if err != nil {
-		return err
-	}
-	encoded = append(encoded, '\n')
-	if sameFile(path, encoded, 0o600) {
-		return nil
-	}
-	return installer.change("write "+path, func() error {
-		return atomicfile.Write(path, encoded, 0o600)
-	})
 }
 
 // claudeMCPAccounts includes every configured, roster-only and ambient seat.

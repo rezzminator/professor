@@ -14,7 +14,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
@@ -431,40 +430,20 @@ func (session *claudeSession) mcp(step Step) error {
 func (session *claudeSession) callMCP(step Step, input json.RawMessage) (*mcp.CallToolResult, error) {
 	name := step.Server
 	if name == "" {
-		name = pfmconfig.MCPRegistrationName(pfmconfig.MCPServerChat)
-	}
-	config := session.call.mcpConfig
-	content := []byte(config)
-	if !strings.HasPrefix(strings.TrimSpace(config), "{") {
-		path := config
-		if !filepath.IsAbs(path) && path != "" {
-			path = filepath.Join(session.proc.cwd, path)
-		}
-		var err error
-		content, err = os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("read %s %q: %w", flagMCPConfig, path, err)
-		}
-	}
-	var document struct {
-		Servers map[string]struct {
-			Type    string   `json:"type"`
-			Command string   `json:"command"`
-			Args    []string `json:"args"`
-		} `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(content, &document); err != nil {
-		return nil, fmt.Errorf("decode %s %q: %w", flagMCPConfig, config, err)
-	}
-	server, present := document.Servers[name]
-	if !present || server.Command == "" || (server.Type != "" && server.Type != "stdio") {
-		return nil, fmt.Errorf("%s %q has no stdio mcpServers.%s command", flagMCPConfig, config, name)
+		name = defaultMCPServer
 	}
 	bounded, cancel := mcpBoundedContext(session.proc.ctx, session.proc.clock())
 	defer cancel()
+	if session.live != nil && session.live.children[name] != nil {
+		return session.live.children[name].CallTool(bounded, &mcp.CallToolParams{Name: step.Tool, Arguments: input})
+	}
+	server, err := session.mcpServer(name)
+	if err != nil {
+		return nil, err
+	}
 	command := exec.CommandContext(bounded, server.Command, server.Args...)
 	command.Dir = session.proc.cwd
-	command.Env = append(append([]string(nil), session.environ...),
+	command.Env = append(append(append([]string(nil), session.environ...), server.env...),
 		"TMUX="+session.proc.env("TMUX"), "TMUX_PANE="+session.proc.env("TMUX_PANE"),
 		"CLAUDE_CODE_SESSION_ID="+session.sessionID)
 	client := session.proc.mcpClient()

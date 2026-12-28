@@ -607,7 +607,7 @@ func TestInstallSkipThemesDisablesFetchAndPreservesConfirmation(t *testing.T) {
 // test for issue #24 findings 3/4's guard (M3 change B): an explicit
 // --config path that does not exist loads as silent defaults (config.go
 // Load), and converging host wiring on those defaults would boot out and
-// delete every MCP service the missing file actually enabled — exactly what
+// delete the wiring the missing file asks for — exactly what
 // stranded the launch agent after a rollback across the v0.74.0 config
 // migration. Apply refuses outright; preview names the skip and continues.
 // Unfixed: apply proceeds on defaults with no refusal.

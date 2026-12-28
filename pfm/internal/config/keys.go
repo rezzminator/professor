@@ -116,8 +116,6 @@ func Keys() []KeyDefault {
 		{"opencode.binary", pfmengine.MustLookup(pfmengine.OpenCode).Binary},
 		{"tmux.titles.enabled", true},
 		{"nameSync.interval", DefaultNameSyncInterval.String()},
-		{"mcp.servers.chat.enabled", false},
-		{"mcp.http.port", DefaultMCPPort},
 		{"mcp.thirdParty", map[string]any{}},
 		{"ask.engine", pfmengine.MustLookup(pfmengine.Codex).LongName},
 		{"ask.claude.model", "claude-haiku-4-5"},

@@ -170,51 +170,20 @@ func TestLadderRosterMissFallsThroughToTheRawNamespaces(t *testing.T) {
 	}
 }
 
-func TestLadderRawPaneSocketScopeAndAmbientFallback(t *testing.T) {
-	requestSocket := "/tmp/cx-request"
+func TestLadderRawPaneUsesTheCallersSocket(t *testing.T) {
 	ambience := &paths.MapEnv{Values: map[string]string{
 		"CHAT_CALL_SOCKET": "/tmp/cx-inject",
 		"TMUX":             "/tmp/cx-tmux,12,0",
 	}}
 
-	t.Run("request socket wins without copying caller identity", func(t *testing.T) {
-		identity := Identity{
-			SocketPath: requestSocket, Pane: "%1", Session: "caller", ID: "thread-a",
-		}
-		seat, code, detail, err := (Ladder{
-			RequestIdentity: &identity,
-			Env:             ambience,
-		}).Resolve(context.Background(), "%2", LadderOptions{})
-		if err != nil || code != 0 || detail != "" || seat.SocketPath != requestSocket || seat.Pane != "%2" {
-			t.Fatalf("scoped raw pane = seat=%+v code=%d detail=%q err=%v", seat, code, detail, err)
-		}
-		if seat.ID != "" || seat.Session != "" {
-			t.Fatalf("raw destination inherited request caller identity: %+v", seat)
-		}
-	})
-
-	t.Run("missing request socket refuses ambient fallback", func(t *testing.T) {
-		identity := Identity{Pane: "%1", Session: "caller", ID: "thread-a"}
-		seat, code, detail, err := (Ladder{
-			RequestIdentity: &identity,
-			Env:             ambience,
-		}).Resolve(context.Background(), "%2", LadderOptions{})
-		if err != nil || code != CodeUnknown || detail != "raw pane target request identity has no socket" ||
-			seat != (Seat{}) {
-			t.Fatalf("missing scoped socket = seat=%+v code=%d detail=%q err=%v", seat, code, detail, err)
-		}
-	})
-
-	t.Run("ambient raw panes use caller identity", func(t *testing.T) {
-		seat, code, detail, err := (Ladder{Env: ambience, Self: ladderIdentity{identity: Identity{Backend: "tmux", SocketPath: "/tmp/cx-proven"}}}).Resolve(
-			context.Background(),
-			"%2",
-			LadderOptions{},
-		)
-		if err != nil || code != 0 || detail != "" || seat.SocketPath != "/tmp/cx-proven" {
-			t.Fatalf("raw pane: %+v %d %q %v", seat, code, detail, err)
-		}
-	})
+	seat, code, detail, err := (Ladder{Env: ambience, Self: ladderIdentity{identity: Identity{Backend: "tmux", SocketPath: "/tmp/cx-proven"}}}).Resolve(
+		context.Background(),
+		"%2",
+		LadderOptions{},
+	)
+	if err != nil || code != 0 || detail != "" || seat.SocketPath != "/tmp/cx-proven" {
+		t.Fatalf("raw pane: %+v %d %q %v", seat, code, detail, err)
+	}
 }
 
 func TestDurableSeatMissNeverFallsBackToRawName(t *testing.T) {

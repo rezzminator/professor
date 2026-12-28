@@ -159,13 +159,16 @@ func (reporter *herdrReporter) registerCodexPane(session, path string) (codexPan
 		)
 	}
 	pane := codexPane{PID: pid, Command: command}
-	if subcommand, _ := codexSubcommand(argv[1:]); subcommand == codexAppServer {
+	// The server crosschat runs for one chat's screen lives in that chat's pane; the daemon lives in none.
+	socket, server := pfmengine.CodexOwnSocket(argv)
+	ownServer := server && socket != ""
+	if subcommand, _ := codexSubcommand(argv[1:]); subcommand == codexAppServer && !ownServer {
 		return codexPane{}, fmt.Errorf(
 			"the hook of Codex session %s runs under %q, not an interactive Codex TUI: the shared app-server daemon "+
 				"carries no pane (unmapped, skipped)", session, strings.Join(argv, " "),
 		)
 	}
-	if codexRunsAsInteractiveChat(argv[1:]) {
+	if ownServer || codexRunsAsInteractiveChat(argv[1:]) {
 		environment, err := deps.environ(pid)
 		if err != nil {
 			return codexPane{}, fmt.Errorf(

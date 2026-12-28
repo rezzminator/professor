@@ -143,6 +143,7 @@ printf '{"fetched_at":"2026-11-12T00:00:00Z","models":[{"slug":"gpt-journey"}]}\
 install -d -m 0700 "$j/control" || fail "engines: cannot create the fake engines' control folder $j/control"
 cat >"$j/scenario.json" <<JSON
 {"control":"$j/control/{pid}",
+ "record_dir":"$j/record",
  "plugins":{"crosschat@professor":"$root/plugins/crosschat/plugins/crosschat"},
  "pane":{"busy":"Working (1s · esc to interrupt) · esc interrupt","compacted":"Context compacted","composer":"FIXTURE-OPENCODE-PROMPT"},
  "rate_limits":{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":4102444800},"secondary":{"usedPercent":34,"windowDurationMins":10080,"resetsAt":4102444800},"planType":"plus"}}

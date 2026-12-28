@@ -64,7 +64,7 @@ func asked(t *testing.T, fake *FakeCrosschat) []string {
 	return lines
 }
 
-// refused is err as both doors read it: a refusal's status and code before its words.
+// refused is err as a door reads it: a refusal's status and code before its words.
 func refused(err error) (status string, code int, message string) {
 	var refusal chat.Refusal
 	if errors.As(err, &refusal) {
@@ -169,18 +169,13 @@ func TestAFoundChatIsAddressedBySessionElsePane(t *testing.T) {
 	}
 }
 
-func TestSelfIsTheChatTheRequestCameFrom(t *testing.T) {
-	verbs, fake := over(t, nil, FakeAnswer{JSON: map[string]any{"screen": "x"}}, FakeAnswer{JSON: map[string]any{}})
-	scoped := chat.WithResolvedSelf(context.Background(), headless.Chat{ID: "s-me"})
-	if _, err := verbs.Capture(scoped, "self", 0); err != nil {
-		t.Fatal(err)
-	}
+// crosschat finds the caller itself, by the process that asks.
+func TestSelfGoesToCrosschatAsWritten(t *testing.T) {
+	verbs, fake := over(t, nil, FakeAnswer{JSON: map[string]any{}})
 	if _, err := verbs.Capture(context.Background(), "me", 0); err != nil {
 		t.Fatal(err)
 	}
-	// Without one crosschat finds the caller itself, by the process that asks.
-	want := []string{`capture {"args":["s-me"]}`, `capture {"args":["me"]}`}
-	if got := asked(t, fake); !reflect.DeepEqual(got, want) {
+	if got, want := asked(t, fake), []string{`capture {"args":["me"]}`}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("asked %q, want %q", got, want)
 	}
 }

@@ -16,7 +16,8 @@ const FieldComp = "comp"
 
 // Components is the registry of component names, in the spec's order and
 // spelling. A level set for a name outside it is refused, so a typo in
-// pfm.config.json can never be a silent no-op.
+// pfm.config.json can never be a silent no-op. Nothing records under mcp and
+// http.in since pfm serves no MCP; they stay so an older config file loads.
 var Components = []string{
 	"cli", "mcp", "http.in", "http.out", "runner", "tmux", "hooks", "db", "installer", "state",
 }

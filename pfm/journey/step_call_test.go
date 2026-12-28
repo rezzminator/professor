@@ -184,7 +184,7 @@ func directive(steps ...map[string]any) string {
 // turnStep is a fake-engine turn that answers reply.
 func turnStep(reply string) map[string]any { return map[string]any{"type": "turn", "reply": reply} }
 
-// mcpStep is a fake-engine call of pfm's MCP tool with input.
+// mcpStep is a fake-engine call of crosschat's MCP tool with input.
 func mcpStep(tool string, input map[string]any) map[string]any {
 	return map[string]any{"type": "mcp", "tool": tool, "input": input}
 }

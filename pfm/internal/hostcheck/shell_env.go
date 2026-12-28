@@ -13,8 +13,8 @@ import (
 const checkShellClaudeEnv = "shell-claude-env"
 
 // shellClaudeEnv warns for each Claude Code variable pfm's environment
-// exports that an account's settings env lacks. Chats `pfm mcp serve` spawns
-// run under launchd or systemd and inherit no login-shell export, so such a
+// exports that an account's settings env lacks. Chats a schedule starts run
+// under launchd or systemd and inherit no login-shell export, so such a
 // variable reaches terminal chats only. Names every pfm launch sets itself are
 // not compared: each chat carries them whoever spawned it. Inside a Claude
 // chat the environment is the chat's, so the check reports it did not look,
@@ -68,8 +68,8 @@ func shellClaudeEnv(env Env) ([]Row, error) {
 				Warn,
 				checkShellClaudeEnv,
 				path,
-				name + " is exported in the login shell but absent from this settings env: chats pfm mcp serve " +
-					"spawns under launchd or systemd inherit no login-shell export, so they run without it " +
+				name + " is exported in the login shell but absent from this settings env: chats a schedule " +
+					"starts under launchd or systemd inherit no login-shell export, so they run without it " +
 					"while terminal chats have it",
 				fmt.Sprintf(
 					`add %q to the "env" block of %s with the value your shell exports, then start a new chat`,

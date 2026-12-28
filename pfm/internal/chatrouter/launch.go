@@ -54,6 +54,21 @@ type Launch struct {
 // layers, model and effort, less the session id, the name and the prompt, which crosschat sets itself. A
 // UsageError is a request its engine does not take; any other error a machine that cannot start it.
 func (verbs Verbs) launch(input LaunchInput) (Launch, error) {
+	launch, recipe, err := verbs.plan(input)
+	if err != nil {
+		return Launch{}, err
+	}
+	if launch.Bin, err = writeSeatLauncher(verbs.Runtime.Paths, verbs.Runtime.Config); err != nil {
+		return Launch{}, err
+	}
+	if launch.Env, err = recipe.environ(launch.Env); err != nil {
+		return Launch{}, err
+	}
+	return launch, nil
+}
+
+// plan is launch before its launcher: the launch line, less its Bin, and the recipe the launcher runs it by.
+func (verbs Verbs) plan(input LaunchInput) (Launch, SeatRecipe, error) {
 	machine, values := verbs.Runtime.Config, verbs.Runtime.Paths
 	mode := workbench.New
 	if input.Resumed {
@@ -61,7 +76,7 @@ func (verbs Verbs) launch(input LaunchInput) (Launch, error) {
 	}
 	persona, warnings, err := action.LaunchPersona(input.Directory, values.Home, input.Engine, mode)
 	if err != nil {
-		return Launch{}, UsageError{err}
+		return Launch{}, SeatRecipe{}, UsageError{err}
 	}
 	launch := Launch{Engine: input.Engine, Directory: input.Directory}
 	channel := input.PromptChannel
@@ -84,10 +99,10 @@ func (verbs Verbs) launch(input LaunchInput) (Launch, error) {
 		Home: values.Home, PrimaryAccount: input.Account, Cache1H: input.Cache1H, Config: machine,
 	})
 	if err != nil {
-		return Launch{}, UsageError{err}
+		return Launch{}, SeatRecipe{}, UsageError{err}
 	}
 	if plan.SeatRun == nil {
-		return Launch{}, fmt.Errorf("%s has no launch plan", input.Engine)
+		return Launch{}, SeatRecipe{}, fmt.Errorf("%s has no launch plan", input.Engine)
 	}
 	launch.Warnings = append(launch.Warnings, plan.Warnings...)
 	launch.Args = plan.SeatRun.Args
@@ -97,16 +112,14 @@ func (verbs Verbs) launch(input LaunchInput) (Launch, error) {
 	launch.Args, launch.Model, launch.Effort = splitOwnArgs(launch.Args)
 	if input.Engine != pfmengine.OpenCode {
 		if launch.Home, err = machine.RosterHome(input.Engine, input.Account); err != nil {
-			return Launch{}, err
+			return Launch{}, SeatRecipe{}, err
 		}
 	}
 	if err := spawn.EngineReachable(verbs.Runner, plan.SeatRun.Binary); err != nil {
-		return Launch{}, err
+		return Launch{}, SeatRecipe{}, err
 	}
-	if launch.Bin, err = writeSeatLauncher(values, machine); err != nil {
-		return Launch{}, err
-	}
-	recipe := SeatRecipe{
+	launch.Env = plan.SeatRun.Env
+	return launch, SeatRecipe{
 		Engine:     input.Engine,
 		Binary:     plan.SeatRun.Binary,
 		Name:       input.Name,
@@ -117,11 +130,7 @@ func (verbs Verbs) launch(input LaunchInput) (Launch, error) {
 		Parent:     input.Parent,
 		BranchOf:   input.BranchOf,
 		Space:      input.Space,
-	}
-	if launch.Env, err = recipe.environ(plan.SeatRun.Env); err != nil {
-		return Launch{}, err
-	}
-	return launch, nil
+	}, nil
 }
 
 // flags are launch as the flags `new`, `branch` and `reload` share; its Args are their words after "--".

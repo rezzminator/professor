@@ -19,7 +19,6 @@ type birthCaller struct {
 	door     string
 	identity resolve.Identity
 	err      error
-	local    bool // identify the process running the door at placement (WithLocalCaller)
 }
 
 // WithCaller carries a request's caller, including a failed lookup, to its birth.
@@ -61,7 +60,7 @@ func placeChat(
 		return choice, nil
 	}
 	caller, carried := ctx.Value(callerKey{}).(birthCaller)
-	if !carried || caller.local {
+	if !carried {
 		caller.identity, caller.err = localCaller(ctx, runtime)
 	}
 	if caller.door != "" {

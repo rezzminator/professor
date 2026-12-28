@@ -23,9 +23,8 @@ var schedulerKinds = []servicemanager.Kind{servicemanager.KindSystemd, servicema
 const themeFollowerCall = "theme follower refresh"
 
 // Install drives the scheduled jobs through its kind's manager alone, in the
-// order each kind's wiring runs: systemd links and reloads the units and
-// restarts the MCP daemon after the MCP wiring; launchd bootstraps the
-// name-sync, schedule and MCP agents, then refreshes the theme follower.
+// order each kind's wiring runs: systemd links and reloads the units;
+// launchd bootstraps the name-sync, schedule and status-line agents, then refreshes the theme follower.
 func TestUnitTransitionsUseOnlyTheInjectedManager(t *testing.T) {
 	t.Parallel()
 	domain := "gui/" + strconv.Itoa(os.Getuid())
@@ -42,8 +41,6 @@ func TestUnitTransitionsUseOnlyTheInjectedManager(t *testing.T) {
 					"systemctl --user daemon-reload",
 					"systemctl --user enable --now pfm-name-sync.path " + nameSyncTimerUnit + " " + scheduleTimerUnit,
 					"systemctl --user enable --now pfm-statusline.service",
-					"systemctl --user enable --now " + mcpUnitName,
-					"systemctl --user restart " + mcpUnitName,
 				}
 			},
 			foreign: "launchctl ",
@@ -56,7 +53,6 @@ func TestUnitTransitionsUseOnlyTheInjectedManager(t *testing.T) {
 					"launchctl print " + domain + "/" + launchdLabel,
 					"launchctl bootstrap " + domain + " " + filepath.Join(agents, launchdLabel+".plist"),
 					"launchctl bootstrap " + domain + " " + filepath.Join(agents, scheduleLaunchdLabel+".plist"),
-					"launchctl bootstrap " + domain + " " + filepath.Join(agents, mcpLaunchdLabel+".plist"),
 					"launchctl bootstrap " + domain + " " + filepath.Join(agents, "com.professor.pfm.statusline.plist"),
 					themeFollowerCall,
 				}
@@ -70,10 +66,9 @@ func TestUnitTransitionsUseOnlyTheInjectedManager(t *testing.T) {
 			writeFixture(t, filepath.Join(themesync.DefaultStateDir(home), themesync.StateFileName), `{"enabled":true}`)
 			runner := &fakeRunner{manager: true}
 			options := Options{
-				MCPConfigPath: testConfigPath(t), Sleep: func(time.Duration) {},
+				ConfigPath: testConfigPath(t), Sleep: func(time.Duration) {},
 				Mode: ModeApply, Home: home, Runner: runner,
-				MCPEnabled: map[string]bool{chatName: true},
-				scheduler:  schedulerFor(test.kind),
+				scheduler: schedulerFor(test.kind),
 				themeFollowerRefresh: func(context.Context, string) error {
 					runner.calls = append(runner.calls, themeFollowerCall)
 					return nil

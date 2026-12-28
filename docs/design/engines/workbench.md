@@ -52,7 +52,7 @@ OpenCode carries model and effort through `PFM_OPENCODE_MODEL` and `PFM_OPENCODE
 
 `--agent-role` composes onto the explicit harness, else workbench prompt, else fleet prompt. `BasePrompt` and `ResolveSeatPrompt` share this base across new seats. An inherited Claude branch model is kept; absent one, the bench model applies. Sources: `pfm/internal/agentrole/base_prompt.go`, `pfm/internal/agentrole/agentrole.go`, `pfm/internal/action/headless.go`.
 
-An omitted engine in `chat new` / MCP `new` keeps the current engine when enabled with an account, else `PickEngine` chooses the first enabled engine with an account. An explicit disabled engine is refused. Sources: `pfm/internal/workbench/engine_pick.go`, `pfm/cmd/pfm/chat_new_command.go`, `pfm/internal/mcpserv/actions.go`.
+An omitted engine in `chat new` keeps the current engine when enabled with an account, else `PickEngine` chooses the first enabled engine with an account. An explicit disabled engine is refused. Sources: `pfm/internal/workbench/engine_pick.go`, `pfm/cmd/pfm/chat_new_command.go`.
 
 ## Launch doors
 
@@ -64,11 +64,11 @@ An omitted engine in `chat new` / MCP `new` keeps the current engine when enable
 | Picker ✦ new Codex, bare `cx` | `New` or `Resume` for resume/continue/fork | `pfm/internal/action/persona.go` checks the picker request; `pfm/internal/hookentry/codex_launch.go`: `CodexLaunch` builds the mirror and inserts persona flags. |
 | Bare `claude`, `internal launch`, `internal claude-launch` | `New` or `Resume` for resume/continue/fork | `pfm/internal/hookentry/launch.go`, `pfm/internal/hookentry/claude_launch.go`, `pfm/internal/hookentry/launch_typed.go`, `pfm/internal/claudelaunch/render.go`: `Launch` → `launchTyped`. |
 | agent-open | `Resume` | `pfm/internal/agentopen/real.go`: `ExecCommands.Resume`. |
-| `pfm chat new`, MCP `new` | `New` | `pfm/internal/chatrouter/launch.go`: `PlanClaude` / `PlanCodex` / `PlanOpenCode` (OpenCode: Herdr only). |
-| `pfm chat open`, `switch`, `branch`, MCP `open` | `Resume` | `pfm/internal/chatrouter/launch.go`, handed to crosschat with the chat. |
+| `pfm chat new` | `New` | `pfm/internal/chatrouter/launch.go`: `PlanClaude` / `PlanCodex` / `PlanOpenCode` (OpenCode: Herdr only). |
+| `pfm chat open`, `switch`, `branch` | `Resume` | `pfm/internal/chatrouter/launch.go`, handed to crosschat with the chat. |
 | `pfm chat reload` | none; `Resume` with `--account` | crosschat's reload keeps the arguments the chat was launched with, a given effort or model replacing its flag; the prompt is not recomposed and no Codex mirror is rebuilt. `--account` composes today's launch line in `pfm/internal/chatrouter/launch.go`, so the prompt is recomposed and a Codex mirror refreshed. |
 
-Attaching to an already live seat does not relaunch it. Bare non-session administrative commands pass through. `pfm headless exec`, `PurposeQuery` probes (agent-open queries) are outside this rule. OpenCode `chat new` and registered MCP `new` support native Herdr seats only; `--agent-role`, reload and branch remain refused.
+Attaching to an already live seat does not relaunch it. Bare non-session administrative commands pass through. `pfm headless exec`, `PurposeQuery` probes (agent-open queries) are outside this rule. OpenCode `chat new` supports native Herdr seats only; `--agent-role`, reload and branch remain refused.
 
 ## Project pfm.config.json
 

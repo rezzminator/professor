@@ -11,6 +11,7 @@ Each row is a Claude Code behaviour a past fix depended on, played by the fake C
 | Behaviour | Fake Claude | Unit test | Journey step |
 | --- | --- | --- | --- |
 | A refused first turn: `api_error` turn end, headless exit 1 with the error text | `claude_turn_end.go` | `TestClaudeTurnEndsShortOfAReply`, `TestClaudeHeadlessAPIErrorExitsOneWithTheErrorText` | plain-pfm/chat-new; herdr-native/claude-typed (native seat paints error) |
+| A resized terminal redraws the frame showing (lines are written unwrapped, so a narrower pane cuts them until then) | `pane_resize.go` | `TestPaneRedrawsOnResize` | herdr-mesh/unnamed (never watched red: Linux Herdr reflows on narrow) |
 | The automatic AI title written after a turn | `claude_turn_end.go` | `TestClaudeAITitleStepNamesTheChatInPfmsIndex` | herdr-native/claude-typed (red against the index read of the title; the title arriving before the tab's first paint is not reproduced: the tab has painted by then, and the step stays green with that fix reverted) |
 | Esc while working writes the interrupt record and fires no Stop | `claude_record.go` | `TestClaudeRecordKeysAreClaudeCodes` | herdr/…/turn (read entry) |
 | A Stop hook's block, and a message crosschat hands over in a hook's answer, is answered: the turn goes on, at most eight blocks in a row (Claude Code 2.1.358, run against a stub API) | `hook_continue.go` | `TestEnginesAnswerTheMessagesTheirHooksHandOver` | herdr-mesh/chat-new/child-new/call/call-across/call-dead/script |
@@ -19,13 +20,13 @@ Each row is a Claude Code behaviour a past fix depended on, played by the fake C
 | The agents panel holds the keyboard while background agents run: ← focuses, Esc releases | `agents.go` | `TestClaudeAgentsPanelHoldsTheKeyboard` | herdr-mesh/host (call into a chat with its panel open) |
 | A Claude that dies at launch, and one held at the folder-trust dialog | `claude.go` | `TestClaudeLaunchCrashExitsBeforeAnyPrompt` | plain-pfm/chat-new |
 | A promptless fork leaves no transcript until its first prompt | `claude_resume.go` | `TestClaudeForkOwnsTranscriptAndTitle` | herdr-mesh/host (fork listed and resolvable by name) |
-| The `server/discover` probe before `initialize` on a stdio MCP server | `claude_mcp_discover.go` | `TestDiscoveringTransportProbesBeforeInitialize` | MCP steps (red unwatchable: go-sdk answers the probe itself) |
+| The `server/discover` probe before `initialize` on a stdio MCP server | `claude_mcp.go` | `TestDiscoveringTransportProbesBeforeInitialize` | MCP steps (red unwatchable: go-sdk answers the probe itself) |
 | The agent tool shell runs from Claude's zsh snapshot, not an interactive zsh | `claude_shell_snapshot.go` | `TestToolShellArgv` | guards/shims-in-tool-shell |
 | `claude doctor` creates its config (`~/.claude/backups`) when probed logged out | `claude_config.go` | `TestClaudeDoctorStartsItsConfig` | install/…/doctor (state before and after) |
 | Headless `-p` posts its system prompt to `ANTHROPIC_BASE_URL`, honouring the cwd's settings env; remote flags vary the prompt per config dir unless nonessential traffic is off | `claude_api.go` | `TestClaudeHeadlessAsksItsBaseURL`, `TestClaudeRemoteFlagsBucketPerConfigDir` | install/…/doctor (harness-prompt rows, both models one live hash) |
 | A statusline run is aborted by the next tick and bounded at 5 s | `statusline.go` | `TestStatusRunBound` | plain-claude reload (red unwatchable: the inline render lands inside one tick in the fence) |
 | Versioned builds under `~/.local/share/claude/versions/{build}` | `argv_engine.go` | `TestArgvEngine` | herdr-native reload-cli (recorded build pruned) |
-| The hooks, MCP servers, in-process module and messaging socket of a plugin the scenario names under `plugins` ({id: directory}); any other enabled plugin is a name alone | `claude_live.go`, `claude_module.go` | `TestClaudeRunsItsPluginsAndTakesPromptsFromItsSocket`, `TestTheModuleTypesAnOrdersCommandAndAnswersIt` | herdr-mesh (every call) |
+| The hooks, MCP servers, in-process module and messaging socket of a plugin the scenario names under `plugins` ({id: directory}); any other enabled plugin is a name alone | `claude_live.go`, `claude_mcp.go`, `claude_module.go` | `TestClaudeRunsItsPluginsAndTakesPromptsFromItsSocket`, `TestTheModuleTypesAnOrdersCommandAndAnswersIt` | herdr-mesh (every call) |
 | In-app `/resume {id}` switches the pane's session | `claude_resume.go` | `TestClaudeInAppResumeSwitchesThePane` | herdr/…/reload-new/resume-in-app |
 | A background job: the conversation continues under a new session in a detached `claude bg-spare` daemon; the old transcript ends on `continued-in` | `claude_background_job.go` | `TestClaudeBackgroundJobContinuesUnderANewSession`, `TestServeBackgroundJobHoldsItsRecordWhileTheHostLives` | …/resume-in-app/background-job/{one-chat, schedule-follows, open-finds-seat} |
 
@@ -55,6 +56,10 @@ Each row is a Claude Code behaviour a past fix depended on, played by the fake C
 
 ### Codex process and UI
 
+The mock plays a chat's own app server (`codex app-server --listen unix://…`, `codex_serve.go`) and the screen that runs on it (`codex --remote`), which records what is typed into it as `typed-{pid}` under `record_dir`. Its screen protocol is the mock's own. It does not play:
+
+- `thread/turns/list`, `turn/interrupt`, `thread/settings/update` and `thread/compact/start` (refused as unknown).
+- A thread no client is told of before its first prompt: SessionStart fires as the screen attaches.
 - Store-only resumed thread identity, name and window (`resolve/codex.go`).
 - Store-only fresh thread exporting `CODEX_THREAD_ID`.
 - Rollout writer that closes its fd immediately after writing.
@@ -72,7 +77,7 @@ Each row is a Claude Code behaviour a past fix depended on, played by the fake C
 - Actual Codex TUI trust-modal and pre-filled rename behavior at chat birth; the mock covers pfm's launch path, not that UI.
 - Actual Claude and Codex transcript shapes for multi-turn `chat new --await`, `ask`, timeout and read; the mock covers pfm's handling of their fixture transcripts.
 - Codex `/clear` event timing and payload session id.
-- A chat spawned through `pfm-mcp.service` surviving a real user-manager restart.
+- A chat a schedule started through `pfm-schedule.service` surviving a real user-manager restart.
 
 ### Workbench engines
 

@@ -32,7 +32,7 @@ func generateFixture(t *testing.T) (home, clone, configPath string) {
 func TestGenerateWritesTheCloneTreeIntoPromptsAndCodexFence(t *testing.T) {
 	home, clone, configPath := generateFixture(t)
 	if _, err := Generate(context.Background(), Options{
-		Mode: ModeApply, Home: home, SourceRepo: clone, MCPConfigPath: configPath,
+		Mode: ModeApply, Home: home, SourceRepo: clone, ConfigPath: configPath,
 		Runner: &fakeRunner{}, Stdout: io.Discard,
 	}); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestGeneratePlanWritesNothing(t *testing.T) {
 	before := map[string]map[string]string{home: snapshotTree(t, home), clone: snapshotTree(t, clone)}
 	var out strings.Builder
 	if _, err := Generate(context.Background(), Options{
-		Mode: ModeDryRun, Home: home, SourceRepo: clone, MCPConfigPath: configPath,
+		Mode: ModeDryRun, Home: home, SourceRepo: clone, ConfigPath: configPath,
 		Runner: &fakeRunner{}, Stdout: &out,
 	}); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestGenerateRecordsTheCloneAndLinksItsCommands(t *testing.T) {
 	command := filepath.Join(clone, "templates", "global", "commands", "generate-probe.md")
 	writeFixture(t, command, "---\ndescription: probe\n---\nprobe\n")
 	if _, err := Generate(context.Background(), Options{
-		Mode: ModeApply, Home: home, SourceRepo: clone, MCPConfigPath: configPath,
+		Mode: ModeApply, Home: home, SourceRepo: clone, ConfigPath: configPath,
 		Runner: &fakeRunner{}, Stdout: io.Discard,
 	}); err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestGenerateFailsOnUnreadableRetiredLists(t *testing.T) {
 	listsFile := filepath.Join(clone, "templates", "global", "retired.json")
 	writeFixture(t, listsFile, "{")
 	_, err := Generate(context.Background(), Options{
-		Mode: ModeApply, Home: home, SourceRepo: clone, MCPConfigPath: configPath,
+		Mode: ModeApply, Home: home, SourceRepo: clone, ConfigPath: configPath,
 		Runner: &fakeRunner{}, Stdout: io.Discard,
 	})
 	want := "retired lists " + listsFile + ": decode: unexpected EOF"
@@ -145,7 +145,7 @@ func TestGenerateRefusesAnyModeButApplyAndPlan(t *testing.T) {
 	home, clone, configPath := generateFixture(t)
 	for _, mode := range []Mode{ModeUninstall, ModeUninstall + 1} {
 		if _, err := Generate(context.Background(), Options{
-			Mode: mode, Home: home, SourceRepo: clone, MCPConfigPath: configPath,
+			Mode: mode, Home: home, SourceRepo: clone, ConfigPath: configPath,
 			Runner: &fakeRunner{}, Stdout: io.Discard,
 		}); err == nil {
 			t.Errorf("Generate in mode %d succeeded, want a refusal", mode)

@@ -410,7 +410,7 @@ func TestManagedRootUninstallRetirement(t *testing.T) {
 			var output bytes.Buffer
 			options := Options{
 				Mode: ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &output,
-				CodexHomes: []string{}, MCPConfigPath: testConfigPath(t), Env: &paths.MapEnv{
+				CodexHomes: []string{}, ConfigPath: testConfigPath(t), Env: &paths.MapEnv{
 					HomeDir: home, Values: map[string]string{enginesync.EnvBin: testjail.EngineSyncBin()},
 				},
 			}
@@ -459,7 +459,7 @@ func TestMovedCloneInstallRefreshesMarker(t *testing.T) {
 	var output bytes.Buffer
 	if _, err := Run(context.Background(), Options{
 		Mode: ModeApply, Home: home, SourceRepo: clone, Runner: &fakeRunner{}, Stdout: &output,
-		CodexHomes: []string{}, MCPConfigPath: testConfigPath(t),
+		CodexHomes: []string{}, ConfigPath: testConfigPath(t),
 	}); err != nil {
 		t.Fatalf("install from moved clone: %v\n%s", err, output.String())
 	}

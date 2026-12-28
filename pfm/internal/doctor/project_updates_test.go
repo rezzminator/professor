@@ -79,7 +79,7 @@ func TestDoctorProjectUpdatesReportsRetiredNamesInUnpinnedFiles(t *testing.T) {
 		{"name":"/wave","kind":"command","successor":"the flights:foreman agent","match":"family"},
 		{"name":"/pfm:refresh","kind":"command","successor":"the pcm agent","match":"exact"},
 		{"name":"/pcm","kind":"command","successor":"the pcm agent","match":"exact"},
-		{"name":"mcp__chat__","kind":"tool","successor":"mcp__chat-professor__*","match":"prefix"}]}`)
+		{"name":"mcp__chat__","kind":"tool","successor":"mcp__crosschat__*","match":"prefix"}]}`)
 	must(t, paths.WriteSourceRepoMarker(runtime.Paths.Home, clone))
 
 	var stdout, stderr bytes.Buffer
@@ -93,7 +93,7 @@ func TestDoctorProjectUpdatesReportsRetiredNamesInUnpinnedFiles(t *testing.T) {
 	for _, want := range []string{
 		"  RETIRED-NAME  2\n",
 		"    scripts/legacy.sh:2   /wave — retired command, now the flights:foreman agent\n",
-		"    .claude/codex-build.json:3   mcp__chat__ — retired tool, now mcp__chat-professor__*\n",
+		"    .claude/codex-build.json:3   mcp__chat__ — retired tool, now mcp__crosschat__*\n",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("doctor --project-updates missing %q:\n%s", want, stdout.String())

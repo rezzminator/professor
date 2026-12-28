@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -111,9 +113,8 @@ func TestDefaultsWithDiscoveryRoots(t *testing.T) {
 		[]Account{ccAccount(home, 1, "one", "🥇"), ccAccount(home, 2, "two", "🥈")})
 	wantEqual(t, "Claude", got.Claude, defaultClaude(PermissionBypass, "claude"))
 	wantEqual(t, "Codex", got.Codex, Codex{Yolo: true, Binary: "codex"})
-	wantEqual(t, "MCPServers", got.MCPServers, map[string]MCPServer{"chat": {Enabled: false}})
 	wantSources(t, got, SourceDefault, "version", "accounts", "claude.permissionMode", "claude.binary",
-		"claude.cache1h", "codex.yolo", "codex.binary", "mcp.servers.chat.enabled")
+		"claude.cache1h", "codex.yolo", "codex.binary")
 }
 
 func TestDefaultEmojiOwnsTheConventionalBadgeRoster(t *testing.T) {
@@ -164,8 +165,7 @@ func TestLoadConfiguredAccountsExpandHomeAndPreserveIDs(t *testing.T) {
     {"id": 17, "configDir": "/srv/claude/account-seventeen"}
   ],
   "claude": {"permissionMode": "prompt", "binary": "claude-custom"},
-  "codex": {"yolo": false, "binary": "codex-custom"},
-  "mcp": {"servers": {"chat": {"enabled": true}}}
+  "codex": {"yolo": false, "binary": "codex-custom"}
 }`)
 	wantEqual(t, "Accounts", got.Accounts, []Account{
 		{ID: 9, ConfigDir: filepath.Join(home, "account-nine"), Emoji: "·"},
@@ -176,7 +176,7 @@ func TestLoadConfiguredAccountsExpandHomeAndPreserveIDs(t *testing.T) {
 	wantEqual(t, "Claude", got.Claude, defaultClaude(PermissionPrompt, "claude-custom"))
 	wantEqual(t, "Codex", got.Codex, Codex{Yolo: false, Binary: "codex-custom"})
 	wantEqual(t, "Exists", got.Exists, true)
-	wantSources(t, got, SourceFile, "accounts", "mcp.servers.chat.enabled", "claude.permissionMode",
+	wantSources(t, got, SourceFile, "accounts", "claude.permissionMode",
 		"claude.binary", "codex.yolo", "codex.binary", "version")
 }
 
@@ -227,7 +227,6 @@ func TestLoadRefusesAnUnusableConfig(t *testing.T) {
 		{"unknown codex key", `{"version":1,"codex":{"mystery":true}}`, "parse config {path}: json: unknown field \"mystery\""},
 		{"unknown account key", `{"version":1,"accounts":[{"id":1,"configDir":"/opt/fixture/cc","projectDir":"/opt/fixture/projects"}]}`, "parse config {path}: json: unknown field \"projectDir\""},
 		{"unknown mcp key", `{"version":1,"mcp":{"mystery":true}}`, "parse config {path}: json: unknown field \"mystery\""},
-		{"unknown server key", `{"version":1,"mcp":{"servers":{"chat":{"enabled":false,"mystery":true}}}}`, "config {path}: mcp.servers.chat: json: unknown field \"mystery\""},
 		{"unknown ask engine", `{"version":1,"ask":{"bogus":{"model":"m"}}}`, "parse config {path}: ask.bogus: unknown engine \"bogus\" (want cc/claude, cx/codex, ox/opencode)"},
 		{"unknown ask engine prefs key", `{"version":1,"ask":{"claude":{"mystery":true}}}`, "parse config {path}: ask.claude: json: unknown field \"mystery\""},
 		{"syntax", `{"version":1`, "parse config {path} at byte 12: unexpected EOF"},
@@ -398,11 +397,9 @@ func TestV2ConfigDefaultsAndPerAccountOverrides(t *testing.T) {
   ],
   "claude": {"permissionMode": "bypass", "binary": "claude-x"},
   "codex": {"yolo": true, "binary": "codex-x"},
-  "mcp": {"servers": {"chat": {"enabled": true}}, "http": {"port": 9393}},
   "ask": {"engine": "claude", "codex": {"model": "codex-model", "effort": "high"}, "claude": {"model": "claude-model", "effort": "low"}}
 }`)
 	wantEqual(t, "theme", got.Theme, "tokyo-night")
-	wantEqual(t, "mcp port", got.MCP.HTTP.Port, 9393)
 	wantEqual(t, "ask engine", got.Ask.Engine, pfmengine.Claude)
 	wantEqual(t, "claude 1", got.EffectiveClaude(1).PermissionMode, "prompted")
 	wantEqual(t, "claude 2", got.EffectiveClaude(2).PermissionMode, "bypass")
@@ -416,7 +413,6 @@ func TestV1ConfigStillLoadsWithV2Defaults(t *testing.T) {
 		`{"version":1,"accounts":[{"id":4,"configDir":"~/four"}]}`)
 	wantEqual(t, "version", got.Version, Version)
 	wantEqual(t, "theme", got.Theme, "default")
-	wantEqual(t, "mcp port", got.MCP.HTTP.Port, DefaultMCPPort)
 	wantEqual(t, "ask engine", got.Ask.Engine, pfmengine.Codex)
 	wantEqual(t, "account 4 emoji", got.EmojiFor(4), "🍀")
 }
@@ -537,11 +533,11 @@ func TestLoadThirdParty(t *testing.T) {
 	}{
 		{"absent", `{}`, "", nil, false},
 		{"empty", `{"thirdParty":{}}`, "", map[string]json.RawMessage{}, true},
+		{"beside pfm's retired chat server", `{"servers":{"chat":{"enabled":true},"other":7},"http":{"port":0},"thirdParty":{"x":{}}}`, "", map[string]json.RawMessage{"x": json.RawMessage(`{}`)}, true},
 		{"entries", `{"thirdParty":{"browser":{"type":"stdio","command":"x","args":["--flag"],"env":{"EXAMPLE":"value"},"custom":{"future":true}},"remote":{"type":"http","url":"https://example.invalid/mcp","headers":{"Authorization":"invented-token"}}}}`, "", map[string]json.RawMessage{
 			"browser": json.RawMessage(`{"type":"stdio","command":"x","args":["--flag"],"env":{"EXAMPLE":"value"},"custom":{"future":true}}`),
 			"remote":  json.RawMessage(`{"type":"http","url":"https://example.invalid/mcp","headers":{"Authorization":"invented-token"}}`),
 		}, true},
-		{"chat registration", `{"thirdParty":{"chat-professor":{"type":"stdio","command":"x"}}}`, "mcp.thirdParty.chat-professor: the name chat-professor is pfm's own server", nil, false},
 		{"string", `{"thirdParty":{"x":"y"}}`, "mcp.thirdParty.x must be a JSON object (a Claude mcpServers entry)", nil, false},
 		{"null", `{"thirdParty":{"x":null}}`, "mcp.thirdParty.x must be a JSON object (a Claude mcpServers entry)", nil, false},
 		{"array", `{"thirdParty":{"x":[]}}`, "mcp.thirdParty.x must be a JSON object (a Claude mcpServers entry)", nil, false},
@@ -563,6 +559,19 @@ func TestLoadThirdParty(t *testing.T) {
 				wantSource = SourceFile
 			}
 			wantEqual(t, "source", got.Source("mcp.thirdParty"), wantSource)
+			// What pfm writes back holds the third-party entries alone.
+			encoded, err := Marshal(got, false)
+			must(t, err)
+			var written struct {
+				MCP map[string]map[string]json.RawMessage `json:"mcp"`
+			}
+			must(t, json.Unmarshal(encoded, &written))
+			var wantMCP map[string]map[string]json.RawMessage
+			if len(tc.want) > 0 {
+				wantMCP = map[string]map[string]json.RawMessage{"thirdParty": tc.want}
+			}
+			wantEqual(t, "marshaled mcp keys", slices.Sorted(maps.Keys(written.MCP)), slices.Sorted(maps.Keys(wantMCP)))
+			wantEqual(t, "marshaled entries", len(written.MCP["thirdParty"]), len(tc.want))
 		})
 	}
 }

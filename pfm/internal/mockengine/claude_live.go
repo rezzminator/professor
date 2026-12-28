@@ -5,16 +5,13 @@ package mockengine
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,9 +29,8 @@ const (
 )
 
 const (
-	pluginRootToken   = "${CLAUDE_PLUGIN_ROOT}"
-	envClaudeSocket   = "CLAUDE_CODE_MESSAGING_SOCKET"
-	envClaudePlugRoot = "CLAUDE_PLUGIN_ROOT"
+	pluginRootToken = "${CLAUDE_PLUGIN_ROOT}"
+	envClaudeSocket = "CLAUDE_CODE_MESSAGING_SOCKET"
 )
 
 // claudeLive is one interactive session as others see it. nil is a session that shows nothing.
@@ -42,8 +38,8 @@ type claudeLive struct {
 	record   string // the sessions file
 	started  int64
 	socket   net.Listener
-	frames   chan string // the prompts the socket took
-	children []*mcp.ClientSession
+	frames   chan string                   // the prompts the socket took
+	children map[string]*mcp.ClientSession // the plugins' MCP servers, by name
 }
 
 // claudeSessionRecord is the part of a sessions file its readers use.
@@ -173,49 +169,6 @@ func (session *claudeSession) incoming() <-chan string {
 		return nil
 	}
 	return session.live.frames
-}
-
-// startPluginServers starts the MCP servers of the session's plugins; they run until it ends.
-func (session *claudeSession) startPluginServers() error {
-	if session.live == nil {
-		return nil
-	}
-	for _, root := range session.plugins {
-		path := filepath.Join(root, claudeManifestDir, claudePluginManifest)
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", path, err)
-		}
-		var manifest struct {
-			Servers map[string]struct {
-				Command string   `json:"command"`
-				Args    []string `json:"args"`
-			} `json:"mcpServers"`
-		}
-		if err := json.Unmarshal(
-			[]byte(strings.ReplaceAll(string(content), pluginRootToken, root)),
-			&manifest,
-		); err != nil {
-			return fmt.Errorf("decode %s: %w", path, err)
-		}
-		for name, server := range manifest.Servers {
-			command := exec.Command(server.Command, server.Args...)
-			command.Dir = session.proc.cwd
-			command.Env = append(slices.Clone(session.environ),
-				envClaudePlugRoot+"="+root, claudeSessionEnv+"="+session.sessionID)
-			client := session.proc.mcpClient()
-			child, err := client.Connect(
-				context.WithoutCancel(session.proc.ctx),
-				discoveringTransport{&mcp.CommandTransport{Command: command}},
-				claudeMCPHandshake,
-			)
-			if err != nil {
-				return fmt.Errorf("start plugin server %s: %w", name, err)
-			}
-			session.live.children = append(session.live.children, child)
-		}
-	}
-	return nil
 }
 
 // goDark ends the session's servers, closes its socket and removes its record.

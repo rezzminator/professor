@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 )
 
 // The machine file's links block and self name: each SSH link to another machine's pfm (internal/link
@@ -163,4 +166,34 @@ func WriteLinks(config Config, self string, links map[string]Link) error {
 		top[KeySelf] = encoded
 		return nil
 	})
+}
+
+// updateMachineFile is the one read-edit-write of the machine file: edit changes its top-level keys,
+// the version is stamped, and the whole file is replaced atomically. A file that does not exist yet
+// starts empty.
+func updateMachineFile(config Config, edit func(top map[string]json.RawMessage) error) error {
+	if config.Path == "" {
+		return NoConfigPathError(nil)
+	}
+	top := make(map[string]json.RawMessage)
+	if config.Exists {
+		content, err := os.ReadFile(config.Path)
+		if err != nil {
+			return fmt.Errorf("read config %s for update: %w", config.Path, err)
+		}
+		if err := json.Unmarshal(content, &top); err != nil {
+			return configJSONError(config.Path, err)
+		}
+	}
+	version, _ := json.Marshal(Version)
+	top[keyVersion] = version
+	if err := edit(top); err != nil {
+		return err
+	}
+	content, err := json.MarshalIndent(top, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode config %s: %w", config.Path, err)
+	}
+	content = append(content, '\n')
+	return atomicfile.Write(config.Path, content, 0o600)
 }

@@ -25,9 +25,9 @@ func TestScheduleUnitsStageRendered(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	if _, err := Run(context.Background(), Options{
-		scheduler:     schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
+		scheduler:  schedulerFor(servicemanager.KindSystemd),
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -197,9 +197,9 @@ func TestScheduleUnitsSurviveInstallUninstallReinstall(t *testing.T) {
 		t.Helper()
 		var output strings.Builder
 		if _, err := Run(context.Background(), Options{
-			scheduler:     schedulerFor(servicemanager.KindSystemd),
-			MCPConfigPath: testConfigPath(t),
-			Mode:          mode, Home: home, Stdout: &output, Runner: &fakeRunner{manager: true},
+			scheduler:  schedulerFor(servicemanager.KindSystemd),
+			ConfigPath: testConfigPath(t),
+			Mode:       mode, Home: home, Stdout: &output, Runner: &fakeRunner{manager: true},
 		}); err != nil {
 			t.Fatalf("mode %d: %v\n%s", mode, err, output.String())
 		}
@@ -250,7 +250,7 @@ func TestScheduleTimerDrift(t *testing.T) {
 						must(t, installer.wireScheduleLaunchAgent(context.Background()))
 					} else {
 						if _, err := Run(context.Background(), Options{
-							Mode: ModeApply, Home: home, MCPConfigPath: testConfigPath(t),
+							Mode: ModeApply, Home: home, ConfigPath: testConfigPath(t),
 							Runner: &fakeRunner{manager: true}, Stdout: io.Discard,
 							scheduler: schedulerFor(kind),
 						}); err != nil {

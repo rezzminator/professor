@@ -43,6 +43,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/costledger: 2
       github.com/rezzminator/professor/pfm/internal/costsink: 2
       github.com/rezzminator/professor/pfm/internal/coverflush: 1
+      github.com/rezzminator/professor/pfm/internal/crosschatsettings: 2
       github.com/rezzminator/professor/pfm/internal/deps: 14
       github.com/rezzminator/professor/pfm/internal/diskspace: 1
       github.com/rezzminator/professor/pfm/internal/doctor: 30
@@ -80,7 +81,6 @@ suites:
       github.com/rezzminator/professor/pfm/internal/lazyregexp: 2
       github.com/rezzminator/professor/pfm/internal/link: 2
       github.com/rezzminator/professor/pfm/internal/loginshell: 2
-      github.com/rezzminator/professor/pfm/internal/mcpserv: 44
       github.com/rezzminator/professor/pfm/internal/mockengine: 36
       github.com/rezzminator/professor/pfm/internal/mockengine/control: 2
       github.com/rezzminator/professor/pfm/internal/mockengine/control/controltest: 2

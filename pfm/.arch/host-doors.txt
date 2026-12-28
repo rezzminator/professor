@@ -1,5 +1,3 @@
-cmd/pfm/mcp_serve_command.go 1
-internal/binwatch/binwatch.go 3
 internal/costsink/arm.go 1
 internal/costsink/lifecycle.go 1
 internal/doctor/doctor.go 2

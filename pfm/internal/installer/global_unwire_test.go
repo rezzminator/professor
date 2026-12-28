@@ -30,8 +30,8 @@ func TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink(t *testing.T) {
 	accounts := []string{ClaudeStore(home)}
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +54,8 @@ func TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink(t *testing.T) {
 	}
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +136,8 @@ func TestUninstallRemovesGlobalAgentLinks(t *testing.T) {
 	}
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: codexHomes,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: codexHomes,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -186,8 +186,8 @@ func TestUninstallKeepsAndNamesAForeignGlobalLink(t *testing.T) {
 
 	var transcript bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{}, Stdout: &transcript,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{}, Stdout: &transcript,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -237,8 +237,8 @@ func TestUninstallRemovesGlobalAgentVariantLinks(t *testing.T) {
 	}
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: codexHomes,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: codexHomes,
 	}); err != nil {
 		t.Fatal(err)
 	}

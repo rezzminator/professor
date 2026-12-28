@@ -25,11 +25,11 @@ func TestCodexDefaultsInstall(t *testing.T) {
 	writeFixture(t, config, original)
 	var output strings.Builder
 	options := Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeDryRun,
-		Home:          home,
-		Runner:        &fakeRunner{},
-		Stdout:        &output,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeDryRun,
+		Home:       home,
+		Runner:     &fakeRunner{},
+		Stdout:     &output,
 	}
 	if _, err := Run(context.Background(), options); err != nil {
 		t.Fatal(err)
@@ -79,12 +79,12 @@ func TestCodexDefaultsNamesYieldedMCPTables(t *testing.T) {
 	writeFixture(
 		t,
 		config,
-		codexChatFence(home)+"[mcp_servers.chat-professor]\nurl = \"http://127.0.0.1:1/lane-m-foreign\"\n",
+		codexOldFence(home)+"[mcp_servers.crosschat]\nurl = \"http://127.0.0.1:1/lane-m-foreign\"\n",
 	)
 	var output strings.Builder
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t), Mode: ModeDryRun, Home: home,
-		Runner: &fakeRunner{}, Stdout: &output, MCPEnabled: map[string]bool{chatName: true},
+		ConfigPath: testConfigPath(t), Mode: ModeDryRun, Home: home,
+		Runner: &fakeRunner{}, Stdout: &output,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +119,11 @@ func TestCodexDefaultsFreshHomes(t *testing.T) {
 	if _, err := Run(
 		context.Background(),
 		Options{
-			MCPConfigPath: testConfigPath(t),
-			Mode:          ModeApply,
-			Home:          home,
-			CodexHomes:    homes,
-			Runner:        &fakeRunner{},
+			ConfigPath: testConfigPath(t),
+			Mode:       ModeApply,
+			Home:       home,
+			CodexHomes: homes,
+			Runner:     &fakeRunner{},
 		},
 	); err != nil {
 		t.Fatal(err)

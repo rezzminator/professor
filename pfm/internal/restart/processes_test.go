@@ -27,7 +27,7 @@ func TestFindHelpersAndPFMFindEachKindOnce(t *testing.T) {
 	kernel := newKernel(
 		process{PID: 1, Argv: []string{"/opt/pfm/bin/pfm", "restart", "--worker"}}, // this worker: Self
 		process{PID: 10, Argv: []string{"/opt/pfm/bin/pfm", "internal", "cost-sink", "--session", "s"}},
-		process{PID: 11, Argv: []string{"pfm", "--config", "/c.json", "mcp", "serve", "--stdio", "--family", "chat"}},
+		process{PID: 11, Argv: []string{"pfm", "--config", "/c.json", "internal", "cost-sink"}},
 		process{PID: 12, Argv: []string{"/venv/bin/python", "/rt/project/converter.py"}},
 		process{PID: 13, Argv: []string{"/venv/bin/python", "/rt/project/browser.py"}},
 		process{PID: 14, Argv: []string{"/usr/bin/python3", "/elsewhere/converter.py"}},
@@ -64,7 +64,7 @@ func TestFindHelpersAndPFMFindEachKindOnce(t *testing.T) {
 	got := unitNames(finder.plan.Units)
 	want := []string{
 		"chat-helpers: cost sink pid 10",
-		"chat-helpers: stdio MCP server pid 11",
+		"chat-helpers: cost sink pid 11",
 		"chat-helpers: cost sink pid 17",
 		"pfm: pfm process pid 15",
 		"pfm: pfm process pid 19",
@@ -80,8 +80,7 @@ func TestFindHelpersAndPFMFindEachKindOnce(t *testing.T) {
 		details = append(details, finding.Detail)
 	}
 	wantDetails := []string{
-		"3 helper process(es) of 13 listed — process table: pfm internal cost-sink, pfm mcp serve --stdio" +
-			"; 1 of another install kept",
+		"3 helper process(es) of 13 listed — process table: pfm internal cost-sink; 1 of another install kept",
 		"2 other pfm process(es) of 13 listed — process table, argv[0] named pfm; this worker (pid 1) is last" +
 			"; 3 of another install kept",
 	}
@@ -93,48 +92,12 @@ func TestFindHelpersAndPFMFindEachKindOnce(t *testing.T) {
 	}
 }
 
-// TestFindMCPDaemonKeepsAnotherInstallsDaemon: an unsupervised daemon of this
-// install is planned for its stop; another install's is kept running and
-// claimed, so the pfm family never plans it either.
-func TestFindMCPDaemonKeepsAnotherInstallsDaemon(t *testing.T) {
-	kernel := newKernel(
-		process{PID: 30, Argv: []string{"/opt/pfm/bin/pfm", "mcp", "serve"}},
-		process{PID: 31, Argv: []string{"/opt/pfm/bin/pfm", "mcp", "serve"}}, // another install's
-	)
-	kernel.marks[31] = map[string]string{paths.EnvInstallMark: "another-install-mark"}
-	finder := &discoverer{deps: testDeps(t, &hostRunner{}, kernel, &fakeFleet{}), claimed: map[int]bool{}}
-	table, err := finder.readTable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	finder.findMCPDaemon(table, false, nil)
-	finder.findPFM(table)
-	got := unitNames(finder.plan.Units)
-	if want := []string{"mcp-daemon: pfm mcp serve pid 30"}; !slices.Equal(got, want) {
-		t.Fatalf("units = %q, want %q", got, want)
-	}
-	var details []string
-	for _, finding := range finder.plan.Findings {
-		if finding.Err != nil {
-			t.Fatalf("%s find failed: %v", finding.Family, finding.Err)
-		}
-		details = append(details, finding.Detail)
-	}
-	wantDetails := []string{
-		"1 unsupervised pfm mcp serve process(es) of 2 listed — process table; 1 of another install kept",
-		"0 other pfm process(es) of 2 listed — process table, argv[0] named pfm; this worker (pid 1) is last",
-	}
-	if !slices.Equal(details, wantDetails) {
-		t.Fatalf("findings =\n%s\nwant\n%s", strings.Join(details, "\n"), strings.Join(wantDetails, "\n"))
-	}
-}
-
-// TestFindMCPDaemonCountsAnExitingDaemonAsNoInstalls pins a daemon that exits
+// TestFindPFMCountsAnExitingProcessAsNoInstalls pins a pfm that exits
 // between the table read and its ownership read: its environment reads torn,
 // the install mark gone with the rest, and its executable is gone. It is
-// neither this install's daemon nor another install's kept one.
-func TestFindMCPDaemonCountsAnExitingDaemonAsNoInstalls(t *testing.T) {
-	kernel := newKernel(process{PID: 30, Argv: []string{"/opt/pfm/bin/pfm", "mcp", "serve"}})
+// neither this install's process nor another install's kept one.
+func TestFindPFMCountsAnExitingProcessAsNoInstalls(t *testing.T) {
+	kernel := newKernel(process{PID: 30, Argv: []string{"/opt/pfm/bin/pfm", "chat", "watch"}})
 	kernel.marks[30] = map[string]string{"HOME": "/srv/operator"}
 	deps := testDeps(t, &hostRunner{}, kernel, &fakeFleet{})
 	deps.Procs = &executableKernel{fakeKernel: kernel, executables: map[int]string{}}
@@ -143,11 +106,11 @@ func TestFindMCPDaemonCountsAnExitingDaemonAsNoInstalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	finder.findMCPDaemon(table, false, nil)
+	finder.findPFM(table)
 	if got := unitNames(finder.plan.Units); len(got) != 0 {
-		t.Fatalf("units = %q, want none for an exiting daemon", got)
+		t.Fatalf("units = %q, want none for an exiting process", got)
 	}
-	want := "0 unsupervised pfm mcp serve process(es) of 1 listed — process table"
+	want := "0 other pfm process(es) of 1 listed — process table, argv[0] named pfm; this worker (pid 1) is last"
 	if len(finder.plan.Findings) != 1 || finder.plan.Findings[0].Err != nil ||
 		finder.plan.Findings[0].Detail != want {
 		t.Fatalf("findings = %+v, want one %q", finder.plan.Findings, want)
@@ -245,18 +208,18 @@ func TestReadTableFailureFailsEveryProcessFamily(t *testing.T) {
 			failed = append(failed, finding.Family)
 		}
 	}
-	if !slices.Equal(failed, []string{FamilyHelpers, FamilyMCPDaemon, FamilyPFM}) {
+	if !slices.Equal(failed, []string{FamilyHelpers, FamilyPFM}) {
 		t.Fatalf("families failed on the unreadable table = %v", failed)
 	}
 }
 
 // TestReadTableAnUnreadableProcessIsAFailedFind: a live pid of this user the
-// table cannot read may be a helper, a daemon or a pfm process, so every
+// table cannot read may be a helper or a pfm process, so every
 // process family's find fails naming it, never "nothing to stop".
 func TestReadTableAnUnreadableProcessIsAFailedFind(t *testing.T) {
 	kernel := newKernel(
 		process{PID: 10, Argv: []string{"pfm", "internal", "cost-sink"}},
-		process{PID: 40, Argv: []string{"pfm", "mcp", "serve"}},
+		process{PID: 40, Argv: []string{"pfm", "chat", "watch"}},
 	)
 	kernel.unreadable[40] = true
 	plan := BuildPlan(context.Background(), testDeps(t, &hostRunner{}, kernel, &fakeFleet{}))
@@ -266,7 +229,7 @@ func TestReadTableAnUnreadableProcessIsAFailedFind(t *testing.T) {
 			failed = append(failed, finding.Family)
 		}
 	}
-	if !slices.Equal(failed, []string{FamilyHelpers, FamilyMCPDaemon, FamilyPFM}) {
+	if !slices.Equal(failed, []string{FamilyHelpers, FamilyPFM}) {
 		t.Fatalf("families failed on the unreadable pid = %v; findings %+v", failed, plan.Findings)
 	}
 	if got := unitNames(plan.Units); !slices.Equal(got, []string{"chat-helpers: cost sink pid 10"}) {
@@ -325,11 +288,11 @@ func TestProcessStopNeverSignalsAChangedOwner(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			proc := process{PID: 29, Argv: []string{"/opt/pfm/bin/pfm", "mcp", "serve"}, Start: 5}
+			proc := process{PID: 29, Argv: []string{"/opt/pfm/bin/pfm", "chat", "watch"}, Start: 5}
 			kernel := newKernel(proc)
 			tc.change(kernel)
 			finder := &discoverer{deps: testDeps(t, &hostRunner{}, kernel, &fakeFleet{})}
-			_, err := finder.processUnit(FamilyMCPDaemon, "pfm mcp serve", proc).Stop(context.Background())
+			_, err := finder.processUnit(FamilyPFM, "pfm process", proc).Stop(context.Background())
 			if err == nil || err.Error() != tc.want || len(kernel.sent()) != 0 {
 				t.Fatalf("error=%v signals=%v, want %q and no signal", err, kernel.sent(), tc.want)
 			}
@@ -338,7 +301,7 @@ func TestProcessStopNeverSignalsAChangedOwner(t *testing.T) {
 }
 
 func TestProcessStopRechecksSnapshotAfterOwnershipProbe(t *testing.T) {
-	proc := process{PID: 29, Argv: []string{"pfm", "mcp", "serve"}, Start: 5}
+	proc := process{PID: 29, Argv: []string{"pfm", "chat", "watch"}, Start: 5}
 	kernel := newKernel(proc)
 	stopper := processStopper{
 		door:  gather.Door{Procs: kernel, Kernel: kernel, Clock: newTickClock()},

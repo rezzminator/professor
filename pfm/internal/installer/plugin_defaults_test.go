@@ -119,7 +119,7 @@ func TestOfferDefaultPlugins(t *testing.T) {
 				plan = append(plan, pfmconfig.ClaudePlugin{ID: name})
 			}
 			inst := &engine{options: Options{
-				Home: home, MCPConfigPath: config, Stdout: &out, ClaudePlugins: plan,
+				Home: home, ConfigPath: config, Stdout: &out, ClaudePlugins: plan,
 				retired: &retired.Lists{
 					ClaudePluginsRemoved: tc.removed,
 					ClaudePlugins: map[string][]string{

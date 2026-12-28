@@ -412,21 +412,6 @@ c5 "a herdr argv, a raw tmux -S run and a hand-resolved herdr binary" FAIL "new:
 put .arch/tmux-runners.txt 'internal/admin/admin.go\ninternal/attach/attach.go\ninternal/glance/glance.go\n'
 c5 "baselined runners pass" PASS "3 baselined, 0 new"
 
-# ---- C10: MCP reaches chat verbs through internal/chat, never pfmcall --------
-
-fresh mcp-pfmcall
-c10() { check "C10: $1" C10-mcp-argv "$2" "$3"; }
-: > "$R/.arch/mcp-argv-calls.txt"
-put internal/mcpserv/keys.go 'package mcpserv\n\nfunc keys() { _ = 0 }\n'
-c10 "a clean mcpserv passes" PASS "0 in 0 keys, none above baseline"
-put internal/mcpserv/keys.go 'package mcpserv\n\nfunc keys() error {\n\ttransport, err := pfmcall.New(pfmcall.Dependencies{})\n\tif err != nil {\n\t\treturn err\n\t}\n\treturn transport.SendKey(nil, target, "Enter")\n}\n'
-c10 "a direct pfmcall engine inside mcpserv" FAIL "pfmcall:internal/mcpserv/keys.go (new 1) "
-put .arch/mcp-argv-calls.txt 'internal/mcpserv/keys.go 1\n'
-add internal/mcpserv/keys.go 'func run() { backend.dispatch(nil) }\n'
-c10 "the argv count and the pfmcall count of one file are separate keys" FAIL "pfmcall:internal/mcpserv/keys.go (new 1) "
-add .arch/mcp-argv-calls.txt 'pfmcall:internal/mcpserv/keys.go 1\n'
-c10 "both baselined pass" PASS "2 in 2 keys, none above baseline"
-
 # ---- C33: a jail file's real count only falls -------------------------------
 
 fresh jail-tests
@@ -575,7 +560,7 @@ eq "--only: the named checks alone, in the run's order" "C5-tmux-runner,C23-bare
 
 # ---- the whole run: order, exit status, a job that dies ----------------------
 
-# The green tree: the base plus what C12, C14 and C15 parse, an mcpserv package for C10, a deps
+# The green tree: the base plus what C12, C14 and C15 parse, a deps
 # registry for C29, a jailed test for C21 and C25, a module with one test for C33, and the C24 script
 # arch-check.sh runs from $PFM/scripts (which C30 reads, so it is <root>/pfm), with every baseline the
 # --measure of that tree writes.
@@ -611,7 +596,6 @@ func runInternalEntry(args []string) {
 
 func main() { printUsage() }
 GO
-put internal/mcpserv/mcpserv.go 'package mcpserv\n'
 registry "$C29_ROWS"
 put internal/loud/loud_test.go "$JAILED_MAIN"
 put go.mod 'module pfm\n'
@@ -621,14 +605,14 @@ arch --measure >/dev/null || bad "exit: could not measure the green fixture"
 
 # run_all: the whole run over $R: its stdout in $out, its exit status in $rc, its PASS lines counted.
 run_all() { out=$(arch); rc=$?; passes=$(grep -c '^CHECK [^ ]* *PASS ' <<<"$out"); }
-# C1 … C8, C10 … C23, then C25 … C36, then C24 (its own script, last).
-EXPECTED_ORDER="C1-ceiling-src C2-ceiling-test C3-cmd-budget C4-cmd-primitives C5-tmux-runner C6-atomic-write C7-sql-open C8-negation-dirs C10-mcp-argv C11-db-names C12-claude-pointers C13-test-mirror C14-usage-parity C15-internal-usage C16-env-outside-paths C17-dup-functions C18-engine-spellings C19-env-namespace C20-codex-home C21-test-jail C22-host-doors C23-bare-log C25-testmain-jail C26-exec-write C27-identity-env C28-signal-door C29-os-door C30-shell-platform C31-front-door C32-os-door-test C33-jail-tests C34-jail-tag C35-substring-tests C36-clock-door C24-unwrapped-door"
+# C1 … C8, C11 … C23, then C25 … C36, then C24 (its own script, last).
+EXPECTED_ORDER="C1-ceiling-src C2-ceiling-test C3-cmd-budget C4-cmd-primitives C5-tmux-runner C6-atomic-write C7-sql-open C8-negation-dirs C11-db-names C12-claude-pointers C13-test-mirror C14-usage-parity C15-internal-usage C16-env-outside-paths C17-dup-functions C18-engine-spellings C19-env-namespace C20-codex-home C21-test-jail C22-host-doors C23-bare-log C25-testmain-jail C26-exec-write C27-identity-env C28-signal-door C29-os-door C30-shell-platform C31-front-door C32-os-door-test C33-jail-tests C34-jail-tag C35-substring-tests C36-clock-door C24-unwrapped-door"
 run_all
 order=$(awk '$1 == "CHECK" {print $2}' <<<"$out" | paste -sd' ' -)
-eq "exit: all 35 PASS exits 0, one line per check in order" "rc=0 passes=35 $EXPECTED_ORDER" "rc=$rc passes=$passes $order"
+eq "exit: all 34 PASS exits 0, one line per check in order" "rc=0 passes=34 $EXPECTED_ORDER" "rc=$rc passes=$passes $order"
 add internal/loud/loud.go 'func Again() { log.Fatalf("bye") }\n'
 run_all
-eq "exit: one FAIL and no ERROR exits 1" "rc=1 passes=34 $(line_of C23-bare-log FAIL "internal/loud/loud.go (1->2) ")" \
+eq "exit: one FAIL and no ERROR exits 1" "rc=1 passes=33 $(line_of C23-bare-log FAIL "internal/loud/loud.go (1->2) ")" \
   "rc=$rc passes=$passes $(grep '^CHECK C23-bare-log ' <<<"$out")"
 mv "$R/.arch/ceiling-src.txt" "$R/.arch/ceiling-src.held"
 run_all
@@ -645,6 +629,6 @@ PATH="$R/bin:$PATH" run_all
 lines=$(grep -c '^CHECK ' <<<"$out")
 line=$(grep '^CHECK C1-ceiling-src ' <<<"$out")
 died=no; [[ "$line" == *" ERROR "*"without leaving its CHECK line"* ]] && died=yes
-eq "a killed job is its own ERROR line, exit 2, the other 34 PASS" "rc=2 lines=35 passes=34 died=yes" "rc=$rc lines=$lines passes=$passes died=$died"
+eq "a killed job is its own ERROR line, exit 2, the other 33 PASS" "rc=2 lines=34 passes=33 died=yes" "rc=$rc lines=$lines passes=$passes died=$died"
 
 shtest_end

@@ -154,7 +154,7 @@ func TestInstallAndUninstallEngineSyncPathLink(t *testing.T) {
 	for _, mode := range []Mode{ModeApply, ModeUninstall} {
 		var output bytes.Buffer
 		if _, err := Run(context.Background(), Options{
-			MCPConfigPath: testConfigPath(t), Mode: mode, Home: home, Stdout: &output, Runner: &fakeRunner{},
+			ConfigPath: testConfigPath(t), Mode: mode, Home: home, Stdout: &output, Runner: &fakeRunner{},
 		}); err != nil {
 			t.Fatalf("mode %d: %v\n%s", mode, err, output.String())
 		}

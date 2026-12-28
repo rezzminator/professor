@@ -114,12 +114,10 @@ type gitGuardBlock struct {
 // state (worktrees, history, branches and tags, remotes, the index, wide
 // working-tree destruction, repository settings) to every caller but the
 // gitter agent; the worktree script, a repo's own or the machine-global one,
-// is the main chat's (no agent_id) alone, run while git tracks it and what it
-// runs unchanged from HEAD (scriptRun). A read or decode failure is fail-open to stderr; a command
-// that mentions git (gitGuardMentionsGit) but does not parse is denied, and
-// so is every command holding git or worktree.sh that hits a parse bound.
-// `git clone` into a folder outside every git repository is every caller's
-// (cloneRefusal).
+// is the main chat's (no agent_id) alone, run while git tracks it and what it runs unchanged from HEAD
+// (scriptRun). A read or decode failure is fail-open to stderr; a command that mentions git (gitGuardMentionsGit)
+// but does not parse is denied, and so is every command holding git or worktree.sh that hits a parse bound.
+// `git clone` into a folder outside every git repository is every caller's (cloneRefusal).
 func GitGuard(input io.Reader, stdout, stderr io.Writer) int {
 	return GitGuardWith(input, stdout, stderr, nil)
 }
@@ -141,12 +139,10 @@ func GitGuardWith(input io.Reader, stdout, stderr io.Writer, git deps.Runner) in
 }
 
 // gitGuardCheck judges one Bash command run in cwd and returns its deny
-// reason, "" to allow. engine is the Codex and OpenCode reading
-// (EngineGuard): a whole stash is a write too, and the reason names no
-// gitter, since no git writer runs there. mainChat is a main chat (a Codex one through engineGuardGit),
-// which gitGuardPart lets run the committed worktree script, found from the
-// directory the command's cd parts lead to. A parser error is fail-open to
-// stderr.
+// reason, "" to allow. engine is the Codex and OpenCode reading (EngineGuard): a whole stash is a write too, and the
+// reason names no gitter, since no git writer runs there. mainChat is a main chat (a Codex one through engineGuardGit),
+// which gitGuardPart lets run the committed worktree script, found from the directory the command's cd parts lead to.
+// A parser error is fail-open to stderr.
 func gitGuardCheck(command, cwd string, engine, mainChat bool, stderr io.Writer, git deps.Runner) string {
 	home := storeGuardGet(guardHomeEnv)
 	parsed, err := cmdparse.ParseBatch([]cmdparse.Call{{

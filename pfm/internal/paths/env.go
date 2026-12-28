@@ -111,10 +111,6 @@ const (
 	EnvCacheDB = "PFM_CACHE_DB"
 	EnvStateDB = "PFM_STATE_DB"
 	EnvSIDDir  = "PFM_SID_DIR"
-	// EnvMCPHandoverChild=1 marks the installed pfm a replaced stdio MCP
-	// server handed its chat to (mcpserv.Handover): it serves and never hands
-	// over itself, the server that started it moving it on the next install.
-	EnvMCPHandoverChild = "PFM_MCP_HANDOVER_CHILD"
 	// EnvSeatHostEnd carries an engine's end into the installed pfm a replaced
 	// seat-host re-execs (hookentry.resumeSeatHostEnd): the engine's exit status,
 	// ":faulted" appended when its run failed; that image closes the seat, or

@@ -10,23 +10,22 @@ import (
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
-	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// A ledger that cannot be written costs a warning, never the call; a call to self keeps the chat's own id.
+// A ledger that cannot be written costs a warning, never the call.
 func TestCallOutlivesALedgerThatFails(t *testing.T) {
 	verbs, _ := over(t, nil, FakeAnswer{JSON: map[string]any{"to": "w1", "delivery": "delivered"}})
 	var warnings strings.Builder
 	verbs.Warnings = &warnings
+	verbs.Env.(*paths.MapEnv).Values[pfmcall.SenderSessionEnv] = "s-1"
 	kept := ""
 	verbs.Record = func(_ context.Context, event fleetdb.CommsEvent) error {
 		kept = event.Target
 		return errors.New("disk full")
 	}
-	ctx := chat.WithResolvedSelf(context.Background(), headless.Chat{ID: "s-1"})
-	got, err := verbs.Call(ctx, chat.CallRequest{Target: "me", Message: "hi"}, chat.CallSender{Session: "s-1"})
-	if err != nil || got.Code != 0 || kept != "s-1" || warnings.String() != "pfm: comms ledger: disk full\n" {
+	got, err := verbs.Call(context.Background(), chat.CallRequest{Target: "w1", Message: "hi"}, chat.CallSender{})
+	if err != nil || got.Code != 0 || kept != "w1" || warnings.String() != "pfm: comms ledger: disk full\n" {
 		t.Fatalf("Call = %+v, %v, kept for %q, warned %q", got, err, kept, warnings.String())
 	}
 }
@@ -37,7 +36,6 @@ func TestCallIsSignedOrRefused(t *testing.T) {
 	nobody := FakeAnswer{Exit: 2, Text: "crosschat: this process runs inside no chat crosschat knows", Failed: true}
 	ok := FakeAnswer{}
 	message := chat.CallRequest{Target: "w1", Message: "hi"}
-	ambient := chat.CallSender{Ambient: true}
 	const (
 		plain  = `call {"args":["w1","hi"],"json":true}`
 		whoami = `whoami {"json":true}`
@@ -57,23 +55,18 @@ func TestCallIsSignedOrRefused(t *testing.T) {
 		wantKept  []fleetdb.CommsEvent // nil: judged by whether the call was taken
 	}{
 		{
-			name: "from a session", request: message, sender: chat.CallSender{Session: "s-1"},
+			name: "from the chat this process runs in", request: message,
+			answers: []FakeAnswer{self, delivered}, want: sent, wantAsked: []string{whoami, plain},
+			wantKept: []fleetdb.CommsEvent{{Kind: "call", SenderUUID: "s-9", Target: "w1", Message: "hi"}},
+		},
+		{
+			name: "from a stated session", request: message, stated: "s-1",
 			answers: []FakeAnswer{delivered}, want: sent,
 			wantKept:  []fleetdb.CommsEvent{{Kind: "call", SenderUUID: "s-1", Target: "w1", Message: "hi"}},
 			wantAsked: []string{`call {"args":["w1","hi"],"from":"s-1","json":true}`},
 		},
 		{
-			name: "from the chat this process runs in", request: message, sender: ambient,
-			answers: []FakeAnswer{self, delivered}, want: sent, wantAsked: []string{whoami, plain},
-			wantKept: []fleetdb.CommsEvent{{Kind: "call", SenderUUID: "s-9", Target: "w1", Message: "hi"}},
-		},
-		{
-			name: "from a stated session", request: message, sender: ambient, stated: "s-2",
-			answers: []FakeAnswer{delivered}, want: sent,
-			wantAsked: []string{`call {"args":["w1","hi"],"from":"s-2","json":true}`},
-		},
-		{
-			name: "from a stated old name", request: message, sender: ambient, stated: "old",
+			name: "from a stated old name", request: message, stated: "old",
 			answers: []FakeAnswer{delivered}, want: sent,
 			wantAsked: []string{`call {"args":["w1","hi"],"from":"s-old","json":true}`},
 		},
@@ -84,41 +77,37 @@ func TestCallIsSignedOrRefused(t *testing.T) {
 			wantKept:  []fleetdb.CommsEvent{{Kind: "call", SenderLabel: "mac:planner", Target: "w1", Message: "hi"}},
 		},
 		{
-			name: "everything", sender: chat.CallSender{Session: "s-1"}, answers: []FakeAnswer{delivered}, want: sent,
+			name: "everything", stated: "s-1", answers: []FakeAnswer{delivered}, want: sent,
 			request:   chat.CallRequest{Target: "w1", Message: "--hi", ForceNow: true, Then: []string{"go on", "wrap up"}},
 			wantAsked: []string{`call {"args":["--","w1","--hi"],"force-now":true,"from":"s-1","json":true,"then":["go on","wrap up"]}`},
 		},
 		{
-			name: "queued says why", request: message, sender: chat.CallSender{Session: "s-1"},
+			name: "queued says why", request: message, stated: "s-1",
 			answers:   []FakeAnswer{{JSON: map[string]any{"to": "w1", "delivery": "queued", "reason": "it is not running"}}},
 			want:      pfmcall.Result{Status: "queued", Message: "queued to w1: it is not running"},
 			wantAsked: []string{`call {"args":["w1","hi"],"from":"s-1","json":true}`},
 		},
 		{
-			name: "nobody", request: message, sender: ambient, answers: []FakeAnswer{nobody, ok}, want: unsigned,
+			name: "nobody", request: message, answers: []FakeAnswer{nobody, ok}, want: unsigned,
 			wantAsked: []string{whoami, `resolve {"args":["w1"]}`},
 		},
 		{
-			name: "nobody to an unknown chat", request: message, sender: ambient, answers: []FakeAnswer{nobody, unknown},
+			name: "nobody to an unknown chat", request: message, answers: []FakeAnswer{nobody, unknown},
 			wantErr: `no chat named "w1"`, wantAsked: []string{whoami, `resolve {"args":["w1"]}`},
 		},
 		{
 			name: "nobody, sent all the same", request: message,
-			sender: chat.CallSender{Ambient: true, AllowUnsigned: true}, answers: []FakeAnswer{nobody, delivered},
+			sender: chat.CallSender{AllowUnsigned: true}, answers: []FakeAnswer{nobody, delivered},
 			want:      pfmcall.Result{Status: "delivered", Message: "delivered to w1", Unsigned: true},
 			wantAsked: []string{whoami, plain},
 		},
 		{
-			name: "a daemon is no sender", request: message, answers: []FakeAnswer{ok}, stated: "s-2", want: unsigned,
-			wantAsked: []string{`resolve {"args":["w1"]}`},
-		},
-		{
-			name: "a sender that could not be looked up", request: message, sender: ambient,
+			name: "a sender that could not be looked up", request: message,
 			answers: []FakeAnswer{{Exit: 1, Text: "crosschat: database is locked", Failed: true}},
 			wantErr: "find the sending chat: database is locked", wantAsked: []string{whoami},
 		},
 		{
-			name: "a sender crosschat does not know", request: message, sender: chat.CallSender{Session: "s-1"},
+			name: "a sender crosschat does not know", request: message, stated: "s-1",
 			answers: []FakeAnswer{unknown, ok},
 			wantErr: `the sending chat s-1 is unknown to crosschat`,
 			wantAsked: []string{
@@ -126,27 +115,27 @@ func TestCallIsSignedOrRefused(t *testing.T) {
 			},
 		},
 		{
-			name: "an unknown chat", request: message, sender: chat.CallSender{Session: "s-1"},
+			name: "an unknown chat", request: message, stated: "s-1",
 			answers: []FakeAnswer{unknown, unknown}, wantErr: `no chat named "w1"`,
 			wantAsked: []string{
 				`call {"args":["w1","hi"],"from":"s-1","json":true}`, `resolve {"args":["w1"]}`,
 			},
 		},
 		{
-			name: "compact", request: chat.CallRequest{Target: "w1", Message: " /compact now"}, sender: ambient,
+			name: "compact", request: chat.CallRequest{Target: "w1", Message: " /compact now"},
 			want: unfit(t, " /compact now"), wantAsked: []string{},
 		},
 		{
-			name: "an empty message", request: chat.CallRequest{Target: "w1"}, sender: ambient,
+			name: "an empty message", request: chat.CallRequest{Target: "w1"},
 			want: unfit(t, ""), wantAsked: []string{},
 		},
 		{
 			name: "a steer that compacts", request: chat.CallRequest{Target: "w1", Message: "hi", Then: []string{"ok", "/compact"}},
-			sender: ambient, want: unfit(t, "hi", "ok", "/compact"), wantAsked: []string{},
+			want: unfit(t, "hi", "ok", "/compact"), wantAsked: []string{},
 		},
 		{
 			name: "an empty steer", request: chat.CallRequest{Target: "w1", Message: "hi", Then: []string{" "}},
-			sender: ambient, want: unfit(t, "hi", " "), wantAsked: []string{},
+			want: unfit(t, "hi", " "), wantAsked: []string{},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

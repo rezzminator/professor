@@ -163,8 +163,6 @@ func Run(
 	tally.warnings += printOpenCodeStoreDoctor(context.Background(), stdout, runtime.Config)
 	tally.warnings += PrintEngineCapabilities(stdout, dependencies)
 	tally.warnings += PrintMCPClientCutover(stdout, runtime)
-	tally.warnings += printMCPDaemonDoctor(stdout, runtime)
-	tally.warnings += printMCPServeProcessesDoctor(stdout, runtime, gather.NewProcFS(resolved.ProcRoot))
 	// Read-only: doctor never creates or migrates a database (store.OpenWithoutMigrating),
 	// and an open that fails is a row (printDatabaseDoctor), never the end of the run:
 	// the host checks below carry the fix for a database doctor cannot open.
@@ -293,6 +291,9 @@ func Run(
 	)
 	printEngineSyncHookDoctor(stdout, pluginBuild.Plugins, tally)
 	printCrosschatDoctor(ctx, stdout, dependencies, tally)
+	printCrosschatWiringDoctor(
+		stdout, installer.CrosschatWiringOf(dependencies.Env, runtime, primaryAccount), tally,
+	)
 	claudeDirs := append([]string{claudeStore}, runtime.Config.ClaudeConfigDirs()...)
 	printManagedPluginLogsDoctor(
 		stdout, claudeDirs, pluginBuild,
@@ -966,10 +967,6 @@ func printClaudeVersionsDoctor(
 	}
 	fmt.Fprintln(stdout, line)
 	return warnings, failures
-}
-
-func mcpConfigured(runtime config.Runtime) bool {
-	return config.MCPServerEnabled(runtime.Config, config.MCPServerChat)
 }
 
 func liveCodexSnapshot(ctx context.Context, runtime config.Runtime, manager *kill.Manager) (gather.Snapshot, error) {

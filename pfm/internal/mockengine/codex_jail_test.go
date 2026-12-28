@@ -8,19 +8,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless/run"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/statusline"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
-func TestCodexMCPStepCallsPfmsOwnServerWithPaneIdentity(t *testing.T) {
+func TestCodexMCPStepCallsTheChatServerWithPaneIdentity(t *testing.T) {
 	fix := newFixture(t)
 	testjail.DatabaseFiles(t, fix.root)
 	t.Chdir(fix.work)
@@ -30,8 +30,8 @@ func TestCodexMCPStepCallsPfmsOwnServerWithPaneIdentity(t *testing.T) {
 	}
 	identity := filepath.Join(fix.recordDir, "mcp-identity")
 	command := fmt.Sprintf(`printf '%%s\n' "$TMUX" "$TMUX_PANE" "$CODEX_HOME" "$PWD" > %q; exec "$@"`, identity)
-	writeCodexConfig(t, fix, fmt.Sprintf("[mcp_servers.chat-professor]\ncommand = \"sh\"\nargs = [%q,%q,%q,%q,%q]\n",
-		"-c", command, "fixture", executable, verbsStdioProfessorArg))
+	writeCodexConfig(t, fix, fmt.Sprintf("[mcp_servers.crosschat]\ncommand = \"sh\"\nargs = [%q,%q,%q,%q,%q]\n",
+		"-c", command, "fixture", executable, stdioChatServerArg))
 	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes})
 	// Use a completed Claude exchange so last has a stable answer while
 	// this Codex turn exercises the protocol and its pane identity.
@@ -60,7 +60,7 @@ func TestCodexMCPStepCallsPfmsOwnServerWithPaneIdentity(t *testing.T) {
 	)
 	session.see("⏺ MCP finished")
 	result := readFile(t, filepath.Join(fix.recordDir, "mcp-call-last.json"))
-	if !strings.Contains(result, fixtureSession) || !strings.Contains(result, `"text":"ok"`) ||
+	if !strings.Contains(result, `"text":"last {\"target\":\"`+fixtureSession+`\"} ok"`) ||
 		strings.Contains(result, `"isError":true`) {
 		t.Fatalf("pfm tools/call=%s", result)
 	}
@@ -243,37 +243,37 @@ func TestCodexAppServerFeedsPfmsStatuslineQuota(t *testing.T) {
 	}
 }
 
-func TestCodexMCPStepHandshakesWithPfmsOwnServer(t *testing.T) {
+func TestCodexMCPStepHandshakesWithTheChatServer(t *testing.T) {
 	fix := newFixture(t)
 	t.Chdir(fix.work)
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeCodexConfig(t, fix, fmt.Sprintf("[mcp_servers.chat-professor]\ncommand = %q\nargs = [%q]\n",
-		executable, stdioProfessorArg))
+	writeCodexConfig(t, fix, fmt.Sprintf("[mcp_servers.crosschat]\ncommand = %q\nargs = [%q]\n",
+		executable, stdioChatServerArg))
 	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes, Steps: []Step{
 		{Type: StepMCP},
 		{Type: StepTurn, Reply: "tools listed"},
 	}})
 	session := fix.codex()
 	session.ask("list the fleet tools", "tools listed")
-	recorded := waitFile(t, filepath.Join(fix.recordDir, "mcp-chat-professor.json"), func(content string) bool {
+	recorded := waitFile(t, filepath.Join(fix.recordDir, "mcp-crosschat.json"), func(content string) bool {
 		return strings.Contains(content, "whoami")
 	})
 	var tools []string
 	if err := json.Unmarshal([]byte(recorded), &tools); err != nil {
 		t.Fatal(err)
 	}
-	if want := mcpserv.ToolNames(); strings.Join(tools, ",") != strings.Join(want, ",") {
-		t.Fatalf("tools/list from pfm's stdio server = %v, want %v", tools, want)
+	if want := []string{"last", "whoami"}; !slices.Equal(tools, want) {
+		t.Fatalf("tools/list from the chat server = %v, want %v", tools, want)
 	}
 }
 
 func TestCodexMCPFailuresAreRecordedShownAndKeepPaneLive(t *testing.T) {
 	for _, row := range []struct{ name, table, tool, cause, result, output string }{
-		{"missing server", "", "last", "professor", "{\"content\":[{\"type\":\"text\",\"text\":\"{root}/codex/config.toml has no [mcp_servers.chat-professor] command\"}],\"isError\":true}\n", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"{root}/codex/config.toml has no [mcp_servers.chat-professor] command\\\"}],\\\"isError\\\":true}\""},
-		{"call", "configured", "unknown_fixture_tool", "tools/call", "{\"content\":[{\"type\":\"text\",\"text\":\"tools/call unknown_fixture_tool on MCP chat-professor: calling \\\"tools/call\\\": unknown tool \\\"unknown_fixture_tool\\\"\"}],\"isError\":true}\n", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tools/call unknown_fixture_tool on MCP chat-professor: calling \\\\\\\"tools/call\\\\\\\": unknown tool \\\\\\\"unknown_fixture_tool\\\\\\\"\\\"}],\\\"isError\\\":true}\""},
+		{"missing server", "", "last", "crosschat", "{\"content\":[{\"type\":\"text\",\"text\":\"{root}/codex/config.toml has no [mcp_servers.crosschat] command\"}],\"isError\":true}\n", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"{root}/codex/config.toml has no [mcp_servers.crosschat] command\\\"}],\\\"isError\\\":true}\""},
+		{"call", "configured", "unknown_fixture_tool", "tools/call", "{\"content\":[{\"type\":\"text\",\"text\":\"tools/call unknown_fixture_tool on MCP crosschat: calling \\\"tools/call\\\": unknown tool \\\"unknown_fixture_tool\\\"\"}],\"isError\":true}\n", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tools/call unknown_fixture_tool on MCP crosschat: calling \\\\\\\"tools/call\\\\\\\": unknown tool \\\\\\\"unknown_fixture_tool\\\\\\\"\\\"}],\\\"isError\\\":true}\""},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			fix := newFixture(t)
@@ -285,9 +285,9 @@ func TestCodexMCPFailuresAreRecordedShownAndKeepPaneLive(t *testing.T) {
 					t.Fatal(err)
 				}
 				table = fmt.Sprintf(
-					"[mcp_servers.chat-professor]\ncommand = %q\nargs = [%q]\n",
+					"[mcp_servers.crosschat]\ncommand = %q\nargs = [%q]\n",
 					executable,
-					verbsStdioProfessorArg,
+					stdioChatServerArg,
 				)
 			}
 			writeCodexConfig(t, fix, table)

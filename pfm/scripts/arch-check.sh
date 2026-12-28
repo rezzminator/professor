@@ -18,7 +18,7 @@ CEIL_SRC="${CEIL_SRC:-240}"; CEIL_FRONT="${CEIL_FRONT:-400}"; CEIL_TEST="${CEIL_
 # import line gained when a symbol it calls moved packages); logic growth fails.
 CEIL_SLACK="${CEIL_SLACK:-5}"
 ALL="C1-ceiling-src C2-ceiling-test C3-cmd-budget C4-cmd-primitives C5-tmux-runner C6-atomic-write
-C7-sql-open C8-negation-dirs C10-mcp-argv C11-db-names C12-claude-pointers C13-test-mirror C14-usage-parity
+C7-sql-open C8-negation-dirs C11-db-names C12-claude-pointers C13-test-mirror C14-usage-parity
 C15-internal-usage C16-env-outside-paths C17-dup-functions C18-engine-spellings C19-env-namespace C20-codex-home
 C21-test-jail C22-host-doors C23-bare-log C25-testmain-jail C26-exec-write C27-identity-env C28-signal-door
 C29-os-door C30-shell-platform C31-front-door C32-os-door-test C33-jail-tests C34-jail-tag C35-substring-tests
@@ -271,17 +271,6 @@ chk_C6() {
 chk_C8() {
   if find internal cmd -type d \( -iname '*util*' -o -name helpers -o -name common -o -name misc -o -name shared \) > "$T/c8"; then ratchet C8-negation-dirs negation-dirs "$T/c8"
   else say C8-negation-dirs ERROR "find failed under internal/ cmd/"; fi
-}
-
-# C10 MCP reaches chat verbs through internal/chat: an argv call into main counts under <file>, a pfmcall
-# call under pfmcall:<file>.
-chk_C10() {
-  grep '^internal/mcpserv/' "$L/src.list" > "$T/mcp.list"
-  if [ ! -s "$T/mcp.list" ]; then say C10-mcp-argv ERROR "no internal/mcpserv sources listed"
-  elif g "$T/raw" "$T/mcp.list" -nE 'backend\.dispatch\(|cliAction\(' &&
-       g "$T/call" "$T/mcp.list" -nE 'pfmcall\.[A-Z][A-Za-z0-9]*\('; then
-    { count_by_file "$T/raw"; count_by_file "$T/call" | sed 's/^/pfmcall:/'; } > "$T/c10"; ratchet_counts C10-mcp-argv mcp-argv-calls "$T/c10"
-  else say C10-mcp-argv ERROR "grep could not read internal/mcpserv"; fi
 }
 
 # C12 pfm/CLAUDE.md cites only what exists: packages, *.md docs, PFM_* variables production reads.

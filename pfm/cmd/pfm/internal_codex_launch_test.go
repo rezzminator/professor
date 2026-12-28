@@ -63,6 +63,8 @@ func TestCodexLaunchPolicyAndHygiene(t *testing.T) {
 }
 
 func TestCodexLaunchWorkbench(t *testing.T) {
+	// no crosschat: the launch starts Codex with no server of its own, and says nothing of it
+	t.Setenv("CROSSCHAT_BIN", filepath.Join(t.TempDir(), "crosschat"))
 	for _, scenario := range []string{"new", "resume", "fork", "explicit", "long model", "equals model", "explicit effort", "disabled", "disabled resume", "invalid", "mirror failure", "outside", "settings extend", "settings envs in a workbench", "settings both keys", "login", "logout", "mcp", "mcp-server", "app-server", "completion", "sandbox", "debug", "apply", "cloud", "features", "help", "--version", "-V", "--help", "-h"} {
 		t.Run(scenario, func(t *testing.T) {
 			root := jailTest(t)

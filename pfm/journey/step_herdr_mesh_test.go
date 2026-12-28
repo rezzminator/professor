@@ -15,7 +15,7 @@ import (
 const meshOwner = "mesh-owner"
 
 // Mesh is what herdr-mesh's steps hand on beside the branch's own chat: the chat it spawned through
-// pfm's MCP, and the tmux-hosted chat it calls across multiplexers.
+// crosschat's new tool, and the tmux-hosted chat it calls across multiplexers.
 type Mesh struct {
 	Child     Chat   // the chat child-new spawned
 	ChildName string // its pfm name
@@ -26,32 +26,16 @@ type Mesh struct {
 	Mark      string // the reply last painted in the chat's own tab
 }
 
-// herdrMesh: in a plain terminal the owner turns pfm's chat MCP server on (`pfm mcp chat enable`, off
-// by default), so the chats he starts next can reach each other; pfm's list of servers then reads it
-// on from his config. Then he starts a Herdr session of the branch's own. When the branch ends the
-// server is turned off again, so no later step meets a config the day changed. The branch's forks
-// run side by side, each in a Herdr session, plain terminals and chats of its own.
+// herdrMesh: the owner starts a Herdr session of the branch's own. The branch's forks run side by side,
+// each in a Herdr session, plain terminals and chats of its own.
 func herdrMesh(c *harness.Ctx, s State) State {
-	owner := c.Terminal("mesh-enable")
-	owner.WaitFor(prompt)
-	if code := shellRun(owner, "mcp-enable", "pfm mcp chat enable"); code != 0 {
-		c.Failf("pfm mcp chat enable exited %d:\n%s", code, owner.Screen())
-	}
-	c.Cleanup(func() {
-		if r := c.Read("pfm", "mcp", "chat", "disable"); r.Code != 0 {
-			c.Logf("teardown: pfm mcp chat disable exited %d: %s%s", r.Code, r.Stderr, r.Stdout)
-		}
-	})
-	if got, want := strings.TrimSpace(read(c, "pfm", "mcp", "ls")), "chat\ttrue\tfile"; got != want {
-		c.Failf("pfm mcp ls after the enable = %q, want %q", got, want)
-	}
 	return herdrSession(c, s)
 }
 
 // meshAlone: in a Herdr session of the fork's own the owner starts a Claude chat in a project of its
 // own; alone there and mid-turn it plays every function on itself and on a name no chat holds
 // (aloneDoors). Then the owner starts a chat and ends it before its first prompt, and the chat plays
-// it at both doors (deadChat).
+// every function on it (deadChat).
 func meshAlone(c *harness.Ctx, s State) State {
 	s = herdrSession(c, s)
 	s = meshCaller(c, s, "alone", c.Unique("lone"))
@@ -157,11 +141,11 @@ func chatName(c *harness.Ctx, session string) string {
 }
 
 // meshUnnamed: in a Herdr session of the fork's own the owner types `claude` in his project's shell:
-// the chat runs unnamed, called by its folder and the end of its chat id. From inside it asks who it is at both doors
+// the chat runs unnamed, called by its folder and the end of its chat id. From inside it asks who it is
 // and reads its own status by that handle (escape chat-mesh/unnamed-seat-whoami). The owner moves its
 // pane to a workspace of its own (`herdr pane move --new-workspace`) and calls it by its handle with
 // the same questions: the moved chat still finds its pane (escape chat-mesh/moved-workspace); then it
-// exits itself through the MCP door and leaves no live seat behind.
+// exits itself through crosschat's exit tool and leaves no live seat behind.
 func meshUnnamed(c *harness.Ctx, s State) State {
 	s = herdrSession(c, s)
 	term, sock := c.Terminal(s.Term), herdrSocket(s)
@@ -185,20 +169,10 @@ func meshUnnamed(c *harness.Ctx, s State) State {
 			c.Logf("teardown: pfm chat end %s exited %d: %s%s", handle, r.Code, r.Stderr, r.Stdout)
 		}
 	})
-	whoami := func(pane string) []door {
+	whoami := func() []door {
 		return []door{
 			cliIs("pfm whoami", 0, handle+"\n"),
 			cliIs("pfm chat whoami", 0, handle+"\n"),
-			mcpJSON("whoami", map[string]any{}, map[string]any{
-				"engine":      "cc",
-				"id":          s.Chat.Session,
-				"pane":        pane,
-				"session":     handle,
-				"socket_name": "herdr.sock",
-				"socket_path": sock,
-				"source":      "mcp-proxy",
-				"status":      "ok",
-			}),
 			// The handle whoami prints resolves to the chat.
 			cliIs(`pfm chat resolve "$(pfm chat whoami)"`, 0, sock+"\t"+handle+"\t"+s.Chat.Session+"\n"),
 			// Status finds the chat by that handle; its name, state and last line are its turn's.
@@ -214,7 +188,7 @@ func meshUnnamed(c *harness.Ctx, s State) State {
 			}},
 		}
 	}
-	playDoors(c, term, &s, "the unnamed chat", whoami(s.Pane)...)
+	playDoors(c, term, &s, "the unnamed chat", whoami()...)
 	if r := c.Read(herdrCLI(s, "pane", "move", s.Pane, "--new-workspace")...); r.Code != 0 {
 		c.Failf("herdr pane move --new-workspace %s exited %d: %s%s", s.Pane, r.Code, r.Stderr, r.Stdout)
 	}
@@ -226,11 +200,9 @@ func meshUnnamed(c *harness.Ctx, s State) State {
 	})
 	owner := c.Terminal(meshOwner)
 	owner.WaitFor(prompt)
-	cells := append(whoami(moved), door{
-		step: mcpStep("exit", map[string]any{}),
-		check: receiptMatch("ok", 0, `exit scheduled: killed `+s.Chat.Session+`\tclosing pane `+regexp.QuoteMeta(moved)+
-			` on socket \S+ — reply one line and end this turn; the pane closes once the turn is over`),
-	})
+	// crosschat calls a chat nobody named by the start of its id, 8 characters or as many more as tell it apart.
+	cells := append(whoami(), mcpMatch("exit", map[string]any{}, `kill pending: "`+s.Chat.Session[:8]+`[0-9a-f-]*" \(`+
+		s.Chat.Session+`\) stops when its turn ends; unkill cancels it`))
 	steps := make([]map[string]any, len(cells))
 	for index, cell := range cells {
 		steps[index] = cell.step

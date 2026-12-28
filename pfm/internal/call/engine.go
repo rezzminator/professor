@@ -33,9 +33,6 @@ type Engine struct {
 	env paths.Env
 }
 
-// senderKey pins one delivery's sender in its context (PinSender).
-type senderKey struct{}
-
 // New constructs a jailed-path-aware call engine.
 func New(dependencies Dependencies) (*Engine, error) {
 	if dependencies.Tmux == nil {
@@ -93,12 +90,8 @@ func (engine *Engine) capturePane(ctx context.Context, target Target) (string, e
 	)
 }
 
-// sender resolves each delivery once through its context. Only an explicitly
-// supplied or inherited sender bypasses Identify; failed identities are retried.
+// sender resolves each delivery once: a stated sender bypasses Identify, and a failed identity is retried.
 func (engine *Engine) sender(ctx context.Context) Sender {
-	if pinned, ok := ctx.Value(senderKey{}).(Sender); ok {
-		return pinned
-	}
 	if stated, ok := statedSender(engine.env); ok {
 		return stated
 	}

@@ -50,8 +50,8 @@ func TestInstallPreviewListsPrunableVersionsAndApplyRemovesOnlyThem(t *testing.T
 
 	var preview bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeDryRun, Home: home, Runner: &fakeRunner{}, ProcRoot: procRoot, Stdout: &preview,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeDryRun, Home: home, Runner: &fakeRunner{}, ProcRoot: procRoot, Stdout: &preview,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,8 +72,8 @@ func TestInstallPreviewListsPrunableVersionsAndApplyRemovesOnlyThem(t *testing.T
 
 	var apply bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, ProcRoot: procRoot, Stdout: &apply,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, ProcRoot: procRoot, Stdout: &apply,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -93,8 +93,8 @@ func TestDryRunNeverGatesOnAReachableUserManager(t *testing.T) {
 	home := t.TempDir()
 	runner := &fakeRunner{manager: true, nameSyncActive: true}
 	report, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeDryRun, Home: home, Runner: runner,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeDryRun, Home: home, Runner: runner,
 	})
 	if err != nil || report.Changed == 0 {
 		t.Fatalf("dry run report=%#v err=%v, want an ungated preview", report, err)
@@ -115,8 +115,8 @@ func TestDryRunNamesUpdateMetadataWithoutWritingIt(t *testing.T) {
 	source := t.TempDir()
 	var output bytes.Buffer
 	report, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeDryRun, Home: home, SourceRepo: source,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeDryRun, Home: home, SourceRepo: source,
 		Stdout: &output, Runner: &fakeRunner{},
 	})
 	if err != nil || report.Changed == 0 {
@@ -162,7 +162,7 @@ func TestZshrcCreateOnFreshHomeNamesItselfHonestly(t *testing.T) {
 	t.Parallel()
 	for _, recorded := range []bool{false, true} {
 		home, clone := t.TempDir(), t.TempDir()
-		options := Options{MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, Runner: &fakeRunner{}}
+		options := Options{ConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, Runner: &fakeRunner{}}
 		if recorded {
 			recordFixtureSourceRepo(t, home, clone)
 		} else {
@@ -378,55 +378,6 @@ func TestEmptyCodexRosterSkipsCommandAndAgentMirrors(t *testing.T) {
 	}
 }
 
-func TestMCPEnablementSurvivesAnUnavailableSystemdUserManagerAndDisableRemovesIt(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	wants := filepath.Join(home, ".config", "systemd", "user", "default.target.wants", mcpUnitName)
-	options := Options{
-		scheduler:     schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
-		MCPEnabled: map[string]bool{"chat": true},
-	}
-	if _, err := Run(context.Background(), options); err != nil {
-		t.Fatal(err)
-	}
-	assertLink(t, wants, filepath.Join(home, ".config", "systemd", "user", mcpUnitName))
-
-	options.MCPEnabled = map[string]bool{"chat": false}
-	if _, err := Run(context.Background(), options); err != nil {
-		t.Fatal(err)
-	}
-	wantGone(t, wants)
-}
-
-func TestMCPDisableRemovesEveryStagedSchedulerAsset(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	managed := filepath.Join(home, ".local", "share", "pfm", "install")
-	staleLaunchd := filepath.Join(managed, "launchd", "com.professor.pfm.mcp.plist")
-	writeFixture(t, staleLaunchd, "stale staged plist\n")
-	installer := engine{
-		options: Options{
-			MCPConfigPath: testConfigPath(t),
-			Mode:          ModeApply,
-			Home:          home,
-			MCPEnabled:    map[string]bool{"chat": false},
-			Stdout:        io.Discard,
-		},
-		apply:       true,
-		managedRoot: managed,
-	}
-	assets, err := assetFiles(nativeScheduler())
-	must(t, err)
-	if _, err := installer.stageAssets(assets); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(staleLaunchd); !os.IsNotExist(err) {
-		t.Fatalf("MCP disable retained stale staged launchd plist: %v", err)
-	}
-}
-
 // An engine-sync conflict on an uninstall is not a preflight refusal: the
 // preview skips it, every unwire step runs (the global commands pfm linked go),
 // engine-sync's own apply still refuses to write past the conflict, and the run
@@ -434,7 +385,7 @@ func TestMCPDisableRemovesEveryStagedSchedulerAsset(t *testing.T) {
 func TestUninstallCodexConflictFailsTheRunAfterEveryUnwireStep(t *testing.T) {
 	home := t.TempDir()
 	_, install := testjail.FakeEngineSyncRunner(t, `{"ok":true,"events":[],"error":""}`, 0)
-	options := Options{MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, Runner: &fakeRunner{}}
+	options := Options{ConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, Runner: &fakeRunner{}}
 	options.EngineSyncRunner = install
 	writeFixture(
 		t,
@@ -480,8 +431,8 @@ func TestWireGlobalCommandsLinksFilesAndDirectories(t *testing.T) {
 	writeFixture(t, filepath.Join(source, "tools", "refine.md"), "# tools refine\n")
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -567,8 +518,8 @@ func TestWireGlobalCommandsSkipsAnAbsentOrEmptySource(t *testing.T) {
 			}
 			var output bytes.Buffer
 			if _, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t),
-				Mode:          ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
+				ConfigPath: testConfigPath(t),
+				Mode:       ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
 			}); err != nil {
 				t.Fatalf("apply: %v\n%s", err, output.String())
 			}
@@ -598,8 +549,8 @@ func TestWireGlobalSkillsLinksTemplateSkillDirectories(t *testing.T) {
 	writeFixture(t, filepath.Join(source, "architecture-design", "SKILL.md"), "# architecture-design skill\n")
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -620,8 +571,8 @@ func TestWireGlobalSkillsReportsATemplateSkillWithoutSKILLMd(t *testing.T) {
 	makeDirs(t, filepath.Join(source, "half-built"))
 	var output bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
 	}); err != nil {
 		t.Fatalf("apply: %v\n%s", err, output.String())
 	}
@@ -702,7 +653,7 @@ func TestEngineSyncGlobalConflictRefusesTheApplyBeforeAnyWrite(t *testing.T) {
 
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t), EngineSyncRunner: engineSync,
+		ConfigPath: testConfigPath(t), EngineSyncRunner: engineSync,
 		Mode: ModeDryRun, Home: home, Stdout: &output, Runner: &fakeRunner{},
 	})
 	if err == nil || err.Error() != "engine-sync global: "+conflict {
@@ -712,7 +663,7 @@ func TestEngineSyncGlobalConflictRefusesTheApplyBeforeAnyWrite(t *testing.T) {
 
 	output.Reset()
 	_, err = Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t), EngineSyncRunner: engineSync,
+		ConfigPath: testConfigPath(t), EngineSyncRunner: engineSync,
 		Mode: ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
 	})
 	if err == nil || err.Error() != "preflight apply plan: engine-sync global: "+conflict {
@@ -929,9 +880,9 @@ func TestLaunchAgentGateRefusesOnlyMidExecution(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			runner := &outputRunner{printOutput: testCase.output, printErr: testCase.outputErr}
 			_, err := Run(context.Background(), Options{
-				scheduler:     schedulerFor(servicemanager.KindLaunchd),
-				MCPConfigPath: testConfigPath(t),
-				Mode:          ModeApply, Home: t.TempDir(), Stdout: io.Discard, Runner: runner,
+				scheduler:  schedulerFor(servicemanager.KindLaunchd),
+				ConfigPath: testConfigPath(t),
+				Mode:       ModeApply, Home: t.TempDir(), Stdout: io.Discard, Runner: runner,
 			})
 			if testCase.wantRefuse {
 				if !errors.Is(err, ErrLaunchAgentRunning) {
@@ -952,9 +903,9 @@ func TestLaunchAgentGateAnnouncesWhenItCannotProbe(t *testing.T) {
 	t.Parallel()
 	var output bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		scheduler:     schedulerFor(servicemanager.KindLaunchd),
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: t.TempDir(), Stdout: &output, Runner: &fakeRunner{},
+		scheduler:  schedulerFor(servicemanager.KindLaunchd),
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: t.TempDir(), Stdout: &output, Runner: &fakeRunner{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1075,7 +1026,7 @@ func TestLinuxUninstallRetiresTheRenamedReminderUnits(t *testing.T) {
 	var removed bytes.Buffer
 	if _, err := Run(context.Background(), Options{
 		scheduler: schedulerFor(servicemanager.KindSystemd), EngineSyncRunner: engineSync,
-		MCPConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home, Stdout: &removed, Runner: runner,
+		ConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home, Stdout: &removed, Runner: runner,
 		retired: &retired.Lists{Units: []string{"pfm-reminder.service", "pfm-reminder.timer"}},
 	}); err != nil {
 		t.Fatalf("uninstall: %v\n%s", err, removed.String())

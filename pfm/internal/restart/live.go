@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/chatrouter"
@@ -16,7 +15,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
@@ -134,7 +132,7 @@ func LiveDeps(runtime config.Runtime, warn io.Writer, spare []int, launchedFrom 
 		runtime.Paths.Home,
 		servicemanager.UID(),
 	)
-	dependencies := Deps{
+	return Deps{
 		Runner:  runner,
 		Procs:   gather.NewProcFS(runtime.Paths.ProcRoot),
 		Kernel:  gather.NativeKernel(),
@@ -149,7 +147,6 @@ func LiveDeps(runtime config.Runtime, warn io.Writer, spare []int, launchedFrom 
 		EffectiveUID: uint32(os.Geteuid()),
 		Spare:        spare,
 		Executable:   executable,
-		ConfigPath:   runtime.Config.Path,
 		HerdrBinary:  (paths.OSEnv{}).Get(herdr.EnvBin),
 		LaunchedFrom: launchedFrom,
 		LogDir:       restartLogDir(runtime.Paths),
@@ -158,12 +155,4 @@ func LiveDeps(runtime config.Runtime, warn io.Writer, spare []int, launchedFrom 
 			return herdr.ResumeOnRestore(paths.OSEnv{})
 		},
 	}
-	if config.MCPServerEnabled(runtime.Config, config.MCPServerChat) {
-		address := "127.0.0.1:" + strconv.Itoa(runtime.Config.MCP.HTTP.Port)
-		dependencies.DaemonProbe = func(context.Context) error {
-			_, err := mcpserv.ProbeDaemon(address)
-			return err
-		}
-	}
-	return dependencies
 }

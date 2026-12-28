@@ -5,7 +5,6 @@ cmd/pfm/chat_keys_command.go
 cmd/pfm/engines.go
 cmd/pfm/heal_command.go
 cmd/pfm/init_command.go
-cmd/pfm/mcp_serve_command.go
 cmd/pfm/namesync_command.go
 cmd/pfm/reap_command.go
 cmd/pfm/runtime_config.go
@@ -56,8 +55,6 @@ internal/kill/lineage.go
 internal/kill/manager.go
 internal/kill/spawn.go
 internal/kill/types.go
-internal/mcpserv/mcpserv.go
-internal/mcpserv/types.go
 internal/naming/doc.go
 internal/reap/runner.go
 internal/resolve/doc.go

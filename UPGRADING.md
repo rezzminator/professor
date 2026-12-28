@@ -9,7 +9,7 @@ For the per-release actions and the project-tier update (`pfm doctor --project-u
 - [The upgrade path](#the-upgrade-path)
 - [Reading the plan](#reading-the-plan)
 - [Single account and gateway authentication](#single-account-and-gateway-authentication)
-- [Claude environment for daemon-spawned chats](#claude-environment-for-daemon-spawned-chats)
+- [Claude environment for scheduled chats](#claude-environment-for-scheduled-chats)
 - [Going back](#going-back)
 
 ---
@@ -52,17 +52,17 @@ pfm supports a single-account setup. With one entry in the `accounts` list of `p
 A host that authenticates through an LLM gateway instead of a subscription login keeps its auth in Claude's settings: `apiKeyHelper` names the command that prints the key, and the gateway's variables (its base URL and any model or beta switches) sit in the settings `env` block. Two consequences for an upgrade:
 
 - Claude Code caches its GrowthBook feature flags in each account's `.claude.json` (`cachedGrowthBookFeatures`). Behind a gateway the GrowthBook fetch never succeeds, so a cached value never refreshes, and a flag cached `false` stays `false` across every upgrade. `pfm doctor` reports the plugin hook-module flag as a `function-hook-modules` row, with its fix.
-- Gateway variables exported only in your login shell do not reach chats the pfm daemon starts; see the next section.
+- Gateway variables exported only in your login shell do not reach chats a schedule starts; see the next section.
 
-## Claude environment for daemon-spawned chats
+## Claude environment for scheduled chats
 
-`pfm mcp serve` runs as a service: a launchd agent on macOS (`com.professor.pfm.mcp`) and a systemd user service on Linux (`pfm-mcp.service`). A chat it starts, through `mcp__chat-professor__new` or any other chat-professor MCP tool, inherits the service's environment, not your login shell's. A `CLAUDE_*` or `ANTHROPIC_*` variable exported in `.zshrc` reaches the chats you open from a terminal and is missing from daemon-spawned ones, so the two diverge.
+pfm's schedules fire from a service: a launchd agent on macOS and a systemd user unit on Linux. A chat a schedule starts inherits the service's environment, not your login shell's. A `CLAUDE_*` or `ANTHROPIC_*` variable exported in `.zshrc` reaches the chats you open from a terminal and is missing from scheduled ones, so the two diverge.
 
 Put every Claude variable a chat needs in the settings `env` block, never only in a shell export. `pfm doctor` names each variable exported in the login shell but missing from a settings `env` block as a `shell-claude-env` row, with the file to add it to.
 
 ## Going back
 
-- Source checkout: `make -C pfm rollback` restores the previous binary that `make -C pfm host-install` kept as `pfm.prev`, reruns its `pfm install --yes`, and restarts the MCP daemon.
+- Source checkout: `make -C pfm rollback` restores the previous binary that `make -C pfm host-install` kept as `pfm.prev`, and reruns its `pfm install --yes`.
 - Binary install: install the previous release's binary the same way as the new one.
 
 Neither path undoes the host fixes you applied by hand. A file you moved stays where the fix put it, and an older binary may report it as a finding of its own.

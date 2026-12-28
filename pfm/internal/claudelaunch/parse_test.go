@@ -201,7 +201,9 @@ func TestParseRoundTripEveryKnob(t *testing.T) {
 					t.Error("status line missing")
 				}
 			case "mcp":
-				assertChatMCP(t, home, parsed.MCPConfig)
+				if payload := mcpPayload(t, parsed.MCPConfig); payload != notesPayload {
+					t.Errorf("mcp-config = %s, want %s", payload, notesPayload)
+				}
 			case "permissionMode":
 				if !parsed.Autonomy {
 					t.Error("autonomy missing")

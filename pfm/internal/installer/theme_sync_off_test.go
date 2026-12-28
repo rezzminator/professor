@@ -46,7 +46,7 @@ func TestUninstallRunsThemeOffWhileTheSyncIsOn(t *testing.T) {
 			var offs []string
 			var output bytes.Buffer
 			_, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home,
+				ConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home,
 				Stdout: &output, Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{},
 				themeOff: func(_ context.Context, offHome string) error {
 					offs = append(offs, offHome)
@@ -88,7 +88,7 @@ func TestUninstallWaitsForVSCodeOwnershipOrExplicitLeave(t *testing.T) {
 			var output bytes.Buffer
 			ran := 0
 			options := Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home,
+				ConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home,
 				Stdout: &output, Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{},
 				LeaveVSCodeColors: leave,
 				themeOff:          func(context.Context, string) error { ran++; return nil },

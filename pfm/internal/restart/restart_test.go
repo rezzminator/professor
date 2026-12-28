@@ -163,8 +163,6 @@ func TestOnlyIndependentUnitsShareAStopBatch(t *testing.T) {
 		{Family: FamilyHerdr},
 		{Family: FamilyServices},
 		{Family: FamilyServices},
-		{Family: FamilyMCPDaemon},
-		{Family: FamilyMCPDaemon},
 		{Family: FamilyPFM},
 		{Family: FamilyPFM},
 	}}
@@ -172,7 +170,7 @@ func TestOnlyIndependentUnitsShareAStopBatch(t *testing.T) {
 	for first := 0; first < len(plan.Units); first += sizes[len(sizes)-1] {
 		sizes = append(sizes, len(plan.stopBatch(first)))
 	}
-	if want := []int{2, 1, 2, 1, 1, 1, 1, 1, 1, 2}; !slices.Equal(sizes, want) {
+	if want := []int{2, 1, 2, 1, 1, 1, 1, 2}; !slices.Equal(sizes, want) {
 		t.Fatalf("batches of %v units, want %v", sizes, want)
 	}
 }

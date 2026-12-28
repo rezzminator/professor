@@ -93,7 +93,7 @@ func TestChatMemoryServiceFollowsItsKey(t *testing.T) {
 				}
 				runner.calls, runner.chatMemoryState = nil, step.state
 				if _, err := Run(context.Background(), Options{
-					MCPConfigPath: testConfigPath(t), Sleep: func(time.Duration) {}, Mode: step.mode, Home: home,
+					ConfigPath: testConfigPath(t), Sleep: func(time.Duration) {}, Mode: step.mode, Home: home,
 					Runner: runner, scheduler: schedulerFor(kind), ChatMemoryLimitGB: step.limitGB,
 					cgroups: gather.Cgroups{Proc: procRoot, Root: root},
 				}); err != nil {
@@ -141,7 +141,7 @@ func TestChatMemoryServiceFollowsItsKey(t *testing.T) {
 			}
 			// A lift that fails keeps the unit file, so the next install tries again.
 			options := Options{
-				MCPConfigPath: testConfigPath(t), Sleep: func(time.Duration) {}, Mode: ModeApply, Home: home,
+				ConfigPath: testConfigPath(t), Sleep: func(time.Duration) {}, Mode: ModeApply, Home: home,
 				Runner: runner, scheduler: schedulerFor(kind), ChatMemoryLimitGB: 8,
 				cgroups: gather.Cgroups{Proc: procRoot, Root: root},
 			}
@@ -167,7 +167,7 @@ func TestChatMemoryServiceFollowsItsKey(t *testing.T) {
 			// An uninstall lifts the running chats' limits with the unit file already gone too, stops a service
 			// still running without one, and says what to run when the lift fails.
 			uninstall := Options{
-				MCPConfigPath: testConfigPath(t), Sleep: func(time.Duration) {}, Mode: ModeUninstall, Home: home,
+				ConfigPath: testConfigPath(t), Sleep: func(time.Duration) {}, Mode: ModeUninstall, Home: home,
 				Runner: runner, scheduler: schedulerFor(kind), cgroups: gather.Cgroups{Proc: procRoot, Root: root},
 			}
 			events := filepath.Join(limited, "memory.events")

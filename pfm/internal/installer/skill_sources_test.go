@@ -73,8 +73,8 @@ func runSkillInstall(t *testing.T, home string, mode Mode, mutate ...func(*Optio
 	t.Helper()
 	var output bytes.Buffer
 	options := Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          mode, Home: home, Stdout: &output, Runner: &fakeRunner{},
+		ConfigPath: testConfigPath(t),
+		Mode:       mode, Home: home, Stdout: &output, Runner: &fakeRunner{},
 		ProcessRunner: skillGit{},
 	}
 	for _, apply := range mutate {

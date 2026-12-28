@@ -29,13 +29,10 @@ type Opened struct {
 	Env      []string
 	Warnings []string
 	// Agent is a running Claude background agent: Claude's daemon runs it, in no terminal, and line opens it in the
-	// person's own, "" for a door that shows a chat to nobody or keeps its terminal.
+	// person's own, "" for a door that keeps its terminal.
 	Agent bool
 	line  string
 }
-
-// DoorMCPOpen is Open's door for an agent, who starts a chat and shows it to nobody.
-const DoorMCPOpen = "mcp.open"
 
 // Open shows a chat, starting a stored one: a door of a person's own terminal ("picker") may get it in that
 // very pane, any other door gets it in a window of its own.
@@ -87,16 +84,12 @@ func (verbs Verbs) show(ctx context.Context, tool, door, target string, under Un
 		}
 	}
 	flags := map[string]any{flagJSON: true}
-	if door == DoorMCPOpen {
-		flags["detached"] = true // no terminal of the person's moves to it
-	} else { // a person is about to see the chat
-		seen := &compose.Row{ID: row.SessionID}
-		if seen.ID == "" || strings.HasPrefix(seen.ID, pendingID) {
-			seen.ID = row.ChatID
-		}
-		if err := chat.ClearSchedulesSeen(ctx, verbs.Runtime.Paths, seen); err != nil {
-			fmt.Fprintf(verbs.Warnings, "pfm chat %s: %v\n", tool, err)
-		}
+	seen := &compose.Row{ID: row.SessionID}
+	if seen.ID == "" || strings.HasPrefix(seen.ID, pendingID) {
+		seen.ID = row.ChatID
+	}
+	if err := chat.ClearSchedulesSeen(ctx, verbs.Runtime.Paths, seen); err != nil {
+		fmt.Fprintf(verbs.Warnings, "pfm chat %s: %v\n", tool, err)
 	}
 	// A restored pane takes over a chat whose engine is gone, never one running elsewhere.
 	if refused {
@@ -104,7 +97,7 @@ func (verbs Verbs) show(ctx context.Context, tool, door, target string, under Un
 	}
 	if verbs.backgroundAgent(engine, row) {
 		opened.Agent = true
-		if tool == "open" && door != DoorMCPOpen {
+		if tool == "open" {
 			err = verbs.openAgent(ctx, &opened, row, under)
 		}
 		return opened, err

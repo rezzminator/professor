@@ -191,6 +191,12 @@
       "match": "exact"
     },
     {
+      "name": "mcp__chat-professor__",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__",
+      "match": "prefix"
+    },
+    {
       "name": "subagent_type: \"reviewer\"",
       "kind": "agent",
       "successor": "flights:reviewer",

@@ -140,7 +140,7 @@ func (installer *engine) mergeRenamedStates() error {
 // copied into configBackupDir first. An absent file has nothing to migrate; one
 // that cannot be read or parsed fails the step.
 func (installer *engine) migrateRenamedConfig(renames pfmconfig.PluginRenames) error {
-	path := installer.options.MCPConfigPath
+	path := installer.options.ConfigPath
 	if path == "" || (!installer.apply && installer.options.ConfigSeed != "") {
 		return nil // no file, or one this install seeds from the example, which names no retired plugin
 	}

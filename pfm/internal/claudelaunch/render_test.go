@@ -20,6 +20,13 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
+// notesServer is the third-party MCP entry every rendered launch carries, and
+// notesPayload the --mcp-config file it makes.
+const (
+	notesServer  = `{"command":"notes-mcp","type":"stdio"}`
+	notesPayload = `{"mcpServers":{"notes":` + notesServer + `}}`
+)
+
 func renderMachine(t *testing.T) (string, pfmconfig.Config) {
 	t.Helper()
 	home := t.TempDir()
@@ -28,7 +35,7 @@ func renderMachine(t *testing.T) (string, pfmconfig.Config) {
 		home,
 		[]string{filepath.Join(home, ".claude", "projects", "one"), filepath.Join(home, ".cc", "2", "projects", "two")},
 	)
-	machine.MCPServers["chat"] = pfmconfig.MCPServer{Enabled: true}
+	machine.MCP.ThirdParty = map[string]json.RawMessage{"notes": json.RawMessage(notesServer)}
 	for _, account := range machine.Accounts {
 		if err := os.MkdirAll(account.ConfigDir, 0o700); err != nil {
 			t.Fatal(err)
@@ -202,11 +209,9 @@ func TestRenderFreshInteractive(t *testing.T) {
 			t.Errorf("%s: statusLine=%#v, want %#v", row.name, got, want)
 		}
 	}
-	var mcp map[string]any
-	if err := json.Unmarshal([]byte(mcpPayload(t, parsed.MCPConfig)), &mcp); err != nil {
-		t.Fatal(err)
+	if payload := mcpPayload(t, parsed.MCPConfig); payload != notesPayload {
+		t.Errorf("mcp-config = %s, want %s", payload, notesPayload)
 	}
-	assertChatMCP(t, home, parsed.MCPConfig)
 	if !strings.HasSuffix(
 		strings.Join(launch.Argv, " "),
 		"--allow-dangerously-skip-permissions --dangerously-skip-permissions",
@@ -472,31 +477,6 @@ func TestRenderQuery(t *testing.T) {
 	}
 }
 
-// assertProfessorMCP holds the --mcp-config file's payload to develop's one professor
-// registration: exactly {type: stdio, command: <home>/.local/bin/pfm,
-// args: [mcp serve --stdio]} under mcpServers.chat-professor, and nothing else.
-func assertChatMCP(t *testing.T, home, word string) {
-	t.Helper()
-	payload := mcpPayload(t, word)
-	var mcp map[string]map[string]any
-	if err := json.Unmarshal([]byte(payload), &mcp); err != nil {
-		t.Fatalf("mcp=%q: %v", payload, err)
-	}
-	want := map[string]any{"chat-professor": map[string]any{
-		"type": "stdio", "command": filepath.Join(home, ".local", "bin", "pfm"),
-		"args": []any{"mcp", "serve", "--stdio", "--family", "chat"},
-	}}
-	if len(mcp) != 1 || !reflect.DeepEqual(mcp["mcpServers"], want) {
-		t.Errorf("mcp=%s, want family registrations %#v", payload, want)
-	}
-}
-
-func TestRenderMCPRegistration(t *testing.T) {
-	home, machine := renderMachine(t)
-	_, parsed := renderParsed(t, Request{Purpose: PurposeInteractive, Home: home, Account: 1}, machine)
-	assertChatMCP(t, home, parsed.MCPConfig)
-}
-
 func TestRenderAccountOneConfigDir(t *testing.T) {
 	home, machine := renderMachine(t)
 	if err := os.MkdirAll(filepath.Join(home, "override"), 0o700); err != nil {
@@ -525,20 +505,19 @@ func TestRenderAccountOneConfigDir(t *testing.T) {
 
 func TestRenderThirdPartyMCP(t *testing.T) {
 	for _, tc := range []struct {
-		name             string
-		purpose          Purpose
-		chat, thirdParty bool
+		name       string
+		purpose    Purpose
+		thirdParty bool
 	}{
-		{"third party only", PurposeInteractive, false, true},
-		{"beside professor", PurposeInteractive, true, true},
-		{"resume", PurposeResume, false, true},
-		{"launcher", PurposeLauncher, false, true},
-		{"none", PurposeInteractive, false, false},
-		{"query", PurposeQuery, true, true},
+		{"interactive", PurposeInteractive, true},
+		{"resume", PurposeResume, true},
+		{"launcher", PurposeLauncher, true},
+		{"none", PurposeInteractive, false},
+		{"query", PurposeQuery, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, machine := renderMachine(t)
-			machine.MCPServers[pfmconfig.MCPServerChat] = pfmconfig.MCPServer{Enabled: tc.chat}
+			machine.MCP.ThirdParty = nil
 			browser := json.RawMessage(
 				`{"type":"stdio","command":"x","args":["--flag"],"env":{"EXAMPLE":"value"},"custom":{"future":true}}`,
 			)
@@ -549,24 +528,13 @@ func TestRenderThirdPartyMCP(t *testing.T) {
 				machine.MCP.ThirdParty = map[string]json.RawMessage{"browser": browser, "remote": remote}
 			}
 			_, parsed := renderParsed(t, Request{Purpose: tc.purpose, Home: home, Account: 1}, machine)
-			if tc.purpose == PurposeQuery || (!tc.chat && !tc.thirdParty) {
+			if tc.purpose == PurposeQuery || !tc.thirdParty {
 				if parsed.MCPConfig != "" {
 					t.Fatalf("mcp-config = %q, want none", parsed.MCPConfig)
 				}
 				return
 			}
 			want := map[string]json.RawMessage{"browser": browser, "remote": remote}
-			if tc.chat {
-				raw, err := json.Marshal(map[string]any{
-					"args":    []string{"mcp", "serve", "--stdio", "--family", "chat"},
-					"command": filepath.Join(home, ".local", "bin", "pfm"),
-					"type":    "stdio",
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				want[pfmconfig.MCPRegistrationName(pfmconfig.MCPServerChat)] = raw
-			}
 			encoded, err := json.Marshal(map[string]any{"mcpServers": want})
 			if err != nil {
 				t.Fatal(err)

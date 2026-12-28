@@ -616,8 +616,8 @@ func probeTmux(
 			// tmux itself never started, so no socket in this pass can be
 			// read: the whole probe fails, naming why. Filing it per socket
 			// returned zero panes and no error — "no chats" when the truth is
-			// "could not look" — and the MCP daemon on a service manager's bare
-			// PATH answered every chat tool that way.
+			// "could not look" — and a service on its manager's bare PATH
+			// answered that way.
 			if pfmtmux.CouldNotRun(err) {
 				return fmt.Errorf("tmux could not run to probe socket %s: %w", socket.name, err)
 			}

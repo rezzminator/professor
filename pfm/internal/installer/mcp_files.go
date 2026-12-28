@@ -8,13 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
 func readMCPFile(path string) ([]byte, bool, error) {
@@ -242,27 +240,4 @@ func acquireClaudeMCPLock(name string) error {
 		return fmt.Errorf("acquire Claude MCP lock %s after stale-lock retry: %w", name, err)
 	}
 	return nil
-}
-
-// enabledMCPNames lists one registration per enabled family.
-func enabledMCPNames(servers map[string]bool) []string {
-	var names []string
-	for _, family := range []string{chatName} {
-		if servers[family] {
-			names = append(names, pfmconfig.MCPRegistrationName(family))
-		}
-	}
-	return names
-}
-
-func mcpFamilyStdioArgs(name string) []string {
-	return append(append([]string(nil), mcpStdioArgs...), "--family", strings.TrimSuffix(name, "-professor"))
-}
-
-func isFamilyRegistration(name string) bool {
-	return name == pfmconfig.MCPRegistrationName(chatName)
-}
-
-func mcpFamilyBinary(home string) string {
-	return filepath.Join(home, ".local", "bin", "pfm")
 }

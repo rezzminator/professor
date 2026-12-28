@@ -36,14 +36,16 @@ func TestClaudeRunsItsPluginsAndTakesPromptsFromItsSocket(t *testing.T) {
 	)
 	writeFile(t, filepath.Join(plugin, claudeManifestDir, claudePluginManifest), string(mustJSON(t, map[string]any{
 		"mcpServers": map[string]any{"own": map[string]any{"command": "sh", "args": []string{
-			"-c", `printf %s "$CLAUDE_PLUGIN_ROOT" > "$1"; shift; exec "$@"`, "server", seen("server"),
-			executable, verbsStdioProfessorArg,
+			"-c", `printf %s "$CLAUDE_PLUGIN_ROOT" >> "$1"; shift; exec "$@"`, "server", seen("server"),
+			executable, stdioChatServerArg,
 		}}},
 	})))
 	writeFile(t, filepath.Join(fix.configDir, "settings.json"), `{"enabledPlugins":{"on@m":true,"off@m":false}}`)
 	fix.write(Scenario{
 		SessionID: fixtureSession, Plugins: map[string]string{"on@m": plugin, "off@m": off},
-		Steps: []Step{{Type: StepTurn, Reply: "violet"}, {Type: StepTurn, Reply: "indigo"}, {Type: StepAPIError}},
+		Steps: []Step{{Type: StepTurn, Reply: "violet"}, {Type: StepTurn, Reply: "indigo"}, {Type: StepAPIError}, {
+			Type: StepMCP, Server: "own", Tool: "last", Input: json.RawMessage(`{"chat":"x"}`),
+		}, {Type: StepTurn, Reply: "amber"}},
 	})
 	session := fix.claude()
 	recordPath := filepath.Join(fix.configDir, "sessions", strconv.Itoa(os.Getpid())+".json")
@@ -87,6 +89,15 @@ func TestClaudeRunsItsPluginsAndTakesPromptsFromItsSocket(t *testing.T) {
 	if got := payload("failure"); got.Error != defaultAPIErrorKind || got.LastAnswer != defaultAPIErrorText {
 		t.Errorf("StopFailure told the plugin %q: %q, want %q: %q",
 			got.Error, got.LastAnswer, defaultAPIErrorKind, defaultAPIErrorText)
+	}
+	// The one server that runs for the chat takes its calls, as Claude's does: none starts another.
+	session.ask("call", "⏺ amber")
+	if got := readFile(t, seen("server")); got != plugin {
+		t.Errorf(
+			"the plugin's server started with CLAUDE_PLUGIN_ROOT=%q after a call, want the one start's %q",
+			got,
+			plugin,
+		)
 	}
 	session.quit()
 	left, err := filepath.Glob(filepath.Join(fix.configDir, "sessions", "*"))

@@ -72,19 +72,39 @@ func writeSeatLauncher(values paths.Values, machine pfmconfig.Config) (string, e
 	if err != nil {
 		return "", fmt.Errorf("find this pfm for the seat launcher: %w", err)
 	}
+	path := values.SeatLauncher()
+	if err := atomicfile.Write(path, launcherScript("", executable, machine, ""), 0o700); err != nil {
+		return "", fmt.Errorf("write the seat launcher: %w", err)
+	}
+	return path, nil
+}
+
+// launcherScript runs, after the line before, seat-engine of the pfm at executable on words and the arguments the
+// script is given.
+func launcherScript(before, executable string, machine pfmconfig.Config, words string) []byte {
 	line := "exec " + cmdparse.Quote(executable)
 	if machine.Path != "" {
 		line += " --config " + cmdparse.Quote(machine.Path)
 	}
-	path := values.SeatLauncher()
-	line += ` internal seat-engine "$@"`
+	line += " internal seat-engine " + words + `"$@"`
 	// In tmux the engine starts through the person's zsh, whose .zshenv it then has, as in any tmux window.
-	script := "#!/bin/sh\ncase \"${TMUX_PANE:+${SHELL##*/}}\" in\nzsh) exec \"$SHELL\" -c " + cmdparse.Quote(line) +
-		" seat-engine \"$@\" ;;\nesac\n" + line + "\n"
-	if err := atomicfile.Write(path, []byte(script), 0o700); err != nil {
-		return "", fmt.Errorf("write the seat launcher: %w", err)
-	}
-	return path, nil
+	return []byte(
+		"#!/bin/sh\n" + before + "case \"${TMUX_PANE:+${SHELL##*/}}\" in\nzsh) exec \"$SHELL\" -c " + cmdparse.Quote(
+			line,
+		) +
+			" seat-engine \"$@\" ;;\nesac\n" + line + "\n",
+	)
+}
+
+// EngineFlag, before the engine's arguments, makes the launcher plan the chat itself (Verbs.PlanSeat): crosschat
+// started it by its own settings, with no recipe of pfm's.
+const EngineFlag = "--engine"
+
+// EngineLauncher is the launcher crosschat's settings name for engine: it runs the pfm at executable. A chat keeps
+// it for life, so on a machine pfm has left it is the plain engine.
+func EngineLauncher(executable string, machine pfmconfig.Config, engine pfmengine.ID) []byte {
+	plain := "[ -x " + cmdparse.Quote(executable) + " ] || exec " + pfmengine.MustLookup(engine).Binary + ` "$@"` + "\n"
+	return launcherScript(plain, executable, machine, EngineFlag+" "+engineName(engine)+" ")
 }
 
 // ErrNoRecipe is a seat launcher started without the recipe pfm hands it.

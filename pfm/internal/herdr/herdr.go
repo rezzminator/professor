@@ -17,7 +17,8 @@
 // the workspace a pane sits in now is pane_workspace.go's. The Claude
 // agent-detection override that keeps a plugin reload from ringing Herdr is
 // reload_rule.go's. Which of a reporter log's torn lines count against a time
-// window is errlog_read.go's.
+// window is errlog_read.go's. What a chat's tmux server knows of its Herdr
+// clients is presence_tmux.go's.
 package herdr
 
 import (

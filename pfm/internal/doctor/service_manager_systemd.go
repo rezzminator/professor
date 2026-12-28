@@ -10,16 +10,13 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
 
-// systemdServiceManager is the doctor's systemd --user rows: the pfm MCP
-// daemon unit staged by the installer (internal/installer/assets/systemd/
-// pfm-mcp.service, installer.go's mcpUnitName — the daemon M47 names) and the
-// timer (assets/systemd/pfm-schedule.timer) that runs pfm internal
+// systemdServiceManager is the doctor's systemd --user rows: the status-line
+// source daemon and the timer (assets/systemd/pfm-schedule.timer) that runs pfm internal
 // schedule-fire every five minutes. The timer is armed when installed,
 // enabled and running: only then does anything fire a due schedule.
 var systemdServiceManager = serviceManagerProbe{
 	manager:        "systemd",
 	binary:         servicemanager.SystemctlBinary,
-	mcpUnit:        "pfm-mcp.service",
 	scheduleUnit:   "pfm-schedule.timer",
 	statuslineUnit: "pfm-statusline.service",
 	probeUnit:      probeSystemdUnit,

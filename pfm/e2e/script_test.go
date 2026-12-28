@@ -3,17 +3,13 @@
 package e2e
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,7 +107,6 @@ func TestMain(m *testing.M) {
 		"jail-tmux":     runTmuxCommand,
 		"jail-until":    runSleepUntilCommand,
 		"jail-gone":     runUntilGoneCommand,
-		"jail-mcp-exit": runMCPExitCommand,
 		"jail-ls-lacks": runLSLacksCommand,
 		"jail-pfm-rc":   runPFMRCCommand,
 	}
@@ -554,103 +549,6 @@ func runUntilGoneCommand() {
 		os.Args[1], last, screen, err,
 	)
 	os.Exit(1)
-}
-
-// runMCPExitCommand calls exit{} through `pfm mcp serve --stdio` as the
-// chat on <socket> itself: the stdio server runs as the pane's child, with
-// the pane's tmux environment, and resolves its own caller as it does under
-// Claude Code. It prints the tool's answer, then whether that pane was still
-// on the socket the moment the answer arrived: exit returns once the finisher
-// is spawned, because its caller's pane can close only after the very turn
-// this call belongs to has ended.
-func runMCPExitCommand() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: mcp-exit <socket>")
-		os.Exit(2)
-	}
-	socket := os.Args[1]
-	tmuxBinary := os.Getenv(e2eTmuxBinaryEnv)
-	address, err := exec.Command(
-		tmuxBinary, "-L", socket, "display-message", "-p",
-		"#{socket_path},#{pid},#{session_id}\t#{pane_id}\t#{pane_pid}",
-	).CombinedOutput()
-	seat := strings.Split(strings.TrimSpace(string(address)), "\t")
-	if err != nil || len(seat) != 3 {
-		fmt.Fprintf(os.Stderr, "mcp-exit: read the seat's address: %v: %q\n", err, address)
-		os.Exit(1)
-	}
-	tmuxEnv, pane, panePID := seat[0], seat[1], seat[2]
-	call, err := json.Marshal(map[string]any{
-		"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-		"params": map[string]any{"name": "exit", "arguments": map[string]any{}},
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "mcp-exit: encode the call: %v\n", err)
-		os.Exit(1)
-	}
-	server := exec.Command(os.Getenv(e2eScriptBinaryEnv), "mcp", "serve", "--stdio", "--family", "chat")
-	server.Env = append(os.Environ(), "TMUX="+tmuxEnv, "TMUX_PANE="+pane)
-	server.Stderr = os.Stderr
-	stdin, err := server.StdinPipe()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "mcp-exit: stdin pipe: %v\n", err)
-		os.Exit(1)
-	}
-	stdout, err := server.StdoutPipe()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "mcp-exit: stdout pipe: %v\n", err)
-		os.Exit(1)
-	}
-	if err := server.Start(); err != nil {
-		fmt.Fprintf(os.Stderr, "mcp-exit: start the stdio server: %v\n", err)
-		os.Exit(1)
-	}
-	// The jail's process table (PFM_PROC_ROOT) holds only what somebody writes there: the kernel's entry
-	// of this server, a child of the pane's process.
-	procDir := filepath.Join(os.Getenv("PFM_PROC_ROOT"), strconv.Itoa(server.Process.Pid))
-	stat := fmt.Sprintf("%d (pfm) S %s 1 1 0 -1 0 0 0 0 0 0 0 0 0 0 0 20 0 100\n", server.Process.Pid, panePID)
-	procErr := os.MkdirAll(procDir, 0o700)
-	for name, content := range map[string]string{
-		"cmdline": strings.Join(server.Args, "\x00") + "\x00", "stat": stat,
-		"environ": strings.Join(server.Env, "\x00") + "\x00",
-	} {
-		procErr = errors.Join(procErr, os.WriteFile(filepath.Join(procDir, name), []byte(content), 0o600))
-	}
-	if procErr != nil {
-		fmt.Fprintf(os.Stderr, "mcp-exit: write the server's process entry: %v\n", procErr)
-		os.Exit(1)
-	}
-	frames := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",` +
-		`"capabilities":{},"clientInfo":{"name":"e2e","version":"0"}}}` + "\n" +
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" + string(call) + "\n"
-	if _, err := io.WriteString(stdin, frames); err != nil {
-		fmt.Fprintf(os.Stderr, "mcp-exit: write the frames: %v\n", err)
-		os.Exit(1)
-	}
-	answer := ""
-	lines := bufio.NewScanner(stdout)
-	lines.Buffer(make([]byte, 0, 64*1024), 1<<20)
-	for answer == "" && lines.Scan() {
-		if strings.Contains(lines.Text(), `"id":3`) {
-			answer = lines.Text()
-		}
-	}
-	panes, listErr := exec.Command(tmuxBinary, "-L", socket, "list-panes", "-a", "-F", "#{pane_id}").Output()
-	_ = stdin.Close()
-	waitErr := server.Wait()
-	if err := os.RemoveAll(procDir); err != nil {
-		fmt.Fprintf(os.Stderr, "mcp-exit: remove the server's process entry: %v\n", err)
-	}
-	if answer == "" {
-		fmt.Fprintf(os.Stderr, "mcp-exit: no id-3 answer (scan %v, server %v)\n", lines.Err(), waitErr)
-		os.Exit(1)
-	}
-	fmt.Println(answer)
-	if listErr == nil && slices.Contains(strings.Fields(string(panes)), pane) {
-		fmt.Printf("pane %s alive at return\n", pane)
-	} else {
-		fmt.Printf("pane %s gone at return (%v)\n", pane, listErr)
-	}
 }
 
 func runLSLacksCommand() {

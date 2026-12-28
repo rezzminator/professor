@@ -438,7 +438,7 @@ func HerdrChatSeat(
 	socket, envPane string,
 	chain []int,
 ) (fleetdb.Seat, bool, error) {
-	for _, pid := range chain {
+	for _, pid := range ThroughCodexScreen(proc, chain) {
 		for i := range seats {
 			seat := &seats[i]
 			if seat.Backend != nativeHerdrBackend || seat.HerdrSocket != socket {

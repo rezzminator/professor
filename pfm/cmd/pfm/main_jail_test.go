@@ -11,8 +11,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/agentlauncher"
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/crosschatsettings"
 	"github.com/rezzminator/professor/pfm/internal/doctor"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -72,6 +77,7 @@ func TestWiredIndexListOpenAndDoctor(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	testjail.PinClaudeAsk(t, filepath.Join(root, "home"))
+	stageCrosschatWiring(t)
 	if code := run([]string{"doctor"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("doctor code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -81,6 +87,29 @@ func TestWiredIndexListOpenAndDoctor(t *testing.T) {
 		!strings.Contains(stdout.String(), fmt.Sprintf("host-check: ok (%d checks)", len(hostcheck.Detectors()))) ||
 		!strings.Contains(stdout.String(), links) {
 		t.Fatalf("doctor stdout=%q", stdout.String())
+	}
+}
+
+// stageCrosschatWiring leaves crosschat's settings and launchers as an install on this home's accounts does.
+func stageCrosschatWiring(t *testing.T) {
+	t.Helper()
+	runtime, err := pfmconfig.LoadRuntime("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := crosschatsettings.PartOf(paths.OSEnv{}, runtime.Paths, runtime.Config, runtime.Config.ImplicitAccount())
+	for name, path := range part.Launchers() {
+		engine, err := pfmengine.Parse(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		launcher := chatrouter.EngineLauncher(agentlauncher.ExecTarget(runtime.Paths.Home), runtime.Config, engine)
+		if err := atomicfile.Write(path, launcher, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := part.Sync(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -146,6 +175,7 @@ func TestDoctorNamesAnExistingButUnwiredPrePushGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(repository)
+	stageCrosschatWiring(t)
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"doctor"}, &stdout, &stderr); code != 1 {
 		t.Fatalf("doctor code=%d, want warning exit\nstdout=%s\nstderr=%s", code, stdout.String(), stderr.String())

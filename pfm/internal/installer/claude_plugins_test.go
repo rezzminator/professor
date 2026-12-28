@@ -626,7 +626,7 @@ func TestInstallRunsTheClaudePluginStep(t *testing.T) {
 		ClaudeBinary:  binary,
 		ProcessRunner: runner,
 		Runner:        &outputRunner{printOutput: "state = not running\n"},
-		MCPConfigPath: testConfigPath(t),
+		ConfigPath:    testConfigPath(t),
 		ClaudePlugins: pfmconfig.DefaultClaudePlugins(),
 		Stdout:        &out,
 	}); err != nil {

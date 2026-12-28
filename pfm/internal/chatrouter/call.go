@@ -77,15 +77,10 @@ func (verbs Verbs) record(ctx context.Context, request chat.CallRequest, from si
 		AtNS: clock.Real.Now().UnixNano(), Kind: fleetdb.KindCall,
 		SenderUUID: from.id, SenderLabel: from.label, Target: request.Target, Message: request.Message,
 	}
-	if self, scoped := chat.ScopedSelf(ctx); scoped && self.ID != "" && isSelf(request.Target) {
-		event.Target = self.ID
-	}
 	if err := verbs.Record(ctx, event); err != nil {
 		fmt.Fprintf(verbs.Warnings, "pfm: comms ledger: %v\n", err)
 	}
 }
-
-func isSelf(target string) bool { return target == "self" || target == "me" }
 
 // signer is who a call is signed as: from the session id to name, "" when crosschat finds the sender
 // itself; id and label what the comms ledger calls it; signed false a sender nobody can name.
@@ -95,13 +90,8 @@ type signer struct {
 }
 
 func (verbs Verbs) signature(ctx context.Context, server *conn, sender chat.CallSender) (signer, error) {
-	switch {
-	case sender.Session != "":
-		return signer{from: sender.Session, id: sender.Session, signed: true}, nil
-	case sender.ReplyVia != "":
+	if sender.ReplyVia != "" {
 		return signer{label: sender.ReplyVia, signed: true}, nil
-	case !sender.Ambient:
-		return signer{}, nil
 	}
 	if stated := pfmcall.StatedSession(verbs.Env); stated != "" {
 		session, err := verbs.Session(ctx, stated)

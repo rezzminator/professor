@@ -100,8 +100,8 @@ func TestVSCodeLegacyProfileMigration(t *testing.T) {
 				Path: settings, Platform: "linux", ProfileOwned: true, DefaultOwned: tc.defaultOwned,
 			})
 			if _, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t),
-				Mode:          tc.mode, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
+				ConfigPath: testConfigPath(t),
+				Mode:       tc.mode, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
 				vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
 			}); err != nil {
 				t.Fatal(err)

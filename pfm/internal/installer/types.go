@@ -120,7 +120,7 @@ type Options struct {
 	// CodexBinary enables native hook trust registration for command callers.
 	CodexBinary string
 	// ConfigSeed is the example.pfm.config.json path a first install seeds
-	// MCPConfigPath from; empty means nothing is seeded.
+	// ConfigPath from; empty means nothing is seeded.
 	ConfigSeed        string
 	ConfigSeedContent []byte
 	// RosterConfigDirs lists every roster Claude account's config dir, whether
@@ -133,15 +133,13 @@ type Options struct {
 	// Empty preserves an existing marker when install is invoked elsewhere.
 	SourceRepo string
 	Now        func() time.Time
-	// Sleep paces the installer's own waits — today the poll that lets a
-	// launchd teardown finish before the job is bootstrapped again. Tests
-	// supply a no-op so a bounded wait costs them nothing.
+	// Sleep paces the installer's own waits (the poll for a launchd teardown
+	// before a re-bootstrap); tests supply a no-op.
 	Sleep  func(time.Duration)
 	Stdout io.Writer
 	Runner CommandRunner
-	// ProcessRunner owns installer commands whose stdout/stderr and exit code
-	// are part of the result (for example rumdl and uv). Runner remains the
-	// compatibility seam for simple command/status probes.
+	// ProcessRunner owns installer commands whose output and exit code are part
+	// of the result (rumdl, uv); Runner stays the seam for simple status probes.
 	ProcessRunner deps.Runner
 	// EngineSyncRunner runs every engine-sync child (engine_sync_global.go);
 	// nil is the real process table.
@@ -151,10 +149,10 @@ type Options struct {
 	// called once per apply on a Herdr host with Home; nil skips it.
 	ReleaseNativeClaudeReports func(ctx context.Context, home string) error
 
-	cgroups                    gather.Cgroups // stands in for the kernel's in tests
-	MCPEnabled                 map[string]bool
-	MCPPort, ChatMemoryLimitGB int // the latter chat.memoryLimitGB; 0 installs no service for it
-	MCPConfigPath              string
+	cgroups           gather.Cgroups   // stands in for the kernel's in tests
+	ChatMemoryLimitGB int              // chat.memoryLimitGB; 0 installs no service for it
+	ConfigPath        string           // the machine config this install reads, seeds and names
+	Crosschat         *CrosschatWiring // what crosschat's settings name; nil on a --config-dir run keeps them
 	// OpenCodeConfigPath is the machine-scope JSONC registry OpenCode reads.
 	// Command callers always resolve it from the effective home; direct legacy
 	// callers may leave it empty to opt out of OpenCode wiring.
@@ -222,9 +220,8 @@ type Options struct {
 	// ThemesOffline skips downloading the release profiles while allowing the
 	// profiles in SourceRepo to install.
 	ThemesOffline bool
-	// ThemeReleaseURL is the release-matched templates/themes/ URL the
-	// profiles are downloaded from when SourceRepo holds none (for example,
-	// the checksum-verified binary install path).
+	// ThemeReleaseURL is the release-matched templates/themes/ URL the profiles
+	// are downloaded from when SourceRepo holds none (a binary install).
 	ThemeReleaseURL string
 	ThemeHTTPClient *http.Client
 
@@ -359,9 +356,6 @@ func normalizeInstallerOptions(options Options) (Options, error) {
 		if options.ProcRoot == "" {
 			options.ProcRoot = defaultProcRoot
 		}
-	}
-	if options.MCPPort == 0 {
-		options.MCPPort = pfmconfig.DefaultMCPPort
 	}
 	if options.Now == nil {
 		options.Now = options.Clock.Now

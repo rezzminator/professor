@@ -2,7 +2,6 @@ package stale
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -109,14 +108,6 @@ func (fixture *fixture) environ(pid int, entries ...string) {
 	writeFile(fixture.t, fixture.pidPath(pid, "environ"), strings.Join(append(entries, ""), "\x00"))
 }
 
-func (fixture *fixture) markProxy(pid int) {
-	fixture.t.Helper()
-	writeFile(fixture.t, compatibleProxyMarker(fixture.home), "")
-	target, err := filepath.EvalSymlinks(compatibleProxyMarker(fixture.home))
-	must(fixture.t, err)
-	must(fixture.t, os.Symlink(target, fixture.pidPath(pid, "fd", "9")))
-}
-
 // fixtureTable reads the fixture as the kernel would. It is built on the
 // fixture root directly, never gather.NewProcFS, which falls back to the live
 // process table when the root does not exist.
@@ -203,18 +194,11 @@ func (fixture *fixture) expand(text string) string {
 
 type imageless struct{ gather.ProcFS }
 
-type unreadableDescriptors struct {
-	fixtureTable
-	err error
-}
-
-func (table unreadableDescriptors) FDLinks(int) ([]gather.FDLink, error) { return nil, table.err }
-
 func TestFindNamesOnlyPfmProcessesRunningAReplacedBinary(t *testing.T) {
 	t.Parallel()
 	fixture := newFixture(t)
 	fixture.server(101)
-	fixture.process(102, fixture.binary, fixture.binary, "mcp", "serve")
+	fixture.process(102, fixture.binary, fixture.binary, "chat", "watch")
 	fixture.process(103, fixture.old, "/usr/bin/sleep", "60")
 	fixture.process(104, fixture.old, "pfm", strings.Repeat("é", 80))
 	fixture.process(105, fixture.old, "pfm")
@@ -223,11 +207,14 @@ func TestFindNamesOnlyPfmProcessesRunningAReplacedBinary(t *testing.T) {
 	scan := fixture.find(fixture.table())
 	var stale []string
 	for _, process := range scan.Stale {
-		stale = append(stale, fmt.Sprintf("%d mcp=%t %s", process.PID, process.MCP, process.Command))
+		stale = append(stale, fmt.Sprintf("%d chat server=%t %s", process.PID, process.ChatServer, process.Command))
 	}
 	// The command column is clipped at 70 runes, never inside one.
-	want := "101 mcp=true pfm mcp serve --stdio --family chat, 104 mcp=false pfm " + strings.Repeat("é", 66) +
-		", 105 mcp=false pfm"
+	want := "101 chat server=true pfm mcp serve --stdio --family chat, 104 chat server=false pfm " + strings.Repeat(
+		"é",
+		66,
+	) +
+		", 105 chat server=false pfm"
 	if got := strings.Join(stale, ", "); got != want {
 		t.Fatalf("stale = %q, want %q", got, want)
 	}
@@ -250,31 +237,22 @@ func TestFindNamesOnlyPfmProcessesRunningAReplacedBinary(t *testing.T) {
 func TestSweepSignalsOnlyThisInstallsIdentifiedProcesses(t *testing.T) {
 	t.Parallel()
 	const (
-		term      = "sweep: TERM pid=301  pfm chat watch\n"
-		done      = "sweep: done — no obsolete pfm process runs a replaced binary\n"
-		none      = "sweep: none — no obsolete pfm process runs a replaced binary\n"
-		keep      = "sweep: KEEP pid=301 another install's process  pfm chat watch\n"
-		reconnect = "sweep: a session whose chat MCP server was swept reconnects it with /mcp\n"
-		server    = "  pfm mcp serve --stdio --family chat\n"
-		marker    = "{home}/.local/state/pfm/mcp-proxy-compatible"
+		term       = "sweep: TERM pid=301  pfm chat watch\n"
+		done       = "sweep: done — no obsolete pfm process runs a replaced binary\n"
+		none       = "sweep: none — no obsolete pfm process runs a replaced binary\n"
+		keptServer = "sweep: KEEP pid=302 an old chat MCP server, which ends with its chat\n"
+		keep       = "sweep: KEEP pid=301 another install's process  pfm chat watch\n"
 	)
-	denied := errors.New("descriptor probe denied")
-	unreadable := func(fixture *fixture) gather.ProcFS {
-		return unreadableDescriptors{fixtureTable: fixture.table(), err: denied}
-	}
 	otherBuild := testjail.Place("/work/tree/bin/pfm")
 	one := func(fixture *fixture) { fixture.process(301, fixture.old, "pfm", "chat", "watch") }
 	tests := []struct {
 		name      string
 		procs     func(fixture *fixture) // nil is pid 301 alone
 		setup     func(fixture *fixture, kernel *gathertest.Kernel)
-		table     func(fixture *fixture) gather.ProcFS
-		vanished  int // the pid signal 0 reports gone
 		oldBinary bool
 		wantSent  string
 		wantOut   string
 		wantErr   string
-		wantIs    error
 	}{
 		{name: "this install's stale process", wantSent: "terminated 301", wantOut: term + done},
 		{
@@ -364,64 +342,19 @@ func TestSweepSignalsOnlyThisInstallsIdentifiedProcesses(t *testing.T) {
 				"and only the installed binary tells this install's stale processes",
 		},
 		{
-			name: "the chat server ignoring TERM, beside a fresh daemon",
+			name: "an old chat MCP server beside a stale process and a fresh one",
 			procs: func(fixture *fixture) {
-				fixture.process(301, fixture.old, "pfm", "chat", "watch")
+				one(fixture)
 				fixture.server(302)
-				fixture.process(303, fixture.binary, fixture.binary, "mcp", "serve")
-			},
-			setup: func(fixture *fixture, kernel *gathertest.Kernel) {
-				*kernel = *fixture.kernel(map[int]bool{302: true}, nil)
-			},
-			wantSent: "terminated 301,terminated 302,killed 302",
-			wantOut:  term + "sweep: TERM pid=302" + server + "sweep: KILL pid=302 (ignored TERM for 10ms)\n" + reconnect + done,
-		},
-		{
-			name: "a proxy holding the marker beside a server that does not",
-			procs: func(fixture *fixture) {
-				fixture.process(311, fixture.old,
-					"pfm", "--config", "/tmp/pfm.json", "mcp", "serve", "--stdio", "--family", "chat")
-				fixture.markProxy(311)
-				fixture.server(312)
-			},
-			wantSent: "terminated 312",
-			wantOut: "sweep: KEEP pid=311 compatible stdio proxy\nsweep: TERM pid=312" +
-				server + reconnect + done,
-		},
-		{
-			name: "a marker file nobody holds",
-			procs: func(fixture *fixture) {
-				fixture.server(301)
-				writeFile(fixture.t, compatibleProxyMarker(fixture.home), "")
+				fixture.process(303, fixture.binary, fixture.binary, "chat", "watch")
 			},
 			wantSent: "terminated 301",
-			wantOut:  "sweep: TERM pid=301" + server + reconnect + done,
+			wantOut:  keptServer + term + done,
 		},
 		{
-			name: "unreadable descriptors fail before the first signal",
-			procs: func(fixture *fixture) {
-				fixture.server(301)
-				fixture.process(302, fixture.old, "pfm", "ls")
-			},
-			table:  unreadable,
-			wantIs: denied,
-			wantErr: "inspect descriptors for pid=301 pfm mcp serve --stdio --family chat against marker " +
-				marker + ": descriptor probe denied",
-		},
-		{
-			name: "one descriptor omitted from the readable links",
-			procs: func(fixture *fixture) {
-				fixture.server(301)
-				writeFile(fixture.t, fixture.pidPath(301, "fd", "8"), "")
-			},
-			wantErr: "inspect descriptors for pid=301 pfm mcp serve --stdio --family chat: descriptor 8 was not readable",
-		},
-		{
-			name:     "a proxy that exits during the descriptor probe",
-			procs:    func(fixture *fixture) { fixture.server(301) },
-			table:    unreadable,
-			vanished: 301,
-			wantOut:  none,
+			name:    "an old chat MCP server alone",
+			procs:   func(fixture *fixture) { fixture.server(302) },
+			wantOut: keptServer + none,
 		},
 	}
 	for _, tt := range tests {
@@ -440,30 +373,14 @@ func TestSweepSignalsOnlyThisInstallsIdentifiedProcesses(t *testing.T) {
 			if tt.oldBinary {
 				binary = fixture.old
 			}
-			var table gather.ProcFS = fixture.table()
-			if tt.table != nil {
-				table = tt.table(fixture)
-			}
-			probe := fixture.probe
-			if tt.vanished != 0 {
-				probe = func(pid int) error {
-					if pid == tt.vanished {
-						return syscall.ESRCH
-					}
-					return nil
-				}
-			}
 			var stdout bytes.Buffer
 			err := SweepStaleProcesses(
-				gathertest.Door(table, kernel, sweepUID, os.Getpid()), fixture.install(), binary,
-				fixture.root, fixture.home, probe, &stdout, sweepWait,
+				gathertest.Door(fixture.table(), kernel, sweepUID, os.Getpid()), fixture.install(), binary,
+				fixture.probe, &stdout, sweepWait,
 			)
 			if wantErr := fixture.expand(tt.wantErr); (err == nil && wantErr != "") ||
 				(err != nil && err.Error() != wantErr) {
 				t.Fatalf("sweep error = %v; want %q", err, wantErr)
-			}
-			if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
-				t.Fatalf("sweep error = %v does not wrap %v", err, tt.wantIs)
 			}
 			if got := signalled(kernel); got != tt.wantSent {
 				t.Fatalf("signals = %q; want %q", got, tt.wantSent)
@@ -475,7 +392,7 @@ func TestSweepSignalsOnlyThisInstallsIdentifiedProcesses(t *testing.T) {
 	}
 }
 
-func TestClassifyCompatibleProxyCommandForms(t *testing.T) {
+func TestFindTellsAChatServerByItsCommand(t *testing.T) {
 	t.Parallel()
 	const tail = "mcp serve --stdio --family chat"
 	chat := strings.Fields(tail)
@@ -484,7 +401,7 @@ func TestClassifyCompatibleProxyCommandForms(t *testing.T) {
 	tests := []struct {
 		name       string
 		argv       []string
-		compatible bool
+		chatServer bool
 	}{
 		{"chat family", with("pfm"), true},
 		{"stdio split config", with("/opt/pfm", "--config", "/tmp/pfm.json"), true},
@@ -511,48 +428,8 @@ func TestClassifyCompatibleProxyCommandForms(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			fixture := newFixture(t)
 			fixture.process(401, fixture.old, test.argv...)
-			fixture.markProxy(401)
-			// The unmarked twin of a compatible command is obsolete.
-			if test.compatible {
-				fixture.process(402, fixture.old, test.argv...)
-			}
-			table := fixture.table()
-			obsolete, compatible, err := ClassifyCompatibleProxies(
-				table, fixture.root, fixture.home, fixture.probe, fixture.find(table).Stale,
-			)
-			must(t, err)
-			want := "obsolete [401] compatible []"
-			if test.compatible {
-				want = "obsolete [402] compatible [401]"
-			}
-			pids := func(processes []Process) (out []int) {
-				for _, process := range processes {
-					out = append(out, process.PID)
-				}
-				return out
-			}
-			if got := fmt.Sprintf("obsolete %v compatible %v", pids(obsolete), pids(compatible)); got != want {
-				t.Fatalf("%q: got %s, want %s", test.argv, got, want)
-			}
-		})
-	}
-}
-
-// An error asserts no partition; a candidate gone mid-probe is in neither half.
-func TestClassifyCompatibleProxiesOnUnreadableDescriptors(t *testing.T) {
-	t.Parallel()
-	denied := errors.New("descriptor probe denied")
-	for name, probed := range map[string]error{"alive": nil, "vanished": syscall.ESRCH} {
-		t.Run(name, func(t *testing.T) {
-			fixture := newFixture(t)
-			fixture.server(315)
-			table := fixture.table()
-			obsolete, compatible, err := ClassifyCompatibleProxies(
-				unreadableDescriptors{fixtureTable: table, err: denied}, fixture.root, fixture.home,
-				func(int) error { return probed }, fixture.find(table).Stale,
-			)
-			if obsolete != nil || compatible != nil || errors.Is(err, denied) != (probed == nil) {
-				t.Fatalf("obsolete=%+v compatible=%+v err=%v", obsolete, compatible, err)
+			if got := fixture.find(fixture.table()).Stale[0].ChatServer; got != test.chatServer {
+				t.Fatalf("%q: chat server = %t, want %t", test.argv, got, test.chatServer)
 			}
 		})
 	}
@@ -561,13 +438,13 @@ func TestClassifyCompatibleProxiesOnUnreadableDescriptors(t *testing.T) {
 func TestRunReportsNoneAndStaleDistinctly(t *testing.T) {
 	t.Parallel()
 	fixture := newFixture(t)
-	fixture.process(501, fixture.binary, fixture.binary, "mcp", "serve")
+	fixture.process(501, fixture.binary, fixture.binary, "chat", "watch")
 	check := func(args []string, wantCode int, wantOut string) {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
 		door := gathertest.Door(fixture.table(), fixture.kernel(nil, nil), sweepUID, os.Getpid())
 		code := runStale(
-			args, &stdout, &stderr, door, fixture.install(), fixture.binary, fixture.root, fixture.home, fixture.probe,
+			args, &stdout, &stderr, door, fixture.install(), fixture.binary, fixture.probe,
 		)
 		if code != wantCode || stdout.String() != wantOut {
 			t.Fatalf("%q: code=%d stdout=%q stderr=%q, want %d %q",

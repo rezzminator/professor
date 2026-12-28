@@ -6,7 +6,7 @@
 // link_command.go: `pfm link`, `pfm internal link`, the address door a chat verb crosses a link by, and the sender a
 // message carries across it.
 // link_chat_verb.go: which argument of status, read, call, ask, new and kill is the {link}:{chat} target.
-// chat_crosschat.go: the chat verbs on crosschat, as every chat command and the MCP server call them.
+// chat_crosschat.go: the chat verbs on crosschat, as every chat command calls them.
 // install_links.go: this machine as the target of a link's update after `pfm install`.
 package main
 
@@ -61,9 +61,7 @@ const (
 	configCommand     = "config"
 	archiveCommand    = "archive"
 	internalCommand   = "internal"
-	serveCommand      = "serve"
 	installCommand    = "install"
-	mcpCommand        = "mcp"
 	updateCommand     = "update"
 	doctorCommand     = "doctor"
 	checkAction       = "check"
@@ -82,7 +80,7 @@ var topLevelSubcommands = []string{
 	versionCommand, "ls", chatCommand, headlessCommand, indexCommand, doctorCommand,
 	configCommand, "reap", archiveCommand, "heal", "name-sync", statuslineCommand,
 	usageHookCommand, installCommand, "uninstall", "generate", updateCommand, initCommand, whoamiCommand,
-	mcpCommand, internalCommand, "log", linkCommand,
+	internalCommand, "log", linkCommand,
 	"model-cost", "tokens", transcriptCommand, "theme", restartCommand, "accounts",
 }
 
@@ -128,7 +126,7 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 		// A retired command's answer reads no config: it names its successor
 		// whatever state the machine config is in.
 		if len(args) > 0 {
-			if code, retired := answerRetiredCommand(args[0], stderr, false); retired {
+			if code, retired := answerRetiredCommand(args, stderr, false); retired {
 				return code
 			}
 		}
@@ -228,15 +226,13 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 		return runInit(args[1:], stdout, stderr, runtime)
 	case "whoami":
 		return runWhoami(args[1:], stdout, stderr, runtime)
-	case "mcp":
-		return runMCP(args[1:], stdout, stderr, runtime)
 	case "internal":
 		return runInternal(args[1:], stdout, stderr, runtime)
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return 0
 	default:
-		if code, retired := answerRetiredCommand(args[0], stderr, true); retired {
+		if code, retired := answerRetiredCommand(args, stderr, true); retired {
 			return code
 		}
 		fmt.Fprintf(stderr, "pfm: unknown command %q\n", args[0])
@@ -275,7 +271,6 @@ func printUsage(w io.Writer) {
 		"  name-sync converge live chat window names",
 		"  statusline render the native Claude status line",
 		"  usage-hook the fail-open usage-limit prompt hook",
-		"  mcp       list, configure, or serve registered MCP servers (stdio or loopback HTTP)",
 	})
 }
 
@@ -291,55 +286,6 @@ func diagnosticCommand(args []string) bool {
 		return true // refuses the chat by name and records why on its seat, for pfm restart
 	}
 	return args[0] == configCommand && len(args) > 1 && (args[1] == "show" || args[1] == "validate")
-}
-
-func runMCP(
-	args []string,
-	stdout, stderr io.Writer,
-	runtime commandRuntime,
-) int {
-	if len(args) == 1 && args[0] == serveCommand {
-		return runMCPServe(stdout, stderr, runtime, clock.Real)
-	}
-	if len(args) == 4 && args[0] == serveCommand && args[1] == "--stdio" && args[2] == "--family" {
-		return runMCPStdio(stdout, stderr, runtime, args[3])
-	}
-	if len(args) == 1 && args[0] == "ls" {
-		for _, name := range config.RegisteredMCPServers() {
-			server := runtime.Config.MCPServers[name]
-			fmt.Fprintf(
-				stdout,
-				"%s\t%t\t%s\n",
-				name,
-				server.Enabled,
-				runtime.Config.MCPServerSource(name),
-			)
-		}
-		return 0
-	}
-	if len(args) != 2 || (args[1] != "enable" && args[1] != "disable") {
-		fmt.Fprintln(
-			stderr,
-			"usage: pfm mcp ls | pfm mcp serve [--stdio --family chat] | pfm mcp <server> enable|disable",
-		)
-		return 2
-	}
-	name, action := args[0], args[1]
-	if _, registered := runtime.Config.MCPServers[name]; !registered {
-		fmt.Fprintf(stderr, "pfm mcp: unknown server %q (run: pfm mcp ls)\n", name)
-		return 2
-	}
-	changed, err := config.SetMCPServer(runtime.Config, name, action == "enable")
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm mcp %s %s: %v\n", name, action, err)
-		return 1
-	}
-	state := "unchanged"
-	if changed {
-		state = "updated"
-	}
-	fmt.Fprintf(stdout, "%s\t%s\t%s\n", name, action+"d", state)
-	return 0
 }
 
 func runVersion(args []string, stdout, stderr io.Writer) int {

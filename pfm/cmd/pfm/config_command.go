@@ -131,7 +131,7 @@ func runConfigInit(args []string, stdout, stderr io.Writer, runtime commandRunti
 		"  statusline.sources: commands whose first output line is a status-line row, each {name, argv, ttl, timeout}; run with no shell by the source daemon",
 	)
 	fmt.Fprintln(stdout, "  theme: embedded palette name (default or tokyo-night)")
-	fmt.Fprintln(stdout, "  mcp: enabled servers and the loopback HTTP port (chat, no auth)")
+	fmt.Fprintln(stdout, "  mcp.thirdParty: your MCP servers in every Claude chat, each a mcpServers entry")
 	fmt.Fprintln(stdout, "  ask: default one-shot engine, model, and effort")
 	return 0
 }
@@ -211,7 +211,6 @@ func printResolvedConfig(stdout io.Writer, runtime commandRuntime) {
 	fmt.Fprintf(stdout, "config doctor.ignoreWarnings=%s (%s)\n", ignored, config.Source("doctor.ignoreWarnings"))
 	fmt.Fprintf(stdout, "config codex.yolo=%t (%s)\n", config.Codex.Yolo, config.Source("codex.yolo"))
 	fmt.Fprintf(stdout, "config codex.binary=%s (%s)\n", config.Codex.Binary, config.Source("codex.binary"))
-	fmt.Fprintf(stdout, "config mcp.http.port=%d (%s)\n", config.MCP.HTTP.Port, config.Source("mcp.http.port"))
 	thirdParty := make([]string, 0, len(config.MCP.ThirdParty))
 	for name := range config.MCP.ThirdParty {
 		thirdParty = append(thirdParty, name)
@@ -222,15 +221,7 @@ func printResolvedConfig(stdout io.Writer, runtime commandRuntime) {
 		names = "none"
 	}
 	fmt.Fprintf(stdout, "config mcp.thirdParty=%s (%s)\n", names, source)
-	for _, name := range pfmconfig.RegisteredMCPServers() {
-		fmt.Fprintf(
-			stdout,
-			"config %s=%t (%s)\n",
-			pfmconfig.MCPServerKey(name),
-			config.MCPServers[name].Enabled,
-			config.MCPServerSource(name),
-		)
-	}
+
 	fmt.Fprintf(stdout, "config ask.engine=%s (%s)\n", config.Ask.Engine, config.Source("ask.engine"))
 	for _, id := range pfmengine.All() {
 		name := pfmengine.MustLookup(id).LongName

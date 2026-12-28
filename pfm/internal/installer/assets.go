@@ -74,10 +74,6 @@ func schedulerAsset(sched scheduler, relative string) bool {
 	}
 }
 
-func mcpSchedulerAsset(relative string) bool {
-	return relative == "systemd/pfm-mcp.service" || relative == "launchd/com.professor.pfm.mcp.plist"
-}
-
 // servicePathMarker is where every pfm service unit — launchd agent or systemd
 // unit — takes its PATH; serviceMarkMarker is where it takes this install's
 // mark (paths.EnvInstallMark), so the pfm a unit starts is provably this

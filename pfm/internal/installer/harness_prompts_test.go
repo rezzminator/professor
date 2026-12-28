@@ -77,12 +77,12 @@ func TestInstallGeneratesClonePrompts(t *testing.T) {
 	writeFixture(t, configPath, "{\"version\":2}\n")
 	t.Setenv(paths.EnvConfig, configPath)
 	if _, err := Run(context.Background(), Options{
-		Mode:          ModeApply,
-		Home:          home,
-		SourceRepo:    clone,
-		MCPConfigPath: configPath,
-		Runner:        &fakeRunner{},
-		Stdout:        io.Discard,
+		Mode:       ModeApply,
+		Home:       home,
+		SourceRepo: clone,
+		ConfigPath: configPath,
+		Runner:     &fakeRunner{},
+		Stdout:     io.Discard,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,12 +107,12 @@ func TestInstallGeneratesClonePrompts(t *testing.T) {
 	if _, err := Run(
 		context.Background(),
 		Options{
-			Mode:          ModeApply,
-			Home:          home,
-			SourceRepo:    clone,
-			MCPConfigPath: configPath,
-			Runner:        &fakeRunner{},
-			Stdout:        io.Discard,
+			Mode:       ModeApply,
+			Home:       home,
+			SourceRepo: clone,
+			ConfigPath: configPath,
+			Runner:     &fakeRunner{},
+			Stdout:     io.Discard,
 		},
 	); err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestInstallNamesHarnessGenerationFailure(t *testing.T) {
 	t.Setenv(paths.EnvConfig, configPath)
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
-		Mode: ModeApply, Home: home, SourceRepo: clone, MCPConfigPath: configPath,
+		Mode: ModeApply, Home: home, SourceRepo: clone, ConfigPath: configPath,
 		Runner: &fakeRunner{}, Stdout: &output,
 	})
 	failure := "generate harness prompts: read generated harness prompt " + blocked + ": read " + blocked + ": is a directory"
@@ -198,7 +198,7 @@ func TestInstallComposesFromTheCloneTreeNotTheEmbed(t *testing.T) {
 	writeFixture(t, configPath, "{\"version\":2}\n")
 	t.Setenv(paths.EnvConfig, configPath)
 	if _, err := Run(context.Background(), Options{
-		Mode: ModeApply, Home: home, SourceRepo: clone, MCPConfigPath: configPath,
+		Mode: ModeApply, Home: home, SourceRepo: clone, ConfigPath: configPath,
 		Runner: &fakeRunner{}, Stdout: io.Discard,
 	}); err != nil {
 		t.Fatal(err)

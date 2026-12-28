@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/journey/harness"
@@ -215,6 +216,19 @@ func processes(c *harness.Ctx) map[int]process {
 		p.Engine, p.Session = engineIdentity(proc, pid, argv)
 		table[pid] = p
 	}
+	// An app server's chat was started by its screen's command line: read that one beside its own.
+	for pid, p := range table {
+		if p.Engine != "codex" {
+			continue
+		}
+		if screen := gather.CodexScreenOf(procTable(c), pid); screen != 0 {
+			p.Args += " " + table[screen].Args
+			if m := codexSession.FindStringSubmatch(p.Args); m != nil && p.Session == "" {
+				p.Session = m[1]
+			}
+			table[pid] = p
+		}
+	}
 	return table
 }
 
@@ -247,6 +261,10 @@ func engineIdentity(proc gather.ProcFS, pid int, argv []string) (engine, session
 	case gather.IsClaudeCommand(argv):
 		return "claude", pick(claudeSession)
 	case gather.IsCodexCommand(argv):
+		// The screen on an app server of its chat's own is that server's terminal: the server is the engine.
+		if socket, server := pfmengine.CodexOwnSocket(argv); socket != "" && !server {
+			return "", ""
+		}
 		if session = pick(codexSession); session != "" {
 			return "codex", session
 		}

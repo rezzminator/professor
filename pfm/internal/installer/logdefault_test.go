@@ -21,7 +21,7 @@ func logDefaultEngine(t *testing.T, path string, apply bool, stdout io.Writer) *
 	return &engine{
 		options: Options{
 			Mode: ModeApply, Home: home, ConfigDir: filepath.Join(home, ".claude"),
-			MCPConfigPath: path, Runner: &fakeRunner{}, Stdout: stdout,
+			ConfigPath: path, Runner: &fakeRunner{}, Stdout: stdout,
 		},
 		apply: apply, managedRoot: filepath.Join(home, ".local", "share", "pfm", "install"), stamp: "fixture",
 	}
@@ -142,12 +142,12 @@ func TestInstallRunsTheLogDefaultStep(t *testing.T) {
 	path := filepath.Join(home, "pfm.config.json")
 	writeFixture(t, path, `{"version": 2}`)
 	if _, err := Run(context.Background(), Options{
-		Mode:          ModeApply,
-		Home:          home,
-		ConfigDir:     canonical,
-		MCPConfigPath: path,
-		Runner:        &fakeRunner{},
-		Stdout:        io.Discard,
+		Mode:       ModeApply,
+		Home:       home,
+		ConfigDir:  canonical,
+		ConfigPath: path,
+		Runner:     &fakeRunner{},
+		Stdout:     io.Discard,
 	}); err != nil {
 		t.Fatal(err)
 	}

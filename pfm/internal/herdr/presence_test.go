@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -112,11 +113,11 @@ type fakeTmux struct {
 	stored  map[string]string
 	clients map[string]string
 	errs    map[string]error
-	calls   int
+	calls   atomic.Int64 // the seats are read at once
 }
 
 func (tmux *fakeTmux) run(_ context.Context, socketPath string, args ...string) (string, error) {
-	tmux.calls++
+	tmux.calls.Add(1)
 	switch args[0] {
 	case "show-options":
 		session := args[len(args)-2]
@@ -243,8 +244,12 @@ func TestPresenceOutsideHerdrIsADashWithNoTmuxOrSocketCall(t *testing.T) {
 	) {
 		t.Fatalf("Presence outside Herdr = %q, want %q", got, want)
 	}
-	if tmux.calls != 0 || fake.total() != 0 {
-		t.Fatalf("outside Herdr: %d tmux calls and %d socket requests, want none of either", tmux.calls, fake.total())
+	if tmux.calls.Load() != 0 || fake.total() != 0 {
+		t.Fatalf(
+			"outside Herdr: %d tmux calls and %d socket requests, want none of either",
+			tmux.calls.Load(),
+			fake.total(),
+		)
 	}
 	if warn.Len() != 0 {
 		t.Fatalf("outside Herdr logged %q, want nothing", warn.String())
@@ -291,28 +296,6 @@ func TestPresenceReadsPaneWorkspaceStatusAndNameByTerminal(t *testing.T) {
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("Presence = %q, want %q", got, want)
-	}
-}
-
-func TestPresenceAsksEachHerdrSocketOnceForAllSeats(t *testing.T) {
-	fake := healthyHerdr(t)
-	clients := map[string]Client{"1": {Pane: "w6:p2", Terminal: "term_a", Socket: fake.path}}
-	tmux := &fakeTmux{stored: map[string]string{
-		"/t/cc-1|s1": storedWith(clients), "/t/cc-2|s2": storedWith(clients), "/t/cc-3|s3": storedWith(clients),
-	}}
-	seats := []Seat{
-		{
-			SocketPath: "/t/cc-1",
-			Session:    "s1",
-		},
-		{SocketPath: "/t/cc-2", Session: "s2"},
-		{SocketPath: "/t/cc-3", Session: "s3"},
-	}
-	probeFor(tmux, true, nil).Presence(context.Background(), seats)
-	for _, method := range []string{"pane.list", "agent.list", "workspace.list"} {
-		if got := fake.count(method); got != 1 {
-			t.Errorf("%s requests for 3 seats on one Herdr socket = %d, want 1", method, got)
-		}
 	}
 }
 
@@ -510,9 +493,9 @@ func TestPresenceResolvesAnUnregisteredClientLive(t *testing.T) {
 		t.Errorf("Hookless asked %d times, warn %q; want once and silent", hooklessAsked, warn.String())
 	}
 	// A live read costs two tmux reads, one process-info for the named pane and three lists per socket.
-	if tmux.calls != 2 || fake.count("pane.process_info") != 1 || fake.total() != 4 {
+	if tmux.calls.Load() != 2 || fake.count("pane.process_info") != 1 || fake.total() != 4 {
 		t.Errorf("a live read cost %d tmux calls and %d Herdr requests (%d process_info), want 2 and 4 (1)",
-			tmux.calls, fake.total(), fake.count("pane.process_info"))
+			tmux.calls.Load(), fake.total(), fake.count("pane.process_info"))
 	}
 }
 

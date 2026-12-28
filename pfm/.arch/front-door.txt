@@ -1,4 +1,4 @@
-cmd/pfm 33
+cmd/pfm 31
 e2e 2
 internal/agentrole 3
 internal/archive 4
@@ -6,9 +6,9 @@ internal/atomicfile 4
 internal/cmdparse 3
 internal/codexprompt 3
 internal/compose 12
-internal/config 21
+internal/config 20
 internal/costsink 8
-internal/doctor 46
+internal/doctor 44
 internal/engine 7
 internal/engine/claude 3
 internal/engine/codex 3
@@ -19,12 +19,12 @@ internal/gather 33
 internal/headless 2
 internal/headless/run 9
 internal/heal 1
-internal/herdr 18
-internal/hookentry 43
+internal/herdr 17
+internal/hookentry 42
 internal/hostfixture 9
 internal/installer 87
 internal/naming 5
-internal/obs 18
+internal/obs 15
 internal/paths 12
 internal/picker 7
 internal/place 1
@@ -42,7 +42,7 @@ internal/testjail 19
 internal/themecmd 1
 internal/themesync 28
 internal/tokens 17
-internal/transcript 11
+internal/transcript 10
 internal/transcript/digest 7
 internal/ui 43
 internal/update 10

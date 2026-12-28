@@ -32,28 +32,23 @@ func TestOpenShowsARunningChatAndStartsAStoredOne(t *testing.T) {
 	}
 	person := open("picker")
 	for _, test := range []struct {
-		name       string
-		run        func(Verbs, context.Context) (Opened, error)
-		row        map[string]any
-		choice     spawn.BackendChoice
-		primary    int  // the primary account set, 0 for none
-		launched   int  // the account of its launch record
-		gone       bool // its folder is
-		answers    []FakeAnswer
-		want       []string
-		opened     Opened
-		keepUnseen bool
-		elsewhere  bool // its place's workspace is another than the caller's
-		wantErr    string
+		name      string
+		run       func(Verbs, context.Context) (Opened, error)
+		row       map[string]any
+		choice    spawn.BackendChoice
+		primary   int  // the primary account set, 0 for none
+		launched  int  // the account of its launch record
+		gone      bool // its folder is
+		answers   []FakeAnswer
+		want      []string
+		opened    Opened
+		elsewhere bool // its place's workspace is another than the caller's
+		wantErr   string
 	}{
 		{
 			name: "running, shown by its made-up name", row: map[string]any{"unnamed": true, "address": "c1-a"}, run: person,
 			answers: []FakeAnswer{shown}, want: []string{look, `open {"args":["c1"],"json":true}`},
 			opened: Opened{Attach: attach},
-		},
-		{
-			name: "running, for an agent", run: open(DoorMCPOpen), answers: []FakeAnswer{shown},
-			want: []string{look, `open {"args":["c1"],"detached":true,"json":true}`}, opened: Opened{Attach: attach}, keepUnseen: true,
 		},
 		{
 			name: "switch to one just killed, still leaving", row: map[string]any{"killed_at": 5}, answers: []FakeAnswer{ok, shown},
@@ -239,8 +234,8 @@ func TestOpenShowsARunningChatAndStartsAStoredOne(t *testing.T) {
 				t.Fatalf("opened %+v, %q\ntold %q\nwant %+v, %q\ntold %q",
 					got, errText(err), rig.told(t), want, test.wantErr, test.want)
 			}
-			if unseen := unseenSchedule(t, rig.verbs.Runtime.Paths); unseen != test.keepUnseen {
-				t.Errorf("unseen schedule = %t, want %t", unseen, test.keepUnseen)
+			if unseen := unseenSchedule(t, rig.verbs.Runtime.Paths); unseen {
+				t.Errorf("the opened chat still shows an unseen schedule")
 			}
 		})
 	}

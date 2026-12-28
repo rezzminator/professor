@@ -156,7 +156,7 @@ type cosmosBuilder struct {
 // live controls two linked things: whether every live pane row (liveRow)
 // earns a node up front, before the event walk runs at all — the user's
 // ruling is that an active pane IS a node whether or not it ever spoke
-// through the chat MCP, so a quiet live chat must not read as absent just
+// through a chat tool, so a quiet live chat must not read as absent just
 // because chatNode never had an event to resolve it from — and whether a
 // dead or hidden chat's node survives into the returned graph at all.
 // live=true is the sky of now: seed every live pane row, and drop every

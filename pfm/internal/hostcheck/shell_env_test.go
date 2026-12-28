@@ -11,8 +11,8 @@ const betasVar = "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"
 
 func shellOnlyRow(path, name string) Row {
 	return warn(checkShellClaudeEnv, path,
-		name+" is exported in the login shell but absent from this settings env: chats pfm mcp serve "+
-			"spawns under launchd or systemd inherit no login-shell export, so they run without it "+
+		name+" is exported in the login shell but absent from this settings env: chats a schedule "+
+			"starts under launchd or systemd inherit no login-shell export, so they run without it "+
 			"while terminal chats have it",
 		`add "`+name+`" to the "env" block of `+path+" with the value your shell exports, then start a new chat")
 }

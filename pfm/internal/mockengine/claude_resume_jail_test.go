@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/rezzminator/professor/pfm/internal/gather"
 )
 
 func TestClaudeForkRecoversParentTitleAndAnnouncesNewIdentity(t *testing.T) {
@@ -34,9 +32,9 @@ func TestClaudeForkRecoversParentTitleAndAnnouncesNewIdentity(t *testing.T) {
 		start.TranscriptPath != fix.claudeTranscript(start.SessionID) {
 		t.Fatalf("fork SessionStart: %+v", start)
 	}
-	id, transcript, err := gather.SessionFromCrumb(fix.sidDir, "fork-seat", "%0")
-	if err != nil || id != start.SessionID || transcript != start.TranscriptPath {
-		t.Fatalf("crumb %q %q %v", id, transcript, err)
+	transcript := strings.TrimSpace(readFile(t, filepath.Join(fix.sidDir, "fork-seat.%0")))
+	if transcript != start.TranscriptPath {
+		t.Fatalf("crumb names %q, want %q", transcript, start.TranscriptPath)
 	}
 	wantAbsent(t, "the fork's transcript exists before its first prompt", transcript)
 	s.ask("first", DefaultReply)

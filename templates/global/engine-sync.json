@@ -168,7 +168,7 @@
   },
   "mcp": {
     "globalServers": [
-      "chat-professor",
+      "crosschat",
       "harvester"
     ],
     "claudeOnly": [
@@ -220,6 +220,40 @@
       ],
       "literal": "mcp__plugin_harvester_harvester__",
       "replace": "harvester_"
+    },
+    {
+      "engines": [
+        "codex"
+      ],
+      "kinds": [
+        "agent",
+        "command",
+        "orientation"
+      ],
+      "literal": "mcp__plugin_crosschat_crosschat__",
+      "replace": "mcp__crosschat__"
+    },
+    {
+      "engines": [
+        "opencode"
+      ],
+      "kinds": [
+        "agent-tools"
+      ],
+      "literal": "mcp__plugin_crosschat_crosschat__",
+      "replace": "mcp__crosschat__"
+    },
+    {
+      "engines": [
+        "opencode"
+      ],
+      "kinds": [
+        "agent",
+        "command",
+        "orientation"
+      ],
+      "literal": "mcp__plugin_crosschat_crosschat__",
+      "replace": "crosschat_"
     }
   ]
 }

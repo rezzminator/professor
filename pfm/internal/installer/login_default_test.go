@@ -119,8 +119,8 @@ func TestInstallRefusesADamagedLoginDefaultFence(t *testing.T) {
 	writeFixture(t, zshenv, damaged)
 	var output strings.Builder
 	options := Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
 	}
 	roster(&options)
 	_, err := Run(context.Background(), options)
@@ -157,7 +157,7 @@ func TestLoginDefaultRejectsUnsafePrimary(t *testing.T) {
 			dir := filepath.Join(home, ".cc", "my dir")
 			var output strings.Builder
 			options := Options{
-				MCPConfigPath: testConfigPath(t), Mode: mode, Home: home,
+				ConfigPath: testConfigPath(t), Mode: mode, Home: home,
 				Stdout: &output, Runner: &fakeRunner{},
 			}
 			roster(&options)
@@ -350,7 +350,7 @@ func TestLoginDefaultSymlinkedDamagedFence(t *testing.T) {
 			must(t, os.Symlink(target, zshenv))
 			var output strings.Builder
 			options := Options{
-				MCPConfigPath: testConfigPath(t), Mode: mode, Home: home,
+				ConfigPath: testConfigPath(t), Mode: mode, Home: home,
 				Stdout: &output, Runner: &fakeRunner{},
 			}
 			roster(&options)
@@ -378,7 +378,7 @@ func TestLoginDefaultRemovalFailures(t *testing.T) {
 			}
 			var output strings.Builder
 			options := Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeDryRun, Home: home,
+				ConfigPath: testConfigPath(t), Mode: ModeDryRun, Home: home,
 				Stdout: &output, Runner: &fakeRunner{},
 			}
 			roster(&options)
@@ -431,7 +431,7 @@ func TestLoginDefaultRemovalWriteFailures(t *testing.T) {
 					writeFixture(t, filepath.Join(path, "kept"), "kept\n")
 				}}
 				options := Options{
-					MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home,
+					ConfigPath: testConfigPath(t), Mode: ModeApply, Home: home,
 					Stdout: writer, Runner: &fakeRunner{}, Now: func() time.Time { return time.Unix(0, 0).UTC() },
 				}
 				roster(&options)
@@ -487,7 +487,7 @@ func TestSpliceLoginDefaultMarkerErrors(t *testing.T) {
 			writeFixture(t, zshenv, test.content)
 			var output strings.Builder
 			options := Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeDryRun, Home: home,
+				ConfigPath: testConfigPath(t), Mode: ModeDryRun, Home: home,
 				Stdout: &output, Runner: &fakeRunner{},
 			}
 			roster(&options)

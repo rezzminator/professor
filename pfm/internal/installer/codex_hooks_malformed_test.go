@@ -29,8 +29,8 @@ func TestMalformedCodexHooksSkipsLoudlyAndFinishesTheRun(t *testing.T) {
 
 	var transcript bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{},
 		CodexHomes: []string{codexHome}, Stdout: &transcript,
 	}); err != nil {
 		t.Fatalf("one malformed Codex hooks file aborted the install: %v\n%s", err, transcript.String())
@@ -89,8 +89,8 @@ func TestMalformedCodexHooksStillRefusesToStrandOwnedHooksOnUninstall(t *testing
 	writeFixture(t, hooks, "{ broken after the install that owns it\n")
 
 	_, err = Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{codexHome},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{codexHome},
 	})
 	if err == nil {
 		t.Fatal("uninstall silently stranded pfm-owned hooks in an unparseable Codex hooks file")

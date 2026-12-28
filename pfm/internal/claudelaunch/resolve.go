@@ -3,7 +3,9 @@ package claudelaunch
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -75,7 +77,7 @@ func Resolve(machine pfmconfig.Config, account int) []Resolved {
 			row.Value, row.Won = shellValue()
 		case SourceMachineConfig:
 			row.Value = configValue(knob.Name, prefs, machine)
-			if machine.MCPServerSource(pfmconfig.MCPServerChat) != pfmconfig.SourceDefault {
+			if machine.Source("mcp.thirdParty") == pfmconfig.SourceFile {
 				row.Won = configWord
 			}
 		}
@@ -165,16 +167,10 @@ func configValue(name string, prefs pfmconfig.ClaudePrefs, machine pfmconfig.Con
 	case knobPermissionMode:
 		return prefs.PermissionMode
 	case knobMCP:
-		var enabled []string
-		for _, name := range []string{pfmconfig.MCPServerChat} {
-			if machine.MCPServers[name].Enabled {
-				enabled = append(enabled, name)
-			}
-		}
-		if len(enabled) == 0 {
+		if len(machine.MCP.ThirdParty) == 0 {
 			return unsetWord
 		}
-		return strings.Join(enabled, ",")
+		return strings.Join(slices.Sorted(maps.Keys(machine.MCP.ThirdParty)), ",")
 	}
 	return unsetWord
 }

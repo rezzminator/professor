@@ -61,7 +61,7 @@ const TIER1 = [
           "professor",
           "codexprompt",
           "picker",
-          "mcpserv",
+          "crosschatsettings",
           "herdr",
           "themesync",
           "themetmux",
@@ -74,7 +74,7 @@ const TIER1 = [
       },
       {
         dir: "pfm/cmd/pfm/",
-        starts: ["install", "uninstall", "update", "init", "doctor", "config", "mcp_serve"],
+        starts: ["install", "uninstall", "update", "init", "doctor", "config"],
       },
     ],
   },

@@ -11,7 +11,7 @@
 // Entry points: Main and Worker (launch.go) run it; BuildPlan (discover.go) finds what it stops;
 // StaleHerdrIndicators and ConvergeHerdrIndicators (herdr_indicators.go) serve doctor and install.
 // Files:
-//   - discover.go: the plan, family by family: helpers, services, the MCP daemon, pfm.
+//   - discover.go: the plan, family by family: helpers, services, pfm.
 //   - chats.go: the chats family: which chat Herdr restores, which is reloaded, which ends.
 //   - chats_wait.go: the verification that each such chat is live again, within one shared deadline.
 //   - herdr.go: the Herdr server family: its status, stop and start.
@@ -33,12 +33,11 @@ import (
 // The families, in stop order: downstream first. Start walks the same units
 // backwards, so the upstream ones come back first.
 const (
-	FamilyChats     = "chats"
-	FamilyHelpers   = "chat-helpers"
-	FamilyHerdr     = "herdr"
-	FamilyServices  = "services"
-	FamilyMCPDaemon = "mcp-daemon"
-	FamilyPFM       = "pfm"
+	FamilyChats    = "chats"
+	FamilyHelpers  = "chat-helpers"
+	FamilyHerdr    = "herdr"
+	FamilyServices = "services"
+	FamilyPFM      = "pfm"
 )
 
 // ExitMarker opens the worker's last log line; the front that launched the

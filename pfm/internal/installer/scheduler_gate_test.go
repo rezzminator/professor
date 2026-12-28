@@ -35,12 +35,10 @@ type fakeRunner struct {
 	// com.professor.pfm.reminder probe: unset, it answers idle wherever the
 	// other probes are scripted to answer at all.
 	reminderStates []string
-	// mcpState is pfm-mcp.service's ActiveState after its restart ("" is
-	// active).
-	mcpState string
 	// statuslineState is pfm-statusline.service's ActiveState. "" is what a
 	// host answers: inactive until enabled, then active.
 	statuslineState string
+	restartedState  string // its ActiveState once restarted; "" leaves statuslineState
 	// chatMemoryState is pfm-chat-memory.service's, "" read as active.
 	chatMemoryState   string
 	statuslineEnabled bool
@@ -58,6 +56,9 @@ func (runner *fakeRunner) Run(_ context.Context, name string, args ...string) er
 	runner.calls = append(runner.calls, call)
 	if runner.manager && call == "systemctl --user enable --now pfm-statusline.service" {
 		runner.statuslineEnabled = true
+	}
+	if runner.restartedState != "" && call == "systemctl --user restart pfm-statusline.service" {
+		runner.statuslineState = runner.restartedState
 	}
 	if runner.statuslinePrintsLost > 0 && name == "launchctl" && args[0] == "print" &&
 		strings.HasSuffix(call, "/"+statuslineLaunchdLabel) {
@@ -159,12 +160,6 @@ func (runner *fakeRunner) Output(_ context.Context, name string, args ...string)
 	if runner.manager && call == "systemctl --user show --property=ActiveState --value "+scheduleTimerUnit {
 		return []byte("active\n"), nil
 	}
-	if call == "systemctl --user show --property=ActiveState --value "+mcpUnitName {
-		if runner.mcpState == "" {
-			return []byte("active\n"), nil
-		}
-		return []byte(runner.mcpState + "\n"), nil
-	}
 	if runner.manager && call == "systemctl --user show --property=ActiveState --value pfm-statusline.service" {
 		if runner.statuslineState == "" {
 			if runner.statuslineEnabled {
@@ -197,10 +192,10 @@ func TestReachableIdleUserManagerAllowsMutatingModes(t *testing.T) {
 			home := t.TempDir()
 			var output bytes.Buffer
 			_, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t),
-				Mode:          mode,
-				Home:          home,
-				Stdout:        &output,
+				ConfigPath: testConfigPath(t),
+				Mode:       mode,
+				Home:       home,
+				Stdout:     &output,
 				Runner: &outputRunner{
 					fakeRunner:  fakeRunner{manager: true, nameSyncIdle: true},
 					printOutput: "state = not running\n",
@@ -232,9 +227,9 @@ func TestUnprobedNameSyncGateProceedsButSaysSo(t *testing.T) {
 	home := t.TempDir()
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
-		scheduler:     schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
+		scheduler:  schedulerFor(servicemanager.KindSystemd),
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Stdout: &output, Runner: &fakeRunner{},
 	})
 	if err != nil {
 		t.Fatalf("an unprobed gate refused the install: %v\n%s", err, output.String())
@@ -267,8 +262,8 @@ func TestRunningNameSyncRefusesMutatingModesBeforeWriting(t *testing.T) {
 			t.Run(fmt.Sprint(test.kind, " ", mode), func(t *testing.T) {
 				home := t.TempDir()
 				_, err := Run(context.Background(), Options{
-					MCPConfigPath: testConfigPath(t),
-					Mode:          mode, Home: home, Runner: test.runner(),
+					ConfigPath: testConfigPath(t),
+					Mode:       mode, Home: home, Runner: test.runner(),
 					scheduler: schedulerFor(test.kind),
 				})
 				if !errors.Is(err, test.expected) {
@@ -466,9 +461,9 @@ func TestRunningScheduleRefusesMutatingModesBeforeWriting(t *testing.T) {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			home := t.TempDir()
 			_, err := Run(context.Background(), Options{
-				scheduler:     schedulerFor(servicemanager.KindSystemd),
-				MCPConfigPath: testConfigPath(t),
-				Mode:          mode, Home: home,
+				scheduler:  schedulerFor(servicemanager.KindSystemd),
+				ConfigPath: testConfigPath(t),
+				Mode:       mode, Home: home,
 				Runner: &fakeRunner{nameSyncIdle: true, scheduleActive: true},
 				Sleep:  func(time.Duration) {},
 			})

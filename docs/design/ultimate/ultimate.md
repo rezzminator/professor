@@ -63,7 +63,7 @@ Every run takes five steps in this order, each finished before the next starts. 
 
 ### Absorb
 
-The maker reads the raw material by hand. The raw-material rule has four parts:
+The raw material is read raw. The rule has four parts:
 
 - Read, never change: a store reached through a snapshot is read only through it, and a script that walks files caps every read and never trusts `st_size`.
 - Scope exactly as the user stated it: the host, the period, the subset they name. A wider record never fills the view.
@@ -108,7 +108,7 @@ The work shows what the running model and the machine can do at their limit: the
 
 ## Boundaries
 
-- It is not a builder. Whether one agent or the chat itself makes the work is decided by the loader (`/imagine` dispatches one `imaginator`; a bare `/ultimate` makes the work in the chat).
+- It is not a builder, and it never says who reads the material or builds the work: the dispatch rules decide that, or the loading command does (`/imagine` dispatches one `imaginator`).
 - The skill is the shared law of the family: the command and the agent both load it rather than restating it, so a change to a pillar lands in one file.
 
 ## Surfaces that stay in sync

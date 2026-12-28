@@ -170,7 +170,7 @@ func TestInspectSkillSourcesRecordedCloneGoneIsAFailure(t *testing.T) {
 	}
 	var report bytes.Buffer
 	warnings, failures := ReportSkillSources(&report, home, false, nil)
-	want := "doctor: skill-source registry=" + home + " state=CHECK-FAILED error=inspect recorded source repository " +
+	want := "doctor: skill-source FAIL registry=" + home + " state=CHECK-FAILED error=inspect recorded source repository " +
 		gone + ": recorded source repository is unusable: stat " + gone + ": no such file or directory" +
 		" hint=\"run pfm install --yes\"\n"
 	if failures != 1 || warnings != 0 || report.String() != want {
@@ -202,15 +202,15 @@ func TestReportGlobalRegistriesReadsOfflineFromTheInjectedEnv(t *testing.T) {
 	home := t.TempDir()
 	writeSkillRegistry(t, home, skillRegistryJSON(map[string]string{"god-speed": "file:///nowhere/god-speed"}))
 
-	prefix := "doctor: skill-source name=god-speed store=" + filepath.Join(skillStoreRoot(home), "god-speed")
+	row := " name=god-speed store=" + filepath.Join(skillStoreRoot(home), "god-speed")
 	for _, tc := range []struct {
 		env  *paths.MapEnv
 		want string
 	}{
-		{&paths.MapEnv{}, prefix + ` state=NOT-FETCHED hint="run pfm install --yes"`},
+		{&paths.MapEnv{}, "doctor: skill-source WARN" + row + ` state=NOT-FETCHED hint="run pfm install --yes"`},
 		{
 			&paths.MapEnv{Values: map[string]string{paths.EnvSkillSourcesOffline: "1"}},
-			prefix + ` state=OFFLINE note="not fetched: PFM_SKILL_SOURCES_OFFLINE=1 is set, and pfm install fetches nothing while it is"`,
+			"doctor: skill-source" + row + ` state=OFFLINE note="not fetched: PFM_SKILL_SOURCES_OFFLINE=1 is set, and pfm install fetches nothing while it is"`,
 		},
 	} {
 		var report bytes.Buffer
@@ -235,7 +235,7 @@ func TestReportGlobalRegistriesChecksStoreLinksWithoutClaude(t *testing.T) {
 
 	var report bytes.Buffer
 	ReportGlobalRegistries(&report, home, true, &paths.MapEnv{}, nil, nil, RetiredRegistryNames{}, nil, nil, nil)
-	want := "doctor: skill-source name=god-speed store=" + filepath.Join(skillStoreRoot(home), "god-speed") +
+	want := "doctor: skill-source FAIL name=god-speed store=" + filepath.Join(skillStoreRoot(home), "god-speed") +
 		" state=MISSING missing=" + link + ` hint="run pfm install --yes"`
 	if row := skillSourceRow(t, report.String(), "god-speed"); row != want {
 		t.Fatalf("a missing account link was not checked with Claude absent: row %q, want %q", row, want)
@@ -307,7 +307,7 @@ func TestSkillFileStatesReadApartOnBothSurfaces(t *testing.T) {
 
 	var report bytes.Buffer
 	warnings, failures := ReportSkillSources(&report, home, false, nil)
-	want := "doctor: skill-source name=gs store=" + filepath.Dir(skill) + " state=SKIPPED error=" + invalid
+	want := "doctor: skill-source WARN name=gs store=" + filepath.Dir(skill) + " state=SKIPPED error=" + invalid
 	if row := skillSourceRow(t, report.String(), "gs"); row != want || warnings != 1 || failures != 0 {
 		t.Fatalf("doctor: warnings=%d failures=%d row %q, want one SKIPPED warning", warnings, failures, row)
 	}
@@ -364,7 +364,7 @@ func TestSkillFileThroughARegularFile(t *testing.T) {
 	var report bytes.Buffer
 	warnings, failures := ReportSkillSources(&report, home, false, nil)
 	row := skillSourceRow(t, report.String(), "god-speed")
-	wantRow := "doctor: skill-source name=god-speed store=" + store + " state=SKIPPED error=" + err.Error()
+	wantRow := "doctor: skill-source WARN name=god-speed store=" + store + " state=SKIPPED error=" + err.Error()
 	if row != wantRow || strings.Contains(row, "hint=") || warnings != 1 || failures != 0 {
 		t.Fatalf("doctor warnings=%d failures=%d row=%q, want %q", warnings, failures, row, wantRow)
 	}

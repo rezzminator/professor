@@ -456,8 +456,8 @@ ON CONFLICT(key) DO UPDATE SET val=excluded.val, updated_at=excluded.updated_at`
 	return nil
 }
 
-// RecordBranchSeat durably marks a detached fork before it is reported to the
-// operator. That marker is how the reaper distinguishes an untouched fork
+// RecordBranchSeat durably marks a detached fork, from the fork's own terminal once
+// its seat is recorded. That marker is how the reaper distinguishes an untouched fork
 // from an unknown crumbless Claude process.
 func (s *Store) RecordBranchSeat(
 	ctx context.Context,

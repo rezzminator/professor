@@ -2,8 +2,10 @@ package installer
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -365,12 +367,24 @@ func TestGlobalAgentsDoctorUnreadableMarkerIsUnresolvedNotNoClone(t *testing.T) 
 		t.Fatalf("warnings=%d failures=%d, want 1/1\n%s", warnings, failures, output.String())
 	}
 	stable := filepath.Join(home, ".local", "share", "engine-sync", "bin", "engine-sync")
-	want := "doctor: global-agents source=" + home + " state=UNRESOLVED error=source repository marker " +
+	want := "doctor: global-agents WARN source=" + home + " state=UNRESOLVED error=source repository marker " +
 		paths.SourceRepoPath(home) + " is not one path: recorded source repository is unusable" +
 		" hint=\"run pfm install\"\n" +
-		"doctor: global-agents state=FAIL engine-sync binary unavailable: " + stable + ": "
+		"doctor: global-agents FAIL engine-sync binary unavailable: " + stable + ": "
 	if !strings.HasPrefix(output.String(), want) {
 		t.Fatalf("output = %q, want prefix %q", output.String(), want)
+	}
+
+	// With an engine-sync that answers, the clone still unresolved: no registry row is asked for.
+	record, engineSync := testjail.FakeEngineSyncRunner(t, `{"ok":true,"rows":[{"level":"ok","message":"asked"}]}`, 0)
+	output.Reset()
+	warnings, failures = ReportGlobalAgents(&output, home, false, paths.OSEnv{}, nil, nil, nil, engineSync)
+	want, _, _ = strings.Cut(want, "doctor: global-agents FAIL")
+	// The stand-in writes its record on the doctor call alone: none means no registry row was asked for.
+	if _, err := os.Stat(record); warnings != 1 || failures != 0 || output.String() != want ||
+		!errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("warnings=%d failures=%d record %s: %v, output %q, want 1/0, no record and %q",
+			warnings, failures, record, err, output.String(), want)
 	}
 }
 
@@ -380,7 +394,8 @@ func TestGlobalAgentsDoctorUnreadableMarkerIsUnresolvedNotNoClone(t *testing.T) 
 func TestReportGlobalAgentsRendersEngineSyncRows(t *testing.T) {
 	reply := `{"ok":false,"rows":[{"level":"ok","message":"global-agents store dir=S state=linked"},` +
 		`{"level":"warn","message":"global-agents source=R state=CONFLICT names=a"},` +
-		`{"level":"fail","message":"global-agents source=C state=MISSING names=b hint=\"run pfm install\""}]}`
+		`{"level":"fail","message":"global-agents source=C state=MISSING names=b hint=\"run pfm install\""},` +
+		`{"level":"fail","message":"agent-fit codex a: names flights:b, which is no agent, command or skill there"}]}`
 	cases := []struct {
 		name         string
 		clone        bool
@@ -447,12 +462,13 @@ func TestReportGlobalAgentsRendersEngineSyncRows(t *testing.T) {
 				nil,
 				testCase.codexHomes,
 				engineSync)
-			if warnings != 1 || failures != 1 {
-				t.Fatalf("warnings=%d failures=%d, want 1/1\n%s", warnings, failures, output.String())
+			if warnings != 1 || failures != 2 {
+				t.Fatalf("warnings=%d failures=%d, want 1/2\n%s", warnings, failures, output.String())
 			}
 			want := "doctor: global-agents store dir=S state=linked\n" +
-				"doctor: global-agents source=R state=CONFLICT names=a\n" +
-				"doctor: global-agents source=C state=MISSING names=b hint=\"run pfm install\"\n"
+				"doctor: engine-sync WARN global-agents source=R state=CONFLICT names=a\n" +
+				"doctor: engine-sync FAIL global-agents source=C state=MISSING names=b hint=\"run pfm install\"\n" +
+				"doctor: engine-sync FAIL agent-fit codex a: names flights:b, which is no agent, command or skill there\n"
 			if output.String() != want {
 				t.Fatalf("output:\n%s\nwant:\n%s", output.String(), want)
 			}
@@ -476,7 +492,7 @@ func TestReportGlobalAgentsWithoutEngineSyncIsAFailingRow(t *testing.T) {
 		t.Fatalf("warnings=%d failures=%d, want 0/1\n%s", warnings, failures, output.String())
 	}
 	stable := filepath.Join(home, ".local", "share", "engine-sync", "bin", "engine-sync")
-	if want := "doctor: global-agents state=FAIL engine-sync binary unavailable: " + stable + ": "; !strings.HasPrefix(
+	if want := "doctor: global-agents FAIL engine-sync binary unavailable: " + stable + ": "; !strings.HasPrefix(
 		output.String(),
 		want,
 	) {

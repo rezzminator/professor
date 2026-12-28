@@ -193,7 +193,7 @@ func TestReportEngineSyncHost(t *testing.T) {
 			setup: func(t *testing.T, home, _ string) {
 				writeFixture(t, enginesync.GlobalConfigPath(home), `{"version":1}`)
 			},
-			want:         "doctor: ~/.claude/engine-sync.json is not managed by professor — pfm left it unchanged\n",
+			want:         "doctor: engine-sync WARN ~/.claude/engine-sync.json is not managed by professor — pfm left it unchanged\n",
 			wantWarnings: 1,
 		},
 		{
@@ -201,7 +201,7 @@ func TestReportEngineSyncHost(t *testing.T) {
 			setup: func(t *testing.T, home, stable string) {
 				linkEngineSync(t, home, stable)
 			},
-			want: "doctor: engine-sync PATH link ~/.local/bin/engine-sync -> " +
+			want: "doctor: engine-sync FAIL PATH link ~/.local/bin/engine-sync -> " +
 				"~/.local/share/engine-sync/bin/engine-sync is dangling: the engine-sync binary is gone — " +
 				engineSyncMissingRepair + "\n",
 			wantFailures: 1,
@@ -211,7 +211,7 @@ func TestReportEngineSyncHost(t *testing.T) {
 			setup: func(t *testing.T, home, _ string) {
 				linkEngineSync(t, home, filepath.Join(home, "other-engine-sync"))
 			},
-			want: "doctor: engine-sync PATH link ~/.local/bin/engine-sync -> ~/other-engine-sync " +
+			want: "doctor: engine-sync FAIL PATH link ~/.local/bin/engine-sync -> ~/other-engine-sync " +
 				"is dangling and not pfm's link — remove or repoint it\n",
 			wantFailures: 1,
 		},
@@ -228,7 +228,7 @@ func TestReportEngineSyncHost(t *testing.T) {
 			setup: func(t *testing.T, home, _ string) {
 				writeFixture(t, engineSyncPathLink(home), "operator's own")
 			},
-			want:         "doctor: ~/.local/bin/engine-sync is not pfm's link — left unchanged\n",
+			want:         "doctor: engine-sync WARN ~/.local/bin/engine-sync is not pfm's link — left unchanged\n",
 			wantWarnings: 1,
 		},
 		{
@@ -243,8 +243,28 @@ func TestReportEngineSyncHost(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			want:         "doctor: ~/.local/bin/engine-sync is not pfm's link — left unchanged\n",
+			want:         "doctor: engine-sync WARN ~/.local/bin/engine-sync is not pfm's link — left unchanged\n",
 			wantWarnings: 1,
+		},
+		{
+			name: "a PATH link that cannot be inspected",
+			setup: func(t *testing.T, home, _ string) {
+				writeFixture(t, filepath.Join(home, ".local"), "a file, no directory")
+			},
+			want: "doctor: engine-sync FAIL PATH link check failed: " +
+				"lstat {home}/.local/bin/engine-sync: not a directory\n",
+			wantFailures: 1,
+		},
+		{
+			name: "a global file that cannot be inspected",
+			setup: func(t *testing.T, home, _ string) {
+				if err := os.Symlink(".claude", filepath.Join(home, ".claude")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "doctor: engine-sync FAIL global file check failed: inspect engine-sync global file " +
+				"{home}/.claude/engine-sync.json: lstat {home}/.claude/engine-sync.json: too many levels of symbolic links\n",
+			wantFailures: 1,
 		},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -254,10 +274,11 @@ func TestReportEngineSyncHost(t *testing.T) {
 			testCase.setup(t, home, enginesync.StablePath(paths.OSEnv{}, home))
 			var output bytes.Buffer
 			warnings, failures := ReportEngineSyncHost(&output, home, paths.OSEnv{})
-			if output.String() != testCase.want || warnings != testCase.wantWarnings ||
+			want := strings.ReplaceAll(testCase.want, "{home}", home)
+			if output.String() != want || warnings != testCase.wantWarnings ||
 				failures != testCase.wantFailures {
 				t.Fatalf("report = %q warnings=%d failures=%d, want %q warnings=%d failures=%d",
-					output.String(), warnings, failures, testCase.want, testCase.wantWarnings, testCase.wantFailures)
+					output.String(), warnings, failures, want, testCase.wantWarnings, testCase.wantFailures)
 			}
 		})
 	}

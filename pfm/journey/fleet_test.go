@@ -501,7 +501,8 @@ func activity(c *harness.Ctx, from, to time.Time) []string {
 }
 
 // evidence saves what a failed step's owner would look at: every terminal its path opened, its log
-// slice, the chat list, Herdr's panes, the engine processes, and crosschat's database and logs.
+// slice, the chat list, Herdr's panes, the engine processes, crosschat's database and logs, one that cannot
+// be read leaving the reason in its place. The files a step declared (Ctx.Keep) the walker saves itself.
 func evidence(c *harness.Ctx, records []string) {
 	for _, term := range c.Terminals() {
 		c.Logf("terminal %s at the failure:\n%s", term.Name(), term.Screen())
@@ -526,25 +527,27 @@ func evidence(c *harness.Ctx, records []string) {
 	crosschatEvidence(c)
 }
 
+// saveRead saves what r read as the artifact name, or, when the read failed, its reason as name.unread.txt.
+func saveRead(c *harness.Ctx, name string, r harness.Result) {
+	if r.Code != 0 {
+		name, r.Stdout = name+".unread.txt", fmt.Sprintf("exit %d\n%s%s", r.Code, r.Stdout, r.Stderr)
+	}
+	c.Artifact(name, []byte(r.Stdout))
+}
+
 // crosschatEvidence saves crosschat's database, which says who claimed each message and when, as one file read
 // through SQLite (the live one keeps its newest rows in its WAL), and every log it wrote, named by file. A part
 // that cannot be read leaves the reason in its place.
 func crosschatEvidence(c *harness.Ctx) {
 	state := ownerHome + "/.local/state/crosschat"
 	copied := ownerHome + "/" + c.Unique("evidence") + ".db"
-	save := func(name string, r harness.Result) {
-		if r.Code != 0 {
-			name, r.Stdout = name+".unread.txt", fmt.Sprintf("exit %d\n%s%s", r.Code, r.Stdout, r.Stderr)
-		}
-		c.Artifact(name, []byte(r.Stdout))
-	}
 	read := c.Read("sqlite3", "-readonly", "-cmd", ".timeout 5000", state+"/crosschat.db", ".backup '"+copied+"'")
 	if read.Code == 0 {
 		read = c.Read("cat", copied)
 	}
-	save("crosschat.db", read)
+	saveRead(c, "crosschat.db", read)
 	c.Read("rm", "-f", copied)
-	save("crosschat-logs.txt", c.Read("sh", "-c", `cd "$1" && tail -n +1 -- * /dev/null`, "sh", state+"/logs"))
+	saveRead(c, "crosschat-logs.txt", c.Read("sh", "-c", `cd "$1" && tail -n +1 -- * /dev/null`, "sh", state+"/logs"))
 }
 
 // jobsAtRest waits for pfm's name-sync and schedule jobs to be at rest before a step installs or

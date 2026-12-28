@@ -45,6 +45,7 @@
 // themes_unowned.go: shipped themes install left alone as the user's, and the stale copies it adopts instead.
 // skill_sources_claude.go: a source-fetched skill withheld from a Claude config dir whose installed and enabled plugin carries its name.
 // vscode_account.go: VS Code's CLAUDE_CONFIG_DIR kept on the best account, by install and on every prompt.
+// doctor_rows.go: the one door printing and counting the doctor rows that fail or warn.
 // global_files.go: the store registries linked file by file, rules and scripts: their source, links and doctor rows.
 // claude_records.go: the one reader of each settings and plugin record, a file read again only once it changed.
 // adopted_projects.go: the always-on rule listing this host's Professor-adopted projects, which engine-sync carries.

@@ -44,8 +44,9 @@ func advanceEngine(c *harness.Ctx, pid int, d time.Duration) {
 	})
 }
 
-// tickEngine moves the clock of the fake engine reading fifo to its earliest armed wait (a Claude pane's
-// statusline refresh tick while it idles) and returns how far it moved.
+// tickEngine moves the clock of the fake engine reading fifo to its earliest timed act (a Claude pane's
+// statusline refresh tick while it idles) and returns how far it moved. No hook or statusline run still going
+// times out on it, however slow the machine (escape restart/herdr-returns).
 func tickEngine(c *harness.Ctx, fifo string) time.Duration {
 	var moved time.Duration
 	c.Control("the fake engine of "+fifo+" to fire its next wait", func(t testing.TB) {

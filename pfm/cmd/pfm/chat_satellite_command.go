@@ -324,18 +324,7 @@ func runChatBranch(args []string, stdout, stderr io.Writer, env paths.Env, clk c
 		fmt.Fprintf(stderr, "pfm chat branch: %v\n", err)
 		return 1
 	}
-	parent := transcript.Truncate(*id, 8)
-	if born.Seat.Backend == spawn.BackendHerdr {
-		fmt.Fprintf(stdout, "Branched %s… as %q into Herdr pane %s (socket %s) — live in pfm ls; "+
-			"open it with pfm chat open %q.\n", parent, name, born.Seat.Pane, born.Seat.SocketPath, name)
-		return 0
-	}
-	fmt.Fprintf(stdout, "Branched %s… as %q", parent, name)
-	if model != "" && engine == pfmengine.Claude {
-		fmt.Fprintf(stdout, " on %s", model)
-	}
-	fmt.Fprintf(stdout, " into detached socket %s — waiting in pfm ls; open later with pfm chat open %q.\n",
-		filepath.Base(born.Seat.SocketPath), name)
+	fmt.Fprintln(stdout, born.BranchLine(engine, transcript.Truncate(*id, 8), name, model))
 	return 0
 }
 

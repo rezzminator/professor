@@ -1,9 +1,11 @@
 package harness
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,6 +34,7 @@ type Ctx struct {
 	mu        sync.Mutex
 	terminals map[string]*session
 	expected  []string
+	kept      []string // Keep
 }
 
 // Result is what a command run directly printed and how it exited.
@@ -142,8 +145,7 @@ func (c *Ctx) Expected() []string {
 	return append([]string(nil), c.expected...)
 }
 
-// Artifact saves data as evidence under the node's own directory; without an artifact directory it is
-// dropped.
+// Artifact saves data as evidence under the node's own directory, dropping it where there is none.
 func (c *Ctx) Artifact(name string, data []byte) {
 	if c.hooks.Artifacts == "" {
 		return
@@ -155,6 +157,34 @@ func (c *Ctx) Artifact(name string, data []byte) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 		c.t.Errorf("%s: artifact %s: %v", c.path, name, err)
+	}
+}
+
+// Keep declares a file this step writes on the machine as evidence: should the step fail, its log gate
+// included, the walker saves the file beside the step's screens (saveKept).
+func (c *Ctx) Keep(path string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.kept = append(c.kept, path)
+}
+
+// Kept is every file this step declared.
+func (c *Ctx) Kept() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.kept...)
+}
+
+// saveKept saves each kept file as the artifact kept-{its whole path, "/" as "_"}, so no two files and no
+// screen share a name; one that cannot be read leaves the reason as {name}.unread.txt.
+func (c *Ctx) saveKept() {
+	for _, path := range c.Kept() {
+		name := "kept-" + strings.ReplaceAll(strings.TrimPrefix(path, "/"), "/", "_")
+		r := c.Read("cat", path)
+		if r.Code != 0 {
+			name, r.Stdout = name+".unread.txt", fmt.Sprintf("exit %d\n%s%s", r.Code, r.Stdout, r.Stderr)
+		}
+		c.Artifact(name, []byte(r.Stdout))
 	}
 }
 

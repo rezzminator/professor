@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/mockengine/control/controltest"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -160,10 +162,11 @@ func TestClaudeHeadlessAsksItsBaseURL(t *testing.T) {
 	}
 }
 
-// apiHang is a Messages endpoint that never answers: its round trip ends only with the request's context.
-type apiHang struct{}
+// apiHang is a Messages endpoint that never answers: it closes asked once asked, and its round trip ends only with the request's context.
+type apiHang struct{ asked chan struct{} }
 
-func (apiHang) RoundTrip(request *http.Request) (*http.Response, error) {
+func (hang apiHang) RoundTrip(request *http.Request) (*http.Response, error) {
+	close(hang.asked)
 	<-request.Context().Done()
 	return nil, request.Context().Err()
 }
@@ -173,7 +176,8 @@ func (apiHang) RoundTrip(request *http.Request) (*http.Response, error) {
 func TestClaudeHeadlessAPITimeoutPassesOnTheMocksClock(t *testing.T) {
 	fix := play(t, Scenario{SessionID: fixtureSession})
 	previous := claudeAPITransport
-	claudeAPITransport = apiHang{}
+	hang := apiHang{asked: make(chan struct{})}
+	claudeAPITransport = hang
 	t.Cleanup(func() { claudeAPITransport = previous })
 	env := fix.env(map[string]string{
 		envClaudeBaseURL: "http://hung.test", envClaudeAPIKey: "k", envClaudeNoRemoteFlags: "",
@@ -185,7 +189,15 @@ func TestClaudeHeadlessAPITimeoutPassesOnTheMocksClock(t *testing.T) {
 			context.Background(), "claude", []string{"-p", "x"}, strings.NewReader(""), &stdout, &stderr, env,
 		)
 	}()
-	fix.next(claudeAPITimeout)
+	testwait.Receive(t, "the endpoint to be asked", hang.asked)
+	controltest.AdvanceBy(t, fix.control, claudeAPITimeout-time.Nanosecond)
+	select {
+	case code := <-exited:
+		t.Fatalf("exit %d stdout %q a nanosecond before the API timeout, want the request still pending",
+			code, stdout.String())
+	default:
+	}
+	controltest.AdvanceBy(t, fix.control, time.Nanosecond)
 	code, _ := testwait.Receive(t, "the headless claude to exit once its API timeout passed", exited)
 	if code != 1 || stdout.String() != claudeConnectionError+"\n" {
 		t.Fatalf("exit %d stdout %q stderr %q; want exit 1 stdout %q", code, stdout.String(), stderr.String(),

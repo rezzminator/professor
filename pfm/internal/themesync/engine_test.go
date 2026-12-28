@@ -49,6 +49,14 @@ type fakeTmux struct {
 	failShow   map[string]bool
 	failApply  map[string]error
 	applyCalls int
+	// born is a chat server that starts right after the first listing, once.
+	born string
+	// ends is a chat server that ends right after listing number endsAt, counted from when it is set.
+	ends   string
+	endsAt int
+	// loses is a chat server whose theme value another hand replaces right after the second listing.
+	loses    string
+	listings int
 }
 
 func newFakeTmux(sockets ...string) *fakeTmux {
@@ -79,6 +87,21 @@ func (fake *fakeTmux) Sockets(context.Context) ([]string, error) {
 		sockets = append(sockets, socket)
 	}
 	sort.Strings(sockets)
+	fake.listings++
+	if fake.loses != "" && fake.listings == 2 {
+		fake.servers[fake.loses]["@pfm-theme"] = "other"
+	}
+	if fake.born != "" {
+		fake.addServer(fake.born)
+		fake.born = ""
+	}
+	if fake.ends != "" {
+		fake.endsAt--
+		if fake.endsAt == 0 {
+			delete(fake.servers, fake.ends)
+			fake.ends = ""
+		}
+	}
 	return sockets, nil
 }
 
@@ -630,6 +653,111 @@ func TestLastFlipRecordsEverySurfaceOffsetFromTheSourceMtime(t *testing.T) {
 	h.write(vscodeAckRel, `{"generation":2,"appliedAt":"2026-10-16T21:00:01.2Z","keys":[],"error":""}`)
 	if got := h.status().LastFlip; got == nil || got.Ack == nil || *got.Ack != 1.2 {
 		t.Fatalf("status lastFlip = %+v, want the ack at +1.2 s", got)
+	}
+}
+
+// A chat whose tmux server starts between the apply's listing and the read-back's is themed by the run that
+// meets it, never reported as drift; a server that lost its theme after the run themed it still is, and so is a
+// newborn that refuses the theme (escape install/day: `pfm theme on` while chats were opening).
+func TestATmuxServerBornDuringAThemeRunIsThemedByIt(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		run     func(h *harness) Report
+		refused error
+		loses   string
+		verdict Verdict
+		detail  string
+	}{
+		{
+			name: "a themed server that lost its theme before the read-back", run: (*harness).on, loses: "cc-a",
+			verdict: VerdictDrift, detail: `tmux cc-a: @pfm-theme = "other", want "custom:tokyo-night"`,
+		},
+		{name: "on", run: (*harness).on, verdict: VerdictInSync, detail: "3 servers"},
+		{name: "forced sync", run: func(h *harness) Report {
+			h.on()
+			h.tmux.born = "cc-born"
+			return h.sync(true)
+		}, verdict: VerdictInSync, detail: "3 servers"},
+		{
+			name: "a newborn that refuses the theme", run: (*harness).on, refused: errors.New("refused"),
+			verdict: VerdictError, detail: "tmux cc-born: apply: refused",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.tmux.loses = tc.loses
+			if tc.name != "forced sync" && tc.loses == "" {
+				h.tmux.born = "cc-born"
+			}
+			h.tmux.failApply["cc-born"] = tc.refused
+			report := tc.run(h)
+			var tmux SurfaceResult
+			for _, row := range report.Surfaces {
+				if row.Surface == surfaceTmux {
+					tmux = row
+				}
+			}
+			if tmux.Verdict != tc.verdict || tmux.Detail != tc.detail {
+				t.Fatalf("tmux row = %s %q, want %s %q", tmux.Verdict, tmux.Detail, tc.verdict, tc.detail)
+			}
+			if tc.loses != "" {
+				return
+			}
+			if tc.refused != nil {
+				h.wantOptions("the newborn that refused", "cc-born", map[string]string{
+					"status-style": "bg=green,fg=black", "@pfm-theme": "", "@pfm-theme-generation": "",
+				})
+				return
+			}
+			want := maps.Clone(tokyoNightChips)
+			maps.Copy(want, map[string]string{
+				"status-style": "bg=#221634,fg=#ff9ed6", "@pfm-theme": "custom:tokyo-night",
+				"@pfm-theme-prior-status-style": "v:bg=green,fg=black", "@pfm-theme-generation": "1",
+				"@pfm-theme-chips": "1",
+			})
+			h.wantOptions("the chat born during the run", "cc-born", want)
+		})
+	}
+}
+
+// A chat that ends between a listing and the run's read or write of its server leaves nothing to theme, read or
+// restore: it is left out of the row, never an ERROR.
+func TestATmuxServerEndingDuringAThemeRunIsLeftOut(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		themed  bool
+		run     func(h *harness) Report
+		ends    string
+		endsAt  int
+		alone   bool
+		verdict Verdict
+		detail  string
+	}{
+		{name: "before the apply", run: (*harness).on, endsAt: 1, verdict: VerdictInSync, detail: "1 server"},
+		{name: "before the read-back", run: (*harness).on, endsAt: 2, verdict: VerdictInSync, detail: "1 server"},
+		{name: "before a status read", themed: true, run: (*harness).status, endsAt: 1, verdict: VerdictInSync, detail: "1 server"},
+		{name: "before an off restores it", themed: true, run: (*harness).off, endsAt: 1, verdict: VerdictRestored, detail: "1 server"},
+		{name: "the only server", run: (*harness).on, endsAt: 1, alone: true, verdict: VerdictAbsent, detail: noTmuxServers},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			if tc.themed {
+				h.on()
+			}
+			if tc.alone {
+				delete(h.tmux.servers, "cc-b")
+			}
+			h.tmux.ends, h.tmux.endsAt = "cc-a", tc.endsAt
+			var tmux SurfaceResult
+			for _, row := range tc.run(h).Surfaces {
+				if row.Surface == surfaceTmux {
+					tmux = row
+				}
+			}
+			if tmux.Verdict != tc.verdict || tmux.Detail != tc.detail {
+				t.Fatalf("tmux row = %s %q, want %s %q", tmux.Verdict, tmux.Detail, tc.verdict, tc.detail)
+			}
+		})
 	}
 }
 

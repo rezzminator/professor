@@ -386,13 +386,13 @@ func TestRegistryOwnershipDoctorRows(t *testing.T) {
 		h := ownershipRowsFixture(t)
 		rows, warnings, failures := reportRegistries(h)
 		want := []string{
-			"doctor: registry DEAD " + filepath.Join(h.store, "commands", "gone.md") + " -> " +
+			"doctor: registry WARN DEAD " + filepath.Join(h.store, "commands", "gone.md") + " -> " +
 				filepath.Join(h.clone, "templates", "global", "commands", "gone.md") +
 				" — target gone; run pfm install --yes",
-			"doctor: registry ORPHAN " + filepath.Join(h.store, "skills", "old-skill") + " -> " +
+			"doctor: registry FAIL ORPHAN " + filepath.Join(h.store, "skills", "old-skill") + " -> " +
 				filepath.Join(h.clone, "templates", "global", "skills", "old-skill") +
 				" — Professor no longer ships it; run pfm install --yes",
-			"doctor: registry RETIRED " + filepath.Join(h.store, "skills", "wave-builder") +
+			"doctor: registry WARN RETIRED " + filepath.Join(h.store, "skills", "wave-builder") +
 				` — unmarked; Professor retired "wave-builder"; left in place`,
 		}
 		if !reflect.DeepEqual(rows, want) {
@@ -430,7 +430,7 @@ func TestRegistryOwnershipDoctorRows(t *testing.T) {
 		writeFixture(t, filepath.Join(h.store, "agents"), "not a directory")
 		rows, _, failures := reportRegistries(h)
 		if failures != 1 || len(rows) != 1 ||
-			!strings.HasPrefix(rows[0], "doctor: registry-ownership check failed: ") ||
+			!strings.HasPrefix(rows[0], "doctor: registry-ownership FAIL check failed: ") ||
 			!strings.Contains(rows[0], filepath.Join(h.store, "agents")) {
 			t.Fatalf("failures=%d rows=%q", failures, rows)
 		}
@@ -481,7 +481,7 @@ func TestRetireRegistryOwnership(t *testing.T) {
 				return
 			}
 			rows, warnings, failures := reportRegistries(h)
-			wantRow := "doctor: registry RETIRED " + filepath.Join(h.store, "skills", "wave-builder") +
+			wantRow := "doctor: registry WARN RETIRED " + filepath.Join(h.store, "skills", "wave-builder") +
 				` — unmarked; Professor retired "wave-builder"; left in place`
 			if !reflect.DeepEqual(rows, []string{wantRow}) || warnings != 1 || failures != 0 {
 				t.Fatalf(
@@ -528,7 +528,7 @@ func TestRulesDoctorRows(t *testing.T) {
 	rows, warnings, failures := report(h)
 	missing := filepath.Join(h.store, "rules", "b.md")
 	if len(rows) != 1 || warnings != 1 || failures != 0 ||
-		!strings.HasPrefix(rows[0], "doctor: rules "+missing+" state=missing") ||
+		!strings.HasPrefix(rows[0], "doctor: rules WARN "+missing+" state=missing") ||
 		!strings.HasSuffix(rows[0], "run pfm install --yes") {
 		t.Fatalf("rows=%q warnings=%d failures=%d, want one missing row for %s", rows, warnings, failures, missing)
 	}
@@ -573,7 +573,7 @@ func TestRulesDoctorRows(t *testing.T) {
 	writeFixture(t, conflict, "my own rule")
 	rows, warnings, failures = report(h)
 	if len(rows) != 1 || warnings != 1 || failures != 0 ||
-		!strings.HasPrefix(rows[0], "doctor: rules "+conflict+" state=conflict") ||
+		!strings.HasPrefix(rows[0], "doctor: rules WARN "+conflict+" state=conflict") ||
 		!strings.HasSuffix(rows[0], "pfm install preserves it; move it aside, then run pfm install --yes") {
 		t.Fatalf("rows=%q warnings=%d failures=%d, want one conflict row for %s", rows, warnings, failures, conflict)
 	}
@@ -589,7 +589,7 @@ func TestRulesDoctorRows(t *testing.T) {
 		}
 		return output.String()
 	}
-	if got, want := scriptRows(), "doctor: scripts "+linked+" state=missing"; !strings.HasPrefix(got, want) {
+	if got, want := scriptRows(), "doctor: scripts WARN "+linked+" state=missing"; !strings.HasPrefix(got, want) {
 		t.Fatalf("rows=%q, want them to start %q", got, want)
 	}
 	symlinkFixture(t, script, linked)
@@ -604,7 +604,7 @@ func TestRulesDoctorRows(t *testing.T) {
 	}
 	writeFixture(t, source, "not a directory")
 	rows, _, failures = report(h)
-	if failures == 0 || len(rows) != 1 || !strings.HasPrefix(rows[0], "doctor: rules state=CHECK-FAILED") {
+	if failures == 0 || len(rows) != 1 || !strings.HasPrefix(rows[0], "doctor: rules FAIL state=CHECK-FAILED") {
 		t.Fatalf("an unreadable source must be a failing row: rows=%q failures=%d", rows, failures)
 	}
 }

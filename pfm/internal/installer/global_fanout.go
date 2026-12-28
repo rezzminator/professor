@@ -40,49 +40,44 @@ func ReportGlobalAgents(
 		CodexHomes:      ResolveCodexHomes(home, codexHomes),
 		ClaudeAbsent:    claudeAbsent,
 	}
+	rows := doctorRows{w: w}
 	resolved := true
 	if !claudeAbsent {
 		repo, cloned, err := RecordedGlobalClone(home)
 		if err != nil {
-			fmt.Fprintf(
-				w,
-				"doctor: global-agents source=%s state=UNRESOLVED error=%s hint=\"run pfm install\"\n",
-				home,
-				err,
-			)
+			rows.warn("global-agents", "source=%s state=UNRESOLVED error=%s hint=\"run pfm install\"", home, err)
 			// The version rows need no clone; the registry rows would read the
 			// unset SourceRepo as NO-CLONE, so only they are left out.
-			warnings, resolved = 1, false
+			resolved = false
 		} else if cloned {
 			options.SourceRepo = repo
 		}
 	}
 	engineSync := enginesync.Runner{Env: env, Home: home, Exec: runner, Capabilities: capabilities}
 	if err := engineSync.RequireMinimumVersion(context.Background()); err != nil {
-		fmt.Fprintf(w, "doctor: global-agents state=FAIL %v\n", err)
-		return warnings, 1
+		rows.fail("global-agents", "%v", err)
+		return rows.warnings, rows.failures
 	}
-	versionWarnings, versionFailures := ReportEngineSyncVersions(w, home, env, accountDirs, runner)
-	warnings += versionWarnings
-	failures += versionFailures
+	rows.add(ReportEngineSyncVersions(w, home, env, accountDirs, runner))
 	if !resolved {
-		return warnings, failures
+		return rows.warnings, rows.failures
 	}
-	rows, err := engineSync.MachineDoctor(context.Background(), options)
+	reported, err := engineSync.MachineDoctor(context.Background(), options)
 	if err != nil {
-		fmt.Fprintf(w, "doctor: global-agents state=FAIL %v\n", err)
-		return warnings, failures + 1
+		rows.fail("global-agents", "%v", err)
+		return rows.warnings, rows.failures
 	}
-	for _, row := range rows {
-		fmt.Fprintf(w, "doctor: %s\n", row.Message)
+	for _, row := range reported {
 		switch row.Level {
 		case enginesync.LevelWarn:
-			warnings++
+			rows.warn(engineSyncSubject, "%s", row.Message)
 		case enginesync.LevelFail:
-			failures++
+			rows.fail(engineSyncSubject, "%s", row.Message)
+		default:
+			fmt.Fprintf(w, "doctor: %s\n", row.Message)
 		}
 	}
-	return warnings, failures
+	return rows.warnings, rows.failures
 }
 
 // RecordedGlobalClone resolves the clone a prior install anchored on, and

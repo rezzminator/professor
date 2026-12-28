@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -45,12 +46,13 @@ func ConfigDirIn(env paths.Env, home string) string {
 // ReadSettings reads the settings.json at path as a document. A missing file is
 // an empty document; a file that cannot be read or parsed returns its error.
 func ReadSettings(path string) (map[string]any, error) {
-	raw, err := os.ReadFile(path)
+	// One non-blocking open, the type judged on what it opened: a FIFO put at path never hangs the reader.
+	raw, _, err := atomicfile.ReadRegular(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return map[string]any{}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return nil, err
 	}
 	var document map[string]any
 	if err := json.Unmarshal(raw, &document); err != nil {

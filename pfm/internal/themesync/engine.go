@@ -40,9 +40,11 @@ type session struct {
 	// error that stopped the run before any surface was written.
 	source      SurfaceResult
 	serverCount int
-	origin      *flipOrigin
-	offsets     map[string]float64
-	applied     bool
+	// tmuxListed are the chat servers this run's apply listed; nil until it applied the tmux surface.
+	tmuxListed []string
+	origin     *flipOrigin
+	offsets    map[string]float64
+	applied    bool
 	// force is a forced sync: surfaces with a live reload run it unchanged.
 	force bool
 }

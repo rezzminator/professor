@@ -125,22 +125,33 @@ func branched(c *harness.Ctx, s *State, got answer, fork, pane string) string {
 	sock := herdrSocket(*s)
 	forkSession, forkSeat, forkPane := forkOf(c, fork, sock)
 	if want := (answer{0, "Branched " + s.Chat.Session[:8] + "… as \"" + fork + "\" into Herdr pane " + forkPane +
-		" (socket " + sock + ") — live in pfm ls; open it with pfm chat open \"" + fork + "\"."}); got != want {
+		" (socket " + sock + ") — starting; open it with pfm chat open \"" + fork + "\"."}); got != want {
 		c.Failf("pfm chat branch from Herdr pane %s = %+v, want %+v", pane, got, want)
 	}
 	if forkSession == s.Chat.Session || forkPane == pane {
 		c.Failf("the fork %s runs session %s in pane %s, want its own session and pane apart from its parent's "+
 			"%s in %s", fork, forkSession, forkPane, s.Chat.Session, pane)
 	}
-	if lineage := forkLineage(c, forkSeat); lineage != s.Chat.Session {
-		c.Failf("the fork %s's lineage under seat %s = %q, want its parent %s", fork, forkSeat, lineage, s.Chat.Session)
-	}
+	c.Poll("the fork "+fork+"'s lineage under seat "+forkSeat, func() (bool, string) {
+		lineage := forkLineage(c, forkSeat) // recorded right after the seat
+		if lineage != "" && lineage != s.Chat.Session {
+			c.Failf(
+				"the fork %s's lineage under seat %s = %q, want its parent %s",
+				fork,
+				forkSeat,
+				lineage,
+				s.Chat.Session,
+			)
+		}
+		return lineage != "", "none"
+	})
 	c.Poll(fork+" listed live and its tab idle", func() (bool, string) {
 		rows, _ := liveChats(c, sock)
 		label := paneTabs(c, *s)[forkPane]
 		return rows[forkSession] == [2]string{"live-claude", sock} && label == markedLabel("idle", fork),
 			fmt.Sprintf("row %v, tab %q", rows[forkSession], label)
 	})
+	forkOf(c, fork, sock) // still one: the first look came as soon as the fork's pane had written a seat
 	return forkSeat
 }
 
@@ -161,13 +172,18 @@ func seatsBackend(c *harness.Ctx, name, backend string) string {
 	return out
 }
 
-// forkOf is the live Herdr seat named name on sock: its session id, seat id and pane.
+// forkOf waits for the live Herdr seat named name on sock, which the `starting` fork's own pane records (escape
+// herdr-mesh/host), and is its session id, seat id and pane.
 func forkOf(c *harness.Ctx, name, sock string) (session, seat, pane string) {
-	seats := seatsWhere(c, "state = 'live' and backend = 'herdr' and name = '"+
-		strings.ReplaceAll(name, "'", "''")+"'"+onSocket(sock))
-	if len(seats) != 1 {
-		c.Failf("live Herdr seats named %s on %s = %v, want one", name, sock, seats)
-	}
+	var seats map[string][2]string
+	c.Poll("the live Herdr seat named "+name+" on "+sock, func() (bool, string) {
+		seats = seatsWhere(c, "state = 'live' and backend = 'herdr' and name = '"+
+			strings.ReplaceAll(name, "'", "''")+"'"+onSocket(sock))
+		if len(seats) > 1 {
+			c.Failf("live Herdr seats named %s on %s = %v, want one", name, sock, seats)
+		}
+		return len(seats) == 1, "no such seat among " + fmt.Sprint(liveSeats(c, sock))
+	})
 	for session, row := range seats {
 		return session, row[0], row[1]
 	}

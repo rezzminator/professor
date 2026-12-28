@@ -252,9 +252,9 @@ if [ "${1-}" = login ]; then printf 'Not logged in\n'; exit 1; fi
 exit 2
 `
 
-// standingWarning is the doctor row of the user's own ~/.local/bin/engine-sync,
+// standingWarning is what doctor says of the user's own ~/.local/bin/engine-sync,
 // a warning no update clears.
-const standingWarning = "doctor: ~/.local/bin/engine-sync is not pfm's link — left unchanged"
+const standingWarning = "~/.local/bin/engine-sync is not pfm's link — left unchanged"
 
 // TestUpdateOnALivedInHostE2E lets the previous release update a host shaped
 // like the field reports: Claude accounts selected through CLAUDE_CONFIG_DIR
@@ -308,7 +308,7 @@ func TestUpdateOnALivedInHostE2E(t *testing.T) {
 	h.requireVersion(home, candidate)
 	// The gateway variable lives in the login shell alone: doctor names the
 	// chats the MCP service spawns, which would start without it (#34).
-	h.requireInstalledDoctorWarnings(h.pfm(home, "doctor"), standingWarning,
+	h.requireInstalledDoctorWarnings(h.pfm(home, "doctor"), "doctor: engine-sync WARN "+standingWarning,
 		"host-check: WARN shell-claude-env ")
 	if _, err := os.Lstat(filepath.Join(home, e2eCodexHooks)); err == nil {
 		t.Fatalf("update wrote %s on a host whose codex.homes is empty", e2eCodexHooks)

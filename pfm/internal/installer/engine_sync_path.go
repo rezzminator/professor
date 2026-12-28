@@ -88,26 +88,25 @@ func tilde(home, path string) string {
 // and the PATH link (a warning for a foreign entry, a failure for a link that
 // resolves to nothing).
 func ReportEngineSyncHost(w io.Writer, home string, env paths.Env) (warnings, failures int) {
+	rows := doctorRows{w: w}
 	configPath := enginesync.GlobalConfigPath(home)
 	state, err := engineSyncFileOwnedBy(configPath)
 	switch {
 	case errors.Is(err, syscall.ENOTDIR):
 		// ~/.claude is not a directory: the registry check reports that once.
 	case err != nil:
-		fmt.Fprintf(w, "doctor: engine-sync global file check failed: %s\n", err)
-		failures++
+		rows.fail(engineSyncSubject, "global file check failed: %s", err)
 	case state == engineSyncFileUnowned:
-		fmt.Fprintf(w, "doctor: %s is not managed by professor — pfm left it unchanged\n", tilde(home, configPath))
-		warnings++
+		rows.warn(engineSyncSubject, "%s is not managed by professor — pfm left it unchanged", tilde(home, configPath))
 	}
 	link := engineSyncPathLink(home)
 	info, err := os.Lstat(link)
 	if errors.Is(err, fs.ErrNotExist) {
-		return warnings, failures
+		return rows.warnings, rows.failures
 	}
 	if err != nil {
-		fmt.Fprintf(w, "doctor: engine-sync PATH link check failed: %s\n", err)
-		return warnings, failures + 1
+		rows.fail(engineSyncSubject, "PATH link check failed: %s", err)
+		return rows.warnings, rows.failures
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
 		target, _ := resolvedLink(link)
@@ -115,30 +114,25 @@ func ReportEngineSyncHost(w io.Writer, home string, env paths.Env) (warnings, fa
 			// install leaves a dangling link as it is: pfm's needs the stable
 			// binary back, a foreign one its owner.
 			if engineSyncPathLinkIsPfms(env, home) {
-				fmt.Fprintf(
-					w,
-					"doctor: engine-sync PATH link %s -> %s is dangling: the engine-sync binary is gone — %s\n",
+				rows.fail(engineSyncSubject, "PATH link %s -> %s is dangling: the engine-sync binary is gone — %s",
 					tilde(home, link),
 					tilde(home, target),
 					engineSyncMissingRepair,
 				)
 			} else {
-				fmt.Fprintf(
-					w,
-					"doctor: engine-sync PATH link %s -> %s is dangling and not pfm's link — remove or repoint it\n",
+				rows.fail(engineSyncSubject, "PATH link %s -> %s is dangling and not pfm's link — remove or repoint it",
 					tilde(home, link),
 					tilde(home, target),
 				)
 			}
-			return warnings, failures + 1
+			return rows.warnings, rows.failures
 		} else if err != nil {
-			fmt.Fprintf(w, "doctor: engine-sync PATH link check failed: %s\n", err)
-			return warnings, failures + 1
+			rows.fail(engineSyncSubject, "PATH link check failed: %s", err)
+			return rows.warnings, rows.failures
 		}
 	}
 	if !engineSyncPathLinkIsPfms(env, home) {
-		fmt.Fprintf(w, "doctor: %s is not pfm's link — left unchanged\n", tilde(home, link))
-		warnings++
+		rows.warn(engineSyncSubject, "%s is not pfm's link — left unchanged", tilde(home, link))
 	}
-	return warnings, failures
+	return rows.warnings, rows.failures
 }

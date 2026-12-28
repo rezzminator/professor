@@ -76,7 +76,7 @@ func TestReportHooksChecksLaunchExecutableOnce(t *testing.T) {
 // TestReportHooksOutput pins the whole doctor report ReportHooks prints for
 // each hook state a host can hold, with its warning and failure counts.
 func TestReportHooksOutput(t *testing.T) {
-	const claudeNone = "doctor: hook claude none — no Claude config dir is configured in the machine config\n"
+	const claudeNone = "doctor: hook WARN claude none — no Claude config dir is configured in the machine config\n"
 	const untrusted = " UNTRUSTED no Codex trust is recorded for the hook, so Codex may refuse to run it — run pfm install --yes\n"
 	const missing = " MISSING — run pfm install --yes\n"
 	stageBinaryHome := func(t *testing.T) string {
@@ -122,21 +122,21 @@ func TestReportHooksOutput(t *testing.T) {
 			wantWarnings: 2,
 			wantFailures: 14,
 			want: claudeNone +
-				"doctor: hook codex[1] hooks.json SessionStart resume-unkill NATIVE-TRUST-UNKNOWN native trust is unknown: Codex binary is not configured\n" +
-				"doctor: hook codex[1] hooks.json SessionStart herdr-start-SessionStart" + untrusted +
-				"doctor: hook codex[1] hooks.json UserPromptSubmit herdr-working-UserPromptSubmit" + untrusted +
-				"doctor: hook codex[1] hooks.json PostToolUse herdr-working-PostToolUse" + untrusted +
-				"doctor: hook codex[1] hooks.json PermissionRequest herdr-blocked-PermissionRequest" + untrusted +
-				"doctor: hook codex[1] hooks.json Stop herdr-idle-Stop" + untrusted +
-				"doctor: hook codex[1] hooks.json Interrupt herdr-idle-Interrupt" + untrusted +
-				"doctor: hook codex[1] hooks.json SessionEnd herdr-end-SessionEnd" + untrusted +
-				"doctor: hook codex[1] hooks.json SessionStart crosschat-SessionStart" + untrusted +
-				"doctor: hook codex[1] hooks.json UserPromptSubmit crosschat-UserPromptSubmit" + untrusted +
-				"doctor: hook codex[1] hooks.json PermissionRequest crosschat-PermissionRequest" + untrusted +
-				"doctor: hook codex[1] hooks.json Stop crosschat-Stop" + untrusted +
-				"doctor: hook codex[1] hooks.json SessionEnd crosschat-SessionEnd" + untrusted +
-				"doctor: hook codex[1] hooks.json PreToolUse engine-guard" + untrusted +
-				"doctor: hook codex[1] hooks.json SessionStart clear-hide STALE clear-hide — run pfm install\n",
+				"doctor: hook WARN codex[1] hooks.json SessionStart resume-unkill NATIVE-TRUST-UNKNOWN native trust is unknown: Codex binary is not configured\n" +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart herdr-start-SessionStart" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json UserPromptSubmit herdr-working-UserPromptSubmit" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json PostToolUse herdr-working-PostToolUse" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json PermissionRequest herdr-blocked-PermissionRequest" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json Stop herdr-idle-Stop" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json Interrupt herdr-idle-Interrupt" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json SessionEnd herdr-end-SessionEnd" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart crosschat-SessionStart" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json UserPromptSubmit crosschat-UserPromptSubmit" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json PermissionRequest crosschat-PermissionRequest" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json Stop crosschat-Stop" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json SessionEnd crosschat-SessionEnd" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json PreToolUse engine-guard" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart clear-hide STALE clear-hide — run pfm install\n",
 		},
 		{
 			name: "every event handler missing",
@@ -148,20 +148,20 @@ func TestReportHooksOutput(t *testing.T) {
 			wantWarnings: 1,
 			wantFailures: 14,
 			want: claudeNone +
-				"doctor: hook codex[1] hooks.json SessionStart herdr-start-SessionStart" + missing +
-				"doctor: hook codex[1] hooks.json UserPromptSubmit herdr-working-UserPromptSubmit" + missing +
-				"doctor: hook codex[1] hooks.json PostToolUse herdr-working-PostToolUse" + missing +
-				"doctor: hook codex[1] hooks.json PermissionRequest herdr-blocked-PermissionRequest" + missing +
-				"doctor: hook codex[1] hooks.json Stop herdr-idle-Stop" + missing +
-				"doctor: hook codex[1] hooks.json Interrupt herdr-idle-Interrupt" + missing +
-				"doctor: hook codex[1] hooks.json SessionEnd herdr-end-SessionEnd" + missing +
-				"doctor: hook codex[1] hooks.json SessionStart crosschat-SessionStart" + missing +
-				"doctor: hook codex[1] hooks.json UserPromptSubmit crosschat-UserPromptSubmit" + missing +
-				"doctor: hook codex[1] hooks.json PermissionRequest crosschat-PermissionRequest" + missing +
-				"doctor: hook codex[1] hooks.json Stop crosschat-Stop" + missing +
-				"doctor: hook codex[1] hooks.json SessionEnd crosschat-SessionEnd" + missing +
-				"doctor: hook codex[1] hooks.json PreToolUse engine-guard" + missing +
-				"doctor: hook codex[1] hooks.json SessionStart resume-unkill" + untrusted,
+				"doctor: hook FAIL codex[1] hooks.json SessionStart herdr-start-SessionStart" + missing +
+				"doctor: hook FAIL codex[1] hooks.json UserPromptSubmit herdr-working-UserPromptSubmit" + missing +
+				"doctor: hook FAIL codex[1] hooks.json PostToolUse herdr-working-PostToolUse" + missing +
+				"doctor: hook FAIL codex[1] hooks.json PermissionRequest herdr-blocked-PermissionRequest" + missing +
+				"doctor: hook FAIL codex[1] hooks.json Stop herdr-idle-Stop" + missing +
+				"doctor: hook FAIL codex[1] hooks.json Interrupt herdr-idle-Interrupt" + missing +
+				"doctor: hook FAIL codex[1] hooks.json SessionEnd herdr-end-SessionEnd" + missing +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart crosschat-SessionStart" + missing +
+				"doctor: hook FAIL codex[1] hooks.json UserPromptSubmit crosschat-UserPromptSubmit" + missing +
+				"doctor: hook FAIL codex[1] hooks.json PermissionRequest crosschat-PermissionRequest" + missing +
+				"doctor: hook FAIL codex[1] hooks.json Stop crosschat-Stop" + missing +
+				"doctor: hook FAIL codex[1] hooks.json SessionEnd crosschat-SessionEnd" + missing +
+				"doctor: hook FAIL codex[1] hooks.json PreToolUse engine-guard" + missing +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart resume-unkill" + untrusted,
 		},
 		{
 			// A hook the operator disabled is a warning that promises no install repair.
@@ -175,7 +175,7 @@ func TestReportHooksOutput(t *testing.T) {
 				return t.TempDir(), pfmconfig.Config{}
 			},
 			wantWarnings: 1,
-			want:         "doctor: hook codex[1] hooks.json   DISABLED — operator choice preserved; re-enable in Codex only if wanted\n",
+			want:         "doctor: hook WARN codex[1] hooks.json   DISABLED — operator choice preserved; re-enable in Codex only if wanted\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -293,7 +293,7 @@ func TestProbeCodexHooksReportsTheResumeUnkillHookMissing(t *testing.T) {
 				}
 			}
 			var output bytes.Buffer
-			missing := "doctor: hook codex[1] hooks.json SessionStart resume-unkill MISSING"
+			missing := "doctor: hook FAIL codex[1] hooks.json SessionStart resume-unkill MISSING"
 			if _, failures := ReportHooks(&output, home, machine, false); failures != test.rows ||
 				!strings.Contains(output.String(), missing) || !strings.Contains(output.String(), "pfm install --yes") {
 				t.Fatalf("failures=%d output=%s", failures, output.String())
@@ -313,9 +313,12 @@ func TestProbeCodexHooksReportsUntrustedAndUnknownNativeTrust(t *testing.T) {
 	warnings, failures := ReportHooks(&output, home, machine, false)
 	// The one warning is the missing Claude config of this machine config.
 	if warnings != 1 || failures != 14 ||
-		!strings.Contains(output.String(), "doctor: hook codex[1] hooks.json SessionStart resume-unkill UNTRUSTED") ||
-		!strings.Contains(output.String(), "doctor: hook codex[1] hooks.json PreToolUse engine-guard UNTRUSTED") ||
-		!strings.Contains(output.String(), "doctor: hook codex[1] hooks.json Stop herdr-idle-Stop UNTRUSTED") ||
+		!strings.Contains(
+			output.String(),
+			"doctor: hook FAIL codex[1] hooks.json SessionStart resume-unkill UNTRUSTED",
+		) ||
+		!strings.Contains(output.String(), "doctor: hook FAIL codex[1] hooks.json PreToolUse engine-guard UNTRUSTED") ||
+		!strings.Contains(output.String(), "doctor: hook FAIL codex[1] hooks.json Stop herdr-idle-Stop UNTRUSTED") ||
 		!strings.Contains(output.String(), "pfm install --yes") {
 		t.Fatalf("warnings=%d failures=%d output=%s", warnings, failures, output.String())
 	}
@@ -452,19 +455,19 @@ func TestProbeCodexHooksReportsAHerdrHandlerTimeoutDrift(t *testing.T) {
 		"healthy": {func(t *testing.T, home string) string { return ownedHooksBody(t, home, "") }, nil},
 		"an Interrupt timeout of 5": {
 			func(t *testing.T, home string) string { return withHerdrTimeout(t, home, "Interrupt", 5) },
-			[]string{"doctor: hook codex[1] hooks.json Interrupt herdr-idle-Interrupt DRIFT what=timeout want=3 got=5"},
+			[]string{"doctor: hook FAIL codex[1] hooks.json Interrupt herdr-idle-Interrupt DRIFT what=timeout want=3 got=5"},
 		},
 		"a Stop timeout of 3": {
 			func(t *testing.T, home string) string { return withHerdrTimeout(t, home, "Stop", 3) },
-			[]string{"doctor: hook codex[1] hooks.json Stop herdr-idle-Stop DRIFT what=timeout want=5 got=3"},
+			[]string{"doctor: hook FAIL codex[1] hooks.json Stop herdr-idle-Stop DRIFT what=timeout want=5 got=3"},
 		},
 		"a SessionEnd with no timeout": {
 			func(t *testing.T, home string) string { return withHerdrTimeout(t, home, "SessionEnd", nil) },
-			[]string{"doctor: hook codex[1] hooks.json SessionEnd herdr-end-SessionEnd DRIFT what=timeout want=3 got=absent"},
+			[]string{"doctor: hook FAIL codex[1] hooks.json SessionEnd herdr-end-SessionEnd DRIFT what=timeout want=3 got=absent"},
 		},
 		"an unreadable file": {
 			func(*testing.T, string) string { return `{"hooks":` },
-			[]string{"doctor: hook codex[1] hooks.json UNREADABLE"},
+			[]string{"doctor: hook FAIL codex[1] hooks.json UNREADABLE"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

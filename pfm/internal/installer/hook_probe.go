@@ -352,6 +352,8 @@ var HookProbeOverride func(home string, machine pfmconfig.Config) []HookProbeRes
 // ReportHooks prints the launch executable, Codex hook, Codex residue and
 // OpenCode plugin checks.
 func ReportHooks(stdout io.Writer, home string, machine pfmconfig.Config, _ bool) (warnings, failures int) {
+	const subject = "hook"
+	rows := doctorRows{w: stdout}
 	results := ProbeExpectedHooks(home, machine)
 	if HookProbeOverride != nil {
 		results = HookProbeOverride(home, machine)
@@ -360,15 +362,13 @@ func ReportHooks(stdout io.Writer, home string, machine pfmconfig.Config, _ bool
 		result := &results[index]
 		hook := result.Hook
 		if result.State == stateNoClaudeConfig {
-			warnings++
-			fmt.Fprintln(stdout, "doctor: hook claude none — no Claude config dir is configured in the machine config")
+			rows.warn(subject, "claude none — no Claude config dir is configured in the machine config")
 			continue
 		}
 		if hook.Target == hookTargetClaude && result.What == "executable" {
-			failures++
-			fmt.Fprintf(
-				stdout,
-				"doctor: hook claude %s DRIFT what=executable want=%s got=%s — run pfm install\n",
+			rows.fail(
+				subject,
+				"claude %s DRIFT what=executable want=%s got=%s — run pfm install",
 				hook.Name,
 				result.Want,
 				result.Got,
@@ -376,53 +376,43 @@ func ReportHooks(stdout io.Writer, home string, machine pfmconfig.Config, _ bool
 			continue
 		}
 		file := filepath.Base(hook.File)
-		prefix := fmt.Sprintf("doctor: hook %s %s %s %s", hook.Target, file, hook.Event, hook.Name)
+		prefix := fmt.Sprintf("%s %s %s %s", hook.Target, file, hook.Event, hook.Name)
 		switch result.State {
 		case stateOK:
-			fmt.Fprintln(stdout, prefix+" ok")
+			fmt.Fprintf(stdout, "doctor: %s %s ok\n", subject, prefix)
 		case stateHookConflict:
-			failures++
-			fmt.Fprintf(
-				stdout,
-				"%s CONFLICT %s — move the operator entry aside before pfm install --yes\n",
+			rows.fail(
+				subject,
+				"%s CONFLICT %s — move the operator entry aside before pfm install --yes",
 				prefix,
 				hook.File,
 			)
 		case stateMissing:
-			failures++
-			fmt.Fprintf(stdout, "%s MISSING — run pfm install --yes\n", prefix)
+			rows.fail(subject, "%s MISSING — run pfm install --yes", prefix)
 		case stateHookDisabled:
-			warnings++
-			fmt.Fprintf(stdout, "%s DISABLED — operator choice preserved; re-enable in Codex only if wanted\n", prefix)
+			rows.warn(subject, "%s DISABLED — operator choice preserved; re-enable in Codex only if wanted", prefix)
 		case stateUntrusted:
-			failures++
-			fmt.Fprintf(stdout, "%s UNTRUSTED %s — run pfm install --yes\n", prefix, result.Error)
+			rows.fail(subject, "%s UNTRUSTED %s — run pfm install --yes", prefix, result.Error)
 		case stateNativeTrustUnknown:
-			warnings++
-			fmt.Fprintf(stdout, "%s NATIVE-TRUST-UNKNOWN %s\n", prefix, result.Error)
+			rows.warn(subject, "%s NATIVE-TRUST-UNKNOWN %s", prefix, result.Error)
 		case stateStale:
-			failures++
-			fmt.Fprintf(stdout, "%s STALE %s — run pfm install\n", prefix, hook.Name)
+			rows.fail(subject, "%s STALE %s — run pfm install", prefix, hook.Name)
 		case stateDrift:
-			warnings++
-			fmt.Fprintf(stdout, "%s DRIFT ledger ownership=%s file=%s\n", prefix, result.Want, result.Got)
+			rows.warn(subject, "%s DRIFT ledger ownership=%s file=%s", prefix, result.Want, result.Got)
 		case stateHookDrift:
-			failures++
-			fmt.Fprintf(
-				stdout,
-				"%s DRIFT what=%s want=%s got=%s — run pfm install --yes\n",
+			rows.fail(
+				subject,
+				"%s DRIFT what=%s want=%s got=%s — run pfm install --yes",
 				prefix,
 				result.What,
 				result.Want,
 				result.Got,
 			)
 		case stateUnreadable:
-			failures++
-			fmt.Fprintf(stdout, "doctor: hook %s %s UNREADABLE error=%s\n", hook.Target, file, result.Error)
+			rows.fail(subject, "%s %s UNREADABLE error=%s", hook.Target, file, result.Error)
 		default:
-			failures++
-			fmt.Fprintf(stdout, "%s UNKNOWN-STATE state=%q\n", prefix, result.State)
+			rows.fail(subject, "%s UNKNOWN-STATE state=%q", prefix, result.State)
 		}
 	}
-	return warnings, failures
+	return rows.warnings, rows.failures
 }

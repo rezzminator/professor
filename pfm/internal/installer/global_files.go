@@ -90,33 +90,33 @@ func (installer *engine) wireGlobalFiles(files globalFiles) error {
 // be read is a failing row, never "0 rules": a file never linked is a warning
 // (install owns the fix), a conflict a warning install preserves.
 func (files globalFiles) report(w io.Writer, home string) (warnings, failures int) {
+	rows := doctorRows{w: w}
 	row := "doctor: " + files.registry
 	clone, cloned, err := RecordedGlobalClone(home)
 	if err != nil {
-		fmt.Fprintf(w, "%s state=CHECK-FAILED error=%s\n", row, err)
-		return 0, 1
+		rows.fail(files.registry, "state=CHECK-FAILED error=%s", err)
+		return rows.warnings, rows.failures
 	}
 	if !cloned {
 		fmt.Fprintf(w, "%s state=NO-CLONE source=%s\n", row, clone)
-		return 0, 0
+		return rows.warnings, rows.failures
 	}
 	source := files.source(clone)
 	names, _, err := files.names(source)
 	if errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintf(w, "%s state=NO-SOURCE source=%s (0 %s)\n", row, source, files.registry)
-		return 0, 0
+		return rows.warnings, rows.failures
 	}
 	if err != nil {
-		fmt.Fprintf(w, "%s state=CHECK-FAILED error=%s\n", row, err)
-		return 0, 1
+		rows.fail(files.registry, "state=CHECK-FAILED error=%s", err)
+		return rows.warnings, rows.failures
 	}
 	linked := 0
 	for _, name := range names {
 		target := filepath.Join(ClaudeStore(home), files.registry, name)
 		state, found, err := globallink.ClassifyLink(target, filepath.Join(source, name), clone, globallink.File)
 		if err != nil {
-			fmt.Fprintf(w, "%s state=CHECK-FAILED error=%s\n", row, err)
-			failures++
+			rows.fail(files.registry, "state=CHECK-FAILED error=%s", err)
 			continue
 		}
 		if state == globallink.Correct {
@@ -128,12 +128,11 @@ func (files globalFiles) report(w io.Writer, home string) (warnings, failures in
 		if state == globallink.Conflict {
 			fix = "pfm install preserves it; move it aside, then run pfm install --yes"
 		}
-		fmt.Fprintf(w, "%s %s state=%s — %s; %s\n",
-			row, target, state, globallink.DescribeState(state, target, filepath.Join(source, name), found), fix)
-		warnings++
+		rows.warn(files.registry, "%s state=%s — %s; %s",
+			target, state, globallink.DescribeState(state, target, filepath.Join(source, name), found), fix)
 	}
-	if warnings == 0 && failures == 0 {
+	if rows.warnings == 0 && rows.failures == 0 {
 		fmt.Fprintf(w, "%s ok (%d linked)\n", row, linked)
 	}
-	return warnings, failures
+	return rows.warnings, rows.failures
 }

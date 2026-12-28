@@ -17,9 +17,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// Next moves the mock's clock to its earliest armed wait and returns how far it moved. Send it once
-// the wait is armed (the busy footer shows, the hook started): a ticker armed earlier is otherwise
-// the one it reaches.
+// Next moves the mock's clock to its earliest armed timed act and returns how far it moved. Send it once
+// the act is armed (the busy footer shows): a ticker armed earlier is otherwise the one it reaches. A bound
+// the mock enforces (a hook's timeout) never passes on it: AdvanceBy passes one.
 func Next(t testing.TB, fifo string) time.Duration {
 	t.Helper()
 	moved, err := time.ParseDuration(sendCommand(t, fifo, control.Next))
@@ -30,7 +30,7 @@ func Next(t testing.TB, fifo string) time.Duration {
 }
 
 // AdvanceBy moves the mock's clock by d: a busy footer's elapsed counter goes with it, and every wait
-// due by then fires.
+// and bound due by then fires.
 func AdvanceBy(t testing.TB, fifo string, d time.Duration) {
 	t.Helper()
 	sendCommand(t, fifo, control.Advance+" "+d.String())

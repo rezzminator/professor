@@ -3,6 +3,7 @@
 package journey
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -34,9 +35,67 @@ var doctorMachineFails = []string{
 		`error="not run: python3 or the kit failed above" — fix: fix the rows above, then rerun pfm doctor`,
 }
 
+// flightsNamed and flightsPreloaded are what an agent's source says of flights: an id of it in quotes, and the
+// skills its frontmatter preloads.
+var (
+	flightsNamed     = regexp.MustCompile("[\"'`](/?flights:[a-z][A-Za-z0-9-]*)[\"'`]")
+	flightsPreloaded = regexp.MustCompile(`(?m)^skills: \[(.*)\]$`)
+)
+
+// flightsUnfit splits lines into doctor's agent-fit rows for flights and the rest, and fails the step unless
+// the former are exactly what this machine must print: the flights plugin holds no files here
+// (doctorMachineFails), so for each of the clone's agents and each other engine, one FAIL row for every
+// flights id the agent names and every flights skill it preloads. The rows are counted failures.
+func flightsUnfit(c *harness.Ctx, s State, lines []string) (flights, rest []string) {
+	var want []string
+	for _, dir := range []string{"global", "generated"} {
+		for _, file := range shipped(c, filepath.Join(professorClone(s), "templates", dir, "agents"), "1", "*.md") {
+			agent, text := strings.TrimSuffix(filepath.Base(file), ".md"), read(c, "cat", file)
+			var whys []string
+			for _, match := range flightsNamed.FindAllStringSubmatch(text, -1) {
+				whys = append(whys, "names "+match[1]+", which is no agent, command or skill there")
+			}
+			if match := flightsPreloaded.FindStringSubmatch(text); match != nil {
+				for _, skill := range strings.Split(match[1], ",") {
+					if skill = strings.TrimSpace(skill); strings.HasPrefix(skill, "flights:") {
+						whys = append(whys, "its preloaded skill "+skill+" has no twin")
+					}
+				}
+			}
+			slices.Sort(whys)
+			whys = slices.Compact(whys)
+			for _, engine := range []string{"codex", "opencode"} {
+				for _, why := range whys {
+					want = append(want, "doctor: engine-sync FAIL agent-fit "+engine+" "+agent+": "+why)
+				}
+			}
+		}
+	}
+	var got []string
+	for _, line := range lines {
+		if !strings.Contains(line, " agent-fit ") || !strings.Contains(line, "flights:") {
+			rest = append(rest, line)
+			continue
+		}
+		flights = append(flights, line)
+		head, _, twinless := strings.Cut(line, " has no twin at ")
+		if twinless {
+			head += " has no twin"
+		}
+		got = append(got, head)
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if len(want) == 0 || !slices.Equal(got, want) {
+		c.Failf("pfm doctor agent-fit rows for flights:\n%s\nwant, from the clone's agents:\n%s",
+			strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	return flights, rest
+}
+
 // doctor: an abandoned empty pfm tmux server is listed by `pfm chat ls --all` and ended by `pfm chat ls
-// --reap`; then the owner types pfm doctor in the clone; it prints no failure beyond the machine's own
-// (doctorMachineFails), the rows of the day's plugins, Herdr and its painter read OK, the clone's
+// --reap`; then the owner types pfm doctor in the clone; it prints and counts no failure beyond the machine's
+// own (doctorMachineFails, flightsUnfit), the rows of the day's plugins, Herdr and its painter read OK, the clone's
 // pre-push gate reads armed, the Codex pane-binding audit finds nothing contested, the crumb audit
 // finds every entry valid, the host check leaves only the owner's own file unclassified, and it exits 3
 // for the machine's failures alone.
@@ -46,6 +105,7 @@ func doctor(c *harness.Ctx, s State) State {
 	term.WaitFor(prompt)
 	emptyTmuxReaped(c, term)
 	out := filepath.Join(s.Home, "doctor.out")
+	c.Keep(out)
 	// The clone's local settings send Claude's API traffic to a gateway that is down, as an owner's may:
 	// the harness-prompt capture must still reach its own sink.
 	local := filepath.Join(s.Home, ".professor", ".claude", "settings.local.json")
@@ -64,8 +124,9 @@ func doctor(c *harness.Ctx, s State) State {
 		c.Failf("pfm doctor changed Claude's global config or backups:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 	lines := strings.Split(read(c, "cat", out), "\n")
+	unfit, rest := flightsUnfit(c, s, lines)
 	var failed, unclassified, crumbs, bindings, harnessRows []string
-	for _, line := range lines {
+	for _, line := range rest {
 		switch {
 		case strings.HasPrefix(line, "doctor: harness-prompt: ") && !strings.HasPrefix(line, "doctor: harness-prompt:  "):
 			harnessRows = append(harnessRows, line)
@@ -98,7 +159,16 @@ func doctor(c *harness.Ctx, s State) State {
 		c.Failf("pfm doctor harness-prompt rows %q, want two matching %s (%s)", harnessRows, harnessDrift, out)
 	}
 	herdr := strings.TrimSpace(read(c, "sh", "-c", "command -v herdr"))
-	for _, row := range append(doctorRows, "doctor: failures=2") {
+	// Every failure is accounted for: a row counted but printed without FAIL (escape doctor/agent-fit) shows as
+	// another count.
+	want = fmt.Sprintf("doctor: failures=%d", len(doctorMachineFails)+len(unfit))
+	if counts := slices.DeleteFunc(slices.Clone(lines), func(line string) bool {
+		return !strings.HasPrefix(line, "doctor: failures=")
+	}); !slices.Equal(counts, []string{want}) {
+		c.Failf("pfm doctor counted %q, want %q: the machine's %d failures and %d agent-fit rows for flights (%s)",
+			counts, want, len(doctorMachineFails), len(unfit), out)
+	}
+	for _, row := range doctorRows {
 		row = strings.ReplaceAll(row, "{herdr}", herdr)
 		if !slices.Contains(lines, row) {
 			c.Failf("pfm doctor printed no row %q (%s)", row, out)

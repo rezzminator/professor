@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
 // storedChat is `crosschat status --json`: what pfm needs to start a chat again.
@@ -122,4 +124,31 @@ func (verbs Verbs) Branch(ctx context.Context, request BranchRequest) (Born, err
 	row, err := readLaunched(answer)
 	born.Address, born.ChatID, born.Seat = row.Address, row.ChatID, verbs.seat(ctx, row.Terminal)
 	return born, err
+}
+
+// BranchLine is a branch's answer: the fork of parent, the place it was given and how to open it. In Herdr the
+// fork's own pane records its seat after crosschat answered, so pfm ls may not list it yet: it is starting.
+func (born Born) BranchLine(engine pfmengine.ID, parent, name, model string) string {
+	if born.Seat.Backend == spawn.BackendHerdr {
+		return fmt.Sprintf(
+			"Branched %s… as %q into Herdr pane %s (socket %s) — starting; open it with pfm chat open %q.",
+			parent,
+			name,
+			born.Seat.Pane,
+			born.Seat.SocketPath,
+			name,
+		)
+	}
+	on := ""
+	if model != "" && engine == pfmengine.Claude {
+		on = " on " + model
+	}
+	return fmt.Sprintf(
+		"Branched %s… as %q%s into detached socket %s — waiting in pfm ls; open later with pfm chat open %q.",
+		parent,
+		name,
+		on,
+		filepath.Base(born.Seat.SocketPath),
+		name,
+	)
 }

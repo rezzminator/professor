@@ -4,6 +4,7 @@ package mockengine
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/mockengine/control/controltest"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestClaudePostToolUseEdit(t *testing.T) {
@@ -215,11 +217,15 @@ func TestClaudeInlineAsyncFailureNeitherEndsTheTurnNorSkipsLaterHandlers(t *test
 	t.Chdir(fix.work)
 	marker := filepath.Join(fix.recordDir, "after-async")
 	stalled := controltest.FIFO(t, filepath.Join(fix.root, "stalled-store"))
+	reached := filepath.Join(fix.root, "reached")
 	settings := inlineHookSettings(t, map[string]any{
 		hookUserPromptSubmit: []any{
 			map[string]any{"hooks": []any{
 				map[string]any{
-					"type": "command", "command": `read -r _ < "` + stalled + `"`, "async": true, "timeout": 0.2,
+					"type":    "command",
+					"command": `printf 'up\n' > "` + reached + `"; read -r _ < "` + stalled + `"`,
+					"async":   true,
+					"timeout": 0.2,
 				},
 				map[string]any{"type": "command", "command": `printf 'ran\n' >> "` + marker + `"`},
 			}},
@@ -231,7 +237,13 @@ func TestClaudeInlineAsyncFailureNeitherEndsTheTurnNorSkipsLaterHandlers(t *test
 	})
 	session := fix.open("claude", []string{"--settings", settings})
 	session.typeLine("go")
-	fix.next(200 * time.Millisecond) // the stalled async handler's timeout passes on the mock's clock
+	// The handler running means its bound is armed: an advance before that would leave it stalled for good.
+	testwait.Until(t, "the async handler to run", func() (bool, string) {
+		data, err := os.ReadFile(reached)
+		return string(data) == "up\n", fmt.Sprintf("%q %v", data, err)
+	})
+	// Its timeout passes on the mock's clock, which ends it; the turn and the later handler wait on that.
+	controltest.AdvanceBy(t, fix.control, 200*time.Millisecond)
 	session.see("continued")
 	session.quit()
 	if got := readFile(t, marker); got != "ran\n" {

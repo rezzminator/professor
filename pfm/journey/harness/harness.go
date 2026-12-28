@@ -146,6 +146,9 @@ func (w *walker[S]) node(t *testing.T, parent *Ctx, node Node[S], in S, path str
 				after := c.guard(func() { w.hooks.AfterStep(c, failed) })
 				failed = failed || after
 			}
+			if failed {
+				c.guard(c.saveKept)
+			}
 		}
 		if node.Step == nil {
 			c.window[1] = w.now()

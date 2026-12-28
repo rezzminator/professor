@@ -30,10 +30,11 @@ func ForPID(path string, pid int) string {
 // The commands, one per line on the FIFO. Each is acked in the log as "{command} {moved}", moved the
 // duration the mock's clock went forward ("0s" for a nudge).
 const (
-	// Next moves the mock's clock to its earliest armed wait (a busy turn's end, a ticker, a hook's
-	// timeout), first waiting until one is armed.
+	// Next moves the mock's clock to its earliest armed timed act (a busy turn's end, a ticker), first
+	// waiting until one is armed. A bound the mock enforces (a hook's timeout, a statusline run's abort)
+	// is no such act and never passes on it.
 	Next = "next"
-	// Advance moves the mock's clock by the Go duration after it: "advance 1s".
+	// Advance moves the mock's clock, its bounds included, by the Go duration after it: "advance 1s".
 	Advance = "advance"
 	// Nudge hands one look to the wait that is looking: a busy turn repaints its footer and stats its
 	// gate, a gated background agent stats its gate. It waits until such a wait takes it.

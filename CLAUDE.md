@@ -21,7 +21,7 @@ Where Vocabulary, Runtime or On demand disagrees with the code on a path, comman
 - host assets: files `pfm install` stages onto the host, owned here alone · `pfm/internal/installer/assets/`
 - harvester: standalone web and document harvester over a pinned Python conversion sidecar · `plugins/harvester/`
 - flights: foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, tracer, its tracetree kit and manual, reviewer, meter `/flights:doctor`, life-cycle rule (the `open-flights` tool's description) · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules}/` · design `docs/design/flights/`
-- flights coding rule, flights testing rule: held by foremen, lander, speccer; other loops open the file · `plugins/flights/plugins/flights/agent-rules/{persona,testing}.md`
+- flights coding rule, flights observability rule, flights testing rule: held by foremen, lander, speccer; other loops open the file · `plugins/flights/plugins/flights/agent-rules/{persona,observability,testing}.md`
 - laws: the `/law:{x}` commands, the rule set every prompt and orientation-file edit but a line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
 - fence: the shared `pfm-dev` container, own namespaces, HOME and `/tmp` per call, and the `pfm-sim` browser target · `infra/fence/` · design `docs/dev/isolated-dev-foundation.md`
 - install record: this repo's pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`

@@ -107,7 +107,7 @@ flight abandoned without merge -> writers stopped -> main chat -> worktree.sh re
 Flights links no rule into `~/.claude/rules`. At each main-chat session start it removes the `flights-{stem}.md` symlinks to a `rules/{stem}.md` that earlier versions left there; a user's own file or other link stays.
 
 - The build-and-land rule (`plugins/flights/plugins/flights/rules/life-cycle.md`) is the description of the tool `open-flights`, offered to the main chat and `flights:speccer` only. A call lists the repository's open worktrees with branch and uncommitted state (package `open_flights`).
-- The coding and testing rules (`plugins/flights/plugins/flights/agent-rules/{persona,testing}.md`) stand verbatim in the definitions of `flights:foreman`, `flights:foreman-sonnet`, `flights:lander` and `flights:speccer`, rendered by the plugin's `scripts/agent-rules.py`. The main chat and other loops hold neither.
+- The coding, observability and testing rules (`plugins/flights/plugins/flights/agent-rules/{persona,observability,testing}.md`) stand verbatim in the definitions of `flights:foreman`, `flights:foreman-sonnet`, `flights:lander` and `flights:speccer`, rendered by the plugin's `scripts/agent-rules.py`. The main chat and other loops hold none of them.
 
 Reasons, Codex and OpenCode delivery: `docs/design/rules/rules.md` § Flights-owned rules.
 

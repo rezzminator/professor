@@ -225,15 +225,16 @@ The pointer is the fallback: it is compiled into a file while any engine reading
 
 ## Flights-owned rules
 
-**Built.** The flights plugin owns three rules and links none into `~/.claude/rules`. Each reaches Claude Code loops through the plugin itself:
+**Built.** The flights plugin owns four rules and links none into `~/.claude/rules`. Each reaches Claude Code loops through the plugin itself:
 
 | Rule | Delivered as | Loops |
 | --- | --- | --- |
 | `plugins/flights/plugins/flights/rules/life-cycle.md` | the description of the tool `open-flights` | the main chat and `flights:speccer` |
 | `plugins/flights/plugins/flights/agent-rules/persona.md` | rendered verbatim into the agent definitions by the plugin's `scripts/agent-rules.py`, whose check runs in its `make check` | `flights:foreman`, `flights:foreman-sonnet`, `flights:lander`, `flights:speccer` |
+| `plugins/flights/plugins/flights/agent-rules/observability.md` | as `persona.md` | as `persona.md` |
 | `plugins/flights/plugins/flights/agent-rules/testing.md` | as `persona.md` | as `persona.md` |
 
-The main chat and every other loop hold neither the coding rule nor the testing rule: the main chat writes no flight code, so it carries only the rule it acts on. Why a tool description is the home: [standing text](../plugins/standing-text.md). At session start the plugin removes the `flights-{stem}.md` symlinks to a `rules/{stem}.md` that an earlier version left in the rules folder. Codex and OpenCode have no `open-flights` tool and get the build-and-land rule from engine-sync ([Global always-on rules](#global-always-on-rules)).
+The main chat and every other loop hold none of the coding, observability and testing rules: the main chat writes no flight code, so it carries only the rule it acts on. Why a tool description is the home: [standing text](../plugins/standing-text.md). At session start the plugin removes the `flights-{stem}.md` symlinks to a `rules/{stem}.md` that an earlier version left in the rules folder. Codex and OpenCode have no `open-flights` tool and get the build-and-land rule from engine-sync ([Global always-on rules](#global-always-on-rules)).
 
 ## Global always-on rules
 

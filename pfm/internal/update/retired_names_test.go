@@ -72,11 +72,11 @@ var fixtureRetiredNames = []retired.Name{
 	{Name: "pfm-guard.sh", Kind: retired.KindPath, Match: retired.MatchExact},
 	{Name: "scripts/codex-sync.sh", Kind: retired.KindPath, Successor: "engine-sync codex", Match: retired.MatchExact},
 	{
-		Name: `subagent_type: "ultimate"`, Kind: retired.KindAgent, Successor: "/imagine", Match: retired.MatchExact,
+		Name: `subagent_type: "ultimate"`, Kind: retired.KindAgent, Successor: "imaginator", Match: retired.MatchExact,
 		Probe: ".claude/agents/ultimate.md",
 	},
 	{
-		Name: "`ultimate` agent", Kind: retired.KindAgent, Successor: "/imagine", Match: retired.MatchExact,
+		Name: "`ultimate` agent", Kind: retired.KindAgent, Successor: "imaginator", Match: retired.MatchExact,
 		Probe: ".claude/agents/ultimate.md",
 	},
 	{

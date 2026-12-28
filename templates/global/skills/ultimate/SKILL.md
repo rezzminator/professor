@@ -1,7 +1,7 @@
 ---
 # professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: ultimate
-description: "Pushes past the model's standard — `/ultimate [work]` on the named work or the work in hand, and whenever the ultimate of anything is asked for: perfection, completeness and beyond, one element gone crazy, capability at its limit. The imagine members load it as their law."
+description: "Pushes past the model's standard — `/ultimate [work]` on the named work or the work in hand, and whenever the ultimate of anything is asked for: perfection, completeness and beyond, one element gone crazy, capability at its limit. Novel visual work at the model's highest level → the `imaginator` agent, which loads it as its law."
 argument-hint: "[work]"
 ---
 
@@ -30,7 +30,7 @@ Rewrite the request before step 1 of § The order, then work to the rewrite. It 
 
 Every run takes these five steps in this order, each finished before the next starts. With no data behind the work, the material is its files, its system or the subject itself.
 
-1. Absorb — the raw material is read raw, never changed, never through a summary or a digest of it: the strange shape, the hidden clock, the number that should not be. A store reached through a snapshot is read only through it. A script that walks files caps every read and never trusts `st_size`. The material's scope is the user's words exactly — the host, the period, the subset they name; a wider record never fills the view. Test one belief the request takes for granted against it.
+1. Absorb — before anything is designed or built, gather all the data within reach: find every source that bears on the work and take all it holds, never changing it. Touch every type of it raw yourself: open real items of each and read them as they are, for the strange shape, the hidden clock, the number that should not be. Never read the bulk yourself: sub-agents, scripts or queries gather, read and aggregate it, and you read what they return, checked against the raw items you touched. A store reached through a snapshot is read only through it. A script that walks files caps every read and never trusts `st_size`. A host, period or subset the user named is the scope exactly, and a wider record never fills the view; where they named none, every source within reach is in scope. Test one belief the request takes for granted against the material.
 2. Conclude — state in writing what the material taught, before any design: the findings that will shape the work, each tied to the material it came from, including what overturned or confirmed the tested belief.
 3. Create new data — join what was never joined (two stores, a log and its history, a file and its past versions) to show what none of them shows alone: the derived number, the trajectory, the cause behind the curve. Then build the data the material never recorded: a model, a simulation or a signal made from what exists, shown to hold on part of the data it was not built from; with no data behind the work, a measurement or an experiment on the material, shown to hold on a case it was not drawn from. A combination stands on the sources it joins, each named; what the join cannot establish stays a visible gap, never a guess. Then conclude again, in writing, from what the new data shows.
 4. Design — from the conclusions of steps 2 and 3, so the idea comes out of them.

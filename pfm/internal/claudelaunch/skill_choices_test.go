@@ -37,7 +37,6 @@ var nameOnlySkills = []string{
 	"eval-builder",
 	"fewer-permission-prompts",
 	"h:gh",
-	"imagine",
 	"init",
 	"interaction-faults",
 	"keybindings-help",

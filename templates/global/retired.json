@@ -42,6 +42,12 @@
       "match": "exact"
     },
     {
+      "name": "/imagine",
+      "kind": "command",
+      "successor": "imaginator",
+      "match": "family"
+    },
+    {
       "name": "/integration-suite:use",
       "kind": "command",
       "successor": "/design:test-suite",

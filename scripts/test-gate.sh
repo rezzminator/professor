@@ -3,7 +3,7 @@
 # repository whose dev.sh runs a gate of small steps through the real step runner (infra/fence/steps.sh).
 # Which steps' verdicts stand after an edit and which run again, for each kind of key; a red never kept; an
 # edit while the gate runs; a step and a gate that never end. The view itself is tracked-view_test.sh's.
-#   bash scripts/test-gate.sh   (in the fence, exit 2 anywhere else)
+#   bash scripts/test-gate.sh   (in the fence or on a GitHub-hosted runner, exit 2 anywhere else)
 # BROKEN STATE: a follower that never answers is the wait door's hung-only limit, a red naming the wait.
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -15,6 +15,8 @@ shtest_isolate_host
 # shellcheck source=scripts/platform.sh
 source "$HERE/scripts/platform.sh"
 platform_in_fence || { echo 'test-gate: runs in the fence only: .claude/scripts/test.sh scripts/test-gate.sh' >&2; exit 2; }
+# The fixture's dev.sh and the runs on the base's tree (scripts/check/base.py) each take a mount namespace.
+shtest_as_root "${BASH_SOURCE[0]}" "$@"
 
 L="$T/tgate$$"; CALLS="$T/calls"; HOLD="$T/hold.fifo"
 S="/tmp/${L##*/}" # the fixture repository's scratch folder

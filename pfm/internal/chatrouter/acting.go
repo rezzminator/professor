@@ -18,6 +18,9 @@ import (
 // The verbs that act on a chat. Each resolves its target first, so an old name pfm still knows finds
 // the chat, and then acts on the session id crosschat answered with.
 
+// verbKill is the one lifecycle verb whose line names the pane it closes.
+const verbKill = "kill"
+
 // address is the id a resolved chat is acted on by.
 func (row resolved) address() string {
 	if row.SessionID != "" {
@@ -35,7 +38,8 @@ func act(ctx context.Context, server *conn, request Request, target string) (Ans
 	return answer, err
 }
 
-// stop runs a lifecycle verb on the resolved target and returns crosschat's outcome with the chat.
+// stop runs a lifecycle verb on the resolved target and returns crosschat's outcome with the chat, a killed
+// one with the seat it had.
 func (verbs Verbs) stop(
 	ctx context.Context, tool, target string, flags map[string]any,
 ) (row resolved, outcome string, err error) {
@@ -46,6 +50,11 @@ func (verbs Verbs) stop(
 	defer server.close()
 	if row, err = verbs.resolved(ctx, server, target); err != nil {
 		return row, "", err
+	}
+	if tool == verbKill {
+		// Read before the kill: crosschat's worker may close the pane before pfm has the answer, and Herdr
+		// then no longer knows which pane showed the terminal.
+		row.Seat = verbs.seat(ctx, row.Terminal)
 	}
 	answer, err := act(ctx, server, newRequest(tool, flags, row.address()), target)
 	if err != nil {
@@ -62,16 +71,15 @@ func (verbs Verbs) stop(
 
 // killLine is chat.KillOutcome for crosschat's kill of row: a chat it only hid, or one in no terminal,
 // closes no pane.
-func (verbs Verbs) killLine(ctx context.Context, row resolved, outcome string) string {
-	seat := verbs.seat(ctx, row.Terminal)
-	socket := seat.SocketPath
-	if seat.Backend == "tmux" {
+func killLine(row resolved, outcome string) string {
+	socket := row.Seat.SocketPath
+	if row.Seat.Backend == terminalTmux {
 		socket = filepath.Base(socket) // a tmux socket's -L name
 	}
 	if outcome == "hidden" {
 		socket = ""
 	}
-	return chat.KillOutcome(row.address(), socket, seat.Pane, true)
+	return chat.KillOutcome(row.address(), socket, row.Seat.Pane, true)
 }
 
 // mirrorKill writes a kill crosschat took into pfm's ledger; a ledger that fails costs a warning, the kill stands.
@@ -127,7 +135,7 @@ func (verbs Verbs) Kill(ctx context.Context, target string) (string, error) {
 	if !isSelf(target) {
 		flags["now"] = true
 	}
-	row, outcome, err := verbs.stop(ctx, "kill", target, flags)
+	row, outcome, err := verbs.stop(ctx, verbKill, target, flags)
 	if err != nil {
 		return "", err
 	}
@@ -135,7 +143,7 @@ func (verbs Verbs) Kill(ctx context.Context, target string) (string, error) {
 	if !isSelf(target) {
 		verbs.retireSeat(ctx, row)
 	}
-	return verbs.killLine(ctx, row, outcome), nil
+	return killLine(row, outcome), nil
 }
 
 // Exit is the calling chat ending itself: a kill that waits for its turn to end.
@@ -148,12 +156,12 @@ func (verbs Verbs) Exit(ctx context.Context, self headless.Chat) (string, error)
 		}
 		target = address
 	}
-	row, outcome, err := verbs.stop(ctx, "kill", target, nil)
+	row, outcome, err := verbs.stop(ctx, verbKill, target, nil)
 	if err != nil {
 		return "", err
 	}
 	verbs.mirrorKill(ctx, row)
-	return verbs.killLine(ctx, row, outcome), nil
+	return killLine(row, outcome), nil
 }
 
 // Unkill brings a killed chat back, or clears its pending kill; a chat with neither is refused. It

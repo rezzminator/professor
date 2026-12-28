@@ -29,8 +29,10 @@ func resolvedAs(state, terminal string) FakeAnswer {
 func done(outcome string) FakeAnswer { return FakeAnswer{JSON: map[string]any{"outcome": outcome}} }
 
 // Each lifecycle verb resolves its target, acts on the session id, and words crosschat's refusal as pfm's.
+// A kill's worker can close the pane before crosschat has answered; the line names the pane all the same.
 func TestLifecycleVerbsActOnTheResolvedSession(t *testing.T) {
 	pane := resolvedAs("idle", "tmux:/run/tmux/cc-seat:%7")
+	herdrPane := resolvedAs("idle", "herdr:/h.sock:t7")
 	notRunning := FakeAnswer{Exit: 3, Text: "crosschat: not running", Failed: true}
 	unknown := FakeAnswer{Exit: 4, Text: `crosschat: no chat matches "w1"`, Failed: true}
 	kill := func(target string) func(Verbs) (string, error) {
@@ -47,6 +49,7 @@ func TestLifecycleVerbsActOnTheResolvedSession(t *testing.T) {
 	const (
 		resolveW1 = `resolve {"args":["w1"]}`
 		closing   = "killed s-1\tclosing pane %7 on socket cc-seat"
+		closingIn = "killed s-1\tclosing pane w1:p4 on socket /h.sock"
 		delisted  = "killed s-1\tde-listed only, no live pane closed"
 	)
 	for _, test := range []struct {
@@ -65,6 +68,23 @@ func TestLifecycleVerbsActOnTheResolvedSession(t *testing.T) {
 		{
 			name: "kill self waits for the turn", run: kill("self"), answers: []FakeAnswer{pane, done("pending")},
 			asked: []string{`resolve {"args":["self"]}`, `kill {"args":["s-1"]}`}, want: closing,
+		},
+		{
+			name: "kill in Herdr", run: kill("w1"), answers: []FakeAnswer{herdrPane, done("pending")},
+			asked: []string{resolveW1, `kill {"args":["s-1"],"now":true}`}, want: closingIn,
+		},
+		{
+			name: "kill self in Herdr", run: kill("self"), answers: []FakeAnswer{herdrPane, done("pending")},
+			asked: []string{`resolve {"args":["self"]}`, `kill {"args":["s-1"]}`}, want: closingIn,
+		},
+		{
+			name: "exit in Herdr", run: exit, answers: []FakeAnswer{herdrPane, done("pending")},
+			asked: []string{`resolve {"args":["s-1"]}`, `kill {"args":["s-1"]}`}, want: closingIn,
+		},
+		{
+			name: "kill in Herdr of an ended chat only hides it", run: kill("w1"),
+			answers: []FakeAnswer{herdrPane, done("hidden")},
+			asked:   []string{resolveW1, `kill {"args":["s-1"],"now":true}`}, want: delisted,
 		},
 		{
 			name: "kill of an ended chat only hides it", run: kill("w1"),
@@ -112,6 +132,14 @@ func TestLifecycleVerbsActOnTheResolvedSession(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			verbs, fake := over(t, acting(t), test.answers...)
+			verbs.HerdrPanes = func(context.Context, string) (map[string]HerdrPane, error) {
+				for _, call := range fake.Calls() {
+					if call.Tool == "kill" {
+						return nil, nil // the kill's worker was quicker: Herdr no longer lists the pane
+					}
+				}
+				return map[string]HerdrPane{"t7": {ID: "w1:p4"}}, nil
+			}
 			got, err := test.run(verbs)
 			_, code, message := refused(err)
 			if got != test.want || code != test.code || message != test.message {

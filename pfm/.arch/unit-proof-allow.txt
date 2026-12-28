@@ -7,8 +7,6 @@
 /etc/terminfo*	r	the TUI library resolves TERM against the system terminfo database at terminal init (internal/ui), read only and reached through no pfm seam
 /lib/terminfo*	r	the same terminfo lookup, its Debian location
 /usr/share/terminfo*	r	the same terminfo lookup, its fallback location
-/root/extra_*	absent	digest resolve stats a target as a file before it reads it as a Codex agent path, so the golden cases that name /root/extra_N reach the host path first
-/root/fix_*	absent	the same file-first stat for the golden agent-path targets /root/fix_*
 /.git	absent	project-root discovery (gitroot, workbench, hookentry's git and epic doors) walks up from a test's temp directory and stats .git in every ancestor, the filesystem root last: the walk has no seam that stops it at the temp directory
 /tmp/.git	absent	the same upward walk, at the system temp directory that holds every run-made directory
 /HEAD	absent	the clone guard looks for a bare repository (HEAD beside objects/) in every ancestor of the folder a clone lands in, up to the filesystem root: the walk has no seam that stops it at the temp directory

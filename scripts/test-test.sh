@@ -9,7 +9,7 @@
 # input whose change must drop a kept verdict, every fault in one 40-line answer, and the hold: exit 3,
 # join, a stale check stopped, one nobody asks for ended with its fence run.
 # The host checkout and the real fence are never touched.
-#   bash scripts/test-test.sh [the entry point, repository-relative]   (in the fence, exit 2 anywhere else)
+#   bash scripts/test-test.sh [the entry point, repository-relative]   (in the fence or on a GitHub-hosted runner, exit 2 anywhere else)
 # BROKEN STATE: a missing entry point fails every case (the copy error is printed), never 0 failed.
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -27,6 +27,8 @@ shtest_probe_trap_guard "/tmp/$NAME"
 source "$HERE/scripts/platform.sh"
 # The fence half under test refuses a machine that is not the fence, so every case would be red there.
 platform_in_fence || { echo 'test-test: runs in the fence only: .claude/scripts/test.sh scripts/test-test.sh' >&2; exit 2; }
+# The live fixture's dev.sh and the runs on the base's tree (scripts/check/base.py) each take a mount namespace.
+shtest_as_root "${BASH_SOURCE[0]}" "$@"
 # shellcheck source=scripts/stub-root.sh
 source "$HERE/scripts/stub-root.sh"
 for s in go make golangci-lint node python3 jq rumdl; do ln -s .stub "$BIN/$s"; done

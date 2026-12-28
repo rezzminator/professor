@@ -19,6 +19,8 @@ type resolved struct {
 	State     string `json:"state"`
 	Terminal  string `json:"terminal"`
 	Name      string `json:"name"`
+	// Seat is the chat's seat as its pane was shown before a kill (stop); no other verb sets it.
+	Seat chat.CallTarget `json:"-"`
 }
 
 func (verbs Verbs) resolved(ctx context.Context, server *conn, target string) (resolved, error) {

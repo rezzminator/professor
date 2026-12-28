@@ -3,6 +3,7 @@ package digest
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,6 +44,60 @@ func TestResolvePicksOneTranscriptOrSaysWhy(t *testing.T) {
 	if !errors.As(err, &failure) ||
 		failure.Message != "NOT FOUND gone — searched "+root+"; 1 rollouts unreadable: x.jsonl (denied)" {
 		t.Errorf("pick of nothing = %v", err)
+	}
+}
+
+// TestResolveNeverLooksAnAgentPathUpAsAFile: a Codex agent path names no file,
+// so only the rollouts answer it; every other target is still tried as a file.
+func TestResolveNeverLooksAnAgentPathUpAsAFile(t *testing.T) {
+	regular := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(regular, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(regular)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var looked []string
+	defer func(was func(string) (fs.FileInfo, error)) { statTarget = was }(statTarget)
+	statTarget = func(path string) (fs.FileInfo, error) {
+		looked = append(looked, path)
+		return info, nil
+	}
+	for _, row := range []struct {
+		target string
+		asFile bool
+	}{
+		{"/root/fix_1a", false},
+		{"/root/lead/fix-9z", false},
+		{"/root/session.jsonl", true},
+		{"/root/.codex/sessions/rollout.jsonl", true},
+		{"/root", true},
+		{"/rootx/fix_1a", true},
+		{"/home/u/fix_1a", true},
+		{"root/fix_1a", true},
+		{regular, true},
+	} {
+		looked = nil
+		finder := &resolver{ctx: context.Background(), out: &Output{}}
+		got, err := finder.resolve(row.target)
+		if row.asFile {
+			if err != nil || got != row.target || !slices.Equal(looked, []string{row.target}) {
+				t.Errorf("resolve(%q) = %q, %v, looked up %q; want the file as given", row.target, got, err, looked)
+			}
+			continue
+		}
+		var failure *Failure
+		if !errors.As(err, &failure) || !strings.HasPrefix(failure.Message, "NOT FOUND "+row.target+" — ") ||
+			len(looked) != 0 {
+			t.Errorf(
+				"resolve(%q) = %q, %v, looked up %q; want NOT FOUND and no file lookup",
+				row.target,
+				got,
+				err,
+				looked,
+			)
+		}
 	}
 }
 

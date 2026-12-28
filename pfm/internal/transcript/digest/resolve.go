@@ -25,6 +25,7 @@ var (
 	agentPathTarget = lazyregexp.MustCompile(`^/root(?:/[0-9A-Za-z_-]+)+$`)
 	idTarget        = lazyregexp.MustCompile(`^[0-9A-Za-z_-]{6,}$`)
 	tailStamp       = lazyregexp.MustCompile(`"timestamp"[ \t\n\r\f\v]*:[ \t\n\r\f\v]*"([^"]+)"`)
+	statTarget      = os.Stat // a test swaps it to watch the file lookup
 )
 
 // resolver turns a target into one transcript path over pfm's roots and the
@@ -42,17 +43,10 @@ type resolver struct {
 	}
 }
 
-// resolve is the transcript a target names: a file as given, an OpenCode
-// locator as given, a Codex agent path by its rollout's session_meta, an id or
-// prefix by file name or OpenCode session id, else a Claude chat name by its
-// last title or an OpenCode session by its title.
+// resolve is the transcript a target names: a Codex agent path by its rollout's session_meta (never as a file:
+// it names none, and /root may be closed to the caller), a file or OpenCode locator as given, an id or prefix
+// by file name or OpenCode session id, else a Claude chat name or OpenCode session by its title.
 func (finder *resolver) resolve(target string) (string, error) {
-	if info, err := os.Stat(target); err == nil && info.Mode().IsRegular() {
-		return target, nil
-	}
-	if _, _, ok := splitOpenCodeLocator(target); ok {
-		return target, nil
-	}
 	if agentPathTarget.MatchString(target) {
 		hits, unreadable, errs := codexmeta.AgentPathRollouts(finder.ctx, finder.env.CodexHomes, finder.extra, target)
 		listed := make([]string, 0, len(unreadable)+len(errs))
@@ -63,6 +57,12 @@ func (finder *resolver) resolve(target string) (string, error) {
 			listed = append(listed, err.Error())
 		}
 		return finder.pick(target, hits, listed)
+	}
+	if info, err := statTarget(target); err == nil && info.Mode().IsRegular() {
+		return target, nil
+	}
+	if _, _, ok := splitOpenCodeLocator(target); ok {
+		return target, nil
 	}
 	if _, transcriptName := codexmeta.RolloutStem(target); filepath.IsAbs(target) ||
 		strings.HasPrefix(target, "~") || strings.HasPrefix(target, ".") || transcriptName {

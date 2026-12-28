@@ -57,7 +57,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 
 ## Native first
 
-- A plugin uses the native APIs and utilities of Claude Code's plugin system and reimplements none of them: a context's token count is read from Claude Code's own report; a plugin counts none and decides on no estimate, save handoff-compaction's over-sized-frontier check, which estimates the frontier it holds from its characters since no native count exists for text held outside a request; its card's `≈` after-size is display only until measured.
+- A plugin uses the native APIs and utilities of Claude Code's plugin system and reimplements none of them: a context's token count is read from Claude Code's own report; a plugin counts none and decides on no estimate, save handoff-compaction's three, made from characters since no native count exists for text not yet sent: its over-sized-frontier check; whether its own request, sent where Claude Code refuses the fork at a typed `/compact`, fits the window; and the size of a wake, which decides only what the wake leaves out; its card's `≈` after-size is display only until measured.
 
 ## Standing text
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install the pinned Linux binaries the fence image and CI's Linux gate jobs both carry, and Herdr
 # on macOS for CI's macOS journey job.
-#   infra/fence/pinned-tools.sh <prefix> <tool>...   tools: shellcheck rumdl node herdr
+#   infra/fence/pinned-tools.sh <prefix> <tool>...   tools: shellcheck rumdl node node-plugins herdr
+# node-plugins is the newer Node the image keeps in /opt/plugin-tools for the plugins' checks alone.
 # Binaries land in <prefix>/bin (node's whole tree under <prefix>), each archive verified against
 # its recorded sha256 before it is unpacked. The pfm-dev image runs it with prefix /usr/local;
 # .github/workflows/ci.yml runs it into the runner's tool directory, so both sides lint and test
@@ -22,9 +23,11 @@ SHELLCHECK_VERSION=0.12.0
 RUMDL_VERSION=0.4.3
 # Node pinned to the mirror compilers' minimum supported release.
 NODE_VERSION=22.13.1
+# The Node plugin checks run on, newer than the image default above: the flights plugin needs 22.18.
+NODE_PLUGIN_VERSION=22.24.0
 HERDR_VERSION=0.9.5
 
-(( $# >= 2 )) || { echo "usage: pinned-tools.sh <prefix> <shellcheck|rumdl|node|herdr>..." >&2; exit 2; }
+(( $# >= 2 )) || { echo "usage: pinned-tools.sh <prefix> <shellcheck|rumdl|node|node-plugins|herdr>..." >&2; exit 2; }
 prefix="$1"; shift
 os="$(uname -s)"
 case "$os" in
@@ -63,8 +66,8 @@ for tool in "$@"; do
     herdr:Linux:aarch64) sum=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c ;;
     herdr:Darwin:x86_64) sum=5fb0a908ec7f6745e3e245738b06bfad56c46391c391ab3c0955fbead01f1369 ;;
     herdr:Darwin:aarch64) sum=fb77c2232a05a8035421382c894392f4174e4e38a18e48af3dd0290157c3a7e2 ;;
-    node:Linux:*) sum='' ;; # verified against the release's SHASUMS256.txt below
-    shellcheck:* | rumdl:* | node:* | herdr:*) echo "pinned-tools: BROKEN — $tool is not pinned for $os $arch" >&2; exit 2 ;;
+    node:Linux:* | node-plugins:Linux:*) sum='' ;; # verified against the release's SHASUMS256.txt below
+    shellcheck:* | rumdl:* | node:* | node-plugins:* | herdr:*) echo "pinned-tools: BROKEN — $tool is not pinned for $os $arch" >&2; exit 2 ;;
     *) echo "pinned-tools: BROKEN — unknown tool $tool" >&2; exit 2 ;;
   esac
   case "$tool" in
@@ -78,15 +81,17 @@ for tool in "$@"; do
       mkdir "$work/rumdl" && tar -C "$work/rumdl" -xzf "$work/rumdl.tar.gz"
       install -m 0755 "$(find "$work/rumdl" -type f -name rumdl | head -n 1)" "$prefix/bin/rumdl"
       version="$({ "$prefix/bin/rumdl" --version | grep -F "$RUMDL_VERSION"; } 2>/dev/null || true)" ;;
-    node)
-      tarball="node-v${NODE_VERSION}-linux-${node_arch}.tar.xz"
-      curl_get -o "$work/SHASUMS256.txt" "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt" \
+    node | node-plugins)
+      release="$NODE_VERSION"
+      [[ "$tool" == node ]] || release="$NODE_PLUGIN_VERSION"
+      tarball="node-v${release}-linux-${node_arch}.tar.xz"
+      curl_get -o "$work/SHASUMS256.txt" "https://nodejs.org/dist/v${release}/SHASUMS256.txt" \
         || { echo "pinned-tools: FAILED — download node SHASUMS256.txt" >&2; exit 1; }
       sum="$(awk -v f="$tarball" '$2 == f {print $1}' "$work/SHASUMS256.txt")"
       [[ -n "$sum" ]] || { echo "pinned-tools: BROKEN — $tarball not in SHASUMS256.txt" >&2; exit 1; }
-      fetch "https://nodejs.org/dist/v${NODE_VERSION}/${tarball}" "$sum" "$work/$tarball"
+      fetch "https://nodejs.org/dist/v${release}/${tarball}" "$sum" "$work/$tarball"
       tar -C "$prefix" --strip-components=1 -xJf "$work/$tarball"
-      version="$({ "$prefix/bin/node" --version | grep -F "v$NODE_VERSION"; } 2>/dev/null || true)" ;;
+      version="$({ "$prefix/bin/node" --version | grep -F "v$release"; } 2>/dev/null || true)" ;;
     herdr)
       fetch "https://github.com/herdrdev/herdr/releases/download/v${HERDR_VERSION}/herdr-${herdr_os}-${arch}" "$sum" "$work/herdr"
       install -m 0755 "$work/herdr" "$prefix/bin/herdr"

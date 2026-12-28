@@ -842,7 +842,7 @@ live() { # live <arg>...: ANSWER, RC, SAID the log's lines, DEVS the fence calls
   local log before
   before="$(fence_calls)"
   ANSWER="$(cd "$L" && env -u PFM_DEV_FENCE -u PFM_DEV_REPO_GIT_DIR -u PFM_DEV_REPO_WORK_TREE -u PFM_FENCE_NET -u PFM_TEST_TIMING_DIR \
-    -u PFM_TEST_ARTIFACT_DIR CALLS="$CALLS" HOLD="$HOLD" "${LIVE[@]}" "$@" 2>&1)" && RC=0 || RC=$?
+    -u PFM_TEST_ARTIFACT_DIR CALLS="$CALLS" HOLD="$HOLD" PFM_PLUGIN_TOOLS="$T/no-plugin-tools" "${LIVE[@]}" "$@" 2>&1)" && RC=0 || RC=$?
   log="$(sed -n 's/^log: //p' <<<"$ANSWER")"; SAID=''
   [ ! -f "$log" ] || SAID="$(cat "$log")"
   DEVS=$(($(fence_calls) - before))
@@ -897,6 +897,40 @@ printf 'check:\n\t@git ls-files\n' >"$O/plugins/q/Makefile"
 chown -R 65534:65534 "$O/plugins/q"
 SAID="$(bash "$O/scripts/check/plugin.sh" plugins/q check 2>&1)" && RC=0 || RC=$?
 if [ "$RC $SAID" = '0 Makefile' ]; then ok "a plugin another user owns is checked over its copy"; else bad "a plugin another user owns is checked over its copy" "rc=$RC" "$SAID"; fi
+
+# There a plugin's check runs as an ordinary user with its own HOME, temp folders, Go caches and tools, as on a
+# developer's machine; anywhere else as its caller.
+mkdir -p "$O/plugins/u"
+# shellcheck disable=SC2016 # literal: make and the recipe's shell expand them
+printf '%b\n' 'who:' '\t@id -un' 'red:' '\t@exit 7' 'where:' \
+  '\t@stat -c %U "$$HOME" "$$TMPDIR" "$$GOTMPDIR"' \
+  '\t@case "$$GOTMPDIR" in *pfm*) echo "GOTMPDIR names pfm";; /tmp/*) echo "GOTMPDIR neutral";; *) echo "GOTMPDIR outside /tmp";; esac' \
+  '\t@mkdir ro && chmod 555 ro && { touch ro/x 2>/dev/null && echo "read-only ignored" || echo "read-only holds"; }' \
+  '\t@echo "$$GOCACHE $$GOMODCACHE"' '\t@node --version' \
+  '\t@for t in strace rg claude; do command -v $$t | sed "s|.*/||"; done | paste -sd " " -' \
+  'held:' '\t@cd "$$GOTMPDIR" && mkfifo wait && { cat wait >/dev/null 2>&1 & echo "$$!"; }' >"$O/plugins/u/Makefile"
+asuser() { SAID="$(bash "$O/scripts/check/plugin.sh" plugins/u "$1" 2>&1)" && RC=0 || RC=$?; } # asuser <target>
+who="$(id -un)"
+if [ "$(id -u)" = 0 ] && [ -e /.dockerenv ] && [ "${PFM_DEV_FENCE-}" = 1 ]; then
+  who=plugin
+  asuser where
+  want=$'plugin\nplugin\nplugin\nGOTMPDIR neutral\nread-only holds\n/cache/go-build/plugin-check /cache/gomod/plugin-check\nv22.24.0\nstrace rg claude'
+  if [ "$RC $SAID" = "0 $want" ]; then ok "in the fence a plugin check has an ordinary user's machine"; else bad "in the fence a plugin check has an ordinary user's machine" "rc=$RC" "$SAID"; fi
+  left="$(find /tmp -maxdepth 1 -name 'go.*')"
+  if [ -z "$left" ]; then ok "a plugin check leaves no temp mount"; else bad "a plugin check leaves no temp mount" "$left"; fi
+  # A process the check left holding its temp folder keeps the mount busy: it is detached all the same.
+  asuser held
+  holder="$(grep -xE '[0-9]+' <<<"$SAID" || true)"
+  left="$(find /tmp -maxdepth 1 -name 'go.*')"
+  if [ "$RC" = 0 ] && [ -n "$holder" ] && [ -z "$left" ] && grep -qF 'temp mount was busy and is detached' <<<"$SAID"; then ok "a busy temp mount is detached"; else bad "a busy temp mount is detached" "rc=$RC left=$left" "$SAID"; fi
+  [ -z "$holder" ] || kill "$holder"
+else
+  printf 'NOT RUN: the ordinary-user checks of scripts/check/plugin.sh need the fence (root, a container, PFM_DEV_FENCE=1)\n'
+fi
+asuser who
+if [ "$RC $SAID" = "0 $who" ]; then ok "a plugin check runs as $who"; else bad "a plugin check runs as $who" "rc=$RC" "$SAID"; fi
+asuser red
+if [ "$RC" = 2 ] && grep -qE '^make: \*\*\* \[Makefile:[0-9]+: red\] Error 7$' <<<"$SAID"; then ok "a failing plugin check is red"; else bad "a failing plugin check is red" "rc=$RC" "$SAID"; fi
 
 # Kept verdicts: each thing a verdict stands on, changed on its own.
 live

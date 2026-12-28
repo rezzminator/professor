@@ -522,8 +522,8 @@ func TestPlannedClaudeKeepsTheUsersSkillChoices(t *testing.T) {
 	}
 	// Every shipped entry but the one the user set.
 	want, _ := claudelaunch.EffectiveSettings(nil)["skillOverrides"].(map[string]any)
-	if want["init"] != "name-only" || len(want) != 41 {
-		t.Fatalf("shipped skillOverrides = %v, want 41 entries with init", want)
+	if want["init"] != "name-only" || len(want) != 40 {
+		t.Fatalf("shipped skillOverrides = %v, want 40 entries with init", want)
 	}
 	delete(want, "init")
 	check := func(door string, args []string) {

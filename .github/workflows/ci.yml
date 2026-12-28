@@ -135,7 +135,11 @@ jobs:
           key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/fence/tools.env', 'infra/fence/tools.sh', 'infra/fence/jscpd/package-lock.json') }}
 
       - name: Install the pinned developer tools
-        run: bash infra/fence/tools.sh
+        run: |
+          set -euo pipefail
+          bash infra/fence/tools.sh
+          # On PATH as in the fence image: scripts/test-test.sh runs test.sh over the real tools.
+          bash infra/fence/tools.sh --print-bin >> "$GITHUB_PATH"
 
       - name: Run the gate's ${{ matrix.slice }} slice
         env:
